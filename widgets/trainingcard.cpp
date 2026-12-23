@@ -2,15 +2,18 @@
 #include "widgets/trainingcard.h"
 #include "simulation/simulation.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 #ifdef __linux__
 #include <unistd.h>
 #include <sys/stat.h>
+#include <format>
 #endif
 
 trainingcard_panel::trainingcard_panel() : ui_panel("Raport szkolenia", false)
 {
-	// size = {400, 500};
 	clear();
 }
 
@@ -48,10 +51,10 @@ void trainingcard_panel::clear()
 void trainingcard_panel::save_thread_func()
 {
 	std::tm tm = local_tm(*start_time_wall);
-	std::string date = std::to_string(tm.tm_year + 1900) + "-" + std::to_string(tm.tm_mon + 1) + "-" + std::to_string(tm.tm_mday);
-	std::string from = std::to_string(tm.tm_hour) + ":" + std::to_string(tm.tm_min);
+	std::string date = std::format("{}-{}-{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+	std::string from = std::format("{}:{}", tm.tm_hour, tm.tm_min);
 	tm = local_tm(std::time(nullptr));
-	std::string to = std::to_string(tm.tm_hour) + ":" + std::to_string(tm.tm_min);
+	std::string to = std::format("{}:{}", tm.tm_hour, tm.tm_min);
 
 	std::fstream temp("reports/" + recording_timestamp + ".html", std::ios_base::out | std::ios_base::binary);
 	std::fstream input("report_template.html", std::ios_base::in | std::ios_base::binary);
@@ -62,17 +65,17 @@ void trainingcard_panel::save_thread_func()
 		const std::string magic("{{CONTENT}}");
 		if (in_line.compare(0, magic.size(), magic) == 0)
 		{
-			temp << "<div><b>Miejsce: </b>" << (std::string(place.c_str())) << "</div><br />" << std::endl;
-			temp << "<div><b>Data: </b>" << date << "</div><br />" << std::endl;
-			temp << "<div><b>Czas: </b>" << from << " - " << to << "</div><br />" << std::endl;
-			temp << "<div><b>Imię (imiona) i nazwisko szkolonego: </b>" << trainee_name << "</div><br />" << std::endl;
-			temp << "<div><b>Data urodzenia: </b>" << trainee_birthdate << "</div><br />" << std::endl;
-			temp << "<div><b>Firma: </b>" << trainee_company << "</div><br />" << std::endl;
-			temp << "<div><b>Imię i nazwisko instruktora: </b>" << instructor_name << "</div><br />" << std::endl;
-			temp << "<div><b>Odcinek trasy: </b>" << track_segment << "</div><br />" << std::endl;
+			temp << "<div><b>Miejsce: </b>" << (std::string(place.c_str())) << "</div><br />\n";
+			temp << "<div><b>Data: </b>" << date << "</div><br />\n";
+			temp << "<div><b>Czas: </b>" << from << " - " << to << "</div><br />\n";
+			temp << "<div><b>Imię (imiona) i nazwisko szkolonego: </b>" << trainee_name << "</div><br />\n";
+			temp << "<div><b>Data urodzenia: </b>" << trainee_birthdate << "</div><br />\n";
+			temp << "<div><b>Firma: </b>" << trainee_company << "</div><br />\n";
+			temp << "<div><b>Imię i nazwisko instruktora: </b>" << instructor_name << "</div><br />\n";
+			temp << "<div><b>Odcinek trasy: </b>" << track_segment << "</div><br />\n";
 			if (distance > 0.0f)
-				temp << "<div><b>Przebyta odległość: </b>" << std::round(distance) << " km</div><br />" << std::endl;
-			temp << "<div><b>Uwagi: </b><br />" << remarks << "</div>" << std::endl;
+				temp << "<div><b>Przebyta odległość: </b>" << std::round(distance) << " km</div><br />\n";
+			temp << "<div><b>Uwagi: </b><br />" << remarks << "</div>\n";
 		}
 		else
 		{
@@ -102,7 +105,7 @@ void trainingcard_panel::render_contents()
 		if (s < 1)
 		{
 			if (s == 0)
-				ImGui::TextUnformatted("Error occured please contact with administrator!");
+				ImGui::TextUnformatted("An error occurred, please contact the administrator!");
 			if (s == -1)
 				ImGui::TextUnformatted("The recording of the training has not been archived, please do not start the next training before manually archiving the file!");
 
@@ -122,8 +125,7 @@ void trainingcard_panel::render_contents()
 	if (start_time_wall.has_value())
 	{
 		std::tm const tm = local_tm(*start_time_wall);
-		std::string rep = "Czas rozpoczęcia: " + std::to_string(tm.tm_year + 1900) + "-" + std::to_string(tm.tm_mon + 1) + "-" + std::to_string(tm.tm_mday) + " " + std::to_string(tm.tm_hour) +
-		                  ":" + std::to_string(tm.tm_min);
+		std::string rep = std::format("Czas rozpoczęcia: {}-{}-{} {}:{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
 		ImGui::TextUnformatted(rep.c_str());
 	}
 
@@ -160,8 +162,7 @@ void trainingcard_panel::render_contents()
 		{
 			start_time_wall = std::time(nullptr);
 			std::tm const tm = local_tm(*start_time_wall);
-			recording_timestamp = std::to_string(tm.tm_year + 1900) + std::to_string(tm.tm_mon + 1) + std::to_string(tm.tm_mday) + std::to_string(tm.tm_hour) + std::to_string(tm.tm_min) + "_" +
-			                      std::string(trainee_name.c_str()) + "_" + std::string(instructor_name.c_str());
+			recording_timestamp = std::format("{}{}{}{}{}_{}_{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, trainee_name.c_str(), instructor_name.c_str());
 
 			int ret = StartRecording();
 			if (ret != 1)
@@ -177,11 +178,11 @@ void trainingcard_panel::render_contents()
 		{
 			state.store(2);
 			if (simulation::Trains.sequence().size() > 0)
-				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->MoverParameters->DistCounter);
+				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->physics->DistCounter());
 
 			if (save_thread.joinable())
 				save_thread.join();
-			save_thread = std::thread(&trainingcard_panel::save_thread_func, this);
+			save_thread = std::jthread(&trainingcard_panel::save_thread_func, this);
 			ImGui::OpenPopup("Zapisywanie danych");
 		}
 	}

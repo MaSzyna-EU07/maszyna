@@ -13,23 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorPreviews.hpp"
+#include "editor/editorScatter.hpp"
+#include "utilities/transparenthash.h"
 
 #include <functional>
-/*
-// helper, associated bool is set when the primary value was changed and expects processing at the observer's leisure
-template<typename Type_>
-using changeable = std::pair<Type_, bool>;
 
-// helper, holds a set of changeable properties for a scene node
-struct item_properties {
-
-    scene::basic_node const *node { nullptr }; // properties' owner
-
-    changeable<std::string> name {};
-    changeable<glm::dvec3> location {};
-    changeable<glm::vec3> rotation {};
-};
-*/
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
 struct include_selection
@@ -63,9 +51,16 @@ class itemproperties_panel : public ui_panel
 	// panel content without the window, also drawn inside the toolset window
 	void render_body();
 
+	// told of each change of the model made here, once for a whole drag of a field, to keep it in the history: the model still has
+	// the place, the angles and the scale it had, Name is the name it had
+	std::function<void(TAnimModel &Model, std::string const &Name)> onChange;
+
   private:
 	// methods
 	void update_group();
+	// called after each field of the transform; Changed: the field has a new value, about to be given to the model. tells of it,
+	// once for the drag or the typing it's a part of, and returns Changed
+	bool edited(TAnimModel &Model, bool const Changed);
 	bool render_group();
 	// renders DragFloat3/DragScalarN widgets for position, rotation and scale
 	// of the currently bound TAnimModel; no-op for other node subclasses.
@@ -81,6 +76,7 @@ class itemproperties_panel : public ui_panel
 	char m_namebuffer[128]{}; // name of the node, as shown and typed in
 	bool m_nameactive{false}; // the name is being typed in
 	std::string m_nameissue; // why the name typed in wasn't taken
+	bool editTold{false}; // the drag or the typing going on in a field of the transform has been told of
 	include_selection *m_include{nullptr}; // include of a scenery template bound to the panel
 	scene::group_handle m_grouphandle{null_handle}; // scene group bound to the panel
 	std::string m_groupprefix;
@@ -111,12 +107,37 @@ class brush_object_list
   public:
 	void render_options(nodebank_panel &Bank);
 
+	// one model where clicked, or many in the circle of the brush while the button is held
+	enum class kind
+	{
+		single,
+		multi,
+	};
+
 	// class use
 	std::vector<std::string> Objects; // manual list, used when source is set to manual
 	std::string *GetRandomObject();
 	bool useRandom = {false};
 	model_set_ref source;
-	float spacing{1.0f};
+	// the many put in the circle along the path of the cursor, or along a line clicked on the ground point by point
+	enum class shape
+	{
+		circle,
+		along_line,
+	};
+
+	kind way{kind::multi};
+	shape stroke{shape::circle};
+	scatter::dab_settings dab; // the circle of the many and how they fill it
+	scatter::line_settings line; // the band along the line and how it's filled
+	scatter::look_settings look; // the turn and the scale of each model
+
+  private:
+	void render_look();
+	// the settings of the stroke of many models
+	void render_dab();
+	// the settings of the many along a line
+	void render_line();
 };
 
 class nodebank_panel : public ui_panel
@@ -142,8 +163,6 @@ class nodebank_panel : public ui_panel
 	const std::string *get_active_template();
 	// nodebank groups (collapsing headers), in file order; entries listed before the first header form an unnamed group
 	std::vector<std::string> group_names() const;
-	// node templates of the group with specified index (as returned by group_names())
-	std::vector<std::string> group_templates(std::size_t const Group) const;
 
 	// model sets (user-defined sets and node bank groups)
 	// combo selecting a set. Manuallabel names the tool's own hand-made list; nullptr hides that choice. returns: true on change
@@ -201,7 +220,7 @@ class nodebank_panel : public ui_panel
 	std::unique_ptr<editor_previews::image_cache> m_previews;
 	std::unique_ptr<editor_previews::image_cache> m_largepreviews; // a few, for the popup
 	bool m_previewfolder{false}; // the generator was run, there's the folder of the images
-	std::unordered_map<std::string, std::string> m_templatepreviews; // images of the node definitions by their text, for the model sets
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_templatepreviews; // images of the node definitions by their text, for the model sets
 	// the group of the node bank shown, by its place among the groups; scenery_templates for the scenery templates
 	static int constexpr scenery_templates{-1};
 	int m_category{0};
@@ -278,6 +297,46 @@ class includes_panel : public ui_panel
 	bool m_loaded{false};
 	std::string m_status;
 	bool m_statuserror{false};
+};
+
+// memory cells of the scenery: looked up by name or text, with what's in them, which can be set by hand while the scenery runs
+class memcells_panel : public ui_panel
+{
+
+  public:
+	memcells_panel(std::string const &Name, bool const Isopen) : ui_panel(Name, Isopen) {}
+
+	void render() override;
+	// panel content without the window, also drawn in the debug panel of the driver mode
+	void render_body();
+
+	// moves the camera to specified node; provided by the editor mode
+	std::function<void(scene::basic_node *)> focus;
+	// height of the list, 0: it takes what the window has left
+	float listheight{0.0f};
+
+  private:
+	// methods
+	void render_list();
+	// a row of the list, for the cell
+	void renderListRow(TMemCell *Cell);
+	void render_cell();
+	void select(TMemCell *Cell);
+	// members
+	char m_filter[128]{};
+	bool m_searchtext{true}; // the filter is looked for in the texts of the cells as well as in their names
+	std::vector<TMemCell *> m_sorted; // all cells, in the order of their names
+	std::vector<TMemCell *> m_listed; // the ones matching the filter
+	std::string m_listedfilter; // filter the list was made for
+	double m_listedtime{-1.0}; // when it was made; the texts change, so it's made again now and then
+	TMemCell *m_selected{nullptr};
+	char m_text[256]{}; // what's going to be put in the selected cell
+	double m_value1{0.0};
+	double m_value2{0.0};
+	bool m_settext{true};
+	bool m_setvalue1{true};
+	bool m_setvalue2{true};
+	bool m_add{false}; // the values are added to what the cell holds, the way an event with the add mode does
 };
 
 class functions_panel : public ui_panel

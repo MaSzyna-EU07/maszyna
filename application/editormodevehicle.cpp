@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <optional>
 #include <limits>
+#include <format>
 
 namespace
 {
@@ -48,7 +49,7 @@ ImTextureID vehicle_mini(ui::skin_set &Skin, std::set<ui::skin_set const *> &Ask
 {
 	if (false == static_cast<bool>(Skin.mini))
 		return 0;
-	if (Asked.count(&Skin) == 0)
+	if (false == Asked.contains(&Skin))
 	{
 		if (Loads >= 4)
 			return 0;
@@ -129,7 +130,8 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 	bezier const curve{Track.m_paths[Path]};
 	auto const parameter{nearest_on(Track, Path, Point)};
 	int const count{64};
-	double length{0.0}, total{0.0};
+	double length{0.0};
+	double total{0.0};
 	auto previous{curve.point(0.0)};
 	for (int k = 1; k <= count; ++k)
 	{
@@ -144,6 +146,61 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 		previous = next;
 	}
 	return std::clamp(length * Track.Length() / std::max(total, 1e-6), 0.0, Track.Length());
+}
+
+std::vector<std::string> trainset_text(std::string const &trackname, char const *timetable_text, double const offset, double const velocity, bool const against, std::string const &nodes)
+{
+	std::string timetable{timetable_text};
+	std::erase_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; });
+	std::vector<std::string> lines;
+	lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + trackname + " " + to_string(offset, 2) + " " + to_string(velocity, 0));
+	if (against)
+		lines.emplace_back("reversed");
+	std::istringstream stream{nodes};
+	for (std::string line; std::getline(stream, line);)
+		if (false == line.empty())
+			lines.push_back(line);
+	lines.emplace_back("endtrainset");
+	return lines;
+}
+
+// what is told once the trainset stands on the track
+std::string placed_status(std::string const &head, int const behind, std::string const &trackname)
+{
+	if (behind > 0)
+		return format(STR_P("%s and %d vehicle behind it stand on %s", "%s and %d vehicles behind it stand on %s", behind), head.c_str(), behind, trackname.c_str());
+	return format(STR_C("%s stands on %s"), head.c_str(), trackname.c_str());
+}
+
+std::string unused_vehicle_name(std::string const &stem, std::vector<std::string> const &names)
+{
+	std::string name;
+	for (int index = 1; index < 10000; ++index)
+	{
+		name = ToLower(std::format("editor_{}_{}", stem, index));
+		if (simulation::Vehicles.find(name) == nullptr && std::ranges::find(names, name) == names.end())
+			break;
+	}
+	return name;
+}
+
+template <typename Tool, typename Vehicles>
+void describe_placement(Tool &tool, std::string const &head, Vehicles const &vehicles, double const offset, bool const against, std::string const &nodes)
+{
+	auto const trackname{name_of(*tool.track)};
+	auto const behind{static_cast<int>(vehicles.size()) - 1};
+	tool.status = placed_status(head, behind, trackname);
+	if (tool.write && tool.track->name().empty())
+		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
+	else if (tool.write)
+	{
+		typename Tool::trainset entry{head, tool.track->name(), trainset_text(tool.track->name(), tool.timetable.data(), offset, tool.velocity, against, nodes)};
+		tool.trainsets.push_back(std::move(entry));
+		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
+	}
+	else
+		tool.status += ". " + std::string{STR_C("Only to drive, it isn't written to the scenery")};
+	WriteLog("Editor: " + tool.status, logtype::generic);
 }
 
 } // namespace
@@ -169,7 +226,7 @@ bool vehicle_tool::place()
 	{
 		if (tool.vehicle == nullptr || tool.skin == nullptr)
 			return false;
-		train.push_back({tool.vehicle, tool.skin, false});
+		train.emplace_back(tool.vehicle, tool.skin, false);
 	}
 	auto const path{tool.track->eType == tt_Switch ? path_under(*tool.track, tool.point) : 0};
 	if (tool.track->eType == tt_Switch && tool.track->GetSwitchState() != path)
@@ -183,13 +240,7 @@ bool vehicle_tool::place()
 	{
 		auto const &item{train[i]};
 		auto const stem{item.vehicle->path.stem().generic_string()};
-		std::string name;
-		for (int index = 1; index < 10000; ++index)
-		{
-			name = ToLower("editor_" + stem + "_" + std::to_string(index));
-			if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
-				break;
-		}
+		auto const name{unused_vehicle_name(stem, names)};
 		names.push_back(name);
 		auto const leads{i == 0};
 		if (leads)
@@ -205,32 +256,57 @@ bool vehicle_tool::place()
 	}
 	tool.placed = head;
 	m_guide.first_step_done(editor_first_step::drive);
-	auto const trackname{name_of(*tool.track)};
-	auto const behind{static_cast<int>(vehicles.size()) - 1};
-	tool.status = behind > 0 ? format(STR_P("%s and %d vehicle behind it stand on %s", "%s and %d vehicles behind it stand on %s", behind), head.c_str(), behind, trackname.c_str()) : format(STR_C("%s stands on %s"), head.c_str(), trackname.c_str());
-	if (tool.write && tool.track->name().empty())
-		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
-	else if (tool.write)
-	{
-		std::string timetable{tool.timetable};
-		timetable.erase(std::remove_if(timetable.begin(), timetable.end(), [](unsigned char const Character) { return std::isspace(Character) != 0; }), timetable.end());
-		vehicle_state::trainset entry{head, tool.track->name(), {}};
-		entry.lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + tool.track->name() + " " + to_string(offset, 2) + " " + to_string(tool.velocity, 0));
-		if (against)
-			entry.lines.push_back("reversed");
-		std::istringstream lines{nodes};
-		for (std::string line; std::getline(lines, line);)
-			if (false == line.empty())
-				entry.lines.push_back(line);
-		entry.lines.push_back("endtrainset");
-		tool.trainsets.push_back(std::move(entry));
-		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
-	}
-	else
-		tool.status += ". " + std::string{STR_C("Only to drive, it isn't written to the scenery")};
-	WriteLog("Editor: " + tool.status, logtype::generic);
+	describe_placement(tool, head, vehicles, offset, against, nodes);
 	return true;
 }
+
+namespace
+{
+
+// the skins of the bank listed: the first kVehicleList of the ones whose label or search text holds Text, and how many hold it
+struct skins_found
+{
+	std::vector<std::pair<std::shared_ptr<ui::vehicle_desc>, std::shared_ptr<ui::skin_set>>> listed;
+	std::size_t total{0};
+};
+
+bool skin_matches(ui::vehicle_desc const &Vehicle, ui::skin_set const &Skin, std::string const &Text)
+{
+	return Text.empty() || ToLower(skin_label(Vehicle, Skin)).find(Text) != std::string::npos || (Skin.meta != nullptr && Skin.meta->search_lowered.find(Text) != std::string::npos);
+}
+
+skins_found find_skins(ui::vehicles_bank const &Bank, std::string const &Text, bool const ControllableOnly)
+{
+	skins_found found;
+	for (auto const &[path, vehicle] : Bank.vehicles)
+	{
+		if (vehicle == nullptr || (ControllableOnly && false == vehicle->controllable))
+			continue;
+		for (auto const &skin : vehicle->matching_skinsets)
+		{
+			if (skin == nullptr || false == skin_matches(*vehicle, *skin, Text))
+				continue;
+			++found.total;
+			if (found.listed.size() < kVehicleList)
+				found.listed.emplace_back(vehicle, skin);
+		}
+	}
+	return found;
+}
+
+// a button of the vehicle picked in the train, followed on the same line
+bool picked_button(char const *Label, bool const Enabled, char const *Tooltip)
+{
+	ImGui::BeginDisabled(false == Enabled);
+	auto const pressed{ImGui::Button(STR_C(Label))};
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C(Tooltip));
+	ImGui::SameLine();
+	return pressed;
+}
+
+} // namespace
 
 void vehicle_tool::render_options()
 {
@@ -251,28 +327,32 @@ void vehicle_tool::render_options()
 		tool.bank = std::make_shared<ui::vehicles_bank>();
 		tool.bank->scan_textures();
 	}
-	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##vehiclesearch", STR_C("search: name, series, skin"), tool.search, sizeof(tool.search));
-	ImGui::Checkbox(STR_C("Only the ones with a cab"), &tool.controllable_only);
-	std::string const text{ToLower(tool.search)};
-	std::vector<std::pair<std::shared_ptr<ui::vehicle_desc>, std::shared_ptr<ui::skin_set>>> listed;
-	std::size_t total{0};
-	for (auto const &[path, vehicle] : tool.bank->vehicles)
-	{
-		if (vehicle == nullptr || (tool.controllable_only && false == vehicle->controllable))
-			continue;
-		for (auto const &skin : vehicle->matching_skinsets)
-		{
-			if (skin == nullptr)
-				continue;
-			if (false == text.empty() && ToLower(skin_label(*vehicle, *skin)).find(text) == std::string::npos && (skin->meta == nullptr || skin->meta->search_lowered.find(text) == std::string::npos))
-				continue;
-			++total;
-			if (listed.size() < kVehicleList)
-				listed.emplace_back(vehicle, skin);
-		}
-	}
 	int loads{0};
+	render_vehicle_list(loads);
+
+	// the train as a picture, the head on the left; a click on a vehicle shows its buttons
+	ImGui::SeparatorText(STR_C("Train"));
+	if (tool.consist.empty())
+		ImGui::TextDisabled("%s", STR_C("No vehicles yet: pick one from the list and add it"));
+	else
+		render_train(loads);
+
+	render_placing();
+	if (tool.trainsets.empty())
+		return;
+	render_trainsets();
+}
+
+void vehicle_tool::render_vehicle_list(int &Loads)
+{
+	auto &tool{m_vehicle};
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputTextWithHint("##vehiclesearch", STR_C("search: name, series, skin"), tool.search.data(), tool.search.size());
+	item_tooltip("Lists only the vehicles whose name, series or skin holds this text");
+	ImGui::Checkbox(STR_C("Only the ones with a cab"), &tool.controllable_only);
+	item_tooltip("Lists only the vehicles that can be driven from a cab");
+	std::string const text{ToLower(tool.search.data())};
+	auto const [listed, total]{find_skins(*tool.bank, text, tool.controllable_only)};
 	auto const line{ImGui::GetTextLineHeight()};
 	auto const box{ImVec2(std::round(ImGui::GetFontSize() * 7.0f), std::round(line * 2.0f))};
 	ImGui::BeginChild("##vehicles", ImVec2(0.0f, (box.y + ImGui::GetStyle().ItemSpacing.y) * 5.5f + 6.0f), ImGuiChildFlags_Borders);
@@ -286,12 +366,13 @@ void vehicle_tool::render_options()
 			tool.vehicle = vehicle;
 			tool.skin = skin;
 			if (ImGui::IsMouseDoubleClicked(0))
-				tool.consist.push_back({vehicle, skin, false});
+				tool.consist.emplace_back(vehicle, skin, false);
 		}
+		item_tooltip("Picks this vehicle; a double click adds it to the end of the train");
 		if (ImGui::IsItemVisible())
 		{
 			auto &draw{*ImGui::GetWindowDrawList()};
-			draw_mini(draw, vehicle_mini(*skin, tool.minis, loads), skin->mini.size(), ImVec2(low.x + 2.0f, low.y + 1.0f), ImVec2(low.x + box.x, low.y + box.y - 1.0f), false);
+			draw_mini(draw, vehicle_mini(*skin, tool.minis, Loads), skin->mini.size(), ImVec2(low.x + 2.0f, low.y + 1.0f), ImVec2(low.x + box.x, low.y + box.y - 1.0f), false);
 			auto const left{low.x + box.x + ImGui::GetStyle().ItemSpacing.x};
 			auto const right{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x};
 			draw.PushClipRect(ImVec2(left, low.y), ImVec2(right, low.y + box.y), true);
@@ -307,96 +388,101 @@ void vehicle_tool::render_options()
 	if (tool.vehicle != nullptr && tool.skin != nullptr)
 	{
 		if (ImGui::Button(format(STR_C("Add %s to the train"), skin_name(*tool.skin).c_str()).c_str(), ImVec2(-1.0f, 0.0f)))
-			tool.consist.push_back({tool.vehicle, tool.skin, false});
+			tool.consist.emplace_back(tool.vehicle, tool.skin, false);
 		item_tooltip("A double click on the list adds it too");
 	}
+}
 
-	// the train as a picture, the head on the left; a click on a vehicle shows its buttons
-	ImGui::SeparatorText(STR_C("Train"));
-	if (tool.consist.empty())
-		ImGui::TextDisabled("%s", STR_C("No vehicles yet: pick one from the list and add it"));
-	else
+void vehicle_tool::render_train(int &Loads)
+{
+	auto &tool{m_vehicle};
+	auto const line{ImGui::GetTextLineHeight()};
+	auto const height{std::round(line * 1.8f)};
+	auto const width_of = [&](ui::skin_set const &Skin) {
+		auto const size{Skin.mini.size()};
+		return size.y > 0 ? std::round(height * size.x / size.y) : height * 3.0f;
+	};
+	float total_width{0.0f};
+	for (auto const &item : tool.consist)
+		total_width += width_of(*item.skin) + 2.0f;
+	auto const scrolled{total_width > ImGui::GetContentRegionAvail().x};
+	ImGui::BeginChild("##train", ImVec2(0.0f, height + 6.0f + (scrolled ? ImGui::GetStyle().ScrollbarSize : 0.0f)), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+	auto &draw{*ImGui::GetWindowDrawList()};
+	for (std::size_t i = 0; i < tool.consist.size(); ++i)
 	{
-		auto const height{std::round(line * 1.8f)};
-		auto const width_of = [&](ui::skin_set const &Skin) {
-			auto const size{Skin.mini.size()};
-			return size.y > 0 ? std::round(height * size.x / size.y) : height * 3.0f;
-		};
-		float total_width{0.0f};
-		for (auto const &item : tool.consist)
-			total_width += width_of(*item.skin) + 2.0f;
-		auto const scrolled{total_width > ImGui::GetContentRegionAvail().x};
-		ImGui::BeginChild("##train", ImVec2(0.0f, height + 6.0f + (scrolled ? ImGui::GetStyle().ScrollbarSize : 0.0f)), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
-		auto &draw{*ImGui::GetWindowDrawList()};
-		for (std::size_t i = 0; i < tool.consist.size(); ++i)
+		auto const &item{tool.consist[i]};
+		auto const width{width_of(*item.skin)};
+		if (i > 0)
+			ImGui::SameLine(0.0f, 2.0f);
+		ImGui::PushID(static_cast<int>(i));
+		auto const low{ImGui::GetCursorScreenPos()};
+		auto const index{static_cast<int>(i)};
+		if (ImGui::InvisibleButton("##car", ImVec2(width, height + 4.0f)))
+			tool.picked = tool.picked == index ? -1 : index;
+		if (ImGui::IsItemHovered())
 		{
-			auto &item{tool.consist[i]};
-			auto const width{width_of(*item.skin)};
-			if (i > 0)
-				ImGui::SameLine(0.0f, 2.0f);
-			ImGui::PushID(static_cast<int>(i));
-			auto const low{ImGui::GetCursorScreenPos()};
-			if (ImGui::InvisibleButton("##car", ImVec2(width, height + 4.0f)))
-				tool.picked = tool.picked == static_cast<int>(i) ? -1 : static_cast<int>(i);
-			if (ImGui::IsItemHovered())
-			{
-				auto const vehicle{item.skin->vehicle.lock()};
-				ImGui::SetTooltip("%d. %s", static_cast<int>(i + 1), vehicle != nullptr ? skin_label(*vehicle, *item.skin).c_str() : item.skin->skin.c_str());
-			}
-			if (tool.picked == static_cast<int>(i) || ImGui::IsItemHovered())
-				draw.AddRectFilled(low, ImVec2(low.x + width, low.y + height + 4.0f), tool.picked == static_cast<int>(i) ? family_colour(0, 0.45f) : ImGui::GetColorU32(ImGuiCol_FrameBgHovered), 3.0f);
-			draw_mini(draw, vehicle_mini(*item.skin, tool.minis, loads), item.skin->mini.size(), ImVec2(low.x, low.y + 2.0f), ImVec2(low.x + width, low.y + height + 2.0f), item.turned);
-			ImGui::PopID();
+			auto const vehicle{item.skin->vehicle.lock()};
+			ImGui::SetTooltip("%d. %s", static_cast<int>(i + 1), vehicle != nullptr ? skin_label(*vehicle, *item.skin).c_str() : item.skin->skin.c_str());
 		}
-		ImGui::EndChild();
-		if (tool.picked >= static_cast<int>(tool.consist.size()))
-			tool.picked = -1;
-		if (tool.picked >= 0)
-		{
-			auto const i{static_cast<std::size_t>(tool.picked)};
-			auto &item{tool.consist[i]};
-			ImGui::Text("%d. %s", tool.picked + 1, skin_name(*item.skin).c_str());
-			auto const button = [](char const *Label, bool const Enabled, char const *Tooltip) {
-				ImGui::BeginDisabled(false == Enabled);
-				auto const pressed{ImGui::Button(STR_C(Label))};
-				ImGui::EndDisabled();
-				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-					ImGui::SetTooltip("%s", STR_C(Tooltip));
-				ImGui::SameLine();
-				return pressed;
-			};
-			auto const forward{button("Forward", i > 0, "Moves it one place towards the head")};
-			auto const back{button("Back", i + 1 < tool.consist.size(), "Moves it one place towards the end")};
-			auto const turn{button("Turn around", true, "Turned around in the train")};
-			auto const remove{button("Remove", true, "Takes it out of the train")};
-			ImGui::NewLine();
-			if (forward)
-			{
-				std::swap(tool.consist[i], tool.consist[i - 1]);
-				--tool.picked;
-			}
-			else if (back)
-			{
-				std::swap(tool.consist[i], tool.consist[i + 1]);
-				++tool.picked;
-			}
-			else if (turn)
-				item.turned = !item.turned;
-			else if (remove)
-			{
-				tool.consist.erase(tool.consist.begin() + static_cast<std::ptrdiff_t>(i));
-				tool.picked = -1;
-			}
-		}
-		else
-			ImGui::TextDisabled(STR_P("%d vehicle, the head on the left: click it to move it, turn it or remove it", "%d vehicles, the head on the left: click one to move it, turn it or remove it", static_cast<long long>(tool.consist.size())), static_cast<int>(tool.consist.size()));
-		if (ImGui::SmallButton(STR_C("Empty the train")))
-		{
-			tool.consist.clear();
-			tool.picked = -1;
-		}
+		if (tool.picked == index || ImGui::IsItemHovered())
+			draw.AddRectFilled(low, ImVec2(low.x + width, low.y + height + 4.0f), tool.picked == index ? family_colour(0, 0.45f) : ImGui::GetColorU32(ImGuiCol_FrameBgHovered), 3.0f);
+		draw_mini(draw, vehicle_mini(*item.skin, tool.minis, Loads), item.skin->mini.size(), ImVec2(low.x, low.y + 2.0f), ImVec2(low.x + width, low.y + height + 2.0f), item.turned);
+		ImGui::PopID();
 	}
+	ImGui::EndChild();
+	render_train_buttons();
+}
 
+void vehicle_tool::render_train_buttons()
+{
+	auto &tool{m_vehicle};
+	if (tool.picked >= static_cast<int>(tool.consist.size()))
+		tool.picked = -1;
+	if (tool.picked >= 0)
+		render_picked();
+	else
+		ImGui::TextDisabled(STR_P("%d vehicle, the head on the left: click it to move it, turn it or remove it", "%d vehicles, the head on the left: click one to move it, turn it or remove it", static_cast<long long>(tool.consist.size())), static_cast<int>(tool.consist.size()));
+	if (ImGui::SmallButton(STR_C("Empty the train")))
+	{
+		tool.consist.clear();
+		tool.picked = -1;
+	}
+	item_tooltip("Takes all the vehicles out of the train");
+}
+
+void vehicle_tool::render_picked()
+{
+	auto &tool{m_vehicle};
+	auto const i{static_cast<std::size_t>(tool.picked)};
+	auto &item{tool.consist[i]};
+	ImGui::Text("%d. %s", tool.picked + 1, skin_name(*item.skin).c_str());
+	auto const forward{picked_button("Forward", i > 0, "Moves it one place towards the head")};
+	auto const back{picked_button("Back", i + 1 < tool.consist.size(), "Moves it one place towards the end")};
+	auto const turn{picked_button("Turn around", true, "Turned around in the train")};
+	auto const remove{picked_button("Remove", true, "Takes it out of the train")};
+	ImGui::NewLine();
+	if (forward)
+	{
+		std::swap(tool.consist[i], tool.consist[i - 1]);
+		--tool.picked;
+	}
+	else if (back)
+	{
+		std::swap(tool.consist[i], tool.consist[i + 1]);
+		++tool.picked;
+	}
+	else if (turn)
+		item.turned = !item.turned;
+	else if (remove)
+	{
+		tool.consist.erase(tool.consist.begin() + static_cast<std::ptrdiff_t>(i));
+		tool.picked = -1;
+	}
+}
+
+void vehicle_tool::render_placing()
+{
+	auto &tool{m_vehicle};
 	ImGui::SeparatorText(STR_C("On the track"));
 	if (ImGui::Button(STR_C("Turn the train around")))
 		tool.facing = -tool.facing;
@@ -404,15 +490,19 @@ void vehicle_tool::render_options()
 	segmented("driver", tool.driver,
 	          {{0, STR_C("With a driver, to drive"), "The train can be driven or run by the AI at once"}, {1, STR_C("Nobody, parked"), "The vehicles stand braked, without a crew"}});
 	toggle_chips("vehiclewrite", {{STR_C("Write to the scenery as a trainset"), &tool.write, "On: the trainset is written to the scenery on save (Ctrl+S). Off: only to drive now, gone when the scenery is loaded again"}});
-	if (tool.write && ImGui::TreeNode(STR_C("More settings")))
+	auto const more{tool.write && ImGui::TreeNode(STR_C("More settings"))};
+	if (tool.write)
+		item_tooltip("The timetable of the trainset written to the scenery and its speed at the start");
+	if (more)
 	{
 		if (begin_fields("##vehiclefields", 0.45f))
 		{
 			field_row("Timetable##trainset");
-			ImGui::InputText("##vehicletimetable", tool.timetable, sizeof(tool.timetable));
+			ImGui::InputText("##vehicletimetable", tool.timetable.data(), tool.timetable.size());
 			item_tooltip("The timetable the train runs by; none: no timetable, it waits for orders");
 			field_row("Speed at the start (km/h)");
 			ImGui::DragScalar("##vehiclevelocity", ImGuiDataType_Double, &tool.velocity, 1.0f, nullptr, nullptr, "%.0f");
+			item_tooltip("The speed the trainset runs at when the scenery starts, 0 to 400 km/h. Drag or double click to type");
 			tool.velocity = std::clamp(tool.velocity, 0.0, 400.0);
 			ImGui::EndTable();
 		}
@@ -431,11 +521,15 @@ void vehicle_tool::render_options()
 			Global.editor_enter_vehicle = tool.placed;
 			tool.leave = true;
 		}
+		item_tooltip("Places the trainset as Place does and takes you into it to drive it");
 	}
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
-	if (tool.trainsets.empty())
-		return;
+}
+
+void vehicle_tool::render_trainsets()
+{
+	auto &tool{m_vehicle};
 	ImGui::Separator();
 	ImGui::TextDisabled(STR_P("%d trainset to write on save:", "%d trainsets to write on save:", static_cast<long long>(tool.trainsets.size())), static_cast<int>(tool.trainsets.size()));
 	std::optional<std::size_t> drop;

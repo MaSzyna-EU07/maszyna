@@ -1,0 +1,39 @@
+#pragma once
+
+#include "world/catenary_arcing.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace test
+{
+
+// what the code under test told the instances, the vehicles and the moths, a line for each call in the order they came
+std::vector<std::string> &light_calls();
+
+// the snow TTrack::snow_at() says lies on every track, m
+double &snow_on_tracks();
+
+// the time of the simulation Timer::GetTime() says, s
+double &simulation_time();
+
+// the arcs of the catenary there are now
+std::vector<catenary_arcing::arc> &catenary_arcs();
+
+// a value of the settings changed for the life of the object
+template <typename Type_>
+class setting
+{
+  public:
+	setting(Type_ &Setting, Type_ Value) : m_setting{Setting}, m_before{std::exchange(Setting, std::move(Value))} {}
+	~setting() { m_setting = m_before; }
+	setting(setting const &) = delete;
+	setting &operator=(setting const &) = delete;
+
+  private:
+	Type_ &m_setting;
+	Type_ m_before;
+};
+
+} // namespace test

@@ -61,6 +61,8 @@ class editor_road
 		std::vector<std::pair<roadpoint_node *, roadpoint_node::state>> points; // crossings and traffic points with what they were like before
 		std::vector<roadpoint_node *> points_created;
 		std::vector<roadpoint_node *> points_removed;
+		// only the looks of the pieces were changed, their lanes weren't: it's taken back the same way, with the lanes left alone
+		bool look_only{false};
 
 		bool empty() const
 		{
@@ -90,6 +92,12 @@ class editor_road
 	static std::vector<road_node *> create(std::vector<road_node::state> const &States);
 	// replaces definitions of the pieces and makes their lanes and geometry anew
 	static void apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
+	// true if what's standing along specified piece can be changed: unlike can_edit() it doesn't mind vehicles on the road,
+	// as their lanes stay. optionally explains why it can't
+	static bool can_restyle(road_node const &Road, std::string *Reason = nullptr);
+	// replaces definitions of the pieces which differ from the present ones in nothing the lanes are made of (the barriers),
+	// and makes their geometry anew. the lanes, what they're joined with and what holds on to them are left alone
+	static void apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes);
 	// replaces definitions of the junctions, and makes their geometry and the ways through them anew
 	static void apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes);
 	// takes the pieces out of the scenery. they're kept around, so they can be brought back
@@ -142,11 +150,14 @@ class editor_road
 	// width shared by all lanes of the road at specified value of the curve parameter of its axis. returns: false if the lanes differ in width
 	static bool lane_width(road_node::state const &State, double const T, float &Width);
 	// lays out a junction for a road leaving the side of specified piece at specified value of the curve parameter of its axis.
-	// Direction: the way the road leaves; Incoming, Outgoing: lanes of that road leading into the junction and out of it.
+	// Direction: the way the road leaves; Incoming, Outgoing: lanes of that road leading into the junction and out of it;
+	// Type: what that road is made of, which sets how sharp an angle it can leave at.
 	// nothing is changed until the result is carried out. returns: false if it can't be done, with the reason in Error
-	static bool branch_from(road_node &Road, double const T, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, branch &Result, std::string &Error);
+	static bool branch_from(road_node &Road, double const T, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, road_surface_type const Type, branch &Result,
+	                        std::string &Error);
 	// the same for a road leaving a junction between its arms, which gives the junction another arm
-	static bool branch_from(junction_node &Junction, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, branch &Result, std::string &Error);
+	static bool branch_from(junction_node &Junction, glm::dvec2 const &Direction, int const Incoming, int const Outgoing, float const Width, road_surface_type const Type, branch &Result,
+	                        std::string &Error);
 	// makes the junction laid out for a branch, or gives the existing one its new arm, and cuts the roads to fit. what it does is added to Record.
 	// returns: the junction
 	static junction_node *carry_out(branch const &Branch, record &Record);
@@ -156,8 +167,12 @@ class editor_road
 	static loose_end find_end(glm::dvec3 const &Point, double const Radius, bool const Junctions = true);
 	// lays out axes of the pieces for a road leading from a point to another. the directions are optional requirements
 	// for the road at its ends; without them it starts straight at the target, with them it bends to meet them.
+	// Type: what the road is made of, which sets how tight it can bend and how short it can be; Halfwidth: of the road on each side
+	// of its axis, which no bend is tighter than (with some room).
 	// returns: the axes in order, or nothing if there's no reasonable road to make, with the reason in Error
-	static std::vector<segment_data> plan(glm::dvec3 const &Start, glm::dvec2 const *Direction, glm::dvec3 const &Target, glm::dvec2 const *Enddirection, bool const Straight, std::string &Error);
+	// Exact: a road off the start a little to the side of straight ahead stays a gentle arc (otherwise under 2% of the span it's made straight)
+	static std::vector<segment_data> plan(glm::dvec3 const &Start, glm::dvec2 const *Direction, glm::dvec3 const &Target, glm::dvec2 const *Enddirection, bool const Straight,
+	                                      road_surface_type const Type, double const Halfwidth, std::string &Error, bool const Exact = false);
 	// cuts the pieces so none is longer than specified
 	static std::vector<segment_data> refine(std::vector<segment_data> const &Pieces, double const Length);
 	// gives a string of pieces a smooth profile running through provided heights.
@@ -173,6 +188,13 @@ class editor_road
 	// Radius: of the axis of that road; Layout: what the road is like. the lanes it has along its axis are the ones the roundabout gets.
 	// Island: what the middle is covered with, "none" to leave the ground showing
 	static std::vector<road_node::state> roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string const &Island);
+	// the tool of the road window (0 select, 1 build, 2 place) Esc leaves. while a road is being drawn, or led out of the side of
+	// a road or a junction, or the selected points are dragged up or down, the tool in use stays and Esc gives that up; with
+	// nothing going on Esc goes back to the selection
+	static constexpr int tool_after_escape(int const Tool, bool const Drawing, bool const Lifting)
+	{
+		return (Drawing || Lifting) ? Tool : 0;
+	}
 
   private:
 	// takes down what depends on the listed pieces and junctions, lets the caller change them, then builds it all again

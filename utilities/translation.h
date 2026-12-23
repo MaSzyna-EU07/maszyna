@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -23,14 +24,17 @@ public:
 	const std::string& lookup_s(const std::string &msg, bool constant = false);
 	const char* lookup_n(const char *singular, const char *plural, long long n);
 
+	// all the translated texts in one, e.g. for the glyphs a font has to have
+	std::string translated_texts() const;
+
 private:
 	bool parse_translation(std::istream &stream);
-	std::string parse_c_literal(const std::string &str);
+	std::string parse_c_literal(const std::string &str) const;
 	std::size_t plural_form(long long n) const;
 
-	std::unordered_map<std::string, std::string> lang_mapping;
+	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> lang_mapping;
 	std::unordered_map<const void*, const void*> pointer_cache;
-	std::unordered_map<std::string, std::vector<std::string>> plural_mapping;
+	std::unordered_map<std::string, std::vector<std::string>, string_hash, std::equal_to<>> plural_mapping;
 	std::unordered_map<const void*, const std::vector<std::string>*> plural_cache;
 };
 

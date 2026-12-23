@@ -60,6 +60,9 @@ public:
     // the node, about to be deleted, leaves its group
     void
         remove( scene::basic_node *Node );
+    // world.regions: takes the event out of its group, for a region of the logic let go of
+    void
+        remove( basic_event *Event );
     // groups made or dissolved in the editor are written anew when the scenery is saved: the definitions of their nodes are
     // taken out of where they are, a group's written as one block between group and endgroup, a dissolved one's nodes each on its own
     bool
@@ -86,7 +89,7 @@ private:
     group_handle
         create_handle();
     bool
-        assign_cross_switch(map::track_switch&sw, std::string &sw_name, const std::string &id, size_t idx);
+        assign_cross_switch(map::track_switch&sw, std::string &sw_name, const std::string &id, size_t idx) const;
     // the node leaves the group it's in
     void
         leave( scene::basic_node *Node );

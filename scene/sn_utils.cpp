@@ -13,75 +13,79 @@ static_assert(sizeof(float) == 4, "Float must be 4 bytes");
 static_assert(sizeof(double) == 8, "Double must be 8 bytes");
 static_assert(-1 == ~0, "Two's complement required");
 
+namespace
+{
+// little endian composition of an integer from raw bytes
+template <typename T, std::size_t N> T composeLittleEndian(std::array<std::byte, N> const &buf)
+{
+	T v{};
+	for (std::size_t i = N; i-- > 0;)
+	{
+		v = static_cast<T>(v << 8 | std::to_integer<T>(buf[i]));
+	}
+	return v;
+}
+} // namespace
+
 // deserialize little endian uint16
 uint16_t sn_utils::ld_uint16(std::istream &s)
 {
-	std::array<uint8_t, 2> buf{};
+	std::array<std::byte, 2> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	auto v = static_cast<uint16_t>(buf[1] << 8 | buf[0]);
-	return v;
+	return composeLittleEndian<uint16_t>(buf);
 }
 
 // deserialize little endian uint32
 uint32_t sn_utils::ld_uint32(std::istream &s)
 {
-	std::array<uint8_t, 4> buf{};
+	std::array<std::byte, 4> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint32_t v = buf[3] << 24 | buf[2] << 16 | buf[1] << 8 | buf[0];
+	uint32_t v = composeLittleEndian<uint32_t>(buf);
 	return v;
 }
 
 // deserialize little endian int32
 int32_t sn_utils::ld_int32(std::istream &s)
 {
-	std::array<uint8_t, 4> buf{};
+	std::array<std::byte, 4> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint32_t v = buf[3] << 24 | buf[2] << 16 | buf[1] << 8 | buf[0];
+	uint32_t v = composeLittleEndian<uint32_t>(buf);
 	return static_cast<int32_t>(v);
 }
 
 // deserialize little endian uint64
 uint64_t sn_utils::ld_uint64(std::istream &s)
 {
-	std::array<uint8_t, 8> buf{};
+	std::array<std::byte, 8> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint64_t v = (uint64_t)buf[7] << 56 | (uint64_t)buf[6] << 48 |
-	             (uint64_t)buf[5] << 40 | (uint64_t)buf[4] << 32 |
-	             (uint64_t)buf[3] << 24 | (uint64_t)buf[2] << 16 |
-	             (uint64_t)buf[1] << 8 | (uint64_t)buf[0];
+	uint64_t v = composeLittleEndian<uint64_t>(buf);
 	return v;
 }
 
 // deserialize little endian int64
 int64_t sn_utils::ld_int64(std::istream &s)
 {
-	std::array<uint8_t, 8> buf{};
+	std::array<std::byte, 8> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint64_t v = (uint64_t)buf[7] << 56 | (uint64_t)buf[6] << 48 |
-	             (uint64_t)buf[5] << 40 | (uint64_t)buf[4] << 32 |
-	             (uint64_t)buf[3] << 24 | (uint64_t)buf[2] << 16 |
-	             (uint64_t)buf[1] << 8 | (uint64_t)buf[0];
+	uint64_t v = composeLittleEndian<uint64_t>(buf);
 	return static_cast<int64_t>(v);
 }
 
 // deserialize little endian ieee754 float32
 float sn_utils::ld_float32(std::istream &s)
 {
-	std::array<uint8_t, 4> buf{};
+	std::array<std::byte, 4> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint32_t v = buf[3] << 24 | buf[2] << 16 | buf[1] << 8 | buf[0];
+	uint32_t v = composeLittleEndian<uint32_t>(buf);
 	return std::bit_cast<float>(v);
 }
 
 // deserialize little endian ieee754 float64
 double sn_utils::ld_float64(std::istream &s)
 {
-	std::array<uint8_t, 8> buf{};
+	std::array<std::byte, 8> buf{};
 	s.read(reinterpret_cast<char *>(buf.data()), buf.size());
-	uint64_t v = (uint64_t)buf[7] << 56 | (uint64_t)buf[6] << 48 |
-		         (uint64_t)buf[5] << 40 | (uint64_t)buf[4] << 32 |
-	             (uint64_t)buf[3] << 24 | (uint64_t)buf[2] << 16 |
-		         (uint64_t)buf[1] << 8 | (uint64_t)buf[0];
+	uint64_t v = composeLittleEndian<uint64_t>(buf);
 	return std::bit_cast<double>(v);
 }
 
@@ -93,12 +97,24 @@ std::string sn_utils::d_str(std::istream &s)
 	char c{};
 	while (true)
 	{
-		s.read(&c, 1);
-		if (c == 0)
+		// a string cut short by the end of the data ends there too
+		if (!s.read(&c, 1) || c == 0)
 			break;
 		r.push_back(c);
 	}
 	return r;
+}
+
+// number of bytes left to read in the stream, 0 if it failed or can't tell
+std::uint64_t sn_utils::remaining(std::istream &s)
+{
+	auto const position{s.tellg()};
+	if (position < 0)
+		return 0;
+	s.seekg(0, std::ios::end);
+	auto const end{s.tellg()};
+	s.seekg(position);
+	return end > position ? static_cast<std::uint64_t>(end - position) : 0;
 }
 
 bool sn_utils::d_bool(std::istream& s)

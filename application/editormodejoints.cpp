@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <tuple>
+#include <array>
 
 namespace
 {
@@ -182,7 +183,7 @@ void joints_tool::joints_start()
 	}
 	std::set<TTrack const *> const queued(state.queue.begin(), state.queue.end());
 	for (auto const &place : m_ground.nmt_track_places(kModelStep))
-		if (place.shapes && queued.count(place.track) > 0)
+		if (place.shapes && queued.contains(place.track))
 		{
 			if (state.places.empty() || state.places.back().track != place.track || state.places.back().path != place.path || state.places.size() - state.runs.back().first >= kModelRun)
 				state.runs.emplace_back(state.places.size(), state.places.size());
@@ -192,42 +193,89 @@ void joints_tool::joints_start()
 	state.model_waiting = false == state.places.empty();
 }
 
-bool joints_tool::joints_model()
+namespace
+{
+
+using routes_by_track = std::map<TTrack const *, std::pair<std::vector<editor_track::route_sample>, std::vector<profile::departure>>>;
+
+// the plan the places of the run take, with the reach of the bridges around them
+void run_box(std::vector<nmt_place> const &places, std::pair<std::size_t, std::size_t> const &Run, glm::dvec2 &Min, glm::dvec2 &Max)
+{
+	Min = glm::dvec2{std::numeric_limits<double>::max()};
+	Max = glm::dvec2{std::numeric_limits<double>::lowest()};
+	for (auto i = Run.first; i < Run.second; ++i)
+	{
+		glm::dvec2 const at{places[i].position.x, places[i].position.z};
+		Min = glm::min(Min, at - kBridgeReach);
+		Max = glm::max(Max, at + kBridgeReach);
+	}
+}
+
+// a place on a bridge or a viaduct the model leaves out isn't off it: the route through its track sampled both ways, the
+// stretches over the model as on a bridge found along it
+bool on_bridge(editor_ground &terrain, nmt_place const &Place, double const shift, routes_by_track &routes)
+{
+	auto found{routes.find(Place.track)};
+	if (found == routes.end())
+	{
+		auto route{editor_track::run_route(*Place.track, kBridgeReach)};
+		auto samples{editor_track::sample_route(route, 1.0)};
+		std::vector<double> chainages;
+		std::vector<double> heights;
+		std::vector<double> ground;
+		for (auto const &sample : samples)
+		{
+			chainages.push_back(sample.chainage);
+			heights.push_back(sample.position.y - route.spans[sample.span].track->rail_height());
+			double height;
+			ground.push_back(terrain.terrain_model().height(sample.position.x, sample.position.z, height) ? height + terrain.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
+		}
+		auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
+		found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
+	}
+	auto const &[samples, spans]{found->second};
+	auto nearest{std::numeric_limits<double>::max()};
+	double at{0.0};
+	for (auto const &sample : samples)
+		if (auto const distance{geometry::plan_distance(sample.position, Place.position)}; distance < nearest)
+		{
+			nearest = distance;
+			at = sample.chainage;
+		}
+	return nearest <= 1.0 && std::ranges::any_of(spans, [&at](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
+}
+
+} // namespace
+
+// all of it asked for once, then the runs looked over in turn as their squares come
+bool joints_tool::joints_model_arrived()
 {
 	auto &state{m_joints};
-	auto const now{ImGui::GetTime()};
-	if (state.model_asked && now - state.model_polled < kModelPoll)
-		return false;
-	state.model_polled = now;
-	auto const box = [&](std::pair<std::size_t, std::size_t> const &Run, glm::dvec2 &Min, glm::dvec2 &Max) {
-		Min = glm::dvec2{std::numeric_limits<double>::max()};
-		Max = glm::dvec2{std::numeric_limits<double>::lowest()};
-		for (auto i = Run.first; i < Run.second; ++i)
-		{
-			glm::dvec2 const at{state.places[i].position.x, state.places[i].position.z};
-			Min = glm::min(Min, at - kBridgeReach);
-			Max = glm::max(Max, at + kBridgeReach);
-		}
-	};
-	glm::dvec2 low, high;
-	// all of it asked for once, then the runs looked over in turn as their squares come
+	glm::dvec2 low;
+	glm::dvec2 high;
 	if (false == state.model_asked)
 	{
 		for (auto const &run : state.runs)
 		{
-			box(run, low, high);
+			run_box(state.places, run, low, high);
 			m_ground.terrain_model().request(low, high);
 		}
 		state.model_asked = true;
 	}
 	while (state.run_next < state.runs.size())
 	{
-		box(state.runs[state.run_next], low, high);
+		run_box(state.places, state.runs[state.run_next], low, high);
 		if (false == m_ground.terrain_model().request(low, high))
 			return false;
 		++state.run_next;
 	}
-	std::vector<double> differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	return true;
+}
+
+// the heights of the places over the model. returns: how far the scenery as a whole lies from the model, when it isn't fitted to it
+double joints_tool::joints_model_differences(std::vector<double> &differences) const
+{
+	auto const &state{m_joints};
 	std::vector<double> known;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
 		if (double height; m_ground.terrain_model().height(state.places[i].position.x, state.places[i].position.z, height))
@@ -238,41 +286,25 @@ bool joints_tool::joints_model()
 	auto shift{0.0};
 	if (false == m_ground.terrain_model_fitted() && false == known.empty())
 	{
-		std::nth_element(known.begin(), known.begin() + known.size() / 2, known.end());
+		std::ranges::nth_element(known, known.begin() + known.size() / 2);
 		if (std::abs(known[known.size() / 2]) > kUnfitted)
 			shift = known[known.size() / 2];
 	}
-	// a place on a bridge or a viaduct the model leaves out isn't off it: the route through its track sampled both ways, the
-	// stretches over the model as on a bridge found along it
-	std::map<TTrack const *, std::pair<std::vector<editor_track::route_sample>, std::vector<profile::departure>>> routes;
-	auto const on_bridge = [&](nmt_place const &Place) {
-		auto found{routes.find(Place.track)};
-		if (found == routes.end())
-		{
-			auto route{editor_track::run_route(*Place.track, kBridgeReach)};
-			auto samples{editor_track::sample_route(route, 1.0)};
-			std::vector<double> chainages, heights, ground;
-			for (auto const &sample : samples)
-			{
-				chainages.push_back(sample.chainage);
-				heights.push_back(sample.position.y - route.spans[sample.span].track->rail_height());
-				double height;
-				ground.push_back(m_ground.terrain_model().height(sample.position.x, sample.position.z, height) ? height + m_ground.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
-			}
-			auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
-			found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
-		}
-		auto const &[samples, spans]{found->second};
-		auto nearest{std::numeric_limits<double>::max()};
-		double at{0.0};
-		for (auto const &sample : samples)
-			if (auto const distance{geometry::plan_distance(sample.position, Place.position)}; distance < nearest)
-			{
-				nearest = distance;
-				at = sample.chainage;
-			}
-		return nearest <= 1.0 && std::any_of(spans.begin(), spans.end(), [&](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
-	};
+	return shift;
+}
+
+bool joints_tool::joints_model()
+{
+	auto &state{m_joints};
+	auto const now{ImGui::GetTime()};
+	if (state.model_asked && now - state.model_polled < kModelPoll)
+		return false;
+	state.model_polled = now;
+	if (false == joints_model_arrived())
+		return false;
+	std::vector differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	auto const shift{joints_model_differences(differences)};
+	routes_by_track routes;
 	// the place of each path the farthest from the model
 	std::map<std::pair<TTrack *, int>, std::size_t> worst;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
@@ -280,7 +312,7 @@ bool joints_tool::joints_model()
 		if (false == std::isfinite(differences[i]))
 			continue;
 		differences[i] -= shift;
-		if (std::abs(differences[i]) <= state.model || (differences[i] > 0.0 && on_bridge(state.places[i])))
+		if (std::abs(differences[i]) <= state.model || (differences[i] > 0.0 && on_bridge(m_ground, state.places[i], shift, routes)))
 			continue;
 		auto const key{std::make_pair(state.places[i].track, state.places[i].path)};
 		auto const found{worst.find(key)};
@@ -306,10 +338,104 @@ bool joints_tool::joints_model()
 	return true;
 }
 
+namespace
+{
+
+using joint_pairs = std::set<std::pair<std::tuple<TTrack const *, int, int>, std::tuple<TTrack const *, int, int>>>;
+
+// whether the pair of the ends is seen for the first time
+bool once(joint_pairs &Seen, std::tuple<TTrack const *, int, int> const &A, std::tuple<TTrack const *, int, int> const &B)
+{
+	return Seen.insert(A < B ? std::make_pair(A, B) : std::make_pair(B, A)).second;
+}
+
+// the end of the other track closer to the end of the track than the nearest one so far
+void take_nearer(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, TTrack *other, double const gap, joints_tool::joint_issue &nearest)
+{
+	if (other == nullptr || other == &Track || false == rail(*other))
+		return;
+	for (int k = 0; k < static_cast<int>(other->m_paths.size()); ++k)
+		for (auto const theirkind : {editor_track::point_kind::start, editor_track::point_kind::end})
+		{
+			editor_track::point_ref const theirs{k, theirkind};
+			auto const distance{glm::distance(position, editor_track::point_position(*other, theirs))};
+			if (distance > gap || distance >= nearest.value)
+				continue;
+			nearest.track = &Track;
+			nearest.point = point;
+			nearest.other = other;
+			nearest.theirs = theirs;
+			nearest.value = distance;
+		}
+}
+
+void check_free_end(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, double const gap, std::vector<joints_tool::joint_issue> &Issues, joint_pairs &Seen, bool const Open)
+{
+	joints_tool::joint_issue nearest;
+	nearest.value = std::numeric_limits<double>::max();
+	for (auto const *section : simulation::Region->sections(position, static_cast<float>(gap)))
+		for (auto const &cell : section->m_cells)
+			for (auto *other : cell.m_directories.paths)
+				take_nearer(Track, point, position, other, gap, nearest);
+	if (nearest.other != nullptr)
+	{
+		if (once(Seen, key_of(&Track, point), key_of(nearest.other, nearest.theirs)))
+		{
+			nearest.type = kind::gap;
+			nearest.position = position;
+			Issues.push_back(nearest);
+		}
+	}
+	else if (Open)
+	{
+		joints_tool::joint_issue open;
+		open.type = kind::open;
+		open.track = &Track;
+		open.point = point;
+		open.position = position;
+		Issues.push_back(open);
+	}
+}
+
+} // namespace
+
+void joints_tool::joint_check(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, std::pair<TTrack *, editor_track::point_ref> const &connection, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen) const
+{
+	auto const &state{m_joints};
+	auto *other{connection.first};
+	auto const &theirs{connection.second};
+	if (false == rail(*other) || false == once(Seen, key_of(&Track, point), key_of(other, theirs)))
+		return;
+	joint_issue issue;
+	issue.track = &Track;
+	issue.point = point;
+	issue.other = other;
+	issue.theirs = theirs;
+	issue.position = position;
+	auto const step{glm::distance(position, editor_track::point_position(*other, theirs))};
+	auto const ours{into(Track, point)};
+	auto const their{into(*other, theirs)};
+	auto const angle{plan_angle(ours, -their)};
+	auto const cant{kGauge * 1000.0 * std::abs(std::sin(glm::radians(roll_into(Track, point) + roll_into(*other, theirs))))};
+	auto const grade{std::abs(grade_of(ours) + grade_of(their)) * 1000.0};
+	auto const add = [&issue, &Issues](kind const Kind, double const Value) {
+		issue.type = Kind;
+		issue.value = Value;
+		Issues.push_back(issue);
+	};
+	if (step > state.step)
+		add(kind::step, step);
+	if (angle > state.angle)
+		add(kind::kink, angle);
+	if (cant > state.cant)
+		add(kind::cant, cant);
+	if (grade > state.grade)
+		add(kind::grade, grade);
+}
+
 void joints_tool::joints_check(TTrack &Track, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen, bool const Open) const
 {
 	auto const &state{m_joints};
-	auto const once = [&](end_key const &A, end_key const &B) { return Seen.insert(A < B ? std::make_pair(A, B) : std::make_pair(B, A)).second; };
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
 	{
 		for (auto const kind_of_end : {editor_track::point_kind::start, editor_track::point_kind::end})
@@ -319,80 +445,11 @@ void joints_tool::joints_check(TTrack &Track, std::vector<joint_issue> &Issues, 
 			auto const connections{editor_track::connected_points(Track, position)};
 			if (connections.empty())
 			{
-				joint_issue nearest;
-				nearest.value = std::numeric_limits<double>::max();
-				for (auto *section : simulation::Region->sections(position, static_cast<float>(state.gap)))
-					for (auto const &cell : section->m_cells)
-						for (auto *other : cell.m_directories.paths)
-						{
-							if (other == nullptr || other == &Track || false == rail(*other))
-								continue;
-							for (int k = 0; k < static_cast<int>(other->m_paths.size()); ++k)
-								for (auto const theirkind : {editor_track::point_kind::start, editor_track::point_kind::end})
-								{
-									editor_track::point_ref const theirs{k, theirkind};
-									auto const distance{glm::distance(position, editor_track::point_position(*other, theirs))};
-									if (distance > state.gap || distance >= nearest.value)
-										continue;
-									nearest.track = &Track;
-									nearest.point = point;
-									nearest.other = other;
-									nearest.theirs = theirs;
-									nearest.value = distance;
-								}
-						}
-				if (nearest.other != nullptr)
-				{
-					if (once(key_of(&Track, point), key_of(nearest.other, nearest.theirs)))
-					{
-						nearest.type = kind::gap;
-						nearest.position = position;
-						Issues.push_back(nearest);
-					}
-				}
-				else if (Open)
-				{
-					joint_issue open;
-					open.type = kind::open;
-					open.track = &Track;
-					open.point = point;
-					open.position = position;
-					Issues.push_back(open);
-				}
+				check_free_end(Track, point, position, state.gap, Issues, Seen, Open);
 				continue;
 			}
 			for (auto const &connection : connections)
-			{
-				auto *other{connection.first};
-				auto const &theirs{connection.second};
-				if (false == rail(*other) || false == once(key_of(&Track, point), key_of(other, theirs)))
-					continue;
-				joint_issue issue;
-				issue.track = &Track;
-				issue.point = point;
-				issue.other = other;
-				issue.theirs = theirs;
-				issue.position = position;
-				auto const step{glm::distance(position, editor_track::point_position(*other, theirs))};
-				auto const ours{into(Track, point)};
-				auto const their{into(*other, theirs)};
-				auto const angle{plan_angle(ours, -their)};
-				auto const cant{kGauge * 1000.0 * std::abs(std::sin(glm::radians(roll_into(Track, point) + roll_into(*other, theirs))))};
-				auto const grade{std::abs(grade_of(ours) + grade_of(their)) * 1000.0};
-				auto const add = [&](kind const Kind, double const Value) {
-					issue.type = Kind;
-					issue.value = Value;
-					Issues.push_back(issue);
-				};
-				if (step > state.step)
-					add(kind::step, step);
-				if (angle > state.angle)
-					add(kind::kink, angle);
-				if (cant > state.cant)
-					add(kind::cant, cant);
-				if (grade > state.grade)
-					add(kind::grade, grade);
-			}
+				joint_check(Track, point, position, connection, Issues, Seen);
 		}
 	}
 }
@@ -408,7 +465,7 @@ void joints_tool::live_update()
 {
 	auto &live{m_live};
 	auto const gone = [](TTrack const *Track) { return Track != nullptr && Track->m_editorremoved; };
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
+	std::erase_if(live.issues, [&gone](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
 	if (live.pending.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right))
 		return;
 	// the joints of a track changed are looked at again, from its side and from the side of the tracks it joins
@@ -425,7 +482,7 @@ void joints_tool::live_update()
 						checked.insert(connection.first);
 	}
 	live.pending.clear();
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
+	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
 	std::set<std::pair<end_key, end_key>> seen;
 	for (auto *track : checked)
 		joints_check(*track, live.issues, seen, false);
@@ -449,7 +506,7 @@ void joints_tool::update()
 		return;
 	if (state.model_waiting && false == joints_model())
 		return;
-	std::stable_sort(state.issues.begin(), state.issues.end(), [](joint_issue const &A, joint_issue const &B) {
+	std::ranges::stable_sort(state.issues, [](joint_issue const &A, joint_issue const &B) {
 		if (A.type != B.type)
 			return A.type < B.type;
 		return std::abs(A.value) > std::abs(B.value);
@@ -474,15 +531,14 @@ void joints_tool::joints_focus(int const Index)
 		return;
 	state.selected = Index;
 	auto const &issue{state.issues[Index]};
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::find(paths.begin(), paths.end(), issue.track) == paths.end() || issue.track->m_editorremoved)
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::find(paths, issue.track) == paths.end() || issue.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(issue.track);
 	m_selection.clear_track_point();
 	m_view.focus_track(*issue.track, issue.point.path, issue.position);
 }
 
-bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed)
+bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const
 {
 	if (Issue.fixed || Issue.type == kind::open || Issue.type == kind::model || Issue.track == nullptr || Issue.other == nullptr || Issue.track->m_editorremoved || Issue.other->m_editorremoved)
 		return false;
@@ -490,30 +546,30 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 		std::string reason;
 		return Track->eType == tt_Normal && editor_track::can_edit_geometry(*Track, reason) && scene::Layers.editable(Track);
 	};
-	TTrack *mover{nullptr};
+	TTrack *physics{nullptr};
 	editor_track::point_ref moved;
 	TTrack *fixed{nullptr};
 	editor_track::point_ref held;
 	if (movable(Issue.track))
 	{
-		mover = Issue.track;
+		physics = Issue.track;
 		moved = Issue.point;
 		fixed = Issue.other;
 		held = Issue.theirs;
 	}
 	else if (movable(Issue.other) && (Issue.type != kind::gap || false == editor_track::is_connected(*Issue.other, Issue.theirs)))
 	{
-		mover = Issue.other;
+		physics = Issue.other;
 		moved = Issue.theirs;
 		fixed = Issue.track;
 		held = Issue.point;
 	}
-	if (mover == nullptr)
+	if (physics == nullptr)
 		return false;
-	if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == mover; }))
-		States.emplace_back(mover, editor_track::capture(*mover));
-	if (std::find(Changed.begin(), Changed.end(), mover) == Changed.end())
-		Changed.push_back(mover);
+	if (std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == physics; }))
+		States.emplace_back(physics, editor_track::capture(*physics));
+	if (std::ranges::find(Changed, physics) == Changed.end())
+		Changed.push_back(physics);
 	editor_track::snap_target target;
 	target.track = fixed;
 	target.point = held;
@@ -524,14 +580,14 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 	case kind::gap:
 	case kind::kink:
 	case kind::grade:
-		editor_track::snap_point(*mover, moved, target, true);
+		editor_track::snap_point(*physics, moved, target, true);
 		break;
 	case kind::step:
-		editor_track::snap_point(*mover, moved, target, false);
+		editor_track::snap_point(*physics, moved, target, false);
 		break;
 	case kind::cant:
 	{
-		auto &path{mover->m_paths[moved.path]};
+		auto &path{physics->m_paths[moved.path]};
 		auto const roll{static_cast<float>(roll_into(*fixed, held))};
 		if (at_start(moved))
 			path.rolls[0] = -roll;
@@ -573,13 +629,9 @@ void joints_tool::joints_fix(std::vector<int> const &Indices)
 	WriteLog("Editor: joints check - " + state.status, logtype::generic);
 }
 
-void joints_tool::render_options()
+void joints_tool::render_check()
 {
 	auto &state{m_joints};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
-	ImGui::PopTextWrapPos();
-	segmented("jointscope", state.scope, {{0, STR_C("Around the camera")}, {1, STR_C("Whole scenery")}});
 	bool const running{state.next < state.queue.size() || state.model_waiting};
 	if (running)
 	{
@@ -599,6 +651,7 @@ void joints_tool::render_options()
 			state.queue.resize(state.next);
 			state.model_waiting = false;
 		}
+		item_tooltip("Stops the check; the faults found so far stay listed");
 	}
 	else
 	{
@@ -609,7 +662,14 @@ void joints_tool::render_options()
 		ImGui::PopStyleColor(2);
 		item_tooltip("Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade");
 	}
-	if (ImGui::TreeNode(STR_C("Thresholds")))
+}
+
+void joints_tool::render_thresholds()
+{
+	auto &state{m_joints};
+	auto const thresholds{ImGui::TreeNode(STR_C("Thresholds"))};
+	item_tooltip("How large a fault at a joint has to be to be listed, and what else the check looks for");
+	if (thresholds)
 	{
 		if (begin_fields("##jointlimits", 0.55f))
 		{
@@ -618,20 +678,28 @@ void joints_tool::render_options()
 				ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
 			};
 			if (state.scope == 0)
+			{
 				limit("Around the camera (m)", "##jointreach", state.reach, "%.0f");
+				item_tooltip("How far from the camera the tracks are checked, in m");
+			}
 			limit("Gap up to (m)", "##jointgap", state.gap, "%.2f");
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("A free end closer than this to the end of another path is a gap: the trains don't go across it.\nThe simulation joins the ends no more than 2 cm apart"));
 			limit("Step (m)", "##jointstep", state.step, "%.3f");
+			item_tooltip("The ends of two joined paths further apart than this are a step, in m");
 			limit("Kink (deg)", "##jointkink", state.angle, "%.2f");
+			item_tooltip("Two joined paths turned against each other in the plan by more than this are a kink, in degrees");
 			limit("Cant jump (mm)", "##jointcant", state.cant, "%.1f");
+			item_tooltip("Two joined paths whose cant differs at the joint by more than this are a cant jump, in mm");
 			limit("Grade break (per mille)", "##jointgrade", state.grade, "%.1f");
+			item_tooltip("Two joined paths whose grade differs at the joint by more than this are a grade break, in per mille");
 			limit("Off the terrain model (m)", "##jointmodel", state.model, "%.2f");
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("The track lies higher or lower than the terrain model (NMT) says the ground is, by more than this.\nEach path is listed once, at its place the farthest off; bridges and tunnels are left out"));
 			ImGui::EndTable();
 		}
-		toggle_chips("jointflags", {{STR_C("Free ends too"), &state.free_ends}, {STR_C("Against the terrain model"), &state.model_check}});
+		toggle_chips("jointflags", {{STR_C("Free ends too"), &state.free_ends, "Lists also the ends of the tracks joined to nothing, with no other end near them"},
+		                            {STR_C("Against the terrain model"), &state.model_check, "Compares the height of the tracks with the terrain model (NMT) as well, by the threshold set above"}});
 		state.reach = std::clamp(state.reach, 50.0, 50000.0);
 		state.gap = std::clamp(state.gap, 0.03, 20.0);
 		state.step = std::max(0.001, state.step);
@@ -642,18 +710,19 @@ void joints_tool::render_options()
 		ImGui::TextDisabled("%s", STR_C("Change the thresholds, then Check again"));
 		ImGui::TreePop();
 	}
-	if (false == state.status.empty())
-		ImGui::TextWrapped("%s", state.status.c_str());
-	if (state.issues.empty())
-		return;
-	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+}
+
+// the kind listed, the indices of the faults of it, and the ones of them which can be fixed at one go
+std::vector<int> joints_tool::render_filter()
+{
+	auto &state{m_joints};
 	int filter{state.filter + 1};
 	ImGui::SetNextItemWidth(150.0f);
 	auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
 	                   STR_C("free end") + '\0' + '\0'};
 	if (ImGui::Combo("##jointfilter", &filter, filters.c_str()))
 		state.filter = filter - 1;
+	item_tooltip("Lists only the faults of one kind");
 	std::vector<int> listed;
 	std::vector<int> fixable;
 	for (int i = 0; i < static_cast<int>(state.issues.size()); ++i)
@@ -675,9 +744,13 @@ void joints_tool::render_options()
 			                              "Kinks and grade breaks: the end is turned in line with the other path. Cant: the cant of the other path.\n"
 			                              "The plain path moves, a switch stays as it is. One Ctrl+Z takes it all back"));
 	}
+	return listed;
+}
+
+void joints_tool::render_results(std::vector<int> const &listed, float const details)
+{
+	auto const &state{m_joints};
 	auto const namewidth{std::max(110.0f, ImGui::GetContentRegionAvail().x * 0.32f)};
-	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
-	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};
 	ImGui::BeginChild("jointresults", ImVec2(0.0f, -details), true);
 	ImGui::Columns(4, "jointrows", false);
 	ImGui::SetColumnWidth(0, 90.0f);
@@ -695,6 +768,7 @@ void joints_tool::render_options()
 			if (ImGui::Selectable(format("%s##joint%d", STR_C(kind_name(issue.type)), index).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
 				joints_focus(index);
 			ImGui::PopStyleColor();
+			item_tooltip("Selects the track and takes the camera to this fault; then the size of the fault, the track and the other track");
 			ImGui::NextColumn();
 			ImGui::TextUnformatted(issue.fixed ? STR_C("fixed") : value_text(issue).c_str());
 			ImGui::NextColumn();
@@ -705,13 +779,44 @@ void joints_tool::render_options()
 		}
 	ImGui::Columns(1);
 	ImGui::EndChild();
-	if (chosen)
+}
+
+void joints_tool::render_chosen()
+{
+	auto const &state{m_joints};
+	auto const &issue{state.issues[state.selected]};
+	ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
+	if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model)
 	{
-		auto &issue{state.issues[state.selected]};
-		ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
-		if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model && ImGui::Button(STR_C("Fix this one")))
+		if (ImGui::Button(STR_C("Fix this one")))
 			joints_fix({state.selected});
+		item_tooltip("Fixes this fault: the plain path moves or turns to meet the other one; Ctrl+Z takes it back");
 	}
+}
+
+void joints_tool::render_options()
+{
+	auto &state{m_joints};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
+	ImGui::PopTextWrapPos();
+	segmented("jointscope", state.scope,
+	          {{0, STR_C("Around the camera"), "Checks the tracks within the distance set in the thresholds from the camera"},
+	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	render_check();
+	render_thresholds();
+	if (false == state.status.empty())
+		ImGui::TextWrapped("%s", state.status.c_str());
+	if (state.issues.empty())
+		return;
+	if (state.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+	auto const listed{render_filter()};
+	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
+	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};
+	render_results(listed, details);
+	if (chosen)
+		render_chosen();
 }
 
 void joints_tool::draw_overlay() const
@@ -752,86 +857,95 @@ void joints_tool::draw_overlay() const
 	}
 }
 
+// the whole scenery against the terrain model, as the check of the panel does it, waiting for the model
+editor_selftest_result joints_tool::selftest_model(std::istringstream &Words)
+{
+	static bool started{false};
+	if (false == started)
+	{
+		double threshold{0.5};
+		Words >> threshold;
+		m_joints.scope = 1;
+		m_joints.model_check = true;
+		m_joints.model = threshold;
+		joints_start();
+		started = true;
+	}
+	update();
+	if (m_joints.next < m_joints.queue.size() || m_joints.model_waiting)
+		return editor_selftest_result::again;
+	started = false;
+	std::size_t count{0};
+	for (auto const &issue : m_joints.issues)
+	{
+		if (issue.type != joint_issue::kind::model)
+			continue;
+		if (count == 40)
+			break;
+		++count;
+		WriteLog(format("SELFTEST jointsmodel: %+.2f m at %.1f %.1f, %s path %d", issue.value, issue.position.x, issue.position.z, issue.track != nullptr ? issue.track->name().c_str() : "-", issue.point.path));
+	}
+	WriteLog("SELFTEST jointsmodel: " + m_joints.status);
+	return editor_selftest_result::handled;
+}
+
+editor_selftest_result joints_tool::selftest_live()
+{
+	live_update();
+	std::string text;
+	for (auto const &issue : m_live.issues)
+	{
+		text += format(" [%s %s at %.1f %.1f, %s / %s", kind_name(issue.type), value_text(issue).c_str(), issue.position.x, issue.position.z, issue.track != nullptr ? issue.track->name().c_str() : "-", issue.other != nullptr ? issue.other->name().c_str() : "-");
+		// which way the other end lies, across or up
+		if (issue.type == joint_issue::kind::gap && issue.other != nullptr)
+		{
+			auto const off{editor_track::point_position(*issue.other, issue.theirs) - issue.position};
+			text += format(", off %+.3f %+.3f %+.3f", off.x, off.y, off.z);
+		}
+		text += "]";
+	}
+	WriteLog(format("SELFTEST jointslive: %zu pending, %zu marked", m_live.pending.size(), m_live.issues.size()) + text);
+	return editor_selftest_result::handled;
+}
+
+editor_selftest_result joints_tool::selftest_joints(std::istringstream &Words)
+{
+	std::vector<glm::dvec3> points;
+	for (glm::dvec3 point{0.0}; Words >> point.x >> point.z;)
+		points.push_back(point);
+	auto const scope{m_joints.scope};
+	auto const model{m_joints.model_check};
+	m_joints.scope = 1;
+	m_joints.model_check = false;
+	joints_start();
+	while (m_joints.next < m_joints.queue.size())
+		update();
+	m_joints.scope = scope;
+	m_joints.model_check = model;
+	std::array const kinds{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
+	int around{0};
+	for (auto const &issue : m_joints.issues)
+	{
+		if (false == points.empty() && issue.type == joint_issue::kind::open)
+			continue;
+		if (false == points.empty() && std::ranges::none_of(points, [&issue](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
+			continue;
+		++around;
+		auto const name = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name() + (Track->eType == tt_Switch ? "(switch)" : ""); };
+		auto const rise{issue.other != nullptr ? editor_track::point_position(*issue.other, issue.theirs).y - issue.position.y : 0.0};
+		WriteLog(format("SELFTEST joints: %s %.3f at %.1f %.1f, %s / %s, rise %.3f", kinds[static_cast<int>(issue.type)], issue.value, issue.position.x, issue.position.z, name(issue.track).c_str(), name(issue.other).c_str(), rise));
+	}
+	WriteLog(format("SELFTEST joints: %d issues around the points, %zu in all", around, m_joints.issues.size()));
+	return editor_selftest_result::handled;
+}
+
 editor_selftest_result joints_tool::selftest(std::string const &Command, std::istringstream &Words)
 {
 	if (Command == "jointsmodel")
-	{
-		// the whole scenery against the terrain model, as the check of the panel does it, waiting for the model
-		static bool started{false};
-		if (false == started)
-		{
-			double threshold{0.5};
-			Words >> threshold;
-			m_joints.scope = 1;
-			m_joints.model_check = true;
-			m_joints.model = threshold;
-			joints_start();
-			started = true;
-		}
-		update();
-		if (m_joints.next < m_joints.queue.size() || m_joints.model_waiting)
-			return editor_selftest_result::again;
-		started = false;
-		std::size_t count{0};
-		for (auto const &issue : m_joints.issues)
-		{
-			if (issue.type != joint_issue::kind::model)
-				continue;
-			if (count == 40)
-				break;
-			++count;
-			WriteLog(format("SELFTEST jointsmodel: %+.2f m at %.1f %.1f, %s path %d", issue.value, issue.position.x, issue.position.z, issue.track != nullptr ? issue.track->name().c_str() : "-", issue.point.path));
-		}
-		WriteLog("SELFTEST jointsmodel: " + m_joints.status);
-		return editor_selftest_result::handled;
-	}
+		return selftest_model(Words);
 	if (Command == "jointslive")
-	{
-		live_update();
-		std::string text;
-		for (auto const &issue : m_live.issues)
-		{
-			text += format(" [%s %s at %.1f %.1f, %s / %s", kind_name(issue.type), value_text(issue).c_str(), issue.position.x, issue.position.z, issue.track != nullptr ? issue.track->name().c_str() : "-", issue.other != nullptr ? issue.other->name().c_str() : "-");
-			// which way the other end lies, across or up
-			if (issue.type == joint_issue::kind::gap && issue.other != nullptr)
-			{
-				auto const off{editor_track::point_position(*issue.other, issue.theirs) - issue.position};
-				text += format(", off %+.3f %+.3f %+.3f", off.x, off.y, off.z);
-			}
-			text += "]";
-		}
-		WriteLog(format("SELFTEST jointslive: %zu pending, %zu marked", m_live.pending.size(), m_live.issues.size()) + text);
-		return editor_selftest_result::handled;
-	}
+		return selftest_live();
 	if (Command == "joints")
-	{
-		std::vector<glm::dvec3> points;
-		for (glm::dvec3 point{0.0}; Words >> point.x >> point.z;)
-			points.push_back(point);
-		auto const scope{m_joints.scope};
-		auto const model{m_joints.model_check};
-		m_joints.scope = 1;
-		m_joints.model_check = false;
-		joints_start();
-		while (m_joints.next < m_joints.queue.size())
-			update();
-		m_joints.scope = scope;
-		m_joints.model_check = model;
-		char const *const kinds[]{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
-		int around{0};
-		for (auto const &issue : m_joints.issues)
-		{
-			if (false == points.empty() && issue.type == joint_issue::kind::open)
-				continue;
-			if (false == points.empty() && std::none_of(points.begin(), points.end(), [&](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
-				continue;
-			++around;
-			auto const name = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name() + (Track->eType == tt_Switch ? "(switch)" : ""); };
-			auto const rise{issue.other != nullptr ? editor_track::point_position(*issue.other, issue.theirs).y - issue.position.y : 0.0};
-			WriteLog(format("SELFTEST joints: %s %.3f at %.1f %.1f, %s / %s, rise %.3f", kinds[static_cast<int>(issue.type)], issue.value, issue.position.x, issue.position.z, name(issue.track).c_str(), name(issue.other).c_str(), rise));
-		}
-		WriteLog(format("SELFTEST joints: %d issues around the points, %zu in all", around, m_joints.issues.size()));
-		return editor_selftest_result::handled;
-	}
+		return selftest_joints(Words);
 	return editor_selftest_result::unhandled;
 }

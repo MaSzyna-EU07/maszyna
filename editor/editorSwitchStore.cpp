@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <cstdlib>
 #include <set>
@@ -48,7 +49,7 @@ std::string word(std::string const &Text)
 	if (Text.empty())
 		return "-";
 	auto result{Text};
-	std::replace(result.begin(), result.end(), ' ', '_');
+	std::ranges::replace(result, ' ', '_');
 	return result;
 }
 
@@ -138,6 +139,87 @@ void mark(scene::layer_handle const Layer)
 	scene::Layers.mark(Layer, kMark, std::move(lines));
 }
 
+// the switch of a line up to the names of its parts; false when the line isn't one of a switch
+bool readDesign(std::istringstream &Line, record &Entry)
+{
+	std::string keyword;
+	std::string hand;
+	std::size_t count{0};
+	Line >> Entry.kind;
+	if (Entry.kind != "switch" && Entry.kind != "slip" && Entry.kind != "crossing" && Entry.kind != "double" && Entry.kind != "connection")
+		return false;
+	Line >> Entry.name >> Entry.type >> Entry.rail >> Entry.radius >> Entry.ratio >> hand >> Entry.a >> Entry.b >> Entry.main_radius >> keyword >> count;
+	if (Line.fail() || keyword != "parts" || count == 0 || count > 64)
+		return false;
+	Entry.hand = hand.empty() ? '-' : hand.front();
+	Entry.parts.resize(count);
+	for (auto &part : Entry.parts)
+		Line >> part;
+	return true;
+}
+
+// what may follow the source of the record: the middle of a double slip, the outer track lifted
+void readExtras(std::istringstream &Line, scene::layer_context const &Context, record &Entry)
+{
+	std::string keyword;
+	while (Line >> keyword)
+	{
+		if (keyword == "middle")
+			Line >> Entry.middle;
+		else if (keyword == "lift")
+		{
+			glm::dvec3 from{0.0};
+			glm::dvec3 to{0.0};
+			Line >> Entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> Entry.ramp;
+			Entry.lift_end = Entry.lift;
+			Entry.lift_from = Context.to_world(from);
+			Entry.lift_to = Context.to_world(to);
+		}
+		else if (keyword == "liftend")
+			Line >> Entry.lift_end;
+	}
+}
+
+std::optional<double> readKm(std::string const &Km)
+{
+	if (Km == "-")
+		return std::nullopt;
+	char *end{nullptr};
+	if (auto const value{std::strtod(Km.c_str(), &end)}; end != Km.c_str() && *end == '\0' && std::isfinite(value))
+		return value * 1000.0;
+	return std::nullopt;
+}
+
+std::optional<record> readRecord(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
+{
+	std::istringstream line{Text};
+	record entry;
+	entry.layer = Layer;
+	if (false == readDesign(line, entry))
+		return std::nullopt;
+	std::string keyword;
+	std::string km;
+	glm::dvec3 start{0.0};
+	glm::dvec3 ahead{0.0};
+	glm::dvec2 direction{0.0, 1.0};
+	line >> keyword;
+	if (keyword == "shape")
+	{
+		line >> entry.shape.x >> entry.shape.y >> entry.shape.z >> entry.shape.w >> keyword;
+		entry.shaped = true;
+	}
+	line >> start.x >> start.y >> start.z >> keyword >> direction.x >> direction.y >> keyword >> km >> keyword >> entry.number >> keyword >> entry.source;
+	if (line.fail())
+		return std::nullopt;
+	readExtras(line, Context, entry);
+	entry.start = Context.to_world(start);
+	ahead = Context.to_world(start + glm::dvec3{direction.x, 0.0, direction.y});
+	entry.direction = plan_of(ahead - entry.start);
+	entry.direction = glm::length(entry.direction) > 1e-12 ? glm::normalize(entry.direction) : glm::dvec2{0.0, 1.0};
+	entry.km = readKm(km);
+	return entry;
+}
+
 } // namespace
 
 void reset()
@@ -158,69 +240,13 @@ void load()
 	{
 		auto const &context{scene::Layers.layer(layer).context_insert()};
 		for (auto const &text : scene::Layers.marked(layer, kMark))
-		{
-			std::istringstream line{text};
-			record entry;
-			entry.layer = layer;
-			std::string keyword;
-			std::string hand;
-			std::string km;
-			std::size_t count{0};
-			line >> entry.kind;
-			if (entry.kind != "switch" && entry.kind != "slip" && entry.kind != "crossing" && entry.kind != "double" && entry.kind != "connection")
-				continue;
-			line >> entry.name >> entry.type >> entry.rail >> entry.radius >> entry.ratio >> hand >> entry.a >> entry.b >> entry.main_radius >> keyword >> count;
-			if (line.fail() || keyword != "parts" || count == 0 || count > 64)
-				continue;
-			entry.hand = hand.empty() ? '-' : hand.front();
-			entry.parts.resize(count);
-			for (auto &part : entry.parts)
-				line >> part;
-			glm::dvec3 start{0.0};
-			glm::dvec3 ahead{0.0};
-			glm::dvec2 direction{0.0, 1.0};
-			line >> keyword;
-			if (keyword == "shape")
-			{
-				line >> entry.shape.x >> entry.shape.y >> entry.shape.z >> entry.shape.w >> keyword;
-				entry.shaped = true;
-			}
-			line >> start.x >> start.y >> start.z >> keyword >> direction.x >> direction.y >> keyword >> km >> keyword >> entry.number >> keyword >> entry.source;
-			if (line.fail())
-				continue;
-			while (line >> keyword)
-			{
-				if (keyword == "middle")
-					line >> entry.middle;
-				else if (keyword == "lift")
-				{
-					glm::dvec3 from{0.0}, to{0.0};
-					line >> entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> entry.ramp;
-					entry.lift_end = entry.lift;
-					entry.lift_from = context.to_world(from);
-					entry.lift_to = context.to_world(to);
-				}
-				else if (keyword == "liftend")
-					line >> entry.lift_end;
-			}
-			entry.start = context.to_world(start);
-			ahead = context.to_world(start + glm::dvec3{direction.x, 0.0, direction.y});
-			entry.direction = plan_of(ahead - entry.start);
-			entry.direction = glm::length(entry.direction) > 1e-12 ? glm::normalize(entry.direction) : glm::dvec2{0.0, 1.0};
-			if (km != "-")
-			{
-				char *end{nullptr};
-				auto const value{std::strtod(km.c_str(), &end)};
-				if (end != km.c_str() && *end == '\0' && std::isfinite(value))
-					entry.km = value * 1000.0;
-			}
-			g_records.push_back(std::move(entry));
-		}
+			if (auto entry{readRecord(text, layer, context)})
+				g_records.push_back(std::move(*entry));
 	}
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " switch record(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -232,7 +258,7 @@ std::vector<record> const &records()
 bool has(std::string const &Name)
 {
 	auto const &all{records()};
-	return std::any_of(all.begin(), all.end(), [&](record const &Record) { return Record.name == Name; });
+	return std::ranges::any_of(all, [&](record const &Record) { return Record.name == Name; });
 }
 
 std::optional<record> named(TTrack const &Track)
@@ -242,7 +268,7 @@ std::optional<record> named(TTrack const &Track)
 	if (name.empty())
 		return std::nullopt;
 	for (auto const &entry : g_records)
-		if (entry.kind != "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+		if (entry.kind != "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			return entry;
 	return std::nullopt;
 }
@@ -255,7 +281,7 @@ std::vector<record> connections(TTrack const &Track)
 	if (name.empty())
 		return result;
 	for (auto const &entry : g_records)
-		if (entry.kind == "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+		if (entry.kind == "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			result.push_back(entry);
 	return result;
 }
@@ -265,8 +291,7 @@ std::optional<record> of(TTrack const &Track)
 	auto const found{named(Track)};
 	if (false == found.has_value())
 		return std::nullopt;
-	auto const *first{usable(found->parts.front())};
-	if (first == nullptr || false == in_shape(*found, *first))
+	if (auto const *first{usable(found->parts.front())}; first == nullptr || false == in_shape(*found, *first))
 		return std::nullopt;
 	return found;
 }
@@ -310,8 +335,7 @@ void put(record Entry, scene::layer_handle const Layer)
 		Entry.shape = measure(*first);
 		Entry.shaped = true;
 	}
-	auto const existing{std::find_if(g_records.begin(), g_records.end(), [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })};
-	if (existing != g_records.end())
+	if (auto const existing{std::ranges::find_if(g_records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_records.end())
 	{
 		Entry.layer = existing->layer;
 		if (Entry.number == "-")
@@ -335,16 +359,16 @@ void forget(std::string const &Name)
 		if (entry.name == Name)
 			layers.insert(entry.layer);
 	auto const count{g_records.size()};
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), [&](record const &Entry) { return Entry.name == Name; }), g_records.end());
+	std::erase_if(g_records, [&](record const &Entry) { return Entry.name == Name; });
 	g_changed = g_changed || g_records.size() != count;
 	for (auto const layer : layers)
 		mark(layer);
 }
 
-void rename(std::map<std::string, std::string> const &Parts, std::map<std::string, std::string> const &Bases)
+void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::map<std::string, std::string, std::less<>> const &Bases)
 {
 	load();
-	auto const renamed = [](std::map<std::string, std::string> const &Names, std::string &Name) {
+	auto const renamed = [](std::map<std::string, std::string, std::less<>> const &Names, std::string &Name) {
 		auto const found{Names.find(Name)};
 		if (found == Names.end() || found->second == Name)
 			return false;
@@ -396,11 +420,11 @@ void tidy()
 			break;
 		}
 	}
-	auto const gone = [](record const &Entry) { return std::any_of(Entry.parts.begin(), Entry.parts.end(), [](std::string const &Part) { return usable(Part) == nullptr; }); };
+	auto const gone = [](record const &Entry) { return std::ranges::any_of(Entry.parts, [](std::string const &Part) { return usable(Part) == nullptr; }); };
 	for (auto const &entry : g_records)
 		if (gone(entry))
 			layers.insert(entry.layer);
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), gone), g_records.end());
+	std::erase_if(g_records, gone);
 	for (auto const layer : layers)
 		mark(layer);
 	g_changed = g_changed || false == layers.empty();

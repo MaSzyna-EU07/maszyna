@@ -3,6 +3,7 @@
 #include "simulation/simulation.h"
 #include "vehicle/Driver.h"
 #include "widgets/vehicleparams.h"
+#include <format>
 
 ui::vehiclelist_panel::vehiclelist_panel(ui_layer &parent)
     : ui_panel(STR_C("Vehicle list"), false), m_parent(parent)
@@ -37,7 +38,7 @@ void ui::vehiclelist_panel::render_contents()
 		if (vehicle->Mechanik)
 			timetable = vehicle->Mechanik->TrainName() + ", ";
 
-		auto label = std::string(name + ", " + timetable + std::to_string(speed) + " km/h###");
+		auto label = std::format("{}, {}{:f} km/h###", name, timetable, speed);
 
 		ImGui::PushID(vehicle);
 		if (ImGui::Button(label.c_str())) {

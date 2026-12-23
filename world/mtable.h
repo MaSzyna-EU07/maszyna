@@ -9,42 +9,26 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <memory>
 #include <string>
 
 #include "utilities/Classes.h"
 #include "audio/sound.h"
+#include "world/timetablereader.h"
 
 namespace Mtable
 {
 
-static int const MaxTTableSize = 100; // można by to robić dynamicznie
-static char const *const hrsd = ".";
-
 // Ra: pozycja zerowa rozkładu chyba nie ma sensu
 // Ra: numeracja przystanków jest 1..StationCount
 
-struct TMTableLine
+// a station of the timetable as the file gives it (TMTableEntry, world/timetablereader.h), with its name announcement
+struct TMTableLine : TMTableEntry
 {
-    float km{ 0.f }; // kilometraz linii
-    float vmax{ -1.f }; // predkosc rozkladowa przed przystankiem
-    // StationName:string[32]; //nazwa stacji ('_' zamiast spacji)
-    // StationWare:string[32]; //typ i wyposazenie stacji, oddz. przecinkami}
-    std::string StationName{ "nowhere" }; // nazwa stacji ('_' zamiast spacji)
-    std::string StationWare; // typ i wyposazenie stacji, oddz. przecinkami}
-    int TrackNo{ 1 }; // ilosc torow szlakowych
-    int Ah{ -1 };
-    float Am{ -1.f }; // godz. i min. przyjazdu, -1 gdy bez postoju
-    int Dh{ -1 };
-    float Dm{ -1.f }; // godz. i min. odjazdu
-    float tm{ 0.f }; // czas jazdy do tej stacji w min. (z kolumny)
-    bool is_maintenance{ false };
-    int radio_channel{ -1 };
     sound_source name_sound{ sound_placement::engine };
 };
 
 using TMTable = TMTableLine[MaxTTableSize + 1];
-
-// typedef TTrainParameters *PTrainParameters;
 
 class TTrainParameters
 {
@@ -55,20 +39,26 @@ class TTrainParameters
     double TTVmax;
     std::string Relation1;
     std::string Relation2; // nazwy stacji danego odcinka
+    // the two as the timetable spells them, with their letters (see TMTableEntry::StationLabel)
+    std::string RelationLabel1;
+    std::string RelationLabel2;
     double BrakeRatio;
     std::string LocSeries; // seria (typ) pojazdu
     double LocLoad;
-    TMTable TimeTable;
+    TMTable TimeTable; // TimeTable[0].flags holds the service flags of the whole train
     int StationCount; // ilość przystanków (0-techniczny)
     int StationIndex; // numer najbliższego (aktualnego) przystanku
     int StationStart; // numer pierwszej stacji pokazywanej na podglądzie rozkładu
     std::string NextStationName;
     double LastStationLatency;
+    std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
     int Direction; /*kierunek jazdy w/g kilometrazu*/
     double CheckTrainLatency() const;
     /*todo: str hh:mm to int i z powrotem*/
     std::string ShowRelation() const;
-    double WatchMTable(double DistCounter) const;
+    // the relation and the name of given station for the player: utf-8, with the letters the timetable has
+    std::string relation_caption() const;
+    std::string station_caption( std::string const &Name ) const;
     std::string NextStop() const;
     // wpis rozkladu Offset pozycji za StationIndex (Offset>=1); poza zakresem 1..StationCount
     // zwraca techniczny wpis zerowy (TimeTable[0], StationName=="nowhere", Ah==-1)
@@ -76,14 +66,13 @@ class TTrainParameters
     sound_source next_stop_sound() const;
     sound_source last_stop_sound() const;
     bool IsStop() const;
-    bool IsLastStop() const;
     bool IsMaintenance() const;
     bool IsTimeToGo(double hh, double mm) const;
     // returns: difference between specified time and scheduled departure from current stop, in seconds
     double seconds_until_departure( double const Hour, double const Minute ) const;
     bool UpdateMTable(double hh, double mm, std::string_view NewName);
     bool UpdateMTable( scenario_time const &Time, std::string const &NewName );
-    bool RewindTimeTable( std::string actualStationName );
+    bool RewindTimeTable( std::string const &actualStationName );
     explicit TTrainParameters( std::string const &NewTrainName = "none" );
     void NewName(std::string_view NewTrainName);
     void UpdateVelocity(int StationCount, double vActual);
@@ -95,6 +84,10 @@ class TTrainParameters
     int radio_channel() const;
     // returns: sound file associated with current station, or -1
     sound_source current_stop_sound() const;
+    // service flags (eu07/maszyna#95) which hold at the stop the train makes for or stands at
+    timetable::service_flags const &stop_flags() const;
+    // service flags which hold on the way, since the stop the train left last
+    timetable::service_flags const &run_flags() const;
 private:
     void load_sounds();
 };
@@ -103,11 +96,9 @@ class TMTableTime
 
 {
   public:
-    int dd = 0;
     int hh = 0;
     int mm = 0;
     double mr = 0.0;
-    void UpdateMTableTime(double deltaT);
     TMTableTime(int InitH, int InitM ) :
         hh( InitH ),
         mm( InitM )
@@ -117,7 +108,3 @@ class TMTableTime
 };
 
 }
-
-#if !defined(NO_IMPLICIT_NAMESPACE_USE)
-using namespace Mtable;
-#endif

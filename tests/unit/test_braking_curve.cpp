@@ -125,6 +125,22 @@ TEST_CASE("braking curve: a shunting engine braking to a point gets down to walk
 	CHECK(run.speed <= 10.0);
 }
 
+TEST_CASE("braking curve: the run before a brake worked by time acts grows with the speed") {
+	CHECK(braking_curve::fill_run(0.0, false) == doctest::Approx(0.0));
+	CHECK(braking_curve::fill_run(9.0, false) == doctest::Approx(10.0));
+	CHECK(braking_curve::fill_run(18.0, false) == doctest::Approx(20.0));
+}
+
+TEST_CASE("braking curve: with the brake on, the run doesn't shrink as it slows the train down") {
+	auto const atpace{braking_curve::fill_run(10.0, false)};
+	for (auto const speed : {10.0, 7.0, 3.0, 0.0}) {
+		CAPTURE(speed);
+		CHECK(braking_curve::fill_run(speed, true) == doctest::Approx(atpace));
+	}
+	// faster than that it is as with the brake off
+	CHECK(braking_curve::fill_run(20.0, true) == doctest::Approx(braking_curve::fill_run(20.0, false)));
+}
+
 TEST_CASE("braking curve: a train with a worked out brake table plans along the shape of its brake") {
 	flat_table const train;
 	auto const table{train.table()};
@@ -152,6 +168,41 @@ TEST_CASE("braking curve: a train with a worked out brake table plans along the 
 		auto const demand{braking_curve::demand(approach, &table)};
 		CHECK(demand == doctest::Approx(braking_curve::shaped_demand(reached, 0.0, distance - 20.0 + 0.1 / 25.92, 0.0, table)));
 	}
+}
+
+TEST_CASE("braking curve: the train brake handle or the independent brake counts as braking") {
+	CHECK_FALSE(braking_curve::brake_acting(0.0, 0.0));
+	// the handle in its release or filling positions is below running
+	CHECK_FALSE(braking_curve::brake_acting(-1.0, 0.0));
+	CHECK(braking_curve::brake_acting(1.0, 0.0));
+	CHECK(braking_curve::brake_acting(0.5, 0.0));
+	// a light locomotive or a railcar alone brakes with the independent brake, the handle stays in running
+	CHECK(braking_curve::brake_acting(0.0, 0.25));
+	CHECK(braking_curve::brake_acting(-1.0, 1.0));
+	CHECK(braking_curve::brake_acting(2.0, 0.5));
+}
+
+TEST_CASE("braking curve: a vehicle braking with its independent brake uses the whole distance, as with the train brake") {
+	// before, only the train brake handle counted: a light locomotive that had put its independent brake on still
+	// planned, on every look, to stop short by the distance the brake takes to fill, so it slowed down too early
+	// and crawled the last tens of metres to the stop
+	flat_table const light;
+	auto const table{light.table()};
+	auto approach{stop_at(60.0, 300.0)};
+	approach.offset = 20.0;
+	approach.fill_horizon = 8.0;
+	approach.brake_applied = braking_curve::brake_acting(0.0, 0.3);
+
+	auto const demand{braking_curve::demand(approach, &table)};
+
+	CHECK(demand == doctest::Approx(braking_curve::shaped_demand(60.0, 0.0, 280.0 + 0.1 / 25.92, 0.0, table)));
+	auto trainbrake{approach};
+	trainbrake.brake_applied = braking_curve::brake_acting(1.0, 0.0);
+	CHECK(demand == doctest::Approx(braking_curve::demand(trainbrake, &table)));
+	auto released{approach};
+	released.brake_applied = braking_curve::brake_acting(0.0, 0.0);
+	// with no brake on, the room to fill is kept, and more is asked for
+	CHECK(braking_curve::demand(released, &table) < demand);
 }
 
 TEST_CASE("braking curve: a train gets the demand it got before the curve moved out of the AI") {
@@ -192,4 +243,20 @@ TEST_CASE("braking curve: a train gets the demand it got before the curve moved 
 	}
 
 	CHECK(braking_curve::demand(approach, &table) == doctest::Approx(expected).epsilon(1e-7));
+}
+
+TEST_CASE("braking curve: down a gradient a train at walking pace in the last metres before its stop stops there") {
+	// EU07 alone down 20 per mille to the signal gr_sem (eu07_td_downgrade_w4_signal): 3.5 km/h 1.3 m short of the
+	// middle of the stopping window, the curve asked for next to no braking; the independent brake let off for it, the
+	// gradient took the locomotive again, and it crept on and braked again three times, for some 12 s
+	auto constexpr descent{0.196}; // [m/s2] 20 per mille
+	CHECK(braking_curve::stops_where_it_is(3.5, 1.3, descent));
+	// past the point it aims at, it doesn't creep on half a metre at a time either
+	CHECK(braking_curve::stops_where_it_is(0.2, -1.2, descent));
+	// faster, or further out, it follows the curve down to the point
+	CHECK_FALSE(braking_curve::stops_where_it_is(5.8, 2.6, descent));
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 10.0, descent));
+	// on the flat and uphill the gradient doesn't take the train when the brake lets off
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 1.3, 0.0));
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 1.3, -0.196));
 }

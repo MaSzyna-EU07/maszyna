@@ -1,0 +1,57 @@
+{
+  "description": "physics.derailment new: EU07 with three coaches on td.scn on the td/rozklad timetable; at 10:35, as it leaves, the curve tdo_n222 about 950 m ahead buckles hard with a trackbuckle event (600 mm out of the curve over a main lobe of 8 m). The AI runs into it at the 31-33 km/h it has there with the coaches (46 km/h alone): the locomotive overturns on the buckle, goes off the track, falls on its side and stops on the ground 21-28 m on, 3-6 m from the axis of the track. The first coach, running into it over the buffers, mostly stays on the rails: with the fixed seed it stands on the track behind the locomotive, with the seeds 1 to 6 it goes off only with the seed 3 (2 m on, turned 38 deg against the locomotive), and the second and third coaches never do. The case used to want the first coach pulled off and turned 15 deg or more; that held only on the random stream it was written on, and with the coupling pulling hook to hook (GH#579) the seed 4 no longer pulls it off either (10 m on, 12 deg before). It now checks that the derailment doesn't reach past the first coach.",
+  "needs_models": "the derailed EU07 falls on its side on the terrain of td.scn, which a run without the assets leaves out: it stays upright and slides on",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_buckle_event.scn",
+  "vars": {
+    "amplitude": "600 8",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "expect": "timeout",
+  "duration": 240,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Track \\\"tdo_n222\\\" buckled \\(event autotest_buckle\\): 600 mm"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+ leaves the track"
+    },
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}",
+      "min_offset": 3,
+      "max_distance": 45,
+      "min_distance": 15,
+      "lying": true
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}_w",
+      "exclude": "{{vehicle}}_w1"
+    },
+    {
+      "type": "no_overlap",
+      "max_transient": 0.2,
+      "max_at_rest": 0.05
+    }
+  ]
+}

@@ -1,0 +1,337 @@
+// SM41 (Ganz-MAVAG DVM 2-10): the physics file for the main circuit of the vehicle's own parts (MainGenerator:,
+// TractionMotor:, MotorGroups:, Exciter:, PileRegulator:, FieldShunting:, EmergencyContactor: and their tables) and for the
+// engine's centrifugal governor with steps of the fill (GovernorDroop, DieselFillSteps:, DieselPartLoad:), see
+// docs/sm41-physics.md. The sources: A - S. Bolewski, "Lokomotywy spalinowe serii SM40 i SM41", WKiL 1968; B - "Obsluga i
+// utrzymanie lokomotywy spalinowej serii SM41", COBiRTK 1966 (the measurements of the locomotive and its machines).
+// b: a number of a book, with the page; i: identified from the characteristics of B by the physics model built from the
+// two books; a: assumed where the books are silent, with its number in the model's register of assumptions (Z-..);
+// g: the value of the game's present dynamic/pkp/sm41_v1/sm41-111.fiz, where the books have none.
+// Units as everywhere in a .fiz: kg, m, km/h, kW, bar in Brake:, degrees C; the new sections say theirs.
+
+Param. Category=train M=62500 Mred=8155 Vmax=80 PWR=441 SandCap=300
+// M: 62.5 t in working order (b B p. 13). Mred: four wheelsets of 551 kg m2 with the armatures of their motors through the
+// gear (a Z-05: wheelset 135, armature 20, gear wheel 6 kg m2) at the radius 0.52 m. PWR: 600 KM (b B p. 13-14).
+// SandCap: 300 kg (b B p. 17)
+
+Dimensions: L=11.29 H=4.44 W=3.05 Cx=0.3
+// b B p. 13: 11 290 mm over the buffers, 4440 mm, 3050 mm. Cx (g)
+
+Wheels: D=1.04 AIM=2205 Tw=1.435 Axle=Bo'Bo' Ad=2.2 Bd=5.5 Rmin=50 BearingType=Roll AdhesionModel=Polach
+// D: 1040 mm new (b B p. 13). AIM: 4 x 551 kg m2. Ad: the wheelsets of a bogie 2.2 m apart, Bd: the pivots 5.5 m apart,
+// Rmin 50 m (b B p. 13; the game's file had 1.75, 10.3 and 100 m). Roller bearings (b B p. 13). PivotHeight, on Polach: (a Z-27).
+// AdhesionModel=Polach: each wheelset with its own slip, which the wheel-slip relay in the bridge of the motor groups sees
+
+Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 SandMu0Add=0.10 CouplerHeight=1.055 PivotHeight=0.75
+// O. Polach, Wear 258 (2005), table 2. CouplerHeight: the buffers 1055 mm over the rail (b B p. 13)
+
+Brake: BrakeValve=K NBpA=4 MBF=51.2 MaxBP=4.0 MaxLBP=4.0 BCN=4 BCR=0.127 BCD=0.1 BCM=6.54 HiPP=5 LoPP=3.5 Vv=0.50 MinCP=7.5 MaxCP=8.0 CompressorSpeed=0.0253 CompressorPower=Engine BCS=1.373 BSA=0 BM=P10-Bg BVV=150 BRE=0.90
+// the Knorr brake (b A p. 137-141): 4 cylinders of 10" (BCR their radius; the game's 0.236 gave some 3 times the force),
+// 4 kG/cm2 in them at the most, the return spring 140 kG (BCS), the rigging 6.54 with the efficiency 0.9, 16 cast iron
+// blocks of 2800 kG each: 72.5 % of the weight. MBF: the hand brake, 20 880 kG on the 8 blocks of the rear bogie, a
+// cylinder's share. HiPP/LoPP: 5 kG/cm2 running, 3.5 at the full service braking. Vv: the main reservoirs of 200 and 300 l,
+// BVV: two auxiliary reservoirs of 75 l. The compressor MK 135 driven by the engine: 1.5 m3/min at 720 rpm, 1100 of the
+// engine, its governor R118 between 7.5 and 8.0 kG/cm2 (b B p. 17, A p. 136). BCD, BSA (g)
+
+BuffCoupl. ControlType=sm41 CType=Screw kB=9200 DmaxB=0.15 FmaxB=740 kC=4800 DmaxC=0.15 FmaxC=850 beta=0.5 AllowedFlag=39
+// the screw coupling of 85 t (b B p. 13: FmaxC). the rest (g)
+
+Cntrl. BrakeSystem=Pneumatic BCPN=4 BDelay1=18 BDelay2=4 BDelay3=52 BDelay4=24 ASB=0 LocalBrake=PneumaticBrake ManualBrake=Yes MCPN=20 SCPN=1 AutoRelay=Yes IniCDelay=0.4 SCDelay=1.25 BrakeDelays=GP BrakeHandle=Knorr LocBrakeHandle=Knorr ConverterStart=Automatic
+-1	0.90	0	15	Pneumatic
+ 0	0.50	0	9	Pneumatic
+ 1	-1	-1	0	Pneumatic
+ 2	-1	-1	5	Pneumatic
+ 3	0.001	-1	9	Pneumatic
+ 4	0.00	-1	15	Pneumatic
+// MCPN: the positions 0, S, X, 1a-1d, 2-6 and 7a-7i of the controller (b A p. 114-115; B tells of 7a-7k). SCPN: the one
+// stage of field shunting. BDelay: the cylinders fill and empty as UIC 540 has it for the settings O and T of the
+// distributor (a Z-28: its type isn't given). the table of the driver's valve (g)
+
+Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=110 LMaxCurrent=100
+// (g); the locomotive has the lighting generator PD2/II of 24/30 V and 70 A with two NiCd batteries of 24 V (b B p. 17)
+
+Engine: EngineType=DieselElectric Trans=17:77 TransEff=0.975 nmax=31.83 Ftmax=182400 AIM=0.05 RPMDecRate=1.0 PressureSwitch=No PoweredAxlesEmergency=2 DieselTorqueModel=Yes EngineInertia=120.2 GovernorDroop=0.06 GovernorDeadBand=0.03 RackTime=0.15 GeneratorEff=1.0 AuxiliaryPower=3.0 AuxiliaryCubicPower=28.76 AuxiliaryQuadraticPower=3.09 CompressorShaftPower=11.77 CompressorIdleShare=0.12 TurboTime=0 BoostRatio=0 CrankingRpm=120 CrankingTime=0.5 SmokeDelay=0.7 FuelSFC=238 FuelIdle=11 WaterMaxTemperature=85 WaterCoolingTemperature=75 WaterCoolingFanSpeed=0.88 OilMaxTemperature=90 OilMinPressure=0.196 OilMaxPressure=0.461 NominalCoolingPower=441
+// Trans: 77/17 (b A), TransEff (a Z-04). nmax: 1910 rpm of a traction motor (b A). Ftmax: 18 600 kG, what the rails take at
+// the adhesion of 0.30 the books count with (b A fig. 7, B p. 21); the force itself comes from the main circuit below.
+// PoweredAxlesEmergency: the disconnector S leaves one group of motors (b A p. 62, 116).
+// The engine Ganz-Jendrassik XVI Jv 170/240, 600 KM at 1100 rpm (b B p. 14), by the balance of its moments.
+// EngineInertia: the flywheel of GD2 56.8 kGm2 (b B p. 15) with the crankshaft and the rotor of the generator (a Z-06).
+// The governor is centrifugal, with a droop of 6 % and a dead band of 3 % (b A); RackTime (a Z-07). AIM: the pneumatic
+// cylinders reset its spring at once (a). What the engine drives besides the generator (b A, the list of the auxiliary
+// drives at 1100 rpm): the fans of the motors, of the generator and of the radiators, 3.8 + 4.0 + 2.8 + 28.5 KM, going
+// with the cube of the revolutions; the gears of the drives, the rest of the 65 KM, with their square (a Z-32); the
+// lighting generator (AuxiliaryPower); the compressor of 16 KM, running light at 12 % of it (a Z-29); the exciter is
+// counted by the main circuit. CrankingRpm, CrankingTime, SmokeDelay: the main generator turns the engine as a series
+// motor from the two batteries in series, 48 V; the books give no numbers of the start (a Z-25, Z-37).
+// FuelSFC: 175 g/KMh (b B p. 14); with DieselPartLoad: below the fuel goes by the map of the engine. FuelIdle (i).
+// The water: the lamp at 85 degrees, the shutters are opened by hand and the fan is driven by the engine at 968 rpm
+// (b A, B p. 15); the model opens them at 75 degrees (a: 70-80 is the range the book asks for). The oil: the lamp at 90
+// degrees, 4.7 kG/cm2 at 1100 rpm, the valve DL stops the engine under 2 kG/cm2 (b B p. 15)
+
+Clima: Heating=PowerCable HPowerTrans=ElectricPower HMaxVoltage=3000
+// kept from the game's file: the heating cable of the train passes through
+
+Circuit: ImaxLo=1350 ImaxHi=1350
+// the overcurrent relays RT1 and RT2, one for a group of motors (MotorGroups: below), which the main circuit trips itself
+
+DieselFullLoad:
+100 3825 3825 994
+200 3883 3883 1025
+300 3942 3942 1057
+400 4001 4001 1088
+470 4042 4042 1110
+500 4060 4060 1119
+600 4119 4119 1151
+700 4178 4178 1182
+800 4168 4168 1213
+900 4109 4109 1245
+1000 3991 3991 1276
+1100 3893 3893 1308
+1200 3795 3795 1339
+1250 3746 3746 1355
+1300 3697 3697 1370
+END-DFL
+// rpm, the net moment at the full fill, the same again (no turbocharger: the air doesn't limit), the friction [N m].
+// the moment: B p. 31 (100 % of the fill), read from the scan and carried on in a straight line under 600 and over
+// 1100 rpm; the friction: 98.1 + 0.032 n kGm, from the three fills of B p. 31 and 33 carried to no fuel (i I-07)
+
+DieselPartLoad: Fill1=0.5 Fill2=0.75
+100 1746 2746 296.5 273.0 274.4
+200 1775 2815 293.7 266.5 268.5
+300 1804 2883 290.8 260.0 262.7
+400 1834 2952 288.0 253.4 256.8
+470 1854 3000 286.0 248.9 252.7
+500 1863 3020 285.1 246.9 251.0
+600 1893 3089 282.3 240.4 245.1
+700 1922 3158 279.4 233.9 239.3
+800 1932 3168 278.0 230.5 235.9
+900 1902 3148 277.1 229.8 234.7
+1000 1824 3050 277.1 232.5 237.9
+1100 1716 2873 282.3 242.3 244.3
+1200 1608 2697 287.4 252.1 250.7
+1250 1554 2609 290.0 257.0 253.9
+1300 1500 2520 292.6 261.9 257.1
+END-DPL
+// rpm, the net moment at 50 % and at 75 % of the fill [N m], the fuel for the work at 50, 75 and 100 % [g/kWh]
+// (b B p. 31, 33). under 50 % the fuel goes with the indicated moment (a Z-24)
+
+DieselFillSteps:
+470 1
+900 0.459835
+900 0.459835
+900 0.459835
+900 0.459835
+900 0.459835
+900 0.459835
+1005 0.557938
+1110 0.651622
+1140 0.736552
+1170 0.826859
+1200 0.910599
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+1230 0.996329
+END-DFS
+// for each position 0, S, X, 1a-1d, 2-6, 7a-7i: the revolutions the governor holds with no load [rpm] and the stop of its
+// rack. the pneumatic cylinders I-IV with the valves T1-T4 and M make 7 steps of the fill (b A p. 114-115): idling 470 rpm;
+// step 1 (S to 1d) 900 rpm with no load (b A p. 114), step 3 1110, step 7 1230 (b A table 9: 1210-1250); the steps
+// between (a Z-08). the stops: the fills which give the powers of the dynamometer tests of table 9 (i I-07)
+
+WWList: Size=20
+470 0 0 0
+900 0 0 0
+900 0 0 0
+860 117 375 518
+860 117 375 612
+860 117 376 708
+800 120 378 850
+845 164 463 1069
+890 214 421 1235
+930 260 460 1332
+970 300 491 1413
+1005 340 519 1467
+1100 388 542 1517
+1100 389 541 1588
+1100 389 541 1639
+1100 389 541 1693
+1100 388 541 1736
+1100 387 541 1784
+1100 386 541 1830
+1100 385 541 1882
+1100 384 541 1918
+END-WWL
+// the revolutions of each position under load (b A p. 115, table 9), which the regulator of the exciter holds; with the
+// main circuit below only they are read (the sounds, the gauges, the AI). the others are what the physics model gives
+// there: the most power of the generator [kW], its top voltage [V] and its current with the motors standing [A]
+
+MainGenerator: RatedSpeed=1100 GearRatio=1 GearEff=1 EmfResidual=18 ShuntTurns=1.93408 SeriesTurns=0.000536 ArmatureReactionSq=0.051405 ArmatureRes=0.018038 ArmatureTemp=105 BrushDrop=2 FieldRes=5.4 FieldTime=0.7 WindingsFollowArmature=Yes ShuntRes=35.9 ShuntWindingRes=21.4 ShuntOpenRes=200 ShuntTime=1 SeriesWindingRes=0.002202 ConstLoss=0 HeatRes=0.00608 TempRise=112 RatedCurrent=1400 ThermalTime=2088
+// EBSc 41/200 on the crankshaft: 370 kW, 265 V, 1400 A at 1100 rpm continuously, 510 V at 760 A, 2400 A starting
+// (b B p. 15). the separate winding IK on the exciter: 5.3-5.5 ohm cold (FieldRes; b B p. 41-45). the shunt winding CD on
+// the generator's own voltage: 21.0-21.8 ohm cold (ShuntWindingRes) behind the resistor U12, set to 35.9 ohm (ShuntRes;
+// i I-03 from 510 V with 8 A in CD), and U13 of 200 ohm with the excitation off (ShuntOpenRes; b A table 5). ShuntTurns:
+// an ampere of CD is worth 1.934 A of IK (i I-01, B p. 35). the series winding against them and the reaction of the
+// armature (SeriesTurns per ampere, ArmatureReactionSq per kA squared; i I-02, B p. 39). ArmatureRes: with the interpoles
+// and the compensating winding and the additional losses, at 105 degrees (i I-02, from the losses of B p. 39 and 47).
+// SeriesWindingRes: its eight poles, cold (b B p. 41-45); the drop on it feeds the winding I1K1 of the exciter.
+// the heat of the armature: 6.08 mohm cold, 112 K over the air at 1400 A, the time from the hour's test (b B p. 43).
+// FieldTime, ShuntTime (a Z-16), BrushDrop (a Z-09)
+
+GeneratorMagnetisation:
+0 18
+0.5 33.217
+1 48.435
+1.5 63.567
+2 83.808
+3 118.12
+4 154.33
+5 187.16
+6 221.02
+7 253.67
+8 279.32
+10 334.71
+12 380.14
+14 400.91
+17 440.23
+20 468.84
+24 495.79
+28 515.89
+33 536.89
+38 549.34
+41.2 555.13
+50 571.04
+60 589.12
+END-GM
+// the excitation [A of IK] and the electromotive force at 1100 rpm [V]: the three no-load curves of B p. 35 brought
+// together (i I-01); 18 V of the residual field
+
+GeneratorIronLoss:
+0 9100
+100 9300
+200 10100
+250 10800
+300 11700
+400 14500
+500 18700
+560 21500
+END-GIL
+// the electromotive force at 1100 rpm [V] and the losses of the iron and the bearings there [W] (b B p. 47), less the
+// 5 kW of the fans on its shaft, which the engine's own needs count (a Z-35)
+
+Exciter: GearRatio=2.5455 RatedSpeed=2800 ArmatureRes=0.715241 SeparateRes=15.0912 ShuntRes=40 ShuntTurns=0.331882 SeriesConductance=0.19728 FieldTime=0.25 RectifierDrop=0.6 Potentiometer=8.36 SeparateSeriesRes=11.5 SlipRes=13 ShuntSeriesRes=62 FeedbackRes=62 ShuntOpenRes=200 Efficiency=0.75 BatteryVoltage=26 SlipResetPosition=7
+// 3EC 85/4: 120 V, 16 A at 2800 rpm, 1100 of the engine (b A). its separate winding IK on a tap of the potentiometer U31
+// (8.36 ohm across the battery) through U33 of 11.5 ohm, with U32 of 13 ohm put in by the wheel-slip relay Csv and with a
+// group of motors out; its shunt winding CD behind U34 and U35 of 62 ohm each, the drop of U35 feeding IK through a
+// rectifier; U18 of 200 ohm in CD with the excitation off (b A table 5, p. 110-128). ArmatureRes: from the loaded curve
+// of B p. 51 (i I-05). SeparateRes, ShuntTurns, SeriesConductance: the books give no windings of the exciter; they are
+// identified from 510 V at 760 A with 13.2 A in IK of the generator and from 2000-2200 A with the motors standing on 7i
+// (i I-09). ShuntRes (a Z-19), FieldTime (a Z-16), RectifierDrop (a Z-18), Efficiency (a). BatteryVoltage: what the
+// lighting generator holds the batteries at, the bias currents below being given at it.
+// SlipResetPosition: Csv holds U32 in until the controller is back under position 2 (b A p. 128)
+
+ExciterMagnetisation:
+0 10
+0.1 21
+0.2 31
+0.3 41
+0.4 50
+0.5 59
+0.6 67
+0.7 75
+0.8 82.5
+0.9 89
+1 95
+1.2 106
+1.4 116
+1.6 125
+1.8 133
+2 140
+2.2 148
+2.4 155
+2.6 161
+2.8 167
+2.95 171
+END-EXM
+// the excitation [A of its IK] and the electromotive force at 2800 rpm [V] (b B p. 51; i I-05)
+
+PileRegulator: BalanceCurrent=4 TravelTime=4 Compliance=0.35 PileMinRes=4 PileMaxRes=150 TachoRes=11.5466
+// the carbon-pile regulator Fs (X-380): at 4 A in its coil the core stays where it is; its two piles, 4 ohm pressed and
+// 150 ohm let loose, across IK and CD of the exciter (b A, B). TravelTime: its oil damper (a Z-10). Compliance: the piles
+// answer the force of the coil before the core moves (a Z-38). TachoRes: the tachogenerator, its resistors U39 and U40
+// as set and the coil (i I-06, I-08; U39 + U40 go up to 11.56 ohm)
+
+TachoGenerator:
+0 0.0004
+1 0.004686
+2 0.009373
+2.6 0.012185
+3.05 0.013722
+3.46 0.014968
+3.84 0.015996
+4 0.016495
+4.18 0.016791
+4.52 0.01753
+4.8 0.018117
+END-TG
+// UNc 7,3, a series generator of 40 V and 4 A at 2800 rpm: its current [A] and its electromotive force for a revolution a
+// minute [V/rpm] (b B p. 61, 63; i I-06). under 2.6 A the books have nothing (a Z-14)
+
+ExcitationSteps:
+0 0 0 0
+0 0 0 0
+1 0 0 0
+1 1 0.87 3.7109
+1 1 1.56 3.7109
+1 1 2.29 3.7109
+1 1 3.41 3.7109
+1 1 4.3 3.6302
+1 1 5.08 3.5064
+1 1 5.6 3.3233
+1 1 6.01 1.3793
+1 1 6.26 0.99042
+1 1 6.51 0
+1 1 6.86 0
+1 1 7.11 0
+1 1 7.36 0
+1 1 7.56 0
+1 1 7.79 0
+1 1 7.99 0
+1 1 8.21 0
+1 1 8.36 0
+END-EXS
+// for each position 0, S, X, 1a-1d, 2-6, 7a-7i: the line contactors L1 and L2 closed (from X), the relays of the
+// excitation G1 and G2 picked up (from 1a), the resistance of U31 under the tap of the position [ohm] (the taps G17 to G1
+// and 402; b A table 5, B p. 110-111; 7b to 7i a Z-11) and the bias current of the coil of Fs from the battery [A]: that
+// with which the tachogenerator gives the 4 A of the balance at the revolutions of the position (i I-08)
+
+TractionMotor: FroelichSlope=0.016594 FroelichBend=0.002086 FluxResidual=0.02 Resistance=0.01863 ResistanceTemp=20 FieldResShare=0.2437 BrushDrop=2.0 IdleLoss=0 LoadLoss=0 RatedSpeed=225 RatedCurrent=700 TempRise=88.3 FieldTempRise=83.9 ThermalTime=3240
+// TC 32,44a/14: 700 A, 132 V, 225 rpm continuously (b A, B p. 53). the flux by the current of the field, the curve of
+// Froelich fitted to the characteristic of B p. 49 (i I-04, rms 2.6 %); FluxResidual (a B-07: nothing under 120 A).
+// Resistance: the armature with the interpoles 14.09 mohm and the field 4.54 mohm cold (b B p. 51-57). the losses of the
+// iron and the bearings come out under what the characteristic resolves (i I-04). the heat: 88.3 K of the armature and
+// 83.9 K of the field at 700 A, 0.9 h (b B p. 53)
+
+MotorGroups: Groups=2 InSeries=2 ByBogie=Yes Overcurrent=1350 FieldShuntRes=0.0045 LeadRes=0.002 BridgeRes=0.002 BridgeCurrent=265 BridgeDelay=0.3 BlowersSpeed=1100 OneGroupRack=0.6437
+// the motors 1+2 and 3+4 in series, a group a bogie, the two groups in parallel behind L1 and L2 (b A). Overcurrent: the
+// relays RT1 and RT2 of the groups, about 1350 A (b B; 1300 A +-5 % by the data of the relay in A, whose text says 1250 A,
+// under the 1000-1300 A its own test asks of one group standing on 7a). the fields of a group are shunted together by U1
+// or U2 of 4.5 mohm (b A table 5), which leaves them 28-33 % of the current by their temperature. LeadRes (a Z-12).
+// the bridge between the points E1 and E3 of the groups with the coil of the wheel-slip relay Csj, which picks up at
+// 230-300 A through it (b A p. 100, 183). BridgeRes (a): a coil for such a current and its cables, as LeadRes; the
+// physics model has 75 mohm there (Z-22), with which a bogie spinning at twice the speed drives under 100 A through the
+// bridge and the relay never picks up. BridgeDelay (a Z-34). the blowers of the motors are driven by the engine (b A).
+// OneGroupRack: with a group out the valve Tk holds the engine to about 360 KM at 1000 rpm (b A p. 116)
+
+FieldShunting: PickupCurrent=16 ReturnShare=0.85 Delay=1.25 NextDelay=0.2 TripCurrent=1550 TripTime=10 ThermalTime=5 TripCurrentOneGroup=900 ResetHeat=0.7 EnginePosition=6
+// the relay Sr picks up at about 16 A in IK of the generator, cuts the valve M (the engine back to the first step of
+// its fill: EnginePosition, 1d) and starts the time relay Rk of 0.5-2 s, which closes Sk1 and that Sk2 (b A p. 116). the
+// thermal relay Br takes them out at 1550 A within 10 s, 900 A with one group (b A p. 183; B says about 1300 A).
+// ReturnShare, NextDelay (a Z-34), ThermalTime, ResetHeat (a Z-17)
+
+EmergencyContactor: Blowers=No Temperatures=No Security=Yes PipePressure=0
+// the overcurrent relays take the excitation off and the engine to idling until the controller is back at 0 (b A p. 128);
+// so does the pressure relay Pr of the vigilance device, where the vehicle has one defined

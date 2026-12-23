@@ -1,0 +1,34 @@
+{
+  "description": "physics.derailment new with physics.derailment.trustlimits: the curve of eu07_td_overspeed_bad_limit (R 300 m without cant, a speed limit of 140 km/h trusted up to 159 km/h) taken at 175 km/h, well over the trusted speed: the driver went too fast, the criteria decide, and the EU07 overturns out of the curve and slides on the grass to a stop on its side, as on the curve without a limit (eu07_td_off_track_curve_flat).",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_overspeed_bad_limit.scn",
+  "vars": {
+    "velocity": "175"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "expect": "timeout",
+  "duration": 60,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "derailment: autotest_\\S+_off leaves the track"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment monitor: data:"
+    },
+    {
+      "type": "leaves_track",
+      "vehicle": "{{vehicle}}_off",
+      "cause": "overturned",
+      "min_offset": 10,
+      "lying": true
+    }
+  ]
+}

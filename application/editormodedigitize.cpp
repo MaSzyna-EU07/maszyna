@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -47,7 +48,7 @@ double constexpr kInsertLongest{150.0};
 double constexpr kSpacingLeast{2.5};
 double constexpr kSpacingMost{15.0};
 // radii of the diverging track the switches are made with; a measured one this close to one of them is taken for it
-double constexpr kNominalRadii[]{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
+std::array constexpr kNominalRadii{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
 double constexpr kNominalNear{0.04};
 
 double nominal_radius(double const Radius)
@@ -81,8 +82,7 @@ glm::dvec2 heading(segment_data const &Path, bool const End)
 {
 	auto const parts{parts_of(Path)};
 	bezier const curve{End ? *parts.back() : *parts.front()};
-	auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))};
-	if (glm::length(direction) > 1e-9)
+	if (auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))}; glm::length(direction) > 1e-9)
 		return glm::normalize(direction);
 	auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
 	return glm::length(chord) > 1e-9 ? glm::normalize(chord) : glm::dvec2{0.0, 1.0};
@@ -128,7 +128,7 @@ switch_size size_of(segment_data const &Main, segment_data const &Branch)
 }
 
 // the template of the catalogue the size is of: the rail of the track and a movable nose decide between the same shapes
-int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string const &Rail, bool const Movable)
+int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string_view const Rail, bool const Movable)
 {
 	int best{-1};
 	auto score{std::numeric_limits<double>::max()};
@@ -192,11 +192,45 @@ bool slip_part(TTrack const &Switch)
 	return towards_switch(Switch, Switch.m_paths[0].points[segment_data::point::end]) && towards_switch(Switch, Switch.m_paths[1].points[segment_data::point::end]);
 }
 
-} // namespace
-
-void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+void recordMeasured(TTrack const *track, editor_track::switch_template const &shape)
 {
-	auto const templates{editor_track::standard_switch_templates()};
+	switch_store::record entry;
+	entry.kind = "switch";
+	entry.name = track->name();
+	entry.parts = {entry.name};
+	entry.radius = shape.radius;
+	entry.ratio = shape.ratio;
+	entry.source = "measured";
+	auto const rail{editor_track::rail_of(track)};
+	entry.rail = rail.empty() ? std::string{"-"} : rail;
+	switch_store::place(entry, *track);
+	switch_store::classify(entry, *track);
+	switch_store::put(entry, alignment_store::layer_of(*track));
+}
+
+template <typename Rep>
+editor_track::switch_template shapeOfSwitch(Rep &Report, std::vector<editor_track::switch_template> const &templates, int const found, switch_size const &size, TTrack *track)
+{
+	editor_track::switch_template shape;
+	if (found >= 0)
+	{
+		shape = templates[found];
+		++Report.designed;
+		++Report.types[shape.label.substr(0, shape.label.find("  "))];
+	}
+	else
+	{
+		shape.source = track;
+		shape.radius = nominal_radius(size.radius);
+		shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
+		++Report.measured;
+		++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
+	}
+	return shape;
+}
+
+std::vector<std::pair<int, switch_size>> plainSwitchSizes(std::vector<editor_track::switch_template> const &templates)
+{
 	std::vector<std::pair<int, switch_size>> sizes;
 	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
 	{
@@ -204,6 +238,15 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		if (shape.source == nullptr && false == shape.double_slip && false == shape.twofold())
 			sizes.emplace_back(i, size_of(shape.local[0], shape.local[1]));
 	}
+	return sizes;
+}
+
+} // namespace
+
+void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+{
+	auto const templates{editor_track::standard_switch_templates()};
+	auto const sizes{plainSwitchSizes(templates)};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (false == usable_switch(track))
@@ -230,21 +273,7 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		auto const size{size_of(main, branch)};
 		auto const movable{track->SwitchExtension != nullptr && track->SwitchExtension->m_movablenose};
 		auto const found{matching(templates, sizes, size, editor_track::rail_of(track), movable)};
-		editor_track::switch_template shape;
-		if (found >= 0)
-		{
-			shape = templates[found];
-			++Report.designed;
-			++Report.types[shape.label.substr(0, shape.label.find("  "))];
-		}
-		else
-		{
-			shape.source = track;
-			shape.radius = nominal_radius(size.radius);
-			shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
-			++Report.measured;
-			++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
-		}
+		auto const shape{shapeOfSwitch(Report, templates, found, size, track)};
 		if (false == named(*track))
 		{
 			// the record finds the switch by its name; the names of the scenery stay as they are
@@ -255,22 +284,115 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 			record_switch(*track, shape);
 		else if (Write)
 		{
-			switch_store::record entry;
-			entry.kind = "switch";
-			entry.name = track->name();
-			entry.parts = {entry.name};
-			entry.radius = shape.radius;
-			entry.ratio = shape.ratio;
-			entry.source = "measured";
-			auto const rail{editor_track::rail_of(track)};
-			entry.rail = rail.empty() ? std::string{"-"} : rail;
-			switch_store::place(entry, *track);
-			switch_store::classify(entry, *track);
-			switch_store::put(entry, alignment_store::layer_of(*track));
+			recordMeasured(track, shape);
 		}
 		++Report.recorded;
 	}
 }
+
+namespace
+{
+
+// the insert between the diverging tracks of two switches facing each other: plain tracks from the end of the diverging track of the
+// first one up to the end of the diverging track of another switch
+struct crossover_insert
+{
+	std::vector<TTrack *> tracks;
+	TTrack *second{nullptr};
+	bool direct{false};
+	double length{0.0};
+};
+
+crossover_insert crossover_insert_from(TTrack *const First)
+{
+	crossover_insert result;
+	auto const &branch{First->m_paths[1]};
+	auto const end{branch.points[segment_data::point::end]};
+	auto *from{static_cast<TTrack const *>(First)};
+	auto point{end};
+	while (result.second == nullptr && result.length <= kInsertLongest)
+	{
+		TTrack *next{nullptr};
+		editor_track::point_ref at;
+		for (auto const &[other, ref] : editor_track::connected_points(*from, point))
+		{
+			if (other == nullptr || other == from || other->m_editorremoved || std::ranges::find(result.tracks, other) != result.tracks.end())
+				continue;
+			if (usable_switch(other) && other != First && ref.path == 1 && ref.kind == editor_track::point_kind::end)
+			{
+				result.second = other;
+				result.direct = result.tracks.empty();
+				break;
+			}
+			if (other->eType == tt_Normal && other->m_paths.size() == 1)
+			{
+				next = other;
+				at = ref;
+			}
+		}
+		if (result.second != nullptr || next == nullptr)
+			break;
+		result.tracks.push_back(next);
+		result.length += path_length(next->m_paths.front());
+		point = far_end(next->m_paths.front(), at.kind);
+		from = next;
+	}
+	return result;
+}
+
+// what became of a crossover of two switches: Note says why it was left out
+struct crossover_outcome
+{
+	enum class kind
+	{
+		known,
+		odd,
+		recorded
+	};
+	kind result{kind::recorded};
+	std::string note;
+};
+
+// the crossover of two switches judged and, when writing, kept
+crossover_outcome crossover_record(bool const Write, TTrack const *const First, crossover_insert const &Found, double const Spacing)
+{
+	auto const *second{Found.second};
+	auto const &insert{Found.tracks};
+	auto const direct{Found.direct};
+	auto const length{Found.length};
+	auto const spacing{Spacing};
+	auto const *first{First};
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const odd = [&](std::string const &Why) { return crossover_outcome{crossover_outcome::kind::odd, name(first) + " + " + name(second) + ": " + Why}; };
+	if (false == switch_store::connections(*first).empty())
+		return {crossover_outcome::kind::known, {}};
+	if (direct || insert.size() != 1)
+		return odd(direct ? STR("the diverging tracks meet without an insert between them") : format(STR_C("the insert is made of %zu paths"), insert.size()));
+	auto const one{switch_store::named(*first)};
+	auto const other{switch_store::named(*second)};
+	if (Write && (false == one.has_value() || false == other.has_value()))
+		return odd(STR("a switch of it has no type kept"));
+	if (one.has_value() && other.has_value() && (std::abs(one->radius - other->radius) > kNominalNear * one->radius || std::abs(one->ratio - other->ratio) > kNominalNear * one->ratio))
+		return odd(format(STR_C("the switches differ: %s and %s"), switch_store::label(*one).c_str(), switch_store::label(*other).c_str()));
+	if (Write)
+	{
+		auto entry{*one};
+		entry.kind = "connection";
+		entry.name = first->name();
+		entry.parts = {first->name(), second->name()};
+		entry.number = "-";
+		switch_store::place(entry, *first);
+		switch_store::classify(entry, *first);
+		entry.type = connection::word(connection::kind::crossover);
+		entry.a = spacing;
+		entry.b = length;
+		switch_store::put(entry, alignment_store::layer_of(*first));
+		WriteLog(format("Editor: digitizing - crossover %s + %s kept, %s, spacing %.2f m, insert %.2f m", first->name().c_str(), second->name().c_str(), switch_store::label(entry).c_str(), spacing, length), logtype::generic);
+	}
+	return {crossover_outcome::kind::recorded, {}};
+}
+
+} // namespace
 
 void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 {
@@ -279,99 +401,31 @@ void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 	{
 		if (false == usable_switch(first) || slip_part(*first))
 			continue;
-		auto const &branch{first->m_paths[1]};
-		auto const end{branch.points[segment_data::point::end]};
-		// the insert: plain tracks from the end of the diverging track up to the end of the diverging track of another switch
-		std::vector<TTrack *> insert;
-		TTrack *second{nullptr};
-		auto *from{static_cast<TTrack const *>(first)};
-		auto point{end};
-		double length{0.0};
-		bool direct{false};
-		while (second == nullptr && length <= kInsertLongest)
-		{
-			TTrack *next{nullptr};
-			editor_track::point_ref at;
-			for (auto const &[other, ref] : editor_track::connected_points(*from, point))
-			{
-				if (other == nullptr || other == from || other->m_editorremoved || std::find(insert.begin(), insert.end(), other) != insert.end())
-					continue;
-				if (usable_switch(other) && other != first && ref.path == 1 && ref.kind == editor_track::point_kind::end)
-				{
-					second = other;
-					direct = insert.empty();
-					break;
-				}
-				if (other->eType == tt_Normal && other->m_paths.size() == 1)
-				{
-					next = other;
-					at = ref;
-				}
-			}
-			if (second != nullptr || next == nullptr)
-				break;
-			insert.push_back(next);
-			length += path_length(next->m_paths.front());
-			point = far_end(next->m_paths.front(), at.kind);
-			from = next;
-		}
+		auto const found{crossover_insert_from(first)};
+		auto *second{found.second};
 		if (second == nullptr || slip_part(*second))
 			continue;
-		if (seen.count({second, first}) > 0)
+		if (seen.contains({second, first}))
 			continue;
 		seen.insert({first, second});
 		// the two switches face each other from two tracks side by side
 		auto const along{heading(first->m_paths[0], false)};
-		auto const back{heading(second->m_paths[0], false)};
-		if (glm::dot(along, back) > -0.9)
+		if (auto const back{heading(second->m_paths[0], false)}; glm::dot(along, back) > -0.9)
 			continue;
 		auto const spacing{std::abs(geometry::cross(along, plan_of(second->m_paths[0].points[segment_data::point::start] - first->m_paths[0].points[segment_data::point::start])))};
 		if (spacing < kSpacingLeast || spacing > kSpacingMost)
 			continue;
 		++Report.crossovers;
-		auto const name = [](TTrack const *Track) { return name_of(*Track); };
-		auto const note = [&](std::string const &Why) { Report.notes.push_back(name(first) + " + " + name(second) + ": " + Why); };
-		if (false == switch_store::connections(*first).empty())
-		{
+		auto const outcome{crossover_record(Write, first, found, spacing)};
+		if (outcome.result == crossover_outcome::kind::known)
 			++Report.crossovers_known;
-			continue;
-		}
-		if (direct || insert.size() != 1)
+		else if (outcome.result == crossover_outcome::kind::odd)
 		{
 			++Report.crossovers_odd;
-			note(direct ? STR("the diverging tracks meet without an insert between them") : format(STR_C("the insert is made of %zu paths"), insert.size()));
-			continue;
+			Report.notes.push_back(outcome.note);
 		}
-		auto const one{switch_store::named(*first)};
-		auto const other{switch_store::named(*second)};
-		if (Write && (false == one.has_value() || false == other.has_value()))
-		{
-			++Report.crossovers_odd;
-			note(STR("a switch of it has no type kept"));
-			continue;
-		}
-		if (one.has_value() && other.has_value() && (std::abs(one->radius - other->radius) > kNominalNear * one->radius || std::abs(one->ratio - other->ratio) > kNominalNear * one->ratio))
-		{
-			++Report.crossovers_odd;
-			note(format(STR_C("the switches differ: %s and %s"), switch_store::label(*one).c_str(), switch_store::label(*other).c_str()));
-			continue;
-		}
-		if (Write)
-		{
-			auto entry{*one};
-			entry.kind = "connection";
-			entry.name = first->name();
-			entry.parts = {first->name(), second->name()};
-			entry.number = "-";
-			switch_store::place(entry, *first);
-			switch_store::classify(entry, *first);
-			entry.type = connection::word(connection::kind::crossover);
-			entry.a = spacing;
-			entry.b = length;
-			switch_store::put(entry, alignment_store::layer_of(*first));
-			WriteLog(format("Editor: digitizing - crossover %s + %s kept, %s, spacing %.2f m, insert %.2f m", first->name().c_str(), second->name().c_str(), switch_store::label(entry).c_str(), spacing, length), logtype::generic);
-		}
-		++Report.crossovers_recorded;
+		else
+			++Report.crossovers_recorded;
 	}
 }
 

@@ -14,6 +14,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "scene/scenenode.h"
 
+namespace launcher_words {
+struct Definition;
+}
+
 // radio-transmitted event launch messages
 enum radio_message {
     call3 = -3,
@@ -25,8 +29,6 @@ class TEventLauncher : public scene::basic_node {
 public:
 // constructor
     explicit TEventLauncher( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {}
-    // legacy constructor
-    TEventLauncher() = default;
 
 // methods
     bool Load( cParser *parser );
@@ -39,6 +41,11 @@ public:
         return iKey; }
     bool IsGlobal() const;
     bool IsRadioActivated() const;
+    // what check_activation() counts the time with, kept and put back by a simulation snapshot
+    double timer() const {
+        return UpdatedTime; }
+    void timer( double const Time ) {
+        UpdatedTime = Time; }
 // members
     std::string asEvent1Name;
     std::string asEvent2Name;
@@ -52,6 +59,10 @@ public:
 
 private:
 // methods
+    // Load() details: the condition of the definition, each of its values, and the time the launcher goes by
+    void load_condition( launcher_words::Definition const &Definition );
+    double load_condition_value( std::string const &Word, int const Flag );
+    void set_activation_time();
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream

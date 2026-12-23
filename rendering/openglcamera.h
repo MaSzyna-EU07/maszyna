@@ -12,6 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "scene/scene.h"
 
+#include <algorithm>
+#include <iterator>
+
 // simple camera object. paired with 'virtual camera' in the scene
 class opengl_camera {
 
@@ -26,8 +29,24 @@ public:
     void
         update_frustum(glm::mat4 const &frustumtest_proj) {
             update_frustum(frustumtest_proj, m_modelview); }
+    inline
     void
-        update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview );
+        update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
+            update_frustum( Projection, glm::dmat4{ Modelview } ); }
+    // with the modelview the float one of the camera was made of: the planes of the frustum are worked out of it in double, so
+    // they hold to the millimetre far from the zero of the world (world.planet, 6400 km), where the float one is off by metres
+    void
+        update_frustum( glm::mat4 const &Projection, glm::dmat4 const &Modelview );
+    // the camera of the shadow pass of a lamp: at the lamp, in world axes, the box of its reach for the frustum
+    void
+        SetLampView( glm::dvec3 const &Position, float const Reach );
+    // the camera of the shadow pass of a headlight: at its projector, turned with it; the frustum ends at the reach of the shadows
+    void
+        SetProjectorView( glm::dvec3 const &Projector, glm::mat3 const &Rotation, glm::mat4 const &Projection, glm::mat4 const &CullingProjection );
+    // the planes along the light a cascade of the sun shadows leaves its casters out with (cFrustum::sides()), set after
+    // update_frustum(), which clears them
+    void
+        set_frustum_sides( std::span<glm::vec4 const> const Sides ) { m_frustum.set_sides( Sides ); }
     bool
         visible( scene::bounding_area const &Area ) const;
     bool
@@ -53,20 +72,20 @@ public:
     inline
     std::vector<glm::vec4> &
         frustum_points() { return m_frustumpoints; }
+    inline
+    cFrustum const &
+        frustum() const { return m_frustum; }
     // transforms provided set of clip space points to world space
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void
         transform_to_world( Iterator_ First, Iterator_ Last ) const {
-            std::for_each(
+            std::ranges::for_each(
                 First, Last,
                 [this]( glm::vec4 &point ) {
                     // transform each point using the cached matrix...
                     point = this->m_inversetransformation * point;
                     // ...and scale by transformed w
                     point = glm::vec4{ glm::vec3{ point } / point.w, 1.f }; } ); }
-    // debug helper, draws shape of frustum in world space
-    void
-        draw( glm::vec3 const &Offset ) const;
 
 private:
 // members:

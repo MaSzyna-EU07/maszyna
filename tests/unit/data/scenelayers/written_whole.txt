@@ -1,0 +1,864 @@
+==== track
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 327 bytes
+  file sub.scm, before the save 111 bytes
+  edit root.scn [0, 52) node of "changed" 0 "node -1 0 changed track normal 1.500 0.250 1.125 1.500 0.250 11.125 endtrack"
+  edit root.scn [53, 106) node - 0 ""
+  edit root.scn [157, 209) node - 0 ""
+  edit root.scn [280, 304) include - 0 ""
+  edit root.scn [327, 327) node of "new1" 0 "node -1 0 new1 track normal 100.000 1.000 2.000 100.000 1.000 12.000 endtrack$"
+  edit root.scn [327, 327) node of "new6" 0 "node -1 0 new6 track normal 200.000 1.000 2.000 200.000 1.000 12.000 endtrack$"
+  edit sub.scm [15, 62) node of "s1" 0 "node -1 0 s1 track normal 1.500 0.250 1.125 1.500 0.250 11.125 endtrack"
+  edit sub.scm [63, 111) node - 0 ""
+  edit sub.scm [111, 111) node of "new2" 0 "node -1 0 new2 track normal 100.000 1.000 2.000 100.000 1.000 12.000 endtrack$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed track normal 1.500 0.250 1.125 1.500 0.250 11.125 endtrack$
+    node -1 0 still track normal 3 0 1 3 0 11 endtrack$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 track normal 100.000 1.000 2.000 100.000 1.000 12.000 endtrack$
+    node -1 0 new6 track normal 200.000 1.000 2.000 200.000 1.000 12.000 endtrack$
+    <end>
+  root.scn.bak
+    node -1 0 changed track normal 1 0 1 1 0 11 endtrack$
+    node -1 0 removed track normal 2 0 1 2 0 11 endtrack$
+    node -1 0 still track normal 3 0 1 3 0 11 endtrack$
+    node -1 0 purged track normal 4 0 1 4 0 11 endtrack$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 track normal 1.500 0.250 1.125 1.500 0.250 11.125 endtrack$
+    node -1 0 new2 track normal 100.000 1.000 2.000 100.000 1.000 12.000 endtrack$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 track normal 1 0 1 1 0 11 endtrack$
+    node -1 0 s2 track normal 2 0 1 2 0 11 endtrack$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5" "lane" "hidden"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed: "q1" "" "d1" "lane" "hidden"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 378 bytes
+  file sub.scm, before the save 165 bytes
+  edit root.scn [222, 299) node of "new1" 0 "node -1 0 new1 track normal 100.500 1.250 2.125 100.500 1.250 12.125 endtrack"
+  edit sub.scm [15, 86) node of "s1" 0 "node -1 0 s1 track normal 2.000 0.500 1.250 2.000 0.500 11.250 endtrack"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed track normal 1.500 0.250 1.125 1.500 0.250 11.125 endtrack$
+    node -1 0 still track normal 3 0 1 3 0 11 endtrack$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 track normal 100.500 1.250 2.125 100.500 1.250 12.125 endtrack$
+    node -1 0 new6 track normal 200.000 1.000 2.000 200.000 1.000 12.000 endtrack$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 track normal 2.000 0.500 1.250 2.000 0.500 11.250 endtrack$
+    node -1 0 new2 track normal 100.000 1.000 2.000 100.000 1.000 12.000 endtrack$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed: "q1" "" "d1" "lane" "hidden"
+==== road
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 291 bytes
+  file sub.scm, before the save 93 bytes
+  edit root.scn [0, 43) node of "changed" 0 "node -1 0 changed road 1.500 0.250 1.125 1.500 0.250 11.125 endroad"
+  edit root.scn [44, 88) node - 0 ""
+  edit root.scn [130, 173) node - 0 ""
+  edit root.scn [244, 268) include - 0 ""
+  edit root.scn [291, 291) node of "new1" 0 "node -1 0 new1 road 100.000 1.000 2.000 100.000 1.000 12.000 endroad$"
+  edit sub.scm [15, 53) node of "s1" 0 "node -1 0 s1 road 1.500 0.250 1.125 1.500 0.250 11.125 endroad"
+  edit sub.scm [54, 93) node - 0 ""
+  edit sub.scm [93, 93) node of "new2" 0 "node -1 0 new2 road 100.000 1.000 2.000 100.000 1.000 12.000 endroad$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed road 1.500 0.250 1.125 1.500 0.250 11.125 endroad$
+    node -1 0 still road 3 0 1 3 0 11 endroad$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 road 100.000 1.000 2.000 100.000 1.000 12.000 endroad$
+    <end>
+  root.scn.bak
+    node -1 0 changed road 1 0 1 1 0 11 endroad$
+    node -1 0 removed road 2 0 1 2 0 11 endroad$
+    node -1 0 still road 3 0 1 3 0 11 endroad$
+    node -1 0 purged road 4 0 1 4 0 11 endroad$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 road 1.500 0.250 1.125 1.500 0.250 11.125 endroad$
+    node -1 0 new2 road 100.000 1.000 2.000 100.000 1.000 12.000 endroad$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 road 1 0 1 1 0 11 endroad$
+    node -1 0 s2 road 2 0 1 2 0 11 endroad$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 273 bytes
+  file sub.scm, before the save 147 bytes
+  edit root.scn [204, 272) node of "new1" 0 "node -1 0 new1 road 100.500 1.250 2.125 100.500 1.250 12.125 endroad"
+  edit sub.scm [15, 77) node of "s1" 0 "node -1 0 s1 road 2.000 0.500 1.250 2.000 0.500 11.250 endroad"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed road 1.500 0.250 1.125 1.500 0.250 11.125 endroad$
+    node -1 0 still road 3 0 1 3 0 11 endroad$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 road 100.500 1.250 2.125 100.500 1.250 12.125 endroad$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 road 2.000 0.500 1.250 2.000 0.500 11.250 endroad$
+    node -1 0 new2 road 100.000 1.000 2.000 100.000 1.000 12.000 endroad$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+==== sweep
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 403 bytes
+  file sub.scm, before the save 149 bytes
+  edit root.scn [0, 71) node of "changed" 0 "node -1 0 changed sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep"
+  edit root.scn [72, 144) node - 0 ""
+  edit root.scn [214, 285) node - 0 ""
+  edit root.scn [356, 380) include - 0 ""
+  edit root.scn [403, 403) node of "new1" 0 "node -1 0 new1 sweep piece 100.000 1.000 2.000 100.000 1.000 12.000 endsweep$"
+  edit sub.scm [15, 81) node of "s1" 0 "node -1 0 s1 sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep"
+  edit sub.scm [82, 149) node - 0 ""
+  edit sub.scm [149, 149) node of "new2" 0 "node -1 0 new2 sweep piece 100.000 1.000 2.000 100.000 1.000 12.000 endsweep$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep$
+    node -1 0 still sweep piece 3 0 1 3 0 11 piece 3 0 11 3 0 21 endsweep$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 sweep piece 100.000 1.000 2.000 100.000 1.000 12.000 endsweep$
+    <end>
+  root.scn.bak
+    node -1 0 changed sweep piece 1 0 1 1 0 11 piece 1 0 11 1 0 21 endsweep$
+    node -1 0 removed sweep piece 2 0 1 2 0 11 piece 2 0 11 2 0 21 endsweep$
+    node -1 0 still sweep piece 3 0 1 3 0 11 piece 3 0 11 3 0 21 endsweep$
+    node -1 0 purged sweep piece 4 0 1 4 0 11 piece 4 0 11 4 0 21 endsweep$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep$
+    node -1 0 new2 sweep piece 100.000 1.000 2.000 100.000 1.000 12.000 endsweep$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 sweep piece 1 0 1 1 0 11 piece 1 0 11 1 0 21 endsweep$
+    node -1 0 s2 sweep piece 2 0 1 2 0 11 piece 2 0 11 2 0 21 endsweep$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 361 bytes
+  file sub.scm, before the save 207 bytes
+  edit root.scn [284, 360) node of "new1" 0 "node -1 0 new1 sweep piece 100.500 1.250 2.125 100.500 1.250 12.125 endsweep"
+  edit sub.scm [15, 129) node of "s1" 0 "node -1 0 s1 sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 2.000 0.500 11.250 2.000 0.500 21.250 endsweep"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep$
+    node -1 0 still sweep piece 3 0 1 3 0 11 piece 3 0 11 3 0 21 endsweep$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 sweep piece 100.500 1.250 2.125 100.500 1.250 12.125 endsweep$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 2.000 0.500 11.250 2.000 0.500 21.250 endsweep$
+    node -1 0 new2 sweep piece 100.000 1.000 2.000 100.000 1.000 12.000 endsweep$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+==== junction
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 375 bytes
+  file sub.scm, before the save 135 bytes
+  edit root.scn [0, 64) node of "changed" 0 "node -1 0 changed junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction"
+  edit root.scn [65, 130) node - 0 ""
+  edit root.scn [193, 257) node - 0 ""
+  edit root.scn [328, 352) include - 0 ""
+  edit root.scn [375, 375) node of "new1" 0 "node -1 0 new1 junction 100.000 1.000 2.000 arm 100.000 1.000 2.000 endjunction$"
+  edit sub.scm [15, 74) node of "s1" 0 "node -1 0 s1 junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction"
+  edit sub.scm [75, 135) node - 0 ""
+  edit sub.scm [135, 135) node of "new2" 0 "node -1 0 new2 junction 100.000 1.000 2.000 arm 100.000 1.000 2.000 endjunction$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction$
+    node -1 0 still junction 3 0 1 arm 3 0 2 arm 3 0 3 endjunction$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 junction 100.000 1.000 2.000 arm 100.000 1.000 2.000 endjunction$
+    <end>
+  root.scn.bak
+    node -1 0 changed junction 1 0 1 arm 1 0 2 arm 1 0 3 endjunction$
+    node -1 0 removed junction 2 0 1 arm 2 0 2 arm 2 0 3 endjunction$
+    node -1 0 still junction 3 0 1 arm 3 0 2 arm 3 0 3 endjunction$
+    node -1 0 purged junction 4 0 1 arm 4 0 2 arm 4 0 3 endjunction$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction$
+    node -1 0 new2 junction 100.000 1.000 2.000 arm 100.000 1.000 2.000 endjunction$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 junction 1 0 1 arm 1 0 2 arm 1 0 3 endjunction$
+    node -1 0 s2 junction 2 0 1 arm 2 0 2 arm 2 0 3 endjunction$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 338 bytes
+  file sub.scm, before the save 191 bytes
+  edit root.scn [258, 337) node of "new1" 0 "node -1 0 new1 junction 100.000 1.000 2.000 arm 100.500 1.250 2.125 endjunction"
+  edit sub.scm [15, 110) node of "s1" 0 "node -1 0 s1 junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 2.000 0.500 3.250 endjunction"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction$
+    node -1 0 still junction 3 0 1 arm 3 0 2 arm 3 0 3 endjunction$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 junction 100.000 1.000 2.000 arm 100.500 1.250 2.125 endjunction$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 2.000 0.500 3.250 endjunction$
+    node -1 0 new2 junction 100.000 1.000 2.000 arm 100.000 1.000 2.000 endjunction$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+==== crossing
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 295 bytes
+  file sub.scm, before the save 95 bytes
+  edit root.scn [0, 44) node of "changed" 0 "node -1 0 changed crossing 1.500 0.250 1.125 endcrossing"
+  edit root.scn [45, 90) node - 0 ""
+  edit root.scn [133, 177) node - 0 ""
+  edit root.scn [248, 272) include - 0 ""
+  edit root.scn [295, 295) node of "new1" 0 "node -1 0 new1 crossing 100.000 1.000 2.000 endcrossing$"
+  edit sub.scm [15, 54) node of "s1" 0 "node -1 0 s1 crossing 1.500 0.250 1.125 endcrossing"
+  edit sub.scm [55, 95) node - 0 ""
+  edit sub.scm [95, 95) node of "new2" 0 "node -1 0 new2 crossing 100.000 1.000 2.000 endcrossing$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed crossing 1.500 0.250 1.125 endcrossing$
+    node -1 0 still crossing 3 0 1 endcrossing$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 crossing 100.000 1.000 2.000 endcrossing$
+    <end>
+  root.scn.bak
+    node -1 0 changed crossing 1 0 1 endcrossing$
+    node -1 0 removed crossing 2 0 1 endcrossing$
+    node -1 0 still crossing 3 0 1 endcrossing$
+    node -1 0 purged crossing 4 0 1 endcrossing$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 crossing 1.500 0.250 1.125 endcrossing$
+    node -1 0 new2 crossing 100.000 1.000 2.000 endcrossing$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 crossing 1 0 1 endcrossing$
+    node -1 0 s2 crossing 2 0 1 endcrossing$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 250 bytes
+  file sub.scm, before the save 123 bytes
+  edit root.scn [194, 249) node of "new1" 0 "node -1 0 new1 crossing 100.500 1.250 2.125 endcrossing"
+  edit sub.scm [15, 66) node of "s1" 0 "node -1 0 s1 crossing 2.000 0.500 1.250 endcrossing"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed crossing 1.500 0.250 1.125 endcrossing$
+    node -1 0 still crossing 3 0 1 endcrossing$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 crossing 100.500 1.250 2.125 endcrossing$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 crossing 2.000 0.500 1.250 endcrossing$
+    node -1 0 new2 crossing 100.000 1.000 2.000 endcrossing$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+==== trackpoint
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 311 bytes
+  file sub.scm, before the save 103 bytes
+  edit root.scn [0, 48) node of "changed" 0 "node -1 0 changed trackpoint 1.500 0.250 1.125 endtrackpoint"
+  edit root.scn [49, 98) node - 0 ""
+  edit root.scn [145, 193) node - 0 ""
+  edit root.scn [264, 288) include - 0 ""
+  edit root.scn [311, 311) node of "new1" 0 "node -1 0 new1 trackpoint 100.000 1.000 2.000 endtrackpoint$"
+  edit sub.scm [15, 58) node of "s1" 0 "node -1 0 s1 trackpoint 1.500 0.250 1.125 endtrackpoint"
+  edit sub.scm [59, 103) node - 0 ""
+  edit sub.scm [103, 103) node of "new2" 0 "node -1 0 new2 trackpoint 100.000 1.000 2.000 endtrackpoint$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed trackpoint 1.500 0.250 1.125 endtrackpoint$
+    node -1 0 still trackpoint 3 0 1 endtrackpoint$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 trackpoint 100.000 1.000 2.000 endtrackpoint$
+    <end>
+  root.scn.bak
+    node -1 0 changed trackpoint 1 0 1 endtrackpoint$
+    node -1 0 removed trackpoint 2 0 1 endtrackpoint$
+    node -1 0 still trackpoint 3 0 1 endtrackpoint$
+    node -1 0 purged trackpoint 4 0 1 endtrackpoint$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 trackpoint 1.500 0.250 1.125 endtrackpoint$
+    node -1 0 new2 trackpoint 100.000 1.000 2.000 endtrackpoint$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 trackpoint 1 0 1 endtrackpoint$
+    node -1 0 s2 trackpoint 2 0 1 endtrackpoint$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 262 bytes
+  file sub.scm, before the save 131 bytes
+  edit root.scn [202, 261) node of "new1" 0 "node -1 0 new1 trackpoint 100.500 1.250 2.125 endtrackpoint"
+  edit sub.scm [15, 70) node of "s1" 0 "node -1 0 s1 trackpoint 2.000 0.500 1.250 endtrackpoint"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed trackpoint 1.500 0.250 1.125 endtrackpoint$
+    node -1 0 still trackpoint 3 0 1 endtrackpoint$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 trackpoint 100.500 1.250 2.125 endtrackpoint$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 trackpoint 2.000 0.500 1.250 endtrackpoint$
+    node -1 0 new2 trackpoint 100.000 1.000 2.000 endtrackpoint$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+==== powerline
+-- save: changed
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 335 bytes
+  file sub.scm, before the save 115 bytes
+  edit root.scn [0, 54) node of "changed" 0 "node -1 0 changed powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline"
+  edit root.scn [55, 110) node - 0 ""
+  edit root.scn [163, 217) node - 0 ""
+  edit root.scn [288, 312) include - 0 ""
+  edit root.scn [335, 335) node of "new1" 0 "node -1 0 new1 powerline 100.000 1.000 2.000 endpowerline$"
+  edit sub.scm [15, 64) node of "s1" 0 "node -1 0 s1 powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline"
+  edit sub.scm [65, 115) node - 0 ""
+  edit sub.scm [115, 115) node of "new2" 0 "node -1 0 new2 powerline 100.000 1.000 2.000 endpowerline$"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline$
+    node -1 0 still powerline 3 9 1 3 9 101 endpowerline$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 powerline 100.000 1.000 2.000 endpowerline$
+    <end>
+  root.scn.bak
+    node -1 0 changed powerline 1 9 1 1 9 101 endpowerline$
+    node -1 0 removed powerline 2 9 1 2 9 101 endpowerline$
+    node -1 0 still powerline 3 9 1 3 9 101 endpowerline$
+    node -1 0 purged powerline 4 9 1 4 9 101 endpowerline$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    <end>
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline$
+    node -1 0 new2 powerline 100.000 1.000 2.000 endpowerline$
+    <end>
+  sub.scm.bak
+    origin 100 0 0$
+    node -1 0 s1 powerline 1 9 1 1 9 101 endpowerline$
+    node -1 0 s2 powerline 2 9 1 2 9 101 endpowerline$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1" "i1" "new4" "new5"
+-- save: nothing more
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"
+-- save: changed again
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
+  file root.scn, before the save 284 bytes
+  file sub.scm, before the save 147 bytes
+  edit root.scn [226, 283) node of "new1" 0 "node -1 0 new1 powerline 100.500 1.250 2.125 endpowerline"
+  edit sub.scm [15, 88) node of "s1" 0 "node -1 0 s1 powerline 1.000 9.000 1.000 2.000 9.500 101.250 endpowerline"
+  dropped.scm as it was
+  params.scm as it was
+  params2.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 changed powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline$
+    node -1 0 still powerline 3 9 1 3 9 101 endpowerline$
+    include sub.scm end$
+    include params.scm 7 end$
+    include params2.scm 7 end$
+    include part.inc 1 end$
+    node -1 0 new1 powerline 100.500 1.250 2.125 endpowerline$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 100 0 0$
+    node -1 0 s1 powerline 1.000 9.000 1.000 2.000 9.500 101.250 endpowerline$
+    node -1 0 new2 powerline 100.000 1.000 2.000 endpowerline$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 7 end"
+  layer 4 params2.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params2.scm 7 end"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed: "q1" "" "d1"

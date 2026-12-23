@@ -26,13 +26,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
 #include "world/Event.h"
-#include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -75,9 +75,14 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   railtime                             lays out the rails of every track, as when its geometry is made, and logs how long it took
 //   throw <0|1>                          sets every switch to the path and moves its blades there at once
 //   crossings [name]                     logs where rails of tracks cross rails of other tracks and of what kind (acute, obtuse, middle acute or obtuse, wide), checks that each acute crossing has one partner and one nose
+//   fastentour [cell] [frames]           the camera over each cell of the grid with switches laying timbers in turn, for a fastencheck after of the whole scenery
 //   switchtimbers <model|none>           the model of the timbers set on all the switches and crossings, as the buttons of the switch tool do it
 //   frogkey name [on|off]                sets or clears the frogs key of a switch (one undo step); logs the key, whether it is written, the frog and the crossings
 //   geomhash [name]                      logs the number of vertices and a hash of the drawn geometry of each rail track (rails, trackbed, cut faces), to compare builds; exact: the bits of every value, userdata and tread materials too
+//   catconvert <file> [scenery|-] [prefix] the old catenary of the scenario file (- or none: the loaded one) turned into the entries of the new one (world/catenary_conversion.h): the entries and the problems written into the file, the counts logged
+//   catreview                            the Conversion page of the catenary: the scenery analysed, waited for
+//   catreviewgroup <n> / catreviewitem <n> the n-th kind of doubt (from 1), the n-th place of it selected and flown to, logged with its entry
+//   catreviewset keep|card <c> <e>|pole <name>|clear  the choice for the selected place, analysed again, the place logged
 //   sweep <key>=<value>...               model, params (separated by commas), lateral, height, side (origin, near, far,
 //                                        centre), top (origin, bottom, top, edge), mode (bend, repeat), step,
 //                                        length (original, all, or metres), from, to, widen (0, 1), face (0, 1), tilt (0, 1)
@@ -87,6 +92,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //                                        middle, point), height (origin, bottom, top, edge, point), point=<x>,<y>,<z>,
 //                                        pick=<x>,<y>,<z> (a point of the scene picked as the reference point), go (0, 1)
 //   selectinclude <x> <z>                the include placed nearest the point
+//   includeparam <index> <value>         a parameter of the selected include set as its field sets it; logs the models shown
 //   addmodel <x> <z>                     the model instance nearest the point added to the selection, or taken out (Shift+LMB)
 //   selection                            logs the selected models, with the models of their groups
 //   moveselection <x> <y> <z>            the selection moved by the offset, as the gizmo moves it
@@ -95,9 +101,17 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   bendset <key>=<value>...             the bent model being edited: length, lateral, height, along, side, height
 //   bendprobe                            logs the bent model being edited
 //   undo, redo
+//   treegenxclassic                      the classic trees of the whole scenery turned into trees of TreeGenX (F2), logged
 //   key <S|W|CTRL|RMB> <press|release> [ctrl]  a key or right button event, as the window gives it
 //   lineside <vehicle|hekto|fouling|parallel>  the tab of the objects along the track in the track window
 //   event <name>                         queues the event
+//   eventrun <name>                      runs the event at once, its targets found first, as the simulation does (the editor runs none)
+//   channel <node> <name> <value>        sets a channel of the model of the instance (EU07M)
+//   clip <node> <name> [speed]           starts an animation clip of the model of the instance (EU07M), by the simulation time
+//   simtime <seconds>                    the simulation time moved on, which stands in the editor, the wind with it (the sway of the
+//                                        trees and of the grass goes by them)
+//   animate <node> <submodel> <x> <y> <z>   turns a submodel of a model instance to the angles, as an animation event does (the
+//                                        editor doesn't run the events); the animation goes by the simulation time
 //   memcell <name>                       logs the memory cell
 //   bendpanel                            unfolds the bend section of the toolset
 //   openscenerypopup                     the window of File / Open scenery, its list searched for zz_
@@ -106,6 +120,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   spread <track> <stop 0..2> <reach>   logs the paths the spread from the track takes
 //   newscenery                           the editor starts again with the wizard of a new scenery
 //   mapstate                             logs the orthophoto, the top view and the //$o line of the scenery
+//   palette <0..3>                       the colours of the editor, not saved: 2 and 3 lay out the islands, 0 and 1 the docks
+//   docks                                logs the islands, the kept layout of the docks, the dock of each window of the editor and the free view
 //   trainset <track> <vehicle path> <skin> <facing> [km/h]  the trainset tool puts the vehicle in the middle of the track
 //   vehicles                             logs each vehicle: its head, facing, and what its couplers hold
 //   terrainmode                          the terrain field of work, with its texture browser
@@ -115,6 +131,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terrainprobe <x> <z>                 logs the height of the heightmap terrain and the materials of the chunk
 //   terrainconvert                       converts every material of the terrain files of the scenery
 //   terrainmodifier <name> <x0> <z0> <x1> <z1> <formation> <half width>   a straight modifier, as the vertical profile makes them
+//   trackbedcut                          the track bed cut along the modifiers near the camera, as the button of the modifiers panel
+//                                        does it; logs the extent of each piece the cut made or changed
 //   terraintouchup <0|1>                 the brushes touch up over the modifiers, or shape the ground under them
 //   terrainrestore <x> <z> <radius>      a stroke of the restore brush
 //   terrainbake <name>                   the modifier baked into the ground
@@ -123,6 +141,11 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terrainfill <palette entry> <blur> <rotation> <x> <z> <x> <z> <x> <z>...   the area outlined filled, as the fill tool does it
 //   terrainturn <palette entry> <degrees>  the textures of the palette entry turned
 //   terrainwater <index> <material> [size]    material and repeat of a body of water; terrainwaterdefault <material>
+//   terraincut <x> <z> <radius> <1 cut|0 close>   a stroke of the holes brush; terraincutarea <1|0> <x> <z>...   the area outlined
+//   terraingrasskind <preset name>       a preset added to the grass palette; terraingrass <x> <z> <radius> <kind> [erase 0|1]   a stroke
+//                                        of the grass brush; terraingrassarea <kind, -1 takes the grass away> <x> <z>...   the area outlined
+//   terraincursor                        logs the point of the ground under the cursor, found along the ray (over holes too)
+//   terraintool <holes|grass|paint|sculpt|none>   the tool the left button works on the terrain, with a brush of 3 m
 //   orthophoto <north> <east> <radius> <fit 0|1> [in scene 0|1]   the imagery layer on, placed and fitted as given
 //   orthoarea <x> <z>... | clear         the download area through the points of the world, as drawn on the map; orthoareapause 0|1
 //   orthohires 0|1                       the 4K tiles on or off; orthostats logs the tiles, the area and the requests made
@@ -154,6 +177,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   route <x> <z> <single 0|1>          the route design of the path nearest the point, a curve or the whole line
 //   routevertex <i> <R> <L in> <L out> <cant>, routearc <i> <R> <L> <share>, routeshare <i> <share>, routekm <km>
 //   routeapply, routetake                as the buttons of the route design do it
+//   routefit                             every curve fitted to the points clicked, or to the old track where none are kept, as its button
 //   alignments                           logs the alignments kept in the scenery and the element under each path
 //   digitizeall                          every line not digitized yet kept in the scenery, as the button of the route design does it
 //   splitkind <kind>, nudgekind <kind> <dx> <dz>   the first path over an element of the kind split in two, or moved
@@ -179,6 +203,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   screenshot
 //   save
 //   layermerge <file> <file>             the layer of the first file merged into the layer of the second, as the layers panel does
+//   layer list | active <file> | lock <file> <0|1>   the layers logged, or one made active, locked or unlocked as the layers panel does
 //   log <text>
 //   perf <label>                         the frames drawn since the last perf and the time per frame logged, the longest frame and those over 33 ms,
 //                                        with the timings and counts of the renderer
@@ -223,7 +248,7 @@ void editor_mode::selftest_step()
 		while (std::getline(stream, line))
 			if (false == line.empty() && line.front() != '#')
 				test.lines.push_back(line);
-		WriteLog("SELFTEST: " + std::to_string(test.lines.size()) + " steps from " + file);
+		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 	}
 	++editor_selftest::frames();
 	// how long each frame took, for the longest one perf tells
@@ -278,6 +303,8 @@ void editor_mode::selftest_step()
 				--test.next;
 				return;
 			}
+			// a script ends without the question about what isn't saved
+			m_leave_confirmed = true;
 			Application.queue_quit(true);
 			return;
 		}

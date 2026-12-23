@@ -1,0 +1,67 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "editor/editorGeoreference.hpp"
+#include "environment/georeference.h"
+
+TEST_CASE("georeference: a plain include is looked into, in any case and after any whitespace")
+{
+	georeference::IncludeScanner scanner;
+	CHECK(scanner.Take("include a.inc end") == "a.inc");
+	CHECK(scanner.Take("\t INCLUDE IRT\\irt_sceneria.inc end\r") == "IRT/irt_sceneria.inc");
+	CHECK(scanner.Take("node -1 0 none include b.inc") == "");
+}
+
+TEST_CASE("georeference: a commented out include isn't looked into")
+{
+	georeference::IncludeScanner scanner;
+	CHECK(scanner.Take("// include a.inc end") == "");
+	CHECK(scanner.Take("/* include a.inc end */") == "");
+	CHECK(scanner.Take("/* the old ones") == "");
+	CHECK(scanner.Take("include a.inc end") == "");
+	CHECK(scanner.Take("*/ include b.inc end") == "b.inc");
+	CHECK(scanner.Take("// no block starts here /*") == "");
+	CHECK(scanner.Take("include c.inc end // */") == "c.inc");
+}
+
+TEST_CASE("georeference: an include moved by origin isn't looked into")
+{
+	georeference::IncludeScanner scanner;
+	scanner.Take("origin 100 0 200");
+	scanner.Take("origin 1 0 2");
+	CHECK(scanner.Take("include a.inc end") == "");
+	scanner.Take("endorigin");
+	CHECK(scanner.Take("include a.inc end") == "");
+	scanner.Take("endorigin");
+	CHECK(scanner.Take("include a.inc end") == "a.inc");
+}
+
+TEST_CASE("georeference: an include turned by rotate isn't looked into until the turn is zero again")
+{
+	georeference::IncludeScanner scanner;
+	scanner.Take("rotate 0 90");
+	scanner.Take("0");
+	CHECK(scanner.Take("include a.inc end") == "");
+	scanner.Take("rotate 0 0 0");
+	CHECK(scanner.Take("include a.inc end") == "a.inc");
+}
+
+TEST_CASE("georeference: the //$g line gives the place of the scenery on the planet, PUWG 1992 in metres, EU07-424 in kilometres")
+{
+	using enum world_geometry::SceneryGrid;
+	auto const puwg{georeference::ParseGeoreference("//$g PUWG1992 488 320")};
+	CHECK(puwg.grid == puwg1992);
+	CHECK(puwg.east == 488'000.0);
+	CHECK(puwg.north == 320'000.0);
+	// in metres as the editor writes them, the same
+	auto const metres{georeference::ParseGeoreference("//$g PUWG1992 488123.5 320456.25\r")};
+	CHECK(metres.east == 488'123.5);
+	CHECK(metres.north == 320'456.25);
+	auto const grid{georeference::ParseGeoreference("//$g EU07-424 514 441 //Drawinowo")};
+	CHECK(grid.grid == eu07424);
+	CHECK(grid.east == 514.0);
+	CHECK(grid.north == 441.0);
+	// a system the game doesn't know, a line without the numbers, no mark: none
+	CHECK(georeference::ParseGeoreference("//$g UTM34 488 320").grid == none);
+	CHECK(georeference::ParseGeoreference("//$g PUWG1992").grid == none);
+	CHECK(georeference::ParseGeoreference("node -1 0 none model 0 0 0").grid == none);
+}

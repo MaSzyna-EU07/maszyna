@@ -8,9 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreens.h"
 #include "scripting/scriptscreenprogram.h"
-#include "scripting/scriptscreenkernels.h"
 
 #include "input/command.h"
 #include "interfaces/ITexture.h"
@@ -24,16 +24,17 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstring>
 #include <deque>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <mutex>
-#include <span>
 #include <stop_token>
-#include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -76,8 +77,7 @@ bool is_utf8(std::string_view const Text)
 		{
 			return false;
 		}
-		auto const sequence{Text.substr(idx + 1, length - 1)};
-		if (false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
+		if (auto const sequence{Text.substr(idx + 1, length - 1)}; false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
 		{
 			return false;
 		}
@@ -99,12 +99,73 @@ std::optional<std::string> read_screen_file(std::string const &Folder, std::stri
 	{
 		return std::nullopt;
 	}
-	std::ifstream file{Folder + std::string{Path}, std::ios::binary};
+	return read_regular_file(Folder + std::string{Path});
+}
+
+std::optional<std::string> read_regular_file(std::string const &Path)
+{
+	// a folder or a device (CON, NUL, COM1...) isn't a regular file
+	std::error_code error;
+	// in the code page of the system, as the game opens its files; named in another case on the disk on Linux
+	std::filesystem::path const path{FileOnDisk(Path)};
+	if (false == std::filesystem::is_regular_file(path, error))
+	{
+		return std::nullopt;
+	}
+	auto const size{std::filesystem::file_size(path, error)};
+	if (error || size > max_screen_file)
+	{
+		return std::nullopt;
+	}
+	std::ifstream file{path, std::ios::binary};
 	if (false == file.is_open())
 	{
 		return std::nullopt;
 	}
-	return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+	std::string contents(static_cast<std::size_t>(size), '\0');
+	file.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+	// what was read, should the file have shrunk meanwhile
+	contents.resize(static_cast<std::size_t>(file.gcount()));
+	return contents;
+}
+
+bool output_limits::take_command(render_call const &Call, std::string_view const Name)
+{
+	if (Call.commands.size() < max_commands_per_call && Name.size() <= max_command_name)
+	{
+		return true;
+	}
+	if (false == m_commands_dropped)
+	{
+		m_commands_dropped = true;
+		ErrorLog(std::format("{}: commands over {} in a refresh, or with names over {} characters, are dropped", m_name, max_commands_per_call, max_command_name));
+	}
+	return false;
+}
+
+std::optional<std::string> output_limits::take_log(std::string_view Text)
+{
+	if (m_log_lines >= max_log_lines_per_call)
+	{
+		if (false == m_logs_dropped)
+		{
+			m_logs_dropped = true;
+			ErrorLog(std::format("{}: log lines over {} in a call are dropped", m_name, max_log_lines_per_call));
+		}
+		return std::nullopt;
+	}
+	++m_log_lines;
+	if (Text.size() <= max_log_line)
+	{
+		return std::format("{}: {}", m_name, Text);
+	}
+	// cut on the start of a UTF-8 character
+	auto end{max_log_line};
+	while (end > 0 && (static_cast<std::byte>(Text[end]) & std::byte{0xC0}) == std::byte{0x80})
+	{
+		--end;
+	}
+	return std::format("{}: {} [cut at {} of {} bytes]", m_name, Text.substr(0, end), end, Text.size());
 }
 
 double screen_time()
@@ -233,10 +294,10 @@ struct script_screen_queue::implementation
 	std::atomic<bool> post_on_gpu{false};
 
 	std::mutex screens_mutex;
-	std::unordered_map<std::string, std::weak_ptr<script_screen>> screens;
+	std::unordered_map<std::string, std::weak_ptr<script_screen>, string_hash, std::equal_to<>> screens;
 
 	std::mutex tasks_mutex;
-	std::condition_variable_any tasks_condition;
+	std::condition_variable_any tasks_condition; // NOSONAR(cpp:S8467): only this one waits with a stop_token, std::condition_variable does not
 	std::deque<task> tasks;
 	std::jthread worker;
 
@@ -257,9 +318,12 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
+			// held through taking the task, not only for the wait
 			std::unique_lock lock{tasks_mutex};
-			if (false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); });
+			if (tasks.empty())
 			{
+				// the worker is to stop
 				break;
 			}
 			next = std::move(tasks.front());
@@ -371,9 +435,7 @@ void script_screen_queue::implementation::upload(script_screen &Screen)
 	{
 		return;
 	}
-	auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr &&
-	                  post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)};
-	if (false == on_gpu)
+	if (auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr && post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)}; false == on_gpu)
 	{
 		if (false == Screen.post.empty())
 		{

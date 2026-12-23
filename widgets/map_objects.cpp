@@ -2,6 +2,7 @@
 #include "widgets/map_objects.h"
 #include "simulation/simulation.h"
 #include "vehicle/DynObj.h"
+#include "world/worldgeometry.h"
 
 map::objects map::Objects;
 
@@ -33,7 +34,7 @@ map::sorted_object_list map::objects::find_in_range(glm::vec3 from, float distan
 		if (!dynobj->Controller || dynobj->Prev())
 			continue;
 
-		glm::vec3 entry_location = dynobj->GetPosition();
+		glm::vec3 entry_location = world_geometry::plan_point(dynobj->GetPosition());
 		glm::vec3 search_point = from;
 
 		if (glm::isnan(from.y))

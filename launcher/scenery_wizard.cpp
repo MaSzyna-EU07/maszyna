@@ -14,9 +14,12 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorPlaces.hpp"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "rendering/renderer.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -25,14 +28,17 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <optional>
+#include <string_view>
 
 namespace
 {
 
-bool valid_name(std::string const &Name)
+bool valid_name(std::string_view const Name)
 {
-	return false == Name.empty() && std::all_of(Name.begin(), Name.end(), [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
+	return false == Name.empty() && std::ranges::all_of(Name, [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
 }
 
 // the sides of the square around the centre offered, km
@@ -41,6 +47,8 @@ std::array<int, 4> constexpr sides{1, 2, 5, 10};
 double constexpr large_range{50.0};
 // m a pixel: zoomed out more than this the centre clicked may be off by hundreds of metres
 double constexpr coarse_scale{60.0};
+// the rows of the list of the places found seen at once
+std::size_t constexpr town_rows{8};
 
 ImVec4 const warning_colour{1.f, 0.78f, 0.3f, 1.f};
 ImVec4 const error_colour{1.f, 0.45f, 0.35f, 1.f};
@@ -59,7 +67,8 @@ void wrapped_disabled(std::string const &Text)
 
 void bounds(std::vector<glm::dvec2> const &Points, glm::dvec2 &Low, glm::dvec2 &High)
 {
-	Low = High = Points.front();
+	High = Points.front();
+	Low = High;
 	for (auto const &point : Points)
 	{
 		Low = glm::min(Low, point);
@@ -167,7 +176,8 @@ void ui::scenerywizard_panel::show_range()
 		m_map.show(m_map.point(), 8.0);
 		return;
 	}
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	bounds(area, low, high);
 	m_map.fit(low, high);
 }
@@ -229,7 +239,7 @@ void ui::scenerywizard_panel::render_form()
 	ImGui::SetNextItemWidth(-1.f);
 	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename, sizeof(m_filename), ImGuiInputTextFlags_CharsNoBlank);
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
 	auto const exists{named && std::filesystem::exists(path)};
@@ -263,7 +273,10 @@ void ui::scenerywizard_panel::render_form()
 		wrapped(error_colour, m_status);
 
 	ImGui::Spacing();
-	wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	if (auto const credit{editor_map::credit()}; credit.empty())
+		wrapped_disabled(STR("Map: (c) OpenStreetMap contributors, served by geoportal.gov.pl"));
+	else
+		wrapped_disabled(format(STR_C("Map: %s"), credit.c_str()));
 }
 
 void ui::scenerywizard_panel::render_place()
@@ -275,20 +288,13 @@ void ui::scenerywizard_panel::render_place()
 	{
 		glm::dvec2 typed;
 		if (editor_geo::parse_place(m_place, typed))
-		{
-			m_status.clear();
-			m_map.pick(typed);
-			// the square goes with the centre and is shown whole; an area of the user's stays, the map goes to the centre
-			if (m_shape == range_shape::square)
-				show_range();
-			else
-				m_map.show(typed, 8.0);
-		}
+			centre_on(typed);
 		else
 			m_status = STR("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992");
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Degrees as the online maps copy them (latitude, longitude), or the X and Y of PUWG 1992, the coordinates of the Polish maps of geoportal.gov.pl"));
+	render_town_search();
 	if (false == m_map.picked())
 		return;
 	auto const degrees{editor_geo::to_degrees(m_map.point())};
@@ -297,6 +303,93 @@ void ui::scenerywizard_panel::render_place()
 		ImGui::SetTooltip(STR_C("X %.0f, Y %.0f in PUWG 1992; the point 0 0 0 of the scenery"), m_map.point().y, m_map.point().x);
 	if (m_map.scale() > coarse_scale)
 		wrapped(warning_colour, STR("Zoom the map in with the wheel, to put the centre exactly"));
+}
+
+void ui::scenerywizard_panel::centre_on(glm::dvec2 const &Point)
+{
+	m_status.clear();
+	m_map.pick(Point);
+	// the square goes with the centre and is shown whole; an area of the user's stays, the map goes to the centre
+	if (m_shape == range_shape::square)
+		show_range();
+	else
+		m_map.show(Point, 8.0);
+}
+
+void ui::scenerywizard_panel::render_town_search()
+{
+	// a build which can't ask a server has the coordinates alone
+	if (false == editor_places::search::available())
+		return;
+	m_towns.update();
+	auto const button{STR("Search##town")};
+	ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(button.c_str(), nullptr, true).x - ImGui::GetStyle().FramePadding.x * 2.f - ImGui::GetStyle().ItemSpacing.x));
+	auto const entered{ImGui::InputTextWithHint("##town", STR_C("or find a town or village by name"), m_town.data(), m_town.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The name written in full, with its Polish letters, searched on Enter or with the button: not as it's typed"));
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_towns.busy());
+	if (ImGui::Button(button.c_str()) || entered)
+	{
+		m_towns.ask(m_town.data());
+		m_town_listed = true;
+	}
+	ImGui::EndDisabled();
+	if (false == m_town_listed)
+		return;
+	if (m_towns.busy())
+		ImGui::TextDisabled("%s", STR_C("Searching..."));
+	else if (m_towns.failed())
+		wrapped(warning_colour, STR("The search isn't available now: the geocoding service of GUGiK didn't answer. The coordinates can be typed as before"));
+	else if (m_towns.found().empty() && false == m_towns.query().empty())
+		wrapped_disabled(STR("No town or village of that name. The name must be written in full, with its Polish letters"));
+	else
+		render_town_list();
+	wrapped_disabled(STR("Towns and villages: GUGiK, Uniwersalna Usługa Geokodowania"));
+}
+
+void ui::scenerywizard_panel::render_town_list()
+{
+	auto const &found{m_towns.found()};
+	if (found.empty())
+		return;
+	if (auto const rows{static_cast<float>(std::min(found.size(), town_rows))}; false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
+		return;
+	std::optional<std::size_t> clicked;
+	for (std::size_t i = 0; i < found.size(); ++i)
+	{
+		auto const &place{found[i]};
+		if (auto const label{std::format("{}  {}##town{}", place.name, place.where, i)}; ImGui::Selectable(label.c_str(), false))
+			clicked = i;
+		// where it is, as the centre will be put
+		if (auto const point{editor_places::position(place)}; point && ImGui::IsItemHovered())
+		{
+			auto const degrees{editor_geo::to_degrees(*point)};
+			ImGui::SetTooltip(STR_C("%.4f N, %.4f E"), degrees.x, degrees.y);
+		}
+	}
+	ImGui::EndListBox();
+	if (clicked)
+		go_to_town(found[*clicked]);
+}
+
+void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
+{
+	// the service gives the place in PUWG 1992; one which isn't a number or lies outside Poland doesn't move the centre
+	auto const point{editor_places::position(Place)};
+	if (false == point.has_value() || false == editor_geo::in_poland(*point))
+	{
+		m_status = STR("The position of this place can't be used");
+		return;
+	}
+	centre_on(*point);
+	auto const degrees{editor_geo::to_degrees(*point)};
+	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
+	*typed.out = '\0';
+	// the name stays in the field, the list goes away until the next search
+	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};
+	*named.out = '\0';
+	m_town_listed = false;
 }
 
 void ui::scenerywizard_panel::render_range()
@@ -390,7 +483,7 @@ void ui::scenerywizard_panel::render_range()
 bool ui::scenerywizard_panel::create_scenery()
 {
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
 	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
 	if (false == output.is_open())
@@ -399,8 +492,8 @@ bool ui::scenerywizard_panel::create_scenery()
 		return false;
 	}
 	auto const now{std::time(nullptr)};
-	char date[32];
-	std::strftime(date, sizeof(date), "%Y-%m-%d", std::localtime(&now));
+	std::tm const local{local_tm(now)};
+	auto const date{std::format("{:04}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)};
 	char reference[96];
 	std::snprintf(reference, sizeof(reference), "//$g PUWG1992 %.3f %.3f", m_map.point().x / 1000.0, m_map.point().y / 1000.0);
 	auto const area{range()};

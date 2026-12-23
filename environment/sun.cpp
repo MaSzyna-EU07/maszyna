@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/sun.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -7,6 +8,29 @@
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // cSun -- class responsible for dynamic calculation of position and intensity of the Sun,
+
+namespace {
+
+// direction to a body on the sky of the observer (x to the west, y up, z to the north) from its hour angle and declination,
+// at the given (refracted) elevation. degrees
+glm::vec3
+horizontal_direction( double const Hourangle, double const Declination, double const Latitude, double const Elevation ) {
+
+    auto const hourangle { glm::radians( Hourangle ) };
+    auto const declination { glm::radians( Declination ) };
+    auto const latitude { glm::radians( Latitude ) };
+    auto const elevation { glm::radians( Elevation ) };
+    auto const west { std::cos( declination ) * std::sin( hourangle ) };
+    auto const north { std::cos( latitude ) * std::sin( declination ) - std::sin( latitude ) * std::cos( declination ) * std::cos( hourangle ) };
+    auto const horizontal { std::hypot( west, north ) };
+    if( horizontal < 1e-9 ) {
+        return { 0.f, ( Elevation >= 0.0 ? 1.f : -1.f ), 0.f };
+    }
+    auto const scale { std::cos( elevation ) / horizontal };
+    return glm::normalize( glm::vec3( static_cast<float>( west * scale ), static_cast<float>( std::sin( elevation ) ), static_cast<float>( north * scale ) ) );
+}
+
+} // namespace
 
 cSun::cSun() {
 
@@ -29,25 +53,15 @@ cSun::update() {
     m_observer.temp = Global.AirTemperature;
 
     move();
-    glm::vec3 position( 0.f, 0.f, -1.f );
-    position = glm::rotateX( position, glm::radians( static_cast<float>( m_body.elevref ) ) );
-    position = glm::rotateY( position, glm::radians( static_cast<float>( -m_body.hrang ) ) );
-
-    m_position = glm::normalize( position );
+    // the azimuth follows from the hour angle, the declination and the latitude; it is not the hour angle itself
+    m_position = horizontal_direction( m_body.hrang, m_body.declin, m_observer.latitude, m_body.elevref );
 }
 
 void
-cSun::render() {
+cSun::render() const {
 
     //m7t
 }
-/*
-glm::vec3
-cSun::getPosition() {
-    
-    return m_position * 1000.f * Global.fDistanceFactor;
-}
-*/
 glm::vec3
 cSun::getDirection() const {
 
@@ -58,13 +72,6 @@ float
 cSun::getAngle() const {
     
     return (float)m_body.elevref;
-}
-
-// return current hour angle
-double
-cSun::getHourAngle() const {
-
-    return m_body.hrang;
 }
 
 float cSun::getIntensity() {
@@ -78,6 +85,12 @@ void cSun::setLocation( float const Longitude, float const Latitude ) {
 	// convert fraction from geographical base of 6o minutes
 	m_observer.longitude = (int)Longitude + (Longitude - static_cast<float>((int)Longitude)) * 100.0 / 60.0;
 	m_observer.latitude = (int)Latitude + (Latitude - static_cast<float>((int)Latitude)) * 100.0 / 60.0 ;
+}
+
+void cSun::set_observer( double const Longitude, double const Latitude ) {
+
+    m_observer.longitude = Longitude;
+    m_observer.latitude = Latitude;
 }
 
 // sets current time, overriding one acquired from the system clock
@@ -100,9 +113,6 @@ void cSun::setPressure( float const Pressure ) {
 
 void cSun::move() {
 
-    static double radtodeg = 57.295779513; // converts from radians to degrees
-    static double degtorad = 0.0174532925; // converts from degrees to radians
-
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
     if( m_observer.hour >= 0 ) { localtime.wHour = static_cast<uint16_t>(m_observer.hour); }
@@ -113,16 +123,13 @@ void cSun::move() {
         localtime.wHour
         + localtime.wMinute / 60.0 // too low resolution, noticeable skips
         + localtime.wSecond / 3600.0; // good enough in normal circumstances
-/*
-        + localtime.wMilliseconds / 3600000.0; // for really smooth movement
-*/ 
    double daynumber =
        367 * localtime.wYear
         - 7 * ( localtime.wYear + ( localtime.wMonth + 9 ) / 12 ) / 4
         + 275 * localtime.wMonth / 9
         + localtime.wDay
         - 730530
-        + localut / 24.0;
+        + ( localut - m_observer.timezone ) / 24.0; // the orbital elements count days of universal time
 
     // Universal Coordinated (Greenwich standard) time
     m_observer.utime = localut - m_observer.timezone;
@@ -147,20 +154,6 @@ void cSun::move() {
     m_body.tranom = radtodeg * std::atan2( yv, xv ); // v
     // ecliptic longitude
     m_body.eclong = clamp_circular( m_body.tranom + m_body.phlong ); // lon = v + w
-/*
-    // ecliptic rectangular coordinates
-    double const x = m_body.distance * std::cos( degtorad * m_body.eclong );
-    double const y = m_body.distance * std::sin( degtorad * m_body.eclong );
-    double const z = 0.0;
-    // equatorial rectangular coordinates
-    double const xequat = x;
-    double const yequat = y * std::cos( degtorad * m_body.oblecl ) - 0.0 * std::sin( degtorad * m_body.oblecl );
-    double const zequat = y * std::sin( degtorad * m_body.oblecl ) + 0.0 * std::cos( degtorad * m_body.oblecl );
-    // declination
-    m_body.declin = radtodeg * std::atan2( zequat, std::sqrt( xequat*xequat + yequat*yequat ) );
-    // right ascension
-    m_body.rascen = radtodeg * std::atan2( yequat, xequat );
-*/
     // declination
     m_body.declin = radtodeg * std::asin( std::sin( m_body.oblecl * degtorad ) * std::sin( m_body.eclong * degtorad ) );
 
@@ -171,7 +164,8 @@ void cSun::move() {
     m_body.rascen = clamp_circular( radtodeg * std::atan2( top, bottom ) );
 
     // Greenwich mean sidereal time (hours)
-    m_observer.gmst = clamp_circular( 6.697375 + 0.0657098242 * daynumber + m_observer.utime, 24.0 );
+    // (Schlyter: GMST0 = sun's mean longitude + 180 degrees, for the day number counted from 2000 Jan 0.0 UT)
+    m_observer.gmst = clamp_circular( 6.5991604 + 0.0657098242 * daynumber + m_observer.utime, 24.0 );
 
     // local mean sidereal time (deg)
     m_observer.lmst = clamp_circular( m_observer.gmst * 15.0 + m_observer.longitude );
@@ -193,7 +187,7 @@ void cSun::move() {
     cz = tdatsd * tdatsl + tdatcd * tdatcl * tdatch;
 
     // (watch out for the roundoff errors)
-    if( fabs( cz ) > 1.0 ) { cz >= 0.0 ? cz = 1.0 : cz = -1.0; }
+    if( fabs( cz ) > 1.0 ) { cz = cz >= 0.0 ? 1.0 : -1.0; }
 
     m_body.zenetr = std::acos( cz ) * radtodeg;
     m_body.elevetr = 90.0 - m_body.zenetr;
@@ -201,8 +195,6 @@ void cSun::move() {
 }
 
 void cSun::refract() {
-
-	static double raddeg = 0.0174532925;					// converts from degrees to radians
 
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
@@ -213,7 +205,7 @@ void cSun::refract() {
 		refcor = 0.0;
 	else {
 
-		tanelev = tan( raddeg * m_body.elevetr );
+		tanelev = tan( degtorad * m_body.elevetr );
 		if( m_body.elevetr >= 5.0 )
 			refcor	= 58.1 / tanelev
 					- 0.07 / pow( tanelev, 3 )

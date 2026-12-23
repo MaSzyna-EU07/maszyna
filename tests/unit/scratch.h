@@ -1,18 +1,39 @@
 #pragma once
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
 #include <system_error>
 
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace test {
 
-// a folder of its own for the files of a test, removed with the object. it's made in the build folder of the tests
-// (EU07_UNIT_TESTS_SCRATCH, see CMakeLists.txt), not in the system's temporary folder, which anyone can write to
+// a path no other test has, for a file or a folder made by a test. the tests run in several processes at once
+// (run_tests.cmake), so with a fixed name two tests that share it remove each other's files: the number of the process
+// and a number within it go into the name. it's in the build folder of the tests (EU07_UNIT_TESTS_SCRATCH, see
+// CMakeLists.txt), not in the system's temporary folder, which anyone can write to
+inline std::filesystem::path scratch_path(std::string_view const Name) {
+#ifdef _WIN32
+	auto const process{_getpid()};
+#else
+	auto const process{getpid()};
+#endif
+	static int made{0};
+	++made;
+	return std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / std::format("eu07_unit_test_{}_{}_{}", process, made, Name);
+}
+
+// a folder of its own for the files of a test, removed with the object
 class scratch_folder {
   public:
-	explicit scratch_folder(std::string const &Name) : m_root{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / ("eu07_unit_test_" + Name)} {
+	explicit scratch_folder(std::string const &Name) : m_root{scratch_path(Name)} {
 		std::filesystem::remove_all(m_root);
 		std::filesystem::create_directories(m_root);
 	}

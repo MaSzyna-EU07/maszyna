@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -27,6 +28,11 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
+
+namespace editor_http
+{
+class client;
+}
 
 namespace scene
 {
@@ -63,6 +69,7 @@ class editor_orthophoto
 		bool drape{true};       // fit the imagery onto the ground geometry instead of a flat plane
 		float lift{0.05f};      // with drape: distance above the ground (in the scene it has to clear the ground to be seen)
 		bool in_scene{false};   // render as opaque scene geometry, covered by whatever is in front of it
+		std::string layer;      // empty: the orthophoto of geoportal.gov.pl; otherwise a map layer of editor_foreign (maps, quick imagery)
 		// a WMS of the user's in place of the orthophoto of geoportal.gov.pl: its address and the layers asked of it in EPSG:2180, PNG
 		// clear where it draws nothing. Its tiles are kept in memory only and asked for only around the camera, none ahead
 		std::string service;
@@ -107,6 +114,8 @@ class editor_orthophoto
 	// disabling drops the queue and returns the gpu memory of the resident tiles
 	void enabled(bool State);
 	config const &settings() const { return m_config; }
+	// side of a tile in metres: tile_size, or a multiple of it for the map layers with larger tiles
+	double tile_side() const { return m_tile; }
 	// the line of the scenery (//$o): whether the imagery is on and, with Origin, where the scenery lies; the rest of the settings
 	// are the user's
 	static std::string mark(config const &Config, bool Enabled, bool Origin);
@@ -192,6 +201,8 @@ class editor_orthophoto
 	{
 		int year{0};
 		bool hires{false};
+		std::string layer;
+		double tile{tile_size};
 		std::string service;
 		std::string layers;
 	};
@@ -201,6 +212,14 @@ class editor_orthophoto
 		tile_key key;
 		int level{0};        // requested texture size in pixels
 		std::uint8_t alpha{255}; // baked into the texture, for translucency in the scene
+		source src;
+		std::uint32_t generation{0};
+	};
+
+	// a tile of the area to put into the disk cache
+	struct prefetch_job
+	{
+		tile_key key;
 		source src;
 		std::uint32_t generation{0};
 	};
@@ -262,12 +281,21 @@ class editor_orthophoto
 	bool hurry_tile(tile_key const &Key, int Distance);
 	tile_key camera_tile(glm::dvec3 const &Camera) const;
 	glm::dvec2 tile_corner(tile_key const &Key) const; // world (x,z) of the north-west corner
+	void take_results(double const Now);
+	// of the tile from the one of the camera (Chebyshev)
+	int camera_distance(tile_key const &Key) const;
+	void settle_alpha(double const Now);
+	void evict_tiles();
+	void request_tile(tile_key const &Key, double const Now);
+	std::map<tile_key, tile>::iterator nearest_ungrounded();
 	void schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha);
 	std::uint8_t texture_alpha() const; // alpha the textures should carry with the current settings
 	std::size_t apply(result &Result, double Now); // returns bytes uploaded
 	void release_tile(tile &Tile);
 	texture_slot acquire_slot();
 	void sample_ground(tile_key const &Key, tile &Tile);
+	std::vector<std::uint16_t> unanswered_points(std::vector<float> const &Heights, glm::dvec2 const &Corner, bool Surface) const;
+	void borrow_heights(tile_key const &Key, glm::dvec2 const &Corner, std::vector<float> &Heights) const;
 	// the ground has come under a point of the tile which had none when it was sampled
 	bool ground_came(tile_key const &Key, tile const &Tile) const;
 	// a new tile isn't asked for yet: the ground under it is still to come
@@ -275,15 +303,22 @@ class editor_orthophoto
 	// the height of the ground sampled under a tile beside Own at the point, the tiles with guessed heights left out
 	bool sampled_height(tile_key const &Own, double const X, double const Z, float &Height) const;
 	void build_shape(tile_key const &Key, tile &Tile);
-	void remove_shape(tile &Tile);
+	bool store_geometry(gfx::vertex_array &Vertices, tile &Tile);
+	void remove_shape(tile &Tile) const;
 	void release_geometry(tile &Tile);
 	void update_scene();
 	void start_workers();
 	void worker();
+	std::deque<job>::iterator nearest_job();
+	bool next_job(job &Current, std::optional<prefetch_job> &Prefetch);
+	// a tile put into the disk cache, or read and handed over to the main thread
+	void prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping);
+	void load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping);
 	// the tiles of the area queued for the download in the background again, nearest to the camera first
 	void restart_prefetch();
 
 	config m_config;
+	double m_tile{tile_size};
 	bool m_enabled{false};
 	std::map<tile_key, tile> m_tiles; // main thread only
 	tile_key m_camera_tile{0, 0};
@@ -324,5 +359,5 @@ class editor_orthophoto
 
 	std::atomic<bool> m_stop{false};
 	std::atomic<std::uint32_t> m_generation{1};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 };

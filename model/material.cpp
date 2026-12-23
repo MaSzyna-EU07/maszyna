@@ -16,6 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "scene/sn_utils.h"
 #include "utilities/Globals.h"
+#include "world/trees/treepool.h"
+
+#include <format>
 
 opengl_material::path_data opengl_material::paths;
 
@@ -45,19 +48,19 @@ opengl_material::deserialize( cParser &Input, bool const Loadnow ) {
         else {
             path = paths.data.size();
             paths.data.emplace_back( Global.asCurrentTexturePath );
-            paths.index_map.emplace( Global.asCurrentTexturePath, path );
+            paths.index_map.try_emplace( Global.asCurrentTexturePath, path );
         }
     }
 
     return result;
 }
 
-void opengl_material::log_error(const std::string &str)
+void opengl_material::log_error(const std::string &str) const
 {
     ErrorLog("bad material: " + name + ": " + str, logtype::material);
 }
 
-std::map<std::string, int> texture_bindings {
+std::map<std::string, int> const texture_bindings {
 
     { "diffuse", 0 },
     { "normals", 1 },
@@ -76,7 +79,7 @@ int opengl_material::texture_slot( std::string const &Key )
         if( num < gl::MAX_TEXTURES ) {
             return static_cast<int>( num );
         }
-        log_error( "invalid texture binding: " + std::to_string( num ) );
+        log_error( std::format( "invalid texture binding: {}", num ) );
         is_good = false;
         return -1;
     }
@@ -86,15 +89,15 @@ int opengl_material::texture_slot( std::string const &Key )
         // named binding, the slot it fills is up to the shader
         key.erase( 0, 1 );
         key.pop_back();
-        if( shader && ( shader->texture_conf.find( key ) != shader->texture_conf.end() ) ) {
+        if( shader && shader->texture_conf.contains( key ) ) {
             return static_cast<int>( shader->texture_conf[ key ].id );
         }
-        auto const lookup { texture_bindings.find( key ) };
-        if( ( shader == nullptr ) && ( lookup != texture_bindings.end() ) ) {
+        if( auto const lookup { texture_bindings.find( key ) };
+            ( shader == nullptr ) && ( lookup != texture_bindings.end() ) ) {
             return lookup->second;
         }
         // ignore unrecognized texture bindings in legacy render mode, it's most likely data for more advanced shaders
-        if( Global.GfxRenderer == "default" ) {
+        if( ( Global.GfxRenderer == "default" ) || ( Global.GfxRenderer == "vulkan" ) ) {
             log_error( "unknown texture binding: " + key );
             is_good = false;
         }
@@ -105,6 +108,35 @@ int opengl_material::texture_slot( std::string const &Key )
     is_good = false;
     return -1;
 }
+
+namespace {
+
+// the texture of a single texel which a unit of a material shows when its shader can do without the texture and the material
+// gives none (the fourth argument of #pragma texture). made once for each colour, shared by all the materials
+texture_handle
+default_texture( gfx::shader_texture_default const Default ) {
+
+    struct texel_source {
+        char const *name;
+        std::array<std::uint8_t, 4> texel;
+    };
+    using enum gfx::shader_texture_default;
+    texel_source source { "internal_src:material/default_black", { 0, 0, 0, 255 } };
+    if( Default == white ) { source = { "internal_src:material/default_white", { 255, 255, 255, 255 } }; }
+    else if( Default == red ) { source = { "internal_src:material/default_red", { 255, 0, 0, 255 } }; }
+    else if( Default == yellow ) { source = { "internal_src:material/default_yellow", { 255, 255, 0, 255 } }; }
+
+    auto const handle { GfxRenderer->Fetch_Texture( source.name, true ) };
+    if( handle == null_handle ) { return null_handle; }
+    // a texture just made is the stub of the generated textures, larger than the texel it gets here
+    if( auto &texture { GfxRenderer->Texture( handle ) };
+        ( texture.get_width() != 1 ) || ( texture.get_height() != 1 ) ) {
+        texture.update_from_memory( 1, 1, source.texel.data() );
+    }
+    return handle;
+}
+
+} // namespace
 
 void opengl_material::build_texture_variants( std::vector<variant_binding> const &Bindings, bool const Loadnow )
 {
@@ -175,7 +207,7 @@ void opengl_material::finalize(bool Loadnow)
         }
 
         // TBD, TODO: move material validation to renderer, to eliminate branching?
-        if( Global.GfxRenderer == "default" ) {
+        if( ( Global.GfxRenderer == "default" ) || ( Global.GfxRenderer == "vulkan" ) ) {
 
             if( !shader ) {
                 is_good = false;
@@ -194,7 +226,7 @@ void opengl_material::finalize(bool Loadnow)
                         params[num] = value;
                     }
                     else {
-                        log_error("invalid param binding: " + std::to_string(num));
+                        log_error(std::format("invalid param binding: {}", num));
                         is_good = false;
                     }
                 }
@@ -204,7 +236,7 @@ void opengl_material::finalize(bool Loadnow)
                     key.pop_back();
                     if (shader->param_conf.find(key) != shader->param_conf.end())
                     {
-                        gl::shader::param_entry entry = shader->param_conf[key];
+                        gfx::shader_param_entry entry = shader->param_conf[key];
                         for (size_t i = 0; i < entry.size; i++)
                             params[entry.location][entry.offset + i] = value[i];
                     }
@@ -222,7 +254,7 @@ void opengl_material::finalize(bool Loadnow)
         parse_info.reset();
     }
 
-    if( Global.GfxRenderer != "default" ) {
+    if( ( Global.GfxRenderer != "default" ) && ( Global.GfxRenderer != "vulkan" ) ) {
         // basic texture validation for legacy branch
         for( auto texturehandle : textures ) {
             if( texturehandle == null_handle ) {
@@ -242,17 +274,17 @@ void opengl_material::finalize(bool Loadnow)
 
     for (auto it : shader->param_conf)
     {
-        gl::shader::param_entry entry = it.second;
+        gfx::shader_param_entry entry = it.second;
         if (std::isnan(params[entry.location][entry.offset]))
         {
             float value = std::numeric_limits<float>::quiet_NaN();
-            if (entry.defaultparam == gl::shader::defaultparam_e::one)
+            if (entry.defaultparam == gfx::shader_param_default::one)
                 value = 1.0f;
-            else if (entry.defaultparam == gl::shader::defaultparam_e::zero)
+            else if (entry.defaultparam == gfx::shader_param_default::zero)
                 value = 0.0f;
-            else if (entry.defaultparam == gl::shader::defaultparam_e::required)
+            else if (entry.defaultparam == gfx::shader_param_default::required)
                 log_error("unspecified required param: " + it.first);
-            else if (entry.defaultparam != gl::shader::defaultparam_e::nan)
+            else if (entry.defaultparam != gfx::shader_param_default::nan)
             {
                 params_state.push_back(entry);
                 continue;
@@ -265,7 +297,18 @@ void opengl_material::finalize(bool Loadnow)
 
     for (auto it : shader->texture_conf)
     {
-        gl::shader::texture_entry &entry = it.second;
+        gfx::shader_texture_entry const &entry = it.second;
+        if( ( textures[ entry.id ] == null_handle ) && ( entry.fallback != gfx::shader_texture_default::none ) ) {
+            // a texture the shader can do without: its unit shows a single texel, in the sets of the variants too
+            auto const fallback { default_texture( entry.fallback ) };
+            if( fallback != null_handle ) {
+                textures[ entry.id ] = fallback;
+                for( auto &variant : texture_variants ) {
+                    if( variant[ entry.id ] == null_handle ) { variant[ entry.id ] = fallback; }
+                }
+                continue;
+            }
+        }
         texture_handle handle = textures[entry.id];
         // NOTE: texture validation at this stage relies on forced texture load behaviour during its create() call
         // TODO: move texture id validation to later stage if/when deferred texture loading is implemented
@@ -302,7 +345,7 @@ bool opengl_material::update() {
             finalize( true );
             result = true;
         }
-        catch( gl::shader_exception const &e ) {
+        catch( gfx::shader_exception const &e ) {
             ErrorLog( "invalid shader: " + std::string( e.what() ) );
         }
     }
@@ -312,21 +355,21 @@ bool opengl_material::update() {
     return result;
 }
 
-std::unordered_set<std::string> seasons = {
+std::unordered_set<std::string> const seasons = {
     "winter:", "spring:", "summer:", "autumn:"
 };
 
 bool is_season( std::string const &String ) {
 
-    return seasons.find(String) != seasons.end();
+    return seasons.contains(String);
 }
 
-std::unordered_set<std::string> weather = {
+std::unordered_set<std::string> const weather = {
     "clear:", "cloudy:", "rain:", "snow:" };
 
 bool is_weather( std::string const &String ) {
 
-    return weather.find(String) != weather.end();
+    return weather.contains(String);
 }
 
 // imports member data pair from the config file
@@ -362,7 +405,7 @@ void opengl_material::deserialize_texture_mapping( cParser &Input, std::string c
         value = variants.front();
     }
 
-    auto const [ it, inserted ] { parse_info->tex_mapping.try_emplace( key, parse_info_s::tex_def{ value, Priority, variants } ) };
+    auto const [ it, inserted ] { parse_info->tex_mapping.try_emplace( key, value, Priority, variants ) };
     if( ( false == inserted ) && ( Priority > it->second.priority ) ) {
         it->second = parse_info_s::tex_def{ value, Priority, variants };
     }
@@ -383,21 +426,25 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
         update_on_weather_change |= is_weather( key );
         update_on_season_change  |= is_season( key );
 
-        if( key == Global.Weather ) {
+        // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
+        // snowfall: a snow: block is skipped like any other which doesn't apply
+        // nor in the summer of the editor
+        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
+        if( weatherapplies ) {
             // weather textures override generic (pri 0) and seasonal (pri 1) textures
             // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
             // skip the opening bracket
             auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
             while( true == deserialize_mapping( Input, Priority + 2, Loadnow ) ) {
-                ; // all work is done in the header
+                // all work is done in the header
             }
         }
-        else if( key == Global.Season ) {
+        else if( key == Global.SeasonShown() ) {
             // seasonal textures override generic textures
             // skip the opening bracket
             auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
             while( true == deserialize_mapping( Input, Priority + 1, Loadnow ) ) {
-                ; // all work is done in the header
+                // all work is done in the header
             }
         }
 
@@ -434,7 +481,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
                 shader = GfxRenderer->Fetch_Shader(value);
                 m_shader_priority = Priority;
             }
-            catch (gl::shader_exception const &e)
+            catch (gfx::shader_exception const &e)
             {
                 log_error("invalid shader: " + std::string(e.what()));
             }
@@ -477,7 +524,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
                 // unrecognized or ignored token, but comes with attribute block and potential further nesting
                 // go through it and discard the content
                 while( true == deserialize_mapping( Input, -1, Loadnow ) ) {
-                    ; // all work is done in the header
+                    // all work is done in the header
                 }
             }
         }
@@ -489,7 +536,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
             // ignored tokens can come with their own blocks, ignore these recursively
             // go through it and discard the content
             while( true == deserialize_mapping( Input, -1, Loadnow ) ) {
-                ; // all work is done in the header
+                // all work is done in the header
             }
         }
     }
@@ -554,8 +601,7 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
         erase_leading_slashes( filename );
     }
 
-    auto const databanklookup { find_in_databank( filename ) };
-    if( databanklookup != null_handle ) {
+    if(auto const databanklookup { find_in_databank( filename ) }; databanklookup != null_handle ) {
         return databanklookup;
     }
 
@@ -591,22 +637,25 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 	        {
 	            material.shader = GfxRenderer->Fetch_Shader("default_1");
 	        }
-	        catch (gl::shader_exception const &e)
+	        catch (gfx::shader_exception const &e)
 	        {
 	            ErrorLog("invalid shader: " + std::string(e.what()));
 	        }
         }
 */
             // HACK: create parse info for material finalize() method
+            // the leaves of a tree of TreeGenX let the sun through (treegenx.translucency); told by the path the texture was
+            // found at, as a model names it relative to its own folder
+            auto const leaves { Global.treegenx_translucency && trees::translucent_leaves( material.name ) };
             cParser materialparser(
-                "texture1: \"" + Filename + "\"",
+                "texture1: \"" + Filename + "\"" + ( leaves ? " shader: leaves" : "" ),
                 cParser::buffer_TEXT );
             material.deserialize( materialparser, Loadnow );
         }
     }
 
 	if( false == material.name.empty() ) {
-		// if we have material name and shader it means resource was processed succesfully.
+		// if we have material name and shader it means resource was processed successfully.
 		//
 		// IMPORTANT: capture the handle ONLY after emplace_back succeeds. The
 		// previous version pre-assigned `materialhandle = m_materials.size()`
@@ -625,16 +674,16 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 			materialhandle = m_materials.size();
 			m_materials.emplace_back( std::move(material) );
 			m_materialmappings.emplace( m_materials.back().name, materialhandle );
-		} catch (gl::shader_exception const &e) {
+		} catch (gfx::shader_exception const &e) {
 			ErrorLog("invalid shader: " + std::string(e.what()));
 			// record the failure so subsequent Fetch_Material(filename) calls
 			// short-circuit without re-running the failing compile.
-			m_materialmappings.emplace( material.name, null_handle );
+			m_materialmappings.try_emplace( material.name, null_handle );
 		}
     }
     else {
         // otherwise record our failure to process the resource, to speed up subsequent attempts
-        m_materialmappings.emplace( filename, materialhandle );
+        m_materialmappings.try_emplace( filename, materialhandle );
     }
 
     return materialhandle;
@@ -644,15 +693,14 @@ material_handle
 material_manager::create_from_text( std::string const &Name, std::string const &Definition ) {
 
     opengl_material material;
-    cParser materialparser( Definition, cParser::buffer_TEXT );
-    if( false == material.deserialize( materialparser, true ) ) {
+    if(cParser materialparser( Definition, cParser::buffer_TEXT ); false == material.deserialize( materialparser, true ) ) {
         return null_handle;
     }
     material.name = Name;
     try {
         material.finalize( true );
     }
-    catch( gl::shader_exception const &e ) {
+    catch( gfx::shader_exception const &e ) {
         ErrorLog( "invalid shader: " + std::string( e.what() ) );
         return null_handle;
     }
@@ -685,7 +733,7 @@ variant_of( opengl_material const &Source, std::string const &Suffix ) {
 }
 
 // the params of a shader, as the shader keeps them
-using param_confs = decltype( gl::shader::param_conf );
+using param_confs = gfx::shader_param_conf;
 
 // whether another param of the shader lies on a component of the named one, which a value set for that one would change too
 bool
@@ -726,7 +774,7 @@ make_matte( opengl_material &Variant ) {
         }
         std::erase_if(
             Variant.params_state,
-            [ &entry ]( gl::shader::param_entry const &State ) {
+            [ &entry ]( gfx::shader_param_entry const &State ) {
                 return State.location == entry->second.location && State.offset == entry->second.offset; } );
     }
 }
@@ -741,23 +789,27 @@ make_tinted( opengl_material &Variant, glm::vec3 const &Colour ) {
     }
     auto const &conf { Variant.shader->param_conf };
     auto const weathering { conf.find( "weathering" ) };
-    if( auto const tint { conf.find( "tint" ) };
-        weathering == conf.end()
-     || tint == conf.end()
-     || weathering->second.offset != 3
-     || tint->second.location != weathering->second.location
-     || tint->second.offset != 0
-     || std::ranges::any_of(
+    if( weathering == conf.end()
+     || weathering->second.offset != 3 ) {
+        return false;
+    }
+    // the shaders that declare the tint keep it in the rgb of the slot; those that don't, take it from there all the same
+    if(auto const tint { conf.find( "tint" ) }; tint != conf.end()
+     && ( tint->second.location != weathering->second.location
+       || tint->second.offset != 0 ) ) {
+        return false;
+    }
+    if( std::ranges::any_of(
             conf,
-            [ &weathering, &tint ]( auto const &Entry ) {
-                return Entry.first != weathering->first && Entry.first != tint->first && Entry.second.location == weathering->second.location; } ) ) {
+            [ &weathering ]( auto const &Entry ) {
+                return Entry.first != weathering->first && Entry.first != "tint" && Entry.second.location == weathering->second.location; } ) ) {
         return false;
     }
     auto const location { weathering->second.location };
     Variant.params[ location ] = glm::vec4{ Colour, -1.f };
     std::erase_if(
         Variant.params_state,
-        [ location ]( gl::shader::param_entry const &State ) {
+        [ location ]( gfx::shader_param_entry const &State ) {
             return State.location == location; } );
     return true;
 }
@@ -825,6 +877,210 @@ material_manager::update_variants( bool const Weather ) {
     }
 }
 
+namespace {
+
+// the shaders a material is lit by which the blending shaders can light the same way, by the names they're fetched by, in the
+// order of the lighting they stand for (1 normalmap, 2 sunless, 3 shadowless)
+char const *const blend_normal_shaders[] = { "normalmap", "sunlessnormalmap", "shadowlessnormalmap" };
+char const *const blend_specgloss_shaders[] = { "normalmap_specgloss", "sunlessnormalmap_specgloss", "shadowlessnormalmap_specgloss" };
+int constexpr blend_specgloss { 4 }; // added to the lighting for a material with a specgloss map
+int constexpr blend_parallax { 8 }; // added to the lighting (1, normalmap) of a parallax material
+
+std::string
+blend_shader( int const Lighting ) {
+
+    std::string name { "trackblend" };
+    if( Lighting & blend_specgloss ) { name += "_specgloss"; }
+    else if( Lighting & blend_parallax ) { name += "_parallax"; }
+    else if( Lighting > 0 ) { name += "_normalmap"; }
+    return name;
+}
+
+} // namespace
+
+int
+material_manager::blend_lighting( material_handle const Material ) {
+
+    if( Material == null_handle || Material >= m_materials.size() ) {
+        return -1;
+    }
+    if( auto const lookup { m_blendables.find( Material ) }; lookup != m_blendables.end() ) {
+        return lookup->second;
+    }
+    auto result { -1 };
+    auto const &material { m_materials[ Material ] };
+    auto const &conf { material.shader ? material.shader->texture_conf : decltype( material.shader->texture_conf ) {} };
+    auto const has = [&]( char const *Name ) {
+        auto const found { conf.find( Name ) };
+        return found != conf.end() && material.textures[ found->second.id ] != null_handle; };
+    if( material.is_good
+     && material.shader
+     && material.texture_variants.empty()
+     // a tint takes the parameters the blending shader keeps its lighting in
+     && false == ( material.params[ 2 ].w < 0.f )
+     && has( "diffuse" ) ) {
+        try {
+            auto lighting { -1 };
+            auto const lit_as = [&]( char const *const ( &Shaders )[ 3 ], int const Extra ) {
+                for( int index = 0; index < 3; ++index ) {
+                    if( material.shader == GfxRenderer->Fetch_Shader( Shaders[ index ] ) ) {
+                        lighting = index + 1 + Extra;
+                    }
+                } };
+            if( conf.size() == 1 ) {
+                lighting = 0;
+            }
+            else if( conf.size() == 2 && has( "normalmap" ) ) {
+                lit_as( blend_normal_shaders, 0 );
+                if( material.shader == GfxRenderer->Fetch_Shader( "parallax" ) ) {
+                    lighting = 1 + blend_parallax;
+                }
+            }
+            else if( conf.size() == 3 && has( "normalmap" ) && has( "specgloss" ) ) {
+                lit_as( blend_specgloss_shaders, blend_specgloss );
+            }
+            if( lighting >= 0 ) {
+                // the parameters of the material go to the blending one as they are, so they have to be in the same places in both
+                auto const blend { GfxRenderer->Fetch_Shader( blend_shader( lighting ) ) };
+                auto const fits { std::all_of(
+                    std::begin( material.shader->param_conf ), std::end( material.shader->param_conf ),
+                    [&]( auto const &Entry ) {
+                        auto const found { blend->param_conf.find( Entry.first ) };
+                        return found != blend->param_conf.end()
+                            && found->second.location == Entry.second.location
+                            && found->second.offset == Entry.second.offset
+                            && found->second.size == Entry.second.size; } ) };
+                result = ( fits ? lighting : -1 );
+            }
+        }
+        catch( gfx::shader_exception const &e ) {
+            ErrorLog( "invalid shader: " + std::string( e.what() ) );
+        }
+    }
+    if( result < 0 ) {
+        // once for each material a track would blend, which of the conditions it fails
+        std::string textures;
+        for( auto const &entry : conf ) {
+            textures += ( textures.empty() ? "" : ", " ) + entry.first;
+        }
+        WriteLog(
+            "track blend: material \"" + material.name + "\" isn't blended:"
+            + ( material.is_good ? "" : " not good;" )
+            + ( material.shader ? " shader \"" + GfxRenderer->Shader_Name( material.shader ) + "\" with the textures " + textures + ";" : " no shader;" )
+            + ( material.texture_variants.empty() ? "" : " texture variants;" )
+            + ( material.params[ 2 ].w < 0.f ? " tinted;" : "" ) );
+    }
+    m_blendables.emplace( Material, result );
+    return result;
+}
+
+bool
+material_manager::blendable( material_handle const Material ) {
+
+    return blend_lighting( Material ) >= 0;
+}
+
+bool
+material_manager::build_blend( blend_key const &Key, opengl_material &Blend ) {
+
+    auto const material { std::get<0>( Key ) };
+    std::array<material_handle, 3> const others { std::get<1>( Key ), std::get<2>( Key ), std::get<3>( Key ) };
+    auto const lighting { blend_lighting( material ) };
+    if( lighting < 0 ) {
+        return false;
+    }
+    auto const texture_of = [&]( material_handle const Source, char const *Name ) -> texture_handle {
+        if( false == blendable( Source ) ) {
+            return null_handle;
+        }
+        auto const &source { m_materials[ Source ] };
+        auto const found { source.shader->texture_conf.find( Name ) };
+        return ( found != source.shader->texture_conf.end() ? source.textures[ found->second.id ] : null_handle );
+    };
+    // the slots of the textures in the blending shaders (mat_trackblend*.frag), parallax as normalmap: with a specgloss map there's room for the textures
+    // of two ends alone, p1 and p2, which is all the rails of a plain track have
+    auto const normals { lighting > 0 };
+    auto const specgloss { ( lighting & blend_specgloss ) != 0 };
+    int const diffuseslots[] = { 0, 1, 2, 3 };
+    int const normalslots[] = { ( specgloss ? 3 : 4 ), ( specgloss ? 4 : 5 ), ( specgloss ? 5 : 6 ), 7 };
+    auto const ends { specgloss ? 2 : 3 };
+    try {
+        Blend = variant_of( m_materials[ material ], ":blend" );
+        Blend.shader = GfxRenderer->Fetch_Shader( blend_shader( lighting ) );
+        Blend.texture_variants.clear();
+        Blend.textures.fill( null_handle );
+        auto const owndiffuse { texture_of( material, "diffuse" ) };
+        auto const ownnormal { texture_of( material, "normalmap" ) };
+        Blend.textures[ diffuseslots[ 0 ] ] = owndiffuse;
+        if( normals ) {
+            Blend.textures[ normalslots[ 0 ] ] = ownnormal;
+        }
+        if( specgloss ) {
+            Blend.textures[ 6 ] = texture_of( material, "specgloss" );
+        }
+        for( int end = 0; end < ends; ++end ) {
+            // the slots of the ends nothing is blended at take the own textures, the shader samples them only with a weight; a
+            // material without a normal map blended into one with it takes its normal map
+            auto const diffuse { texture_of( others[ end ], "diffuse" ) };
+            Blend.textures[ diffuseslots[ 1 + end ] ] = ( diffuse != null_handle ? diffuse : owndiffuse );
+            if( normals ) {
+                auto const normal { texture_of( others[ end ], "normalmap" ) };
+                Blend.textures[ normalslots[ 1 + end ] ] = ( normal != null_handle ? normal : ownnormal );
+            }
+        }
+        // lit as the shader of the material: 0 mat_default, 1 normalmap, 2 sunless, 3 shadowless
+        Blend.params[ 2 ].x = static_cast<float>( lighting & 3 );
+        // the parameters taken from the bindings again, by the shader
+        Blend.params_state.clear();
+        Blend.finalize( true );
+        return Blend.is_good;
+    }
+    catch( gfx::shader_exception const &e ) {
+        ErrorLog( "invalid shader: " + std::string( e.what() ) );
+    }
+    return false;
+}
+
+material_handle
+material_manager::create_blend( material_handle const Material, std::array<material_handle, 3> const &Others ) {
+
+    if( false == blendable( Material ) ) {
+        return Material;
+    }
+    blend_key const key { Material, Others[ 0 ], Others[ 1 ], Others[ 2 ] };
+    if( auto const lookup { m_blends.find( key ) }; lookup != m_blends.end() ) {
+        return lookup->second;
+    }
+    auto result { Material };
+    if(opengl_material blend; build_blend( key, blend ) ) {
+        result = static_cast<material_handle>( m_materials.size() );
+        m_materials.emplace_back( std::move( blend ) );
+        m_blendsources.emplace_back( result, key );
+    }
+    m_blends.emplace( key, result );
+    return result;
+}
+
+void
+material_manager::rebuild_blends() {
+
+    if( m_blendsources.empty() ) {
+        return;
+    }
+    // the materials blended took the textures of another season or weather, the blending ones take them anew in their places
+    m_blendables.clear();
+    for( auto const &[ handle, key ] : m_blendsources ) {
+        opengl_material blend;
+        if( build_blend( key, blend ) ) {
+            m_materials[ handle ] = std::move( blend );
+        }
+        else {
+            // can't be blended any more: drawn as the material of the track itself, the weights of its vertices unused
+            m_materials[ handle ] = variant_of( m_materials[ std::get<0>( key ) ], ":blend" );
+        }
+    }
+}
+
 void
 material_manager::on_weather_change() {
 
@@ -832,6 +1088,7 @@ material_manager::on_weather_change() {
         if( material.update_on_weather_change ) { material.update(); }
     }
     update_variants( true );
+    rebuild_blends();
 }
 
 void
@@ -841,6 +1098,7 @@ material_manager::on_season_change() {
         if( material.update_on_season_change ) { material.update(); }
     }
     update_variants( false );
+    rebuild_blends();
 }
 
 // checks whether specified material is in the material bank. returns handle to the material, or a null handle

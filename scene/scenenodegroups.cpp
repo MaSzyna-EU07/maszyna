@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenodegroups.h"
+#include "scene/sortednames.h"
 
 #include "world/Event.h"
 #include "world/MemCell.h"
 
 #include "model/AnimModel.h"
 #include "widgets/map_objects.h"
+#include "world/worldgeometry.h"
 
 namespace scene {
 
@@ -30,7 +32,7 @@ node_groups::create( bool const Separate ) {
     }
     // a handle no other group has, see make()
     auto group { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( group ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( group ) ) {
         ++group;
     }
     // NOTE: registered before the nodes come, so that a group nested in this one doesn't get the same handle
@@ -64,7 +66,7 @@ node_groups::close()
     return handle();
 }
 
-bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_name, std::string const &id, size_t idx)
+bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_name, std::string const &id, size_t idx) const
 {
     sw.action[idx] = simulation::Events.FindEvent(sw_name + ":" + id);
     if (!sw.action[idx])
@@ -73,7 +75,7 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
     if (!sw.action[idx])
         return false;
 
-    multi_event *multi = dynamic_cast<multi_event*>(sw.action[idx]);
+    auto *multi = dynamic_cast<multi_event*>(sw.action[idx]);
 
     if (!multi)
         return false;
@@ -118,10 +120,12 @@ node_groups::update_map()
 
 	for (auto const &pair : m_groupmap) {
 		auto const &group = pair.second;
-		// named models of the group, collected once the group turns out to hold a semaphore.
-		// nested groups are flattened, so a group can hold millions of nodes, most of them nameless scenery;
-		// going through all of them for each semaphore took minutes
-		std::vector<TAnimModel *> namedmodels;
+		// named models and the events of the group by their names, sorted once the group turns out to hold a semaphore, each
+		// with its place in the group. nested groups are flattened, so a group can hold millions of nodes, most of them nameless
+		// scenery, and tens of thousands of events; going through all of them for each semaphore took minutes (45 s of the
+		// loading of tomaszewo). the ones whose names start with the name of the semaphore are a range of the sorted list
+		sorted_names namedmodels;
+		sorted_names eventsbyname;
 		bool namedmodelscollected = false;
 
 		for (basic_node *node : group.nodes) {
@@ -133,28 +137,31 @@ node_groups::update_map()
 				auto sem_info = std::make_shared<map::semaphore>();
 				map::Objects.entries.push_back(sem_info);
 
-				sem_info->location = node->location();
+				sem_info->location = world_geometry::plan_point(node->location());
 				sem_info->memcell = static_cast<TMemCell*>(node);
 				sem_info->name = sem_name;
 
-				for (basic_event *event : group.events) {
-					if (event->name().starts_with(sem_name)
-					        && event->name().substr(sem_name.length()).find("sem") == std::string::npos) {
-						sem_info->events.push_back(event);
-					}
-				}
-
 				if (false == namedmodelscollected) {
-					for (basic_node *groupnode : group.nodes)
-						if (false == groupnode->name().empty())
-							if (auto *model = dynamic_cast<TAnimModel*>(groupnode))
-								namedmodels.push_back(model);
+					for (std::size_t index = 0; index < group.nodes.size(); ++index)
+						if (false == group.nodes[index]->name().empty())
+							if (dynamic_cast<TAnimModel*>(group.nodes[index]) != nullptr)
+								namedmodels.emplace_back(group.nodes[index]->name(), index);
+					std::ranges::sort(namedmodels);
+					for (std::size_t index = 0; index < group.events.size(); ++index)
+						eventsbyname.emplace_back(group.events[index]->name(), index);
+					std::ranges::sort(eventsbyname);
 					namedmodelscollected = true;
 				}
 
-				for (auto *model : namedmodels)
-					if (model->name().starts_with(sem_name))
-						sem_info->models.push_back(model);
+				for (auto const index : places_starting_with(eventsbyname, sem_name)) {
+					auto *groupEvent { group.events[index] };
+					if (groupEvent->name().substr(sem_name.length()).find("sem") == std::string::npos) {
+						sem_info->events.push_back(groupEvent);
+					}
+				}
+
+				for (auto const index : places_starting_with(namedmodels, sem_name))
+					sem_info->models.push_back(static_cast<TAnimModel *>(group.nodes[index]));
 			}
 
             if (Global.map_manualswitchcontrol) {
@@ -169,7 +176,7 @@ node_groups::update_map()
                         auto map_launcher = std::make_shared<map::track_switch>();
                         map::Objects.entries.push_back(map_launcher);
 
-                        map_launcher->location = node->location();
+                        map_launcher->location = world_geometry::plan_point(node->location());
                         map_launcher->name = node->name();
                         map_launcher->action[0] = sw_p;
                         map_launcher->action[1] = sw_m;
@@ -207,12 +214,12 @@ node_groups::update_map()
                         continue;
 
                     last_switch->track[lastc - 'a'] = track;
-                    for (auto trk : last_switch->track)
-                        if (!trk)
-                            goto skip_e;
+                    // all four tracks of the cross switch have to be known before it's assigned
+                    if (!std::ranges::all_of(last_switch->track, [](TTrack const *Track) { return Track != nullptr; }))
+                        continue;
 
                     if (!assign_cross_switch(*last_switch, sw_name, "ac", 0))
-                        skip_e: continue;
+                        continue;
                     if (!assign_cross_switch(*last_switch, sw_name, "ad", 1))
                         continue;
                     if (!assign_cross_switch(*last_switch, sw_name, "bc", 2))
@@ -220,7 +227,7 @@ node_groups::update_map()
                     if (!assign_cross_switch(*last_switch, sw_name, "bd", 3))
                         continue;
 
-                    last_switch->location = (last_switch->track[0]->location() + last_switch->track[1]->location() + last_switch->track[2]->location() + last_switch->track[3]->location()) / 4.0;
+                    last_switch->location = world_geometry::plan_point((last_switch->track[0]->location() + last_switch->track[1]->location() + last_switch->track[2]->location() + last_switch->track[3]->location()) / 4.0);
                     map::Objects.entries.push_back(last_switch);
 
                     last_switch_map.erase(sw_name);
@@ -233,7 +240,7 @@ node_groups::update_map()
                     auto map_launcher = std::make_shared<map::launcher>();
                     map::Objects.entries.push_back(map_launcher);
 
-                    map_launcher->location = node->location();
+                    map_launcher->location = world_geometry::plan_point(node->location());
                     map_launcher->name = node->name();
                     map_launcher->first_event = launcher->Event1;
                     map_launcher->second_event = launcher->Event2;
@@ -271,7 +278,7 @@ node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) 
     // a node which wasn't a member of the group can't be on its list, which saves the search through the list.
     // it matters as a group can be large, the root group of a scenery holds nearly all its nodes
     if( previousgroup != Group
-     || std::find( std::begin( nodesequence ), std::end( nodesequence ), Node ) == std::end( nodesequence ) ) {
+     || std::ranges::find( nodesequence, Node ) == std::end( nodesequence ) ) {
         // don't add the same node twice
         nodesequence.emplace_back( Node );
     }
@@ -290,7 +297,7 @@ node_groups::insert( scene::group_handle const Group, basic_event *Event ) {
     auto &eventsequence { m_groupmap[ Group ].events };
     // same as with the nodes, the list is searched only for an event which already was a member of the group
     if( previousgroup != Group
-     || std::find( std::begin( eventsequence ), std::end( eventsequence ), Event ) == std::end( eventsequence ) ) {
+     || std::ranges::find( eventsequence, Event ) == std::end( eventsequence ) ) {
         // don't add the same node twice
         eventsequence.emplace_back( Event );
     }
@@ -317,15 +324,15 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 
             node->export_as_text( Output );
         }
-        for( auto *event : group.second.events ) {
-			if (Dirty)
+        for( auto *groupEvent : group.second.events ) {
+			if (Dirty || false == groupEvent->m_exportable)
 				continue;
 
 			if (!any)
 				Output << "group\n";
 			any = true;
 
-            event->export_as_text( Output );
+            groupEvent->export_as_text( Output );
         }
 		if (any)
 			Output << "endgroup\n";
@@ -339,8 +346,8 @@ node_groups::erase( group_map::const_iterator Group ) {
     for( auto *node : Group->second.nodes ) {
         node->group( null_handle );
     }
-    for( auto *event : Group->second.events ) {
-        event->group( null_handle );
+    for( auto *groupEvent : Group->second.events ) {
+        groupEvent->group( null_handle );
     }
     m_groupmap.erase( Group );
 }
@@ -350,7 +357,7 @@ node_groups::make( std::vector<scene::basic_node *> const &Nodes ) {
 
     // a handle no other group has, past the first one, which the editor treats as no group at all
     auto handle { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( handle ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( handle ) ) {
         ++handle;
     }
     for( auto *node : Nodes ) {
@@ -382,6 +389,18 @@ node_groups::remove( scene::basic_node *Node ) {
 }
 
 void
+node_groups::remove( basic_event *Event ) {
+
+    auto const lookup { m_groupmap.find( Event->group() ) };
+    if( lookup == m_groupmap.end() ) { return; }
+    std::erase( lookup->second.events, Event );
+    if( lookup->second.nodes.empty() && lookup->second.events.empty() ) {
+        m_rewrite.erase( lookup->first );
+        m_groupmap.erase( lookup );
+    }
+}
+
+void
 node_groups::leave( scene::basic_node *Node ) {
 
     auto const group { Node->group() };
@@ -389,7 +408,7 @@ node_groups::leave( scene::basic_node *Node ) {
     auto const lookup { m_groupmap.find( group ) };
     if( lookup == m_groupmap.end() ) { return; }
     auto &nodes { lookup->second.nodes };
-    nodes.erase( std::remove( std::begin( nodes ), std::end( nodes ), Node ), std::end( nodes ) );
+    std::erase(nodes, Node );
     if( nodes.empty() && lookup->second.events.empty() ) {
         // a group made in the editor goes with its last node
         m_rewrite.erase( group );
@@ -400,7 +419,7 @@ node_groups::leave( scene::basic_node *Node ) {
 bool
 node_groups::relocating( scene::basic_node const *Node ) const {
 
-    return ( m_loose.count( Node ) != 0 ) || ( m_rewrite.count( Node->group() ) != 0 );
+    return ( m_loose.contains( Node ) ) || ( m_rewrite.contains( Node->group() ) );
 }
 
 std::vector<scene::group_handle>

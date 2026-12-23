@@ -9,9 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 // wrapper for scenario time
 class scenario_time {
@@ -39,17 +40,23 @@ public:
     int
         year_day() const {
             return m_yearday; }
-    int
-        julian_day() const;
     inline
     double
         zone_bias() const {
             return m_timezonebias; }
 	void
 	    set_time(int yearday, int minute);
+    // the part of the running second gone by [ms], with its fraction
+    inline
+    double
+        milliseconds() const {
+            return m_milliseconds; }
+    // sets the clock to a saved moment: the date and time of Time, Milliseconds into its second (simulation snapshot)
+    void
+        restore( SYSTEMTIME const &Time, double const Milliseconds );
 
     /** Returns std::string in format: `"mm:ss"`. */
-    operator std::string();
+    explicit operator std::string();
 private:
     // converts provided time transition date to regular date
     void
@@ -76,7 +83,7 @@ private:
     SYSTEMTIME m_time;
     double m_milliseconds{ 0.0 };
     int m_yearday;
-    char m_monthdaycounts[ 2 ][ 13 ];
+    std::array<std::array<char, 13>, 2> m_monthdaycounts;
     double m_timezonebias{ 0.0 };
 };
 

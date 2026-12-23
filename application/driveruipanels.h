@@ -9,8 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "application/timetablecardview.h"
 #include "application/uilayer.h"
 #include "utilities/Classes.h"
+#include "physics/vehicletypes.h"
+#include "rendering/renderer.h"
+
+#include <memory>
+#include <optional>
 
 class drivingaid_panel : public ui_expandable_panel {
 
@@ -27,7 +33,7 @@ private:
     std::array<char, 256> m_buffer;
     // the broken coupler next to the camera, which the panel offers to repair: the vehicle and its end
     TDynamicObject const *m_brokenvehicle { nullptr };
-    int m_brokenend { 0 };
+    VehicleEnd m_brokenend { VehicleEnd::front };
 };
 
 class timetable_panel : public ui_expandable_panel {
@@ -40,9 +46,18 @@ public:
     void render() override;
 
 private:
+    // methods
+    // the color the table shows the station the train makes for, or stands at, with
+    glm::vec4 stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const;
+    void renderCard();
     // members
     std::array<char, 256> m_buffer;
     std::vector<text_line> m_tablelines;
+    // the timetable drawn as a card, when it has one: the card takes the place of the table
+    std::shared_ptr<timetable::Card const> m_card;
+    int m_cardstation { 0 };
+    std::optional<glm::vec3> m_cardcolor; // of the state the train is in at the station, if it is in one
+    TimetableCardView m_cardview;
 };
 
 class scenario_panel : public ui_panel {
@@ -78,7 +93,7 @@ private:
         TDynamicObject const *controlled;
         TCamera const *camera;
         TDynamicObject const *vehicle;
-        TMoverParameters *mover;
+        physics::Vehicle *physics;
         TController const *mechanik;
     };
 // methods
@@ -91,20 +106,21 @@ private:
     void update_section_eventqueue( std::vector<text_line> &Output );
     void update_section_powergrid( std::vector<text_line> &Output ) const;
     void update_section_camera( std::vector<text_line> &Output ) const;
-    void update_section_renderer( std::vector<text_line> &Output ) const;
+    void update_section_renderer( std::vector<text_line> &Output );
     // the coupler nearest to the camera, and the state of its coupling
     void update_section_coupler( std::vector<text_line> &Output );
 #ifdef WITH_UART
     void update_section_uart( std::vector<text_line> &Output ) const;
 #endif
     // section update helpers
-    std::string update_vehicle_coupler( int const Side );
+    std::string update_vehicle_coupler( VehicleEnd const Side );
     std::string update_vehicle_brake() const;
     // renders provided lines, under specified collapsing header
-    bool render_section( std::string const &Header, std::vector<text_line> const &Lines );
+    bool render_section( std::string const &Header, std::vector<text_line> const &Lines ) const;
     bool render_section( std::vector<text_line> const &Lines ) const;
     bool render_section_scenario();
     bool render_section_eventqueue();
+    bool render_section_renderer();
     // the coupler section, with the parameters of the physical model to try out in the debug mode
     bool render_section_coupler();
     bool render_section_settings() const;
@@ -122,12 +138,13 @@ private:
     std::vector<text_line> m_eventqueuelines;
     std::vector<text_line> m_powergridlines;
     std::vector<text_line> m_rendererlines;
+    std::vector<gfx_renderer::info_section> m_renderersections; // the data of the renderer, each part under a header of its own
     std::vector<text_line> m_uartlines;
     std::vector<text_line> m_couplerlines;
     // the coupler nearest to the camera
     struct coupler_pick {
         TDynamicObject const *vehicle { nullptr };
-        int end { 0 };
+        VehicleEnd end { VehicleEnd::front };
     };
     coupler_pick m_coupler;
     bool m_couplerbothends { true }; // changes to the parameters apply to the end of the other vehicle of the pair too

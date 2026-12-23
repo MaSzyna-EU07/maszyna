@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <initializer_list>
 #include <string>
 #include <vector>
+#include <array>
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -58,6 +59,32 @@ inline void item_tooltip(char const *Text)
 		ImGui::SetTooltip("%s", STR_C(Text));
 }
 
+// the callback of a name field with ImGuiInputTextFlags_CallbackCharFilter: the names the editor gives are plain ASCII
+// (editor_track::name_valid), so a letter outside of it is dropped as it's typed or pasted and never shows in the field.
+// UserData, when given, is a bool set to true once a letter was dropped
+inline int ascii_only_filter(ImGuiInputTextCallbackData *Data)
+{
+	if (Data->EventChar < 0x80)
+		return 0;
+	if (Data->UserData != nullptr)
+		*static_cast<bool *>(Data->UserData) = true;
+	return 1;
+}
+
+// the next item on the line of the one before it when it fits in what's left of the line, at the start of the next line
+// otherwise, where SameLine would put it past the edge of the panel and cut it off; Width is the width of the next item
+inline void same_line_if_fits(float const Width)
+{
+	ImGui::SameLine();
+	if (ImGui::GetContentRegionAvail().x < Width)
+		ImGui::NewLine();
+}
+// the same for a button (or a small button) with this label, as drawn
+inline void same_line_if_fits(char const *Label)
+{
+	same_line_if_fits(ImGui::CalcTextSize(Label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f);
+}
+
 // grid points without a height (or another value) take the one of the nearest point which has it (by steps along the grid)
 template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &Heights, std::vector<char> &Found, std::size_t const Side)
 {
@@ -69,7 +96,8 @@ template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &He
     {
         auto const index = queue.front();
         queue.pop_front();
-        auto const ix = index % Side, iz = index / Side;
+        auto const ix = index % Side;
+        auto const iz = index / Side;
         auto const visit = [&](std::size_t const Next) {
             if (Found[Next] != 0)
                 return;
@@ -99,7 +127,7 @@ inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 
 inline char const *family_name(int const Family)
 {
-	static char const *const names[]{"Building", "Equipment", "Checks"};
+	static std::array const names{"Building", "Equipment", "Checks"};
 	return STR_C(names[std::clamp(Family, 0, 2)]);
 }
 
@@ -122,8 +150,7 @@ inline void step_heading(int const Number, char const *Text)
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + radius - height * 0.5f);
 	ImGui::TextUnformatted(Text);
 	auto const end{ImGui::GetItemRectMax().x + radius * 0.6f};
-	auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x};
-	if (edge > end)
+	if (auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x}; edge > end)
 		draw->AddLine(ImVec2(end, centre.y), ImVec2(edge, centre.y), ImGui::GetColorU32(ImGuiCol_Separator));
 	ImGui::Spacing();
 }

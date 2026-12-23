@@ -15,24 +15,24 @@ using test::vehicle;
 TEST_CASE("figures: a run split into parts by the events, each from the last step of the part before") {
 	vehicle eu07{definition::fiz("4e_v1/4e")};
 	test::figures figures;
-	auto &mover{eu07.mover()};
-	mover.V = 10.0;
-	mover.PipePress = 5.0;
-	figures.sample(0.0, mover);
+	auto &physics{eu07.physics()};
+	physics.SetV(10.0);
+	physics.brakePipe.SetPressure(5.0);
+	figures.sample(0.0, physics);
 	figures.mark("brake");
 	figures.mark("hard");
 	for (int i = 1; i <= 10; ++i) {
-		mover.V = 10.0 - i;
-		mover.DistCounter += 0.005;
-		mover.PipePress = 3.5;
-		mover.BrakePress = 0.4 * i;
-		figures.sample(i, mover);
+		physics.SetV(10.0 - i);
+		physics.SetDistCounter(physics.DistCounter() + 0.005);
+		physics.brakePipe.SetPressure(3.5);
+		physics.brakes.cylinderPressure = 0.4 * i;
+		figures.sample(i, physics);
 	}
 	figures.mark("release");
-	mover.PipePress = 4.0;
-	figures.sample(11.0, mover);
-	mover.PipePress = 5.0;
-	figures.sample(12.0, mover);
+	physics.brakePipe.SetPressure(4.0);
+	figures.sample(11.0, physics);
+	physics.brakePipe.SetPressure(5.0);
+	figures.sample(12.0, physics);
 
 	auto const lines{figures.lines()};
 	auto const has{[&lines](std::string const &Line) { return std::ranges::find(lines, Line) != lines.end(); }};

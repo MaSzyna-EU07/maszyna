@@ -1,6 +1,11 @@
+#pragma once
+
 #include "rendering/renderer.h"
+#include "gl/shader.h"
+#include "gl/ubo.h"
 #include "scripting/PyInt.h"
 #include <GLFW/glfw3.h>
+#include <thread>
 
 class python_screen_viewer
 {
@@ -13,6 +18,8 @@ class python_screen_viewer
 
 		glm::vec2 offset;
 		glm::vec2 scale;
+		// the renderer draws the window with its frames (vulkan): it has no opengl context of its own
+		bool drawnByRenderer{false};
 
 		std::unique_ptr<gl::ubo> ubo;
 		std::unique_ptr<gl::program> shader;
@@ -27,7 +34,7 @@ class python_screen_viewer
 
 	std::shared_ptr<python_rt> m_rt;
     std::shared_ptr<std::vector<glm::vec2>> m_touchlist;
-	std::shared_ptr<std::thread> m_renderthread;
+	std::shared_ptr<std::jthread> m_renderthread;
 	gl::scene_ubs m_ubs;
 
 	std::atomic_bool m_exit = false;

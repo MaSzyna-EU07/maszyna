@@ -20,6 +20,10 @@ what they found.
   report and fails the build; the game binary gets removed, so the next build links it again and
   reruns them. They also run when only the tests, a definition in `data/` or `run_tests.cmake`
   changed (Ninja and Makefile generators). `-DWITH_TESTS=OFF` builds the game without them.
+  They run in several processes at once, each taking a range of the tests (one process a core, and
+  three ranges a process; about 40 s on 12 threads instead of three minutes in one process). Set
+  `EU07_UNIT_TESTS_JOBS` in the environment for another number of processes at once; `1` runs all
+  of them in one process. The reports of the ranges are in `tests/unit/run_tests/` of the build.
 - **From the IDE**: run or debug the `eu07_unit_tests` target. CLion recognises doctest and lists the
   test cases, so a single one can be run or debugged from the gutter.
 - **By hand**: `ctest --test-dir <build dir> --build-config Release`, or the binary itself, which takes
@@ -68,7 +72,7 @@ TEST_CASE("brakes: service braking stops a heavier wagon too") {
   physics iterations a frame. With a cab (`vehicle{definition, 0.0, "name", 1}`) it has a driver.
 - `consist` (`consist.h`) couples vehicles into a train and steps them together, coupler forces,
   air, control and power passing between them. The physics reaches a neighbour through its
-  `TDynamicObject`, for its `MoverParameters` only; the tests have a stand-in of it with just that.
+  `TDynamicObject`, for its `physics` only; the tests have a stand-in of it with just that.
 - `drive.h` has the driver's part, made of the AI's steps: `start_up()` (battery, pumps,
   pantographs, line breaker, converter, compressor), `drive()` (running, acknowledging the
   vigilance), `release_brakes()`, `drive_cycle()` (a whole run from start-up to a stop).

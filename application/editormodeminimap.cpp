@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorKilometrage.hpp"
+#include "simulation/scenerystations.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/stationnames.h"
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cctype>
@@ -35,27 +37,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace
 {
-
-constexpr char const *stop_prefix{"PassengerStopPoint:"};
-
-// the name of the station out of the text of a stop point, cut at '#' which only makes the text unique
-std::string stop_name(std::string const &Text)
-{
-	auto name{Text.substr(std::string{stop_prefix}.size())};
-	if (auto const hash{name.find('#')}; hash != std::string::npos)
-		name.erase(hash);
-	while (false == name.empty() && std::isspace(static_cast<unsigned char>(name.back())))
-		name.pop_back();
-	return name;
-}
-
-// lower case without the polish letters, of a text in windows-1250
-std::string folded(std::string Text)
-{
-	win1250_to_ascii(Text);
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-	return Text;
-}
 
 // the way the camera looks in the plan
 glm::dvec3 camera_look()
@@ -121,42 +102,26 @@ void minimap_tool::gather_stations()
 {
 	if (false == stale(m_stations_seen))
 		return;
-	std::map<std::string, station> found;
-	// the texts are in windows-1250; the ones of the events lost their polish letters as they were read
-	auto const add = [&](std::string const &Text, bool const Letters, glm::dvec3 const &Point, TTrack *Track) {
-		auto const name{stop_name(Text)};
-		if (name.empty())
-			return;
-		auto const key{folded(name)};
-		auto &entry{found[key]};
-		entry.key = key;
-		// the timetables join the words with underscores
-		if (entry.name.empty() || Letters)
-		{
-			entry.name = win1250_to_utf8(name);
-			std::replace(entry.name.begin(), entry.name.end(), '_', ' ');
-		}
-		if (Track == nullptr)
-		{
-			int path{0};
-			Track = kilometrage::track_near(Point, 15.0, path);
-		}
-		entry.stops.push_back({Point, Track});
-	};
-	for (auto *cell : simulation::Memory.sequence())
-		if (cell != nullptr && cell->Text().starts_with(stop_prefix))
-			add(cell->Text(), true, cell->location(), cell->Track);
-	for (auto *event : simulation::Events.sequence())
-		if (auto const *values{dynamic_cast<putvalues_event const *>(event)}; values != nullptr && values->input_command() == TCommandType::cm_PassengerStopPoint)
-			add(values->input_text(), false, values->input_location(), nullptr);
 	std::vector<station> stations;
-	for (auto &entry : found)
-		stations.push_back(std::move(entry.second));
-	// the next stop kept for the stations still there
-	for (auto &station : stations)
-		for (auto const &old : m_stations)
-			if (old.key == station.key)
-				station.next = old.next;
+	for (auto &found : simulation::SceneryStations())
+	{
+		auto &added{stations.emplace_back()};
+		added.name = std::move(found.caption);
+		added.key = std::move(found.key);
+		for (auto const &stop : found.stops)
+		{
+			auto *track{stop.track};
+			if (track == nullptr)
+			{
+				int path{0};
+				track = kilometrage::track_near(stop.point, 15.0, path);
+			}
+			added.stops.emplace_back(stop.point, track);
+		}
+		// the next stop kept for the stations still there
+		if (auto const old{std::ranges::find(m_stations, added.key, &station::key)}; old != m_stations.end())
+			added.next = old->next;
+	}
 	m_stations = std::move(stations);
 }
 
@@ -192,7 +157,8 @@ void minimap_tool::go_to(station &Station)
 		if (auto const *segment{track_ride_walk::segment(place)})
 		{
 			place.s = track_ride_walk::nearest_distance(*segment, stop.point);
-			glm::dvec3 point, forward;
+			glm::dvec3 point;
+			glm::dvec3 forward;
 			if (track_ride_walk::frame(place, point, forward))
 			{
 				on = point;
@@ -244,13 +210,13 @@ void minimap_tool::render_search()
 	gather_stations();
 	ImGui::SetNextItemWidth(-1.0f);
 	// enter goes to the first one found
-	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search, sizeof(m_search), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search.data(), m_search.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	if (m_stations.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No W4 in the scenery"));
 		return;
 	}
-	auto const wanted{folded(utf8_to_win1250(m_search))};
+	auto const wanted{timetable::station_key(utf8_to_win1250(m_search.data()))};
 	std::vector<int> shown;
 	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
 		if (wanted.empty() || m_stations[i].key.find(wanted) != std::string::npos)
@@ -266,19 +232,201 @@ void minimap_tool::render_search()
 		// the field lets the keys go, they drive the ride from there; a click on the station goes on to its next stop
 		go_to(m_stations[shown.front()]);
 	}
-	if (ImGui::BeginChild("##stations", ImVec2(0.0f, (rows + 0.3f) * ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders))
+	if (ImGui::BeginChild("##stations", ImVec2(0.0f, (static_cast<float>(rows) + 0.3f) * ImGui::GetTextLineHeightWithSpacing()), ImGuiChildFlags_Borders))
 	{
 		for (auto const index : shown)
 		{
 			auto &station{m_stations[index]};
-			auto const label{station.stops.size() > 1 ? format("%s  (%d)##%d", station.name.c_str(), static_cast<int>(station.stops.size()), index) : format("%s##%d", station.name.c_str(), index)};
-			if (ImGui::Selectable(label.c_str(), station.key == m_marked))
+			if (auto const label{station.stops.size() > 1 ? format("%s  (%d)##%d", station.name.c_str(), static_cast<int>(station.stops.size()), index) : format("%s##%d", station.name.c_str(), index)}; ImGui::Selectable(label.c_str(), station.key == m_marked))
 				go_to(station);
 			if (ImGui::IsItemHovered() && station.stops.size() > 1)
 				ImGui::SetTooltip("%s", STR_C("Click again for the next W4"));
 		}
 	}
 	ImGui::EndChild();
+}
+
+// what the map is drawn in: the corners of its window in the screen, the middle of it, which way the axes of the scenery are turned
+// round, the list it is drawn to and the corners of the part of the scenery in view
+struct minimap_tool::map_frame
+{
+	ImVec2 origin{0.0f, 0.0f};
+	ImVec2 corner{0.0f, 0.0f};
+	glm::dvec2 middle{0.0};
+	// north up, east to the right, with the map under it or without (the user 2026-12-06: without the map north was at the bottom):
+	// in the scenery x grows to the west and z to the north, so both are turned round
+	double turn{-1.0};
+	ImDrawList *drawlist{nullptr};
+	glm::dvec2 low{0.0};
+	glm::dvec2 high{0.0};
+};
+
+glm::dvec2 minimap_tool::map_world(map_frame const &Frame, glm::vec2 const &Screen) const
+{
+	return glm::dvec2{m_centre.x + Frame.turn * (Screen.x - Frame.middle.x) * m_scale, m_centre.y + Frame.turn * (Screen.y - Frame.middle.y) * m_scale};
+}
+
+ImVec2 minimap_tool::map_screen(map_frame const &Frame, glm::dvec2 const &World) const
+{
+	return ImVec2(static_cast<float>(Frame.middle.x + Frame.turn * (World.x - m_centre.x) / m_scale), static_cast<float>(Frame.middle.y + Frame.turn * (World.y - m_centre.y) / m_scale));
+}
+
+// the wheel zooms, a drag moves the map, a click goes to the point of the scenery under it
+void minimap_tool::map_input(map_frame const &Frame, bool const Hovered, double const Height)
+{
+	auto const &io{ImGui::GetIO()};
+	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
+	auto const turn{Frame.turn};
+	auto const &middle{Frame.middle};
+	if (Hovered && io.MouseWheel != 0.0f)
+	{
+		auto const under{map_world(Frame, mouse)};
+		m_scale = std::clamp(m_scale * std::pow(0.8, static_cast<double>(io.MouseWheel)), 0.05, 500.0);
+		if (false == m_follow)
+			m_centre = {under.x - turn * (mouse.x - middle.x) * m_scale, under.y - turn * (mouse.y - middle.y) * m_scale};
+	}
+	if (ImGui::IsItemActivated())
+	{
+		m_pressed = mouse;
+		m_dragging = false;
+	}
+	if (ImGui::IsItemActive())
+	{
+		if (glm::length(mouse - m_pressed) > 4.0f)
+			m_dragging = true;
+		if (m_dragging && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
+		{
+			m_follow = false;
+			m_centre.x -= turn * io.MouseDelta.x * m_scale;
+			m_centre.y -= turn * io.MouseDelta.y * m_scale;
+		}
+	}
+	if (ImGui::IsItemDeactivated() && false == m_dragging)
+	{
+		auto const world{map_world(Frame, mouse)};
+		go_to_point(glm::dvec3{world.x, Height, world.y}, std::max(20.0, 12.0 * m_scale));
+	}
+}
+
+// one track of the map: a dot, a line from end to end or the line through its points
+void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTrack const *const Ridden, std::unordered_set<std::uint64_t> &Dots, std::vector<ImVec2> &Points) const
+{
+	auto *drawlist{Frame.drawlist};
+	auto const colour{[&Drawn, Ridden] {
+		if (Drawn.track == Ridden)
+			return IM_COL32(255, 170, 40, 255);
+		return Drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210);
+	}()};
+	auto const extent{std::max(Drawn.high.x - Drawn.low.x, Drawn.high.y - Drawn.low.y) / m_scale}; // px
+	// a track a pixel long a dot, one dot a pixel
+	if (extent < 1.5)
+	{
+		if (auto const at{map_screen(Frame, Drawn.low)}; Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
+			drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
+		return;
+	}
+	auto const width{Drawn.track == Ridden ? 3.0f : 1.0f};
+	// a short one from end to end, the longer ones through their points a few pixels apart
+	if (extent < 16.0 && Drawn.track != Ridden)
+	{
+		drawlist->AddLine(map_screen(Frame, Drawn.points.front()), map_screen(Frame, Drawn.points.back()), colour, width);
+		return;
+	}
+	Points.clear();
+	for (auto const &point : Drawn.points)
+	{
+		if (auto const at{map_screen(Frame, point)}; Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
+			Points.push_back(at);
+	}
+	drawlist->AddPolyline(Points.data(), static_cast<int>(Points.size()), colour, ImDrawFlags_None, width);
+}
+
+
+// the tracks in view: a dot for one a pixel long, a line from end to end for a short one, the longer ones through their points a few
+// pixels apart. Full: the list of the window ran out of vertices
+void minimap_tool::draw_map_tracks(map_frame const &Frame, bool &Full) const
+{
+	auto const *drawlist{Frame.drawlist};
+	auto const &low{Frame.low};
+	auto const &high{Frame.high};
+	auto const *ridden{m_ride.track()};
+	// what's left of the vertices for the tracks, some kept for the stations, the camera and the scale
+	auto const budget{drawlist->VtxBuffer.Size + 56000};
+	std::vector<ImVec2> points;
+	std::unordered_set<std::uint64_t> dots;
+	for (auto const &drawn : m_lines)
+	{
+		if (drawn.track == nullptr || drawn.high.x < low.x || drawn.low.x > high.x || drawn.high.y < low.y || drawn.low.y > high.y)
+			continue;
+		if (drawlist->VtxBuffer.Size > budget)
+		{
+			Full = true;
+			break;
+		}
+		draw_map_line(Frame, drawn, ridden, dots, points);
+	}
+}
+
+// the stations: a dot at each stop, the name at the first one in sight
+void minimap_tool::draw_map_stations(map_frame const &Frame, bool &Full) const
+{
+	auto *drawlist{Frame.drawlist};
+	auto const &origin{Frame.origin};
+	auto const &corner{Frame.corner};
+	for (auto const &station : m_stations)
+	{
+		auto const marked{station.key == m_marked};
+		bool named{false};
+		for (auto const &stop : station.stops)
+		{
+			auto const at{map_screen(Frame, {stop.point.x, stop.point.z})};
+			if (at.x < origin.x - 50.0f || at.x > corner.x + 50.0f || at.y < origin.y - 20.0f || at.y > corner.y + 20.0f)
+				continue;
+			// the stops stop short of the limit of the list too, a few hundred vertices kept for the camera and the scale
+			if (drawlist->VtxBuffer.Size > 64500)
+			{
+				Full = true;
+				break;
+			}
+			drawlist->AddCircleFilled(at, marked ? 5.0f : 3.5f, marked ? IM_COL32(255, 80, 60, 255) : IM_COL32(255, 220, 60, 255));
+			if (false == named && (marked || m_scale < 25.0))
+			{
+				named = true;
+				drawlist->AddText(ImVec2(at.x + 6.0f, at.y - ImGui::GetTextLineHeight() * 0.5f), IM_COL32(255, 235, 150, 255), station.name.c_str());
+			}
+		}
+	}
+}
+
+// the camera, a triangle the way it looks
+void minimap_tool::draw_map_camera(map_frame const &Frame, glm::dvec3 const &Camera) const
+{
+	auto *drawlist{Frame.drawlist};
+	auto const at{map_screen(Frame, {Camera.x, Camera.z})};
+	auto const look{camera_look()};
+	ImVec2 const forward{static_cast<float>(Frame.turn * look.x), static_cast<float>(Frame.turn * look.z)};
+	ImVec2 const side{-forward.y, forward.x};
+	auto const point = [&](float const Ahead, float const Across) { return ImVec2(at.x + forward.x * Ahead + side.x * Across, at.y + forward.y * Ahead + side.y * Across); };
+	drawlist->AddTriangleFilled(point(11.0f, 0.0f), point(-6.0f, 6.0f), point(-6.0f, -6.0f), IM_COL32(255, 60, 60, 255));
+	drawlist->AddTriangle(point(11.0f, 0.0f), point(-6.0f, 6.0f), point(-6.0f, -6.0f), IM_COL32(0, 0, 0, 255), 1.0f);
+}
+
+// the scale bar
+void minimap_tool::draw_map_scale(map_frame const &Frame) const
+{
+	auto *drawlist{Frame.drawlist};
+	auto metres{100.0 * m_scale};
+	if (auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))}; metres / magnitude >= 5.0)
+		metres = 5.0 * magnitude;
+	else if (metres / magnitude >= 2.0)
+		metres = 2.0 * magnitude;
+	else
+		metres = magnitude;
+	auto const pixels{static_cast<float>(metres / m_scale)};
+	ImVec2 const from{Frame.origin.x + 8.0f, Frame.corner.y - 10.0f};
+	drawlist->AddLine(from, ImVec2(from.x + pixels, from.y), IM_COL32(255, 255, 255, 220), 2.0f);
+	auto const text{metres >= 1000.0 ? format("%g km", metres / 1000.0) : format("%g m", metres)};
+	drawlist->AddText(ImVec2(from.x, from.y - ImGui::GetTextLineHeight() - 2.0f), IM_COL32(255, 255, 255, 220), text.c_str());
 }
 
 void minimap_tool::render_map(float const Height)
@@ -305,134 +453,32 @@ void minimap_tool::render_map(float const Height)
 	}
 	ImGui::InvisibleButton("##minimap", size);
 	auto const hovered{ImGui::IsItemHovered()};
-	auto const &io{ImGui::GetIO()};
-	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
-	glm::dvec2 const middle{origin.x + size.x * 0.5, origin.y + size.y * 0.5};
-	// x to the right, z down: as the top view looking north along -z
-	auto const to_world = [&](glm::vec2 const &Screen) { return glm::dvec2{m_centre.x + (Screen.x - middle.x) * m_scale, m_centre.y + (Screen.y - middle.y) * m_scale}; };
-	auto const to_screen = [&](glm::dvec2 const &World) { return ImVec2(static_cast<float>(middle.x + (World.x - m_centre.x) / m_scale), static_cast<float>(middle.y + (World.y - m_centre.y) / m_scale)); };
-	if (hovered && io.MouseWheel != 0.0f)
-	{
-		auto const under{to_world(mouse)};
-		m_scale = std::clamp(m_scale * std::pow(0.8, static_cast<double>(io.MouseWheel)), 0.05, 500.0);
-		if (false == m_follow)
-			m_centre = {under.x - (mouse.x - middle.x) * m_scale, under.y - (mouse.y - middle.y) * m_scale};
-	}
-	if (ImGui::IsItemActivated())
-	{
-		m_pressed = mouse;
-		m_dragging = false;
-	}
-	if (ImGui::IsItemActive())
-	{
-		if (glm::length(mouse - m_pressed) > 4.0f)
-			m_dragging = true;
-		if (m_dragging && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f))
-		{
-			m_follow = false;
-			m_centre.x -= io.MouseDelta.x * m_scale;
-			m_centre.y -= io.MouseDelta.y * m_scale;
-		}
-	}
-	if (ImGui::IsItemDeactivated() && false == m_dragging)
-	{
-		auto const world{to_world(mouse)};
-		go_to_point(glm::dvec3{world.x, camera.y, world.y}, std::max(20.0, 12.0 * m_scale));
-	}
+	map_frame frame;
+	frame.origin = origin;
+	frame.corner = ImVec2{origin.x + size.x, origin.y + size.y};
+	frame.middle = glm::dvec2{origin.x + size.x * 0.5, origin.y + size.y * 0.5};
+	map_input(frame, hovered, camera.y);
 
-	auto *drawlist{ImGui::GetWindowDrawList()};
-	ImVec2 const corner{origin.x + size.x, origin.y + size.y};
+	frame.drawlist = ImGui::GetWindowDrawList();
+	auto *drawlist{frame.drawlist};
+	ImVec2 const corner{frame.corner};
 	drawlist->PushClipRect(origin, corner, true);
 	drawlist->AddRectFilled(origin, corner, IM_COL32(28, 32, 36, 255));
-	auto const low{to_world({origin.x, origin.y})};
-	auto const high{to_world({corner.x, corner.y})};
-	auto const *ridden{m_ride.track()};
-	// what's left of the vertices for the tracks, some kept for the stations, the camera and the scale
-	auto const budget{drawlist->VtxBuffer.Size + 56000};
+	auto const first{map_world(frame, {origin.x, origin.y})};
+	auto const last{map_world(frame, {corner.x, corner.y})};
+	frame.low = glm::min(first, last);
+	frame.high = glm::max(first, last);
+	if (m_underlaid)
+	{
+		m_underlay->draw(*drawlist, [this, &frame](glm::dvec2 const &World) { return map_screen(frame, World); }, frame.low, frame.high, m_scale);
+		// darkened, so the tracks stand out on the light colours of the map
+		drawlist->AddRectFilled(origin, corner, IM_COL32(0, 0, 0, 110));
+	}
 	auto full{false};
-	std::vector<ImVec2> points;
-	std::unordered_set<std::uint64_t> dots;
-	for (auto const &drawn : m_lines)
-	{
-		if (drawn.track == nullptr || drawn.high.x < low.x || drawn.low.x > high.x || drawn.high.y < low.y || drawn.low.y > high.y)
-			continue;
-		if (drawlist->VtxBuffer.Size > budget)
-		{
-			full = true;
-			break;
-		}
-		auto const colour{drawn.track == ridden ? IM_COL32(255, 170, 40, 255) : drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210)};
-		auto const extent{std::max(drawn.high.x - drawn.low.x, drawn.high.y - drawn.low.y) / m_scale}; // px
-		// a track a pixel long a dot, one dot a pixel
-		if (extent < 1.5)
-		{
-			auto const at{to_screen(drawn.low)};
-			if (dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
-				drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
-			continue;
-		}
-		auto const width{drawn.track == ridden ? 3.0f : 1.0f};
-		// a short one from end to end, the longer ones through their points a few pixels apart
-		if (extent < 16.0 && drawn.track != ridden)
-		{
-			drawlist->AddLine(to_screen(drawn.points.front()), to_screen(drawn.points.back()), colour, width);
-			continue;
-		}
-		points.clear();
-		for (auto const &point : drawn.points)
-		{
-			auto const at{to_screen(point)};
-			if (points.empty() || &point == &drawn.points.back() || std::abs(at.x - points.back().x) + std::abs(at.y - points.back().y) > 4.0f)
-				points.push_back(at);
-		}
-		drawlist->AddPolyline(points.data(), static_cast<int>(points.size()), colour, ImDrawFlags_None, width);
-	}
-	// the stations: a dot at each stop, the name at the first one in sight
-	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
-	{
-		auto const &station{m_stations[i]};
-		auto const marked{station.key == m_marked};
-		bool named{false};
-		for (auto const &stop : station.stops)
-		{
-			auto const at{to_screen({stop.point.x, stop.point.z})};
-			if (at.x < origin.x - 50.0f || at.x > corner.x + 50.0f || at.y < origin.y - 20.0f || at.y > corner.y + 20.0f)
-				continue;
-			// the stops stop short of the limit of the list too, a few hundred vertices kept for the camera and the scale
-			if (drawlist->VtxBuffer.Size > 64500)
-			{
-				full = true;
-				break;
-			}
-			drawlist->AddCircleFilled(at, marked ? 5.0f : 3.5f, marked ? IM_COL32(255, 80, 60, 255) : IM_COL32(255, 220, 60, 255));
-			if (false == named && (marked || m_scale < 25.0))
-			{
-				named = true;
-				drawlist->AddText(ImVec2(at.x + 6.0f, at.y - ImGui::GetTextLineHeight() * 0.5f), IM_COL32(255, 235, 150, 255), station.name.c_str());
-			}
-		}
-	}
-	// the camera, a triangle the way it looks
-	{
-		auto const at{to_screen({camera.x, camera.z})};
-		auto const look{camera_look()};
-		ImVec2 const forward{static_cast<float>(look.x), static_cast<float>(look.z)};
-		ImVec2 const side{-forward.y, forward.x};
-		auto const point = [&](float const Ahead, float const Across) { return ImVec2(at.x + forward.x * Ahead + side.x * Across, at.y + forward.y * Ahead + side.y * Across); };
-		drawlist->AddTriangleFilled(point(11.0f, 0.0f), point(-6.0f, 6.0f), point(-6.0f, -6.0f), IM_COL32(255, 60, 60, 255));
-		drawlist->AddTriangle(point(11.0f, 0.0f), point(-6.0f, 6.0f), point(-6.0f, -6.0f), IM_COL32(0, 0, 0, 255), 1.0f);
-	}
-	// the scale bar
-	{
-		auto metres{100.0 * m_scale};
-		auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))};
-		metres = metres / magnitude >= 5.0 ? 5.0 * magnitude : metres / magnitude >= 2.0 ? 2.0 * magnitude : magnitude;
-		auto const pixels{static_cast<float>(metres / m_scale)};
-		ImVec2 const from{origin.x + 8.0f, corner.y - 10.0f};
-		drawlist->AddLine(from, ImVec2(from.x + pixels, from.y), IM_COL32(255, 255, 255, 220), 2.0f);
-		auto const text{metres >= 1000.0 ? format("%g km", metres / 1000.0) : format("%g m", metres)};
-		drawlist->AddText(ImVec2(from.x, from.y - ImGui::GetTextLineHeight() - 2.0f), IM_COL32(255, 255, 255, 220), text.c_str());
-	}
+	draw_map_tracks(frame, full);
+	draw_map_stations(frame, full);
+	draw_map_camera(frame, camera);
+	draw_map_scale(frame);
 	if (full)
 	{
 		auto const *text{STR_C("Zoom in to see all the tracks")};
@@ -445,7 +491,12 @@ void minimap_tool::render_map(float const Height)
 void minimap_tool::render_windows()
 {
 	if (false == m_open)
+	{
+		if (m_underlaid && m_underlay != nullptr)
+			m_underlay->release();
+		m_underlaid = false;
 		return;
+	}
 	// first in the top right corner of the view, over the scene rather than over the panels
 	ImVec2 const size{340.0f * Global.ui_scale, 460.0f * Global.ui_scale};
 	ImGui::SetNextWindowPos(ImVec2(editor_ui::view_max().x - size.x - 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
@@ -467,7 +518,15 @@ void minimap_tool::render_windows()
 		auto const room{ImGui::GetContentRegionAvail()};
 		m_scale = std::max((m_high.x - m_low.x) / std::max(room.x, 50.0f), (m_high.y - m_low.y) / std::max(room.y, 80.0f)) * 1.05;
 	}
-	render_map(ImGui::GetContentRegionAvail().y);
+	// what's under the tracks, when there's something to draw there
+	auto const underlaid{m_underlay != nullptr && m_underlay->controls()};
+	if (m_underlaid && false == underlaid && m_underlay != nullptr)
+		m_underlay->release();
+	m_underlaid = underlaid;
+	auto const line{m_underlaid ? ImGui::GetTextLineHeightWithSpacing() : 0.0f};
+	render_map(ImGui::GetContentRegionAvail().y - line);
+	if (m_underlaid)
+		ImGui::TextDisabled("%s", m_underlay->status().c_str());
 	ImGui::End();
 }
 
@@ -505,9 +564,8 @@ editor_selftest_result minimap_tool::selftest(std::string const &Command, std::i
 		std::string text;
 		std::getline(Words >> std::ws, text);
 		gather_stations();
-		auto const wanted{folded(utf8_to_win1250(text))};
-		auto const found{std::find_if(m_stations.begin(), m_stations.end(), [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })};
-		if (found == m_stations.end())
+		auto const wanted{timetable::station_key(utf8_to_win1250(text))};
+		if (auto const found{std::ranges::find_if(m_stations, [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })}; found == m_stations.end())
 			WriteLog("SELFTEST station " + text + ": none");
 		else
 		{

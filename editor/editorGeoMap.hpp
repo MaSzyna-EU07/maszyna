@@ -12,10 +12,17 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstdint>
 #include <future>
+#include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <glm/glm.hpp>
+
+#include "editor/editorHttp.hpp"
+
+struct ImDrawList;
+struct ImVec2;
 
 // the place of a scenery in Poland: PUWG 1992 (EPSG:2180), the metres of the Polish maps, as (east, north)
 namespace editor_geo
@@ -43,6 +50,8 @@ class editor_map
 
 	// at the cursor, Size big; true when a place was clicked
 	bool render(glm::vec2 const &Size);
+	// the credit of the map drawn: of the foreign layer (editor/foreign_sources.txt), empty for the map of geoportal.gov.pl
+	static std::string credit();
 	void pick(glm::dvec2 const &Point);
 	// the map goes there, at most Scale m a pixel
 	void show(glm::dvec2 const &Point, double const Scale = 4.0);
@@ -75,7 +84,22 @@ class editor_map
 		std::string error;
 	};
 
+	// the map as it lies on the screen in the frame drawn
+	struct MapView
+	{
+		glm::vec2 mouse{0.f};
+		glm::vec2 middle{0.f};
+		bool hovered{false};
+	};
+	glm::dvec2 worldAt(glm::vec2 const &Screen, glm::vec2 const &Middle) const;
+	ImVec2 screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) const;
+	void navigate(MapView const &View, bool const Active);
+	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
+	std::string statusLine(MapView const &View) const;
+
 	void request(glm::vec2 const &Size);
+	// the request in a thread of its own; only when none is running
+	void start(std::packaged_task<image()> Task);
 	void upload();
 	void release();
 
@@ -88,6 +112,9 @@ class editor_map
 	bool m_dragging{false};
 	std::future<image> m_request;
 	std::atomic<bool> m_closing{false}; // the download of the map is given up: the map goes
+	// of the worker, one after another: made by the first one, its connection kept for the next
+	std::unique_ptr<editor_http::client> m_client;
+	std::jthread m_worker; // runs the request; declared after what the request uses, so it is joined first
 	std::uint64_t m_texture{0};
 	glm::dvec2 m_image_low{0.0};
 	glm::dvec2 m_image_high{0.0};
