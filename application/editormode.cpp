@@ -8475,9 +8475,9 @@ bool editor_mode::render_tool_gizmo()
     return false;
 }
 
-void editor_mode::apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
+void editor_mode::apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
 {
-    auto *model = dynamic_cast<TAnimModel *>(m_node);
+    auto *model = dynamic_cast<TAnimModel *>(&node);
     float newtranslation[3];
     float newrotation[3];
     float newscale[3];
@@ -8503,9 +8503,9 @@ void editor_mode::apply_node_gizmo(int const operation, glm::mat4 const &matrix,
     {
         glm::dvec3 const newworldpos = camerapos + glm::dvec3(newtranslation[0], newtranslation[1], newtranslation[2]);
         // pass Snaptoground == true so the gizmo's Y component is applied (free 3D move)
-        auto const before{m_node->location()};
-        m_editor.translate(m_node, newworldpos, true);
-        selection_follow(m_node->location() - before, glm::vec3(0.0f), m_node->location());
+        auto const before{node.location()};
+        m_editor.translate(&node, newworldpos, true);
+        selection_follow(node.location() - before, glm::vec3(0.0f), node.location());
     }
 }
 
@@ -8559,7 +8559,7 @@ void editor_mode::render_node_gizmo(glm::mat4 const &view, glm::mat4 const &proj
             selection_snapshots(action);
             m_gizmo_using = true;
         }
-        apply_node_gizmo(operation, matrix, delta, camerapos);
+        apply_node_gizmo(*m_node, operation, matrix, delta, camerapos);
     }
     else
     {
