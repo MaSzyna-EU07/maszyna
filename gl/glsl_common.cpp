@@ -63,7 +63,7 @@ void gl::glsl_common_setup()
     std::format_to(out, "#define WATER_SNOW_ATLAS_TEX {}\n", WATER_SNOW_ATLAS_TEX);
     std::format_to(out, "#define WATER_SNOW_NORMAL_TEX {}\n", WATER_SNOW_NORMAL_TEX);
     std::format_to(out, "#define INSTANCE_COUNTER_HEADER {}\n", INSTANCE_COUNTER_HEADER);
-    std::format_to(out, "#define INSTANCE_JOB_SLEEPERS {}U\n", static_cast<GLuint>(INSTANCE_JOB_SLEEPERS));
+    std::format_to(out, "#define INSTANCE_JOB_SLEEPERS {}U\n", static_cast<GLuint>(instance_cull_job_flags::INSTANCE_JOB_SLEEPERS));
     std::format_to(out, "#define LIGHT_SSBO_BINDING {}\n", LIGHT_SSBO_BINDING);
     std::format_to(out, "#define CLUSTER_GRID_X {}\n", CLUSTER_GRID_X);
     std::format_to(out, "#define CLUSTER_GRID_Y {}\n", CLUSTER_GRID_Y);

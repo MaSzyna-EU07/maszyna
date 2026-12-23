@@ -90,13 +90,13 @@ opengl46_particles::update( opengl_camera const &Camera ) {
 		if (!m_buffer)
 			m_buffer.emplace();
 
-		m_buffer->allocate(gl::buffer::ARRAY_BUFFER,
+		m_buffer->allocate(gl::buffer::targets::ARRAY_BUFFER,
 		                   m_buffercapacity * sizeof(particle_vertex), GL_STREAM_DRAW);
 	}
 
 	if (m_buffer) {
 		// ...send the data...
-		m_buffer->upload(gl::buffer::ARRAY_BUFFER,
+		m_buffer->upload(gl::buffer::targets::ARRAY_BUFFER,
 		                 m_particlevertices.data(), 0, m_particlevertices.size() * sizeof(particle_vertex));
 	}
 }
@@ -115,7 +115,7 @@ opengl46_particles::render() {
 		m_vao->setup_attrib(*m_buffer, 1, 4, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, color)));
 		m_vao->setup_attrib(*m_buffer, 2, 2, GL_FLOAT, sizeof(particle_vertex), static_cast<int>(offsetof(particle_vertex, texture)));
 
-		gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+		gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 		gl::vao::unbind();
 	}
 
@@ -125,7 +125,7 @@ opengl46_particles::render() {
 		m_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	}
 
-	m_buffer->bind(gl::buffer::ARRAY_BUFFER);
+	m_buffer->bind(gl::buffer::targets::ARRAY_BUFFER);
 	m_shader->bind();
 	m_vao->bind();
 
@@ -133,7 +133,7 @@ opengl46_particles::render() {
 
 	gl::program::unbind();
 	gl::vao::unbind();
-	gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+	gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 
     return m_particlevertices.size() / 6;
 }

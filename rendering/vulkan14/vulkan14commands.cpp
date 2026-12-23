@@ -19,10 +19,7 @@ http://mozilla.org/MPL/2.0/.
 namespace vk14
 {
 
-namespace
-{
-
-enum call_type : std::uint32_t
+enum class call_type : std::uint32_t
 {
 	call_begin_rendering,
 	call_end_rendering,
@@ -71,9 +68,14 @@ enum call_type : std::uint32_t
 	call_external
 };
 
+namespace
+{
+
+using enum call_type;
+
 struct call_header
 {
-	std::uint32_t type;
+	call_type type;
 	std::uint32_t size; // bytes of the call with its header and its data, a multiple of 8
 };
 static_assert(sizeof(call_header) == 8, "the header of a call of a stream");
@@ -425,7 +427,7 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	}
 }
 
-std::size_t command_stream::add(std::uint32_t const Type, std::size_t const Size)
+std::size_t command_stream::add(call_type const Type, std::size_t const Size)
 {
 	if (m_chunks.empty())
 	{

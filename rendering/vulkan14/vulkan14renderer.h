@@ -61,6 +61,7 @@ class image;
 class compute_kernel;
 struct draw_constants;
 enum class blend_mode;
+enum class pass_set_kind;
 class instance_cull;
 struct image_use;
 struct ray_draw;
@@ -206,12 +207,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		bool main{false};
 		bool shadow{false}; // its view is taken into the sun shadows
 		std::size_t window{0}; // the swapchain it goes to (vulkan14_renderer::context::windows)
-		enum vp_type
+		enum class vp_type
 		{
 			normal,
 			custom
 		};
-		vp_type proj_type{normal};
+		vp_type proj_type{vp_type::normal};
 		viewport_proj_config projection{};
 	};
 	// the sun of the frame, with the factor of the place drawn (tunnels)
@@ -662,7 +663,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the draws: the pipeline of the program for the state of the walk, made when it's first needed
 	void draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock);
 	// a pass of the scene recorded with the walk: its targets, its size, its pass set (vk14::scene_state::pass_sets)
-	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, int const Set, bool const Shadows);
+	void start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows);
 	void end_draws();
 	// the rendering of the colour of a viewport, begun with the images cleared or again where it was
 	void begin_colour_rendering(std::size_t const Viewport, bool const Clear);

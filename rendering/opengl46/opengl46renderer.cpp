@@ -397,7 +397,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
         default_viewport.width = target_size.x;
         default_viewport.height = target_size.y;
         default_viewport.custom_backbuffer = true;
-        default_viewport.proj_type = viewport_config::vr_left;
+        default_viewport.proj_type = viewport_config::vp_type::vr_left;
 
         // create right eye viewport
         m_viewports.push_back(std::make_unique<viewport_config>());
@@ -406,7 +406,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
         m_viewports.back()->window = m_window; // we can reuse context
         m_viewports.back()->real_window = false; // but don't draw anything to it
         m_viewports.back()->custom_backbuffer = true;
-        m_viewports.back()->proj_type = viewport_config::vr_right;
+        m_viewports.back()->proj_type = viewport_config::vp_type::vr_right;
         m_viewports.back()->draw_range = 1.0f;
         m_viewports.back()->shadow = true;
 
@@ -515,7 +515,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
         }
 	}
 
-    m_timequery.emplace(gl::query::TIME_ELAPSED);
+    m_timequery.emplace(gl::query::targets::TIME_ELAPSED);
     m_timequery->begin();
 
 	WriteLog("picking objects created");
@@ -554,7 +554,7 @@ bool opengl46_renderer::AddViewport(const global_settings::extraviewport_config 
     vp->width = conf.width;
     vp->height = conf.height;
     vp->projection = conf.projection;
-    vp->proj_type = viewport_config::custom;
+    vp->proj_type = viewport_config::vp_type::custom;
     vp->draw_range = conf.draw_range;
 
     bool ret = init_viewport(*vp);
@@ -709,7 +709,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp)
 			ErrorLog("bloom framebuffer setup failed, no bloom");
 
 		// the two images of the history of the temporal anti-aliasing, of the main view (not the eyes of the vr)
-		if (Global.gfx_taa() && vp.main && (vp.proj_type != viewport_config::vr_left) && (vp.proj_type != viewport_config::vr_right))
+		if (Global.gfx_taa() && vp.main && (vp.proj_type != viewport_config::vp_type::vr_left) && (vp.proj_type != viewport_config::vp_type::vr_right))
 		{
 			for (std::size_t i = 0; i < vp.taa_tex.size(); ++i)
 			{
@@ -1901,9 +1901,9 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		Timer::subsystem.gfx_color.start();
 
-        if (vr && (vp.proj_type == viewport_config::vr_left || vp.proj_type == viewport_config::vr_right)) {
+        if (vr && (vp.proj_type == viewport_config::vp_type::vr_left || vp.proj_type == viewport_config::vp_type::vr_right)) {
             glDebug("vr hiddenarea");
-            TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
+            TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vp_type::vr_left) ? vr_interface::eye_e::eye_left : vr_interface::eye_e::eye_right);
 
             if (mask) {
                 glDisable(GL_CULL_FACE);
@@ -2276,10 +2276,10 @@ if (!Global.gfx_skippipeline)
                 Render_cluster_heatmap(vp, target, target_size);
 
             if (vr) {
-                if (vp.proj_type == viewport_config::vr_left)
-                    vr->submit(vr_interface::eye_left, vp.backbuffer_tex.get());
-                if (vp.proj_type == viewport_config::vr_right)
-                    vr->submit(vr_interface::eye_right, vp.backbuffer_tex.get());
+                if (vp.proj_type == viewport_config::vp_type::vr_left)
+                    vr->submit(vr_interface::eye_e::eye_left, vp.backbuffer_tex.get());
+                if (vp.proj_type == viewport_config::vp_type::vr_right)
+                    vr->submit(vr_interface::eye_e::eye_right, vp.backbuffer_tex.get());
             }
 
             if (vp.custom_backbuffer && vp.real_window) {
@@ -2695,7 +2695,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
     {
-        if (Viewport.proj_type == viewport_config::normal && Viewport.main) {
+        if (Viewport.proj_type == viewport_config::vp_type::normal && Viewport.main) {
             // TODO: update window sizes also for extra viewports
             float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 
@@ -2709,8 +2709,8 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
             Viewport.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
         }
 
-        if (vr && (Viewport.proj_type == viewport_config::vr_left || Viewport.proj_type == viewport_config::vr_right)) {
-            Viewport.projection = vr->get_proj_config(Viewport.proj_type == viewport_config::vr_left ? vr_interface::eye_left : vr_interface::eye_right);
+        if (vr && (Viewport.proj_type == viewport_config::vp_type::vr_left || Viewport.proj_type == viewport_config::vp_type::vr_right)) {
+            Viewport.projection = vr->get_proj_config(Viewport.proj_type == viewport_config::vp_type::vr_left ? vr_interface::eye_e::eye_left : vr_interface::eye_e::eye_right);
             Global.pCamera.Angle.x = 0.0;
             Global.pCamera.Angle.z = 0.0;
         }
@@ -6712,7 +6712,7 @@ void opengl46_renderer::Preview_Color(TAnimModel *Instance, float const Squaredi
 	// a uniform ambient light, as the preview always had
 	light_data.sky_ambient_factor = 0.f;
 	light_data.env_ggx = 0;
-	light_data.lights[0].type = gl::light_element::DIR;
+	light_data.lights[0].type = gl::light_element::type_e::DIR;
 	light_data.lights[0].dir = modelview * glm::vec4(m_sunlight.direction, 0.0f);
 	light_data.lights[0].color = m_sunlight.diffuse;
 	light_data.lights[0].ambient = 0.0f;
@@ -7103,7 +7103,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 
 		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
 		light->dir = mv * glm::vec4(renderlight.direction, 0.0f);
-		light->type = gl::light_element::HEADLIGHTS;
+		light->type = gl::light_element::type_e::HEADLIGHTS;
 		light->in_cutoff = headlight_config.in_cutoff;
 		light->out_cutoff = headlight_config.out_cutoff;
 		light->color = renderlight.diffuse * renderlight.factor;
@@ -7187,7 +7187,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
     // fill sunlight data
     light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
     light_data.sky_ambient_factor = ( Global.gfx_ambient_sh ? m_sunlight.factor : 0.f );
-	light_data.lights[0].type = gl::light_element::DIR;
+	light_data.lights[0].type = gl::light_element::type_e::DIR;
 	light_data.lights[0].dir = mv * glm::vec4(m_sunlight.direction, 0.0f);
 	light_data.lights[0].color = m_sunlight.diffuse * m_sunlight.factor * simulation::Environment.light_intensity();
 	light_data.lights[0].ambient = 0.0f;
@@ -7213,7 +7213,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
 {
 	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
-	Light.type = gl::light_element::SPOT;
+	Light.type = gl::light_element::type_e::SPOT;
 	Light.pos = View * glm::vec4(glm::vec3{Source.position - Camera}, 1.0f);
 	Light.dir = glm::normalize(glm::vec3{View * glm::vec4(Source.direction, 0.0f)});
 	Light.in_cutoff = Source.cos_inner;
@@ -7221,7 +7221,7 @@ void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_l
 	if (Source.cos_outer <= -1.f)
 	{
 		// all around
-		Light.type = gl::light_element::POINT;
+		Light.type = gl::light_element::type_e::POINT;
 	}
 	Light.color = Source.color;
 	Light.intensity = 1.0f;
@@ -7632,7 +7632,7 @@ bool opengl46_renderer::Ssr_View(viewport_config const &vp) const
 {
 	if ((Global.gfx_ssr <= 0) || (false == vp.main) || Global.bWireFrame || Global.gfx_skippipeline || (vp.msaa_fb == nullptr))
 		return false;
-	if ((vp.proj_type == viewport_config::vr_left) || (vp.proj_type == viewport_config::vr_right))
+	if ((vp.proj_type == viewport_config::vp_type::vr_left) || (vp.proj_type == viewport_config::vp_type::vr_right))
 		return false;
 	auto const &projection{m_renderpass.pass_camera.projection()};
 	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
@@ -7942,7 +7942,7 @@ void opengl46_renderer::opengl46_imgui_renderer::BeginFrame()
 
 void opengl46_renderer::opengl46_imgui_renderer::Render()
 {
-	gl::buffer::unbind(gl::buffer::ARRAY_BUFFER);
+	gl::buffer::unbind(gl::buffer::targets::ARRAY_BUFFER);
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
 

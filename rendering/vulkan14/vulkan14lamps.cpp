@@ -71,7 +71,7 @@ void vulkan14_renderer::begin_local_shadow_target()
 	remember_rendering(rendering, {use});
 	// the cube maps: one sided walls (of cabs, of buildings) face the lamp, they are to cast shadows as well. the maps of the
 	// headlights: the back faces, as in the shadows of the sun
-	start_draws(target.cube ? scene.cube_formats : scene.shadow_formats, static_cast<int>(target.size), static_cast<int>(target.size), vk14::scene_state::set_plain, (false == target.cube));
+	start_draws(target.cube ? scene.cube_formats : scene.shadow_formats, static_cast<int>(target.size), static_cast<int>(target.size), vk14::pass_set_kind::set_plain, (false == target.cube));
 	m_draw->cullface = (false == target.cube);
 	walk_blending(false);
 	upload_scene_block();

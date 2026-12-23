@@ -30,7 +30,7 @@ const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
 
 // typy stanu świateł
-enum TLightState
+enum class TLightState
 {
 	ls_Off = 0, // zgaszone
 	ls_On = 1, // zapalone

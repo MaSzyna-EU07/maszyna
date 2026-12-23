@@ -1325,13 +1325,13 @@ void vulkan14_renderer::render_scene()
 
 // the passes of the walk
 
-void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int const Width, int const Height, int const Set, bool const Shadows)
+void vulkan14_renderer::start_draws(vk14::target_formats const &Targets, int const Width, int const Height, vk14::pass_set_kind const Set, bool const Shadows)
 {
 	auto &draw{*m_draw};
 	draw.commands = m_commands;
 	draw.targets = &Targets;
 	draw.extent = {static_cast<std::uint32_t>(Width), static_cast<std::uint32_t>(Height)};
-	draw.set = static_cast<vk14::scene_state::pass_set_kind>(Set);
+	draw.set = Set;
 	draw.shadows = Shadows;
 	draw.rendering = true;
 	draw.set_dirty = true;
@@ -1501,7 +1501,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
 	{
-		if ((Viewport.proj_type == viewport_config::normal) && Viewport.main)
+		if ((Viewport.proj_type == viewport_config::vp_type::normal) && Viewport.main)
 		{
 			float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 			// setup virtual screen
@@ -1957,7 +1957,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	ctx.passes.begin_pass("sky", uses);
 	begin_colour_rendering(Index, true);
 	// as in the opengl renderer, the shadow map and the environment map are those of the main view only
-	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), vp.main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
+	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), vp.main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain, false);
 	upload_light_header();
 	if (clustered)
 	{
@@ -2874,7 +2874,7 @@ void vulkan14_renderer::walk_cascade(std::size_t const Index)
 	rendering.pDepthAttachment = &depth;
 	commands->begin_rendering(&rendering);
 	remember_rendering(rendering, {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
-	start_draws(scene.shadow_formats, static_cast<int>(scene.shadow_size), static_cast<int>(scene.shadow_size), vk14::scene_state::set_plain, true);
+	start_draws(scene.shadow_formats, static_cast<int>(scene.shadow_size), static_cast<int>(scene.shadow_size), vk14::pass_set_kind::set_plain, true);
 	m_shadowcascade = static_cast<int>(Index);
 	walk_blending(false);
 	// the rotation and the place of the camera of the cascade (the sun's): the shaders which put the model in the world (mat_vat.vert,
@@ -3029,7 +3029,7 @@ void vulkan14_renderer::render_reflection_face(viewport_config &Viewport)
 	commands->begin_rendering(&rendering);
 	remember_rendering(rendering, {vk14::use_of(*scene.env_map, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access),
 	                               vk14::use_of(*scene.env_depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
-	start_draws(scene.reflection_formats, static_cast<int>(size), static_cast<int>(size), vk14::scene_state::set_reflections, false);
+	start_draws(scene.reflection_formats, static_cast<int>(size), static_cast<int>(size), vk14::pass_set_kind::set_reflections, false);
 
 	setup_matrices();
 	// the fog volume is the one of the main view
@@ -5043,7 +5043,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		gl::light_element *light = &light_data.lights[light_i];
 		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
 		light->dir = mv * glm::vec4(renderlight.direction, 0.0f);
-		light->type = gl::light_element::HEADLIGHTS;
+		light->type = gl::light_element::type_e::HEADLIGHTS;
 		light->in_cutoff = in_cutoff;
 		light->out_cutoff = out_cutoff;
 		light->color = renderlight.diffuse * renderlight.factor;
@@ -5115,7 +5115,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	// fill sunlight data
 	light_data.ambient = m_sunlight.ambient * m_sunlight.factor;
 	light_data.sky_ambient_factor = (Global.gfx_ambient_sh ? m_sunlight.factor : 0.f);
-	light_data.lights[0].type = gl::light_element::DIR;
+	light_data.lights[0].type = gl::light_element::type_e::DIR;
 	light_data.lights[0].dir = mv * glm::vec4(m_sunlight.direction, 0.0f);
 	light_data.lights[0].color = m_sunlight.diffuse * m_sunlight.factor * simulation::Environment.light_intensity();
 	light_data.lights[0].ambient = 0.0f;
@@ -5189,14 +5189,14 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
 {
 	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
-	Light.type = gl::light_element::SPOT;
+	Light.type = gl::light_element::type_e::SPOT;
 	Light.pos = View * glm::vec4(glm::vec3{Source.position - Camera}, 1.0f);
 	Light.dir = glm::normalize(glm::vec3{View * glm::vec4(Source.direction, 0.0f)});
 	Light.in_cutoff = Source.cos_inner;
 	Light.out_cutoff = Source.cos_outer;
 	if (Source.cos_outer <= -1.f)
 	{
-		Light.type = gl::light_element::POINT;
+		Light.type = gl::light_element::type_e::POINT;
 	}
 	Light.color = Source.color;
 	Light.intensity = 1.0f;
@@ -5323,7 +5323,7 @@ void vulkan14_renderer::render_picking(rendermode const Mode)
 	rendering.pColorAttachments = &colour;
 	rendering.pDepthAttachment = &depth;
 	commands->begin_rendering(&rendering);
-	start_draws(scene.pick_formats, pick_buffer_size, pick_buffer_size, vk14::scene_state::set_plain, false);
+	start_draws(scene.pick_formats, pick_buffer_size, pick_buffer_size, vk14::pass_set_kind::set_plain, false);
 	setup_matrices();
 	walk_blending(false);
 	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);

@@ -35,20 +35,22 @@ gl::query::~query()
 
 void gl::query::begin()
 {
-	if (active_queries[target])
-		active_queries[target]->end();
+	auto *&active = active_queries[static_cast<std::size_t>(target)];
+	if (active)
+		active->end();
 
 	glBeginQuery(glenum_target(target), *this);
-	active_queries[target] = this;
+	active = this;
 }
 
 void gl::query::end() const
 {
-	if (active_queries[target] != this)
+	auto *&active = active_queries[static_cast<std::size_t>(target)];
+	if (active != this)
 		return;
 
 	glEndQuery(glenum_target(target));
-	active_queries[target] = nullptr;
+	active = nullptr;
 }
 
 std::optional<int64_t> gl::query::result()
@@ -76,7 +78,7 @@ GLenum gl::query::glenum_target(targets Target) const
 	    GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,
 	    GL_TIME_ELAPSED
 	};
-	return mapping[Target];
+	return mapping[static_cast<std::size_t>(Target)];
 }
 
 thread_local std::array<gl::query *, 6> gl::query::active_queries;

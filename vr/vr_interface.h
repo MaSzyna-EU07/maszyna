@@ -7,7 +7,7 @@
 class vr_interface
 {
 public:
-    enum eye_e {
+    enum class eye_e {
         eye_left,
         eye_right
     };

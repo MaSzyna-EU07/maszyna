@@ -504,7 +504,7 @@ void vulkan14_renderer::render_cluster_heatmap(std::size_t const Index)
 	commands->begin_rendering(&rendering);
 	// the clusters of the pass set of the colour pass, with the offsets it was drawn with
 	auto const offsets{std::array<std::uint32_t, 4>{draw.scene_offset, draw.light_offset, draw.cluster_offset, draw.weather_offset}};
-	start_draws(targets.output_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
+	start_draws(targets.output_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain, false);
 	draw.scene_offset = offsets[0];
 	draw.light_offset = offsets[1];
 	draw.cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);

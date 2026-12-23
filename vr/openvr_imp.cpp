@@ -29,13 +29,13 @@ vr_openvr::vr_openvr()
     vr::VRInput()->GetActionHandle("/actions/main/in/PrimaryAction", &primary_action);
     vr::VRInput()->GetActionHandle("/actions/main/in/SecondaryAction", &secondary_action);
 
-    hiddenarea_mesh[(size_t)vr_interface::eye_left] = create_hiddenarea_model(vr_interface::eye_left);
-    hiddenarea_mesh[(size_t)vr_interface::eye_right] = create_hiddenarea_model(vr_interface::eye_right);
+    hiddenarea_mesh[(size_t)vr_interface::eye_e::eye_left] = create_hiddenarea_model(vr_interface::eye_e::eye_left);
+    hiddenarea_mesh[(size_t)vr_interface::eye_e::eye_right] = create_hiddenarea_model(vr_interface::eye_e::eye_right);
 }
 
 std::unique_ptr<TModel3d> vr_openvr::create_hiddenarea_model(vr_interface::eye_e e)
 {
-    vr::HiddenAreaMesh_t mesh = vr_system->GetHiddenAreaMesh((e == vr_interface::eye_left) ? vr::Eye_Left : vr::Eye_Right, vr::k_eHiddenAreaMesh_Standard);
+    vr::HiddenAreaMesh_t mesh = vr_system->GetHiddenAreaMesh((e == vr_interface::eye_e::eye_left) ? vr::Eye_Left : vr::Eye_Right, vr::k_eHiddenAreaMesh_Standard);
     if (!mesh.unTriangleCount)
         return nullptr;
 
@@ -70,7 +70,7 @@ glm::ivec2 vr_openvr::get_target_size()
 
 viewport_proj_config vr_openvr::get_proj_config(eye_e e)
 {
-    vr::EVREye eye = (e == vr_interface::eye_left) ? vr::Eye_Left : vr::Eye_Right;
+    vr::EVREye eye = (e == vr_interface::eye_e::eye_left) ? vr::Eye_Left : vr::Eye_Right;
 
     float left, right, top, bottom; // tangents of half-angles from center view axis
     vr_system->GetProjectionRaw(eye, &left, &right, &top, &bottom);
@@ -356,7 +356,7 @@ void vr_openvr::submit(vr_openvr::eye_e eye, opengl_texture* tex)
           vr::TextureType_OpenGL,
           vr::ColorSpace_Gamma };
 
-    vr::VRCompositor()->Submit(eye == vr_interface::eye_left ? vr::Eye_Left : vr::Eye_Right, &hmd_tex);
+    vr::VRCompositor()->Submit(eye == vr_interface::eye_e::eye_left ? vr::Eye_Left : vr::Eye_Right, &hmd_tex);
 }
 
 std::vector<TModel3d*> vr_openvr::get_render_models()

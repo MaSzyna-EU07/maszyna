@@ -245,7 +245,7 @@ void vulkan14_renderer::render_ao(std::size_t const Index, int const Mode)
 	rendering.pColorAttachments = &attachment;
 	commands->begin_rendering(&rendering);
 	auto &draw{*m_draw};
-	auto const set{m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain};
+	auto const set{m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain};
 	start_draws(targets.post_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), set, false);
 	draw.glare = true; // no depth
 	draw.cullface = false;

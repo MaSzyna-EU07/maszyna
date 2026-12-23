@@ -19,36 +19,36 @@ GLenum gl::buffer::glenum_target(gl::buffer::targets target)
         GL_TRANSFORM_FEEDBACK_BUFFER,
         GL_UNIFORM_BUFFER
     };
-    return mapping[target];
+    return mapping[static_cast<std::size_t>(target)];
 }
 
 void gl::buffer::bind(targets target) const
 {
-    if (binding_points[target] == *this)
+    if (binding_points[static_cast<std::size_t>(target)] == *this)
         return;
 
     glBindBuffer(glenum_target(target), *this);
-    binding_points[target] = *this;
+    binding_points[static_cast<std::size_t>(target)] = *this;
 }
 
 void gl::buffer::bind_base(targets target, GLuint index) const
 {
     glBindBufferBase(glenum_target(target), index, *this);
-    binding_points[target] = *this;
+    binding_points[static_cast<std::size_t>(target)] = *this;
 }
 
 void gl::buffer::unbind(targets target)
 {
-    if( binding_points[ target ] == 0 ) { return; }
+    if( binding_points[ static_cast<std::size_t>(target) ] == 0 ) { return; }
 
     glBindBuffer(glenum_target(target), 0);
-    binding_points[target] = 0;
+    binding_points[static_cast<std::size_t>(target)] = 0;
 }
 
 void gl::buffer::unbind()
 {
 	for (size_t i = 0; i < std::size(binding_points); i++)
-		unbind((targets)i);
+		unbind(static_cast<targets>(i));
 }
 
 gl::buffer::buffer()

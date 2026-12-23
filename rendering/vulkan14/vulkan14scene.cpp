@@ -286,11 +286,12 @@ void fill_probe_views(vk14::scene_state const &scene, PassViews &views, bool con
 std::array<PassViews, 3> pass_set_images(vk14::scene_state const &scene)
 {
 	std::array<PassViews, 3> result{};
-	static_assert(vk14::scene_state::set_count == 3, "the pass sets");
+	static_assert(vk14::pass_set_count == 3, "the pass sets");
 	for (std::size_t set = 0; set < result.size(); ++set)
 	{
-		auto const colour{set == vk14::scene_state::set_colour};
-		auto const plain{set == vk14::scene_state::set_plain};
+		auto const kind{static_cast<vk14::pass_set_kind>(set)};
+		auto const colour{kind == vk14::pass_set_kind::set_colour};
+		auto const plain{kind == vk14::pass_set_kind::set_plain};
 		fill_environment_views(scene, result[set], colour, plain);
 		fill_weather_views(scene, result[set], colour);
 		fill_light_views(scene, result[set], colour);
@@ -1176,7 +1177,7 @@ void vulkan14_renderer::update_pass_sets()
 		scene.pass_pool = VK_NULL_HANDLE;
 	}
 	scene.headlights_sampler = headlightssampler;
-	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::scene_state::set_count), scene.pass_sets.data());
+	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), scene.pass_sets.data());
 	if (scene.pass_pool == VK_NULL_HANDLE)
 	{
 		return;
@@ -1191,7 +1192,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto const device{ctx.device.handle()};
-	auto const count{static_cast<std::uint32_t>(vk14::scene_state::set_count)};
+	auto const count{static_cast<std::uint32_t>(vk14::pass_set_count)};
 	using namespace vk14::bindings;
 	auto const &pass_images{scene.pass_images};
 	auto const *sets{Cull != nullptr ? Cull->sets.data() : scene.pass_sets.data()};
@@ -1303,7 +1304,7 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 		{
 			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->set_pool]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		}
-		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::scene_state::set_count), Cull->sets.data());
+		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), Cull->sets.data());
 		if (Cull->set_pool == VK_NULL_HANDLE)
 		{
 			draw.cull_sets = nullptr;
@@ -1338,15 +1339,15 @@ void vulkan14_renderer::bind_pass_set()
 	info.descriptorSetCount = 1;
 	if (draw.cull_sets != nullptr)
 	{
-		info.pDescriptorSets = &draw.cull_sets[draw.set];
+		info.pDescriptorSets = &draw.cull_sets[static_cast<std::size_t>(draw.set)];
 	}
 	else if (m_main != nullptr)
 	{
-		info.pDescriptorSets = &draw.pass_sets[draw.set];
+		info.pDescriptorSets = &draw.pass_sets[static_cast<std::size_t>(draw.set)];
 	}
 	else
 	{
-		info.pDescriptorSets = &scene.pass_sets[draw.set];
+		info.pDescriptorSets = &scene.pass_sets[static_cast<std::size_t>(draw.set)];
 	}
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
@@ -1381,7 +1382,7 @@ void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 	info.layout = Kernel.layout();
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
-	info.pDescriptorSets = &scene.pass_sets[vk14::scene_state::set_colour];
+	info.pDescriptorSets = &scene.pass_sets[static_cast<std::size_t>(vk14::pass_set_kind::set_colour)];
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
 	m_commands->bind_descriptor_sets2(&info);

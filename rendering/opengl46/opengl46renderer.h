@@ -289,7 +289,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         bool custom_backbuffer = false; // whether we want to render to our offscreen LDR backbuffer (pipeline required)
         bool shadow = false; // include this viewport area in shadowmap
 
-        enum vp_type {
+        enum class vp_type {
             normal,
             custom,
             vr_left,
@@ -986,8 +986,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	};
 	struct glare_visibility
 	{
-		gl::query seen{gl::query::SAMPLES_PASSED};
-		gl::query all{gl::query::SAMPLES_PASSED};
+		gl::query seen{gl::query::targets::SAMPLES_PASSED};
+		gl::query all{gl::query::targets::SAMPLES_PASSED};
 		bool pending{false}; // the queries were issued and their results aren't read yet
 		float share{0.f}; // the part of the point seen, by the last results read
 		// the part of the glare drawn: the share, followed over time with Global.gfx_lights_glare_fade (gfx::glare_fade()) so that

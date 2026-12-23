@@ -651,6 +651,7 @@ std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float c
     if( Fraction < 0.01f ) {
         return { fOnTime, fOffTime };
     }
+    using enum TLightState;
     switch( Mode ) {
         case ls_Off: {
             return { Fraction * 0.5f, Fraction * 0.5f };
@@ -670,6 +671,7 @@ std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float c
 // moves the timer and the brightness of a light by the time of the frame
 void TAnimModel::animateLight( int const Light, double const Timedelta, bool const Transition ) {
 
+    using enum TLightState;
     float modeintegral;
     float const modefractional = std::modf( std::abs( lsLights[ Light ] ), &modeintegral );
     auto const mode = static_cast<TLightState>( modeintegral );
@@ -765,7 +767,8 @@ void TAnimModel::prepareLight( int const Light ) const {
 
     auto *const lit { LightsOn[ Light ] };
     auto *const dark { LightsOff[ Light ] };
-    if( auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) }; lightmode < ls_Dark ) {
+    using enum TLightState;
+    if( auto const lightmode { static_cast<TLightState>( static_cast<int>( std::abs( lsLights[ Light ] ) ) ) }; lightmode < ls_Dark ) {
         showFaded( lit, dark, m_lightopacities[ Light ] );
     }
     else {
@@ -832,7 +835,8 @@ void TAnimModel::RaPrepare()
 // the state of the lit and the dark part of a numbered light, as RaPrepare() shows them
 void TAnimModel::light_parts_shown( int const Light, bool &Lit, bool &Dark ) const {
 
-    auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) };
+    using enum TLightState;
+    auto const lightmode { static_cast<TLightState>( static_cast<int>( std::abs( lsLights[ Light ] ) ) ) };
     switch( lightmode ) {
         case ls_On:
         case ls_Off:

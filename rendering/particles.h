@@ -40,10 +40,8 @@ struct smoke_particle {
 };
 
 struct value_limit {
-    enum : int {
-        min = 0,
-        max = 1
-    };
+    static constexpr int min { 0 };
+    static constexpr int max { 1 };
 };
 
 // helper, adjusts provided variable by fixed amount, keeping resulting value between limits

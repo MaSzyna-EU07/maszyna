@@ -1239,7 +1239,7 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 	viewport->width = conf.width;
 	viewport->height = conf.height;
 	viewport->projection = conf.projection;
-	viewport->proj_type = viewport_config::custom;
+	viewport->proj_type = viewport_config::vp_type::custom;
 	viewport->draw_range = conf.draw_range;
 	vk14::log_info(std::format("viewport {}: {}x{}", conf.monitor, conf.width, conf.height));
 	return true;

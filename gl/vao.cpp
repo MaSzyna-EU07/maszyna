@@ -24,7 +24,7 @@ void gl::vao::setup_attrib(gl::buffer &buffer, int attrib, int size, int type, i
 {
 	if (use_vao) {
 		bind();
-		buffer.bind(buffer::ARRAY_BUFFER);
+		buffer.bind(buffer::targets::ARRAY_BUFFER);
 		glVertexAttribPointer(attrib, size, type, normalized ? GL_TRUE : GL_FALSE, stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(offset)));
 		glEnableVertexAttribArray(attrib);
 	}
@@ -42,7 +42,7 @@ void gl::vao::setup_ebo(buffer &e)
 		bind();
         // ELEMENT_ARRAY_BUFFER is part of VAO and therefore shouldn't be managed by gl::buffer global tracker!
         // but it is needed by it for buffer data management, so eh
-		e.bind(buffer::ELEMENT_ARRAY_BUFFER);
+		e.bind(buffer::targets::ELEMENT_ARRAY_BUFFER);
 	}
 	else {
 		ebo = &e;
@@ -61,7 +61,7 @@ void gl::vao::bind()
 	}
 	else {
 		for (attrib_params const &param : params) {
-			param.buffer.bind(gl::buffer::ARRAY_BUFFER);
+			param.buffer.bind(gl::buffer::targets::ARRAY_BUFFER);
 			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(param.offset)));
 			glEnableVertexAttribArray(param.attrib);
 		}
@@ -70,9 +70,9 @@ void gl::vao::bind()
 			glDisableVertexAttribArray(static_cast<GLuint>(i));
 
 		if (ebo)
-			ebo->bind(gl::buffer::ELEMENT_ARRAY_BUFFER);
+			ebo->bind(gl::buffer::targets::ELEMENT_ARRAY_BUFFER);
 		else
-			gl::buffer::unbind(gl::buffer::ELEMENT_ARRAY_BUFFER);
+			gl::buffer::unbind(gl::buffer::targets::ELEMENT_ARRAY_BUFFER);
 	}
 }
 
