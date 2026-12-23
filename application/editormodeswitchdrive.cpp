@@ -49,9 +49,9 @@ std::string drive_file(std::string Text)
 
 // the track the events of a drive find by the name: the game reads the names of the tracks lower case, the parameters of an include as
 // they're written
-TTrack *track_named(std::string const &Name)
+TTrack const *track_named(std::string const &Name)
 {
-	auto *track{simulation::Paths.find(Name)};
+	auto const *track{simulation::Paths.find(Name)};
 	return track != nullptr ? track : simulation::Paths.find(drive_file(Name));
 }
 

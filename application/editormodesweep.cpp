@@ -2694,7 +2694,7 @@ void editor_mode::draw_bend_overlay() const
 
 bool editor_mode::bend_drag_start(int const Mods)
 {
-	auto &tool{m_bend};
+	auto const &tool{m_bend};
 	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved || ImGui::GetIO().WantCaptureMouse)
 		return false;
@@ -2765,7 +2765,7 @@ void editor_mode::bend_hover()
 		tool.label = STR("Click: the reference point, where it lands on the model");
 		return;
 	}
-	if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
+	if (auto const *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
 		bend_hover_handles(*sweep);
 	if (tool.over_marker)
 	{

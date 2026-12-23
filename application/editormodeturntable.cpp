@@ -133,7 +133,7 @@ void addRimEnds(std::vector<rim_end> &result, TTrack const *Table, TTrack *other
 std::vector<rim_end> rim_ends(TTrack const *Table, glm::dvec3 const &Centre, double const Rim)
 {
 	std::vector<rim_end> result;
-	for (auto *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
+	for (auto const *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
 		for (auto const &cell : section->m_cells)
 			for (auto *other : cell.m_directories.paths)
 			{
@@ -1218,7 +1218,7 @@ void editor_mode::turntable_overlay::line_up(editor_track::snap_target const &En
 void editor_mode::turntable_overlay::draw_others() const
 {
 	auto const camera{glm::dvec3{Global.pCamera.Pos}};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Table || track->m_editorremoved || track->m_paths.empty() || track == tool.table)
 			continue;

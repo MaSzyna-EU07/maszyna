@@ -102,7 +102,7 @@ editor_track::straight editor_mode::straight_near(glm::dvec3 const &Point, std::
 {
 	TTrack *found{nullptr};
 	auto best{Reach};
-	for (auto *section : simulation::Region->sections(Point, static_cast<float>(std::max(40.0, Reach))))
+	for (auto const *section : simulation::Region->sections(Point, static_cast<float>(std::max(40.0, Reach))))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 			{
@@ -124,7 +124,7 @@ editor_track::straight editor_mode::straight_near(glm::dvec3 const &Point, std::
 
 editor_track::straight editor_mode::straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const
 {
-	for (auto *section : simulation::Region->sections(Point, 40.f))
+	for (auto const *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 			{
@@ -185,7 +185,7 @@ void editor_mode::plan_connection_fan(connection::request &Request, connection::
 	connection_fan fan{m_straights.tolerance, travel, tool.line.direction, tool.point, side};
 	fan.outermost = fan.lateral(target.point(target.along(tool.point)));
 	auto const centre{(tool.point + tool.mouse) * 0.5};
-	for (auto *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
+	for (auto const *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 				fan.take(track, exclude);
@@ -257,7 +257,7 @@ void editor_mode::recognise_curved_connection()
 	auto const &tool{m_switch};
 	if (tool.frame.size() < 2 || plan_distance(sample_at(tool.frame, nearest_station(tool.frame, tool.mouse)).position, tool.mouse) < kOffTrack)
 		return;
-	for (auto *section : simulation::Region->sections(tool.mouse, 40.f))
+	for (auto const *section : simulation::Region->sections(tool.mouse, 40.f))
 		if (beside_curve(*section, tool.mouse))
 		{
 			mark_connection(connection::kind::crossover);
@@ -315,7 +315,7 @@ void editor_mode::recognise_crossovers(connection::line const &line, connection:
 	auto const forward{glm::dot(plan_of(tool.mouse - tool.point), line.direction) >= 0.0 ? 1.0 : -1.0};
 	auto const press{line.along(tool.point)};
 	auto nearest{kDoubleGap};
-	for (auto *section : simulation::Region->sections(tool.point, 200.f))
+	for (auto const *section : simulation::Region->sections(tool.point, 200.f))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 				recognise_crossover(track, line, otherline, forward, press, nearest);

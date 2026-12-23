@@ -294,7 +294,7 @@ void editor_mode::find_neighbour_straights()
 	auto const middle{(line.start + line.end) * 0.5};
 	std::vector<TTrack const *> visited(line.tracks.begin(), line.tracks.end());
 	auto const sections{simulation::Region->sections(middle, static_cast<float>(line.length * 0.5 + 60.0))};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
 		{
@@ -1508,7 +1508,7 @@ bool editor_mode::start_curve_fit(editor_track::straight const &Line, int const 
 	if (auto const side_follows = [](bool const Curve, TTrack const *Neighbour, bool const Pivot) { return Curve || Neighbour == nullptr || Pivot; };
 	    false == side_follows(state.fit_has_before, before, Handle == 1) || false == side_follows(state.fit_has_after, after, Handle == 0))
 		return false;
-	auto const own_end = [&](glm::dvec3 const &Point) -> TTrack * {
+	auto const own_end = [&Line](glm::dvec3 const &Point) {
 		for (auto *track : Line.tracks)
 			if (editor_track::touches(*track, Point))
 				return track;

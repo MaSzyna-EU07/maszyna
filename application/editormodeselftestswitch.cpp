@@ -191,7 +191,7 @@ std::string walk_text(TTrack const *track, double direction, int const steps)
 		auto const side{direction > 0 ? 1 : -1};
 		auto const switched{track->eType == tt_Switch && path >= 0};
 		auto const joined{joined_direction(track, side, switched, path)};
-		auto *next{track->Connected(side, direction, switched ? path : -1)};
+		auto const *next{track->Connected(side, direction, switched ? path : -1)};
 		if (next == nullptr)
 		{
 			text += " END";
@@ -1374,7 +1374,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_paths(std::string cons
 				return std::string{"-"};
 			return Track->name().empty() ? std::string{"(noname)"} : Track->name();
 		};
-		for (auto *track : simulation::Paths.sequence())
+		for (auto const *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
 				continue;
