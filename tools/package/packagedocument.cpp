@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/scenarioindex.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 namespace package_tool {
 
@@ -39,7 +40,7 @@ std::string profilePoints(std::string_view const text, std::vector<rail_profile:
 	cParser words{std::string{text}, cParser::buffer_TEXT};
 	std::size_t count{0};
 	for (auto word{words.getToken<std::string>(true, rail_profile::text_breaks)}; false == word.empty(); word = words.getToken<std::string>(true, rail_profile::text_breaks)) {
-		if (double number{0.}; false == cParser::parseNumber(word, number))
+		if (double number{0.}; false == world_source_record::ParserNumber(word, number))
 			return std::format("\"{}\" isn't a number", word);
 		++count;
 	}

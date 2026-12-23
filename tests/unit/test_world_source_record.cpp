@@ -167,6 +167,7 @@ TEST_CASE("the words which are plain numbers are the same on every library, thos
 	         {"1e", false},  {"1e999", false}, {"-1e999", false}, {"undefined", false}}) {
 		INFO(word);
 		double value{0.};
+		CHECK(world_source_record::ParserNumber(word, value) == number);
 		CHECK(world_source_record::PlainNumber(word, value) == number);
 #ifdef __cpp_lib_to_chars
 		// as the parser takes it, where the library has std::from_chars() for floats (GCC, MSVC)
