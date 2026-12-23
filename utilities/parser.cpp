@@ -1315,7 +1315,8 @@ int cParser::LineMain() const
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : static_cast<int>(mLine);
+	// the text of a package (its runs placed) isn't the scenario: no line of it is one of the scenario's
+	return (mIncludeParser || false == mRunPlaces.empty()) ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const
