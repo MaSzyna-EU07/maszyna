@@ -169,8 +169,9 @@ std::string vulkan14_renderer::scene_info()
 	                             to_string(colour.instances + shadowstats.instances, 7), colour.instanced_drawcalls + shadowstats.instanced_drawcalls)};
 	if (Global.gfx_contactshadows > 0)
 	{
-		text += " contact shadows: " + std::string{Global.gfx_contactshadows == 3 ? "high" : Global.gfx_contactshadows == 2 ? "medium" : "low"} + ", rays " +
-		        to_string(Global.gfx_contactshadows_length, 2) + " m within " + to_string(Global.gfx_contactshadows_range, 0) + " m\n";
+		auto const *belowhigh{Global.gfx_contactshadows == 2 ? "medium" : "low"};
+		text += std::format(" contact shadows: {}, rays {} m within {} m\n", Global.gfx_contactshadows == 3 ? "high" : belowhigh, to_string(Global.gfx_contactshadows_length, 2),
+		                    to_string(Global.gfx_contactshadows_range, 0));
 	}
 	if (Global.gfx_cabprobe > 0)
 	{

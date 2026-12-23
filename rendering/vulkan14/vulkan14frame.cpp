@@ -159,7 +159,8 @@ struct precipitation_mesh
 					auto const x{std::cos(longitude)};
 					auto const y{std::sin(longitude)};
 					vertices.emplace_back(glm::vec3(-x * zr, -z * heightfactor, -y * zr) * radius);
-					auto u = (i == 0 ? longitude + longitudehalfstep : i == latitudes ? longitude - longitudehalfstep : longitude);
+					auto const nearlast{i == latitudes ? longitude - longitudehalfstep : longitude};
+					auto u = (i == 0 ? longitude + longitudehalfstep : nearlast);
 					uvs.emplace_back(u / (2.0 * std::numbers::pi) * radius, 1.f - (float)(i) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor);
 					if ((i == 0) || (j == 0))
 					{
@@ -1527,7 +1528,8 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		Config.draw_range = std::min(Config.draw_range, m_fogrange * 2);
 		Config.draw_range = std::max(2000.f, Config.draw_range);
 		auto zfar = (Zfar > 1.f ? Zfar : Config.draw_range * Zfar);
-		auto const znear = (Znear > 1.f ? Znear : Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor);
+		auto const znearpart = (Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor);
+		auto const znear = (Znear > 1.f ? Znear : znearpart);
 		if (EditorModeFlag && Viewport.main)
 		{
 			zfar = editor_track_view_range(zfar, true);

@@ -476,7 +476,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		{
 			continue;
 		}
-		auto const primitives{(strip || fan) ? (source.count >= 3 ? source.count - 2 : 0) : source.count / 3};
+		auto const stripprimitives{source.count >= 3 ? source.count - 2 : 0};
+		auto const primitives{(strip || fan) ? stripprimitives : source.count / 3};
 		if ((primitives == 0) || (source.vertex_address == 0) || (indexed && (source.index_address == 0)) || (source.vertexcount == 0))
 		{
 			continue;
@@ -512,7 +513,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		triangles_data.vertexStride = stride;
 		triangles_data.maxVertex = source.vertexcount - 1;
 		triangles_data.indexType = ((indexed || generated) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR);
-		triangles_data.indexData.deviceAddress = (generated ? generated->address() : indexed ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
+		auto const sourceindices{indexed ? source.index_address + sizeof(std::uint32_t) * source.first : 0};
+		triangles_data.indexData.deviceAddress = (generated ? generated->address() : sourceindices);
 		build.range.primitiveCount = primitives;
 		build.info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
 		build.info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
@@ -677,7 +679,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		record entry{};
 		// the shading reads the normals and the texture coordinates: basic_vertex, or the attributes of the compact layout
 		entry.vertices = (source.compact ? source.attribute_address + compact_attribute_stride * source.vertexfirst : source.vertex_address + vertex_stride * source.vertexfirst);
-		entry.indices = (built->index_address != 0 ? built->index_address : source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
+		auto const sourceindices{source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0};
+		entry.indices = (built->index_address != 0 ? built->index_address : sourceindices);
 		entry.texture = texture;
 		auto const alpha{(false == terrain) && (texture != 0) && (draw.cutoff > 0.f)};
 		entry.flags = (alpha ? record_alpha : 0) | (source.compact ? record_compact : 0);

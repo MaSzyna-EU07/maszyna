@@ -660,7 +660,8 @@ void vulkan14_renderer::context::start_render_thread()
 				if (present_last != std::chrono::steady_clock::time_point{})
 				{
 					auto const period{std::chrono::duration<double>(handed - present_last).count()};
-					present_interval = ((period > 0.0) && (period < 0.25)) ? (present_interval > 0.0 ? 0.9 * present_interval + 0.1 * period : period) : 0.0;
+					auto const averaged{present_interval > 0.0 ? 0.9 * present_interval + 0.1 * period : period};
+					present_interval = ((period > 0.0) && (period < 0.25)) ? averaged : 0.0;
 				}
 				present_last = handed;
 				{
