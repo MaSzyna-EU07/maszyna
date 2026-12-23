@@ -37,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <sstream>
 #include <string_view>
+#include <array>
 #include <format>
 
 namespace
@@ -613,7 +614,7 @@ void editor_mode::turntable_find_fits()
 		return;
 	auto const centre{turntable_centre()};
 	auto const rim{tool.length * 0.5};
-	for (auto const &end : editor_track::free_ends(nullptr, 1, centre, rim + tool.reach, {tool.table}))
+	for (auto const &end : editor_track::free_ends(nullptr, 1, centre, rim + tool.reach, std::array<TTrack const *, 1>{tool.table}))
 	{
 		if (std::abs(plan_distance(end.position, centre) - rim) <= kRimTolerance)
 			continue;

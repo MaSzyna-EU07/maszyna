@@ -246,7 +246,7 @@ void editor_mode::switch_drive_captured(TTrack const &Track)
 	m_drive_buffer.emplace_back(instance, scene::Layers.directive(instance));
 }
 
-void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
+void editor_mode::switch_drives_committed(std::span<TTrack *const> const Tracks)
 {
 	if (m_infra_suspended)
 		return;
@@ -577,7 +577,7 @@ bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool co
 	return true;
 }
 
-std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches)
+std::string editor_mode::undescribed_drive(std::span<TTrack *const> const Switches)
 {
 	// the drives described for the editor read first: before they are, every drive would pass for one not described
 	scan_switch_drives(true);
@@ -595,7 +595,7 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 	return {};
 }
 
-void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
+void editor_mode::drives_deleted(std::span<TTrack *const> const Switches)
 {
 	if (m_history.empty())
 		return;

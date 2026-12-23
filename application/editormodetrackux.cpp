@@ -1731,7 +1731,7 @@ void editor_mode::render_context_alike(TTrack *track)
 		{
 			if (ImGui::MenuItem(STR_C(labels[i])))
 			{
-				auto const found{similar_tracks(track_property_index(keys[i]), {track})};
+				auto const found{similar_tracks(track_property_index(keys[i]), std::array{track})};
 				select_tracks(found);
 				ui()->set_status(format(STR_P("%s: %d track selected in the scenery", "%s: %d tracks selected in the scenery", static_cast<long long>(found.size())), STR_C(labels[i]), static_cast<int>(found.size())), false);
 			}
@@ -2220,7 +2220,7 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 	return result;
 }
 
-std::vector<TTrack *> const &editor_mode::track_spread_preview(TTrack &Start) const
+std::span<TTrack *const> editor_mode::track_spread_preview(TTrack &Start) const
 {
 	auto &spread{m_spread};
 	if (auto const signature{spread.stop | (spread.same_rails ? 4 : 0) | (spread.same_bed ? 8 : 0) | (spread.same_speed ? 16 : 0) | (static_cast<int>(spread.reach) << 5)}; spread.from != &Start || spread.signature != signature)

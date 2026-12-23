@@ -472,7 +472,7 @@ void editor_mode::draw_cursor_ring(glm::dvec3 const &Point) const
 	ImGui::SetMouseCursor(ImGuiMouseCursor_None);
 }
 
-void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const
+void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::span<TTrack const *const> const Exclude) const
 {
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};

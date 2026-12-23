@@ -711,7 +711,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_nmt_progress(bool const Compact);
 	// the formations of the tracks led into the terrain, down or up to it, or taken out of it; one step of the history each
 	void nmt_pull_terrain(std::vector<TTrack *> const &Tracks);
-	void nmt_restore_terrain(std::vector<TTrack *> const &Tracks);
+	void nmt_restore_terrain(std::span<TTrack *const> const Tracks);
 	// the terrain of the selected tracks in the panel of the tracks
 	void render_track_terrain(std::vector<TTrack *> const &Tracks);
 	// all the tracks of the scenery onto the terrain model, or it under them: step 2 of the terrain model (Terrain_panel), and in
@@ -1771,7 +1771,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	double terrain_model_offset() const override;
 	bool terrain_model_fitted() const override;
 	// false, with the reason, when one of the paths can't be changed, its file not taking the changes back
-	static bool tracks_editable(std::vector<TTrack *> const &Tracks, std::string &Reason);
+	static bool tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason);
 	void trim_history();
 	void restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	// changes of the kept alignments and switches go into the last step of the history, made just before them
@@ -2038,7 +2038,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const &Style, std::string const &Name);
 	// with no Style, as the lay tool lays its tracks
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const *Style, std::string const &Name);
-	void record_slip(std::vector<TTrack *> const &Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle = 0.0) const;
+	void record_slip(std::span<TTrack *const> const Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle = 0.0) const;
 	void render_switch_record(TTrack const &Track) const;
 	void route_store();
 	bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) override;
@@ -3174,7 +3174,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	track_intent turntable_intent(glm::dvec3 const &Ground, bool const Shift);
 	void draw_track_intent() const;
 	editor_track::snap_target snap_free_end(glm::dvec3 const &Near, glm::vec2 const &Screen, TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const;
-	void draw_free_ends(TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const;
+	void draw_free_ends(TTrack const *Self, int const Category, std::span<TTrack const *const> const Exclude) const;
 	// the free ends of the rail tracks around the camera, looked for again after an edit or once the camera leaves the place
 	struct free_end_cache
 	{
@@ -3332,7 +3332,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	mutable track_spread m_spread; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<TTrack *> track_spread_from(TTrack &Start) const;
-	std::vector<TTrack *> const &track_spread_preview(TTrack &Start) const;
+	std::span<TTrack *const> track_spread_preview(TTrack &Start) const;
 	void track_spread_apply(TTrack &Start);
 	void track_set_grow();
 	void render_track_spread_ui();
@@ -3403,7 +3403,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_presets(std::vector<TTrack *> const &Tracks);
 	void render_track_presets_menu();
 	std::size_t apply_track_preset(int const Id, std::vector<TTrack *> const &Tracks);
-	std::vector<TTrack *> similar_tracks(int const Property, std::vector<TTrack *> const &Tracks) const;
+	std::vector<TTrack *> similar_tracks(int const Property, std::span<TTrack *const> const Tracks) const;
 	// values of the properties over the selected tracks, each with the number of the tracks having it
 	struct track_values
 	{
@@ -3522,12 +3522,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool replace_switch_drive(TTrack &Switch, int Family, bool Flip);
 	void apply_switch_drive_choice(TTrack &Switch);
 	void switch_drive_captured(TTrack const &Track);
-	void switch_drives_committed(std::vector<TTrack *> const &Tracks);
+	void switch_drives_committed(std::span<TTrack *const> const Tracks);
 	// the drives of the switches deleted go with them, in the step of the undo history the deletion made last
-	void drives_deleted(std::vector<TTrack *> const &Switches);
+	void drives_deleted(std::span<TTrack *const> const Switches);
 	// the file of a drive not described for the editor throwing one of the switches, empty when there's none; also one the editor
 	// kept beside a drive described for it
-	std::string undescribed_drive(std::vector<TTrack *> const &Switches);
+	std::string undescribed_drive(std::span<TTrack *const> const Switches);
 	// the drives of all the switches of the scenery set at the tips of their blades, the ones the earlier versions of the editor set at the
 	// joint before them too: once, as the scenery is opened, with no step of the undo history; how many moved
 	std::size_t drives_to_blade_tips();
@@ -4840,7 +4840,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::map<std::pair<std::string, std::uint64_t>, fitted_mark> m_fitted; // by the name and the shape: scenery files have names used twice
 	bool m_fitted_loaded{false};
 	void fitted_load();
-	void fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand = false);
+	void fitted_set(std::span<TTrack *const> const Tracks, bool const Hand = false);
 	bool grade_fitted(TTrack const &Track);
 	bool grade_hand(TTrack const &Track); // its grade line was edited with the profile tool, and it wasn't changed since
 	bool nmt_stays(TTrack const &Track); // this putting of the tracks onto the terrain leaves it as it is

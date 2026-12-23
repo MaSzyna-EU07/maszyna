@@ -466,7 +466,7 @@ void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot) const
 	Snapshot.kilometrage = std::move(current);
 }
 
-bool editor_mode::tracks_editable(std::vector<TTrack *> const &Tracks, std::string &Reason)
+bool editor_mode::tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason)
 {
 	for (auto const *track : Tracks)
 	{
@@ -2127,7 +2127,7 @@ void editor_mode::delete_double_switch(double_switch const &set)
 	if (auto const note{designs_trimmed({set.first, set.link, set.second})}; false == note.empty())
 		ui()->set_status(note, false);
 	push_track_snapshot({}, created, {set.first, set.link, set.second});
-	drives_deleted({set.first, set.second});
+	drives_deleted(std::array{set.first, set.second});
 	if (std::ranges::any_of(m_route.chain.tracks, [&](TTrack const *Each) { return Each == set.first || Each == set.link || Each == set.second; }))
 		m_route = {};
 	m_node = nullptr;
@@ -2204,7 +2204,7 @@ void editor_mode::delete_selected_track()
 	if (auto const note{designs_trimmed({track})}; false == note.empty())
 		ui()->set_status(note, false);
 	push_track_snapshot({}, created, {track});
-	drives_deleted({track});
+	drives_deleted(std::array{track});
 	// the model and the events of a turntable can't stay without its track
 	if (track->eType == tt_Table)
 		for (auto const instance : turntable_includes(*track))
@@ -3386,7 +3386,7 @@ void editor_mode::draw_loose_ends(screen_projection const &projection, ImDrawLis
 void editor_mode::draw_extend_overlay(screen_projection const &projection, ImDrawList *drawlist) const
 {
 	if (m_extend.track != nullptr)
-		draw_free_ends(m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track});
+		draw_free_ends(m_extend.track, m_extend.track->iCategoryFlag & 15, std::array<TTrack const *, 1>{m_extend.track});
 	crossover_plan plan;
 	editor_track::snap_target target;
 	if (extend_snap(target))

@@ -1794,7 +1794,7 @@ void editor_mode::nmt_pull_terrain(std::vector<TTrack *> const &Tracks)
 	WriteLog("Editor: NMT - " + state.status, logtype::generic);
 }
 
-void editor_mode::nmt_restore_terrain(std::vector<TTrack *> const &Tracks)
+void editor_mode::nmt_restore_terrain(std::span<TTrack *const> const Tracks)
 {
 	auto &state{m_nmt_state};
 	if (false == m_streamer.active())

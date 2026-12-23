@@ -382,7 +382,7 @@ void editor_mode::fitted_mark_layer(scene::layer_handle const layer, std::set<st
 	scene::Layers.mark(layer, kFittedMark, std::move(lines));
 }
 
-void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand)
+void editor_mode::fitted_set(std::span<TTrack *const> const Tracks, bool const Hand)
 {
 	fitted_load();
 	std::vector<scene::layer_handle> layers;

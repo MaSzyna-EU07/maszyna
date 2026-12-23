@@ -2519,7 +2519,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 	render_track_presets(Tracks);
 }
 
-std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vector<TTrack *> const &Tracks) const
+std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::span<TTrack *const> const Tracks) const
 {
 	auto const &property{properties()[Property]};
 	std::set<std::string, std::less<>> wanted;

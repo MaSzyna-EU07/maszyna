@@ -562,7 +562,7 @@ std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }
 
-void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle) const
+void editor_mode::record_slip(std::span<TTrack *const> const Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle) const
 {
 	if (Parts.empty() || scene::Layers.empty())
 		return;
