@@ -507,7 +507,6 @@ bool bptc_supported() {
 // format again on the next upload
 GLint readback_format( GLint const Internalformat ) {
     switch( Internalformat ) {
-        case GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC:    { return GL_COMPRESSED_RGBA8_ETC2_EAC; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:       { return GL_COMPRESSED_RGB_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; }
@@ -525,8 +524,6 @@ std::atomic<bool> opengl_texture::m_unitcachestale { false };
 
 std::unordered_map<GLint, int> texture_source::precompressed_formats =
 {
-    { GL_COMPRESSED_RGBA8_ETC2_EAC, 16 },
-    { GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 8 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 16 },
@@ -559,12 +556,6 @@ std::unordered_map<GLint, GLint> opengl_texture::drivercompressed_formats =
 std::unordered_map<GLint, std::unordered_map<GLint, GLint>> opengl_texture::mapping =
 {
     // image have,                         material wants, gl internalformat
-    { GL_COMPRESSED_RGBA8_ETC2_EAC    , { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_SRGB,       GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_RGBA,       GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RGB,        GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RG,         GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RED,        GL_COMPRESSED_RGBA8_ETC2_EAC } } },
     { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_SRGB,       GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_RGBA,       GL_COMPRESSED_RGBA_S3TC_DXT1_EXT },
