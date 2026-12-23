@@ -53,8 +53,8 @@ std::string MakeEdited(Body const &body, world_source_prefab::DefinitionMaker ne
 
 // the templates the parser read from their definitions (world_source_prefab::ReadNoted()), by the names the directives give them:
 // NoteRead a definition read for the file (in the folder of the sceneries), Forget all as a new load starts. InstanceText: the text an
-// include of the template with the parameters reads, of the body of its definition (Instantiate()); none for a template read from its
-// file, as a file that is there wins
+// include of the template with the parameters reads, of the body of its definition (Instantiate()), a value of more than one word left
+// to the parser as (pN); none for a template read from its file, as a file that is there wins
 // NoteRead makes the body of a definition once for a file: it returns the number of its records when it made it, none when the file
 // had one already
 std::optional<std::size_t> NoteRead(std::string_view file, world_source_prefab::Definition const &definition);
