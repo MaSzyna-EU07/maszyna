@@ -1084,6 +1084,12 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	vk14::instance_config config;
 	config.validation = Global.gfx_vulkan_validation;
 	config.debug_utils = (Global.gfx_vulkan_validation > 0);
+	// the vr headset: its backend before the instance, which is made with the extensions its runtime needs
+	startVr();
+	if (vrBackend)
+	{
+		std::ranges::copy(vrBackend->VulkanInstanceExtensions(), std::back_inserter(config.wanted_extensions));
+	}
 
 	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
 	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
@@ -1112,7 +1118,18 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	}
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
-	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
+	auto ok{ctx.instance.create(config, reason)};
+	// the headset takes images only from the gpu its runtime names
+	VkPhysicalDevice const headsetdevice{(ok && vrBackend) ? vrBackend->VulkanDevice(ctx.instance.handle()) : VK_NULL_HANDLE};
+	if (ok && (headsetdevice != VK_NULL_HANDLE) && (false == ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason, headsetdevice)))
+	{
+		vk14::log_info("vr: the renderer can't use the gpu of the headset: " + reason);
+		dropVr();
+	}
+	if ((!vrBackend) || (headsetdevice == VK_NULL_HANDLE))
+	{
+		ok = ok && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason);
+	}
 	std::vector<std::string> deviceextensions;
 	if (ok && Global.gfx_dlss() && (ctx.device.caps().vendor_id == nvidia_vendor_id))
 	{
@@ -1128,7 +1145,15 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::Fsr::DeviceExtensions(deviceextensions);
 	}
+	if (ok && vrBackend)
+	{
+		std::ranges::copy(vrBackend->VulkanDeviceExtensions(), std::back_inserter(deviceextensions));
+	}
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
+	if (ok && vrBackend && (false == vrBackend->StartVulkan({ctx.instance.handle(), ctx.device.physical(), ctx.device.handle(), ctx.device.families().graphics})))
+	{
+		dropVr();
+	}
 	if (ok && Global.gfx_dlss())
 	{
 		start_dlss();
@@ -1161,6 +1186,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == ok)
 	{
 		vk14::log_error("the renderer can't start: " + reason);
+		dropVr();
 		m_contextstore.reset();
 		m_context = nullptr;
 		return false;
@@ -1169,6 +1195,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == init_scene(reason))
 	{
 		vk14::log_error("the renderer can't start: " + reason);
+		dropVr();
 		destroy_scene();
 		m_contextstore.reset();
 		m_context = nullptr;
@@ -1178,7 +1205,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 
 	vk14::log_info(std::format("{} frames in flight", framesinflight));
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
-	vk14::log_info("not available with vulkan yet: the map panel, panels in their own windows (R5b), VR (X4)");
+	vk14::log_info("not available with vulkan yet: the map panel, panels in their own windows (R5b)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
 	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.bufferstreaming, "
 	               "gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the targets are fixed), gfx.gldebug "
@@ -1326,6 +1353,8 @@ void vulkan14_renderer::Shutdown()
 		m_context->stop_render_thread();
 		vkDeviceWaitIdle(m_context->device.handle());
 	}
+	// the images of the headset are of the device, they go before it
+	vrBackend.reset();
 	// the geometry on the gpu goes with the context; the data of the banks stays for the simulation
 	for (auto *bank : m_banks)
 	{
@@ -1398,6 +1427,10 @@ void vulkan14_renderer::SwapBuffers()
 		ctx.acquired.clear();
 	}
 	++ctx.framecount;
+	if (vrBackend)
+	{
+		vrBackend->finish_frame();
+	}
 
 	Timer::subsystem.gfx_swap.stop();
 }

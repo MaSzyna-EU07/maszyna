@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "vehicle/Camera.h"
 #include "gl/ubo.h"
+#include "vr/vr_interface.h"
 #ifdef __APPLE__
 #include "rendering/vulkan14/vulkan14metalfx.h"
 #endif
@@ -51,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 
 class world_environment;
 struct texture_source;
+struct VkExtent2D;
 struct VkRenderingInfo;
 struct VkDescriptorImageInfo;
 namespace vk14
@@ -210,11 +212,37 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		enum class vp_type
 		{
 			normal,
-			custom
+			custom,
+			// the eyes of the vr headset: the left one is the main viewport, the right one has no window
+			vr_left,
+			vr_right
 		};
 		vp_type proj_type{vp_type::normal};
 		viewport_proj_config projection{};
+		bool eye() const
+		{
+			return (proj_type == vp_type::vr_left) || (proj_type == vp_type::vr_right);
+		}
+		vr_interface::eye_e vrEye() const
+		{
+			return proj_type == vp_type::vr_right ? vr_interface::eye_right : vr_interface::eye_left;
+		}
+		// the window of a viewport which has none (the right eye)
+		static constexpr std::size_t noWindow{static_cast<std::size_t>(-1)};
 	};
+	// the viewport draws the scene as the main one does, with the maps the main one makes for the frame (the sun shadows, the
+	// environment map) and the grass: the main viewport and both eyes of the vr headset, which have to look the same
+	static bool sceneView(viewport_config const &Viewport)
+	{
+		return Viewport.main || Viewport.eye();
+	}
+	// the viewport has the effects of the main one worked out from its own image and its past frames (the temporal anti-aliasing,
+	// the screen space and ray traced reflections, the contact shadows, the fog volume and the clouds of the view): the main
+	// viewport, not an eye of the headset, whose other eye would be drawn without them
+	static bool screenEffectsView(viewport_config const &Viewport)
+	{
+		return Viewport.main && (false == Viewport.eye());
+	}
 	// the sun of the frame, with the factor of the place drawn (tunnels)
 	struct sun_light : public basic_light
 	{
@@ -274,6 +302,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool walkMainView() const override
 	{
 		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
+	}
+	bool walkSceneView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && sceneView(*m_current_viewport);
 	}
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
@@ -456,6 +488,24 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool init_scene(std::string &Reason);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
+	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
+	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
+	// end of the frame
+	void startVr();
+	// the game goes on without the headset, with what it gave up for it
+	void dropVr();
+	// the headset shows the eyes; otherwise the window is drawn and worked as without it
+	bool headsetRuns() const
+	{
+		return vrBackend && vrBackend->Running();
+	}
+	void setupVrViewports();
+	// the projection of an eye from the headset, the camera kept level (as opengl46_renderer::setup_pass() does)
+	void setupVrEye(viewport_config &Viewport) const;
+	void renderVrMask(viewport_config const &Viewport);
+	void copyVrImages();
+	// the view of an eye in the window of Extent, for vrwindow.frag; false for the other viewports
+	bool vrWindowView(viewport_config const &Viewport, VkExtent2D const &Extent, vk14::draw_constants &Constants) const;
 	void destroy_scene();
 	// the scene of the frame: the passes of the viewports
 	void render_scene();
@@ -793,6 +843,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::vector<viewport_config> m_viewports;
 	std::vector<TextureWindow> textureWindows;
 	viewport_config *m_current_viewport{nullptr};
+	// the vr headset (Global.vr): the backend, made before the vulkan instance for the extensions it needs
+	std::unique_ptr<vr_interface> vrBackend;
+	// the settings startVr() changed, as they were
+	struct settingsBeforeVr
+	{
+		bool renderthread;
+		global_settings::antialiasing_mode antialiasing;
+		bool shadergamma;
+	};
+	std::optional<settingsBeforeVr> beforeVr;
 	renderpass_config m_colorpass; // of the latest colour pass
 	std::array<renderpass_config, 3> m_shadowpass; // of the latest cascades of the sun shadows
 	sun_light m_sunlight;
