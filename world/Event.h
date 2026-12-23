@@ -231,6 +231,12 @@ protected:
 // methods
     template <class TableType_>
     void init_targets( TableType_ &Repository, std::string const &Targettype, bool const Logerrors = true );
+    // the target model instances, as init_targets() finds them, but for one the streaming makes later or lets go of
+    // (simulation::kept_models::Expected()): it isn't missing, and is looked up as the event runs (model_target())
+    void init_model_targets();
+    // the model instance of the target, nullptr if it isn't made now: one the streaming makes is looked up by its name, as it may have
+    // been made or let go of since the event was set up
+    static TAnimModel *model_target( basic_node const &Target );
     // returns true if provided token is a an event desription keyword, false otherwise
     static bool is_keyword( std::string_view Token );
 
@@ -659,6 +665,7 @@ private:
     // run() subclass details
     void run_() override;
     void run_clips() const;
+    void run_streamed() const;
     // the animation of a .vmd file, in the folder of the models
     void loadFile( std::string const &File );
     // export_as_text() subclass details

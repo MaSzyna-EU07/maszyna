@@ -73,6 +73,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
+#include "simulation/keptmodels.h"
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
@@ -2112,6 +2113,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
     clear_chunks();
+    // nor what the events set of the models of the old one the streaming made later
+    kept_models::Clear();
 
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over

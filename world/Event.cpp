@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 
 #include "simulation/simulation.h"
+#include "simulation/keptmodels.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationsounds.h"
 #include "input/messaging.h"
@@ -1715,11 +1716,38 @@ texture_event::input_data::data_cell() {
 
 
 
+void
+basic_event::init_model_targets() {
+
+    for( auto &target : m_targets ) {
+        auto const &name { std::get<std::string>( target ) };
+        auto &node { std::get<scene::basic_node *>( target ) };
+        if( simulation::kept_models::Expected( name ) ) {
+            node = nullptr;
+            continue;
+        }
+        node = simulation::Instances.find( name );
+        if( node == nullptr ) {
+            m_ignored = true; // deaktywacja
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find model instance \"" + name + "\"" );
+        }
+    }
+}
+
+TAnimModel *
+basic_event::model_target( basic_node const &Target ) {
+
+    if( auto const &name { std::get<std::string>( Target ) }; simulation::kept_models::Expected( name ) ) {
+        return simulation::Instances.find( name );
+    }
+    return static_cast<TAnimModel *>( std::get<scene::basic_node *>( Target ) );
+}
+
 // prepares event for use
 void
 texture_event::init() {
     // target models
-    init_targets( simulation::Instances, "model instance" );
+    init_model_targets();
     // optional input data memory cell
     TMemCell *inputcell { nullptr };
     if( auto const inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
@@ -1796,11 +1824,16 @@ texture_event::run_() {
         material = GfxRenderer->Fetch_Material( expression.getToken<std::string>( false, "\n\r" ) );
     }
     // assign received material to target models
-    for( auto &target : m_targets ) {
-        auto *targetmodel = static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) );
-        if( targetmodel == nullptr ) { continue; }
-        // event effect code
-        targetmodel->SkinSet( m_skinindex, material );
+    for( auto const &target : m_targets ) {
+        auto *targetmodel { model_target( target ) };
+        if( targetmodel != nullptr ) {
+            // event effect code
+            targetmodel->SkinSet( m_skinindex, material );
+        }
+        else if( auto const &name { std::get<std::string>( target ) }; simulation::kept_models::Expected( name ) ) {
+            // a model the streaming makes later gets it then
+            simulation::kept_models::For( name ).Skin( m_skinindex, material );
+        }
     }
 }
 
@@ -1821,7 +1854,7 @@ texture_event::export_as_text_( std::ostream &Output ) const {
 void
 animation_event::init() {
     // animacja modelu
-    init_targets( simulation::Instances, "model instance" );
+    init_model_targets();
     // custom target initialization code
     if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
         // clips and channels go by the model, not by its submodels
@@ -1835,6 +1868,7 @@ animation_event::init() {
     m_animationcontainers.clear();
     for( auto &target : m_targets ) {
         auto *targetmodel { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        // a model the streaming makes later is animated as the event runs (run_streamed())
         if( targetmodel == nullptr ) { continue; }
 		auto targetcontainer{ targetmodel->GetContainer( m_animationsubmodel ) };
 		if( !targetcontainer ) {
@@ -2004,13 +2038,42 @@ animation_event::run_() {
 		}
 		return false;
 	});
+    run_streamed();
+}
+
+// the rotation and the shift of the part of each model the streaming makes later or lets go of: of one made now as of the others,
+// of one not made kept for it (simulation::kept_models)
+void
+animation_event::run_streamed() const {
+
+    if( m_animationtype != 1 && m_animationtype != 2 ) { return; }
+    for( auto const &target : m_targets ) {
+        auto const &name { std::get<std::string>( target ) };
+        if( false == simulation::kept_models::Expected( name ) ) { continue; }
+        auto const values { glm::make_vec3( m_animationparams.data() ) };
+        auto *model { simulation::Instances.find( name ) };
+        if( model == nullptr ) {
+            auto &kept { simulation::kept_models::For( name ) };
+            if( m_animationtype == 1 ) { kept.Rotate( m_animationsubmodel, values ); }
+            else { kept.Translate( m_animationsubmodel, values ); }
+            continue;
+        }
+        auto const container { model->GetContainer( m_animationsubmodel ) };
+        if( container == nullptr ) { continue; }
+        container->WillBeAnimated();
+        if( container->Event() == nullptr ) {
+            container->EventAssign( simulation::Events.FindEvent( model->name() + '.' + m_animationsubmodel + ":done" ) );
+        }
+        if( m_animationtype == 1 ) { container->SetRotateAnim( values, m_animationparams[ 3 ] ); }
+        else { container->SetTranslateAnim( values, m_animationparams[ 3 ] ); }
+    }
 }
 
 void
 animation_event::run_clips() const {
 
     for( auto const &target : m_targets ) {
-        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        auto *model { model_target( target ) };
         if( model == nullptr ) { continue; }
         if( m_animationtype == channel_animation ) {
             if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
@@ -2076,7 +2139,7 @@ animation_event::export_as_text_( std::ostream &Output ) const {
 void
 lights_event::init() {
     // zmiana świeteł modelu
-    init_targets( simulation::Instances, "model instance" );
+    init_model_targets();
 }
 
 // event type string
@@ -2127,20 +2190,28 @@ lights_event::Load( Values const &Read ) {
 void
 lights_event::run_() {
 
-    for( auto &target : m_targets ) {
-        auto *targetmodel = static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) );
-        if( targetmodel == nullptr ) { continue; }
+    for( auto const &target : m_targets ) {
+        auto *targetmodel { model_target( target ) };
+        auto const &name { std::get<std::string>( target ) };
+        if( targetmodel == nullptr && false == simulation::kept_models::Expected( name ) ) { continue; }
         // event effect code
         for( auto lightidx = 0; lightidx < iMaxNumLights; ++lightidx ) {
             if( std::isnan( m_lights[ lightidx ] ) ) {
                 // processed all supplied values, bail out
                 break;
             }
-            if( m_lights[ lightidx ] != -1.f ) {
+            if( m_lights[ lightidx ] == -1.f ) {
                 // -1 zostawia bez zmiany
+                continue;
+            }
+            if( targetmodel != nullptr ) {
                 targetmodel->LightSet(
                     lightidx,
                     m_lights[ lightidx ] );
+            }
+            else {
+                // a model the streaming makes later gets it then
+                simulation::kept_models::For( name ).Light( static_cast<std::size_t>( lightidx ), m_lights[ lightidx ] );
             }
         }
     }
@@ -2542,6 +2613,11 @@ visible_event::init() {
     for( auto &target : m_targets ) {
         auto &targetnode{ std::get<scene::basic_node *>( target ) };
         auto const &targetname{ std::get<std::string>( target ) };
+        if( simulation::kept_models::Expected( targetname ) ) {
+            // a model the streaming makes later is looked up as the event runs
+            targetnode = nullptr;
+            continue;
+        }
         // najpierw model
         targetnode = simulation::Instances.find( targetname );
         if( targetnode == nullptr ) {
@@ -2588,7 +2664,14 @@ visible_event::Load( Values const &Read ) {
 void
 visible_event::run_() {
 
-    for( auto &target : m_targets ) {
+    for( auto const &target : m_targets ) {
+        auto const &name { std::get<std::string>( target ) };
+        if( simulation::kept_models::Expected( name ) ) {
+            // a model the streaming makes later or lets go of
+            if( auto *model { simulation::Instances.find( name ) }; model != nullptr ) { model->visible( m_visible ); }
+            else { simulation::kept_models::For( name ).visible = m_visible; }
+            continue;
+        }
         auto *targetnode = std::get<scene::basic_node *>( target );
         if( targetnode == nullptr ) { continue; }
         // event effect code

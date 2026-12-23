@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/regionrelease.h"
+#include "simulation/keptmodels.h"
 
 #include "simulation/simulation.h"
 #include "simulation/logicregions.h"
@@ -582,3 +583,48 @@ bool restore(region_state const &savedState, region_objects const &Objects)
 }
 
 } // namespace simulation::region_release
+
+// the streaming of the models of version 8 (simulation/keptmodels.h): a model let go of keeps all of its state, as a region does, and a
+// model made gets what was kept of it, only what was set
+namespace simulation::kept_models {
+
+void KeepModel(TAnimModel &Model)
+{
+	region_release::region_state::model kept;
+	region_release::keep_model(&Model, kept);
+	auto &state{For(Model.name())};
+	state = {};
+	state.lights = std::move(kept.lights);
+	for (auto &pose : kept.poses)
+		state.poses.emplace_back(std::move(pose.part), pose.kinds, pose.angles, pose.shift);
+	for (std::size_t skin = 0; skin < kept.skins.size(); ++skin)
+		state.skins[skin] = kept.skins[skin];
+	state.visible = kept.visible;
+}
+
+void ApplyKeptModel(TAnimModel &Model)
+{
+	auto const kept{Take(Model.name())};
+	if (false == kept.has_value())
+		return;
+	for (std::size_t light = 0; light < kept->lights.size(); ++light)
+	{
+		if (kept->lights[light].has_value())
+			Model.LightSet(static_cast<int>(light), *kept->lights[light]);
+	}
+	for (auto const &pose : kept->poses)
+	{
+		if (auto const part{Model.GetContainer(pose.part)}; part != nullptr)
+			part->SetPose(pose.angles, pose.shift, pose.kinds);
+	}
+	for (std::size_t skin = 0; skin < kept->skins.size(); ++skin)
+	{
+		// only a changed one: a skin set takes the model out of the instanced draws
+		if (kept->skins[skin].has_value() && Model.Material()->replacable_skins[skin + 1] != *kept->skins[skin])
+			Model.SkinSet(static_cast<int>(skin + 1), *kept->skins[skin]);
+	}
+	if (kept->visible.has_value())
+		Model.visible(*kept->visible);
+}
+
+} // namespace simulation::kept_models
