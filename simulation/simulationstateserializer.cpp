@@ -2171,6 +2171,8 @@ state_serializer::deserialize_text( std::string const &Text, scene::scratch_data
 
 	deserializer_state state { Text, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction };
 	state.input.PlaceRuns( Package, { Place } );
+	// its includes are rewritten as those of the package's text are (cParser::mRewrite)
+	read_rewritten_includes( state.input );
 	bind_statements( state );
 	std::swap( state.scratchpad, Scratchpad );
 	for( auto token { state.input.getToken<std::string>() }; false == token.empty(); token = state.input.getToken<std::string>() ) {
