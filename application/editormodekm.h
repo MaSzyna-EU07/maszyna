@@ -21,8 +21,8 @@ http://mozilla.org/MPL/2.0/.
 class km_tool final : public editor_tool
 {
   public:
-	km_tool(editor_selection &Selection, editor_view &View, editor_history &History, editor_templates &Templates)
-	    : m_selection{Selection}, m_view{View}, m_history{History}, m_templates{Templates}
+	km_tool(editor_view &View, editor_history &History, editor_templates &Templates)
+	    : m_view{View}, m_history{History}, m_templates{Templates}
 	{
 	}
 	void update() override;
@@ -37,7 +37,6 @@ class km_tool final : public editor_tool
 	std::string readout(glm::dvec3 const &Point) const;
 
   private:
-	editor_selection &m_selection;
 	editor_view &m_view;
 	editor_history &m_history;
 	editor_templates &m_templates;

@@ -320,7 +320,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_camera_finite{false};
 
 	double fTime50Hz{0.0}; // bufor czasu dla komunikacji z PoKeys
-	scene::basic_editor m_editor;
+	[[no_unique_address]] scene::basic_editor m_editor;
 	scene::basic_node *m_node{nullptr}; // currently selected scene node
 	scene::instance_handle m_instance{0}; // currently selected include of a scenery template; these are handled as a whole
 	include_selection m_include; // parameters of the selected include, changed with the gizmo and in the node properties
@@ -348,7 +348,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void ortho_pan_to(double const Horizontal, double const Vertical);
 	void ortho_pan_stop();
 	// camera fly-mode (right mouse button held); used to flush motion when it's released
-	command_relay m_camera_relay;
+	[[no_unique_address]] command_relay m_camera_relay;
 	bool m_camera_flying{false};
 
 	// UI/history settings
@@ -4996,7 +4996,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	fouling_tool m_fouling{*this, *this, *this, *this, *this};
 	parallel_tool m_parallel{*this, *this, *this, *this};
 	srk_tool m_srk{*this, *this, *this, *this, *this, *this};
-	km_tool m_km{*this, *this, *this, *this};
+	km_tool m_km{*this, *this, *this};
 	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
