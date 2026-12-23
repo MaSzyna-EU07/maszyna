@@ -256,9 +256,11 @@ std::tuple<double, double, command_queue::commands_map> network::client::get_nex
 			consume_counter = std::clamp(consume_counter - mult, -MAX_BUFFER_SIZE, MAX_BUFFER_SIZE);
 		}
 
+		// taken before the frame goes from the queue, and its commands with it
+		auto frame{std::make_tuple(entry.dt, entry.sync, entry.commands)};
 		delta_queue.pop();
 
-		return std::make_tuple(entry.dt, entry.sync, entry.commands);
+		return frame;
 	} else {
 		// nothing to push
 		return std::tuple<double, double,
