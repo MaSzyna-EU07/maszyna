@@ -802,6 +802,9 @@ private:
     std::uint32_t m_variantseed { 0 };
     std::uint32_t variant_seed() const {
         return m_variantseed; }
+    // a test run without the assets: the part of the seeds of its engines which is the vehicle's own (vehicle_table::update())
+    std::uint32_t draw_key() const {
+        return m_drawkey; }
     std::string asBaseDir;
 
 
@@ -1297,6 +1300,7 @@ public:
     static void move_pantograph( TAnimPant &Pantograph, bool Up, double Timedelta );
     std::array<part_hold, held_part_total> m_heldparts {};
     std::array<pantograph_hold, 2> m_heldpantographs {};
+    std::uint32_t m_drawkey { 0 }; // own_draw_key() of the name, set with it in Init()
   public:
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
@@ -1335,9 +1339,6 @@ public:
     // closed, less than 0 when it is already in it. none where there is no such crossing, or without the road collisions acting
     // (physics.collisions new, physics.collisions.road) or with physics.collisions.road.yield no
     std::optional<double> FindClosedCrossing( int const Direction, double const Range ) const;
-    // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
-    // (vehicle_table::update()), made at the first use
-    mutable std::optional<std::uint32_t> m_drawkey;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
     auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;
