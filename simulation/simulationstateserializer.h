@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 
 namespace track_reading {
 struct Statement;
+struct Path;
 }
 namespace traction_reading {
 struct Statement;
@@ -48,8 +49,12 @@ struct TrackPointDefinition;
 class powerline_node;
 class powerpole_node;
 class roadpoint_node;
+class road_node;
 namespace roadpoint_reading {
 struct Statement;
+}
+namespace node_entries {
+struct Entry;
 }
 namespace powerline {
 struct LineDefinition;
@@ -188,6 +193,11 @@ public:
 	TTractionPowerSource *LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	sweep_node *LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	TrackPoint *LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// a road of its axis and its entries as they are read (track_reading::ReadPath(), node_entries::Read())
+	road_node *LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
+	// a junction of its centre and its entries as they are read (node_entries::Read()); a junction of two roads is made the road it is.
+	// returns the node made
+	scene::basic_node *LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
 	// a point of the roads (a crossing, a spawn point, a despawn point, a crosswalk) as it is read (roadpoint_reading::Read())
 	roadpoint_node *LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
 	// a power line or a pole as it is read, moved by the offset of the scratchpad (powerline::ReadLine(), powerline::ReadPole()), or the

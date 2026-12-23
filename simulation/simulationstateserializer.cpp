@@ -3833,19 +3833,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         scene::Layers.track( path, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "road" ) {
-
-        auto *road { new road_node( nodedata ) };
-        road->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Roads, road ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), road );
-        // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
-        road->create_lanes();
+        track_reading::Path axis;
+        track_reading::ReadPath( Input, axis );
+        auto const entries { node_entries::Read( Input, node_entries::RoadProperties, "endroad" ) };
+        auto const *road { LoadRoad( axis, entries, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" ) {
@@ -3885,36 +3876,12 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         scene::Layers.track( sweep, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "junction" ) {
-
-        auto *junction { new junction_node( nodedata ) };
-        junction->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        road_node::state stretch;
-        if( junction->as_road( stretch ) ) {
-            // a junction of two roads is where a road changes its lanes, which used to take a junction and is done by a road now.
-            // it's loaded as the road it would be, and marked as changed so it's written as one when the scenery is saved
-            delete junction;
-            nodedata.type = "road";
-            auto *road { new road_node( nodedata ) };
-            road->define( stretch );
-            if( false == insert_named( simulation::Roads, road ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
-            }
-            scene::Groups.insert( scene::Groups.handle(), road );
-            road->create_lanes();
-            road->mark_dirty();
-            scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
-        }
-        else {
-            if( false == insert_named( simulation::Junctions, junction ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in {})", junction->name(), Input.Place(inputline)));
-            }
-            scene::Groups.insert( scene::Groups.handle(), junction );
-            scene::Layers.track( junction, { sourcebegin, Input.TokenEnd() } );
-        }
+        glm::dvec3 centre { 0.0 };
+        Input.getTokens( 3 );
+        Input >> centre.x >> centre.y >> centre.z;
+        auto const entries { node_entries::Read( Input, node_entries::JunctionProperties, "endjunction" ) };
+        auto const *node { LoadJunction( centre, entries, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
+        scene::Layers.track( node, { sourcebegin, Input.TokenEnd() } );
     }
     else if( roadpoint_node::is_keyword( nodedata.type ) ) {
         // level crossing, or a point where road vehicles appear or are taken away
@@ -4987,6 +4954,48 @@ state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, 
     // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
     // the export of the scenery goes through as well
     return powersource;
+}
+
+road_node *
+state_serializer::LoadRoad( track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+
+    auto *road { new road_node( Nodedata ) };
+    road->import_from( Axis, Entries, offsetOf( Scratchpad ) );
+    if( false == insert_named( simulation::Roads, road ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Place()));
+    }
+    scene::Groups.insert( scene::Groups.handle(), road );
+    // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
+    road->create_lanes();
+    return road;
+}
+
+scene::basic_node *
+state_serializer::LoadJunction( glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, scene::node_data Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+
+    auto *junction { new junction_node( Nodedata ) };
+    junction->import_from( Centre, Entries, offsetOf( Scratchpad ) );
+    road_node::state stretch;
+    if( junction->as_road( stretch ) ) {
+        // a junction of two roads is where a road changes its lanes, which used to take a junction and is done by a road now.
+        // it's loaded as the road it would be, and marked as changed so it's written as one when the scenery is saved
+        delete junction;
+        Nodedata.type = "road";
+        auto *road { new road_node( Nodedata ) };
+        road->define( stretch );
+        if( false == insert_named( simulation::Roads, road ) ) {
+            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Place()));
+        }
+        scene::Groups.insert( scene::Groups.handle(), road );
+        road->create_lanes();
+        road->mark_dirty();
+        return road;
+    }
+    if( false == insert_named( simulation::Junctions, junction ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in {})", junction->name(), Place()));
+    }
+    scene::Groups.insert( scene::Groups.handle(), junction );
+    return junction;
 }
 
 roadpoint_node *

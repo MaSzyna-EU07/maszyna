@@ -355,6 +355,43 @@ struct pole_part {
 	}
 };
 
+// the entries of a node read a property at a time (node_entries::Read()), the values of each in the members of their kinds (Pools), in
+// the order Takes says
+bool readEntries(Fields &values, std::span<node_entries::Property const> const properties, node_entries::Pools const &pools,
+                 std::span<std::string_view const> const takes, std::span<Field const> const members, std::vector<node_entries::Entry> &entries) {
+	entries.clear();
+	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count) {
+		std::string_view property;
+		if (false == choiceOf(values, members[0].choices, property))
+			return false;
+		std::vector<node_entries::Value> slots(members.size());
+		for (std::size_t member = 1; member < members.size(); ++member) {
+			if (false == values.Present())
+				continue;
+			switch (node_entries::KindOf(pools, member)) {
+			case node_entries::real:
+				slots[member] = values.Real();
+				break;
+			case node_entries::single:
+				slots[member] = values.Float();
+				break;
+			case node_entries::whole:
+				slots[member] = static_cast<int>(values.Integer());
+				break;
+			default:
+				slots[member] = std::string{values.Lowered()};
+				break;
+			}
+		}
+		auto const index{static_cast<std::size_t>(node_entries::Find(properties, property) - properties.data())};
+		node_entries::Entry entry{std::string{property}, {}};
+		for (auto const digit : takes[index])
+			entry.values.push_back(slots[static_cast<std::size_t>(digit <= '9' ? digit - '0' : digit - 'a' + 10)]);
+		entries.push_back(std::move(entry));
+	}
+	return false == values.Failed();
+}
+
 // an entry of a point of the roads (world_source_tracks::RoadPointType()): its members, each where the entry takes it
 struct road_point_entry {
 	std::string_view word;
@@ -662,6 +699,18 @@ bool ReadRoadPoint(Fields &Values, roadpoint_reading::Statement &Output) {
 		entry.Apply(Output);
 	}
 	return false == Values.Failed();
+}
+
+bool ReadRoad(Fields &Values, track_reading::Path &Axis, std::vector<node_entries::Entry> &Entries) {
+	readPath(Values, Axis);
+	auto const &members{world_source_tracks::RoadType().forms[0].fields.back().Group()};
+	return readEntries(Values, node_entries::RoadProperties, node_entries::RoadPools, world_source_tracks::RoadTakes(), members, Entries);
+}
+
+bool ReadJunction(Fields &Values, glm::dvec3 &Centre, std::vector<node_entries::Entry> &Entries) {
+	Centre = pointOf(Values);
+	auto const &members{world_source_tracks::JunctionType().forms[0].fields.back().Group()};
+	return readEntries(Values, node_entries::JunctionProperties, node_entries::JunctionPools, world_source_tracks::JunctionTakes(), members, Entries);
 }
 
 } // namespace world_load

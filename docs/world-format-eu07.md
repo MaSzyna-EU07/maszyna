@@ -2207,10 +2207,18 @@ of files of their own:
   reader (`powerline::EntryReader`) gives an entry up at a part it doesn't know, a word of a choice it doesn't take and a number
   `strtod()` doesn't take whole, where the parser would read 0: such a statement keeps its text. One the game reads to its end but
   doesn't make (a conductor incomplete, a pole without its code) is a record, and the loader tells it as the text way does.
+- **A road** (`ROAD`, `node ... road <path> ... endroad`) and **a junction** (`JNCT`, `node ... junction <x> <y> <z> ...
+  endjunction`, `world/Road.h`): the head, the axis of the road (as the path of a track) or the centre of the junction, and their
+  entries in their order, each a property with its values (`node_entries::RoadProperties`, `JunctionProperties` in
+  `world/NodeEntries.h`). The values of an entry go into the members of their kinds, in their order: of a road four floats, two whole
+  numbers and three words, of a junction five doubles (the place and the direction of an arm), four floats, two whole numbers and two
+  words. A word which is no property is left out, as the game reads past it with an error in the log. The loader, the text way and the
+  check read the entries through `node_entries::Read()`, and the node makes itself of them in `import_from()`, with the errors of the
+  values in the log as before.
 - The scan knows `endsweep` and `endtrackpoint` (`world_source_prefab::NodeEnd()`), so the statements after a sweep or a point are
   records too. A stored file of version 7 or 8 written by a build without these types holds them as text, which reads as it did; one
-  written with them is refused by such a build, as a record of a type it doesn't know. Of the kinds of the nodes the loader reads,
-  the roads and the junctions have no type of records yet and stay text; a unit test lists them, and fails for any other kind without a type.
+  written with them is refused by such a build, as a record of a type it doesn't know. Every kind of a node the loader reads has a type
+  of records; a unit test fails for a kind without one.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain

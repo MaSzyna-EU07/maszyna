@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/RailProfileFile.h"
+#include "world/NodeEntries.h"
 #include "world/RoadPointReading.h"
 #include "world/SweepReading.h"
 #include "world/TrackReading.h"
@@ -306,6 +307,27 @@ bool readTrackPoint(cParser &parser) {
 	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
 }
 
+// a road as the serializer reads it: its axis, then its entries up to its end word; false where the parser doesn't end there
+bool readRoad(cParser &parser) {
+	if (false == readNodeHeader(parser, "road"))
+		return false;
+	track_reading::Path axis;
+	track_reading::ReadPath(parser, axis);
+	static_cast<void>(node_entries::Read(parser, node_entries::RoadProperties, "endroad"));
+	return parser.getToken<std::string>().empty();
+}
+
+// a junction as node_entries::Read() reads it after its centre, up to its end word: false where the parser doesn't end there
+bool readJunction(cParser &parser) {
+	if (false == readNodeHeader(parser, "junction"))
+		return false;
+	glm::dvec3 centre{0.0};
+	parser.getTokens(3);
+	parser >> centre.x >> centre.y >> centre.z;
+	static_cast<void>(node_entries::Read(parser, node_entries::JunctionProperties, "endjunction"));
+	return parser.getToken<std::string>().empty();
+}
+
 // a point of the roads as roadpoint_reading::Read() reads it, up to its end word: false where the parser doesn't end there
 bool readRoadPoint(cParser &parser) {
 	readKeyword(parser);
@@ -565,6 +587,8 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
 	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
 	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
+	world_source_record::SetChecker(world_source_tracks::road_tag, &readRoad);
+	world_source_record::SetChecker(world_source_tracks::junction_tag, &readJunction);
 	world_source_record::SetChecker(world_source_tracks::road_point_tag, &readRoadPoint);
 	world_source_record::SetChecker(world_source_tracks::power_line_tag, &readPowerLine);
 	world_source_record::SetChecker(world_source_tracks::power_pole_tag, &readPowerPole);

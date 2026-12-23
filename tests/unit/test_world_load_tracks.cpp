@@ -377,3 +377,58 @@ TEST_CASE("a point of the roads read from its record is the point the game reads
 		CHECK(read == written);
 	}
 }
+
+TEST_CASE("a junction read from its record has the centre and the entries the game reads of its statement") {
+	std::vector<std::string> const statements{
+	    "node -1 0 Skrzyzowanie_1 junction 10 0 20 arm 10 0 30 0 1 2 1 3.5 arm 20 0 20 1 0 1 1 3.25 arm 0 0 20 -1 0 2 2 3.5 surface Asfalt/Dark "
+	    "texlength 5 texangle 30 markings White side sidewalk 2.5 chodnik kerb 0.12 slope 1 0.4 kerbs 0.15 Kraweznik stopline 1 priority 2 main "
+	    "crosswalk 3 4 cornerbank 1 1.5 0.3 2 0.4 bankmaterial trawa median island wysepka armmedian 1 0.5 turns 1 1 ls velocity 40 friction 0.8 "
+	    "environment flat endjunction",
+	    "node -1 0 j2 junction 0 0 0 Arm 1 2 3 0.5 0.5 1 1 3 markings none endjunction"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		auto const record{test::made(world_source_tracks::JunctionType(), statement)};
+		auto const bytes{valuesOf(record)};
+		world_load::Fields fields{bytes};
+		auto const head{world_load::ReadNodeHead(fields)};
+		glm::dvec3 centre{0.0};
+		std::vector<node_entries::Entry> read;
+		REQUIRE(world_load::ReadJunction(fields, centre, read));
+		CHECK_FALSE(fields.Failed());
+		text_read text{record};
+		glm::dvec3 written{0.0};
+		text.parser.getTokens(3);
+		text.parser >> written.x >> written.y >> written.z;
+		auto const entries{node_entries::Read(text.parser, node_entries::JunctionProperties, "endjunction")};
+		sameHead(head, text.head);
+		CHECK(centre == written);
+		CHECK(read == entries);
+	}
+}
+
+TEST_CASE("a road read from its record has the axis and the entries the game reads of its statement") {
+	std::vector<std::string> const statements{
+	    "node 600 0 Droga_1 road 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 lanes 2 1 lanesto 1 1 width 3.25 velocity 50 taper 1 0.8 lane f1 velocity 40 "
+	    "change f1 b1 none surface Asfalt/Dark surfacetype paved texlength 5 texangle 15 side both sidewalk 2 chodnik kerb 0.12 slope 1 0.4 "
+	    "markings white friction 0.8 environment flat weight 50 median island 1 1.5 wysepka medianround 2 2 kerbs left 0.15 kraweznik "
+	    "bank right 1 0.5 1 0.5 bankmaterial trawa roundabout rough 0.02 6 barrier L:steel:0.5:0:100:end:2:end:2:metal endroad",
+	    "node -1 0 r2 road 1 2 3 4 0.5 0.5 0.5 -0.5 -0.5 -0.5 10 2 30 -4 150 Lanes 1 0 endroad"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		auto const record{test::made(world_source_tracks::RoadType(), statement)};
+		auto const bytes{valuesOf(record)};
+		world_load::Fields fields{bytes};
+		auto const head{world_load::ReadNodeHead(fields)};
+		track_reading::Path axis;
+		std::vector<node_entries::Entry> read;
+		REQUIRE(world_load::ReadRoad(fields, axis, read));
+		CHECK_FALSE(fields.Failed());
+		text_read text{record};
+		track_reading::Path written;
+		track_reading::ReadPath(text.parser, written);
+		auto const entries{node_entries::Read(text.parser, node_entries::RoadProperties, "endroad")};
+		sameHead(head, text.head);
+		CHECK(axis == written);
+		CHECK(read == entries);
+	}
+}

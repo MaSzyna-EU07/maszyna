@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "world/NodeEntries.h"
 #include "world/SweepReading.h"
 #include "world/powerline_line.h"
 
@@ -1259,6 +1260,192 @@ std::string roadPointCanonical(Record const &record, std::size_t const place, st
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------
+// the roads and their junctions (world/Road.h): their entries a property at a time, the values of each in the members of their kinds
+// (node_entries::Pools), as node_entries::Read() reads them
+
+template <std::size_t Count> constexpr std::array<std::string_view, Count> propertyWords(std::array<node_entries::Property, Count> const &properties) {
+	std::array<std::string_view, Count> words{};
+	for (std::size_t property = 0; property < Count; ++property)
+		words[property] = properties[property].word;
+	return words;
+}
+
+// the members the values of each property take (node_entries::Takes()); kept where it's made, as the views point into it
+template <std::size_t Count> class entry_takes {
+public:
+	entry_takes(std::array<node_entries::Property, Count> const &properties, node_entries::Pools const &pools) {
+		for (std::size_t property = 0; property < Count; ++property) {
+			made[property] = node_entries::Takes(pools, properties[property].kinds);
+			views[property] = made[property];
+		}
+	}
+	entry_takes(entry_takes const &) = delete;
+	entry_takes &operator=(entry_takes const &) = delete;
+	std::span<std::string_view const> Views() const {
+		return views;
+	}
+
+private:
+	std::array<std::string, Count> made;
+	std::array<std::string_view, Count> views;
+};
+
+// a node of entries: the words of its properties, the members they take and the members of an entry
+struct entries_node {
+	std::span<std::string_view const> words;
+	std::span<std::string_view const> takes;
+	std::span<Field const> members;
+};
+
+// the entries up to the end word, into a list; a word which is no property the game passes over with an error in the log
+std::string readEntries(Words &reader, entries_node const &node, Value &entries) {
+	entries = Value{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const property{choiceOf(node.words, reader.Peek())};
+		if (false == property.has_value()) {
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		Group group(node.members.size(), AbsentValue());
+		group[0] = WholeValue(*property);
+		if (auto failure{readEntry(reader, node.takes[static_cast<std::size_t>(*property)], node.members, group)}; false == failure.empty())
+			return failure;
+		entries.groups.push_back(std::move(group));
+	}
+	return {};
+}
+
+void entriesWords(Value const &entries, entries_node const &node, std::vector<std::string> &words) {
+	for (auto const &group : entries.groups) {
+		auto const property{entryOf(group)};
+		words.emplace_back(node.words[property]);
+		entryWords(group, node.takes[property], node.members, words);
+	}
+}
+
+// the members of an entry: the property, then the values of the kinds of the pools, each optional
+constexpr auto entry_real{Optional(MakeField("real", FieldKind::real, "a number the game reads as a double"))};
+constexpr auto entry_single{Optional(MakeField("number", FieldKind::real, "a number the game reads as a float"))};
+constexpr auto entry_whole{Optional(MakeField("whole", FieldKind::integer, "a whole number"))};
+constexpr auto entry_word{Optional(MakeField("word", FieldKind::text, "a word"))};
+
+// the junctions
+
+constexpr auto junction_words{propertyWords(node_entries::JunctionProperties)};
+constexpr std::array junction_members{
+    Choosing("property", junction_words,
+             "what the property is: arm <x> <y> <z> <direction x> <direction z> <lanes in> <lanes out> <lane width>, and the others as the "
+             "text has them; its values in the members of their kinds in their order"),
+    entry_real, entry_real, entry_real, entry_real, entry_real, entry_single, entry_single, entry_single, entry_single, entry_whole, entry_whole,
+    entry_word, entry_word};
+static_assert(junction_members.size() == 1 + node_entries::JunctionPools.reals + node_entries::JunctionPools.singles + node_entries::JunctionPools.wholes
+                                             + node_entries::JunctionPools.words);
+constexpr std::array junction_centre_members{Measured(MakeField("x", FieldKind::real, "the centre of the junction"), "m"),
+                                             Measured(MakeField("y", FieldKind::real, "the centre of the junction, its height"), "m"),
+                                             Measured(MakeField("z", FieldKind::real, "the centre of the junction"), "m")};
+constexpr std::array junction_fields{range_max,
+                                     range_min,
+                                     MakeField("name", FieldKind::text, "the name of the junction"),
+                                     Grouping("centre", junction_centre_members, "the centre of the junction"),
+                                     Listed(Grouping("entries", junction_members, "its arms and its properties, in their order"))};
+constexpr std::array junction_forms{Form{"junction", junction_fields}};
+
+entries_node junctionNode() {
+	return {junction_words, JunctionTakes(), junction_members};
+}
+
+// the head of a node of entries (node <range max> <range min> <name> <Kind> ...), up to its end word; the reader past the head
+std::string readEntriesHead(std::vector<std::string> const &words, std::string_view const kind, std::size_t const least, Record &record) {
+	if (words.size() < least || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != kind
+	    || world_source_record::Lowered(words.back()) != std::format("end{}", kind))
+		return std::format("not a {}", kind);
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	return {};
+}
+
+std::string readJunction(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (auto failure{readEntriesHead(words, "junction", 9, record)}; false == failure.empty())
+		return failure;
+	Words reader{words, 5, dropped};
+	Group centre;
+	if (false == readGroup(reader, junction_centre_members, centre))
+		return missing;
+	record.values.push_back(groupOf(std::move(centre)));
+	if (auto failure{readEntries(reader, junctionNode(), record.values.emplace_back())}; false == failure.empty())
+		return failure;
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> junctionWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "junction"};
+	groupWords(values[3].groups.front(), words);
+	entriesWords(values.back(), junctionNode(), words);
+	words.emplace_back("endjunction");
+	return words;
+}
+
+std::string junctionConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), JunctionTakes(), junction_words, std::nullopt);
+}
+
+std::string junctionCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&junctionWords, record, place, word);
+}
+
+// the roads
+
+constexpr auto road_words{propertyWords(node_entries::RoadProperties)};
+constexpr std::array road_members{
+    Choosing("property", road_words, "what the property is; its values in the members of their kinds in their order, as the text has them"),
+    entry_single, entry_single, entry_single, entry_single, entry_whole, entry_whole, entry_word, entry_word, entry_word};
+static_assert(road_members.size() == 1 + node_entries::RoadPools.reals + node_entries::RoadPools.singles + node_entries::RoadPools.wholes
+                                         + node_entries::RoadPools.words);
+constexpr std::array road_fields{range_max,
+                                 range_min,
+                                 MakeField("name", FieldKind::text, "the name of the road"),
+                                 Grouping("axis", path_members, "the axis of the road, laid out as a path of a track"),
+                                 Listed(Grouping("entries", road_members, "its properties, in their order"))};
+constexpr std::array road_forms{Form{"road", road_fields}};
+
+entries_node roadNode() {
+	return {road_words, RoadTakes(), road_members};
+}
+
+std::string readRoad(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (auto failure{readEntriesHead(words, "road", 21, record)}; false == failure.empty())
+		return failure;
+	Words reader{words, 5, dropped};
+	Group axis;
+	if (false == readGroup(reader, path_members, axis))
+		return missing;
+	record.values.push_back(groupOf(std::move(axis)));
+	if (auto failure{readEntries(reader, roadNode(), record.values.emplace_back())}; false == failure.empty())
+		return failure;
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> roadWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "road"};
+	groupWords(values[3].groups.front(), words);
+	entriesWords(values.back(), roadNode(), words);
+	words.emplace_back("endroad");
+	return words;
+}
+
+std::string roadConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), RoadTakes(), road_words, std::nullopt);
+}
+
+std::string roadCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&roadWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
 // the profiles of the rails
 
 constexpr std::array profile_point{Measured(MakeField("x", FieldKind::real, "across the rail, from its inner edge outwards"), "m"),
@@ -1320,6 +1507,26 @@ world_source_record::Type const &TrackPointType() {
 	// check of the game's reading still refuses a point it reads past its end)
 	static world_source_record::Type const type{
 	    track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent, nullptr, nullptr, true};
+	return type;
+}
+
+std::span<std::string_view const> JunctionTakes() {
+	static entry_takes const takes{node_entries::JunctionProperties, node_entries::JunctionPools};
+	return takes.Views();
+}
+
+std::span<std::string_view const> RoadTakes() {
+	static entry_takes const takes{node_entries::RoadProperties, node_entries::RoadPools};
+	return takes.Views();
+}
+
+world_source_record::Type const &JunctionType() {
+	static world_source_record::Type const type{junction_tag, 1, "junction", "node", "junction", junction_forms, &readJunction, &junctionWords, &junctionCanonical, &junctionConsistent};
+	return type;
+}
+
+world_source_record::Type const &RoadType() {
+	static world_source_record::Type const type{road_tag, 1, "road", "node", "road", road_forms, &readRoad, &roadWords, &roadCanonical, &roadConsistent};
 	return type;
 }
 

@@ -30,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <functional>
 #include <type_traits>
+#include <utility>
+#include <variant>
 
 namespace
 {
@@ -1056,14 +1058,35 @@ glm::dvec3 road_node::state::tangent(double const T) const
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 
 // restores content of the node from provided input stream; reads up to and including the closing 'endroad'
-void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
+namespace
 {
-	auto const label{m_name.empty() ? std::string{"unnamed road"} : "road \"" + m_name + "\""};
 
-	m_state = state{};
-	m_state.axis.deserialize(Input, Offset);
+// the values of an entry of a node by their places, of the kinds its property takes (node_entries::Property)
+float singleAt(node_entries::Entry const &Entry, std::size_t const Place)
+{
+	return std::get<float>(Entry.values[Place]);
+}
+int wholeAt(node_entries::Entry const &Entry, std::size_t const Place)
+{
+	return std::get<int>(Entry.values[Place]);
+}
+std::string const &wordAt(node_entries::Entry const &Entry, std::size_t const Place)
+{
+	return std::get<std::string>(Entry.values[Place]);
+}
+// a word of a file, its slashes as the game has them
+std::string fileAt(node_entries::Entry const &Entry, std::size_t const Place)
+{
+	auto file{wordAt(Entry, Place)};
+	replace_slashes(file);
+	return file;
+}
 
-	// properties of the lanes can precede the statement which sets how many of them there are, so they wait until everything is read
+} // namespace
+
+// properties of the lanes can precede the statement which sets how many of them there are, so they wait until everything is read
+struct road_node::pending_data
+{
 	struct lane_property
 	{
 		std::string lane;
@@ -1080,242 +1103,255 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	std::vector<change_property> changeproperties;
 	// lanes at the end of the axis, if these are other than the ones at its start
 	std::array<int, 2> endlanes{-1, -1};
+};
 
-	auto token{Input.getToken<std::string>()};
-	while (false == token.empty() && token != "endroad")
+bool road_node::import_lane_property(node_entries::Entry const &Entry, pending_data &Pending)
+{
+	auto const &token{Entry.property};
+	if (token == "lanes")
 	{
-		if (token == "lanes")
+		// lanes <along the axis> <against the axis>
+		m_state.forward = wholeAt(Entry, 0);
+		m_state.backward = wholeAt(Entry, 1);
+	}
+	else if (token == "lanesto")
+	{
+		// lanesto <along the axis> <against the axis>
+		Pending.endlanes = {wholeAt(Entry, 0), wholeAt(Entry, 1)};
+	}
+	else if (token == "width")
+	{
+		m_state.lanewidth = singleAt(Entry, 0);
+	}
+	else if (token == "velocity")
+	{
+		m_state.velocity = singleAt(Entry, 0);
+	}
+	else if (token == "taper")
+	{
+		// taper <at the start> <at the end>
+		m_state.taper = {singleAt(Entry, 0), singleAt(Entry, 1)};
+	}
+	else if (token == "lane")
+	{
+		// lane <lane> <width|velocity> <value>
+		Pending.laneproperties.push_back({wordAt(Entry, 0), wordAt(Entry, 1), singleAt(Entry, 2)});
+	}
+	else if (token == "change")
+	{
+		// change <lane> <neighbouring lane> <both|none|ab|ba>
+		Pending.changeproperties.push_back({wordAt(Entry, 0), wordAt(Entry, 1), wordAt(Entry, 2)});
+	}
+	else if (token == "weight")
+	{
+		m_state.weight = singleAt(Entry, 0);
+	}
+	else if (token == "roundabout")
+	{
+		m_state.roundabout = true;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+namespace
+{
+
+// the sides of the road a word names: left, right, both; none for any other
+std::array<bool, 2> sidesOf(std::string_view const Where)
+{
+	return {Where == "left" || Where == "both", Where == "right" || Where == "both"};
+}
+
+} // namespace
+
+bool road_node::import_side_property(node_entries::Entry const &Entry, std::string const &Label)
+{
+	auto const &token{Entry.property};
+	if (token == "side")
+	{
+		// side <left|right|both> <none|shoulder|sidewalk> <width> <material>
+		auto const &where{wordAt(Entry, 0)};
+		auto const &type{wordAt(Entry, 1)};
+		side_data side;
+		side.width = singleAt(Entry, 2);
+		side.material = fileAt(Entry, 3);
+		side.type = (type == "shoulder" ? side_type::shoulder : type == "sidewalk" ? side_type::sidewalk : side_type::none);
+		if (type != "shoulder" && type != "sidewalk" && type != "none")
 		{
-			// lanes <along the axis> <against the axis>
-			Input.getTokens(2);
-			Input >> m_state.forward >> m_state.backward;
+			ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + Label);
 		}
-		else if (token == "lanesto")
+		auto const sides{sidesOf(where)};
+		for (std::size_t at = 0; at < sides.size(); ++at)
 		{
-			// lanesto <along the axis> <against the axis>
-			Input.getTokens(2);
-			Input >> endlanes[0] >> endlanes[1];
+			if (sides[at])
+				m_state.sides[at] = side;
 		}
-		else if (token == "width")
+		if (where != "left" && where != "right" && where != "both")
 		{
-			Input.getTokens();
-			Input >> m_state.lanewidth;
+			ErrorLog("Bad road: unknown side \"" + where + "\" defined for " + Label);
 		}
-		else if (token == "velocity")
+	}
+	else if (token == "kerb")
+	{
+		m_state.kerbheight = singleAt(Entry, 0);
+	}
+	else if (token == "slope")
+	{
+		// slope <width> <drop>
+		m_state.slope = glm::vec2{singleAt(Entry, 0), singleAt(Entry, 1)};
+	}
+	else if (token == "markings")
+	{
+		auto const &colour{wordAt(Entry, 0)};
+		m_state.markings = (colour == "white" ? marking_colour::white : colour == "orange" ? marking_colour::orange : marking_colour::none);
+		if (colour != "white" && colour != "orange" && colour != "none")
 		{
-			Input.getTokens();
-			Input >> m_state.velocity;
+			ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + Label);
 		}
-		else if (token == "taper")
+	}
+	else if (token == "median")
+	{
+		// median <gap|painted|island> <width at the start> <width at the end> <material>
+		auto const &type{wordAt(Entry, 0)};
+		m_state.median.type = (type == "gap" ? median_type::gap : type == "island" ? median_type::island : median_type::painted);
+		if (type != "gap" && type != "island" && type != "painted")
 		{
-			// taper <at the start> <at the end>
-			Input.getTokens(2);
-			Input >> m_state.taper[0] >> m_state.taper[1];
+			ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + Label);
 		}
-		else if (token == "lane")
+		m_state.median.width = {singleAt(Entry, 1), singleAt(Entry, 2)};
+		m_state.median.material = fileAt(Entry, 3);
+	}
+	else if (token == "medianround")
+	{
+		// medianround <at the start> <at the end>
+		m_state.median.round = {singleAt(Entry, 0), singleAt(Entry, 1)};
+	}
+	else if (token == "kerbs")
+	{
+		// kerbs <left|right|both> <width> <material>
+		auto const &where{wordAt(Entry, 0)};
+		m_state.kerbs = sidesOf(where);
+		if (where != "left" && where != "right" && where != "both")
 		{
-			// lane <lane> <width|velocity> <value>
-			lane_property property;
-			property.lane = Input.getToken<std::string>();
-			property.property = Input.getToken<std::string>();
-			property.value = 0.f;
-			Input.getTokens();
-			Input >> property.value;
-			laneproperties.emplace_back(property);
+			ErrorLog("Bad road: unknown side \"" + where + "\" defined for the kerbs of " + Label);
 		}
-		else if (token == "change")
+		m_state.kerbwidth = singleAt(Entry, 1);
+		m_state.kerbmaterial = fileAt(Entry, 2);
+	}
+	else if (token == "bank")
+	{
+		// bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>
+		auto const &where{wordAt(Entry, 0)};
+		bank_data bank;
+		bank.set = true;
+		bank.width = {singleAt(Entry, 1), singleAt(Entry, 3)};
+		bank.drop = {singleAt(Entry, 2), singleAt(Entry, 4)};
+		auto const sides{sidesOf(where)};
+		for (std::size_t at = 0; at < sides.size(); ++at)
 		{
-			// change <lane> <neighbouring lane> <both|none|ab|ba>
-			change_property property;
-			property.first = Input.getToken<std::string>();
-			property.second = Input.getToken<std::string>();
-			property.mode = Input.getToken<std::string>();
-			changeproperties.emplace_back(property);
+			if (sides[at])
+				m_state.banks[at] = bank;
 		}
-		else if (token == "surface")
+		if (where != "left" && where != "right" && where != "both")
 		{
-			m_state.surface = Input.getToken<std::string>();
-			replace_slashes(m_state.surface);
+			ErrorLog("Bad road: unknown side \"" + where + "\" defined for a bank of " + Label);
 		}
-		else if (token == "surfacetype")
+	}
+	else if (token == "bankmaterial")
+	{
+		m_state.bankmaterial = fileAt(Entry, 0);
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+bool road_node::import_surface_property(node_entries::Entry const &Entry, std::string const &Label)
+{
+	auto const &token{Entry.property};
+	if (token == "surface")
+	{
+		m_state.surface = fileAt(Entry, 0);
+	}
+	else if (token == "surfacetype")
+	{
+		if (auto const &type{wordAt(Entry, 0)}; false == road_surface::from_name(type, m_state.surfacetype))
 		{
-			auto const type{Input.getToken<std::string>()};
-			if (false == road_surface::from_name(type, m_state.surfacetype))
-			{
-				ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + label + ", paved is used instead");
-			}
+			ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + Label + ", paved is used instead");
 		}
-		else if (token == "texlength")
+	}
+	else if (token == "texlength")
+	{
+		m_state.texturelength = singleAt(Entry, 0);
+	}
+	else if (token == "texangle")
+	{
+		// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+		// an angle which isn't a number would make every coordinate of the image one: the image as before
+		if (auto const angle{singleAt(Entry, 0)}; std::isfinite(angle))
+			m_state.textureangle = angle;
+	}
+	else if (token == "friction")
+	{
+		m_state.friction = singleAt(Entry, 0);
+	}
+	else if (token == "environment")
+	{
+		m_state.environment = wordAt(Entry, 0);
+	}
+	else if (token == "rough")
+	{
+		// rough <metres up and down> <metres a wave>
+		m_state.rough = singleAt(Entry, 0);
+		m_state.roughscale = singleAt(Entry, 1);
+		// no more than the panel offers: the vehicles go by the axis, not by the waves
+		m_state.rough = std::isfinite(m_state.rough) ? std::clamp(m_state.rough, 0.f, 0.25f) : 0.f;
+		m_state.roughscale = std::isfinite(m_state.roughscale) ? m_state.roughscale : 0.5f;
+		m_state.roughscale = std::max(0.5f, m_state.roughscale);
+	}
+	else if (token == "barrier")
+	{
+		// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>
+		auto const &text{wordAt(Entry, 0)};
+		if (road_barrier::entry barrier; road_barrier::parse(text, barrier))
 		{
-			Input.getTokens();
-			Input >> m_state.texturelength;
-		}
-		else if (token == "texangle")
-		{
-			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
-			float angle{0.f};
-			Input.getTokens();
-			Input >> angle;
-			// an angle which isn't a number would make every coordinate of the image one: the image as before
-			if (std::isfinite(angle))
-				m_state.textureangle = angle;
-		}
-		else if (token == "side")
-		{
-			// side <left|right|both> <none|shoulder|sidewalk> <width> <material>
-			auto const where{Input.getToken<std::string>()};
-			auto const type{Input.getToken<std::string>()};
-			side_data side;
-			Input.getTokens();
-			Input >> side.width;
-			side.material = Input.getToken<std::string>();
-			replace_slashes(side.material);
-			side.type = (type == "shoulder" ? side_type::shoulder : type == "sidewalk" ? side_type::sidewalk : side_type::none);
-			if (type != "shoulder" && type != "sidewalk" && type != "none")
-			{
-				ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + label);
-			}
-			if (where == "left" || where == "both")
-			{
-				m_state.sides[0] = side;
-			}
-			if (where == "right" || where == "both")
-			{
-				m_state.sides[1] = side;
-			}
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for " + label);
-			}
-		}
-		else if (token == "kerb")
-		{
-			Input.getTokens();
-			Input >> m_state.kerbheight;
-		}
-		else if (token == "slope")
-		{
-			// slope <width> <drop>
-			Input.getTokens(2);
-			Input >> m_state.slope.x >> m_state.slope.y;
-		}
-		else if (token == "markings")
-		{
-			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? marking_colour::white : colour == "orange" ? marking_colour::orange : marking_colour::none);
-			if (colour != "white" && colour != "orange" && colour != "none")
-			{
-				ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + label);
-			}
-		}
-		else if (token == "friction")
-		{
-			Input.getTokens();
-			Input >> m_state.friction;
-		}
-		else if (token == "environment")
-		{
-			m_state.environment = Input.getToken<std::string>();
-		}
-		else if (token == "weight")
-		{
-			Input.getTokens();
-			Input >> m_state.weight;
-		}
-		else if (token == "median")
-		{
-			// median <gap|painted|island> <width at the start> <width at the end> <material>
-			auto const type{Input.getToken<std::string>()};
-			m_state.median.type = (type == "gap" ? median_type::gap : type == "island" ? median_type::island : median_type::painted);
-			if (type != "gap" && type != "island" && type != "painted")
-			{
-				ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + label);
-			}
-			Input.getTokens(2);
-			Input >> m_state.median.width[0] >> m_state.median.width[1];
-			m_state.median.material = Input.getToken<std::string>();
-			replace_slashes(m_state.median.material);
-		}
-		else if (token == "medianround")
-		{
-			// medianround <at the start> <at the end>
-			Input.getTokens(2);
-			Input >> m_state.median.round[0] >> m_state.median.round[1];
-		}
-		else if (token == "kerbs")
-		{
-			// kerbs <left|right|both> <width> <material>
-			auto const where{Input.getToken<std::string>()};
-			m_state.kerbs = {where == "left" || where == "both", where == "right" || where == "both"};
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for the kerbs of " + label);
-			}
-			Input.getTokens();
-			Input >> m_state.kerbwidth;
-			m_state.kerbmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.kerbmaterial);
-		}
-		else if (token == "bank")
-		{
-			// bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>
-			auto const where{Input.getToken<std::string>()};
-			bank_data bank;
-			bank.set = true;
-			Input.getTokens(4);
-			Input >> bank.width[0] >> bank.drop[0] >> bank.width[1] >> bank.drop[1];
-			if (where == "left" || where == "both")
-			{
-				m_state.banks[0] = bank;
-			}
-			if (where == "right" || where == "both")
-			{
-				m_state.banks[1] = bank;
-			}
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for a bank of " + label);
-			}
-		}
-		else if (token == "bankmaterial")
-		{
-			m_state.bankmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.bankmaterial);
-		}
-		else if (token == "roundabout")
-		{
-			m_state.roundabout = true;
-		}
-		else if (token == "rough")
-		{
-			// rough <metres up and down> <metres a wave>
-			Input.getTokens(2);
-			Input >> m_state.rough >> m_state.roughscale;
-			// no more than the panel offers: the vehicles go by the axis, not by the waves
-			m_state.rough = std::isfinite(m_state.rough) ? std::clamp(m_state.rough, 0.f, 0.25f) : 0.f;
-			m_state.roughscale = std::isfinite(m_state.roughscale) ? m_state.roughscale : 0.5f;
-			m_state.roughscale = std::max(0.5f, m_state.roughscale);
-		}
-		else if (token == "barrier")
-		{
-			// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>
-			auto const text{Input.getToken<std::string>()};
-			if (road_barrier::entry barrier; road_barrier::parse(text, barrier))
-			{
-				replace_slashes(barrier.material);
-				m_state.barriers.emplace_back(barrier);
-			}
-			else
-			{
-				ErrorLog("Bad road: barrier \"" + text + "\" defined for " + label + " isn't one, it's left out");
-			}
+			replace_slashes(barrier.material);
+			m_state.barriers.emplace_back(barrier);
 		}
 		else
 		{
-			ErrorLog("Bad road: unknown property: \"" + token + "\" defined for " + label);
+			ErrorLog("Bad road: barrier \"" + text + "\" defined for " + Label + " isn't one, it's left out");
 		}
-		token = Input.getToken<std::string>();
 	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+void road_node::import_from(track_reading::Path const &Axis, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset)
+{
+	auto const label{m_name.empty() ? std::string{"unnamed road"} : "road \"" + m_name + "\""};
+
+	m_state = state{};
+	m_state.axis.place(Axis, Offset);
+
+	pending_data pending;
+	for (auto const &entry : Entries)
+	{
+		if (false == import_lane_property(entry, pending) && false == import_side_property(entry, label) && false == import_surface_property(entry, label))
+		{
+			ErrorLog("Bad road: unknown property: \"" + entry.property + "\" defined for " + label);
+		}
+	}
+	auto const &[laneproperties, changeproperties, endlanes]{pending};
 
 	if (m_state.forward + m_state.backward <= 0)
 	{
@@ -2872,16 +2908,21 @@ std::vector<glm::dvec3> junction_node::state::outline(std::vector<std::vector<gl
 junction_node::junction_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 
 // restores content of the node from provided input stream; reads up to and including the closing 'endjunction'
-void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
+namespace
 {
-	auto const label{m_name.empty() ? std::string{"unnamed junction"} : "junction \"" + m_name + "\""};
 
-	m_state = state{};
-	Input.getTokens(3);
-	Input >> m_state.centre.x >> m_state.centre.y >> m_state.centre.z;
-	m_state.centre = world_geometry::scenery_point( m_state.centre + Offset );
+// a number of an entry of a node which the game reads as a double (singleAt() and the others are with the road above)
+double realAt(node_entries::Entry const &Entry, std::size_t const Place)
+{
+	return std::get<double>(Entry.values[Place]);
+}
+
+} // namespace
+
+// what's said about the arms of a junction may come ahead of them, so it waits until all is read
+struct junction_node::pending_data
+{
 	std::vector<int> stoplines;
-	// what's said about the arms may come ahead of them, so it waits until all is read
 	std::vector<std::pair<int, std::string>> priorities;
 	std::vector<std::pair<int, float>> medians;
 	std::vector<std::pair<int, float>> crosswalks;
@@ -2893,170 +2934,163 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		std::string ways;
 	};
 	std::vector<turn_property> turns;
+};
 
-	auto token{Input.getToken<std::string>()};
-	while (false == token.empty() && token != "endjunction")
+// a property which tells of the arms, kept until all is read; false where the entry is none of these
+bool junction_node::import_arm_property(node_entries::Entry const &Entry, pending_data &Pending)
+{
+	auto const &token{Entry.property};
+	if (token == "stopline")
 	{
-		if (token == "arm")
+		// stopline <number of an arm, counted from 1>
+		Pending.stoplines.emplace_back(wholeAt(Entry, 0));
+	}
+	else if (token == "priority")
+	{
+		// priority <number of an arm, counted from 1> <none|main|yield|stop>
+		Pending.priorities.emplace_back(wholeAt(Entry, 0), wordAt(Entry, 1));
+	}
+	else if (token == "crosswalk")
+	{
+		// crosswalk <number of an arm, counted from 1> <length>
+		Pending.crosswalks.emplace_back(wholeAt(Entry, 0), singleAt(Entry, 1));
+	}
+	else if (token == "cornerbank")
+	{
+		// cornerbank <number of an arm> <width at that road> <drop at that road> <width at the next road> <drop at the next road>
+		road_node::bank_data bank;
+		bank.set = true;
+		bank.width[0] = singleAt(Entry, 1);
+		bank.drop[0] = singleAt(Entry, 2);
+		bank.width[1] = singleAt(Entry, 3);
+		bank.drop[1] = singleAt(Entry, 4);
+		Pending.banks.emplace_back(wholeAt(Entry, 0), bank);
+	}
+	else if (token == "armmedian")
+	{
+		// armmedian <number of an arm, counted from 1> <width>
+		Pending.medians.emplace_back(wholeAt(Entry, 0), singleAt(Entry, 1));
+	}
+	else if (token == "turns")
+	{
+		// turns <number of an arm> <lane leading in, counted from the middle of the road> <letters out of l, s, r>
+		Pending.turns.push_back({wholeAt(Entry, 0), wholeAt(Entry, 1), wordAt(Entry, 2)});
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+// a property of the surface and the corners; false where the entry is none of these
+bool junction_node::import_surface_property(node_entries::Entry const &Entry, std::string const &Label)
+{
+	auto const &token{Entry.property};
+	if (token == "surface")
+	{
+		m_state.surface = fileAt(Entry, 0);
+	}
+	else if (token == "texlength")
+	{
+		m_state.texturelength = singleAt(Entry, 0);
+	}
+	else if (token == "texangle")
+	{
+		// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+		// an angle which isn't a number would make every coordinate of the image one: the image as before
+		if (auto const angle{singleAt(Entry, 0)}; std::isfinite(angle))
+			m_state.textureangle = angle;
+	}
+	else if (token == "markings")
+	{
+		auto const &colour{wordAt(Entry, 0)};
+		m_state.markings = (colour == "white" ? road_node::marking_colour::white : colour == "orange" ? road_node::marking_colour::orange : road_node::marking_colour::none);
+	}
+	else if (token == "side")
+	{
+		// side <none|shoulder|sidewalk> <width> <material>
+		auto const &type{wordAt(Entry, 0)};
+		m_state.side.width = singleAt(Entry, 1);
+		m_state.side.material = fileAt(Entry, 2);
+		m_state.side.type = (type == "shoulder" ? road_node::side_type::shoulder : type == "sidewalk" ? road_node::side_type::sidewalk : road_node::side_type::none);
+		if (type != "shoulder" && type != "sidewalk" && type != "none")
+		{
+			ErrorLog("Bad junction: unknown kind of side \"" + type + "\" defined for " + Label);
+		}
+	}
+	else if (token == "kerb")
+	{
+		m_state.kerbheight = singleAt(Entry, 0);
+	}
+	else if (token == "slope")
+	{
+		// slope <width> <drop>
+		m_state.slope = glm::vec2{singleAt(Entry, 0), singleAt(Entry, 1)};
+	}
+	else if (token == "kerbs")
+	{
+		// kerbs <width> <material>
+		m_state.kerbs = true;
+		m_state.kerbwidth = singleAt(Entry, 0);
+		m_state.kerbmaterial = fileAt(Entry, 1);
+	}
+	else if (token == "bankmaterial")
+	{
+		m_state.bankmaterial = fileAt(Entry, 0);
+	}
+	else if (token == "median")
+	{
+		// median <gap|painted|island> <material>
+		auto const &type{wordAt(Entry, 0)};
+		m_state.median = (type == "gap" ? road_node::median_type::gap : type == "island" ? road_node::median_type::island : road_node::median_type::painted);
+		m_state.medianmaterial = fileAt(Entry, 1);
+	}
+	else if (token == "velocity")
+	{
+		m_state.velocity = singleAt(Entry, 0);
+	}
+	else if (token == "friction")
+	{
+		m_state.friction = singleAt(Entry, 0);
+	}
+	else if (token == "environment")
+	{
+		m_state.environment = wordAt(Entry, 0);
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+void junction_node::import_from(glm::dvec3 const &Centre, std::vector<node_entries::Entry> const &Entries, glm::dvec3 const &Offset)
+{
+	auto const label{m_name.empty() ? std::string{"unnamed junction"} : "junction \"" + m_name + "\""};
+
+	m_state = state{};
+	m_state.centre = world_geometry::scenery_point( Centre + Offset );
+	pending_data pending;
+	for (auto const &entry : Entries)
+	{
+		if (entry.property == "arm")
 		{
 			// arm <position> <direction x z> <lanes in> <lanes out> <lane width>
 			arm_data arm;
-			Input.getTokens(3);
-			Input >> arm.position.x >> arm.position.y >> arm.position.z;
-			arm.position = world_geometry::scenery_point( arm.position + Offset );
-			Input.getTokens(2);
-			Input >> arm.direction.x >> arm.direction.y;
-			Input.getTokens(3);
-			Input >> arm.incoming >> arm.outgoing >> arm.width;
+			arm.position = world_geometry::scenery_point( glm::dvec3{realAt(entry, 0), realAt(entry, 1), realAt(entry, 2)} + Offset );
+			arm.direction = glm::dvec2{realAt(entry, 3), realAt(entry, 4)};
+			arm.incoming = wholeAt(entry, 5);
+			arm.outgoing = wholeAt(entry, 6);
+			arm.width = singleAt(entry, 7);
 			m_state.arms.emplace_back(arm);
 		}
-		else if (token == "surface")
+		else if (false == import_arm_property(entry, pending) && false == import_surface_property(entry, label))
 		{
-			m_state.surface = Input.getToken<std::string>();
-			replace_slashes(m_state.surface);
+			ErrorLog("Bad junction: unknown property: \"" + entry.property + "\" defined for " + label);
 		}
-		else if (token == "texlength")
-		{
-			Input.getTokens();
-			Input >> m_state.texturelength;
-		}
-		else if (token == "texangle")
-		{
-			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
-			float angle{0.f};
-			Input.getTokens();
-			Input >> angle;
-			// an angle which isn't a number would make every coordinate of the image one: the image as before
-			if (std::isfinite(angle))
-				m_state.textureangle = angle;
-		}
-		else if (token == "markings")
-		{
-			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? road_node::marking_colour::white : colour == "orange" ? road_node::marking_colour::orange : road_node::marking_colour::none);
-		}
-		else if (token == "side")
-		{
-			// side <none|shoulder|sidewalk> <width> <material>
-			auto const type{Input.getToken<std::string>()};
-			Input.getTokens();
-			Input >> m_state.side.width;
-			m_state.side.material = Input.getToken<std::string>();
-			replace_slashes(m_state.side.material);
-			m_state.side.type = (type == "shoulder" ? road_node::side_type::shoulder : type == "sidewalk" ? road_node::side_type::sidewalk : road_node::side_type::none);
-			if (type != "shoulder" && type != "sidewalk" && type != "none")
-			{
-				ErrorLog("Bad junction: unknown kind of side \"" + type + "\" defined for " + label);
-			}
-		}
-		else if (token == "kerb")
-		{
-			Input.getTokens();
-			Input >> m_state.kerbheight;
-		}
-		else if (token == "slope")
-		{
-			// slope <width> <drop>
-			Input.getTokens(2);
-			Input >> m_state.slope.x >> m_state.slope.y;
-		}
-		else if (token == "kerbs")
-		{
-			// kerbs <width> <material>
-			m_state.kerbs = true;
-			Input.getTokens();
-			Input >> m_state.kerbwidth;
-			m_state.kerbmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.kerbmaterial);
-		}
-		else if (token == "stopline")
-		{
-			// stopline <number of an arm, counted from 1>; the arms it's for may come later, so the numbers wait
-			int number{0};
-			Input.getTokens();
-			Input >> number;
-			stoplines.emplace_back(number);
-		}
-		else if (token == "priority")
-		{
-			// priority <number of an arm, counted from 1> <none|main|yield|stop>
-			int number{0};
-			Input.getTokens();
-			Input >> number;
-			priorities.emplace_back(number, Input.getToken<std::string>());
-		}
-		else if (token == "crosswalk")
-		{
-			// crosswalk <number of an arm, counted from 1> <length>
-			int number{0};
-			float length{0.f};
-			Input.getTokens(2);
-			Input >> number >> length;
-			crosswalks.emplace_back(number, length);
-		}
-		else if (token == "cornerbank")
-		{
-			// cornerbank <number of an arm> <width at that road> <drop at that road> <width at the next road> <drop at the next road>
-			int number{0};
-			road_node::bank_data bank;
-			bank.set = true;
-			Input.getTokens(5);
-			Input >> number >> bank.width[0] >> bank.drop[0] >> bank.width[1] >> bank.drop[1];
-			banks.emplace_back(number, bank);
-		}
-		else if (token == "bankmaterial")
-		{
-			m_state.bankmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.bankmaterial);
-		}
-		else if (token == "median")
-		{
-			// median <gap|painted|island> <material>
-			auto const type{Input.getToken<std::string>()};
-			m_state.median = (type == "gap" ? road_node::median_type::gap : type == "island" ? road_node::median_type::island : road_node::median_type::painted);
-			m_state.medianmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.medianmaterial);
-		}
-		else if (token == "armmedian")
-		{
-			// armmedian <number of an arm, counted from 1> <width>
-			int number{0};
-			float width{0.f};
-			Input.getTokens(2);
-			Input >> number >> width;
-			medians.emplace_back(number, width);
-		}
-		else if (token == "turns")
-		{
-			// turns <number of an arm> <lane leading in, counted from the middle of the road> <letters out of l, s, r>
-			turn_property property;
-			property.arm = 0;
-			property.lane = 0;
-			Input.getTokens(2);
-			Input >> property.arm >> property.lane;
-			property.ways = Input.getToken<std::string>();
-			turns.emplace_back(property);
-		}
-		else if (token == "velocity")
-		{
-			Input.getTokens();
-			Input >> m_state.velocity;
-		}
-		else if (token == "friction")
-		{
-			Input.getTokens();
-			Input >> m_state.friction;
-		}
-		else if (token == "environment")
-		{
-			m_state.environment = Input.getToken<std::string>();
-		}
-		else
-		{
-			ErrorLog("Bad junction: unknown property: \"" + token + "\" defined for " + label);
-		}
-		token = Input.getToken<std::string>();
 	}
+	auto const &[stoplines, priorities, medians, crosswalks, banks, turns]{pending};
 	for (auto const number : stoplines)
 	{
 		if (number < 1 || number > static_cast<int>(m_state.arms.size()))

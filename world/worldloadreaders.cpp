@@ -237,6 +237,54 @@ std::unique_ptr<Statement> readTrackPoint(std::uint32_t const Form, std::uint32_
 	return std::make_unique<point_statement>(Where, std::move(head), std::move(read));
 }
 
+// a road: its axis as written and its entries
+struct road_values {
+	track_reading::Path axis;
+	std::vector<node_entries::Entry> entries;
+};
+
+class road_statement final : public node_statement<road_values> {
+public:
+	using node_statement::node_statement;
+	void Make(Context &Load) override {
+		static_cast<void>(Load.serializer.LoadRoad(read.axis, read.entries, nodeOf(Load, head, "road"), Load.scratchpad, placeOf(*this)));
+	}
+};
+
+std::unique_ptr<Statement> readRoad(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	auto head{ReadNodeHead(Values)};
+	road_values read;
+	if (false == ReadRoad(Values, read.axis, read.entries))
+		return nullptr;
+	return std::make_unique<road_statement>(Where, std::move(head), std::move(read));
+}
+
+// a junction: its centre as written and its entries
+struct junction_values {
+	glm::dvec3 centre{0.0};
+	std::vector<node_entries::Entry> entries;
+};
+
+class junction_statement final : public node_statement<junction_values> {
+public:
+	using node_statement::node_statement;
+	void Make(Context &Load) override {
+		static_cast<void>(Load.serializer.LoadJunction(read.centre, read.entries, nodeOf(Load, head, "junction"), Load.scratchpad, placeOf(*this)));
+	}
+};
+
+std::unique_ptr<Statement> readJunction(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	auto head{ReadNodeHead(Values)};
+	junction_values read;
+	if (false == ReadJunction(Values, read.centre, read.entries))
+		return nullptr;
+	return std::make_unique<junction_statement>(Where, std::move(head), std::move(read));
+}
+
 // a point of the roads, with its kind
 struct road_point_values {
 	std::string kind;
@@ -401,6 +449,8 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_tracks::power_source_tag, &readPowerSource},
 	    listed_reader{world_source_tracks::sweep_tag, &readSweep},
 	    listed_reader{world_source_tracks::track_point_tag, &readTrackPoint},
+	    listed_reader{world_source_tracks::road_tag, &readRoad},
+	    listed_reader{world_source_tracks::junction_tag, &readJunction},
 	    listed_reader{world_source_tracks::road_point_tag, &readRoadPoint},
 	    listed_reader{world_source_tracks::power_line_tag, &readPowerLine},
 	    listed_reader{world_source_tracks::power_pole_tag, &readPowerPole},

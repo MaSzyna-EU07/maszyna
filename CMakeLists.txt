@@ -1179,6 +1179,7 @@ set(CORE_SOURCES
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
 "world/RoadPointReading.cpp"
+"world/NodeEntries.cpp"
 "world/EtcsBalise.cpp"
 # the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
 "vehicle/etcsroute.cpp"

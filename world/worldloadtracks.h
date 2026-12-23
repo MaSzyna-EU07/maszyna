@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "world/NodeEntries.h"
 #include "world/RoadPointReading.h"
 #include "world/SweepReading.h"
 #include "world/TrackPointDefinition.h"
@@ -56,6 +57,10 @@ bool ReadIsolated(Fields &Values, std::string &Name, std::vector<std::string> &T
 // an entry of the catenary of the form (its kind): its words as catenary_scene_node() takes them from the text, from node to its end word,
 // the ranges written as it writes them
 bool ReadCatenary(Fields &Values, std::uint32_t Form, std::vector<std::string> &Tokens);
+// a road: its axis and its entries, as node_entries::Read() reads them after the axis
+bool ReadRoad(Fields &Values, track_reading::Path &Axis, std::vector<node_entries::Entry> &Entries);
+// a junction: its centre as written and its entries, as node_entries::Read() reads them after the centre
+bool ReadJunction(Fields &Values, glm::dvec3 &Centre, std::vector<node_entries::Entry> &Entries);
 // a point of the roads of any kind (its form), as roadpoint_reading::Read() reads it
 bool ReadRoadPoint(Fields &Values, roadpoint_reading::Statement &Output);
 // a power line and a pole (world/worldsourcetracks.h) as powerline::ReadLine() and powerline::ReadPole() read them with no offset, and

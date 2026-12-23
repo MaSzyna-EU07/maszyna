@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
@@ -29,6 +31,11 @@ inline constexpr std::uint32_t power_source_tag{world_cache::four_cc('T', 'P', '
 // world/TrackPointDefinition.h)
 inline constexpr std::uint32_t sweep_tag{world_cache::four_cc('S', 'W', 'E', 'P')};
 inline constexpr std::uint32_t track_point_tag{world_cache::four_cc('T', 'P', 'N', 'T')};
+// the roads (node ... road <path> ... endroad, world/Road.h), their entries as node_entries::Read() takes them (world/NodeEntries.h)
+inline constexpr std::uint32_t road_tag{world_cache::four_cc('R', 'O', 'A', 'D')};
+// the junctions of the roads (node ... junction ... endjunction, world/Road.h), their entries as node_entries::Read() takes them
+// (world/NodeEntries.h)
+inline constexpr std::uint32_t junction_tag{world_cache::four_cc('J', 'N', 'C', 'T')};
 // the points of the roads (node ... crossing ... endcrossing, spawn, despawn, crosswalk; world/RoadPoint.h), a form each, their
 // entries as roadpoint_reading::Read() takes them (world/RoadPointReading.h)
 inline constexpr std::uint32_t road_point_tag{world_cache::four_cc('R', 'P', 'N', 'T')};
@@ -47,6 +54,12 @@ world_source_record::Type const &TractionType();
 world_source_record::Type const &PowerSourceType();
 world_source_record::Type const &SweepType();
 world_source_record::Type const &TrackPointType();
+world_source_record::Type const &RoadType();
+// the members the values of each property of a road take, in the order of node_entries::RoadProperties
+std::span<std::string_view const> RoadTakes();
+world_source_record::Type const &JunctionType();
+// the members the values of each property of a junction take (node_entries::Takes()), in the order of node_entries::JunctionProperties
+std::span<std::string_view const> JunctionTakes();
 world_source_record::Type const &RoadPointType();
 world_source_record::Type const &PowerLineType();
 world_source_record::Type const &PowerPoleType();

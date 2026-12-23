@@ -523,7 +523,7 @@ TEST_CASE("every word the loader begins a statement with is one the scan knows, 
 	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
 }
 
-TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records but those not made yet") {
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records") {
 	// the kinds state_serializer::deserialize_node() reads, from its source, and the kinds of the points of the roads
 	// (roadpoint_node::is_keyword())
 	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
@@ -550,8 +550,6 @@ TEST_CASE("every kind of a node the loader reads has its end word known to the s
 	REQUIRE(kinds.size() > 25);
 	CHECK(kinds.contains("sweep"));
 	CHECK(kinds.contains("crosswalk"));
-	// the kinds whose statements stay text in a stored file, as no type of records takes them yet: once one does, it goes off this list
-	std::set<std::string, std::less<>> const untyped{"road", "junction"};
 	auto const typed{[](std::string_view const node) {
 		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
 			std::istringstream words{std::string{type->node}};
@@ -565,6 +563,6 @@ TEST_CASE("every kind of a node the loader reads has its end word known to the s
 	for (auto const &node : kinds) {
 		INFO(node);
 		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
-		CHECK(typed(node) != untyped.contains(node));
+		CHECK(typed(node));
 	}
 }
