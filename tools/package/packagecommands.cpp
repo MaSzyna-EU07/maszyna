@@ -70,8 +70,8 @@ std::string checkOut(fs::path const &out, bool const force) {
 	if (fs::is_empty(out, error) && !error)
 		return {};
 	if (false == force)
-		return std::format("the folder \"{}\" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, "
-		                   "or --force, which copies it to \"{}.previous\" first",
+		return std::format(R"(the folder "{}" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, )"
+		                   R"(or --force, which copies it to "{}.previous" first)",
 		                   PathText(out), PathText(out));
 	auto backup{out};
 	backup += ".previous";
@@ -79,7 +79,7 @@ std::string checkOut(fs::path const &out, bool const force) {
 		return std::format("\"{}\" is there already: move it away first", PathText(backup));
 	fs::copy(out, backup, fs::copy_options::recursive, error);
 	if (error)
-		return std::format("\"{}\" can't be copied to \"{}\": {}", PathText(out), PathText(backup), error.message());
+		return std::format(R"("{}" can't be copied to "{}": {})", PathText(out), PathText(backup), error.message());
 	if (fs::exists(backup / "package.eu07", error))
 		fs::rename(backup / "package.eu07", backup / "package.eu07.bak", error);
 	if (error)

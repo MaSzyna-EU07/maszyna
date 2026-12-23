@@ -239,7 +239,7 @@ int writeScenarioText(std::string_view const sceneryFolder, std::string_view con
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
 	auto const written{output.is_open() && output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).good()};
 	if (false == written)
-		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be written to \"{}\"", file, target).c_str());
+		std::fprintf(stderr, "%s\n", std::format(R"(the text of the scenario "{}" can't be written to "{}")", file, target).c_str());
 	fflush(stderr);
 	return written ? 0 : 1;
 }
