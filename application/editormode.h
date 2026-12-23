@@ -301,7 +301,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void brush_line_finish();
 	void draw_brush_line(glm::dvec3 const *Cursor);
 	TAnimModel *place_brush_model(glm::dvec3 const &At, float Scale = 1.0f);
-	void apply_rotation_for_new_node(scene::basic_node *node, int rotation_mode, float fixed_rotation_value);
+	void apply_rotation_for_new_node(scene::basic_node *node, functions_panel::rotation_mode rotation_mode, float fixed_rotation_value);
 	// members
 	state_backup m_statebackup; // helper, cached variables to be restored on mode exit
 	editormode_input m_input;
@@ -1152,7 +1152,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// writes the changes to the files of scenery opened for editing (Ctrl+S)
 	bool save();
 	// places include of specified scenery template at the cursor, in the active layer
-	void place_include(std::string const &File, int RotationMode, float FixedRotation);
+	void place_include(std::string const &File, functions_panel::rotation_mode RotationMode, float FixedRotation);
 	// undo and redo of placing or removing an include: brings removed include back, or removes it
 	void toggle_include(scene::instance_handle Instance);
 	// makes specified include the selected one, 0 clears the selection

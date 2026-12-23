@@ -858,7 +858,7 @@ bool editor_mode::init()
     return m_input.init();
 }
 
-void editor_mode::apply_rotation_for_new_node(scene::basic_node *node, int rotation_mode, float fixed_rotation_value)
+void editor_mode::apply_rotation_for_new_node(scene::basic_node *node, functions_panel::rotation_mode rotation_mode, float fixed_rotation_value)
 {
     if (!node)
         return;
@@ -4502,7 +4502,7 @@ void editor_mode::apply_include()
     }
 }
 
-void editor_mode::place_include(std::string const &File, int const RotationMode, float const FixedRotation)
+void editor_mode::place_include(std::string const &File, functions_panel::rotation_mode const RotationMode, float const FixedRotation)
 {
     if (scene::Layers.empty())
     {

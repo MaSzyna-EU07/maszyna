@@ -145,7 +145,7 @@ class nodebank_panel : public ui_panel
 {
 
   public:
-	enum edit_mode
+	enum class edit_mode
 	{
 		MODIFY,
 		COPY,
@@ -154,6 +154,7 @@ class nodebank_panel : public ui_panel
 		FILL,
 		TRACK
 	};
+	using enum edit_mode;
 	edit_mode mode = MODIFY;
 	bool suppressed{false}; // the field of work has no use for it: not drawn, though it stays open for the others
 
@@ -344,12 +345,13 @@ class functions_panel : public ui_panel
 {
 
   public:
-	enum rotation_mode
+	enum class rotation_mode
 	{
 		RANDOM,
 		FIXED,
 		DEFAULT
 	};
+	using enum rotation_mode;
 	rotation_mode rot_mode = DEFAULT;
 
 	float rot_value = 0.0f;
