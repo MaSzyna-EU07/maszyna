@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/nullrenderer.h"
+#include "rendering/vulkan14/vulkan14weatherdiag.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -1630,6 +1631,7 @@ void vulkan14_renderer::update_info()
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
+	m_infostats += vk14::weatherDiag().text();
 	m_infostats += "\n" + scene_info() + cull_info();
 }
 

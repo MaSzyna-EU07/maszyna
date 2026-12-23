@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
+#include "rendering/vulkan14/vulkan14weatherdiag.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
@@ -399,6 +400,19 @@ void vulkan14_renderer::update_weather()
 	}
 	m_weatherstate.update(m_skylight.atmosphere_weight(), true, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, place);
 	auto const shadows{m_weatherstate.shadows_wanted()};
+	{
+		auto &diag{vk14::weatherDiag()};
+		auto const &block{m_weatherstate.block()};
+		++diag.frames;
+		diag.nofog += ((block.fog_haze.x <= 1e-7f) && (block.fog_ground.x <= 1e-7f)) ? 1 : 0;
+		diag.horizongpu += m_weatherstate.horizon_on_gpu() ? 1 : 0;
+		diag.shadows += shadows ? 1 : 0;
+		diag.haze = block.fog_haze.x;
+		diag.groundfog = block.fog_ground.x;
+		diag.sunshare = block.fog_light.x;
+		diag.height = block.weather_camera.x;
+		diag.atmosphereweight = m_skylight.atmosphere_weight();
+	}
 	if (shadows)
 	{
 		if (weather.shadow_size != Global.gfx_clouds_shadows_size)
@@ -564,6 +578,14 @@ template <class Context> void draw_clouds(Context &ctx, weather_frame const &Fra
 	auto const marched{Frame.state.clouds_marched(cloudscontinue, viewtoworld)};
 	auto const stride{marched.stride};
 	constants.stride = stride;
+	{
+		auto &diag{vk14::weatherDiag()};
+		++diag.cloudpasses;
+		diag.cloudcontinue += cloudscontinue ? 1 : 0;
+		diag.cloudinterleaved += (stride > 1) ? 1 : 0;
+		diag.cloudmove = previousclouds.valid ? glm::length(previousclouds.camera - place) : -1.0;
+		diag.cloudmovemost = std::max(diag.cloudmovemost, diag.cloudmove);
+	}
 	constants.phase = marched.phase;
 	constants.size = weather.view_size;
 	constants.inverse_projection = inverseprojection;
@@ -631,6 +653,15 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 	block.cablamps = Cablamps;
 	block.previous_slicing = glm::vec2{previousfog.slicing.x, previousfog.slicing.z};
 	block.jitter = glm::vec2{jitter.x, jitter.y};
+	{
+		auto &diag{vk14::weatherDiag()};
+		++diag.fogpasses;
+		diag.fogcontinue += fogcontinues ? 1 : 0;
+		diag.fogtemporal += temporal ? 1 : 0;
+		diag.fogoccluded += (Frame.occlusion && fogcontinues) ? 1 : 0;
+		diag.fogmove = previousfog.valid ? glm::length(previousfog.camera - place) : -1.0;
+		diag.fogmovemost = std::max(diag.fogmovemost, diag.fogmove);
+	}
 	if (Frame.occlusion && fogcontinues)
 	{
 		// the texels of the pyramid looked at reach as far as the cells a pixel takes its fog from: three and a half cells, each some
@@ -647,6 +678,10 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 		                   {vk14::storage_image(result.view()), vk14::image_descriptor(ctx.sampling.clamp_linear, history.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::buffer_descriptor(slice.buffer, slice.offset, sizeof(block)),
 		                    Frame.pyramiddescriptor},
 		                   groups(weather.fog_grid.x), groups(weather.fog_grid.y), static_cast<std::uint32_t>(weather.fog_grid.z));
+	}
+	else
+	{
+		++vk14::weatherDiag().injectfailed;
 	}
 	vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 	integrate_constants integrate{};
@@ -696,6 +731,12 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	auto const pyramiddescriptor{occlusion ? vk14::image_descriptor(hidden.sampler, hidden.pyramid, VK_IMAGE_LAYOUT_GENERAL)
 	                                       : vk14::image_descriptor(ctx.sampling.clamp_nearest, weather.coverage_noise->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
 	weather_frame const frame{weather, m_weatherstate, commands, level, pyramid, hidden, pyramiddescriptor, inverseprojection, viewtoworld, projectionview, place, occlusion};
+	{
+		auto &diag{vk14::weatherDiag()};
+		++diag.views;
+		diag.pyramidfresh += (pyramid.frame() + 1 == ctx.framecount) ? 1 : 0;
+		diag.occlusion += occlusion ? 1 : 0;
+	}
 
 	if (m_weatherstate.clouds_drawn() && weather.clouds_color && weather.clouds_depth && weather.clouds_history[0] && weather.clouds_history[1])
 	{
@@ -746,6 +787,13 @@ void vulkan14_renderer::render_sky_weather(glm::mat4 const &Projection, bool con
 			mode = 2;
 			image = weather.panorama.get();
 		}
+	}
+	{
+		auto &diag{vk14::weatherDiag()};
+		diag.skymain += Mainview ? 1 : 0;
+		diag.skymode0 += (mode == 0) ? 1 : 0;
+		diag.skymode1 += (mode == 1) ? 1 : 0;
+		diag.skymode2 += (mode == 2) ? 1 : 0;
 	}
 	// over the sky as it is: (1, source alpha), without the depth
 	auto const glare{draw.glare};
