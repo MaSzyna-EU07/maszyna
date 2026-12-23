@@ -1045,6 +1045,7 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	}
 	else if ((index = merge(entry)) >= 0)
 	{
+		// joined to a record there already
 	}
 	else
 	{

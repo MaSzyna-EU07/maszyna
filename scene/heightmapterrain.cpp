@@ -375,15 +375,15 @@ std::shared_ptr<chunk_data> chunk_data::resampled(float const Spacing, int const
 					if (taps > 0 && ix > 0 && iz > 0 && ix < chunk->cells && iz < chunk->cells)
 					{
 						double sum{0.0};
-						double weights{0.0};
+						double weightSum{0.0};
 						for (int dz = -taps; dz <= taps; ++dz)
 							for (int dx = -taps; dx <= taps; ++dx)
 							{
 								auto const weight{static_cast<double>((taps + 1 - std::abs(dx)) * (taps + 1 - std::abs(dz)))};
 								sum += weight * height_in(Source, x + dx * reach / taps, z + dz * reach / taps);
-								weights += weight;
+								weightSum += weight;
 							}
-						value = sum / weights;
+						value = sum / weightSum;
 					}
 					Target[static_cast<std::size_t>(iz) * chunk->side() + ix] = static_cast<float>(value);
 				}

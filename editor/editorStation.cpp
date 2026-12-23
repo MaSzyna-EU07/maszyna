@@ -469,11 +469,11 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		double line_km{0.0};
 		if (auto const line{kilometrage::line_at(start)}; false == line.empty() && kilometrage::km_at(line, start, line_km))
 			km = line_km * 1000.0;
-		else if (auto const record{switch_store::named(*track)}; record && record->km)
+		else if (auto const record{switch_store::named(*track)}; record && record->km.has_value())
 			km = record->km;
 		else
 			km = alignment_store::chainage_at(start);
-		if (km)
+		if (km.has_value())
 			marks.emplace_back(project(result, start).x, *km);
 	}
 	auto const length{result.chainage.back()};
@@ -497,8 +497,8 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		auto const along{fit_of(false)};
 		auto const against{fit_of(true)};
 		auto const reversed{against.agree > along.agree};
-		auto const &best{reversed ? against : along};
-		if (best.agree * 2 >= marks.size())
+		auto const &chosen{reversed ? against : along};
+		if (chosen.agree * 2 >= marks.size())
 		{
 			if (reversed)
 			{
@@ -506,7 +506,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 				measure();
 			}
 			result.kilometrage = true;
-			result.km = best.origin / 1000.0;
+			result.km = chosen.origin / 1000.0;
 		}
 	}
 	// without the km the station runs from the west to the east, as the map shows it
@@ -1162,7 +1162,7 @@ std::string switch_name(std::string const &Code, int const Number, std::size_t c
 	return result;
 }
 
-std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, options const &Options)
+std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, options const &)
 {
 	std::unordered_map<TTrack const *, std::size_t> unit_of;
 	for (std::size_t index = 0; index < Units.size(); ++index)
@@ -1766,8 +1766,8 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 				continue;
 			signal placed;
 			auto const exit{stopping && (start ? starts : ends)};
-			auto const [track, atend, at, way] = back_from(end.track, end.atend, exit ? signal_drop : kJoint);
-			placed.track = track;
+			auto const [reached, atend, at, way] = back_from(end.track, end.atend, exit ? signal_drop : kJoint);
+			placed.track = reached;
 			placed.point = at;
 			placed.facing = atend ? 1 : -1;
 			placed.side = side_for(Layout, at, atend ? way : -way, placed.facing, taken);
@@ -2371,13 +2371,13 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				{
 					before.node = step.track;
 					before.start = from;
-					if (auto const out{fouling(*step.track, step.path, step.atend)})
+					if (auto const out{fouling(*step.track, step.path, step.atend)}; out.has_value())
 						before.fouling = from - *out;
 				}
 				after.node = step.track;
 				after.start = distances.back();
 				after.fouling.reset();
-				if (auto const out{fouling(*step.track, step.path, false == step.atend)})
+				if (auto const out{fouling(*step.track, step.path, false == step.atend)}; out.has_value())
 					after.fouling = distances.back() + *out;
 			}
 			after.open = before.node == nullptr;
@@ -2501,11 +2501,11 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				{
 					auto const lower{limit_at(bounds[index].second, 1.0, false)};
 					auto const upper{limit_at(bounds[index + 1].first, -1.0, false)};
-					if (auto const length{upper.along - lower.along}; length > part.length)
+					if (auto const between{upper.along - lower.along}; between > part.length)
 					{
 						part.rear = forward ? lower : upper;
 						part.head = forward ? upper : lower;
-						part.length = length;
+						part.length = between;
 					}
 				}
 			part.length = std::max(0.0, part.length);

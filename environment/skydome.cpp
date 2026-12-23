@@ -169,8 +169,7 @@ float CSkyDome::PerezFunctionO1( float const Perezcoeffs[ 5 ], const float Theta
 }
 
 float CSkyDome::PerezFunctionO2( float const Perezcoeffs[ 5 ], const float Icostheta, const float Gamma, const float Cosgamma2, const float Zenithval ) const {
-	// iCosTheta = 1.0f / cosf(theta)
-	// cosGamma2 = SQR( cosf( gamma ) )
+	// Icostheta is the inverse of the cosine of theta, Cosgamma2 the square of the cosine of gamma
 	return Zenithval * ( 1.0f + Perezcoeffs[ 0 ] * std::exp( Perezcoeffs[ 1 ] * Icostheta ) ) * 
 						( 1.0f + Perezcoeffs[ 2 ] * std::exp( Perezcoeffs[ 3 ] * Gamma ) + Perezcoeffs[ 4 ] * Cosgamma2 );
 }
@@ -223,13 +222,7 @@ void CSkyDome::RebuildColors() {
 		// warning : major hack!!! .. i had to do something with values under horizon
 		if ( vertex.y < 0.05f ) vertex.y = 0.05f;
 
-//		from paper:
-//			const float theta = arccos( vertex.y );
-//			const float iCosTheta = 1.0f / cosf( theta );
-//		optimized:
-//			iCosTheta = 
-//				= 1.0f / cosf( arccos( vertex.y ) );
-//				= 1.0f / vertex.y;
+//		the paper takes the inverse of the cosine of theta, theta being the arc cosine of vertex.y: that's the inverse of vertex.y
 		float const icostheta = 1.0f / vertex.y;
 		auto const cosgamma2 = static_cast<float>(std::pow( std::cos( gamma ), 2 ));
 

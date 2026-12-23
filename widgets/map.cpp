@@ -467,8 +467,6 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 
 		glm::vec2 gui_pos = (glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
 
-		TDynamicObject const *veh = vehicle;
-
 		ImVec2 textsize = ImGui::CalcTextSize(label.c_str());
 		ImGui::SetCursorPos(ImVec2(origin.x + gui_pos.x - textsize.x / 2.0f, origin.y + gui_pos.y - textsize.y / 2.0f));
 		ImGui::TextUnformatted(label.c_str());

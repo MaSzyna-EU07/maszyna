@@ -213,7 +213,7 @@ std::vector<span> ViaRun::led(std::size_t const At) const
 	auto const part = [this](std::size_t const From, std::size_t const To) { return cut(run, From, To); };
 	auto const head = [this](std::size_t const To) { return cut(route, 0, To); };
 	auto const tail = [this](std::size_t const From) { return cut(route, From, route.size()); };
-	if (low && high)
+	if (low.has_value() && high.has_value())
 	{
 		auto const from{on(*low)};
 		auto const to{on(*high)};
