@@ -858,6 +858,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	}
 
 	extract_value(MainCtrlPosNo, "MCPN", line, "");
+	// the positions of the controller index RList, and the one after the current is read as well
+	MainCtrlPosNo = std::clamp(MainCtrlPosNo, 0, ResArraySize - 1);
 	extract_value(scndCtrlPosNo, "SCPN", line, "");
 	extract_value(ScndInMain, "SCIM", line, "");
 	extract_value(mainCtrlMaxDirChangePos, "DirChangeMaxPos", line, "");
@@ -1708,6 +1710,7 @@ void physics::Vehicle::LoadFIZ_RList(std::string const &Input)
 {
 
 	extract_value(RlistSize, "Size", Input, "");
+	RlistSize = std::clamp(RlistSize, 0, ResArraySize);
 
 	if (auto const venttype{ToLower(extract_value("RVent", Input))}; venttype == "automatic")
 	{
@@ -1851,6 +1854,10 @@ void physics::Vehicle::LoadFIZ_LightsList(std::string const &Input)
 	extract_value(LightsPosNo, "Size", Input, "");
 	extract_value(LightsWrap, "Wrap", Input, "");
 	extract_value(LightsDefPos, "Default", Input, "");
+	// the positions index the table of the lights, from 1: no file reaches past it
+	auto const capacity{static_cast<int>(std::size(Lights[VehicleEnd::front]))};
+	LightsPosNo = std::clamp(LightsPosNo, 0, capacity);
+	LightsDefPos = std::clamp(LightsDefPos, 1, capacity);
 }
 
 void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
@@ -1859,6 +1866,11 @@ void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
 	extract_value(air.compressor.config.listPositions, "Size", Input, "");
 	extract_value(air.compressor.config.listWraps, "Wrap", Input, "");
 	extract_value(air.compressor.config.listDefaultPosition, "Default", Input, "");
+	// the positions index the table of the factors, whose column 0 is of the compressors without the programmer
+	auto &config{air.compressor.config};
+	auto const last{static_cast<int>(std::size(config.list[0])) - 1};
+	config.listPositions = std::clamp(config.listPositions, 0, last);
+	config.listDefaultPosition = std::clamp(config.listDefaultPosition, 0, last);
 }
 
 void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparameters, std::string const &Prefix, std::string const &Line)

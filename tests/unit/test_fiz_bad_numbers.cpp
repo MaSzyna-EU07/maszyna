@@ -69,3 +69,35 @@ TEST_CASE("fiz bad numbers: a word in SpeedButtons leaves that button its defaul
 	CHECK(logged(log.lines(), R"(Bad data: SpeedButtons "fast")"));
 	CHECK(logged(log.lines(), "40 used instead"));
 }
+
+// a size of a list beyond its table: the positions stay within what the table holds, and the sizes of the game's own vehicles
+// (at most 16 lights, 50 positions of the controller, 64 rows of RList) load as they are
+TEST_CASE("fiz bad numbers: the positions of the lights and of the compressors stay within their tables")
+{
+	for (auto const size : {-3, 40, 2000000000})
+	{
+		CAPTURE(size);
+		vehicle wagon{definition::load("wagon").set("LightsList", "Size", size).set("LightsList", "Default", size).set("CompressorList", "Size", size).set("CompressorList", "Default", size)};
+		CHECK(wagon->LightsPosNo >= 0);
+		CHECK(wagon->LightsPosNo <= 18);
+		CHECK(wagon->LightsDefPos >= 1);
+		CHECK(wagon->LightsDefPos <= 18);
+		CHECK(wagon->air.compressor.config.listPositions >= 0);
+		CHECK(wagon->air.compressor.config.listPositions <= 8);
+		CHECK(wagon->air.compressor.config.listDefaultPosition >= 0);
+		CHECK(wagon->air.compressor.config.listDefaultPosition <= 8);
+	}
+	vehicle wagon{definition::load("wagon").set("LightsList", "Size", 16).set("LightsList", "Default", 4)};
+	CHECK(wagon->LightsPosNo == 16);
+	CHECK(wagon->LightsDefPos == 4);
+}
+
+TEST_CASE("fiz bad numbers: the positions of the controller stay within RList")
+{
+	for (auto const &[given, taken] : {std::pair{-1, 0}, std::pair{50, 50}, std::pair{5000, 63}})
+	{
+		CAPTURE(given);
+		vehicle wagon{definition::load("wagon").set("Cntrl", "MCPN", given)};
+		CHECK(wagon->MainCtrlPosNo == taken);
+	}
+}
