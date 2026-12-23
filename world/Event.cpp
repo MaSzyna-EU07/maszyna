@@ -111,8 +111,8 @@ basic_event::event_conditions::test() const {
         auto const randomroll { static_cast<float>( Random() ) };
         WriteLog(
             std::format( "Test: Random integer - [{:f}] / [{:f}] - {}",
-                randomroll, probability, randomroll > probability ? "Pass" : "Fail" ) );
-        if( randomroll > probability ) {
+                randomroll, chance, randomroll > chance ? "Pass" : "Fail" ) );
+        if( randomroll > chance ) {
             return false;
         }
     }
@@ -1062,7 +1062,7 @@ whois_event::run_() {
                         m_input.flags, m_activator->asName ) );
             }
         }
-        else if( question == whois::question::vehicle_type || question == whois::question::load ) {
+        else if( question == whois::question::vehicle_type || question == whois::question::vehicle_load ) {
             // +16 or +24
             // jeśli pytanie o ładunek
             if( question == whois::question::vehicle_type ) {

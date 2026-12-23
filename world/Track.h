@@ -283,7 +283,6 @@ public:
     // sleepers and switch timbers made of the model set with sleepers3d in eu07.ini, laid where the simulator makes the ballast
     track_sleepers::laid m_sleepers3d;
 
-public:
     using dynamics_sequence = std::deque<TDynamicObject *>;
     using event_sequence = std::vector<std::pair<std::string, basic_event *> >;
 
