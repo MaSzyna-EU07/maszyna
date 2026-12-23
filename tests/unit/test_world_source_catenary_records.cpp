@@ -493,33 +493,3 @@ TEST_CASE("an entry of the catenary in a scenery is a record among the other sta
 	CHECK(census.records.at("catenary skin") == 1);
 	CHECK(census.untyped.empty());
 }
-
-TEST_CASE("the pieces of a stored file of the catenary give the words the parser reads of the text made of it") {
-	world_source_checks::Register();
-	std::string text{"// the catenary of the station\r\nskin siec_trakcyjna/siec_new1\r\n"};
-	for (auto const &entry : allEntries())
-		text += entry + "\r\n";
-	text += "/* a comment */ strange words\r\n";
-	test::scratch_folder const folder{"world_source_catenary_pieces"};
-	auto const stored{folder.path("source/files/tr/siec.txt.eu07")};
-	world_source::write_counts counts;
-	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts, world_source::StoredRecords::made).empty());
-	static_cast<void>(world_source_record::TakeCensus());
-	std::string packed;
-	REQUIRE(world_source::ReadBytes(stored, packed));
-	std::vector<world_source::StoredPiece> pieces;
-	REQUIRE(world_source::StoredFilePieces(packed, pieces).empty());
-	CHECK(std::ranges::count_if(pieces, [](world_source::StoredPiece const &piece) { return piece.record; }) == static_cast<std::ptrdiff_t>(allEntries().size() + 1));
-	std::vector<std::string> words;
-	for (auto const &piece : pieces) {
-		auto const read{piece.record ? piece.words : tokensOf(piece.text)};
-		words.insert(words.end(), read.begin(), read.end());
-	}
-	std::string read;
-	REQUIRE(world_source::ReadStoredFile(stored, read));
-	CHECK(words == tokensOf(read));
-	// a stored file of its bytes as they are holds no records
-	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts).empty());
-	REQUIRE(world_source::ReadBytes(stored, packed));
-	CHECK_FALSE(world_source::StoredFilePieces(packed, pieces).empty());
-}

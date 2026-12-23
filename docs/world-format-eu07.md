@@ -2272,10 +2272,7 @@ Three types:
   record each, as a region file holds them; a file with no record in it, and every other stored file, stays of version 5, its bytes
   as they are. The reader reads both, the records as their statements, the comments at the head of the file in the lead of the first.
   The editor saves a file of the catenary which isn't there into its stored file the same way, and eu07-package opens it as its
-  text, saved with the records made again, as a load makes them. A load with `world.binary.standalone` (not the editor) reads the
-  stored file of version 7 of a directive's file that isn't there straight from its pieces (`world_source::StoredFilePieces()`): the
-  words of the records as their types give them, the texts between them read by the parser, so no text is made of the records; the
-  words are those the parser reads of the text the stored file is made into.
+  text, saved with the records made again, as a load makes them.
 
 Check: unit tests (`test_world_source_catenary_records.cpp`): every type of an entry with every key, as the editor writes it
 (`catenary::write_suspension()` and the others) and as the samples of the tests of the catenary write it, made a record whose
@@ -2283,8 +2280,7 @@ statement `catenary::parse_suspensions()` reads to the same entry, its binary fi
 order, an unknown key, a word not of a choice, a number where the reader compares a word, a value out of range, an end word in
 capitals, an entry the reader reports a fault of); a field edited and checked, a fault between fields and a name which is also a key
 refused; every key the reader takes in the tables; the skin and the directive; a whole file of the catenary as records with its comments at the
-head, its stored file of version 7 read back, stored again the same, and of version 5 without records; the words of the pieces of the
-stored file the same as the parser reads of its text.
+head, its stored file of version 7 read back, stored again the same, and of version 5 without records.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
