@@ -1508,6 +1508,16 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 
 namespace {
 
+// a record of a piece of a file: the statement of a run, not a record of a file of its own (a profile of the rails), which no type of a
+// statement reads. the empty string, or the fault
+std::string read_statement_record(world_source_binary::FieldReader &Fields, world_source_record::Record &Record) {
+	if (auto failure{world_source_record::Read(Fields, Record)}; false == failure.empty())
+		return failure;
+	if (auto const *type{world_source_record::FindType(Record.type)}; type->keyword.empty() && type->node.empty())
+		return std::format("a record of {}, which is no statement", type->name);
+	return {};
+}
+
 // the key in the file, if it was kept for a package of the sources (package::source); 0 otherwise
 std::uint64_t read_key(std::string const &File, std::uint64_t const Source) {
 	std::string text;
@@ -2024,7 +2034,7 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 				if (kind == world_source_record::record_piece) {
 					// a record of version 7: its statement made again of its fields
 					world_source_record::Record record;
-					if (auto failure{world_source_record::Read(fields, record)}; false == failure.empty())
+					if (auto failure{read_statement_record(fields, record)}; false == failure.empty())
 						return failure;
 					run.text += world_source_record::Statement(record);
 					continue;

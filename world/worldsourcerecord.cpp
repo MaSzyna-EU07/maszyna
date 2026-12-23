@@ -856,9 +856,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
 	auto written{writtenWords(statement)};
-	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): the words split only where the game splits them
+	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): where the words split at ';' aren't those the game
+	// reads, those split at the white space alone are tried, taken where the game reads as many. a statement the game splits at ';'
+	// (an event's none; ev1; ev2;) keeps its words as they were
 	if (statement.find(';') != std::string_view::npos) {
-		if (auto whole{writtenWords(statement, "\n\r\t ")}; false == whole.odd && whole.words.size() == readByGame(checker, std::string{statement}).tokens.size())
+		auto const tokens{readByGame(checker, std::string{statement}).tokens.size()};
+		if (auto whole{writtenWords(statement, "\n\r\t ")}; (written.odd || written.words.size() != tokens) && false == whole.odd && whole.words.size() == tokens)
 			written = std::move(whole);
 	}
 	if (written.odd || written.words.empty())
