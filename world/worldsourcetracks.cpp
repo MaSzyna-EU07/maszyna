@@ -1182,7 +1182,10 @@ world_source_record::Type const &SweepType() {
 }
 
 world_source_record::Type const &TrackPointType() {
-	static world_source_record::Type const type{track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent};
+	// its property event is a word which elsewhere begins a statement: nesting, so that Make() doesn't take it for the next statement (the
+	// check of the game's reading still refuses a point it reads past its end)
+	static world_source_record::Type const type{
+	    track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent, nullptr, nullptr, true};
 	return type;
 }
 
