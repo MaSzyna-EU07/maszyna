@@ -36,7 +36,6 @@ using world_source_record::MakeField;
 using world_source_record::Measured;
 using world_source_record::Naming;
 using world_source_record::Optional;
-using world_source_record::Ranged;
 using world_source_record::Record;
 using world_source_record::Scalar;
 using world_source_record::TextValue;
@@ -62,6 +61,26 @@ Value valueOf(Field const &field, std::string const &word) {
 }
 
 std::string const missing{"a value is missing"};
+
+// whether the word has a parameter of a prefab in it, (pN), which the include of a template puts a word in place of
+bool holdsParameter(std::string_view const word) {
+	for (auto at{word.find("(p")}; at != std::string_view::npos; at = word.find("(p", at + 1)) {
+		auto end{at + 2};
+		while (end < word.size() && word[end] >= '0' && word[end] <= '9')
+			++end;
+		if (end > at + 2 && end < word.size() && word[end] == ')')
+			return true;
+	}
+	return false;
+}
+
+// a statement of a template whose word with a parameter the game would pass over as it stands: its record would leave the parameter out,
+// though the word put in its place may be one the game reads
+std::string droppedParameter(std::vector<std::string> const &words, std::vector<std::size_t> const &dropped) {
+	if (std::ranges::any_of(dropped, [&words](std::size_t const place) { return holdsParameter(words[place]); }))
+		return "a parameter of a prefab where the game reads no value as it stands";
+	return {};
+}
 
 // the words of a statement as a reader takes them, up to its end word, which isn't one of them
 class Words {
@@ -175,7 +194,7 @@ constexpr std::array attribute_members{
     Optional(MakeField("word", FieldKind::text, "of fouling1, fouling2: the model; trackbed: the texture of the bed of a switch; uneven, buckle, cwr, bufferstop1, bufferstop2: their values")),
     Optional(MakeField("model", FieldKind::text, "of timbermodel and sleepermodel: the model")),
     Optional(MakeField("skin", FieldKind::text, "of timbermodel and sleepermodel: the skin; none for the textures of the model")),
-    Optional(Ranged(MakeField("end", FieldKind::integer, "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch)"), 1., 3.)),
+    Optional(MakeField("end", FieldKind::integer, "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch); the game passes over another with an error in the log")),
     Optional(MakeField("value", FieldKind::real, "of velocity, velocitystraight (km/h), angle1, angle2, overhead, vradius: the value; blades: the heel; blend: the length; sleepermodel: the frequency")),
     Optional(MakeField("value 2", FieldKind::real, "of blades: the throw")),
     Optional(Measured(MakeField("offset x", FieldKind::real, "of sleepermodel: the offset of the sleepers across the track"), "m")),
@@ -294,7 +313,7 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 		found.groups.push_back(std::move(group));
 	}
 	values.push_back(std::move(found));
-	return {};
+	return droppedParameter(words, dropped);
 }
 
 std::vector<std::string> trackWords(Record const &record) {
@@ -331,18 +350,20 @@ std::vector<std::string> trackWords(Record const &record) {
 	return words;
 }
 
-// a track is visible where its word is vis, invisible whatever else it is
+// a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
 std::string visibleCanonical(std::size_t const place, std::size_t const visible, std::string_view const word) {
-	if (place == visible)
+	if (place == visible && false == holdsParameter(word))
 		return word == "vis" ? "vis" : "unvis";
 	return std::string{word};
 }
 
-// a word the game reads as a number in a way of its own (a stream, which reads "undefined" as 0), at a place where the record holds the
+// a word the game reads as a number in a way of its own (a stream, which reads "undefined" as 0), or a number with an exponent
+// (-7.62939e-005, which the record writes in its fixed form, read as a whole number otherwise), at a place where the record holds the
 // number the game reads of it: that number, as the record writes it
 std::string numberCanonical(std::vector<std::string> (*const words)(Record const &), Record const &record, std::size_t const place, std::string_view const word) {
 	double value{0.};
-	if (world_source_record::PlainNumber(word, value))
+	// a parameter of a prefab stands for the number put in its place, not for the 0 the game reads of it as it stands
+	if ((world_source_record::PlainNumber(word, value) && word.find_first_of("eE") == std::string_view::npos) || holdsParameter(word))
 		return std::string{word};
 	auto const made{words(record)};
 	if (place >= made.size() || false == world_source_record::PlainNumber(made[place], value) || world_source_record::ReadReal(word) != value)
@@ -466,7 +487,7 @@ std::string readTraction(std::vector<std::string> const &words, Record &record, 
 		entries.groups.push_back(std::move(group));
 	}
 	values.push_back(std::move(entries));
-	return {};
+	return droppedParameter(words, dropped);
 }
 
 std::vector<std::string> tractionWords(Record const &record) {
@@ -537,7 +558,7 @@ std::string readPower(std::vector<std::string> const &words, Record &record, std
 		else
 			dropped.push_back(place);
 	}
-	return {};
+	return droppedParameter(words, dropped);
 }
 
 std::vector<std::string> powerWords(Record const &record) {

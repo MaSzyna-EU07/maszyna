@@ -267,6 +267,7 @@ private:
 	bool isCp1250(std::string_view bytes) const;
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
+	void noteRepointed() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
@@ -356,6 +357,8 @@ private:
 	mutable std::optional<RecordIndex> m_records;
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs;
+	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
+	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
 
 } // namespace package_tool

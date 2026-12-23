@@ -1,0 +1,74 @@
+cut short
+from 0: not attached
+  error: Bad file: "piece.btf" is of either unrecognized type or version
+from 60: attached
+  error: Bad file: "piece.btf" is damaged, part of its content may be missing
+  log: Terrain file "piece.btf": 0 section(s), 4 triangle(s)
+from 120: attached
+  error: Bad file: failed to load terrain section from "piece.btf"
+  error: Bad file: failed to load terrain section from "piece.btf"
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+  section at 1500 500, radius 707.106812, 0 blocks to load
+from 360: attached
+  error: Bad file: failed to load terrain section from "piece.btf"
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0 0)
+      (60 1 20) (0 1 0) (1 0)
+      (10 2 80) (0 1 0) (0 1)
+  section at 1500 500, radius 707.106812, 0 blocks to load
+from 831: attached
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0 0)
+      (60 1 20) (0 1 0) (1 0)
+      (10 2 80) (0 1 0) (0 1)
+  section at 1500 500, radius 707.106812, 0 blocks to load
+   whole:
+    rock of file 0, range 0 1.7976931348623157e+308, centre 1726.666667 0 36.666667, radius 37.267799, from 1500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1710 0 20) (0 1 0) (0 0)
+      (1760 0 20) (0 1 0) (1 0)
+      (1710 0 70) (0 1 0) (0 1)
+   cell 2, radius 176.776703
+   opaque:
+    rock of file 0, range 2500 40000, centre 1535 0.833333 45, radius 35.600014, from 1625 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1510 0 20) (0 1 0) (0 0)
+      (1560 0 20) (0 1 0) (1 0)
+      (1510 0 70) (0 1 0) (0 1)
+      (1510 0 70) (0 1 0) (0 1)
+      (1560 0 20) (0 1 0) (1 0)
+      (1560 5 70) (0 1 0) (1 1)
+with 7 in it
+from 111: 9 vertices
+  error: Bad file: failed to load terrain section from "piece.btf", the file was changed
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 119: 12 vertices
+  error: Bad file: terrain section data in "piece.btf" is damaged
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 123: 9 vertices
+  error: Bad file: terrain section data in "piece.btf" is damaged
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 127: 12 vertices
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 223: 9 vertices
+  error: Bad file: terrain section data in "piece.btf" is damaged
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+with ffffffff in it
+from 111: 9 vertices
+  error: Bad file: failed to load terrain section from "piece.btf", the file was changed
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 119: 12 vertices
+  error: Bad file: terrain section data in "piece.btf" is damaged
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+from 123: 9 vertices
+  error: Bad file: terrain section data in "piece.btf" is damaged
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)

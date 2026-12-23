@@ -9515,6 +9515,24 @@ msgstr[0] "Usunięty %zu zdublowany słupek hektometrowy, Ctrl+Z go przywraca"
 msgstr[1] "Usunięte %zu zdublowane słupki hektometrowe, Ctrl+Z je przywraca"
 msgstr[2] "Usuniętych %zu zdublowanych słupków hektometrowych, Ctrl+Z je przywraca"
 
+msgid "%zu hectometre post removed, Ctrl+Z brings it back"
+msgid_plural "%zu hectometre posts removed, Ctrl+Z brings them back"
+msgstr[0] "Usunięty %zu słupek hektometrowy, Ctrl+Z go przywraca"
+msgstr[1] "Usunięte %zu słupki hektometrowe, Ctrl+Z je przywraca"
+msgstr[2] "Usuniętych %zu słupków hektometrowych, Ctrl+Z je przywraca"
+
+msgid "Remove the posts of this line"
+msgstr "Usuń słupki tej linii"
+
+msgid "Removes the hectometre posts along this line, as far each way as they are checked: those standing where this tool puts them with the settings above, and the others with no other track nearer to them, also those not placed with this tool. The posts of other lines stay. One step of undo"
+msgstr "Usuwa słupki hektometrowe wzdłuż tej linii, tak daleko w każdą stronę, jak są sprawdzane: stojące tam, gdzie to narzędzie stawia je przy ustawieniach powyżej, i pozostałe, do których żaden inny tor nie ma bliżej, także te postawione bez tego narzędzia. Słupki innych linii zostają. Jeden krok cofania"
+
+msgid "No hectometre posts of this line to remove"
+msgstr "Nie ma słupków hektometrowych tej linii do usunięcia"
+
+msgid "The hectometre posts can't be removed: their layer is locked or its file can't be written"
+msgstr "Słupków hektometrowych nie można usunąć: ich warstwa jest zablokowana albo nie da się zapisać jej pliku"
+
 msgid "%zu hectometre post placed, Ctrl+Z takes it back"
 msgid_plural "%zu hectometre posts placed, Ctrl+Z takes them back"
 msgstr[0] "Postawiony %zu słupek hektometrowy, Ctrl+Z go usuwa"
@@ -30840,5 +30858,9 @@ msgstr "skład"
 msgctxt "eu07-package"
 msgid "vehicle dynamic"
 msgstr "pojazd"
+
+msgctxt "eu07-package"
+msgid "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch); the game passes over another with an error in the log"
+msgstr "dla blendrails, blendballast i blend: koniec toru, 1, 2 albo 3 (czyli koniec 4 zwrotnicy); inny gra pomija i zapisuje błąd w logu"
 
 # eu07-package: end

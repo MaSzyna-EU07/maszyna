@@ -542,6 +542,7 @@ std::string Document::RepointInstance(std::size_t const instance, std::uint64_t 
 	if (directive.empty())
 		return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
 	world_source_prefab::Note(file, definition);
+	m_repointed.emplace_back(file, definition);
 	return replaceInRun(entry.source, entry.begin, entry.end, directive);
 }
 

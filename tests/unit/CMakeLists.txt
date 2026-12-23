@@ -129,6 +129,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
+	# and which hectometre posts are those of a line
+	"${CMAKE_SOURCE_DIR}/editor/editorHectometrePosts.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# the long rails lying on a row of wagons (test_continuous_load.cpp)
@@ -151,6 +153,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# the lights gathered around the camera and the maps of the sky held back by the scenery, on stand-ins of what they go through
 	# (test_local_lights_characterisation.cpp, test_sky_occlusion_characterisation.cpp)
 	light_stubs.cpp
+	# the lamps of the vehicles, with their submodels (test_air_coupler.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it

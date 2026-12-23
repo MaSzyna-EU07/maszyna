@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "scenery_stubs.h"
+#include "scratch.h"
 
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"
@@ -575,7 +576,7 @@ class Scenery
 {
   public:
 	Scenery(Record &record, std::string const &title, FileTexts const &files, std::string const &root = "root.scn", std::shared_ptr<PackageStore> packages = nullptr)
-	    : record{record}, store{std::move(packages)}, folder{fs::path{EU07_UNIT_TESTS_SCRATCH} / ("scenelayers_save_" + record.name)}
+	    : record{record}, store{std::move(packages)}, folder{test::scratch_path("scenelayers_save_" + record.name)}
 	{
 		record.text += "==== " + title + "\n";
 		fs::remove_all(folder);
@@ -1140,6 +1141,82 @@ TEST_CASE("scenery layers save: the nodes written anew whole")
 		scenery.save("changed again");
 	}
 	compareWithKept(record);
+}
+
+// what the save can't write ---------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+// what the save says of the changes it leaves out, when it writes no file
+std::string leftOut(std::string_view const names)
+{
+	return std::format("Changed nodes left unsaved (their files are included with parameters or more than once): {}", names);
+}
+
+} // namespace
+
+TEST_CASE("scenery layers save: a change which can't be written is told of, whatever the kind of the node")
+{
+	for (auto const &kind : writtenKinds())
+	{
+		CAPTURE(kind.type);
+		auto const entry = [&kind](std::string const &name, double const x) { return "node -1 0 " + name + ' ' + kind.entry(x) + '\n'; };
+		Record record{"left_out", {}};
+		Scenery scenery{record,
+		                kind.type,
+		                {{"root.scn", "include params.scm 7 end\ninclude twice.scm end\ninclude twice.scm end\n"},
+		                 {"params.scm", entry("q1", 1) + entry("q2", 2) + entry("still", 3) + entry("none", 4)},
+		                 {"twice.scm", entry("w1", 1)}}};
+		CHECK(scenery.save("nothing changed").message == "No changes to save");
+
+		change(kind, "q1");
+		kind.remove(nodeNamed<scene::basic_node>("q2"));
+		change(kind, "");
+		change(kind, "w1");
+		auto const result{scenery.save("changed")};
+		CHECK(result.success);
+		CHECK(result.files.empty());
+		CHECK(result.message == leftOut("4, q1, q2, (no name), w1"));
+	}
+}
+
+TEST_CASE("scenery layers save: a model or a memory cell whose change can't be written is told of")
+{
+	auto const cell = [](std::string const &name) { return "node -1 0 " + name + " memcell 5 0 5 none 1 2 none endmemcell\n"; };
+	Record record{"left_out_placed", {}};
+	Scenery scenery{record,
+	                "models and memory cells",
+	                {{"root.scn", "include params.scm 7 end\ninclude twice.scm end\ninclude twice.scm end\n"},
+	                 {"params.scm", modelText("q1") + '\n' + modelText("q2") + '\n' + modelText("still") + '\n' + cell("c1") + cell("c2") + cell("c3")},
+	                 {"twice.scm", modelText("w1") + '\n'}}};
+	CHECK(scenery.save("nothing changed").message == "No changes to save");
+
+	model("q1").location({7.0, 8.0, 9.0});
+	Layers.renamed(&model("q2"));
+	model("q2").m_name = "q2b";
+	model("w1").Angles({0.f, 60.f, 0.f});
+	nodeNamed<TMemCell>("c1").location({6.0, 0.0, 6.0});
+	auto &track{*new TTrack{newNode("t9", 1)}}; // NOSONAR: goes to the table, which owns its items as plain pointers
+	simulation::Paths.insert(&track);
+	nodeNamed<TMemCell>("c2").Track = &track; // its track was given another name
+	nodeNamed<TMemCell>("c2").mark_dirty();
+	nodeNamed<TMemCell>("c3").Track = &track; // not changed
+	auto const result{scenery.save("changed")};
+	CHECK(result.success);
+	CHECK(result.files.empty());
+	CHECK(result.message == leftOut("5, q1, q2b, w1, c1, c2"));
+}
+
+TEST_CASE("scenery layers save: a model which can't be written out of its group is told of once")
+{
+	Record record{"left_out_group", {}};
+	Scenery scenery{record, "a group dissolved", {{"root.scn", "include params.scm 7 end\n"}, {"params.scm", modelText("q1") + '\n'}}};
+	scene::Groups.dissolve(scene::Groups.make({&model("q1")}));
+	auto const result{scenery.save("dissolved")};
+	CHECK(result.files.empty());
+	CHECK(result.message == leftOut("1, q1"));
+	CHECK(scenery.save("nothing more").message == "No changes to save");
 }
 
 // traction and event launchers ------------------------------------------------------------------------------------------------

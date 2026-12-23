@@ -543,3 +543,20 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	CHECK(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
 }
+
+TEST_CASE("a word with quotes inside it and a comment outside them is no word a record holds") {
+	CHECK(world_source_record::QuotedInside(R"(do="a//b"&x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"//x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"/*x*/)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(a//"b")"));
+	// a record of another tool holding one is refused as it is read, so its statement never gets a comment in its middle
+	auto event{made(EventType(), R"(event e1 texture 0 m 1 make:x?do="a"&y none endevent)")};
+	auto &text{event.values[fieldIndex(event, "skin")].items[0]};
+	REQUIRE(std::holds_alternative<std::string>(text));
+	text = std::string{R"(make:x?do="a"//y)"};
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, event);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
+}
