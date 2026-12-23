@@ -115,10 +115,10 @@ if(result EQUAL 0 AND failed EQUAL 0 AND unfinished STREQUAL "")
 	message("Unit tests: ${passed}/${cases} passed (${checks} checks, ${jobs} processes at once)")
 else()
 	message("${reports}")
+	# what the failed ranges wrote themselves, and what ctest saw of one that crashed or didn't start: those left no summary
+	message("${runs}")
 	file(REMOVE "${GAME}")
 	if(NOT unfinished STREQUAL "" OR failed EQUAL 0)
-		# a range that crashed or didn't start left no summary: what ctest saw of it
-		message("${runs}")
 		message(FATAL_ERROR "Unit tests: didn't finish (${result}, ranges: ${unfinished}), see above. -DWITH_TESTS=OFF builds the game without them")
 	endif()
 	message(FATAL_ERROR "Unit tests: ${failed} of ${cases} FAILED, see above. -DWITH_TESTS=OFF builds the game without them")

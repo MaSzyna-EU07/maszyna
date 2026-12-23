@@ -1250,10 +1250,9 @@ TEST_CASE("scenery layers save: a traction wire or a launcher with no name whose
 	                "traction and launchers with no name",
 	                {{"root.scn", "include params.scm 7 end\ninclude params2.scm 7 end\n"}, {"params.scm", tractionText("none") + tractionText("q1")}, {"params2.scm", launcherText("none")}}};
 	CHECK(scenery.save("nothing changed").message == "No changes to save");
-	for (auto *traction : simulation::Traction.sequence())
-		traction->mark_dirty();
-	for (auto *launcher : simulation::Events.launchers())
-		launcher->mark_dirty();
+	nodeNamed<TTraction>("").mark_dirty();
+	nodeNamed<TTraction>("q1").mark_dirty();
+	nodeNamed<TEventLauncher>("").mark_dirty();
 	auto const result{scenery.save("changed")};
 	CHECK(result.success);
 	CHECK(result.files.empty());
