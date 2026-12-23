@@ -1,8 +1,9 @@
 ==== groups
 -- save: made
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
   file root.scn, before the save 295 bytes
   file sub.scm, before the save 134 bytes
   edit root.scn [0, 47) node - 0 ""
@@ -220,8 +221,9 @@
   still changed:
 ==== loose nodes left where they are
 -- save: dissolved
-  saved: Saved: root.scn
+  saved: Saved: root.scn. Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
   log: Scenery save: file "root.scn" updated
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
   file root.scn, before the save 295 bytes
   edit root.scn [238, 262) include - 0 ""
   dropped.scm as it was

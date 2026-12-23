@@ -23,8 +23,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/launcherwords.h"
+#include "world/RailProfileFile.h"
+#include "world/TrackReading.h"
+#include "world/TractionReading.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcetracks.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
 
@@ -228,6 +232,50 @@ bool readPlacement(cParser &parser) {
 	return ended(parser);
 }
 
+// the header of a node as state_serializer::deserialize_node() reads it: the text of its four words, then the words; false where the
+// node isn't of the type
+bool readNodeHeader(cParser &parser, std::string_view const type) {
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	scene::node_data nodedata;
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	return nodedata.type == type;
+}
+
+// a track as TTrack::Load() reads it, up to its endtrack
+bool readTrack(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "track"))
+		return false;
+	track_reading::Statement statement;
+	return track_reading::Read(parser, statement) && parser.getToken<std::string>().empty();
+}
+
+// a span of the catenary as TTraction::Load() reads it, up to its endtraction
+bool readTraction(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "traction"))
+		return false;
+	traction_reading::Statement statement;
+	return traction_reading::Read(parser, glm::dvec3{0.0}, statement) && parser.getToken<std::string>().empty();
+}
+
+// a power source as TTractionPowerSource::Load() reads it, up to its end
+bool readPowerSource(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "tractionpowersource"))
+		return false;
+	traction_reading::PowerSource source;
+	return traction_reading::ReadPowerSource(parser, source) && parser.getToken<std::string>().empty();
+}
+
+// a profile of the rails as TTrack::deserialize_profile() reads its text, to its end
+bool readRailProfile(cParser &parser) {
+	static_cast<void>(rail_profile::ReadText(parser));
+	return true;
+}
+
 } // namespace
 
 void Register() {
@@ -241,6 +289,10 @@ void Register() {
 	world_source_record::SetChecker(world_source_scenery::isolated_tag, &readIsolated);
 	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
 	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
+	world_source_record::SetChecker(world_source_tracks::track_tag, &readTrack);
+	world_source_record::SetChecker(world_source_tracks::traction_tag, &readTraction);
+	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
+	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
 }
 
 } // namespace world_source_checks

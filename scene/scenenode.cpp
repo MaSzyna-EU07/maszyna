@@ -347,6 +347,51 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     return *this;
 }
 
+namespace {
+
+// world space vertices of the triangles of a submodel, with their user data if it has any
+struct SubmodelTriangles {
+    std::vector<world_vertex> vertices;
+    gfx::userdata_array userdata;
+
+    // of the geometry which lists its vertices by their indices
+    void
+    addIndexed( gfx::geometry_handle const &geometry ) {
+
+        auto const &source { GfxRenderer->Vertices( geometry ) };
+        auto const &sourcedata { GfxRenderer->UserData( geometry ) };
+        for( auto const index : GfxRenderer->Indices( geometry ) ) {
+            vertices.emplace_back( source[ index ].to_world() );
+            if( false == sourcedata.empty() ) { userdata.emplace_back( sourcedata[ index ] ); }
+        }
+    }
+
+    // of the geometry which holds every triangle in full
+    void
+    addListed( gfx::geometry_handle const &geometry ) {
+
+        auto const &source { GfxRenderer->Vertices( geometry ) };
+        auto const &sourcedata { GfxRenderer->UserData( geometry ) };
+        for( std::size_t first { 0 }; first + 2 < source.size(); first += 3 ) {
+            auto const vertex1 { source[ first ].to_world() };
+            auto const vertex2 { source[ first + 1 ].to_world() };
+            auto const vertex3 { source[ first + 2 ].to_world() };
+            if( degenerate( vertex1.position, vertex2.position, vertex3.position ) ) { continue; }
+
+            vertices.emplace_back( vertex1 );
+            vertices.emplace_back( vertex2 );
+            vertices.emplace_back( vertex3 );
+            if( false == sourcedata.empty() ) {
+                userdata.emplace_back( sourcedata[ first ] );
+                userdata.emplace_back( sourcedata[ first + 1 ] );
+                userdata.emplace_back( sourcedata[ first + 2 ] );
+            }
+        }
+    }
+};
+
+} // namespace
+
 // imports data from provided submodel
 shape_node &
 shape_node::convert( TSubModel const *Submodel ) {
@@ -362,59 +407,19 @@ shape_node::convert( TSubModel const *Submodel ) {
 
     if( Submodel->m_geometry.handle == null_handle ) { return *this; }
 
-    int vertexcount { 0 };
-    std::vector<world_vertex> importedvertices;
-	gfx::userdata_array importeduserdata;
-	if(!GfxRenderer->Indices(Submodel->m_geometry.handle).empty()){
-		const auto& vertices = GfxRenderer->Vertices(Submodel->m_geometry.handle);
-		const auto& userdatas = GfxRenderer->UserData(Submodel->m_geometry.handle);
-		bool has_userdata = !userdatas.empty();
-		world_vertex vertex;
-		for(const auto index : GfxRenderer->Indices(Submodel->m_geometry.handle)){
-			vertex = vertices[index].to_world();
-			importedvertices.emplace_back(vertex);
-			if (has_userdata)
-				importeduserdata.emplace_back(userdatas[index]);
-		}
-	}
-	else{
-		world_vertex vertex;
-		world_vertex vertex1;
-		world_vertex vertex2;
-		gfx::vertex_userdata userdata;
-		gfx::vertex_userdata userdata1;
-		gfx::vertex_userdata userdata2;
-		const auto& vertices = GfxRenderer->Vertices(Submodel->m_geometry.handle);
-		const auto& userdatas = GfxRenderer->UserData(Submodel->m_geometry.handle);
-		bool has_userdata = !userdatas.empty();
-		for( int i = 0; i < vertices.size(); ++i ) {
-			vertex = vertices[i].to_world();
-			if( has_userdata ) userdata = userdatas[i];
-			if( vertexcount == 0 ) { vertex1 = vertex; userdata1 = userdata; }
-			else if( vertexcount == 1 ) { vertex2 = vertex; userdata2 = userdata; }
-			else if( vertexcount >= 2 ) {
-				if( !degenerate( vertex1.position, vertex2.position, vertex.position ) ) {
-					importedvertices.emplace_back( vertex1 );
-					importedvertices.emplace_back( vertex2 );
-					importedvertices.emplace_back( vertex );
-					if( has_userdata ) {
-						importeduserdata.emplace_back( userdata1 );
-						importeduserdata.emplace_back( userdata2 );
-						importeduserdata.emplace_back( userdata );
-					}
-				}
-				// start a new triangle
-				vertexcount = -1;
-			}
-			++vertexcount;
-		}
-	}
+    SubmodelTriangles imported;
+    if( false == GfxRenderer->Indices( Submodel->m_geometry.handle ).empty() ) {
+        imported.addIndexed( Submodel->m_geometry.handle );
+    }
+    else {
+        imported.addListed( Submodel->m_geometry.handle );
+    }
 
-    if( true == importedvertices.empty() ) { return *this; }
+    if( true == imported.vertices.empty() ) { return *this; }
 
     // assign imported geometry to the node...
-    m_data.vertices.swap( importedvertices );
-	m_data.userdata.swap( importeduserdata );
+    m_data.vertices.swap( imported.vertices );
+    m_data.userdata.swap( imported.userdata );
     // ...and calculate center...
     for( auto const &vertex : m_data.vertices ) {
         m_data.area.center += vertex.position;

@@ -610,11 +610,13 @@ private:
     AirCoupler m_headlamp11; // oswietlenie czolowe - przod
     AirCoupler m_headlamp12;
     AirCoupler m_headlamp13;
-	AirCoupler m_highbeam12;    // dlugie
+	AirCoupler m_highbeam11;    // dlugie
+	AirCoupler m_highbeam12;
 	AirCoupler m_highbeam13;    
     AirCoupler m_headlamp21; // oswietlenie czolowe - tyl
     AirCoupler m_headlamp22;
     AirCoupler m_headlamp23;
+	AirCoupler m_highbeam21;
 	AirCoupler m_highbeam22;
 	AirCoupler m_highbeam23;
     AirCoupler m_headsignal12;
@@ -1255,7 +1257,7 @@ public:
     // a state of its choice, and the pantographs held up or down, whatever the vehicle does with them. nothing is held at first
     enum class part_hold : std::uint8_t { none, off, on, xon };
     enum class pantograph_hold : std::uint8_t { none, down, up };
-    static constexpr std::size_t held_part_total{ 24 };
+    static constexpr std::size_t held_part_total{ 26 };
     // the name of the part, as its submodels are named in the model (headlamp11 for headlamp11_on and the like)
     static char const *held_part_name( std::size_t Part );
     // whether the model of the vehicle has the part

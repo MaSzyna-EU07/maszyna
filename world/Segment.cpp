@@ -23,16 +23,21 @@ http://mozilla.org/MPL/2.0/.
 void
 segment_data::deserialize( cParser &Input, glm::dvec3 const &Offset ) {
 
-    points[ segment_data::point::start ] = LoadPoint( Input ) + Offset;
-    Input.getTokens();
-    Input >> rolls[ 0 ];
-    points[ segment_data::point::control1 ] = LoadPoint( Input );
-    points[ segment_data::point::control2 ] = LoadPoint( Input );
-    points[ segment_data::point::end ] = LoadPoint( Input ) + Offset;
-    Input.getTokens( 2 );
-    Input
-        >> rolls[ 1 ]
-        >> radius;
+    track_reading::Path path;
+    track_reading::ReadPath( Input, path );
+    place( path, Offset );
+}
+
+void
+segment_data::place( track_reading::Path const &Path, glm::dvec3 const &Offset ) {
+
+    points[ segment_data::point::start ] = Path.start + Offset;
+    rolls[ 0 ] = Path.roll1;
+    points[ segment_data::point::control1 ] = Path.control1;
+    points[ segment_data::point::control2 ] = Path.control2;
+    points[ segment_data::point::end ] = Path.end + Offset;
+    rolls[ 1 ] = Path.roll2;
+    radius = Path.radius;
     if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
         // world.planet: the ends go onto the body, and the control vectors turn with the axes of the scenery at their ends
         if( ( points[ segment_data::point::control1 ] == glm::dvec3( 0.0 ) ) && ( points[ segment_data::point::control2 ] == glm::dvec3( 0.0 ) ) ) {
