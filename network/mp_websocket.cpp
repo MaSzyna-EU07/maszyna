@@ -203,8 +203,9 @@ std::vector<uint8_t> build_ws_frame(uint8_t opcode, std::string_view payload)
 		}
 	}
 
-	thread_local std::mt19937 rng{std::random_device{}()};
-	uint32_t const mask_val = rng();
+	// from the system each time: whoever sees some of the masks must not be able to tell the next one (RFC 6455, 10.3)
+	thread_local std::random_device system_random;
+	uint32_t const mask_val = system_random();
 	std::array<uint8_t, 4> const mask{
 	    static_cast<uint8_t>((mask_val >> 24) & 0xFF),
 	    static_cast<uint8_t>((mask_val >> 16) & 0xFF),
@@ -450,7 +451,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		{
 			return;
 		}
-		connected_flag.store(false, std::memory_order_relaxed);
+		connected_flag.store(false);
 		close_transport();
 		push_event(ws_event{ws_event::kind_t::disconnected, std::move(reason), code});
 		io.stop();
@@ -922,7 +923,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		winHttpChunk.resize(65536);
 		if (openWinHttp(host, port) && upgradeWinHttp())
 		{
-			connected_flag.store(true, std::memory_order_relaxed);
+			connected_flag.store(true);
 			push_event(ws_event{ws_event::kind_t::connected, {}, 0});
 			runWinHttpOpen();
 			shutdownWinHttp();
@@ -973,7 +974,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 					return;
 				}
 				self->handshake_timer.cancel();
-				self->connected_flag.store(true, std::memory_order_relaxed);
+				self->connected_flag.store(true);
 				self->push_event(ws_event{ws_event::kind_t::connected, {}, 0});
 				self->read_frame_header();
 			});
@@ -1163,13 +1164,20 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 
 mp_websocket::~mp_websocket()
 {
-	disconnect();
+	try
+	{
+		disconnect();
+	}
+	catch (std::exception const &)
+	{
+		m_impl.reset(); // the thread couldn't be waited for: nothing more to close
+	}
 }
 
 void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 {
 	disconnect();
-	m_connected.store(false, std::memory_order_relaxed);
+	m_connected.store(false);
 	m_impl = std::make_shared<impl>(m_connected, use_tls);
 	if (use_tls && !TlsSupported())
 	{
@@ -1211,7 +1219,7 @@ void mp_websocket::disconnect()
 #else
 		m_impl->closing.store(true);
 #endif
-		m_connected.store(false, std::memory_order_relaxed);
+		m_connected.store(false);
 		// not a shared pointer: the thread may have ended, and what waits in the io of an impl can't hold that impl
 		asio::post(m_impl->io, [impl_ptr = m_impl.get()]() {
 			impl_ptr->close_transport();
@@ -1227,7 +1235,7 @@ void mp_websocket::disconnect()
 
 void mp_websocket::send_text(std::string text)
 {
-	if (!m_impl || !m_connected.load(std::memory_order_relaxed))
+	if (!m_impl || !m_connected.load())
 	{
 		return;
 	}

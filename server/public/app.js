@@ -44,12 +44,17 @@ function showAppView(admin) {
   document.getElementById('currentAdminLogin').textContent = admin.login;
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
-  loadStatus();
-  loadAccounts();
-  loadAdmins();
+  run(loadStatus);
+  run(loadAccounts);
+  run(loadAdmins);
   if (!pollTimer) {
     pollTimer = setInterval(loadStatus, 2000);
   }
+}
+
+// starts one that isn't waited for: a server that doesn't answer is told of in the console only
+function run(load) {
+  load().catch((error) => console.warn(error.message));
 }
 
 async function apiFetch(url, opts) {
@@ -178,7 +183,7 @@ async function toggleRoomMap(scenery) {
       }
     }
   }
-  loadStatus();
+  run(loadStatus);
 }
 
 function setupMapCanvas(canvas, scenery) {
@@ -345,7 +350,7 @@ async function toggleStop(id, active) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ active }),
   });
-  loadStatus();
+  run(loadStatus);
 }
 
 async function kickPlayer(id, login) {
@@ -355,20 +360,20 @@ async function kickPlayer(id, login) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason: 'Wyrzucony przez administratora.' }),
   });
-  loadStatus();
+  run(loadStatus);
 }
 
 async function deleteAccount(id, login) {
   if (!confirm(`Usunąć konto ${login}?`)) return;
   await apiFetch(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  loadAccounts();
-  loadStatus();
+  run(loadAccounts);
+  run(loadStatus);
 }
 
 async function deleteAdmin(id, login) {
   if (!confirm(`Usunąć konto administratora ${login}?`)) return;
   await apiFetch(`/api/admins/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  loadAdmins();
+  run(loadAdmins);
 }
 
 function openEditModal(acc) {
@@ -429,7 +434,7 @@ document.getElementById('createAccountForm').addEventListener('submit', async (e
   }
   showAlert('formAlert', 'Konto zostało utworzone.', false);
   e.target.reset();
-  loadAccounts();
+  run(loadAccounts);
 });
 
 document.getElementById('editAccountForm').addEventListener('submit', async (e) => {
@@ -454,7 +459,7 @@ document.getElementById('editAccountForm').addEventListener('submit', async (e) 
     return;
   }
   closeEditModal();
-  loadAccounts();
+  run(loadAccounts);
 });
 
 document.getElementById('createAdminForm').addEventListener('submit', async (e) => {
@@ -474,7 +479,7 @@ document.getElementById('createAdminForm').addEventListener('submit', async (e) 
   }
   showAlert('adminFormAlert', 'Dodano administratora.', false);
   e.target.reset();
-  loadAdmins();
+  run(loadAdmins);
 });
 
 document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
@@ -496,4 +501,4 @@ document.getElementById('changePasswordForm').addEventListener('submit', async (
   e.target.reset();
 });
 
-checkAuth();
+run(checkAuth);

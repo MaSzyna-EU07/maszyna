@@ -420,7 +420,14 @@ mp_client &mp_client::instance()
 
 mp_client::~mp_client()
 {
-	stop();
+	try
+	{
+		stop();
+	}
+	catch (std::exception const &)
+	{
+		m_running = false; // the game ends, there is nobody left to tell
+	}
 }
 
 void mp_client::start()

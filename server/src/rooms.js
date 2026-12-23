@@ -41,7 +41,7 @@ export function sendBounded(ws, raw, droppable = false) {
 export function normalizeSceneryName(scenery) {
   const normalized = String(scenery ?? '')
     .trim()
-    .replace(/\\/g, '/');
+    .replaceAll('\\', '/');
   if (!normalized) return '';
   const name = path.posix.basename(normalized).toLowerCase();
   // the name of the room goes to the log, the panel and the other players

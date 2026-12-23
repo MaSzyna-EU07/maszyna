@@ -218,7 +218,7 @@ TEST_CASE("mp_protocol: a path says nothing else to the file system or to the pa
 		CHECK_FALSE(network::is_safe_relative_path(path));
 	}
 	// other computers and web pages: opening a UNC path sends the hash of the user's Windows password there
-	for (char const *path : {"\\\\server\\share\\x", "//server/share/x", "a\\\\server\\x", "http://server/x", "file:///c:/x", "\\\\?\\C:\\x", "x/", "x\\"})
+	for (char const *path : {"\\\\server\\share\\x", "//server/share/x", "a\\\\server\\x", "http://server/x", "file:///c:/x", "\\\\?\\C:\\x", "x/", "x\\"}) // NOSONAR(cpp:S5332) the bad paths and addresses the parser has to refuse
 	{
 		CAPTURE(path);
 		CHECK_FALSE(network::is_safe_relative_path(path));
@@ -383,7 +383,7 @@ TEST_CASE("mp_protocol: the server given with --host")
 	CHECK(six->host == "::1");
 	CHECK(six->port.value_or(0) == 42400);
 	CHECK(network::parse_server_address("::1").has_value());
-	for (char const *text : {"", "ws://", "a:0", "a:70000", "a:", "a:12x", "[::1", "a\r\nX-Header: b", "a b", "wss://a@b"})
+	for (char const *text : {"", "ws://", "a:0", "a:70000", "a:", "a:12x", "[::1", "a\r\nX-Header: b", "a b", "wss://a@b"}) // NOSONAR(cpp:S5332) the bad addresses the parser has to refuse
 	{
 		CAPTURE(text);
 		CHECK_FALSE(network::parse_server_address(text).has_value());

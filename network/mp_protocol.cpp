@@ -526,7 +526,7 @@ std::optional<ServerAddress> parse_server_address(std::string_view text)
 		address.scheme = ServerScheme::wss;
 		text.remove_prefix(6);
 	}
-	else if (text.starts_with("ws://"))
+	else if (text.starts_with("ws://")) // NOSONAR(cpp:S5332) only read here, uses_tls() refuses it for another machine
 	{
 		address.scheme = ServerScheme::ws;
 		text.remove_prefix(5);
@@ -677,7 +677,8 @@ nlohmann::json parse_limited(std::string_view const text)
 {
 	size_t values = 0;
 	return nlohmann::json::parse(text, [&values](int const depth, nlohmann::json::parse_event_t const, nlohmann::json const &) {
-		if (depth > limits::jsonDepth || ++values > limits::jsonValues)
+		++values;
+		if (depth > limits::jsonDepth || values > limits::jsonValues)
 		{
 			throw std::length_error("a message too deep or too long"); // NOSONAR: only parse_server_message() catches it
 		}

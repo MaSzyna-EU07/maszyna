@@ -44,10 +44,11 @@ export function tlsFromEnvironment(env, hosts) {
 export function addressKey(ip) {
   const address = String(ip ?? 'unknown').replace(/^::ffff:(?=\d+\.)/i, '');
   if (!net.isIPv6(address)) return address;
-  const [head, tail] = address.split('%')[0].split('::');
+  const plain = address.split('%')[0];
+  const [head, tail = ''] = plain.split('::');
   const first = head ? head.split(':') : [];
   const last = tail ? tail.split(':') : [];
-  const missing = tail === undefined ? 0 : Math.max(0, 8 - first.length - last.length);
+  const missing = plain.includes('::') ? Math.max(0, 8 - first.length - last.length) : 0;
   const groups = [...first, ...new Array(missing).fill('0'), ...last].slice(0, 4);
   return `${groups.map((group) => Number.parseInt(group, 16).toString(16)).join(':')}::/64`;
 }

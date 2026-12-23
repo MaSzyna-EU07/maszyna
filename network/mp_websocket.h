@@ -57,7 +57,7 @@ public:
 	// what came, in order; of what takes more than max_bytes the rest stays for the next call
 	std::vector<ws_event> poll_events(size_t max_bytes);
 
-	bool is_connected() const noexcept { return m_connected.load(std::memory_order_relaxed); }
+	bool is_connected() const noexcept { return m_connected.load(); }
 	// whether this build can connect to wss:// (Windows: WinHTTP; elsewhere: OpenSSL, CMake option WITH_MULTIPLAYER_OPENSSL).
 	// without it connect() with use_tls refuses at once, with a disconnected event of code 1015
 	static bool TlsSupported() noexcept;
