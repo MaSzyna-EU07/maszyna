@@ -79,7 +79,7 @@ if(NOT ctest)
 	find_program(ctest NAMES ctest REQUIRED)
 endif()
 execute_process(
-	COMMAND "${ctest}" --parallel ${jobs} --no-tests=error
+	COMMAND "${ctest}" --parallel ${jobs} --no-tests=error --output-on-failure
 	WORKING_DIRECTORY "${shard_folder}"
 	RESULT_VARIABLE result
 	OUTPUT_VARIABLE runs
