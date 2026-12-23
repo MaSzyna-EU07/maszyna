@@ -10,9 +10,16 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
+#include "scene/nodewords.h"
+
+namespace world_load {
+class Fields;
+}
 
 // the types of the records of the source packages (docs/world-format-eu07.md, section 13, "Records") of what a scenery is built of: the
 // model instances (node ... model ... endmodel, TAnimModel::Load()), the triangles (node ... triangles ... endtri) and the lines
@@ -45,5 +52,16 @@ world_source_record::Type const &PlacementType();
 world_source_record::Type const &AreaType();
 world_source_record::Type const &HeightmapTerrainType();
 world_source_record::Type const &ConditionType();
+
+// the values of a record of the triangles and of the lines past the head of the node (its ranges and its name), and of a terrain and a
+// heightmap_terrain directive, read through world_load::Fields as the text way reads their words (scene::node_words::ReadShape(),
+// ReadLines(), state_serializer::deserialize_terrain(), deserialize_heightmapterrain()): the same values, bit for bit. what they're
+// read into goes to the code the text goes to (scene::shape_node::make(), scene::lines_node::make(), state_serializer::LoadTerrain(),
+// LoadHeightmapTerrain()). ReadShapeSource() is false for a colour of the material none of its words names
+bool ReadShapeSource(world_load::Fields &values, scene::node_words::ShapeSource &shape);
+void ReadLinesSource(world_load::Fields &values, scene::node_words::LinesSource &lines);
+// the files in lower case, and the words as written
+std::vector<std::string> ReadTerrainFiles(world_load::Fields &values);
+std::vector<std::string> ReadHeightmapWords(world_load::Fields &values);
 
 } // namespace world_source_scenery

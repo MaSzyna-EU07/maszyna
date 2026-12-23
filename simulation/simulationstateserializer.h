@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <string_view>
 #include <vector>
 
 namespace simulation {
@@ -167,6 +168,15 @@ public:
 	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the shapes, the lines and the terrain of the values read, from the text or from a record (world/worldload.h), as the text way
+	// makes them: File, the file the shape is written in (its terrain, the switches left out); Place, where the lines are, for the log;
+	// Input, the parser of the text, which the tape being recorded follows and which reads the text terrain files (.txtf, .btf) named;
+	// a record has none, and its terrain names none of these
+	void LoadShape( scene::node_words::ShapeSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view File );
+	void LoadLines( scene::node_words::LinesSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view Place );
+	void LoadTerrain( std::vector<std::string> const &Files, scene::scratch_data &Scratchpad, cParser *Input );
+	// the heightmap terrain by the words of its directive: its name the first of them
+	void LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input );
 	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
 	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
