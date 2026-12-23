@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/weatherphysics.h"
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <optional>
 #include <ostream>
@@ -48,7 +49,7 @@ struct global_settings {
 	/// <summary>
 	/// Mapa z watkami w formacie <std::string nazwa, std::thread watek>
 	/// </summary>
-	std::map<std::string, std::thread> threads = {};
+	std::map<std::string, std::thread, std::less<>> threads = {};
     bool shiftState{ false }; //m7todo: brzydko
     bool ctrlState{ false };
     bool altState{ false };
@@ -391,7 +392,8 @@ struct global_settings {
     struct shadowtune_t {
         unsigned int map_size{ 2048 };
         float range{ 250.f };
-    } shadowtune;
+    };
+    shadowtune_t shadowtune;
     struct reflectiontune_t {
         // how often the environment map (the sky and the clouds around the camera, the reflection of what the screen space
         // reflections and the ray tracing don't find) is drawn anew
@@ -400,7 +402,8 @@ struct global_settings {
         int fidelity{ 2 };
         float range_instances{ 750.f };
         float range_vehicles{ 250.f };
-    } reflectiontune;
+    };
+    reflectiontune_t reflectiontune;
     float AnisotropicFiltering{ 8.f }; // requested level of anisotropic filtering. TODO: move it to renderer object
     float FieldOfView{ 45.f }; // vertical field of view for the camera. TODO: move it to the renderer
     bool EditorOrtho{ false };
@@ -526,7 +529,7 @@ struct global_settings {
     std::array<int, 7> iPoKeysPWM { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
     uart_input::conf_t uart_conf;
-    std::map<std::string, bool *> uartfeatures_map = {
+    std::map<std::string, bool *, std::less<>> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
         {"train", &uart_conf.trainenable},
@@ -965,8 +968,8 @@ struct global_settings {
     // the light of the sun coming in through the windows of the low poly interiors of the vehicles and of the cab without its probe,
     // bounced around them, as a share of the light of the sun on a surface facing it; 0 for none
     float gfx_interior_bounce { 0.1f };
-    // the water of the scenery (the materials of the water shader, opengl 4.6 and vulkan, shaders/*/water_surface.glsl): rippled by
-    // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
+    // the water of the scenery (the materials of the water shader, opengl 4.6 and vulkan, water_surface.glsl in shaders/ogl46 and
+    // shaders/vk14): rippled by layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
     // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
@@ -1221,9 +1224,10 @@ global_settings::export_as_text( std::ostream &Output, std::string_view const Ke
 // the models of physics.collisions by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
 // monitor
 inline global_settings::collision_model collision_model_of( std::string_view const Name ) {
-    if( Name == "old" ) { return global_settings::collision_model::old; }
-    if( Name == "monitor" ) { return global_settings::collision_model::monitor; }
-    return global_settings::collision_model::physical;
+    using enum global_settings::collision_model;
+    if( Name == "old" ) { return old; }
+    if( Name == "monitor" ) { return monitor; }
+    return physical;
 }
 inline std::string_view name_of( global_settings::collision_model const Model ) {
     switch( Model ) {
@@ -1235,9 +1239,10 @@ inline std::string_view name_of( global_settings::collision_model const Model ) 
 // the modes of physics.bufferstops by their names in eu07.ini: auto, off (or no), marked (the default, also for a name it
 // doesn't know)
 inline global_settings::bufferstop_mode bufferstop_mode_of( std::string_view const Name ) {
-    if( Name == "auto" ) { return global_settings::bufferstop_mode::automatic; }
-    if( Name == "off" || Name == "no" ) { return global_settings::bufferstop_mode::off; }
-    return global_settings::bufferstop_mode::marked;
+    using enum global_settings::bufferstop_mode;
+    if( Name == "auto" ) { return automatic; }
+    if( Name == "off" || Name == "no" ) { return off; }
+    return marked;
 }
 inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
     switch( Mode ) {
@@ -1249,16 +1254,18 @@ inline std::string_view name_of( global_settings::bufferstop_mode const Mode ) {
 // the models of physics.derailment by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
 // off or no, monitor
 inline global_settings::derailment_model derailment_model_of(std::string_view const Name) {
-    if( Name == "old" ) { return global_settings::derailment_model::old; }
-    if( Name == "off" || Name == "no" ) { return global_settings::derailment_model::off; }
-    if( Name == "monitor" ) { return global_settings::derailment_model::monitor; }
-    return global_settings::derailment_model::physical;
+    using enum global_settings::derailment_model;
+    if( Name == "old" ) { return old; }
+    if( Name == "off" || Name == "no" ) { return off; }
+    if( Name == "monitor" ) { return monitor; }
+    return physical;
 }
 inline std::string_view name_of( global_settings::derailment_model const Model ) {
+    using enum global_settings::derailment_model;
     switch( Model ) {
-        case global_settings::derailment_model::old: { return "old"; }
-        case global_settings::derailment_model::off: { return "off"; }
-        case global_settings::derailment_model::monitor: { return "monitor"; }
+        case old: { return "old"; }
+        case off: { return "off"; }
+        case monitor: { return "monitor"; }
         default: { return "new"; }
     }
 }
