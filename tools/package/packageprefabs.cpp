@@ -9,12 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packageprefabs.h"
+#include "tools/package/packagedocument.h"
 #include "tools/package/packageevents.h"
 
 #include <algorithm>
 #include <cctype>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <sstream>
@@ -102,6 +104,69 @@ bool holds(std::string_view const text, std::string_view const lowerPart) {
 	return world_source_record::Lowered(text).find(lowerPart) != std::string::npos;
 }
 
+// a word the parser reads as one: no break, quote or comment anywhere in it, and not the end of the directive nor another directive (the
+// parser expands an include among the parameters)
+bool isDirectiveWord(std::string_view const word) {
+	auto const lowered{world_source_record::Lowered(word)};
+	return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && word.find("//") == std::string_view::npos && word.find("/*") == std::string_view::npos && lowered != "end" && lowered != "include";
+}
+
+// whether the statement would be one with the text before it: its last word goes on, or its comment to the end of the line
+bool isGlued(std::string_view const before, std::string_view const statement) {
+	if (before.empty() || statement.starts_with('\n') || statement.starts_with("\r\n"))
+		return false;
+	constexpr std::string_view separators{" \t\r\n;"};
+	auto const apart{separators.find(before.back()) != std::string_view::npos || statement.starts_with("//") || statement.starts_with("/*") || (false == statement.empty() && separators.find(statement.front()) != std::string_view::npos)};
+	return false == apart || EndsInLineComment(before);
+}
+
+// the records of the body as they may go into a template: their comments closed, each statement apart from what is before it. the reason
+// why one can't
+std::string mendRecords(world_source_prefab_records::Body &body) {
+	std::string before;
+	for (auto &piece : body.pieces) {
+		if (false == piece.record.has_value()) {
+			if (false == piece.text.empty())
+				before = piece.text;
+			continue;
+		}
+		auto &record{*piece.record};
+		auto fault{world_source_record::Check(record)};
+		if (fault.empty())
+			fault = MendComments(record.lead);
+		if (false == fault.empty())
+			return std::format("{} {}: {}", RecordKind(record), RecordName(record), fault);
+		if (isGlued(before, world_source_record::Statement(record)))
+			record.lead.insert(0, "\n");
+		before = world_source_record::Statement(record);
+	}
+	return {};
+}
+
+std::string declaredFault(std::vector<world_source_prefab::Declaration> const &parameters) {
+	for (auto const &declaration : parameters) {
+		if (declaration.number == 0 || declaration.number > world_source_prefab::parameter_limit)
+			return std::format("(p{}) is past the {} parameters a definition has at most", declaration.number, world_source_prefab::parameter_limit);
+		if (declaration.fallback.has_value() && false == isDirectiveWord(*declaration.fallback))
+			return std::format("the value for none of (p{}) has to be one word (no white space, ;, quote or comment, not end nor include)", declaration.number);
+	}
+	return {};
+}
+
+std::vector<std::uint32_t> recordTypes(world_source_prefab_records::Body const &body) {
+	std::vector<std::uint32_t> types;
+	for (auto const &piece : body.pieces) {
+		if (piece.record.has_value())
+			types.push_back(piece.record->type);
+	}
+	return types;
+}
+
+// each text through the conversion; false if one fails
+bool convertPieces(world_source_prefab_records::Body &body, std::function<bool(std::string &)> const &convert) {
+	return std::ranges::all_of(body.pieces, [&convert](world_source_record::Piece &piece) { return convert(piece.text) && (false == piece.record.has_value() || ConvertWords(*piece.record, convert)); });
+}
+
 } // namespace
 
 std::vector<InstanceEntry> ScanInstances(std::vector<EventSource> const &sources) {
@@ -177,14 +242,7 @@ std::string Expanded(world_source_prefab::Definition const &definition, std::vec
 }
 
 std::string DirectiveText(std::string_view const file, std::vector<std::string> const &parameters) {
-	// a word the parser reads as one: no break, quote or comment anywhere in it, and not the end of the directive nor another directive
-	// (the parser expands an include among the parameters)
-	if (auto const plain{[](std::string_view const word) {
-		    auto const lowered{world_source_record::Lowered(word)};
-		    return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && word.find("//") == std::string_view::npos &&
-		           word.find("/*") == std::string_view::npos && lowered != "end" && lowered != "include";
-	    }};
-	    false == plain(file) || false == std::ranges::all_of(parameters, plain))
+	if (false == isDirectiveWord(file) || false == std::ranges::all_of(parameters, isDirectiveWord))
 		return {};
 	auto text{std::format("include {}", file)};
 	for (auto const &parameter : parameters)
@@ -240,12 +298,50 @@ std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view c
 	return uses;
 }
 
+bool ShowBody(world_source_prefab_records::Body &body) {
+	auto const show{[](std::string &text) {
+		text = Cp1250ToUtf8(text);
+		return true;
+	}};
+	auto const cp1250{false == IsDataUtf8(world_source_prefab_records::TemplateBytes(body))};
+	// what is declared isn't in the bytes of the template: each by its own letters
+	for (auto &declaration : body.parameters) {
+		if (false == IsDataUtf8(declaration.name))
+			show(declaration.name);
+		if (declaration.fallback.has_value() && false == IsDataUtf8(*declaration.fallback))
+			show(*declaration.fallback);
+	}
+	return cp1250 && convertPieces(body, show);
+}
+
+bool Cp1250Body(world_source_prefab_records::Body &body) {
+	auto const convert{[](std::string &text) {
+		std::string bytes;
+		if (false == Utf8ToCp1250(text, bytes))
+			return false;
+		text = std::move(bytes);
+		return true;
+	}};
+	return std::ranges::all_of(body.parameters, [&convert](world_source_prefab::Declaration &declaration) { return convert(declaration.name) && (false == declaration.fallback.has_value() || convert(*declaration.fallback)); }) &&
+	       convertPieces(body, convert);
+}
+
 std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name) {
 	if (sceneryFolder.empty())
 		return "the package isn't in the folder source/ of a folder of sceneries, which the store of the prefabs is in";
+	if (auto fault{declaredFault(body.parameters)}; false == fault.empty())
+		return fault;
+	auto mended{body};
+	if (auto fault{mendRecords(mended)}; false == fault.empty())
+		return fault;
 	world_source_prefab::Definition definition;
-	if (auto const failure{world_source_prefab_records::MakeEdited(body, &world_source_prefab::Noted, definition)}; false == failure.empty())
+	if (auto const failure{world_source_prefab_records::MakeEdited(mended, &world_source_prefab::Noted, definition)}; false == failure.empty())
 		return std::format("no definition can be made of it: {}", failure);
+	// read back as the load reads it: the same records, no statement gone nor another begun (an end word or a comment in a value)
+	auto const read{world_source_prefab_records::MakeBody(definition)};
+	static_cast<void>(world_source_record::TakeCensus());
+	if (recordTypes(read) != recordTypes(mended))
+		return "the game would read its statements otherwise than the records here (a value holding a word which ends the statement, or a comment)";
 	name = world_source_prefab::Name(definition);
 	auto const store{fs::path{world_source_prefab::StoreName((sceneryFolder / "").generic_string(), name)}};
 	std::error_code error;

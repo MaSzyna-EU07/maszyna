@@ -119,6 +119,32 @@ bool holds(std::string_view const text, std::string_view const lowerPart) {
 
 } // namespace
 
+std::string MendComments(std::string &comments) {
+	std::size_t at{0};
+	while (at < comments.size()) {
+		auto const rest{std::string_view{comments}.substr(at)};
+		if (rest.starts_with("//")) {
+			auto const end{rest.find('\n')};
+			if (end == std::string_view::npos) {
+				comments += '\n';
+				return {};
+			}
+			at += end + 1;
+		}
+		else if (rest.starts_with("/*")) {
+			auto const end{rest.find("*/", 2)};
+			if (end == std::string_view::npos)
+				return "a comment isn't closed: /* needs its */";
+			at += end + 2;
+		}
+		else if (std::string_view{" \t\r\n;"}.find(rest.front()) == std::string_view::npos)
+			return "the comment has a text which is no comment: start each line with //";
+		else
+			++at;
+	}
+	return {};
+}
+
 std::string RecordName(Record const &record) {
 	auto const *form{world_source_record::FormOf(record)};
 	if (form == nullptr)

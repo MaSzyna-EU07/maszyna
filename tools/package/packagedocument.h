@@ -204,6 +204,11 @@ public:
 	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
 	// string on success, the reason why nothing changed otherwise
 	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
+	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
+	// changes where one of them can't be
+	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
+	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 

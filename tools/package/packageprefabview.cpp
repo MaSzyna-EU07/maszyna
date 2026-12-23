@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cfloat>
 #include <format>
+#include <iterator>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -65,12 +66,12 @@ std::string valuesText(std::vector<std::string> const &values) {
 } // namespace
 
 void PrefabView::Reset() {
+	resetInstance();
+	openTemplate({}, nullptr);
+}
+
+void PrefabView::resetInstance() {
 	m_selected.reset();
-	m_template.clear();
-	m_body.reset();
-	m_saved.reset();
-	m_uses.reset();
-	m_chosen.clear();
 	m_original.clear();
 	m_values.clear();
 	m_preview.clear();
@@ -81,7 +82,7 @@ void PrefabView::Reset() {
 }
 
 void PrefabView::selectInstance(Document const &document, std::size_t const instance) {
-	Reset();
+	resetInstance();
 	m_selected = instance;
 	auto const &entry{document.Prefabs().Instances()[instance]};
 	for (auto const &value : entry.parameters)
@@ -92,6 +93,7 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 	if (false == info.definition.has_value())
 		return;
 	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
+	static_cast<void>(ShowBody(*m_instanceBody));
 	if (m_values.size() < info.parameters.size())
 		m_values.resize(info.parameters.size());
 }
@@ -162,20 +164,29 @@ std::optional<ViewStatus> PrefabView::Draw(Document &document, float const botto
 void PrefabView::SelectTemplate(Document const &document, std::string_view const file) {
 	auto const part{world_source_record::Lowered(file)};
 	auto const &files{document.Prefabs().Files()};
-	auto const found{std::ranges::find_if(files, [&part](std::string const &each) { return world_source_record::Lowered(each).find(part) != std::string::npos; })};
-	m_template = found == files.end() ? std::string{} : *found;
+	auto found{std::ranges::find(files, file)};
+	if (found == files.end())
+		found = std::ranges::find_if(files, [&part](std::string const &each) { return world_source_record::Lowered(each).find(part) != std::string::npos; });
+	openTemplate(found == files.end() ? std::string{} : *found, &document);
+}
+
+void PrefabView::openTemplate(std::string file, Document const *document) {
+	m_template = std::move(file);
 	m_body.reset();
 	m_saved.reset();
 	m_uses.reset();
 	m_chosen.clear();
+	m_askedTemplate.reset();
 	m_bodyRecord = 0;
-	if (m_template.empty())
+	if (m_template.empty() || document == nullptr)
 		return;
-	if (auto const &info{document.Prefabs().Template(m_template)}; info.definition.has_value()) {
+	if (auto const &info{document->Prefabs().Template(m_template)}; info.definition.has_value()) {
 		m_originalBody = world_source_prefab_records::MakeBody(*info.definition);
+		// a template of ASCII takes the encoding of its package, as its runs do
+		m_cp1250 = ShowBody(m_originalBody) || document->TextIsCp1250(info.definition->bytes);
 		m_body = m_originalBody;
 	}
-	m_chosen.assign(document.Prefabs().Instances().size(), 0);
+	m_chosen.assign(document->Prefabs().Instances().size(), 0);
 }
 
 void PrefabView::drawTemplates(Document const &document, float const bottom) {
@@ -190,17 +201,43 @@ void PrefabView::drawTemplates(Document const &document, float const bottom) {
 			clicked = file;
 	}
 	ImGui::EndChild();
-	if (clicked.has_value())
-		SelectTemplate(document, *clicked);
+	if (clicked.has_value() && *clicked != m_template && DefinitionPending()) {
+		m_askedTemplate = std::move(clicked);
+		ImGui::OpenPopup("Definition not saved");
+	}
+	else if (clicked.has_value() && *clicked != m_template)
+		openTemplate(std::move(*clicked), &document);
+	drawTemplateQuestion(document);
+}
+
+void PrefabView::drawTemplateQuestion(Document const &document) {
+	if (false == ImGui::BeginPopupModal("Definition not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted("The definition is edited and not saved as a new one. Drop the changes and open the other template?");
+	auto const drop{ImGui::Button("Drop them")};
+	ImGui::SameLine();
+	auto const keep{ImGui::Button("Keep editing")};
+	if (drop && m_askedTemplate.has_value())
+		openTemplate(std::move(*m_askedTemplate), &document);
+	if (drop || keep) {
+		m_askedTemplate.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (false == m_body.has_value())
 		return std::nullopt;
+	auto body{*m_body};
+	if (m_cp1250 && false == Cp1250Body(body))
+		return ViewStatus{"The definition isn't saved: its text is of Windows-1250, which has no character of the edit.", true};
 	std::uint64_t name{0};
-	if (auto const failure{StoreDefinition(document.SceneryFolder(), *m_body, name)}; false == failure.empty())
+	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The definition isn't saved: {}", failure), true};
 	m_saved = name;
+	// what is edited from now on is a change of the one saved
+	m_originalBody = *m_body;
 	return ViewStatus{std::format("The definition {:016x} is in the store of the prefabs; its template is named {} by the instances pointed to it.", name, VariantFile(m_template, name)), false};
 }
 
@@ -211,21 +248,21 @@ void PrefabView::FindUses(Document const &document) {
 std::optional<ViewStatus> PrefabView::Repoint(Document &document) {
 	if (false == m_saved.has_value())
 		return ViewStatus{"Save the definition first: the instances are pointed to the definition saved.", true};
+	if (DefinitionPending())
+		return ViewStatus{"The definition is edited since it was saved: save it again or revert it first.", true};
 	auto const instances{document.Prefabs().InstancesOf(m_template)};
 	auto const any{std::ranges::any_of(instances, [this](std::size_t const instance) { return instance < m_chosen.size() && m_chosen[instance] != 0; })};
-	std::size_t pointed{0};
-	for (auto const instance : instances) {
-		if (any && (instance >= m_chosen.size() || m_chosen[instance] == 0))
-			continue;
-		if (auto const failure{document.RepointInstance(instance, *m_saved)}; false == failure.empty())
-			return ViewStatus{std::format("The instance isn't pointed to the definition: {}", failure), true};
-		++pointed;
-	}
-	auto const file{m_template};
+	std::vector<std::size_t> pointed;
+	std::ranges::copy_if(instances, std::back_inserter(pointed), [this, any](std::size_t const instance) { return false == any || (instance < m_chosen.size() && m_chosen[instance] != 0); });
 	auto const saved{*m_saved};
-	SelectTemplate(document, file);
-	m_saved = saved;
-	return ViewStatus{std::format("{} instances point to the definition {:016x}, not saved (Ctrl+S).", pointed, saved), false};
+	if (auto const failure{document.RepointInstances(pointed, saved)}; false == failure.empty())
+		return ViewStatus{std::format("The instances aren't pointed to the definition: {}", failure), true};
+	// the very template, for the instances left with it; none once all of them went
+	auto const left{std::ranges::find(document.Prefabs().Files(), m_template) != document.Prefabs().Files().end()};
+	openTemplate(left ? m_template : std::string{}, &document);
+	if (left)
+		m_saved = saved;
+	return ViewStatus{std::format("{} instances point to the definition {:016x}, not saved (Ctrl+S).", pointed.size(), saved), false};
 }
 
 std::optional<ViewStatus> PrefabView::drawDefinition(Document &document, float const bottom) {
@@ -244,7 +281,7 @@ std::optional<ViewStatus> PrefabView::drawDefinition(Document &document, float c
 		return std::nullopt;
 	}
 	std::optional<ViewStatus> status;
-	auto const edited{*m_body != m_originalBody};
+	auto const edited{DefinitionPending()};
 	ImGui::BeginDisabled(false == edited);
 	if (ImGui::Button("Save as a new definition"))
 		status = SaveDefinition(document);
