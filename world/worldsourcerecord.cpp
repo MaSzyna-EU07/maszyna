@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcetracks.h"
+#include "world/worldsourcecatenary.h"
 
 namespace world_source_record {
 
@@ -630,8 +631,9 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		found.end = tokens.End();
 		return true;
 	}
-	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua") {
-		if (keyword == "lua" && false == tokens.Next())
+	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua" || keyword == "skin") {
+		// lua and skin (the default skin of the suspensions of the catenary of the file) take a word
+		if ((keyword == "lua" || keyword == "skin") && false == tokens.Next())
 			return false;
 		found.end = tokens.End();
 		return true;
@@ -751,9 +753,11 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 6> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
-	                                               &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
-	                                               &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType()};
+	static std::array<Type const *, 9> const types{&world_source_events::EventType(),          &world_source_events::MemoryCellType(),
+	                                               &world_source_tracks::TrackType(),          &world_source_tracks::TractionType(),
+	                                               &world_source_tracks::PowerSourceType(),    &world_source_tracks::RailProfileType(),
+	                                               &world_source_catenary::CatenaryType(),     &world_source_catenary::CatenarySkinType(),
+	                                               &world_source_catenary::CatenaryFileType()};
 	return types;
 }
 

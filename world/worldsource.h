@@ -223,14 +223,16 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 // file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
 std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
-// already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
-std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
+// already; counted into Counts. with Records (the files of the catenary, where the writes make records) the statements of the types of
+// records go in as records (world_source_record::RecordPieces()), the rest as text, in a stored file of version 7, where it holds any.
+// returns the empty string on success, the reason of the failure otherwise
+std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts, bool records = false);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
 // (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
-// the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
-// reason why it can't be read otherwise
-std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes);
+// the name and the bytes of the file a stored file holds, from the bytes of the stored file; of one of version 7 its records as their
+// statements, and Records (given) set. returns the empty string on success, the reason why it can't be read otherwise
+std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes, bool *records = nullptr);
 // writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
 // Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);

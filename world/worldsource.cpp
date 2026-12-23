@@ -1590,7 +1590,64 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 	return std::format("{}source/files/{}{}", sceneryFolder, std::string_view{file}.substr(sceneryFolder.size()), binary_extension);
 }
 
-std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts) {
+namespace {
+
+// the fields of a stored file of version 7: its name and its pieces, a text or a record each; empty where it holds no record
+std::string stored_record_fields(std::string_view const name, std::string_view const bytes) {
+	auto const pieces{world_source_record::RecordPieces(bytes)};
+	if (std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
+		return {};
+	world_source_binary::FieldWriter fields;
+	fields.Text(name);
+	fields.U64(pieces.size());
+	for (auto const &piece : pieces) {
+		if (piece.record.has_value()) {
+			fields.U8(world_source_record::record_piece);
+			world_source_record::Write(fields, *piece.record);
+			continue;
+		}
+		fields.U8(0);
+		fields.Text(piece.text);
+	}
+	return std::string{fields.Bytes()};
+}
+
+// the name and the bytes of the file of the fields of a stored file of the version: of version 7 its pieces, the records as their
+// statements made again of their fields
+std::string stored_file_fields(std::string_view const Fields, std::uint32_t const Version, std::string &Name, std::string &Content, bool &Records) {
+	world_source_binary::FieldReader reader{Fields};
+	Name.assign(reader.Text());
+	Content.clear();
+	Records = Version >= world_source_binary::record_version;
+	if (false == Records)
+		Content.assign(reader.Text());
+	for (auto count{Records ? reader.U64() : 0}; count > 0 && false == reader.Failed(); --count) {
+		auto const kind{reader.U8()};
+		if (kind == 0) {
+			Content += reader.Text();
+			continue;
+		}
+		world_source_record::Record record;
+		if (kind != world_source_record::record_piece)
+			return "its fields are broken";
+		if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
+			return failure;
+		Content += world_source_record::Statement(record);
+	}
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+} // namespace
+
+std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, bool const records) {
+	if (records) {
+		if (auto const fields{stored_record_fields(name, bytes)}; false == fields.empty()) {
+			auto const packed{world_source_binary::Pack(world_source_binary::file_type, {fields}, world_source_binary::record_version)};
+			if (packed.empty())
+				return std::format("the file \"{}\" can't be packed", path);
+			return StorePacked(path, packed, counts);
+		}
+	}
 	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them
 	world_source_binary::FieldWriter head;
 	head.Text(name);
@@ -1610,17 +1667,20 @@ std::string StorePacked(std::string const &path, std::string_view const packed, 
 	return {};
 }
 
-std::string UnpackStoredFile(std::string_view const packed, std::string &name, std::string &bytes) {
+std::string UnpackStoredFile(std::string_view const packed, std::string &name, std::string &bytes, bool *records) {
 	std::string fields;
-	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields)};
-	world_source_binary::FieldReader reader{fields};
-	auto const stored{reader.Text()};
-	auto const content{reader.Text()};
-	if (failure.empty() && false == reader.Done())
-		failure = "its fields are broken";
+	std::uint32_t version{0};
+	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)};
+	std::string stored;
+	std::string content;
+	bool held{false};
+	if (failure.empty())
+		failure = stored_file_fields(fields, version, stored, content, held);
 	if (failure.empty()) {
-		name.assign(stored);
-		bytes.assign(content);
+		name = std::move(stored);
+		bytes = std::move(content);
+		if (records != nullptr)
+			*records = held;
 	}
 	return failure;
 }
@@ -1663,13 +1723,6 @@ std::vector<placed_run> place_runs(std::string_view const Text, std::vector<std:
 	return placed;
 }
 
-// the bytes of a stored file of a file
-std::string stored_file_text(std::string_view const Fields, std::string &Content) {
-	world_source_binary::FieldReader reader{Fields};
-	static_cast<void>(reader.Text());
-	Content.assign(reader.Text());
-	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
-}
 
 // the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
 // sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
@@ -1804,9 +1857,13 @@ bool ReadStoredFile(std::string const &path, std::string &bytes) {
 		return false;
 	std::string fields;
 	std::string content;
-	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields)};
-	if (failure.empty())
-		failure = stored_file_text(fields, content);
+	std::uint32_t version{0};
+	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)};
+	if (failure.empty()) {
+		std::string name;
+		bool records{false};
+		failure = stored_file_fields(fields, version, name, content, records);
+	}
 	else if (world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields).empty())
 		failure = stored_scenario_text(path, fields, content);
 	if (false == failure.empty()) {

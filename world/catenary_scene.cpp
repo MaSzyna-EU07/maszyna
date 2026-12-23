@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldsource.h"
+#include "world/worldsourcerecord.h"
 
 #include <cmath>
 #include <filesystem>
@@ -11306,7 +11307,7 @@ catenary_scene_save( std::string &Message ) {
         if( item.stored.empty() ) {
             std::filesystem::rename( item.path + ".tmp", item.path, error );
         }
-        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts ).empty() ) {
+        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts, world_source_record::Making() ).empty() ) {
             error = std::make_error_code( std::errc::io_error );
         }
         if( error ) {

@@ -201,7 +201,6 @@ set(SOURCES
 "world/catenary_network.cpp"
 "world/catenary_span.cpp"
 "world/catenary_tensioner.cpp"
-"world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
@@ -1195,6 +1194,9 @@ set(CORE_SOURCES
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
+"world/worldsourcecatenary.cpp"
+"world/catenary_suspension.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew

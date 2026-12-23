@@ -1351,12 +1351,14 @@ writeRailProfiles() {
 }
 
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
-// scenario file. a file that isn't there keeps the stored file it has
+// scenario file; those of the catenary with their entries as records, where the writes make them. a file that isn't there keeps the
+// stored file it has
 void
 writeStoredFiles( std::vector<std::string> const &files ) {
 
     world_source::write_counts counts;
     std::size_t absent { 0 };
+    auto const catenaries { catenary_scene_files() };
     for( auto const &file : files ) {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
         if( true == stored.empty() ) { continue; }
@@ -1365,7 +1367,9 @@ writeStoredFiles( std::vector<std::string> const &files ) {
             ++absent;
             continue;
         }
-        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), file.substr( Global.asCurrentSceneryPath.size() ), bytes, counts ) }; false == failure.empty() ) {
+        auto const name { file.substr( Global.asCurrentSceneryPath.size() ) };
+        auto const records { world_source_record::Making() && std::ranges::find( catenaries, name ) != catenaries.end() };
+        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), name, bytes, counts, records ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}", failure ) );
         }
     }
