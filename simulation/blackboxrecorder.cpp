@@ -850,7 +850,7 @@ void blackbox_recorder::look_at_timetable(TDynamicObject const &Vehicle, std::ui
 	auto const minutes{[](int const Hour, float const Minute) { return Hour >= 0 ? static_cast<float>(Hour * 60) + Minute : -1.0f; }};
 	for (int i = 1; i <= timetable.StationCount; ++i) {
 		auto const &line{timetable.TimeTable[i]};
-		data.rows.push_back({text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance});
+		data.rows.emplace_back(text_of(line.StationName), line.km, line.vmax, minutes(line.Ah, line.Am), minutes(line.Dh, line.Dm), line.is_maintenance);
 	}
 	m_writer->timetable(data);
 }

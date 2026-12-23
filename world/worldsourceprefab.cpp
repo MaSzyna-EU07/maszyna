@@ -448,7 +448,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const definition{nested != nullptr ? nested(included) : std::nullopt};
 		if (false == definition.has_value())
 			return std::format("the template \"{}\" it includes has no definition", included);
-		made.nested.push_back({included, *definition});
+		made.nested.emplace_back(included, *definition);
 	}
 	// its statements, as far as the scan knows them
 	Tokens tokens{bytes};
@@ -457,7 +457,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const keyword{tokens.Lower()};
 		if (keyword == "include") {
 			auto const directive{read_directive(tokens, bytes, tokens.Begin())};
-			made.statements.push_back({StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{}});
+			made.statements.emplace_back(StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{});
 			continue;
 		}
 		if (false == skip_statement(tokens, keyword, state, &made.statements))
@@ -513,11 +513,11 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		if (kind > static_cast<std::uint8_t>(StatementKind::include))
 			return "its fields are broken";
 		std::string keyword{fields.Text()};
-		read.statements.push_back({static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()}});
+		read.statements.emplace_back(static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()});
 	}
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		std::string file{fields.Text()};
-		read.nested.push_back({std::move(file), fields.U64()});
+		read.nested.emplace_back(std::move(file), fields.U64());
 	}
 	read.leavesRotation = fields.U8() != 0;
 	read.bytes = fields.Text();
@@ -566,13 +566,13 @@ std::vector<Piece> Pieces(std::string_view const text) {
 			continue;
 		}
 		if (marked > from)
-			pieces.push_back({std::string{text.substr(from, marked - from)}, std::nullopt});
+			pieces.emplace_back(std::string{text.substr(from, marked - from)}, std::nullopt);
 		count_instance(instance);
 		pieces.push_back({{}, std::move(instance)});
 		from = directive.end;
 	}
 	if (from < text.size() || pieces.empty())
-		pieces.push_back({std::string{text.substr(from)}, std::nullopt});
+		pieces.emplace_back(std::string{text.substr(from)}, std::nullopt);
 	return pieces;
 }
 

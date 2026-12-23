@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "utilities/Logs.h"
@@ -503,7 +504,7 @@ std::string splitter::close(statement_read const &Read) {
 	m_closed.push_back(include.entry.file);
 	if (include.kept && false == include.written) {
 		// it gave nothing: the directive goes where it stood, with the statements of the whole package
-		add_item({0, 0, true, std::move(m_instance), 0, layer()});
+		add_item({0, 0, true, std::exchange(m_instance, {}), 0, layer()});
 	}
 	else if (include.copied && Read.started && false == Read.member && false == Read.scenario && Read.file == include.entry.file) {
 		m_tail.emplace(include.entry.file, closing);
@@ -545,7 +546,7 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 		if (false == outermost.written) {
 			outermost.written = true;
 			outermost.item = run.items;
-			add_item({statement.region, statement.context, false, std::move(m_instance), 0, Read.layer});
+			add_item({statement.region, statement.context, false, std::exchange(m_instance, {}), 0, Read.layer});
 		}
 		note_member(outermost, Index, Read.keyword);
 		return;
@@ -1705,7 +1706,7 @@ std::vector<placed_run> place_runs(std::string_view const Text, std::vector<std:
 		if (text.empty())
 			continue;
 		for (auto at{Text.find(text)}; at != std::string_view::npos; at = Text.find(text, at + 1))
-			found.push_back({at, text.size(), index});
+			found.emplace_back(at, text.size(), index);
 	}
 	std::ranges::sort(found, [](placed_run const &Left, placed_run const &Right) { return Left.at != Right.at ? Left.at < Right.at : Left.length > Right.length; });
 	std::vector<placed_run> placed;
@@ -2059,7 +2060,7 @@ std::string binaryRegionRuns(std::string &content, std::map<std::size_t, marked_
 		auto const text{fields.Text()};
 		if (fields.Failed())
 			break;
-		if (false == runs.try_emplace(static_cast<std::size_t>(index), marked_run{text, layer}).second)
+		if (false == runs.try_emplace(static_cast<std::size_t>(index), text, layer).second)
 			return std::format("the run {} is in the package twice", index);
 	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
@@ -2123,7 +2124,7 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 		std::string_view const layer{content.data() + position, run.layer.size()};
 		std::string_view const text{content.data() + position + run.layer.size(), run.text.size()};
 		position += run.layer.size() + run.text.size();
-		if (false == runs.try_emplace(run.index, marked_run{text, layer}).second)
+		if (false == runs.try_emplace(run.index, text, layer).second)
 			return std::format("the run {} is in the package twice", run.index);
 	}
 	return {};

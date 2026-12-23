@@ -784,7 +784,7 @@ glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
 {
 	// the vehicles coupled with it, either way, as the consist goes (Prev() and Next() follow the way each vehicle is turned); a
 	// train standing near but not coupled isn't one of them. a consist closed in a loop ends where the walk comes back
-	std::vector<TDynamicObject const *> cars{&Vehicle};
+	std::vector cars{&Vehicle};
 	for (auto const *car{Vehicle.Prev()}; (car != nullptr) && (car != &Vehicle); car = car->Prev())
 	{
 		cars.emplace_back(car);

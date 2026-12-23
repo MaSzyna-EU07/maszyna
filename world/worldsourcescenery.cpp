@@ -165,7 +165,7 @@ std::string vertexNumbers(Cursor &cursor, Value &into, std::size_t const count) 
 		if (auto failure{cursor.Number(value)}; false == failure.empty())
 			return failure;
 		if (auto *made{std::get_if<world_source_record::TextTemplate>(&value)}; made != nullptr)
-			into.numberSlots.push_back({into.numbers.size(), std::move(*made)});
+			into.numberSlots.emplace_back(into.numbers.size(), std::move(*made));
 		into.numbers.push_back(std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 	}
 	return {};
@@ -686,7 +686,7 @@ std::string readList(std::vector<std::string> const &words, Record &record, std:
 }
 
 std::vector<std::string> listWords(Record const &record, std::string_view const keyword, std::string_view const end) {
-	std::vector<std::string> words{std::string{keyword}};
+	std::vector words{std::string{keyword}};
 	for (auto const &value : record.values) {
 		for (auto const &item : value.items)
 			words.push_back(world_source_record::Word(item));
@@ -729,7 +729,7 @@ std::string readPlacement(std::vector<std::string> const &words, Record &record,
 }
 
 std::vector<std::string> placementWords(Record const &record) {
-	std::vector<std::string> words{std::string{placement_forms[record.form].name}};
+	std::vector words{std::string{placement_forms[record.form].name}};
 	for (auto const &value : record.values)
 		words.push_back(wordOf(value));
 	return words;

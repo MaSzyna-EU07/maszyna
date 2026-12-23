@@ -879,7 +879,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 				places->back().second = end;
 			return;
 		}
-		pieces.push_back({std::string{text.substr(begin, end - begin)}, std::nullopt, std::nullopt});
+		pieces.emplace_back(std::string{text.substr(begin, end - begin)}, std::nullopt, std::nullopt);
 		if (places != nullptr)
 			places->emplace_back(begin, end);
 	}};
@@ -1238,7 +1238,7 @@ std::vector<Piece> Pieces(std::string_view const text, std::string_view const fi
 	if (world_source_prefab::Maker() != nullptr)
 		parts = world_source_prefab::Pieces(text);
 	else
-		parts.push_back({std::string{text}, std::nullopt});
+		parts.emplace_back(std::string{text}, std::nullopt);
 	for (auto &part : parts) {
 		if (part.instance.has_value())
 			pieces.push_back({{}, std::move(part.instance), std::nullopt});
@@ -1247,7 +1247,7 @@ std::vector<Piece> Pieces(std::string_view const text, std::string_view const fi
 		else if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
 			pieces.back().text += part.text;
 		else
-			pieces.push_back({std::move(part.text), std::nullopt, std::nullopt});
+			pieces.emplace_back(std::move(part.text), std::nullopt, std::nullopt);
 	}
 	if (pieces.empty())
 		pieces.emplace_back();
