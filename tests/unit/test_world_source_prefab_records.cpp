@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <string>
@@ -226,6 +227,25 @@ TEST_CASE("a definition whose statements are all records is stored as them, with
 	// a broken body is refused
 	std::vector<world_source_record::Piece> broken;
 	CHECK_FALSE(world_source_prefab_records::UnpackBody(std::string_view{read.body}.substr(0, read.body.size() - 1), broken).empty());
+}
+
+TEST_CASE("a template read from the definition of records a record names gives the text of its records, to the parser and to Export to .scn alike") {
+	world_source_checks::Register();
+	test::scratch_folder const folder{"world_source_prefab_records_noted"};
+	auto definition{definitionOf("node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n")};
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const name{world_source_prefab::Name(definition)};
+	auto const store{world_source_prefab::StoreName(folder.path(), name)};
+	static_cast<void>(folder.write(store.substr(folder.path().size()), world_source_prefab::Pack(definition)));
+	world_source_prefab::Forget();
+	world_source_prefab::Note("tpl/cell.inc", name);
+	std::string bytes;
+	REQUIRE(world_source_prefab::ReadNoted(folder.path(), folder.path() + "tpl/cell.inc", [](std::string const &Path) { return Path; }, bytes));
+	world_source_prefab::Forget();
+	CHECK_FALSE(bytes.empty());
+	CHECK(bytes == world_source_prefab_records::TextOf(definition));
 }
 
 TEST_CASE("a definition with a statement which stays text keeps the text of its template, of version 6") {

@@ -789,36 +789,41 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 
 TEST_CASE("the scan finds the files of the binary form holding the text of a statement, not in a comment, and counts the files by kind") {
 	Scratch scratch{"scan"};
-	auto const write{[&scratch](std::string const &name, std::uint32_t const type, std::string_view const fields, std::uint32_t const version) {
-		fs::create_directories((scratch.path / name).parent_path());
-		std::ofstream{scratch.path / name, std::ios_base::binary} << world_source_binary::Pack(type, {fields}, version);
+	world_source_checks::Register();
+	auto const store{[&scratch](std::string const &name, std::string_view const text, world_source::StoredRecords const records) {
+		auto const path{scratch.path / "files" / (name + ".eu07")};
+		fs::create_directories(path.parent_path());
+		world_source::write_counts counts;
+		REQUIRE(world_source::StoreFile(path.generic_string(), name, text, counts, records).empty());
 	}};
-	write("files/a.inc.eu07", world_source_binary::file_type, "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", 7);
-	write("files/maps/b.scm.eu07", world_source_binary::file_type, "", 5);
-	write("text.eu07", world_source_binary::file_type, "", 5);
 	std::ostringstream out;
 	std::ostringstream errors;
 	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
 	auto const folder{scratch.path.generic_u8string()};
 	std::string const path{folder.begin(), folder.end()};
-	// the end words only in comments and inside other words: none
+	// the end words only in comments and inside other words, and in the records of a stored file: none
+	store("a.inc", "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", world_source::StoredRecords::none);
+	store("maps/b.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n", world_source::StoredRecords::made);
 	CHECK(run({"scan", path}) == 0);
 	auto scan{package_tool::FindStatementText(scratch.path)};
 	CHECK(scan.found.empty());
-	CHECK(scan.kinds["ESFL v7"] == 1);
-	CHECK(scan.kinds["ESFL v5"] == 2);
+	CHECK(scan.unreadable.empty());
+	CHECK(scan.kinds.size() == 2);
 
-	write("files/maps/c.ctr.eu07", world_source_binary::file_type, "event a multiple 0 none b EndEvent\n", 5);
+	// a statement after a comment holding // (blanked in one pass with /* */), and one of an end word the scan of the statements knows
+	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
+	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
-	REQUIRE(scan.found.size() == 1);
-	CHECK(scan.found.front().kind == "ESFL v5");
-	CHECK(scan.found.front().word == "endevent");
-	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 1\n"));
-	CHECK(scan.includes.empty());
+	REQUIRE(scan.found.size() == 2);
+	CHECK(scan.found[0].word == "endevent");
+	CHECK(scan.found[1].word == "endcatenary");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 2\n"));
 	CHECK(run({"scan", path}) == 1);
+	CHECK(scan.includes.empty());
 	// an include directive left as text, which ends with end: listed apart, not failing the scan
 	std::filesystem::remove(scratch.path / "files/maps/c.ctr.eu07");
-	write("files/maps/d.ctr.eu07", world_source_binary::file_type, "// include x.inc end\nInclude tpl/a.inc 1 end\n", 7);
+	std::filesystem::remove(scratch.path / "files/maps/d.scm.eu07");
+	store("maps/d.ctr", "// include x.inc end\nInclude tpl/a.inc 1 end\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
 	CHECK(scan.found.empty());
 	REQUIRE(scan.includes.size() == 1);
@@ -827,4 +832,9 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(run({"scan", path}) == 0);
 	CHECK(run({"scan", path + "/missing"}) == 1);
 	CHECK(run({"scan"}) == 2);
+	// fields which aren't those of a stored file can't be read
+	std::ofstream{scratch.path / "broken.eu07", std::ios_base::binary} << world_source_binary::Pack(world_source_binary::file_type, {std::string_view{"\x01"}}, 5);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.unreadable.size() == 1);
+	static_cast<void>(world_source_record::TakeCensus());
 }

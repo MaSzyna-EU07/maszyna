@@ -2396,6 +2396,36 @@ void release(std::vector<HANDLE> const &Held) {
 		CloseHandle(handle);
 }
 
+TEST_CASE("the editor refuses a save it couldn't take back, a file of the package it would replace unreadable, and writes nothing") {
+	world_source_checks::Register();
+	// of an older version, saved whole, and in the newest one, the files of the regions changed only
+	for (auto const newest : {false, true}) {
+		CAPTURE(newest);
+		test::scratch_folder const folder{"world_source_editor_unreadable"};
+		static_cast<void>(migrate(folder));
+		if (newest)
+			raise_packages(folder);
+		world_source_editor::MapStore maps;
+		maps.Open(folder.path(), scenario_text(folder));
+		auto const edited{replaced(*maps.Text("map/a.scm"), "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+		auto const before{files_of(folder.path("source"))};
+		// the files of the regions open to no one else, as a program holding them whole: they can't be read
+		std::vector<HANDLE> held;
+		for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{folder.path("source")}}) {
+			if (entry.is_regular_file() && entry.path().generic_string().find("/logic/") != std::string::npos)
+				held.push_back(CreateFileW(entry.path().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+		}
+		REQUIRE_FALSE(held.empty());
+		std::vector<std::string> written;
+		auto const failedWith{maps.Write({{"map/a.scm", edited}}, written)};
+		release(held);
+		CHECK(failedWith.find("can't be kept for a take-back") != std::string::npos);
+		CHECK(written.empty());
+		CHECK(changed_files(before, files_of(folder.path("source"))).empty());
+	}
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
 	test::scratch_folder const folder{"world_source_editor_held"};
 	static_cast<void>(migrate(folder));
@@ -3171,6 +3201,13 @@ TEST_CASE("a stored file of version 8 holds the directives of templates as insta
 	CHECK(back == map);
 	CHECK(world_source_prefab::Noted("tr/mast.inc").has_value());
 	world_source_prefab::Forget();
+	// the texts it holds as text (eu07-package scan): the instance record of the directive passed over
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::vector<std::string> texts;
+	REQUIRE(world_source::HeldTexts(packed, texts).empty());
+	CHECK_FALSE(texts.empty());
+	CHECK(std::ranges::none_of(texts, [](std::string const &text) { return text.find("include") != std::string::npos; }));
 	// without the definitions made: version 7, the directive a record of its words
 	REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
 	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == std::optional{world_source_binary::record_version});
