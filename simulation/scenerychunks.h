@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +81,8 @@ void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions );
 void finish_surroundings( state_serializer &Serializer );
 // makes the instances of the tiles the camera has come within range of, and drops those of the tiles it has left; once a frame
 void update_chunks();
+// the tiles of the surroundings of version 8 streamed around the camera, 0 when they're made with their packages
+std::size_t StreamedTiles();
 // a new scenery is to be loaded: the instances made from the tiles of the old one, which the old region held, are deleted, and the
 // tiles go. called once the old region is gone
 void clear_chunks();

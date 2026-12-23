@@ -754,6 +754,11 @@ void update_chunks() {
     }
 }
 
+std::size_t StreamedTiles() {
+
+    return state().stream.tiles.size();
+}
+
 void ForgetStreamed( TAnimModel const *Instance ) {
 
     auto &stream { state().stream };
