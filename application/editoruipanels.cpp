@@ -568,11 +568,10 @@ void itemproperties_panel::render_transform_editor()
 	// large; %.6f gives sub-millimetre resolution at typical scenario distances.
 	{
 		glm::dvec3 location = picked->location();
-		double pos[3] = { location.x, location.y, location.z };
-		if (edited(*picked, ImGui::DragScalarN(STR_C("position (m)"), ImGuiDataType_Double, pos, 3, 0.05f, nullptr, nullptr, "%.6f")))
+		if (std::array coordinates{location.x, location.y, location.z}; edited(*picked, ImGui::DragScalarN(STR_C("position (m)"), ImGuiDataType_Double, coordinates.data(), 3, 0.05f, nullptr, nullptr, "%.6f")))
 		{
 			// into the cell of the new place, as a move with the mouse puts it
-			scene::basic_editor::place(picked, glm::dvec3(pos[0], pos[1], pos[2]));
+			scene::basic_editor::place(picked, glm::dvec3(coordinates[0], coordinates[1], coordinates[2]));
 		}
 		item_tooltip("Where the model stands, x y z in metres of the scenery; drag a field, or Ctrl+click it to type");
 	}
@@ -919,10 +918,10 @@ void nodebank_panel::preview_popup(std::pair<std::string, std::shared_ptr<std::s
 		return;
 	}
 	// the generator makes the images 1024 pixels big; they're shown half as big, as much as the window has room for
-	auto const size{std::clamp(static_cast<int>(512.0f * Global.ui_scale), 256, 1024)};
+	auto const imagesize{std::clamp(static_cast<int>(512.0f * Global.ui_scale), 256, 1024)};
 	if (m_largepreviews == nullptr)
 	{
-		m_largepreviews = std::make_unique<editor_previews::image_cache>(size, 16);
+		m_largepreviews = std::make_unique<editor_previews::image_cache>(imagesize, 16);
 	}
 	auto const *label{Entry.first.c_str()};
 	while (*label == ' ')
@@ -938,7 +937,7 @@ void nodebank_panel::preview_popup(std::pair<std::string, std::shared_ptr<std::s
 	}
 	if (auto const lookup{m_previewpaths.find(Entry.second.get())}; lookup != m_previewpaths.end())
 	{
-		auto const side{std::min(static_cast<float>(size), ImGui::GetMainViewport()->WorkSize.y * 0.6f)};
+		auto const side{std::min(static_cast<float>(imagesize), ImGui::GetMainViewport()->WorkSize.y * 0.6f)};
 		auto texture{m_largepreviews->image(lookup->second)};
 		if (texture == 0 && m_previews)
 		{
@@ -1879,8 +1878,8 @@ void functions_panel::render()
 void functions_panel::render_controls()
 {
 	// order matches rotation_mode
-	char const *const modes[] = {STR_C("Random"), STR_C("Fixed"), STR_C("Default (from template)")};
-	if (auto current{static_cast<int>(rot_mode)}; ImGui::Combo(STR_C("Rotation"), &current, modes, IM_ARRAYSIZE(modes)))
+	std::array const modes{STR_C("Random"), STR_C("Fixed"), STR_C("Default (from template)")};
+	if (auto current{static_cast<int>(rot_mode)}; ImGui::Combo(STR_C("Rotation"), &current, modes.data(), static_cast<int>(modes.size())))
 	{
 		rot_mode = static_cast<rotation_mode>(current);
 	}
@@ -1895,7 +1894,7 @@ void functions_panel::render_controls()
 namespace
 {
 
-std::pair<char const *, scene::layer_item> const layer_itemlabels[] = {{"models", scene::layer_item::model},
+auto const layer_itemlabels{std::to_array<std::pair<char const *, scene::layer_item>>({{"models", scene::layer_item::model},
                                                                        {"tracks", scene::layer_item::track},
                                                                        {"traction", scene::layer_item::traction},
                                                                        {"power sources", scene::layer_item::powersource},
@@ -1905,7 +1904,7 @@ std::pair<char const *, scene::layer_item> const layer_itemlabels[] = {{"models"
                                                                        {"vehicles", scene::layer_item::vehicle},
                                                                        {"sounds", scene::layer_item::sound},
                                                                        {"terrain shapes", scene::layer_item::shape},
-                                                                       {"lines", scene::layer_item::lines}};
+                                                                       {"lines", scene::layer_item::lines}})};
 
 // what the layer holds, a line per kind of item
 std::string layer_content(scene::basic_layer const &Layer)
