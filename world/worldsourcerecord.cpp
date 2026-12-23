@@ -1159,13 +1159,15 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 36> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 38> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
 	                                                &world_source_tracks::PowerSourceType(),
 	                                                &world_source_tracks::SweepType(),
 	                                                &world_source_tracks::TrackPointType(),
+	                                                &world_source_tracks::PowerLineType(),
+	                                                &world_source_tracks::PowerPoleType(),
 	                                                &world_source_tracks::RailProfileType(),
 	                                                &ModelType(),
 	                                                &ShapeType(),

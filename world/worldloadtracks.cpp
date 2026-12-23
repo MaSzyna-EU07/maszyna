@@ -288,6 +288,123 @@ bool readPointModel(Fields &values, std::span<Field const> const members, TrackP
 	return true;
 }
 
+// a part of a pole (world_source_tracks::PowerPoleType()): its word and its members, each where the part takes it
+struct pole_part {
+	std::string_view word;
+	std::string_view family;
+	std::string text;
+	std::array<double, 2> value{};
+	std::string_view fitting;
+	std::string fittingCode;
+	powerline::LampSpec lamp;
+
+	bool Read(Fields &values, std::span<Field const> const members) {
+		if (values.Present() && false == choiceOf(values, members[1].choices, family))
+			return false;
+		if (values.Present())
+			text = values.Text();
+		for (auto &number : value) {
+			if (values.Present())
+				number = values.Real();
+		}
+		if (values.Present() && false == choiceOf(values, members[5].choices, fitting))
+			return false;
+		if (values.Present())
+			fittingCode = values.Text();
+		if (values.Present())
+			lamp.arm = values.Text();
+		if (values.Present())
+			lamp.luminaire = values.Text();
+		if (values.Present())
+			lamp.heading = values.Real();
+		if (false == values.Present())
+			return true;
+		auto const settings{members.back().Group().front().choices};
+		for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count) {
+			std::string_view setting;
+			if (false == choiceOf(values, settings, setting))
+				return false;
+			auto const angle{values.Real()};
+			if (auto *const into{powerline::LampSetting(lamp, setting)}; into != nullptr)
+				*into = angle;
+		}
+		return true;
+	}
+
+	// into the pole as powerline::ReadPole() reads the part
+	void Apply(powerline::PoleEntry &pole) const {
+		if (word == "family")
+			static_cast<void>(powerline::SetFamily(pole, family));
+		else if (word == "code")
+			pole.spec.code = text;
+		else if (word == "depth")
+			pole.spec.depth = value[0];
+		else if (word == "fitting") {
+			static_cast<void>(powerline::SetFitting(pole, fitting));
+			pole.spec.fittingCode = fittingCode;
+		}
+		else if (word == "lamp")
+			pole.spec.lamps.push_back(lamp);
+		else if (word == "material")
+			pole.spec.material = text;
+		else if (word == "lights")
+			pole.lights = value[0];
+		else if (word == "lean")
+			pole.lean = glm::dvec2{value[0], value[1]};
+		// model: the file an earlier build of the editor named, passed over
+	}
+};
+
+// a part of a power line (world_source_tracks::PowerLineType()): its word and its members, each where the part takes it
+struct line_part {
+	std::string_view word;
+	std::string code;
+	std::vector<std::pair<std::string, double>> conductor;
+	glm::dvec3 numbers{0.0};
+	powerline::LinePoint point;
+
+	bool Read(Fields &values, std::span<Field const> const members) {
+		if (values.Present())
+			code = values.Text();
+		if (values.Present()) {
+			auto const keys{members[2].Group().front().choices};
+			for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count) {
+				std::string_view key;
+				if (false == choiceOf(values, keys, key))
+					return false;
+				conductor.emplace_back(key, values.Real());
+			}
+		}
+		for (auto component = 0; component < 3; ++component) {
+			if (values.Present())
+				numbers[component] = values.Real();
+		}
+		point.position = numbers;
+		if (values.Present())
+			point.pole = values.Text();
+		if (values.Present()) {
+			std::string_view anchor;
+			if (false == choiceOf(values, members[7].choices, anchor))
+				return false;
+			point.anchor = true;
+		}
+		return true;
+	}
+
+	// into the line as powerline::ReadLine() reads the part: the error of the conductor, or empty
+	std::string Apply(powerline::LineDefinition &line) const {
+		if (word == "conductor") {
+			line.wire.info.code = code;
+			return powerline::SetConductor(line.wire, conductor);
+		}
+		if (word == "point")
+			line.points.push_back(point);
+		else
+			powerline::SetColour(line, numbers);
+		return {};
+	}
+};
+
 } // namespace
 
 NodeHead ReadNodeHead(Fields &Values) {
@@ -455,6 +572,38 @@ bool ReadCatenary(Fields &Values, std::uint32_t const Form, std::vector<std::str
 	words[3] = Lower(name) == "none" ? std::string{"none"} : name;
 	Tokens = std::move(words);
 	return true;
+}
+
+bool ReadPowerLine(Fields &Values, powerline::LineDefinition &Output, std::string &Error) {
+	Output = powerline::LineDefinition{};
+	Error.clear();
+	auto const &members{world_source_tracks::PowerLineType().forms[0].fields.back().Group()};
+	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count) {
+		line_part part;
+		if (false == choiceOf(Values, members[0].choices, part.word) || false == part.Read(Values, members))
+			return false;
+		// the game stops at the first part which fails
+		if (Error.empty())
+			Error = part.Apply(Output);
+	}
+	if (Error.empty())
+		Error = powerline::LineProblem(Output);
+	return false == Values.Failed();
+}
+
+bool ReadPowerPole(Fields &Values, powerline::PoleEntry &Output, std::string &Error) {
+	Output = powerline::PoleEntry{};
+	Output.position = pointOf(Values);
+	Output.yaw = Values.Real();
+	auto const &members{world_source_tracks::PowerPoleType().forms[0].fields.back().Group()};
+	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count) {
+		pole_part part;
+		if (false == choiceOf(Values, members[0].choices, part.word) || false == part.Read(Values, members))
+			return false;
+		part.Apply(Output);
+	}
+	Error = powerline::PoleProblem(Output);
+	return false == Values.Failed();
 }
 
 } // namespace world_load

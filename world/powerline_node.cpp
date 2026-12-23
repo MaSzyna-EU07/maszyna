@@ -15,12 +15,12 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
-#include "utilities/parser.h"
 #include "world/powerline_pole.h"
 
 #include <algorithm>
 #include <format>
 #include <sstream>
+#include <utility>
 
 namespace
 {
@@ -89,13 +89,14 @@ bool groundLoaded(glm::dvec3 const &Point)
 
 powerline_node::powerline_node(scene::node_data const &Nodedata) : powerline_entry(Nodedata) {}
 
-bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
+bool powerline_node::ImportFrom(powerline::LineDefinition Line, std::string_view const Error, std::string_view const Place)
 {
-	if (std::string error; false == powerline::ReadLine(Input, Offset, entry, error))
+	if (false == Error.empty())
 	{
-		ErrorLog(std::format(R"(Bad scenario: power line "{}" in {}: {})", m_name, Input.Place(Input.Line()), error));
+		ErrorLog(std::format(R"(Bad scenario: power line "{}" in {}: {})", m_name, Place, Error));
 		return false;
 	}
+	entry = std::move(Line);
 	if (auto const *placed{world_geometry::current_scenery_placement()}; placed != nullptr)
 	{
 		placement = *placed;

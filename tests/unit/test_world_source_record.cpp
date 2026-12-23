@@ -551,7 +551,7 @@ TEST_CASE("every kind of a node the loader reads has its end word known to the s
 	CHECK(kinds.contains("sweep"));
 	CHECK(kinds.contains("crosswalk"));
 	// the kinds whose statements stay text in a stored file, as no type of records takes them yet: once one does, it goes off this list
-	std::set<std::string, std::less<>> const untyped{"road", "junction", "crossing", "spawn", "despawn", "crosswalk", "powerline", "powerpole"};
+	std::set<std::string, std::less<>> const untyped{"road", "junction", "crossing", "spawn", "despawn", "crosswalk"};
 	auto const typed{[](std::string_view const node) {
 		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
 			std::istringstream words{std::string{type->node}};

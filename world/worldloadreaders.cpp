@@ -140,6 +140,12 @@ std::unique_ptr<Statement> readTrack(std::uint32_t const Form, std::uint32_t con
 	return std::make_unique<track_statement>(Where, std::move(head), std::move(read));
 }
 
+// the offset of the origin blocks the statement is in
+glm::dvec3 originOf(Context const &Load) {
+	auto const &offsets{Load.scratchpad.location.offset};
+	return offsets.empty() ? glm::dvec3{0.0} : glm::dvec3{offsets.top()};
+}
+
 // a span, with the ends of its second messenger as written
 struct traction_values {
 	traction_reading::Statement statement;
@@ -151,8 +157,7 @@ public:
 	using node_statement::node_statement;
 	void Make(Context &Load) override {
 		// the ends of the second messenger in the origin, as the text way reads them
-		auto const &offsets{Load.scratchpad.location.offset};
-		auto const origin{offsets.empty() ? glm::dvec3{0.0} : glm::dvec3{offsets.top()}};
+		auto const origin{originOf(Load)};
 		auto statement{read.statement};
 		for (std::size_t end = 0; end < statement.tail.rope2.size(); ++end) {
 			if (statement.tail.rope2set[end])
@@ -230,6 +235,60 @@ std::unique_ptr<Statement> readTrackPoint(std::uint32_t const Form, std::uint32_
 	if (false == ReadTrackPoint(Values, read.definition, read.problems))
 		return nullptr;
 	return std::make_unique<point_statement>(Where, std::move(head), std::move(read));
+}
+
+// a power line or a pole as read, with no offset, and the error of its reading
+template <typename Definition_> struct power_values {
+	Definition_ definition;
+	std::string error;
+};
+
+class power_line_statement final : public node_statement<power_values<powerline::LineDefinition>> {
+public:
+	using node_statement::node_statement;
+	void Make(Context &Load) override {
+		// the points in the origin, as powerline::ReadLine() moves them
+		auto definition{read.definition};
+		auto const origin{originOf(Load)};
+		for (auto &point : definition.points)
+			point.position += origin;
+		// where the reading stopped, which the text way tells of a broken entry
+		auto const end{read.error.empty() ? std::string{} : Where().Text()};
+		static_cast<void>(Load.serializer.LoadPowerLine(std::move(definition), read.error, nodeOf(Load, head, "powerline"), Load.scratchpad, placeOf(*this), end));
+	}
+};
+
+std::unique_ptr<Statement> readPowerLine(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	auto head{ReadNodeHead(Values)};
+	power_values<powerline::LineDefinition> read;
+	if (false == ReadPowerLine(Values, read.definition, read.error))
+		return nullptr;
+	return std::make_unique<power_line_statement>(Where, std::move(head), std::move(read));
+}
+
+class power_pole_statement final : public node_statement<power_values<powerline::PoleEntry>> {
+public:
+	using node_statement::node_statement;
+	void Make(Context &Load) override {
+		// the foot in the origin, as powerline::ReadPole() moves it
+		auto definition{read.definition};
+		definition.position += originOf(Load);
+		// where the reading stopped, which the text way tells of a broken entry
+		auto const end{read.error.empty() ? std::string{} : Where().Text()};
+		static_cast<void>(Load.serializer.LoadPowerPole(definition, read.error, nodeOf(Load, head, "powerpole"), Load.scratchpad, placeOf(*this), end));
+	}
+};
+
+std::unique_ptr<Statement> readPowerPole(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	auto head{ReadNodeHead(Values)};
+	power_values<powerline::PoleEntry> read;
+	if (false == ReadPowerPole(Values, read.definition, read.error))
+		return nullptr;
+	return std::make_unique<power_pole_statement>(Where, std::move(head), std::move(read));
 }
 
 // an isolated circuit: its name and its tracks
@@ -317,6 +376,8 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_tracks::power_source_tag, &readPowerSource},
 	    listed_reader{world_source_tracks::sweep_tag, &readSweep},
 	    listed_reader{world_source_tracks::track_point_tag, &readTrackPoint},
+	    listed_reader{world_source_tracks::power_line_tag, &readPowerLine},
+	    listed_reader{world_source_tracks::power_pole_tag, &readPowerPole},
 	    listed_reader{world_source_scenery::isolated_tag, &readIsolated},
 	    listed_reader{world_source_catenary::catenary_tag, &readCatenary},
 	    listed_reader{world_source_catenary::catenary_skin_tag, &readCatenarySkin},

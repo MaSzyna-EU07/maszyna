@@ -10,12 +10,13 @@
 #include "world/worldsourcetracks.h"
 
 #include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
 
-// the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the isolated circuits and the
-// catenary read for the load from records (world/worldloadtracks.h) give what the game's reader reads of the statement of the record:
+// the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the power lines and their poles,
+// the isolated circuits and the catenary read for the load from records (world/worldloadtracks.h) give what the game's reader reads of the statement of the record:
 // the same values, which the loader makes the same object of (state_serializer::LoadTrack() and the rest)
 
 namespace {
@@ -57,6 +58,51 @@ void sameHead(world_load::NodeHead const &read, world_load::NodeHead const &text
 	CHECK(read.rangeMax == text.rangeMax);
 	CHECK(read.rangeMin == text.rangeMin);
 	CHECK(read.name == text.name);
+}
+
+void samePole(powerline::PoleEntry const &read, powerline::PoleEntry const &text) {
+	CHECK(read.position == text.position);
+	CHECK(read.yaw == text.yaw);
+	CHECK(read.lean == text.lean);
+	CHECK(read.lights == text.lights);
+	CHECK(read.spec.family == text.spec.family);
+	CHECK(read.spec.code == text.spec.code);
+	CHECK(read.spec.depth == text.spec.depth);
+	CHECK(read.spec.fitting == text.spec.fitting);
+	CHECK(read.spec.fittingCode == text.spec.fittingCode);
+	CHECK(read.spec.material == text.spec.material);
+	REQUIRE(read.spec.lamps.size() == text.spec.lamps.size());
+	for (std::size_t lamp = 0; lamp < read.spec.lamps.size(); ++lamp) {
+		auto const &one{read.spec.lamps[lamp]};
+		auto const &other{text.spec.lamps[lamp]};
+		CHECK(one.arm == other.arm);
+		CHECK(one.luminaire == other.luminaire);
+		CHECK(one.heading == other.heading);
+		CHECK(one.tilt == other.tilt);
+		CHECK(one.roll == other.roll);
+		CHECK(one.turn == other.turn);
+	}
+}
+
+void sameLine(powerline::LineDefinition const &read, powerline::LineDefinition const &text) {
+	auto const &wire{read.wire};
+	CHECK(wire.info.code == text.wire.info.code);
+	CHECK(wire.diameter == text.wire.diameter);
+	CHECK(wire.massPerMetre == text.wire.massPerMetre);
+	CHECK(wire.cores == text.wire.cores);
+	CHECK(wire.area == text.wire.area);
+	CHECK(wire.modulus == text.wire.modulus);
+	CHECK(wire.expansion == text.wire.expansion);
+	CHECK(wire.stress == text.wire.stress);
+	CHECK(wire.temperature == text.wire.temperature);
+	CHECK(wire.referenceLoad == text.wire.referenceLoad);
+	CHECK(read.colour == text.colour);
+	REQUIRE(read.points.size() == text.points.size());
+	for (std::size_t point = 0; point < read.points.size(); ++point) {
+		CHECK(read.points[point].position == text.points[point].position);
+		CHECK(read.points[point].pole == text.points[point].pole);
+		CHECK(read.points[point].anchor == text.points[point].anchor);
+	}
 }
 
 } // namespace
@@ -250,5 +296,59 @@ TEST_CASE("an entry of the catenary read from its record gives the words the rea
 		}
 		INFO(entry);
 		CHECK(read == written);
+	}
+}
+
+TEST_CASE("a power line read from its record is the line the game reads of its statement, a broken one told alike") {
+	std::string const conductor{"conductor AsXSn-4x25 diameter 22.5 mass 400 cores 4 section 25 modulus 60000 expansion 0.000023 stress 20 temperature -5 load 1.5"};
+	std::vector<std::string> const statements{
+	    "node -1 0 Linia_1 powerline " + conductor + " colour 40 40.5 300 point 0 6 0 pole Slup_1 point 30 6.5 2 ANCHOR point 60 6 4 Pole p3 anchor endpowerline",
+	    "node 500 0 l2 powerline Conductor X diameter 10 point 0 0 0 endpowerline", "node -1 0 l3 powerline " + conductor + " point 0 0 0 endpowerline",
+	    "node -1 0 l4 powerline point 0 0 0 point 1 0 0 endpowerline"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		auto const record{test::made(world_source_tracks::PowerLineType(), statement)};
+		auto const bytes{valuesOf(record)};
+		world_load::Fields fields{bytes};
+		auto const head{world_load::ReadNodeHead(fields)};
+		powerline::LineDefinition read;
+		std::string error;
+		REQUIRE(world_load::ReadPowerLine(fields, read, error));
+		CHECK_FALSE(fields.Failed());
+		text_read text{record};
+		powerline::LineDefinition written;
+		std::string told;
+		static_cast<void>(powerline::ReadLine(text.parser, glm::dvec3{0.0}, written, told));
+		sameHead(head, text.head);
+		CHECK(error == told);
+		if (told.empty())
+			sameLine(read, written);
+	}
+}
+
+TEST_CASE("a power pole read from its record is the pole the game reads of its statement, a broken one told alike") {
+	std::vector<std::string> const statements{
+	    "node -1 0 Slup_1 powerpole 100.5 0 -20.25 45 family spun code ZN-10 depth 1.8 fitting clamp ES1500 lamp W-1 LED_50 90 tilt 5 roll -2 turn 3 lamp "
+	    "W-1 LED_50 270 material Concrete.dds lean 1.5 -0.5 lights 3 endpowerpole",
+	    "node -1 0 p2 powerpole 0 0 0 0 Family Steel code S1 model models/old.t3d fitting CrossArm C1 endpowerpole",
+	    "node -1 0 p3 powerpole 0 0 0 0 family zn endpowerpole"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		auto const record{test::made(world_source_tracks::PowerPoleType(), statement)};
+		auto const bytes{valuesOf(record)};
+		world_load::Fields fields{bytes};
+		auto const head{world_load::ReadNodeHead(fields)};
+		powerline::PoleEntry read;
+		std::string error;
+		REQUIRE(world_load::ReadPowerPole(fields, read, error));
+		CHECK_FALSE(fields.Failed());
+		text_read text{record};
+		powerline::PoleEntry written;
+		std::string told;
+		static_cast<void>(powerline::ReadPole(text.parser, glm::dvec3{0.0}, written, told));
+		sameHead(head, text.head);
+		CHECK(error == told);
+		if (told.empty())
+			samePole(read, written);
 	}
 }

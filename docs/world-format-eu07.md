@@ -2192,11 +2192,19 @@ of files of their own:
   `endmodel`; a name refers to a track, a memory cell or an event. A model without its `endmodel` (the point ended in it), and a
   facing or a condition of the events the game doesn't know, keep the statement text. The loader and the check read it through
   `ReadTrackPoint()`.
+- **A power line** (`PLIN`, `node ... powerline ... endpowerline`, `world/powerline_line.h`) and **a power pole** (`PPOL`,
+  `node ... powerpole ... endpowerpole`, `world/powerline_poleentry.h`): the head, the place and the yaw of a pole, and their parts in
+  their order as a list of groups: of a line the conductor (its code and its values by their keys), the colour and the points (the
+  place, the pole, the anchor); of a pole the family, the code, the depth, the fitting, the lamps (the arm, the luminaire, the heading
+  and the settings `tilt`, `roll`, `turn`), the material, the lights, the lean and the file `model` an earlier editor named. Their
+  reader (`powerline::EntryReader`) gives an entry up at a part it doesn't know, a word of a choice it doesn't take and a number
+  `strtod()` doesn't take whole, where the parser would read 0: such a statement keeps its text. One the game reads to its end but
+  doesn't make (a conductor incomplete, a pole without its code) is a record, and the loader tells it as the text way does.
 - The scan knows `endsweep` and `endtrackpoint` (`world_source_prefab::NodeEnd()`), so the statements after a sweep or a point are
   records too. A stored file of version 7 or 8 written by a build without these types holds them as text, which reads as it did; one
   written with them is refused by such a build, as a record of a type it doesn't know. Of the kinds of the nodes the loader reads,
-  the roads, the junctions, the points of the roads (`crossing`, `spawn`, `despawn`, `crosswalk`), the power lines and their poles
-  have no type of records yet and stay text; a unit test lists them, and fails for any other kind without a type.
+  the roads, the junctions and the points of the roads (`crossing`, `spawn`, `despawn`, `crosswalk`) have no type of records yet
+  and stay text; a unit test lists them, and fails for any other kind without a type.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain

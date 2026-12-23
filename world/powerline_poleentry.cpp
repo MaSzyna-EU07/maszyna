@@ -50,28 +50,8 @@ bool readFamily(PoleReader &Reader, PoleEntry &Pole)
 	{
 		return false;
 	}
-	if (name == "spun")
-	{
-		Pole.spec.family = PoleFamily::spun;
-	}
-	else if (name == "zn")
-	{
-		Pole.spec.family = PoleFamily::zn;
-	}
-	else if (name == "lighting")
-	{
-		Pole.spec.family = PoleFamily::lighting;
-	}
-	else if (name == "steel")
-	{
-		Pole.spec.family = PoleFamily::steel;
-	}
-	else
-	{
-		Reader.error = std::format("the family is spun, zn, lighting or steel, not \"{}\"", name);
-		return false;
-	}
-	return true;
+	Reader.error = SetFamily(Pole, name);
+	return Reader.error.empty();
 }
 
 bool readFitting(PoleReader &Reader, PoleEntry &Pole)
@@ -81,20 +61,8 @@ bool readFitting(PoleReader &Reader, PoleEntry &Pole)
 	{
 		return false;
 	}
-	if (kind == "clamp")
-	{
-		Pole.spec.fitting = Fitting::clamp;
-	}
-	else if (kind == "crossarm")
-	{
-		Pole.spec.fitting = Fitting::crossarm;
-	}
-	else
-	{
-		Reader.error = std::format("the fitting is clamp or crossarm, not \"{}\"", kind);
-		return false;
-	}
-	return Reader.word(Pole.spec.fittingCode, "the code of the fitting", false);
+	Reader.error = SetFitting(Pole, kind);
+	return Reader.error.empty() && Reader.word(Pole.spec.fittingCode, "the code of the fitting", false);
 }
 
 bool readLamp(PoleReader &Reader, PoleEntry &Pole)
@@ -112,20 +80,8 @@ bool readLamp(PoleReader &Reader, PoleEntry &Pole)
 	// how the luminaire sits on its arm, where it isn't as its sheet and its arm have it
 	for (auto token{Reader.entry.Next()};; token = Reader.entry.Next())
 	{
-		double *value{nullptr};
-		if (token == "tilt")
-		{
-			value = &lamp.tilt.emplace(0.0);
-		}
-		else if (token == "roll")
-		{
-			value = &lamp.roll;
-		}
-		else if (token == "turn")
-		{
-			value = &lamp.turn;
-		}
-		else
+		auto *const value{LampSetting(lamp, token)};
+		if (value == nullptr)
 		{
 			Reader.entry.Unread(std::move(token));
 			break;
@@ -246,12 +202,76 @@ bool ReadPole(cParser &Input, glm::dvec3 const &Offset, PoleEntry &Pole, std::st
 		}
 		token = entry.Next();
 	}
+	Error = PoleProblem(Pole);
+	return Error.empty();
+}
+
+std::string SetFamily(PoleEntry &Pole, std::string_view const Name)
+{
+	if (Name == "spun")
+	{
+		Pole.spec.family = PoleFamily::spun;
+	}
+	else if (Name == "zn")
+	{
+		Pole.spec.family = PoleFamily::zn;
+	}
+	else if (Name == "lighting")
+	{
+		Pole.spec.family = PoleFamily::lighting;
+	}
+	else if (Name == "steel")
+	{
+		Pole.spec.family = PoleFamily::steel;
+	}
+	else
+	{
+		return std::format("the family is spun, zn, lighting or steel, not \"{}\"", Name);
+	}
+	return {};
+}
+
+std::string SetFitting(PoleEntry &Pole, std::string_view const Kind)
+{
+	if (Kind == "clamp")
+	{
+		Pole.spec.fitting = Fitting::clamp;
+	}
+	else if (Kind == "crossarm")
+	{
+		Pole.spec.fitting = Fitting::crossarm;
+	}
+	else
+	{
+		return std::format("the fitting is clamp or crossarm, not \"{}\"", Kind);
+	}
+	return {};
+}
+
+double *LampSetting(LampSpec &Lamp, std::string_view const Setting)
+{
+	if (Setting == "tilt")
+	{
+		return &Lamp.tilt.emplace(0.0);
+	}
+	if (Setting == "roll")
+	{
+		return &Lamp.roll;
+	}
+	if (Setting == "turn")
+	{
+		return &Lamp.turn;
+	}
+	return nullptr;
+}
+
+std::string PoleProblem(PoleEntry const &Pole)
+{
 	if (Pole.spec.code.empty())
 	{
-		Error = "the code is missing";
-		return false;
+		return "the code is missing";
 	}
-	return true;
+	return {};
 }
 
 std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset)

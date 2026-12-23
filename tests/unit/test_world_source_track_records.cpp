@@ -464,3 +464,35 @@ TEST_CASE("a stored file written by a build without the types of the sweeps and 
 	CHECK(name == "a.inc");
 	CHECK(bytes == sweep + point + world_source_record::Statement(cell) + "\n");
 }
+
+namespace {
+
+std::string const conductor{"conductor AsXSn-4x25 diameter 22.5 mass 400 cores 4 section 25 modulus 60000 expansion 0.000023 stress 20 temperature -5 load 1.5"};
+
+} // namespace
+
+TEST_CASE("a power line and a pole become records with every part in its order, a broken one the game reads to its end too") {
+	using world_source_tracks::PowerLineType;
+	using world_source_tracks::PowerPoleType;
+	static_cast<void>(made(PowerLineType(), "node -1 0 Linia_1 powerline " + conductor +
+	                                            " colour 40 40.5 300 point 0 6 0 pole Slup_1 point 30 6.5 2 ANCHOR point 60 6 4 Pole p3 anchor endpowerline"));
+	static_cast<void>(made(PowerLineType(), "node 500 0 l2 powerline Conductor X diameter 10 point 0 0 0 endpowerline"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 Slup_1 powerpole 100.5 0 -20.25 45 family spun code ZN-10 depth 1.8 fitting clamp ES1500 lamp W-1 LED_50 "
+	                                        "90 tilt 5 roll -2 turn 3 lamp W-1 LED_50 270 material Concrete.dds lean 1.5 -0.5 lights 3 endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p2 powerpole 0 0 0 0 Family Steel code S1 model models/old.t3d fitting CrossArm C1 endpowerpole"));
+	static_cast<void>(made(PowerPoleType(), "node -1 0 p3 powerpole 0 0 0 0 family zn endpowerpole"));
+}
+
+TEST_CASE("a power line or a pole whose reading the game gives up at a part stays text") {
+	using world_source_tracks::PowerLineType;
+	using world_source_tracks::PowerPoleType;
+	// a part the game doesn't know, a word of a choice it doesn't take, a word it reads as no number, a value missing
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a strange endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 family wood code a endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a depth deep endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 endpowerpole").empty());
+	CHECK_FALSE(refused(PowerPoleType(), "node -1 0 p powerpole 0 0 0 0 code a lamp arm lum endpowerpole").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline point 0 0 x endpowerline").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline point 0 0 0 pole endpowerline").empty());
+	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline conductor c diameter ten endpowerline").empty());
+}

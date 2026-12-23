@@ -45,6 +45,12 @@ struct Statement;
 class sweep_node;
 class TrackPoint;
 struct TrackPointDefinition;
+class powerline_node;
+class powerpole_node;
+namespace powerline {
+struct LineDefinition;
+struct PoleEntry;
+}
 
 namespace simulation {
 
@@ -178,6 +184,10 @@ public:
 	TTractionPowerSource *LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	sweep_node *LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	TrackPoint *LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// a power line or a pole as it is read, moved by the offset of the scratchpad (powerline::ReadLine(), powerline::ReadPole()), or the
+	// error of its reading, told as of End (where the reading stopped)
+	powerline_node *LoadPowerLine( powerline::LineDefinition Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
+	powerpole_node *LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );
 	// an entry of the catenary of its words (catenary_scene_entry()), of the file (the layer) it belongs to
 	void LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data &Scratchpad );
 	// the directive catenary of the name of its file

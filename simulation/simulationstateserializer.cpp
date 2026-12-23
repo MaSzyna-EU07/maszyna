@@ -368,20 +368,20 @@ private:
 
 // the power lines and their poles are placed by the offset of the block they're in alone: a rotation or a scale of the
 // block isn't applied to them, which the log tells
-void reportUnturned( std::string_view const Kind, std::string const &Name, cParser const &Input, std::size_t const Line, scene::scratch_data const &Scratchpad ) {
+void reportUnturned( std::string_view const Kind, std::string const &Name, std::function<std::string()> const &Place, scene::scratch_data const &Scratchpad ) {
 
     auto const &location { Scratchpad.location };
     // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
     if( bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) }; location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
-    ErrorLog( std::format( R"(Bad scenario: {} "{}" in {} is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Place(Line)) );
+    ErrorLog( std::format( R"(Bad scenario: {} "{}" in {} is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Place()) );
 }
 
 // a release before the power lines reads the words of an entry one by one: a pole named as a directive of its starts one
-void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, cParser const &Input, std::size_t const Number ) {
+void reportDirectivePoles( powerline::LineDefinition const &Line, std::string const &Name, std::function<std::string()> const &Place ) {
 
     auto const found { std::ranges::find_if( Line.points, []( powerline::LinePoint const &Point ) { return powerline::IsSceneryDirective( Point.pole ); } ) };
     if( found == Line.points.end() ) { return; }
-    ErrorLog( std::format( R"(Bad scenario: power line "{}" in {} names a pole "{}", which an older release takes for a directive)", Name, Input.Place(Number), found->pole ) );
+    ErrorLog( std::format( R"(Bad scenario: power line "{}" in {} names a pole "{}", which an older release takes for a directive)", Name, Place(), found->pole ) );
 }
 
 } // namespace
@@ -3939,47 +3939,22 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     else if( nodedata.type == "powerline" ) {
         // a conductor of a power line hung from point to point (world/powerline_line.h)
-        auto *line { new powerline_node( nodedata ) };
-        if( false == line->ImportFrom(
-                Input,
-                ( Scratchpad.location.offset.empty() ?
-                    glm::dvec3 { 0.0 } :
-                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
-            // the reason is in the log; a broken entry isn't drawn nor written back
-            delete line;
-            return;
+        powerline::LineDefinition definition;
+        std::string error;
+        static_cast<void>( powerline::ReadLine( Input, offsetOf( Scratchpad ), definition, error ) );
+        auto const end { Input.Place( Input.Line() ) };
+        if( auto const *line { LoadPowerLine( std::move( definition ), error, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); }, end ) }; line != nullptr ) {
+            scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
         }
-        reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
-        reportDirectivePoles( line->Definition(), line->name(), Input, inputline );
-        if( false == simulation::PowerLines.insert( line ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in {})", line->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), line );
-        scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "powerpole" ) {
         // a pole of a power line, showing the model the editor made of it (world/powerline_poleentry.h)
-        auto *pole { new powerpole_node( nodedata ) };
-        if( false == pole->ImportFrom(
-                Input,
-                ( Scratchpad.location.offset.empty() ?
-                    glm::dvec3 { 0.0 } :
-                    glm::dvec3 { Scratchpad.location.offset.top() } ) ) ) {
-            // the reason is in the log; a broken entry isn't shown nor written back
-            delete pole;
-            return;
-        }
-        reportUnturned( "power pole", pole->name(), Input, inputline, Scratchpad );
-        auto const inserted { simulation::PowerPoles.insert( pole ) };
-        if( false == inserted ) {
-            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in {})", pole->name(), Input.Place(inputline)) );
-        }
-        scene::Groups.insert( scene::Groups.handle(), pole );
-        scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
-        if( inserted ) {
-            // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
-            // model of a model node is, so that a lights event naming the pole finds it
-            pole->Show();
+        powerline::PoleEntry definition;
+        std::string error;
+        static_cast<void>( powerline::ReadPole( Input, offsetOf( Scratchpad ), definition, error ) );
+        auto const end { Input.Place( Input.Line() ) };
+        if( auto const *pole { LoadPowerPole( definition, error, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); }, end ) }; pole != nullptr ) {
+            scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
         }
     }
     else if( nodedata.type == "traction" ) {
@@ -5019,6 +4994,47 @@ state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, 
     // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
     // the export of the scenery goes through as well
     return powersource;
+}
+
+powerline_node *
+state_serializer::LoadPowerLine( powerline::LineDefinition Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view const End ) {
+
+    auto *line { new powerline_node( Nodedata ) };
+    if( false == line->ImportFrom( std::move( Definition ), Error, End ) ) {
+        // the reason is in the log; a broken entry isn't drawn nor written back
+        delete line;
+        return nullptr;
+    }
+    reportUnturned( "power line", line->name(), Place, Scratchpad );
+    reportDirectivePoles( line->Definition(), line->name(), Place );
+    if( false == simulation::PowerLines.insert( line ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in {})", line->name(), Place()));
+    }
+    scene::Groups.insert( scene::Groups.handle(), line );
+    return line;
+}
+
+powerpole_node *
+state_serializer::LoadPowerPole( powerline::PoleEntry const &Definition, std::string_view const Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view const End ) {
+
+    auto *pole { new powerpole_node( Nodedata ) };
+    if( false == pole->ImportFrom( Definition, Error, End ) ) {
+        // the reason is in the log; a broken entry isn't shown nor written back
+        delete pole;
+        return nullptr;
+    }
+    reportUnturned( "power pole", pole->name(), Place, Scratchpad );
+    auto const inserted { simulation::PowerPoles.insert( pole ) };
+    if( false == inserted ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in {})", pole->name(), Place() ) );
+    }
+    scene::Groups.insert( scene::Groups.handle(), pole );
+    if( inserted ) {
+        // the model of the pole is there before the events look for their targets (deserialize_firstinit), as the
+        // model of a model node is, so that a lights event naming the pole finds it
+        pole->Show();
+    }
+    return pole;
 }
 
 sweep_node *

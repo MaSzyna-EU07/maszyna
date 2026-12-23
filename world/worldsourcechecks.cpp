@@ -31,6 +31,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionReading.h"
 #include "world/TrackPointDefinition.h"
 #include "world/launcherwords.h"
+#include "world/powerline_line.h"
+#include "world/powerline_poleentry.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcetracks.h"
@@ -303,6 +305,26 @@ bool readTrackPoint(cParser &parser) {
 	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
 }
 
+// a power line and a pole as powerline::ReadLine() and powerline::ReadPole() read them, up to their end word, a broken one too (the
+// reader skips the rest of it): false where the parser doesn't end there
+bool readPowerLine(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerline"))
+		return false;
+	powerline::LineDefinition line;
+	std::string error;
+	static_cast<void>(powerline::ReadLine(parser, glm::dvec3{0.0}, line, error));
+	return parser.getToken<std::string>().empty();
+}
+
+bool readPowerPole(cParser &parser) {
+	if (false == readNodeHeader(parser, "powerpole"))
+		return false;
+	powerline::PoleEntry pole;
+	std::string error;
+	static_cast<void>(powerline::ReadPole(parser, glm::dvec3{0.0}, pole, error));
+	return parser.getToken<std::string>().empty();
+}
+
 // a profile of the rails as TTrack::deserialize_profile() reads its text, to its end
 bool readRailProfile(cParser &parser) {
 	static_cast<void>(rail_profile::ReadText(parser));
@@ -528,6 +550,8 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
 	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
 	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
+	world_source_record::SetChecker(world_source_tracks::power_line_tag, &readPowerLine);
+	world_source_record::SetChecker(world_source_tracks::power_pole_tag, &readPowerPole);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
 	using namespace world_source_scenario;
 	world_source_record::SetChecker(config_tag, &readSection<config_end>);

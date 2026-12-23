@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "world/SweepReading.h"
+#include "world/powerline_line.h"
 
 namespace world_source_tracks {
 
@@ -883,7 +884,248 @@ std::string pointCanonical(Record const &record, std::size_t const place, std::s
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------
-// the profiles of the rails
+// the power lines and their poles (world/powerline_line.h, world/powerline_poleentry.h): their entries read a word at a time, a number as
+// strtod() takes it whole, the end word never taken for a value (powerline::EntryReader)
+
+// the members of an entry the part takes, in the order of takes: a word, a choice of its words, a number the reader of the power lines
+// takes (a word it reads as no number fails the entry, where the game's parser would read it as 0, so it stays text)
+std::string readPowerPart(Words &words, std::string_view const takes, std::span<Field const> const members, Group &group) {
+	std::string word;
+	for (auto const digit : takes) {
+		auto const member{static_cast<std::size_t>(hexDigit(digit))};
+		auto const &field{members[member]};
+		if (false == words.Take(word))
+			return missing;
+		if (field.kind == FieldKind::choice) {
+			auto const choice{choiceOf(field.choices, word)};
+			if (false == choice.has_value())
+				return std::format("a word of the {} which the game doesn't read", field.name);
+			group[member] = WholeValue(*choice);
+			continue;
+		}
+		if (double number{0.}; field.kind == FieldKind::real && false == holdsParameter(word) && false == world_source_record::PlainNumber(word, number))
+			return std::format("a {} which the game reads as no number", field.name);
+		group[member] = valueOf(field, word);
+	}
+	return {};
+}
+
+// the values after a part given by their keys (the settings of a lamp, the values of a conductor), up to the first word which is no key
+std::string readKeyed(Words &words, std::span<std::string_view const> const keys, std::span<Field const> const members, Value &list) {
+	list = Value{true, {}, {}, {}};
+	std::string word;
+	while (words.More()) {
+		auto const key{choiceOf(keys, words.Peek())};
+		if (false == key.has_value())
+			break;
+		words.Take(word);
+		Group value(members.size(), AbsentValue());
+		value[0] = WholeValue(*key);
+		if (auto failure{readPowerPart(words, "1", members, value)}; false == failure.empty())
+			return failure;
+		list.groups.push_back(std::move(value));
+	}
+	return {};
+}
+
+// the entries of a list of a part each, as their words and the members they take say; Optional: the members of a part read by its own
+// reader in place of readPowerPart() (the settings of a lamp, the pole and the anchor of a point), which gives its failure
+using PowerOptional = std::string (*)(Words &words, std::size_t part, Group &group);
+std::string readPowerParts(Words &words, std::span<std::string_view const> const parts, std::span<std::string_view const> const takes,
+                           std::span<Field const> const members, PowerOptional const optional, Value &list) {
+	std::string word;
+	while (words.More()) {
+		// a word the game doesn't know fails the entry
+		auto const part{choiceOf(parts, words.Peek())};
+		if (false == part.has_value())
+			return "a part of the entry the game doesn't know";
+		words.Take(word);
+		auto const index{static_cast<std::size_t>(*part)};
+		Group group(members.size(), AbsentValue());
+		group[0] = WholeValue(*part);
+		if (auto failure{readPowerPart(words, takes[index], members, group)}; false == failure.empty())
+			return failure;
+		if (auto failure{optional(words, index, group)}; false == failure.empty())
+			return failure;
+		list.groups.push_back(std::move(group));
+	}
+	return {};
+}
+
+constexpr std::array<std::string_view, 9> pole_part_words{"family", "code", "depth", "fitting", "lamp", "material", "lights", "lean", "model"};
+constexpr std::array<std::string_view, 9> pole_part_takes{"1", "2", "3", "56", "789a", "2", "3", "34", "2"};
+// as read by readPowerPart(): the settings of a lamp (a) after its heading by readLampSettings(), as many as there are
+constexpr std::array<std::string_view, 9> pole_part_reads{"1", "2", "3", "56", "789", "2", "3", "34", "2"};
+constexpr std::size_t pole_lamp{4};
+constexpr std::size_t lamp_settings{10};
+constexpr std::array<std::string_view, 4> pole_family_words{"spun", "zn", "lighting", "steel"};
+constexpr std::array<std::string_view, 2> pole_fitting_words{"clamp", "crossarm"};
+constexpr std::array<std::string_view, 3> lamp_setting_words{"tilt", "roll", "turn"};
+constexpr std::array lamp_setting_members{
+    Choosing("setting", lamp_setting_words, "how the luminaire sits on its arm: tilted up, rolled about the arm, turned aside round the upright"),
+    Measured(MakeField("angle", FieldKind::real, "of the setting"), "deg")};
+constexpr std::array pole_part_members{
+    Choosing("part", pole_part_words, "what the part of the entry is; model is the file an earlier build of the editor named, which the game passes over"),
+    Optional(Choosing("family", pole_family_words, "of family: what the pole is made of: spun concrete, ZN concrete, a lighting column, steel")),
+    Optional(MakeField("word", FieldKind::text, "of code: the pole of the catalogue; material: the texture of the concrete; model: the file passed over")),
+    Optional(MakeField("value 1", FieldKind::real, "of depth: m in the ground; lights: the state of the lights of the model, as a lights event sets it; lean: degrees round the x axis of the pole")),
+    Optional(Measured(MakeField("value 2", FieldKind::real, "of lean: round the z axis of the pole"), "deg")),
+    Optional(Choosing("fitting", pole_fitting_words, "of fitting: a bracket with the clamp of a bundle, or a crossarm with pin insulators")),
+    Optional(MakeField("fitting code", FieldKind::text, "of fitting: the fitting of the catalogue")),
+    Optional(MakeField("arm", FieldKind::text, "of lamp: the arm of the catalogue")),
+    Optional(MakeField("luminaire", FieldKind::text, "of lamp: the luminaire of the catalogue")),
+    Optional(Measured(MakeField("heading", FieldKind::real, "of lamp: round the pole the arm reaches out to, from +z towards +x"), "deg")),
+    Optional(Listed(Grouping("settings", lamp_setting_members, "of lamp: where the luminaire doesn't sit as its sheet and its arm have it, in their order")))};
+constexpr std::array pole_position_members{Measured(MakeField("x", FieldKind::real, "the foot of the pole, on the ground"), "m"),
+                                           Measured(MakeField("y", FieldKind::real, "the foot of the pole, its height"), "m"),
+                                           Measured(MakeField("z", FieldKind::real, "the foot of the pole"), "m")};
+constexpr auto pole_yaw{Measured(MakeField("yaw", FieldKind::real, "the turn of the pole, as the model entries turn their models"), "deg")};
+// the numbers after the keyword, as read
+constexpr std::array pole_head_members{pole_position_members[0], pole_position_members[1], pole_position_members[2], pole_yaw};
+constexpr std::array pole_fields{range_max,
+                                 range_min,
+                                 MakeField("name", FieldKind::text, "the name of the pole; a lights event naming it switches its lamps"),
+                                 Grouping("position", pole_position_members, "where the pole stands"),
+                                 pole_yaw,
+                                 Listed(Grouping("parts", pole_part_members, "what the pole is made of, in the order written"))};
+constexpr std::array pole_forms{Form{"powerpole", pole_fields}};
+
+// the settings of a lamp after its heading: tilt, roll and turn, each with its angle, up to the first other word
+std::string readLampSettings(Words &words, std::size_t const part, Group &group) {
+	if (part != pole_lamp)
+		return {};
+	return readKeyed(words, lamp_setting_words, lamp_setting_members, group[lamp_settings]);
+}
+
+std::string readPole(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 10 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "powerpole"
+	    || world_source_record::Lowered(words.back()) != "endpowerpole")
+		return "not a power pole";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Group head(pole_head_members.size(), AbsentValue());
+	if (auto failure{readPowerPart(reader, "0123", pole_head_members, head)}; false == failure.empty())
+		return failure;
+	record.values.push_back(groupOf(Group{head[0], head[1], head[2]}));
+	record.values.push_back(head[3]);
+	Value parts{true, {}, {}, {}};
+	if (auto failure{readPowerParts(reader, pole_part_words, pole_part_reads, pole_part_members, &readLampSettings, parts)}; false == failure.empty())
+		return failure;
+	record.values.push_back(std::move(parts));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> poleWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "powerpole"};
+	groupWords(values[3].groups.front(), words);
+	words.push_back(wordOf(values[4]));
+	for (auto const &group : values.back().groups) {
+		auto const part{entryOf(group)};
+		words.emplace_back(pole_part_words[part]);
+		entryWords(group, pole_part_takes[part], pole_part_members, words);
+	}
+	words.emplace_back("endpowerpole");
+	return words;
+}
+
+std::string poleConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), pole_part_takes, pole_part_words, std::nullopt);
+}
+
+std::string poleCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&poleWords, record, place, word);
+}
+
+constexpr std::array<std::string_view, 3> line_part_words{"conductor", "point", "colour"};
+constexpr std::array<std::string_view, 3> line_part_takes{"12", "345", "345"};
+// as read by readPowerPart(): the values of a conductor (2) after its code, the pole (6) and the anchor (7) of a point after its place by
+// readLineOptional()
+constexpr std::array<std::string_view, 3> line_part_reads{"1", "345", "345"};
+constexpr std::size_t line_conductor{0};
+constexpr std::size_t line_point{1};
+constexpr std::size_t line_values{2};
+constexpr std::size_t line_pole{6};
+constexpr std::size_t line_anchor{7};
+constexpr std::array<std::string_view, 1> anchor_words{"anchor"};
+constexpr std::array conductor_value_members{
+    Choosing("key", powerline::ConductorKeys,
+             "diameter (mm), mass (kg/km), cores, section (mm2, of a core), modulus (MPa), expansion (1/K), stress (MPa, the reference one), temperature "
+             "(C, of the reference stress), load (the weight of the reference state over that of the bare conductor)"),
+    MakeField("value", FieldKind::real, "of the key")};
+constexpr std::array line_part_members{
+    Choosing("part", line_part_words, "what the part of the entry is"),
+    Optional(MakeField("code", FieldKind::text, "of conductor: the conductor of the catalogue")),
+    Optional(Listed(Grouping("values", conductor_value_members, "of conductor: its values, given in full as the editor took them from the catalogue"))),
+    Optional(MakeField("x", FieldKind::real, "of point: where the conductor is fixed (m); of colour: red, 0 to 255")),
+    Optional(MakeField("y", FieldKind::real, "of point: its height (m); of colour: green")),
+    Optional(MakeField("z", FieldKind::real, "of point: (m); of colour: blue")),
+    Optional(MakeField("pole", FieldKind::text, "of point: the pole of the scenery it is fixed to")),
+    Optional(Choosing("anchor", anchor_words, "of point: the conductor is tied off here, a tension section ends"))};
+constexpr std::array line_fields{range_max, range_min, MakeField("name", FieldKind::text, "the name of the line"),
+                                 Listed(Grouping("parts", line_part_members, "the conductor, the colour and the points, in the order written"))};
+constexpr std::array line_forms{Form{"powerline", line_fields}};
+
+// the values of a conductor after its code, the pole and the anchor of a point after its place
+std::string readLineOptional(Words &words, std::size_t const part, Group &group) {
+	if (part == line_conductor)
+		return readKeyed(words, powerline::ConductorKeys, conductor_value_members, group[line_values]);
+	if (part != line_point)
+		return {};
+	std::string word;
+	if (words.More() && words.Lower() == "pole") {
+		words.Take(word);
+		if (false == words.Take(word))
+			return missing;
+		group[line_pole] = TextValue(word);
+	}
+	if (words.More() && words.Lower() == "anchor") {
+		words.Take(word);
+		group[line_anchor] = WholeValue(0);
+	}
+	return {};
+}
+
+std::string readLine(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 6 || world_source_record::Lowered(words[0]) != "node" || world_source_record::Lowered(words[4]) != "powerline"
+	    || world_source_record::Lowered(words.back()) != "endpowerline")
+		return "not a power line";
+	record.form = 0;
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Value parts{true, {}, {}, {}};
+	if (auto failure{readPowerParts(reader, line_part_words, line_part_reads, line_part_members, &readLineOptional, parts)}; false == failure.empty())
+		return failure;
+	record.values.push_back(std::move(parts));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> lineWords(Record const &record) {
+	auto const &values{record.values};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), "powerline"};
+	for (auto const &group : values.back().groups) {
+		auto const part{entryOf(group)};
+		words.emplace_back(line_part_words[part]);
+		entryWords(group, line_part_takes[part], line_part_members, words);
+		if (group[line_pole].present) {
+			words.emplace_back("pole");
+			words.push_back(wordOf(group[line_pole]));
+		}
+		if (group[line_anchor].present)
+			words.emplace_back("anchor");
+	}
+	words.emplace_back("endpowerline");
+	return words;
+}
+
+std::string lineConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), line_part_takes, line_part_words, std::nullopt);
+}
+
+std::string lineCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&lineWords, record, place, word);
+}
 
 constexpr std::array profile_point{Measured(MakeField("x", FieldKind::real, "across the rail, from its inner edge outwards"), "m"),
                                    Measured(MakeField("y", FieldKind::real, "up, from the top of the head; the foot is below it"), "m"),
@@ -941,6 +1183,16 @@ world_source_record::Type const &SweepType() {
 
 world_source_record::Type const &TrackPointType() {
 	static world_source_record::Type const type{track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent};
+	return type;
+}
+
+world_source_record::Type const &PowerLineType() {
+	static world_source_record::Type const type{power_line_tag, 1, "power line", "node", "powerline", line_forms, &readLine, &lineWords, &lineCanonical, &lineConsistent};
+	return type;
+}
+
+world_source_record::Type const &PowerPoleType() {
+	static world_source_record::Type const type{power_pole_tag, 1, "power pole", "node", "powerpole", pole_forms, &readPole, &poleWords, &poleCanonical, &poleConsistent};
 	return type;
 }
 

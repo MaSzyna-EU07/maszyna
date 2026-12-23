@@ -29,6 +29,10 @@ inline constexpr std::uint32_t power_source_tag{world_cache::four_cc('T', 'P', '
 // world/TrackPointDefinition.h)
 inline constexpr std::uint32_t sweep_tag{world_cache::four_cc('S', 'W', 'E', 'P')};
 inline constexpr std::uint32_t track_point_tag{world_cache::four_cc('T', 'P', 'N', 'T')};
+// the power lines (node ... powerline ... endpowerline, world/powerline_line.h) and their poles (node ... powerpole ... endpowerpole,
+// world/powerline_poleentry.h), their parts as powerline::ReadLine() and powerline::ReadPole() take them
+inline constexpr std::uint32_t power_line_tag{world_cache::four_cc('P', 'L', 'I', 'N')};
+inline constexpr std::uint32_t power_pole_tag{world_cache::four_cc('P', 'P', 'O', 'L')};
 // a profile of the rails, the record of its file of the binary form (world/RailProfileFile.h); no statement of a run
 inline constexpr std::uint32_t rail_profile_tag{world_cache::four_cc('R', 'P', 'R', 'F')};
 
@@ -40,6 +44,8 @@ world_source_record::Type const &TractionType();
 world_source_record::Type const &PowerSourceType();
 world_source_record::Type const &SweepType();
 world_source_record::Type const &TrackPointType();
+world_source_record::Type const &PowerLineType();
+world_source_record::Type const &PowerPoleType();
 world_source_record::Type const &RailProfileType();
 
 } // namespace world_source_tracks
