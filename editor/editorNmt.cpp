@@ -88,7 +88,7 @@ bool write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 			return false;
 		}
 	}
-	fs::rename(temporary, Path, fault);
+	RenameHeld(temporary, Path, fault);
 	if (fault)
 	{
 		fs::remove(temporary, fault);

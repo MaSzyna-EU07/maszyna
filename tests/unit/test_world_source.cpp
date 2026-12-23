@@ -28,6 +28,7 @@
 #include <stack>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -2283,6 +2284,63 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		CHECK_FALSE(maps.CheckScenario(replaced(scenario, "include map/b.scm end\n", "")).empty());
 	}
 }
+
+#ifdef _WIN32
+// the files of the regions of the packages, opened as a virus scanner reads them: others may read and write them, not replace them
+std::vector<HANDLE> holdRegions(test::scratch_folder const &Folder) {
+	std::vector<HANDLE> held;
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder.path("source")}}) {
+		if (entry.is_regular_file() && entry.path().generic_string().find("/logic/") != std::string::npos)
+			held.push_back(CreateFileW(entry.path().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+	}
+	return held;
+}
+
+void release(std::vector<HANDLE> const &Held) {
+	for (auto const handle : Held)
+		CloseHandle(handle);
+}
+
+TEST_CASE("the editor saves into a package whose files are held a moment by another program, and takes back a save they stay held for") {
+	test::scratch_folder const folder{"world_source_editor_held"};
+	static_cast<void>(migrate(folder));
+	world_source_editor::MapStore maps;
+	maps.Open(folder.path(), scenario_text(folder));
+	auto const a{*maps.Text("map/a.scm")};
+	auto const b{*maps.Text("map/b.scm")};
+	auto const edited{replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+
+	SUBCASE("held a moment, the save waits for them") {
+		auto const held{holdRegions(folder)};
+		REQUIRE_FALSE(held.empty());
+		std::jthread const letGo{[&held] {
+			std::this_thread::sleep_for(std::chrono::milliseconds{200});
+			release(held);
+		}};
+		std::vector<std::string> written;
+		CHECK(maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written).empty());
+		CHECK(written.size() == 1);
+		CHECK(*maps.Text("map/a.scm") == edited);
+	}
+	SUBCASE("held through the save and its take-back, every file of the packages is as it was, and the save gives up in bounded time") {
+		auto const before{files_of(folder.path("source"))};
+		auto const held{holdRegions(folder)};
+		REQUIRE_FALSE(held.empty());
+		std::vector<std::string> written;
+		auto const start{std::chrono::steady_clock::now()};
+		auto const failure{maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written)};
+		auto const took{std::chrono::steady_clock::now() - start};
+		release(held);
+		CHECK_FALSE(failure.empty());
+		// a second for the write, another for the take-back
+		CHECK(took < std::chrono::seconds{5});
+		auto after{files_of(folder.path("source"))};
+		// but the copy of the package file the editor makes beside it once
+		std::erase_if(after, [&before](auto const &file) { return false == before.contains(file.first) && file.first.ends_with(".eu07.bak"); });
+		CHECK(after == before);
+	}
+}
+#endif
 
 TEST_CASE("Export to .scn writes the files of the maps from their packages, which load to the same scenery") {
 	test::scratch_folder const folder{"world_source_editor_export"};

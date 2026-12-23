@@ -277,7 +277,7 @@ TEST_CASE("a package of a newer version is shown read only") {
 	CHECK(document.Edit(document.Nodes()[0], "x") != "");
 }
 
-TEST_CASE("a package with instance records of prefabs is shown read only, the records as their directives, and a definition is shown") {
+TEST_CASE("a package with instance records of prefabs shows the records as their directives, saves them as records, and a definition is shown") {
 	Scratch scratch{"prefabs"};
 	std::string const pole{"node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n"};
 	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
@@ -300,12 +300,20 @@ TEST_CASE("a package with instance records of prefabs is shown read only, the re
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	CHECK(document.ReadOnly().find("instance records of prefabs (version 6)") != std::string::npos);
+	// edited: the definitions the records read named make them again, so the edited region keeps its instance records
+	CHECK(document.ReadOnly() == "");
 	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	}));
-	CHECK(document.Edit(document.Nodes().back(), "x") != "");
+	auto const run{std::ranges::find_if(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
+		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
+	})};
+	REQUIRE(run != document.Nodes().end());
+	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
+	REQUIRE(document.Save() == "");
+	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	CHECK(world_source_prefab::Maker() == nullptr);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
 	CHECK(alone.Cat().find(directive) != std::string::npos);

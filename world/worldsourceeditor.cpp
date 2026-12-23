@@ -199,7 +199,7 @@ std::optional<std::string> readBytes(std::filesystem::path const &path) {
 
 // the file back with the bytes it had (readBytes()), through a file beside it renamed over it; removed if it wasn't there. returns
 // the empty string on success, the reason of the failure otherwise
-std::string putBytes(std::filesystem::path const &path, std::optional<std::string> const &bytes) {
+std::string putBytes(std::filesystem::path const &path, std::optional<std::string> const &bytes, RenameWait &wait) {
 	std::error_code error;
 	if (false == bytes.has_value()) {
 		std::filesystem::remove(path, error);
@@ -207,10 +207,13 @@ std::string putBytes(std::filesystem::path const &path, std::optional<std::strin
 	else {
 		auto temporary{path};
 		temporary += ".tmp";
-		if (WriteFileWhole(temporary, *bytes))
-			std::filesystem::rename(temporary, path, error);
-		else
+		if (false == WriteFileWhole(temporary, *bytes))
 			error = std::make_error_code(std::errc::io_error);
+		else if (false == RenameHeld(temporary, path, error, wait)) {
+			// not left beside the file
+			std::error_code ignored;
+			std::filesystem::remove(temporary, ignored);
+		}
 	}
 	if (error)
 		return std::format(R"("{}": {})", path.generic_string(), error.message());
@@ -574,10 +577,12 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 
 std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 	std::string failures;
+	// a wait of its own, though the write may have used up its wait on a file held: the take-back matters more
+	RenameWait wait;
 	for (auto &[place, package, files] : snapshots) {
 		// the package file last, over the files of its regions as they were
 		for (auto file{files.rbegin()}; file != files.rend(); ++file) {
-			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())
+			if (auto const failure{putBytes(file->first, file->second, wait)}; false == failure.empty())
 				failures += failure + "; ";
 		}
 		if (place != noPackage)

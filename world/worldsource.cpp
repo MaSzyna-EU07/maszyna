@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 #include "utilities/parsertape.h"
+#include "utilities/utilities.h"
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
@@ -1106,7 +1107,7 @@ bool replace_file(std::filesystem::path const &Path, file_parts const &Parts) {
 	temporary += ".tmp";
 	std::error_code error;
 	if (write_file(temporary, Parts))
-		std::filesystem::rename(temporary, Path, error);
+		RenameHeld(temporary, Path, error);
 	else
 		error = std::make_error_code(std::errc::io_error);
 	if (error) {
