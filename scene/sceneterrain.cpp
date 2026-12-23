@@ -1102,14 +1102,12 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	auto source{std::make_shared<terrain_source>()};
 	source->file = Binaryfile;
 	source->reference = reference_of(Binaryfile);
-	for (std::uint32_t index{0}; index < header.materialcount; ++index)
+	// with fewer names than there should be the rest of the file was taken for them: none of it is a material, and there's nothing left
+	// for the sections
+	if (std::vector<std::string> names; read_materials(input, header.materialcount, names))
 	{
-		std::string name;
-		if (false == static_cast<bool>(std::getline(input, name, '\0')))
-		{
-			break;
-		}
-		source->materials.emplace_back(fetch_material(name));
+		source->materials.reserve(names.size());
+		std::ranges::transform(names, std::back_inserter(source->materials), fetch_material);
 	}
 
 	std::size_t const entrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
