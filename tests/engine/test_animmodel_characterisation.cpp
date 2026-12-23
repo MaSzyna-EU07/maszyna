@@ -269,6 +269,29 @@ TEST_CASE("model instance: the lamps of a frame drawn already stay, and the part
 	test::takeJournal();
 }
 
+TEST_CASE("model instance: a lamp of a number outside of the lights is neither set nor read")
+{
+	test::Model model{"lamps", lamps};
+	auto node{instance()};
+	node.pModel = &model.model();
+	node.iNumLights = iMaxNumLights;
+	node.lsLights.fill(1.f);
+	auto const before{node.lsLights};
+	auto const angles{node.vAngle};
+	for (auto const number : {-1, -20, iMaxNumLights, iMaxNumLights + 20})
+	{
+		CAPTURE(number);
+		node.LightSet(number, 3.f);
+		CHECK(node.lsLights == before);
+		CHECK(node.vAngle == angles);
+		CHECK_FALSE(node.LightGet(number).has_value());
+	}
+	node.LightSet(iMaxNumLights - 1, 3.f);
+	CHECK(node.lsLights.back() == 3.f);
+	node.LightSet(0, 2.f);
+	CHECK(node.lsLights.front() == 2.f);
+}
+
 TEST_CASE("model instance: the lamps at random")
 {
 	std::mt19937 random{20261223}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
