@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace
 {
@@ -130,10 +131,7 @@ segment_data subpath(segment_data const &Path, double const From, double const T
 // true if there's a vehicle on any of the paths turning the traffic back at the loose ends of the road
 bool turning(road_node const &Road)
 {
-	for (auto const *turn : Road.turns())
-		if (turn != nullptr && false == turn->Dynamics.empty())
-			return true;
-	return false;
+	return std::ranges::any_of(Road.turns(), [](TTrack const *Turn) { return Turn != nullptr && false == Turn->Dynamics.empty(); });
 }
 
 std::vector<double> stations(road_node::state const &State);
@@ -177,7 +175,7 @@ road_node::state part(road_node::state const &State, double const From, double c
 // the middle of each of its roadways
 std::vector<glm::dvec3> end_points(road_node::state const &State, bool const Atend)
 {
-	std::vector<glm::dvec3> result{axis_end(State, Atend)};
+	std::vector result{axis_end(State, Atend)};
 	auto const t{Atend ? 1.0 : 0.0};
 	auto const gap{State.median_width(t)};
 	if (gap <= 0.0)
@@ -295,7 +293,10 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 		{
 			// the cut is put here; with nothing left to go the piece is kept whole
 			Cut.road = piece;
-			Cut.t = (remaining <= 0.0 ? from : parameter_at(lengths, forward ? here + remaining : here - remaining));
+			if (remaining <= 0.0)
+				Cut.t = from;
+			else
+				Cut.t = parameter_at(lengths, forward ? here + remaining : here - remaining);
 			Cut.keepstart = (false == forward);
 			if (state.changing() && Cut.t > 0.001 && Cut.t < 0.999)
 			{
@@ -321,7 +322,7 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 			Error = (next.empty() ? "Too close to the end of the road" : "Too close to a place where roads meet");
 			return false;
 		}
-		if (next.front() == &Road || std::find(Consumed.begin(), Consumed.end(), next.front()) != Consumed.end())
+		if (next.front() == &Road || std::ranges::find(Consumed, next.front()) != Consumed.end())
 		{
 			Error = "The road is too short for a junction";
 			return false;
@@ -697,6 +698,22 @@ void reshow(std::vector<road_node *> const &Dependents, std::vector<road_node *>
 	}
 }
 
+// true if the road is nowhere near the point: its axis is no longer than the lines joining its points, which is good enough to tell
+bool nowhereNear(road_node const &Road, glm::dvec3 const &Point, double const Reach)
+{
+	auto const &state{Road.definition()};
+	auto const axis{curve_points(state.axis)};
+	return glm::distance(Road.location(), Point) >
+	       0.5 * (glm::distance(axis[0], axis[1]) + glm::distance(axis[1], axis[2]) + glm::distance(axis[2], axis[3])) + 0.5 * std::max(state.span(0.0), state.span(1.0)) + Reach + 10.0;
+}
+
+// true if the control points of the ends of a piece both lie along the straight between the ends
+bool alongStraight(glm::dvec3 const &Control1, glm::dvec3 const &Control2, glm::dvec3 const &Straight)
+{
+	auto const along = [&Straight](glm::dvec3 const &Direction) { return glm::length(glm::cross(glm::normalize(Direction), glm::normalize(Straight))) < 1e-4; };
+	return glm::length(Straight) > 0.01 && along(Control1) && along(-Control2) && glm::dot(Control1, Straight) > 0.0 && glm::dot(Control2, Straight) < 0.0;
+}
+
 } // namespace
 
 bool editor_road::can_restyle(road_node const &Road, std::string *Reason)
@@ -714,9 +731,9 @@ bool editor_road::can_restyle(road_node const &Road, std::string *Reason)
 void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state>> const &Changes)
 {
 	std::vector<road_node *> roads;
-	for (auto const &change : Changes)
-		if (false == change.first->m_editorremoved)
-			add_unique(roads, change.first);
+	for (auto const &[road, look] : Changes)
+		if (false == road->m_editorremoved)
+			add_unique(roads, road);
 	if (roads.empty())
 		return;
 	// the neighbours are gathered by where the pieces are, which the change doesn't touch
@@ -765,14 +782,14 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		for (auto *junction : Junctions)
 			add_unique(junctions, junction);
 		// a junction changes what the roads attached to it do at their ends
-		for (auto *junction : junctions)
+		for (auto const *junction : junctions)
 			if (false == junction->m_editorremoved)
 				for (auto const &arm : junction->definition().arms)
 					for (auto *road : roads_at(arm.position, nullptr))
 						add_unique(roads, road);
 		for (auto *road : roads)
 		{
-			if (std::find(affected.begin(), affected.end(), road) == affected.end())
+			if (std::ranges::find(affected, road) == affected.end())
 			{
 				retire(road->release_turns());
 				affected.emplace_back(road);
@@ -780,7 +797,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		}
 		for (auto *junction : junctions)
 		{
-			if (std::find(crossings.begin(), crossings.end(), junction) == crossings.end())
+			if (std::ranges::find(crossings, junction) == crossings.end())
 			{
 				retire(junction->release_links());
 				crossings.emplace_back(junction);
@@ -857,7 +874,7 @@ std::vector<road_node *> editor_road::create(std::vector<road_node::state> const
 		// the name is what the lanes are known by to the vehicles put on them, so each piece needs one of its own
 		do
 		{
-			data.name = "road_" + std::to_string(++counter);
+			data.name = std::format("road_{}", ++counter);
 		} while (simulation::Roads.find(data.name) != nullptr);
 		auto *road{new road_node(data)};
 		road->define(state);
@@ -873,8 +890,8 @@ std::vector<road_node *> editor_road::create(std::vector<road_node::state> const
 void editor_road::apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes)
 {
 	std::vector<road_node *> roads;
-	for (auto const &change : Changes)
-		add_unique(roads, change.first);
+	for (auto const &[road, state] : Changes)
+		add_unique(roads, road);
 	if (roads.empty())
 		return;
 	refresh(roads, {}, [&Changes]() {
@@ -924,8 +941,8 @@ void editor_road::revive(std::vector<road_node *> const &Roads)
 void editor_road::apply(std::vector<std::pair<junction_node *, junction_node::state>> const &Changes)
 {
 	std::vector<junction_node *> junctions;
-	for (auto const &change : Changes)
-		add_unique(junctions, change.first);
+	for (auto const &[junction, state] : Changes)
+		add_unique(junctions, junction);
 	if (junctions.empty())
 		return;
 	refresh({}, junctions, [&Changes]() {
@@ -953,7 +970,7 @@ std::vector<junction_node *> editor_road::create(std::vector<junction_node::stat
 		data.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
 		do
 		{
-			data.name = "junction_" + std::to_string(++counter);
+			data.name = std::format("junction_{}", ++counter);
 		} while (simulation::Junctions.find(data.name) != nullptr);
 		auto *junction{new junction_node(data)};
 		junction->define(state);
@@ -1034,7 +1051,7 @@ std::vector<roadpoint_node *> editor_road::create(std::vector<roadpoint_node::st
 		// the vehicles of a spawn point are named after it, so each point needs a name of its own
 		do
 		{
-			data.name = data.type + "_" + std::to_string(++counter);
+			data.name = std::format("{}_{}", data.type, ++counter);
 		} while (simulation::Roadpoints.find(data.name) != nullptr);
 		auto *point{new roadpoint_node(data)};
 		point->define(state);
@@ -1118,11 +1135,7 @@ bool editor_road::nearest_lane(glm::dvec3 const &Point, double const Reach, glm:
 	{
 		if (road == nullptr || road->m_editorremoved)
 			continue;
-		auto const &state{road->definition()};
-		auto const axis{curve_points(state.axis)};
-		// the axis is no longer than the lines joining its points, which is good enough to tell the road is nowhere near
-		if (glm::distance(road->location(), Point) >
-		    0.5 * (glm::distance(axis[0], axis[1]) + glm::distance(axis[1], axis[2]) + glm::distance(axis[2], axis[3])) + 0.5 * std::max(state.span(0.0), state.span(1.0)) + Reach + 10.0)
+		if (nowhereNear(*road, Point, Reach))
 			continue;
 		for (auto const *lane : road->tracks())
 		{
@@ -1176,9 +1189,8 @@ bool editor_road::rails_across(road_node const &Road, glm::dvec3 const &Near, do
 					double railalong{0.0};
 					if (false == lines_cross(line[i], line[i + 1], previous, next, along, railalong))
 						continue;
-					auto const point{glm::mix(line[i], line[i + 1], along)};
 					// rails passing over or under the road don't make a level crossing
-					if (planar_distance(point, Near) > Reach || std::abs(glm::mix(previous.y, next.y, railalong) - point.y) > 3.0)
+					if (auto const point{glm::mix(line[i], line[i + 1], along)}; planar_distance(point, Near) > Reach || std::abs(glm::mix(previous.y, next.y, railalong) - point.y) > 3.0)
 						continue;
 					auto const t{(i + along) / pieces};
 					first = std::min(first, t);
@@ -1250,9 +1262,10 @@ bool editor_road::dissolve(glm::dvec3 const &Joint, record &Record, std::string 
 		Error = "the road has other lanes on each side of the point. Give both sides the same lanes first";
 		return false;
 	}
-	auto const lengths{std::make_pair(before.length(), after.length())};
-	auto const whole{lengths.first + lengths.second};
-	if (lengths.first < 0.01 || lengths.second < 0.01 || before.width() <= 0.0)
+	auto const lengthbefore{before.length()};
+	auto const lengthafter{after.length()};
+	auto const whole{lengthbefore + lengthafter};
+	if (lengthbefore < 0.01 || lengthafter < 0.01 || before.width() <= 0.0)
 	{
 		Error = "the pieces at the point are too short";
 		return false;
@@ -1265,13 +1278,12 @@ bool editor_road::dissolve(glm::dvec3 const &Joint, record &Record, std::string 
 	// the far ends keep the way they go, with their control points moved out to make up for the ones which go with the point.
 	// a piece cut in two has the control points at the cut as far from it as the parts of the piece each of the two took,
 	// so going by these brings such a piece back to what it was
-	auto const reach{std::make_pair(glm::distance(start[2], start[3]), glm::distance(end[0], end[1]))};
-	auto const share{std::clamp(reach.first + reach.second > 1e-6 ? reach.first / (reach.first + reach.second) : lengths.first / whole, 0.05, 0.95)};
+	auto const reachbefore{glm::distance(start[2], start[3])};
+	auto const reachafter{glm::distance(end[0], end[1])};
+	auto const share{std::clamp(reachbefore + reachafter > 1e-6 ? reachbefore / (reachbefore + reachafter) : lengthbefore / whole, 0.05, 0.95)};
 	auto control1{(start[1] - start[0]) / share};
 	auto control2{(end[2] - end[3]) / (1.0 - share)};
-	auto const straight{end[3] - start[0]};
-	auto const along = [&straight](glm::dvec3 const &Direction) { return glm::length(glm::cross(glm::normalize(Direction), glm::normalize(straight))) < 1e-4; };
-	if (glm::length(straight) > 0.01 && along(control1) && along(-control2) && glm::dot(control1, straight) > 0.0 && glm::dot(control2, straight) < 0.0)
+	if (alongStraight(control1, control2, end[3] - start[0]))
 	{
 		// two pieces of a straight make a straight
 		control1 = glm::dvec3{0.0};
@@ -1301,7 +1313,7 @@ bool editor_road::dissolve(glm::dvec3 const &Joint, record &Record, std::string 
 	}
 	// the barriers of the two stand along the one
 	if (false == before.barriers.empty() || false == after.barriers.empty())
-		merged.barriers = road_barrier::joined(before.barriers, lengths.first, after.barriers, merged.length());
+		merged.barriers = road_barrier::joined(before.barriers, lengthbefore, after.barriers, merged.length());
 	remember(Record, kept.road);
 	remove(std::vector<road_node *>{dropped.road});
 	Record.roads_removed.emplace_back(dropped.road);
@@ -1376,11 +1388,12 @@ road_node *editor_road::split(road_node &Road, double const T)
 
 std::vector<road_node *> editor_road::chain(road_node &Road)
 {
-	std::vector<road_node *> result{&Road};
+	std::vector result{&Road};
 	// a piece which gains or loses lanes is where a road of one layout ends and one of another begins
 	if (Road.definition().changing())
 		return result;
-	for (std::size_t idx = 0; idx < result.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < result.size())
 	{
 		for (auto const atend : {false, true})
 		{
@@ -1389,6 +1402,7 @@ std::vector<road_node *> editor_road::chain(road_node &Road)
 			if (next.size() == 1 && false == next.front()->definition().changing())
 				add_unique(result, next.front());
 		}
+		++idx;
 	}
 	return result;
 }
@@ -1839,15 +1853,13 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 		auto const gap{static_cast<float>(layout.median_width(atend ? 1.0 : 0.0))};
 		std::string reason;
 
-		auto const junctions{arms_at(position)};
-		if (false == junctions.empty())
+		if (auto const junctions{arms_at(position)}; false == junctions.empty())
 		{
 			// a junction is made for the lanes of the road at each arm
-			for (auto const &entry : junctions)
+			for (auto const &[junction, index] : junctions)
 			{
-				auto *junction{entry.first};
 				auto state{junction->definition()};
-				auto &arm{state.arms[entry.second]};
+				auto &arm{state.arms[index]};
 				if (arm.incoming == arriving && arm.outgoing == leaving && std::abs(arm.width - lanewidth) < 0.001f && std::abs(arm.median - gap) < 0.001f)
 					continue;
 				if (false == evenlanes)
@@ -1912,8 +1924,7 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 
 		// other lanes: the neighbour is led from the lanes it has to the lanes of the piece. a long one gives up its end for that,
 		// which is made a piece of its own; a short one, or one which changes its lanes already, does it along its whole length
-		float otherlanewidth{0.f};
-		if (false == evenlanes || false == lane_width(otherlayout, otheratend ? 1.0 : 0.0, otherlanewidth))
+		if (float otherlanewidth{0.f}; false == evenlanes || false == lane_width(otherlayout, otheratend ? 1.0 : 0.0, otherlanewidth))
 		{
 			Notes += format(STR_C("Lanes of \"%s\" differ in width, and a road changes the number of its lanes only if they're all as wide"), (evenlanes ? other->name() : Road.name()).c_str()) + ". ";
 			continue;
@@ -1934,7 +1945,7 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 				continue;
 			}
 			// the neighbour goes on record the way it was before the cut
-			if (std::none_of(Record.roads.begin(), Record.roads.end(), [other](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == other; }))
+			if (std::ranges::none_of(Record.roads, [other](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == other; }))
 				Record.roads.emplace_back(other, otherlayout);
 			Record.roads_created.emplace_back(rest);
 			// the part past the cut is the one at the end of the neighbour
@@ -1944,7 +1955,7 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 		auto state{stretch->definition()};
 		// the end the stretch shares with the piece gets the lanes of the piece, the other one keeps what it has
 		auto const end{otheratend ? 1 : 0};
-		int counts[2][2]{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}};
+		std::array<std::array<int, 2>, 2> counts{{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}}};
 		// the lanes of the piece leading away from where they meet are the ones of the stretch heading for it
 		counts[end][0] = (otheratend ? leaving : arriving);
 		counts[end][1] = (otheratend ? arriving : leaving);
@@ -2032,7 +2043,7 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	}
 
 	// where the road is cut on both sides of the centre
-	road_cut cuts[2];
+	std::array<road_cut, 2> cuts;
 	std::vector<road_node *> consumed;
 	if (false == follow(Road, T, false, reaches[0], cuts[0], consumed, Error) || false == follow(Road, T, true, reaches[1], cuts[1], consumed, Error))
 		return false;
@@ -2062,11 +2073,11 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	for (auto *piece : consumed)
 		Result.removed.emplace_back(piece);
 	std::string reason;
-	for (auto const &change : Result.changes)
+	for (auto const &[road, changed] : Result.changes)
 	{
-		if (false == can_edit(*change.first, &reason))
+		if (false == can_edit(*road, &reason))
 		{
-			Error = format(STR_C("\"%s\" can't be changed: %s"), change.first->name().c_str(), STR(reason).c_str());
+			Error = format(STR_C("\"%s\" can't be changed: %s"), road->name().c_str(), STR(reason).c_str());
 			return false;
 		}
 	}
@@ -2176,8 +2187,8 @@ junction_node *editor_road::carry_out(branch const &Branch, record &Record)
 	// room is made first, so nothing gets joined with what's about to go
 	remove(Branch.removed);
 	Record.roads_removed.insert(Record.roads_removed.end(), Branch.removed.begin(), Branch.removed.end());
-	for (auto const &change : Branch.changes)
-		remember(Record, change.first);
+	for (auto const &[road, changed] : Branch.changes)
+		remember(Record, road);
 	apply(Branch.changes);
 	auto const added{create(Branch.added)};
 	Record.roads_created.insert(Record.roads_created.end(), added.begin(), added.end());

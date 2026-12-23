@@ -67,6 +67,14 @@ segment_data piece(glm::dvec2 const &From, glm::dvec2 const &To, double const He
 	return result;
 }
 
+// the weight of a point of Simpson's rule
+double simpsonWeight(int const Point, int const Steps)
+{
+	if (Point == 0 || Point == Steps)
+		return 1.0;
+	return Point % 2 == 1 ? 4.0 : 2.0;
+}
+
 struct walker
 {
 	glm::dvec2 at{0.0};
@@ -121,7 +129,7 @@ struct walker
 			glm::dvec2 offset{0.0};
 			for (int j = 0; j <= samples; ++j)
 			{
-				auto const weight{j == 0 || j == samples ? 1.0 : (j % 2 == 1 ? 4.0 : 2.0)};
+				auto const weight{simpsonWeight(j, samples)};
 				offset += heading_of(heading_at(s0 + step * j / samples)) * weight;
 			}
 			offset *= step / (3.0 * samples);
@@ -256,7 +264,9 @@ path diverging(std::vector<part> const &Parts, double const Lead, double const E
 			auto const k1{curvature_of(part.radius1)};
 			auto const k2{curvature_of(part.radius2)};
 			auto const k{k1 + (k2 - k1) * split / part.length};
-			auto const middle{part.radius1 == part.radius2 ? part.radius1 : (k != 0.0 ? 1.0 / k : 0.0)};
+			auto middle{part.radius1};
+			if (part.radius1 != part.radius2)
+				middle = k != 0.0 ? 1.0 / k : 0.0;
 			lay(split, part.radius1, middle);
 			lay(part.length - split, middle, part.radius2);
 		}
@@ -994,8 +1004,7 @@ design makeOrdinary(ordinary const &Ordinary)
 	auto const arcend{arc.across(entryangle) / std::sin(angle)};
 	entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
 	entry.parts.emplace_back(radius * (angle - entryangle), radius, radius);
-	auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
-	if (rest > 0.05)
+	if (auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend}; rest > 0.05)
 		entry.parts.emplace_back(rest, 0.0, 0.0);
 	if (false == symmetric)
 		entry.main = a + entry.b;

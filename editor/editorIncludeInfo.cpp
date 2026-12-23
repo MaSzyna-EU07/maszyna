@@ -400,11 +400,11 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 namespace
 {
 // the entry of the description is set to the value, or taken out if the value is empty
-void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+void setOrRemove(YAML::Node &Document, char const *Key, std::string_view const Value)
 {
 	if (false == Value.empty())
 	{
-		Document[Key] = Value;
+		Document[Key] = std::string{Value};
 	}
 	else
 	{
@@ -514,27 +514,29 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 	}
 	content.insert(location, block);
 
-	auto const filepath{Global.asCurrentSceneryPath + File};
-	std::ofstream output{filepath + ".tmp", std::ios_base::binary | std::ios_base::trunc};
+	std::filesystem::path const filepath{Global.asCurrentSceneryPath + File};
+	std::filesystem::path const temporary{Global.asCurrentSceneryPath + File + ".tmp"};
+	std::filesystem::path const backup{Global.asCurrentSceneryPath + File + ".bak"};
+	std::ofstream output{temporary, std::ios_base::binary | std::ios_base::trunc};
 	output << content;
 	output.close();
 	std::error_code error;
 	if (output.fail())
 	{
-		std::filesystem::remove(filepath + ".tmp", error);
+		std::filesystem::remove(temporary, error);
 		Error = format(STR_C("can't write file \"%s\""), File.c_str());
 		return false;
 	}
 	// the first save of a file leaves its original content next to it
-	if (false == std::filesystem::exists(filepath + ".bak", error))
+	if (false == std::filesystem::exists(backup, error))
 	{
-		std::filesystem::copy_file(filepath, filepath + ".bak", error);
+		std::filesystem::copy_file(filepath, backup, error);
 	}
-	RenameHeld(filepath + ".tmp", filepath, error);
+	RenameHeld(temporary, filepath, error);
 	if (error)
 	{
 		Error = format(STR_C("can't replace file \"%s\": %s"), File.c_str(), error.message().c_str());
-		std::filesystem::remove(filepath + ".tmp", error);
+		std::filesystem::remove(temporary, error);
 		return false;
 	}
 	return true;
