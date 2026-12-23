@@ -414,10 +414,9 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
     }
 
     // yB: przyspieszacz (moze zadziala, ale dzwiek juz jest)
-    if( true == bBrakeAcc ) {
-        if( true == TestFlag( physics->brakes.distributor->GetSoundFlag(), sf_Acc ) ) {
-            sBrakeAcc.play( sound_flags::exclusive );
-        }
+    if( true == bBrakeAcc
+     && true == TestFlag( physics->brakes.distributor->GetSoundFlag(), sf_Acc ) ) {
+        sBrakeAcc.play( sound_flags::exclusive );
     }
 
     // McZapkie-280302 - pisk mocno zacisnietych hamulcow
@@ -517,10 +516,9 @@ void TDynamicObject::renderAnnouncementSounds() {
                 m_pasystem.announcement = m_pasystem.announcement_queue.front();
                 m_pasystem.announcement.owner( this );
                 m_pasystem.announcement.range( static_cast<float>( 0.5 * physics->Dim.L * -1 ) );
-                if( m_pasystem.soundproofing ) {
-                    if( !m_pasystem.announcement.soundproofing() ) {
-                        m_pasystem.announcement.soundproofing() = m_pasystem.soundproofing;
-                    }
+                if( m_pasystem.soundproofing
+                 && !m_pasystem.announcement.soundproofing() ) {
+                    m_pasystem.announcement.soundproofing() = m_pasystem.soundproofing;
                 }
                 m_pasystem.announcement.play();
                 m_pasystem.announcement_queue.pop_front();
@@ -542,30 +540,27 @@ void TDynamicObject::renderDoorSounds() {
 
         auto const &door { physics->Doors.instances[ side ] };
 
-        if( true == door.is_opening ) {
+        if( true == door.is_opening
+         && ( false == door.step_unfolding // no wait if no doorstep
+           || physics->Doors.step_type == 2 ) // no wait for rotating doorstep
+         && door.position < 0.5f ) { // safety measure, to keep slightly too short sounds from repeating
             // door sounds
-            if( false == door.step_unfolding // no wait if no doorstep
-             || physics->Doors.step_type == 2 ) { // no wait for rotating doorstep
-                if( door.position < 0.5f ) { // safety measure, to keep slightly too short sounds from repeating
-                    for( auto &doorsounds : m_doorsounds ) {
-                        if( doorsounds.placement == side ) {
-                            // determine left side doors from their offset
-                            doorsounds.rsDoorOpen.play( sound_flags::exclusive );
-                            doorsounds.rsDoorClose.stop();
-                        }
-                    }
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.rsDoorOpen.play( sound_flags::exclusive );
+                    doorsounds.rsDoorClose.stop();
                 }
             }
         }
-        if( true == door.is_closing ) {
-            // door sounds can start playing before the door begins moving but shouldn't cease once the door closes
-            if( door.position > 0.f ) {
-                for( auto &doorsounds : m_doorsounds ) {
-                    if( doorsounds.placement == side ) {
-                        // determine left side doors from their offset
-                        doorsounds.rsDoorClose.play( sound_flags::exclusive );
-                        doorsounds.rsDoorOpen.stop();
-                    }
+        // door sounds can start playing before the door begins moving but shouldn't cease once the door closes
+        if( true == door.is_closing
+         && door.position > 0.f ) {
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.rsDoorClose.play( sound_flags::exclusive );
+                    doorsounds.rsDoorOpen.stop();
                 }
             }
         }
@@ -578,14 +573,13 @@ void TDynamicObject::renderDoorSounds() {
                 }
             }
         }
-        if( door.step_folding ) {
-            if( door.step_position < 1.0f ) { // sanity check, the vehicles may keep the doorstep unfolded until the door close
-                for( auto &doorsounds : m_doorsounds ) {
-                    if( doorsounds.placement == side ) {
-                        // determine left side doors from their offset
-                        doorsounds.step_close.play( sound_flags::exclusive );
-                        doorsounds.step_open.stop();
-                    }
+        if( door.step_folding
+         && door.step_position < 1.0f ) { // sanity check, the vehicles may keep the doorstep unfolded until the door close
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.step_close.play( sound_flags::exclusive );
+                    doorsounds.step_open.stop();
                 }
             }
         }
@@ -1516,22 +1510,21 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
         }
     }
     // inverter-specific traction motor sounds
-    if( false == acmotors.empty() ) {
+    if( false == acmotors.empty()
+     && Vehicle.EngineType == TEngineType::ElectricInductionMotor ) {
 
-        if( Vehicle.EngineType == TEngineType::ElectricInductionMotor ) {
-            if( Vehicle.inductionMotor.inverterFrequency > 0.001 ) {
+        if( Vehicle.inductionMotor.inverterFrequency > 0.001 ) {
 
-                for( auto &motor : acmotors ) {
-                    motor
-                        .pitch( static_cast<float>( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
-                        .gain( static_cast<float>( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) ) )
-                        .play( sound_flags::exclusive | sound_flags::looping );
-                }
+            for( auto &motor : acmotors ) {
+                motor
+                    .pitch( static_cast<float>( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
+                    .gain( static_cast<float>( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) ) )
+                    .play( sound_flags::exclusive | sound_flags::looping );
             }
-            else {
-                for( auto &motor : acmotors ) {
-                    motor.stop();
-                }
+        }
+        else {
+            for( auto &motor : acmotors ) {
+                motor.stop();
             }
         }
     }

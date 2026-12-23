@@ -380,18 +380,17 @@ TController::adjust_desired_speed_for_obstacles() {
                         }
                     }
                 }
-                else if( ( occupied->CategoryFlag & 2 ) == 0 ) {
+                else if( ( occupied->CategoryFlag & 2 ) == 0
+                      && Obstacle.distance < 2.0 * fMaxProximityDist + 2.0 * vel ) {
                     // jeśli oba jadą, to przyhamuj lekko i ogranicz prędkość
                     // a road vehicle follows the one ahead by car_following, above: braking at 0.9 m/s² here, inside the
                     // gap it keeps, made it swing around that gap instead of settling at it
-                    if( Obstacle.distance < 2.0 * fMaxProximityDist + 2.0 * vel ) {
-                        // jak tamten jedzie wolniej a jest w drodze hamowania
-                        AccPreferred = std::min( -0.9, AccPreferred );
-                        VelNext = min_speed( std::round( k ) - 5.0, VelDesired );
-                        if( Obstacle.distance <= 2.0 * fMaxProximityDist ) {
-                            // try to force speed change if obstacle is really close
-                            VelDesired = VelNext;
-                        }
+                    // jak tamten jedzie wolniej a jest w drodze hamowania
+                    AccPreferred = std::min( -0.9, AccPreferred );
+                    VelNext = min_speed( std::round( k ) - 5.0, VelDesired );
+                    if( Obstacle.distance <= 2.0 * fMaxProximityDist ) {
+                        // try to force speed change if obstacle is really close
+                        VelDesired = VelNext;
                     }
                 }
                 auto const reactionTime { occupied->Vel > EU07_AI_NOMOVEMENT ?

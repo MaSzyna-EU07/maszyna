@@ -91,14 +91,13 @@ void TDynamicObject::pickEventAxle()
 {
     // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
     // drgań
-    if (Axle0.GetTrack() == Axle1.GetTrack()) // przed przesunięciem
+    if (Axle0.GetTrack() == Axle1.GetTrack() // przed przesunięciem
+     && physics->Vel > 2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
     { // powiązanie pojazdu z osią można zmienić tylko wtedy, gdy skrajne osie są
         // na tym samym torze
-        if (physics->Vel >
-            2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
-            iAxleFirst = physics->V() >= 0.0 ?
-                             1 :
-                             0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
+        iAxleFirst = physics->V() >= 0.0 ?
+                         1 :
+                         0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
         // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
         // za szybko
     }
