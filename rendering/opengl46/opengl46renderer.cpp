@@ -935,7 +935,7 @@ void opengl46_renderer::SwapBuffers()
             timers.loop_input.average() + timers.loop_ui_frame.average() + simulation + timers.loop_audio.average() + timers.loop_particles.average() + timers.loop_renderer_update.average()
             + timers.loop_terrain.average() + timers.loop_tasks.average() + render + swap };
         std::string text;
-        text += timeline( 0, "main loop", ms( mainloop ) + " ms (" + std::to_string( static_cast<int>( std::round( 1000.f / std::max( mainloop, 0.001f ) ) ) ) + " fps)" );
+        text += timeline( 0, "main loop", std::format( "{} ms ({} fps)", ms( mainloop ), static_cast<int>( std::round( 1000.f / std::max( mainloop, 0.001f ) ) ) ) );
         text += timeline( 1, "input, head tracking", ms( timers.loop_input.average() ) );
         text += timeline( 1, "start of the ui frame", ms( timers.loop_ui_frame.average() ) );
         text += timeline( 1, "simulation", ms( simulation ) );
@@ -951,26 +951,27 @@ void opengl46_renderer::SwapBuffers()
             text += timeline( 3, "power grid", ms( timers.sim_powergrid.average() ) );
             text += timeline( 3, "road junctions, spawn points", ms( timers.sim_roads.average() ) );
             text += timeline( 3, "wires, constants, neighbours", ms( timers.vehicles_prepare.average() ) );
-            text += timeline( 3, "forces, " + std::to_string( counts.steps ) + " steps", ms( timers.vehicles_forces.average() ) );
+            text += timeline( 3, std::format( "forces, {} steps", counts.steps ), ms( timers.vehicles_forces.average() ) );
             text += timeline( 3, "vehicle update", ms( timers.vehicles_update.average() ) );
             text += timeline( 4, "of it ai drivers", ms( timers.vehicles_ai.average() ) );
             text += timeline( 3, "rest", ms( timers.sim_dynamics.average() - dynamicsparts ) );
             text += timeline(
                 3,
-                std::to_string( counts.all ) + " vehicles: " + std::to_string( counts.enabled ) + " enabled, " + std::to_string( counts.active ) + " active, "
-                    + std::to_string( counts.road ) + " road, " + std::to_string( counts.ai ) + " ai",
+                std::format( "{} vehicles: {} enabled, {} active, {} road, {} ai", counts.all, counts.enabled, counts.active, counts.road, counts.ai ),
                 "" );
             // by kind: how many, standing still, the time of the forces and of the update
             auto const count = []( unsigned int const Value ) {
                 auto text { std::to_string( Value ) };
                 return std::string( std::max<int>( 0, 6 - static_cast<int>( text.size() ) ), ' ' ) + text; };
-            auto const nearlimit { std::to_string( static_cast<int>( Timer::subsystem_stopwatches::VEHICLE_NEAR ) ) + " m" };
+            auto const nearlimit { std::format( "{} m", static_cast<int>( Timer::subsystem_stopwatches::VEHICLE_NEAR ) ) };
+            auto const singlethread { counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread };
             text += timeline(
                 3,
                 ( counts.threads > 1 ?
-                    "steps on " + std::to_string( counts.threads ) + " of " + std::to_string( counts.capacity ) + " threads: " + std::to_string( counts.groups ) + " groups, largest "
-                        + std::to_string( counts.largestgroup ) + ", " + std::to_string( counts.maingroups ) + " in the main thread (forces by kind not timed)" :
-                    "steps on 1 thread of " + std::to_string( counts.capacity ) + ( counts.singlethread.empty() ? std::string{} : ": " + counts.singlethread ) ),
+                    std::format(
+                        "steps on {} of {} threads: {} groups, largest {}, {} in the main thread (forces by kind not timed)", counts.threads, counts.capacity,
+                        counts.groups, counts.largestgroup, counts.maingroups ) :
+                    std::format( "steps on 1 thread of {}{}", counts.capacity, singlethread ) ),
                 "" );
             if( counts.movementThreads > 0 ) {
                 // physics.parallelupdate: the movement of the physics in the vehicle update, by the groups on the threads. the update
@@ -994,29 +995,29 @@ void opengl46_renderer::SwapBuffers()
             auto const &awake { counts.awake };
             text += timeline(
                 3,
-                std::to_string( awake.vehicles ) + " rail standing with physics on: cab " + std::to_string( awake.cab ) + ", speed " + std::to_string( awake.speed )
-                    + ", acceleration " + std::to_string( awake.acceleration ) + ", switching " + std::to_string( awake.switching ) + ", ezt/dmu "
-                    + std::to_string( awake.multipleunit ) + ", neighbour " + std::to_string( awake.neighbour ),
+                std::format(
+                    "{} rail standing with physics on: cab {}, speed {}, acceleration {}, switching {}, ezt/dmu {}, neighbour {}", awake.vehicles, awake.cab,
+                    awake.speed, awake.acceleration, awake.switching, awake.multipleunit, awake.neighbour ),
                 "" );
             // what resets the switching time of the vehicles, in the last second
             auto const &switching { timers.switching.last() };
             using source = Timer::switching_counter::source;
             text += timeline(
                 3,
-                "switching per second: compressor on " + std::to_string( switching.events[ source::compressor_on ] ) + ", off "
-                    + std::to_string( switching.events[ source::compressor_off ] ) + ", mains " + std::to_string( switching.events[ source::mains ] ) + ", diesel "
-                    + std::to_string( switching.events[ source::diesel ] ),
+                std::format(
+                    "switching per second: compressor on {}, off {}, mains {}, diesel {}", switching.events[ source::compressor_on ],
+                    switching.events[ source::compressor_off ], switching.events[ source::mains ], switching.events[ source::diesel ] ),
                 "" );
             text += timeline(
                 3,
-                "physics woken per second: brake pipe " + std::to_string( switching.events[ source::wake_mainpipe ] ) + ", main reservoir pipe "
-                    + std::to_string( switching.events[ source::wake_scndpipe ] ) + ", command " + std::to_string( switching.events[ source::wake_command ] )
-                    + ", speed " + std::to_string( switching.events[ source::wake_speed ] ) + ", acceleration "
-                    + std::to_string( switching.events[ source::wake_acceleration ] ) + ", neighbour " + std::to_string( switching.events[ source::wake_neighbour ] )
-                    + ", cab/ezt " + std::to_string( switching.events[ source::wake_rest ] ) + ", other " + std::to_string( switching.events[ source::wake ] ),
+                std::format(
+                    "physics woken per second: brake pipe {}, main reservoir pipe {}, command {}, speed {}, acceleration {}, neighbour {}, cab/ezt {}, other {}",
+                    switching.events[ source::wake_mainpipe ], switching.events[ source::wake_scndpipe ], switching.events[ source::wake_command ],
+                    switching.events[ source::wake_speed ], switching.events[ source::wake_acceleration ], switching.events[ source::wake_neighbour ],
+                    switching.events[ source::wake_rest ], switching.events[ source::wake ] ),
                 "" );
             if( switching.busiestevents > 0 ) {
-                text += timeline( 3, "most often: " + switching.busiest + " (" + std::to_string( switching.busiestevents ) + ")", "" );
+                text += timeline( 3, std::format( "most often: {} ({})", switching.busiest, switching.busiestevents ), "" );
             }
         }
         text += timeline( 2, "secondary steps", ms( timers.sim_secondary.average() ) );
@@ -1067,7 +1068,7 @@ void opengl46_renderer::SwapBuffers()
             ms( cputotal ) + "  " + ( gpuparts.empty() ? std::string{ "      -" } : ms( static_cast<double>( m_gputimeline.total() ) / 1000000.0, 3 ) ) );
         text += "\n";
         text += timeline( 0, "cpu of the passes", "" );
-        text += timeline( 1, "colour (" + std::to_string( m_cellqueue.size() ) + " sectors)", ms( Timer::subsystem.gfx_color.average() ) );
+        text += timeline( 1, std::format( "colour ({} sectors)", m_cellqueue.size() ), ms( Timer::subsystem.gfx_color.average() ) );
         if( Global.gfx_shadowmap_enabled ) {
             text += timeline( 1, "shadows", ms( Timer::subsystem.gfx_shadows.average() ) );
         }
@@ -1097,7 +1098,7 @@ void opengl46_renderer::SwapBuffers()
         // the cullings of the other passes; the environment map is drawn now and then, its numbers are of its last update
         if( Global.gfx_gpucull_shadows ) {
             for( std::size_t cascade = 0; cascade < m_shadowcull.size(); ++cascade ) {
-                text += m_shadowcull[ cascade ].info_times( "instance cull shadows " + std::to_string( cascade + 1 ) );
+                text += m_shadowcull[ cascade ].info_times( std::format( "instance cull shadows {}", cascade + 1 ) );
             }
         }
         text += Light_Shadow_Cull_Info( true );
@@ -1162,9 +1163,9 @@ void opengl46_renderer::SwapBuffers()
                 for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
                     shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
                 }
-                shadowcascadestext +=
-                    "), fitted to pixels " + to_string( fit.depthmin, 2 ) + "-" + to_string( fit.depthmax, 1 ) + " m "
-                    + std::to_string( fit.age ) + " frames ago, view turned " + to_string( fit.turn, 1 ) + " deg since";
+                shadowcascadestext += std::format(
+                    "), fitted to pixels {}-{} m {} frames ago, view turned {} deg since", to_string( fit.depthmin, 2 ), to_string( fit.depthmax, 1 ), fit.age,
+                    to_string( fit.turn, 1 ) );
             }
             else {
                 shadowcascadestext += ", fixed: " + std::string{ fit.reason != nullptr ? fit.reason : "" };
@@ -1173,84 +1174,76 @@ void opengl46_renderer::SwapBuffers()
         shadowcascadestext += "\n";
     }
 
-    std::string statstext =
-        "triangles: " + to_string( static_cast<int>(m_geometry.primitives_count()), 7 ) + "\n"
-        + "vehicles:  " + to_string( m_colorpass.draw_stats.dynamics, 7 ) + " +" + to_string( shadowstats.dynamics, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.dynamics + shadowstats.dynamics, 7 ) + "\n"
-        + "models:    " + to_string( m_colorpass.draw_stats.models, 7 ) + " +" + to_string( shadowstats.models, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.models + shadowstats.models, 7 ) + "\n"
-        + "drawcalls: " + to_string( m_colorpass.draw_stats.drawcalls, 7 ) + " +" + to_string( shadowstats.drawcalls, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.drawcalls + shadowstats.drawcalls, 7 ) + "\n"
-        + " instanced:" + to_string( m_colorpass.draw_stats.instances, 7 ) + " +" + to_string( shadowstats.instances, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.instances + shadowstats.instances, 7 )
-        + " (" + std::to_string( m_colorpass.draw_stats.instanced_drawcalls + shadowstats.instanced_drawcalls ) + " batches)\n"
-        + ( ( Global.gfx_depthprepass_scene || m_contactshadowslast ) ?
-            ( m_scenereplayed ?
-                " scene depth: " + std::to_string( m_sceneprepassdraws ) + " of " + std::to_string( m_scenerecordedparts ) + " recorded parts in "
-                    + std::to_string( m_sceneprepasscalls ) + " calls"
-                    + ( m_scenebeyondreach > 0 ? ", " + std::to_string( m_scenebeyondreach ) + " beyond the contact shadows" : std::string{} )
-                    + ", cpu " + to_string( m_scenedepthcputime, 2 ) + " ms with the walk of the colour pass\n" :
-                " scene depth: " + std::to_string( m_scenedepthstats.drawcalls ) + " draws, cpu " + to_string( m_scenedepthcputime, 2 ) + " ms\n" ) :
-            std::string{} )
-        + ( Global.gfx_contactshadows > 0 ?
-            " contact shadows: " + std::string{ Global.gfx_contactshadows == 3 ? "high" : Global.gfx_contactshadows == 2 ? "medium" : "low" }
-                + ( m_contactshadowslast ?
-                    ", rays " + to_string( Global.gfx_contactshadows_length, 2 ) + " m within " + to_string( Global.gfx_contactshadows_range, 0 ) + " m\n" :
-                    ", off in this view\n" ) :
-            std::string{} )
+    // the lines which are there only with their setting on
+    std::string scenedepthtext;
+    if( Global.gfx_depthprepass_scene || m_contactshadowslast ) {
+        auto const cputime { to_string( m_scenedepthcputime, 2 ) };
+        auto const beyondreach { m_scenebeyondreach > 0 ? std::format( ", {} beyond the contact shadows", m_scenebeyondreach ) : std::string{} };
+        scenedepthtext = m_scenereplayed ?
+            std::format(
+                " scene depth: {} of {} recorded parts in {} calls{}, cpu {} ms with the walk of the colour pass\n", m_sceneprepassdraws, m_scenerecordedparts,
+                m_sceneprepasscalls, beyondreach, cputime ) :
+            std::format( " scene depth: {} draws, cpu {} ms\n", m_scenedepthstats.drawcalls, cputime );
+    }
+    std::string contactshadowstext;
+    if( Global.gfx_contactshadows > 0 ) {
+        auto const *const belowhigh { Global.gfx_contactshadows == 2 ? "medium" : "low" };
+        contactshadowstext = std::format( " contact shadows: {}", Global.gfx_contactshadows == 3 ? "high" : belowhigh );
+        contactshadowstext += m_contactshadowslast ?
+            std::format( ", rays {} m within {} m\n", to_string( Global.gfx_contactshadows_length, 2 ), to_string( Global.gfx_contactshadows_range, 0 ) ) :
+            std::string{ ", off in this view\n" };
+    }
+
+    auto const &colorstats { m_colorpass.draw_stats };
+    // a count of the colour pass, of the shadows and both together
+    auto const counted = []( int const Colour, int const Shadows ) { return std::format( "{:7} +{:7} ={:7}", Colour, Shadows, Colour + Shadows ); };
+    auto statstext { std::format( "triangles: {:7}\n", static_cast<int>( m_geometry.primitives_count() ) ) };
+    statstext += std::format( "vehicles:  {}\n", counted( colorstats.dynamics, shadowstats.dynamics ) );
+    statstext += std::format( "models:    {}\n", counted( colorstats.models, shadowstats.models ) );
+    statstext += std::format( "drawcalls: {}\n", counted( colorstats.drawcalls, shadowstats.drawcalls ) );
+    statstext += std::format(
+        " instanced:{} ({} batches)\n", counted( colorstats.instances, shadowstats.instances ), colorstats.instanced_drawcalls + shadowstats.instanced_drawcalls );
+    statstext += scenedepthtext + contactshadowstext
         + ( Global.gfx_cabprobe > 0 ? " " + m_cabprobe.info() + "\n" : std::string{} )
         + ( SnowWakeLevel() > 0 ? " " + m_snowwake.Info() + "\n" : std::string{} )
         + ( Global.gfx_skyvisibility > 0 ? " " + m_skyocclusion.info() + "\n" : std::string{} )
         + ( Global.gfx_snow > 0 ? " " + m_snow.info() + "\n" : std::string{} )
-        + shadowcascadestext
-        + " instance buffer: " + std::to_string( m_instancestream->used() / static_cast<GLsizeiptr>( sizeof( glm::mat4 ) ) ) + " matrices, "
-        + std::to_string( m_instancestream->size() / 1024 ) + " KiB\n"
-        + " model blocks: " + std::to_string( model_ubo->updates() )
-        + ( model_ubo->streamed() ?
-            ", " + std::to_string( model_ubo->stream()->used() / 1024 ) + "/" + std::to_string( model_ubo->stream()->size() / 1024 ) + " KiB, streamed (waits "
-                + std::to_string( model_ubo->stream()->waits() + m_instancestream->waits() ) + ", grown "
-                + std::to_string( model_ubo->stream()->grows() + m_instancestream->grows() ) + ")\n" :
-            ", glBufferSubData\n" )
-        + ( ( m_drawblockstream && ( Global.gfx_gpucull == 1 ) && Global.gfx_gpucull_multidraw ) ?
-            " multi draw blocks: " + std::to_string( m_drawblockstream->used() / static_cast<GLsizeiptr>( sizeof( gl::model_ubs ) ) ) + ", "
-                + std::to_string( m_drawblockstream->size() / 1024 ) + " KiB (waits " + std::to_string( m_drawblockstream->waits() ) + ", grown "
-                + std::to_string( m_drawblockstream->grows() ) + ")\n" :
-            std::string{} )
-        + " inst-pool:" + std::to_string( TAnimModel::s_instanceable_total )
-        + "/" + std::to_string( TAnimModel::s_classified_total )
-        + " rej(noModel/lights/anim/animSubM): "
-        + std::to_string( TAnimModel::s_rejected_no_pmodel ) + "/"
-        + std::to_string( TAnimModel::s_rejected_lights ) + "/"
-        + std::to_string( TAnimModel::s_rejected_animlist ) + "/"
-        + std::to_string( TAnimModel::s_rejected_animated_submodel ) + "\n"
-        + " submodels:" + to_string( m_colorpass.draw_stats.submodels, 7 ) + " +" + to_string( shadowstats.submodels, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.submodels + shadowstats.submodels, 7 ) + "\n"
-        + " paths:    " + to_string( m_colorpass.draw_stats.paths, 7 ) + " +" + to_string( shadowstats.paths, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.paths + shadowstats.paths, 7 ) + "\n"
-        + " shapes:   " + to_string( m_colorpass.draw_stats.shapes, 7 ) + " +" + to_string( shadowstats.shapes, 7 )
-        + " =" + to_string( m_colorpass.draw_stats.shapes + shadowstats.shapes, 7 ) + "\n"
-        + " traction: " + to_string( m_colorpass.draw_stats.traction, 7 ) + "\n"
-        + " lines:    " + to_string( m_colorpass.draw_stats.lines, 7 ) + "\n"
-        + "particles: " + to_string( m_colorpass.draw_stats.particles, 7 )
-        + "\nlights:    " + to_string( static_cast<int>( m_lights_lit ), 7 )
-        + " (" + std::to_string( m_lights_dropped ) + " over capacity), "
-        + ( Global.gfx_lights_clustered ? "clustered" : "first " + std::to_string( std::max( Global.DynamicLightCount, 0 ) ) )
-        + "\n" + m_locallights.info()
+        + shadowcascadestext;
+    statstext += std::format(
+        " instance buffer: {} matrices, {} KiB\n", m_instancestream->used() / static_cast<GLsizeiptr>( sizeof( glm::mat4 ) ), m_instancestream->size() / 1024 );
+    statstext += std::format( " model blocks: {}", model_ubo->updates() );
+    statstext += model_ubo->streamed() ?
+        std::format(
+            ", {}/{} KiB, streamed (waits {}, grown {})\n", model_ubo->stream()->used() / 1024, model_ubo->stream()->size() / 1024,
+            model_ubo->stream()->waits() + m_instancestream->waits(), model_ubo->stream()->grows() + m_instancestream->grows() ) :
+        std::string{ ", glBufferSubData\n" };
+    if( m_drawblockstream && ( Global.gfx_gpucull == 1 ) && Global.gfx_gpucull_multidraw ) {
+        statstext += std::format(
+            " multi draw blocks: {}, {} KiB (waits {}, grown {})\n", m_drawblockstream->used() / static_cast<GLsizeiptr>( sizeof( gl::model_ubs ) ),
+            m_drawblockstream->size() / 1024, m_drawblockstream->waits(), m_drawblockstream->grows() );
+    }
+    statstext += std::format(
+        " inst-pool:{}/{} rej(noModel/lights/anim/animSubM): {}/{}/{}/{}\n", TAnimModel::s_instanceable_total, TAnimModel::s_classified_total,
+        TAnimModel::s_rejected_no_pmodel, TAnimModel::s_rejected_lights, TAnimModel::s_rejected_animlist, TAnimModel::s_rejected_animated_submodel );
+    statstext += std::format( " submodels:{}\n", counted( colorstats.submodels, shadowstats.submodels ) );
+    statstext += std::format( " paths:    {}\n", counted( colorstats.paths, shadowstats.paths ) );
+    statstext += std::format( " shapes:   {}\n", counted( colorstats.shapes, shadowstats.shapes ) );
+    statstext += std::format( " traction: {:7}\n lines:    {:7}\nparticles: {:7}", colorstats.traction, colorstats.lines, colorstats.particles );
+    statstext += std::format( "\nlights:    {:7} ({} over capacity), ", static_cast<int>( m_lights_lit ), m_lights_dropped );
+    statstext += Global.gfx_lights_clustered ? std::string{ "clustered" } : std::format( "first {}", std::max( Global.DynamicLightCount, 0 ) );
+    statstext += "\n" + m_locallights.info()
         + m_localshadows.info()
         + m_gpuparticles.info()
         + m_windscreenwater.info();
     if( auto const cullstats = ( m_viewports.empty() || !( Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap ) ? std::nullopt : m_viewports.front()->clusters->stats() ) ) {
-        statstext +=
-            "\ncluster lists: " + std::to_string( cullstats->index_count )
-            + ", overflow " + std::to_string( cullstats->overflow_count )
-            + " (peak " + std::to_string( cullstats->overflow_peak ) + ")";
+        statstext += std::format( "\ncluster lists: {}, overflow {} (peak {})", cullstats->index_count, cullstats->overflow_count, cullstats->overflow_peak );
     }
     auto culltext { m_instancecull.info() };
     if( Global.gfx_gpucull_shadows ) {
         for( std::size_t cascade = 0; cascade < m_shadowcull.size(); ++cascade ) {
             if( false == m_shadowcull[ cascade ].ran() ) { continue; }
             m_shadowcull[ cascade ].collect();
-            culltext += m_shadowcull[ cascade ].info( "gpu cull shadows " + std::to_string( cascade + 1 ), false );
+            culltext += m_shadowcull[ cascade ].info( std::format( "gpu cull shadows {}", cascade + 1 ), false );
         }
     }
     culltext += Light_Shadow_Cull_Info( false );
@@ -1262,10 +1255,9 @@ void opengl46_renderer::SwapBuffers()
             + ", colour draws " + to_string( parts.colour, 3 ) + " ms\n";
         // all passes of the last frame
         auto const &walks { m_lastwalkcounts };
-        culltext +=
-            "walks of the submodel trees in the frame: " + std::to_string( walks.walked ) + " made (" + std::to_string( walks.changing ) + " not kept), "
-            + std::to_string( walks.reused ) + " kept from earlier frames (" + std::to_string( m_walkrecords.size() ) + " groups), cpu " + to_string( walks.walktime, 3 )
-            + " ms; the draws put in order and sent, cpu " + to_string( walks.ordertime, 3 ) + " ms\n";
+        culltext += std::format(
+            "walks of the submodel trees in the frame: {} made ({} not kept), {} kept from earlier frames ({} groups), cpu {} ms; the draws put in order and sent, cpu {} ms\n",
+            walks.walked, walks.changing, walks.reused, m_walkrecords.size(), to_string( walks.walktime, 3 ), to_string( walks.ordertime, 3 ) );
     }
     m_debugsections.emplace_back("Scene statistics", std::move( statstext ), false);
     m_debugsections.emplace_back("GPU culling", std::move( culltext ), false);
@@ -1602,7 +1594,7 @@ void opengl46_renderer::draw_debug_ui()
     	        for (std::size_t cascade = 0; cascade < m_shadowcull.size(); ++cascade)
     	        {
     	            if (m_shadowcull[cascade].ran())
-    	                info += m_shadowcull[cascade].info("gpu cull shadows " + std::to_string(cascade + 1), false);
+    	                info += m_shadowcull[cascade].info(std::format("gpu cull shadows {}", cascade + 1), false);
     	        }
     	    }
     	    info += Light_Shadow_Cull_Info(false);
@@ -6468,7 +6460,7 @@ void opengl46_renderer::Update(double const Deltatime)
 			glerrorstring = "GL_OUT_OF_MEMORY";
 		else if (glerror == GL_INVALID_FRAMEBUFFER_OPERATION)
 			glerrorstring = "GL_INVALID_FRAMEBUFFER_OPERATION";
-		Global.LastGLError = std::to_string(glerror) + " (" + glerrorstring + ")";
+		Global.LastGLError = std::format("{} ({})", glerror, glerrorstring);
 	}
 }
 
@@ -6783,7 +6775,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	auto const maxsize{std::min({maxtexturesize, maxrenderbuffersize, maxviewport[0], maxviewport[1]})};
 	if (Size > maxsize)
 	{
-		ErrorLog("preview size " + std::to_string(Size) + " exceeds the limit of the graphics driver, " + std::to_string(maxsize));
+		ErrorLog(std::format("preview size {} exceeds the limit of the graphics driver, {}", Size, maxsize));
 		return false;
 	}
 	auto const supersampling{(Size * 2 <= maxsize ? 2 : 1)};
@@ -7571,12 +7563,12 @@ std::string opengl46_renderer::Light_Shadow_Cull_Info(bool const Times)
 				continue;
 			if (Times)
 			{
-				text += Culls[idx]->info_times("instance cull " + Label + " " + std::to_string(idx + 1));
+				text += Culls[idx]->info_times(std::format("instance cull {} {}", Label, idx + 1));
 			}
 			else
 			{
 				Culls[idx]->collect();
-				text += Culls[idx]->info("gpu cull " + Label + " " + std::to_string(idx + 1), false);
+				text += Culls[idx]->info(std::format("gpu cull {} {}", Label, idx + 1), false);
 			}
 		}
 	};
@@ -7716,7 +7708,7 @@ bool opengl46_renderer::Ssr_History_Target(viewport_config &vp)
 	vp.ssr_fb = std::move(framebuffer);
 	vp.ssr_levels = levels;
 	m_ssr.reset();
-	WriteLog("screen space reflections: history " + std::to_string(vp.width) + " x " + std::to_string(vp.height) + ", " + std::to_string(levels) + " levels");
+	WriteLog(std::format("screen space reflections: history {} x {}, {} levels", vp.width, vp.height, levels));
 	return true;
 }
 
@@ -7892,11 +7884,11 @@ bool opengl46_renderer::Init_caps()
 		::glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texturesize);
 		Global.iMaxTextureSize = std::min(Global.iMaxTextureSize, texturesize);
         Global.iMaxCabTextureSize = std::min( Global.iMaxCabTextureSize, texturesize );
-        WriteLog( "texture sizes capped at " + std::to_string(Global.iMaxTextureSize) + "p (" + std::to_string( Global.iMaxCabTextureSize ) + "p for cab textures)" );
+        WriteLog( std::format( "texture sizes capped at {}p ({}p for cab textures)", Global.iMaxTextureSize, Global.iMaxCabTextureSize ) );
         Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
         m_shadowbuffersize = Global.shadowtune.map_size;
 		m_shadowbuffersize = std::min(m_shadowbuffersize, texturesize);
-		WriteLog("shadows map size capped at " + std::to_string(m_shadowbuffersize) + "p");
+		WriteLog(std::format("shadows map size capped at {}p", m_shadowbuffersize));
 	}
 
 	// the storage buffer binding points the shaders use (gl::MAX_SSBO_BINDINGS); with fewer, the materials don't compile
@@ -7911,7 +7903,7 @@ bool opengl46_renderer::Init_caps()
 	clamp_multisampling();
 	if (Global.iMultisampling)
 	{
-		WriteLog("using multisampling x" + std::to_string(1 << Global.iMultisampling));
+		WriteLog(std::format("using multisampling x{}", 1 << Global.iMultisampling));
 	}
 
 	// the image of the main window: a part of the window (gfx.buffer.percent), stretched to it
@@ -7922,7 +7914,7 @@ bool opengl46_renderer::Init_caps()
 		Global.gfx_framebuffer_height = size.y;
 	}
 
-	WriteLog("main window size: " + std::to_string(Global.fb_size.x) + "x" + std::to_string(Global.fb_size.y) + ", drawn at " + std::to_string(Global.gfx_framebuffer_width) + "x" + std::to_string(Global.gfx_framebuffer_height));
+	WriteLog(std::format("main window size: {}x{}, drawn at {}x{}", Global.fb_size.x, Global.fb_size.y, Global.gfx_framebuffer_width, Global.gfx_framebuffer_height));
 
 	return true;
 }
