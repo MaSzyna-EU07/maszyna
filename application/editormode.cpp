@@ -4984,7 +4984,9 @@ void editor_mode::render_wms_adding()
         adding.info.reset();
         adding.ticked.clear();
         adding.service = url;
-        adding.reading = std::async(std::launch::async, [url, closing = &adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); });
+        std::packaged_task<editor_orthophoto::service_info()> reading{[url, closing = &adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); }};
+        adding.reading = reading.get_future();
+        adding.worker = std::jthread{std::move(reading)};
     }
     if (adding.reading.valid())
     {

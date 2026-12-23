@@ -354,11 +354,11 @@ private:
 	// the files whose first copy of the session was made
 	std::set<std::filesystem::path> m_backedUp;
 	// the events of the runs as edited, made when asked after an edit
-	mutable std::optional<EventIndex> m_events;
+	mutable std::optional<EventIndex> m_events; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the records of the runs as edited, made when asked after an edit
-	mutable std::optional<RecordIndex> m_records;
+	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
-	mutable std::optional<PrefabIndex> m_prefabs;
+	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
