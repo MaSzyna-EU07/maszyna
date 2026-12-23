@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -1204,10 +1205,7 @@ TAnimModel::exportLights( std::ostream &Output ) const {
             continue;
         }
         auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
-        Output
-            << std::hex << std::setfill( '0' ) << std::setw( 6 )
-            << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
-            << std::dec << std::setfill( ' ' ) << ' ';
+        Output << std::format( "{:06x} ", component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) );
     }
 }
 

@@ -31,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <format>
 #include <span>
 #include <filesystem>
 #include <initializer_list>
@@ -401,7 +402,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog("Bad model: non-positive hotspotpower " + std::to_string(power) + " of light \"" + pName + "\" in model \"" + parser.Name() + "\", ignored", logtype::model);
+					ErrorLog(std::format("Bad model: non-positive hotspotpower {:f} of light \"{}\" in model \"{}\", ignored", power, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "radius:")
@@ -414,7 +415,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog("Bad model: negative radius " + std::to_string(radius) + " of light \"" + pName + "\" in model \"" + parser.Name() + "\", ignored", logtype::model);
+					ErrorLog(std::format("Bad model: negative radius {:f} of light \"{}\" in model \"{}\", ignored", radius, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "shadeself:")
@@ -630,7 +631,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 							}
 							else
 							{
-								WriteLog("Bad model: zero length normal vector specified in submodel \"" + pName + "\", vertex " + std::to_string(idx), logtype::model);
+								WriteLog(std::format("Bad model: zero length normal vector specified in submodel \"{}\", vertex {}", pName, idx), logtype::model);
 							}
 							wsp[idx] = idx; // wektory normalne "są już policzone"
 						}
@@ -646,7 +647,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 								--facecount; // o jeden trójkąt mniej
 								m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
 								idx -= 3; // wczytanie kolejnego w to miejsce
-								WriteLog("Bad model: degenerated triangle ignored in: \"" + pName + "\", vertices " + std::to_string(vertexidx - 2) + "-" + std::to_string(vertexidx), logtype::model);
+								WriteLog(std::format("Bad model: degenerated triangle ignored in: \"{}\", vertices {}-{}", pName, vertexidx - 2, vertexidx), logtype::model);
 							}
 							// jeśli pierwszy trójkąt będzie zdegenerowany, to zostanie usunięty i nie ma co sprawdzać
 							// length2 is better than length for comparing because it does not require sqrt function
@@ -1635,7 +1636,7 @@ TModel3d::instance_submodels const &TModel3d::instance_parts()
 	{
 		for (std::size_t idx = 0; idx < m_instancesubmodels.lights_on.size(); ++idx)
 		{
-			auto const index{(idx < 10 ? "0" : "") + std::to_string(idx)};
+			auto const index{std::format("{:02}", idx)};
 			m_instancesubmodels.lights_on[idx] = GetFromName("Light_On" + index);
 			m_instancesubmodels.lights_off[idx] = GetFromName("Light_Off" + index);
 		}
