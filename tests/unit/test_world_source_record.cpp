@@ -11,8 +11,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // the records of the source packages (world/worldsourcerecord.h): a statement of a type of records kept as the fields of its form, made
@@ -236,6 +239,79 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	auto newer{packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
+}
+
+TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
+	constexpr std::uint64_t otherRegion{0x0123456789abcdefULL};
+	std::string const logic{"// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\narea 1 endarea\n"};
+	std::string const other{"event e1 updatevalues 0.5 c1 a 1 2 endevent // the last\n"};
+	std::set<std::pair<bool, std::uint64_t>> const logicOnly{{false, 0}};
+	world_source_checks::Register();
+	for (auto const binary : {true, false}) {
+		CAPTURE(binary);
+		test::scratch_folder const folder{"world_source_record_newest"};
+		auto const path{folder.path("package")};
+		world_source::package package;
+		package.file = "map/a.scm";
+		package.stands_for = "include map/a.scm end";
+		package.runs.emplace_back(0, logic, false, "map/a.scm");
+		package.runs.emplace_back(otherRegion, other, false, "map/a.scm");
+		package.binary = binary;
+		REQUIRE(world_source::write(path, package).empty());
+		// one region asked for: the other isn't there in the newest version, and is written with it
+		package.binary = true;
+		package.newest = true;
+		world_source::write_counts counts;
+		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
+		CHECK(counts.kept == 0);
+		using namespace world_source_binary;
+		std::vector<std::pair<std::string, std::uint32_t>> const written{
+		    {"package.eu07", package_type}, {world_source::region_file_name(0, true), region_type}, {world_source::region_file_name(otherRegion, true), region_type}};
+		for (auto const &[name, type] : written) {
+			CAPTURE(name);
+			std::string bytes;
+			REQUIRE(world_source::ReadBytes(folder.path("package/" + name), bytes));
+			CHECK(static_cast<std::uint32_t>(bytes[8]) == NewestVersion(type));
+		}
+		CHECK_FALSE(std::filesystem::exists(folder.path("package/" + world_source::region_file_name(otherRegion, false))));
+		world_source::package read;
+		REQUIRE(world_source::ReadPackage(path, read).empty());
+		REQUIRE(read.runs.size() == 2);
+		CHECK(words_of(read.runs[0].text) == words_of(logic));
+		CHECK(words_of(read.runs[1].text) == words_of(other));
+		CHECK(read.runs[0].text.starts_with("// cells\n"));
+		CHECK(read.runs[1].text.ends_with("// the last\n"));
+		// all of it there in the newest version: the other region is left as it is, though the package holds another text of it
+		package.runs[1].text = "event e2 updatevalues 0.5 c1 a 1 2 endevent\n";
+		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
+		world_source::package again;
+		REQUIRE(world_source::ReadPackage(path, again).empty());
+		CHECK(words_of(again.runs[1].text) == words_of(other));
+	}
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("the pieces given of a run are written as they are") {
+	test::scratch_folder const folder{"world_source_record_pieces"};
+	world_source_checks::Register();
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, std::string{}, false, "map/a.scm");
+	package.binary = true;
+	package.newest = true;
+	auto &run{package.runs.front()};
+	run.pieces = world_source_record::RecordPieces("node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	REQUIRE(run.pieces.front().record.has_value());
+	// a statement left as a piece of text stays one: nothing is made of the text of the run
+	run.pieces.emplace_back().text = "event e1 updatevalues 0.5 c1 a 1 2 endevent\n";
+	run.text = world_source_record::Text(run.pieces);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(world_source::write(folder.path("package"), package).empty());
+	CHECK(world_source_record::TakeCensus().records.empty());
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(folder.path("package"), read).empty());
+	CHECK(words_of(read.runs.front().text) == words_of(run.text));
 }
 
 TEST_CASE("a package without events and memory cells is written as before though the writes make records") {
