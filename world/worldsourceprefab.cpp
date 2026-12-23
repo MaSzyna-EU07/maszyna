@@ -40,7 +40,7 @@ std::unordered_map<std::string_view, std::string_view> const &node_ends() {
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"}, {"model", "endmodel"},
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
-	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
+	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
 	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
 	return ends;

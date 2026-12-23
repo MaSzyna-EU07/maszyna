@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -323,11 +324,26 @@ constexpr std::array light_forms{Form{"light", old_fields}};
 constexpr std::array description_forms{Form{"description", old_fields}};
 constexpr std::array test_forms{Form{"test", old_fields}};
 
+// whether a part of the word between its ';' is the end word
+bool endsInParts(std::string_view const word, std::string_view const end) {
+	auto rest{word};
+	for (auto split{rest.find(';')}; split != std::string_view::npos; split = rest.find(';')) {
+		if (isWord(rest.substr(0, split), end))
+			return true;
+		rest.remove_prefix(split + 1);
+	}
+	return isWord(rest, end);
+}
+
 template <std::string_view const &End> std::string readOld(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
 	if (auto failure{framed(words, End, 0)}; false == failure.empty())
 		return failure;
 	if (std::ranges::any_of(words.begin() + 1, words.end() - 1, [](std::string const &word) { return isWord(word, End); }))
 		return "its end word twice";
+	// the words are split at the white space alone (Type::wholeWords); the game splits them at ';' too, and so ends the section at a
+	// part of a word
+	if (std::ranges::any_of(words.begin() + 1, words.end() - 1, [](std::string const &word) { return endsInParts(word, End); }))
+		return "its end word in a word with ';'";
 	record.form = 0;
 	record.values = {texts(words, 1, words.size() - 1)};
 	return {};
@@ -419,9 +435,14 @@ constexpr std::array member_fields{leading("lead", "what is ahead of the vehicle
                                    load_type,
                                    destination_field};
 
+// a vehicle without its enddynamic, a statement after it on its line (... headdriver 3 0 node -1 0 v2 dynamic ... enddynamic): the game
+// reads the words of that statement as the destination or passes over them, the record would keep it only in a comment. it stays text
+constexpr std::string_view statement_in_load{"a word after its load which begins a statement: its enddynamic is missing"};
+
 // the load and the destination from the word of the load count on, as the game reads them: the place of enddynamic, 0 where it isn't
-// there
-std::size_t readLoad(std::vector<std::string> const &words, std::size_t at, std::vector<Value> &values, std::vector<std::size_t> &dropped) {
+// there. Swallows: a word of the destination or after it begins a statement (statement_in_load), 0 then too
+std::size_t readLoad(std::vector<std::string> const &words, std::size_t at, std::vector<Value> &values, std::vector<std::size_t> &dropped, bool &swallows) {
+	swallows = false;
 	if (at >= words.size())
 		return 0;
 	values.push_back(integer(words[at]));
@@ -445,10 +466,13 @@ std::size_t readLoad(std::vector<std::string> const &words, std::size_t at, std:
 	if (at + 1 >= words.size())
 		return 0;
 	values.back() = Value{true, {}, {Group{text(words[at]), text(words[at + 1])}}};
+	auto const destination{at};
 	at += 2;
 	while (at < words.size() && false == isWord(words[at], "enddynamic"))
 		dropped.push_back(at++);
-	return at < words.size() ? at : 0;
+	auto const end{std::min(at, words.size())};
+	swallows = std::ranges::any_of(std::span{words}.subspan(destination, end - destination), [](std::string const &word) { return world_source_record::LoaderReads(word); });
+	return at < words.size() && false == swallows ? at : 0;
 }
 
 void loadWords(std::vector<Value> const &values, std::size_t const count, std::vector<std::string> &words) {
@@ -492,8 +516,9 @@ std::string readVehicle(std::vector<std::string> const &words, Record &record, s
 		auto const kind{vehicle_fields[record.values.size()].kind};
 		record.values.push_back(kind == FieldKind::real ? real(words[place]) : text(words[place]));
 	}
-	if (readLoad(words, 12, record.values, dropped) + 1 != words.size())
-		return "it doesn't end where the game ends it";
+	auto swallows{false};
+	if (readLoad(words, 12, record.values, dropped, swallows) + 1 != words.size())
+		return swallows ? std::string{statement_in_load} : std::string{"it doesn't end where the game ends it"};
 	return {};
 }
 
@@ -569,7 +594,10 @@ std::string TrainsetReading::vehicle() {
 	vehicle.push_back(integer(coupling.substr(0, dot)));
 	// "3." the game reads as 3 with no parameters
 	vehicle.push_back(dot == std::string::npos || dot + 1 == coupling.size() ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
-	auto const end{readLoad(all, at + 11, vehicle, dropped)};
+	auto swallows{false};
+	auto const end{readLoad(all, at + 11, vehicle, dropped, swallows)};
+	if (swallows)
+		return std::format("a vehicle in it with {}", statement_in_load);
 	if (end == 0)
 		return "a vehicle in it which doesn't end where the game ends it";
 	if (false == plain(at, end))
@@ -725,19 +753,19 @@ world_source_record::Type const &CameraType() {
 
 world_source_record::Type const &LightType() {
 	static world_source_record::Type const type{light_tag, 1, "light", "light", {}, light_forms, &readOld<light_end>, &oldWords<light_word, light_end>, nullptr,
-	                                            nullptr, nullptr, nullptr, true};
+	                                            nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 
 world_source_record::Type const &DescriptionType() {
 	static world_source_record::Type const type{description_tag,      1, "description", "description", {}, description_forms, &readOld<description_end>,
-	                                            &oldWords<description_word, description_end>, nullptr, nullptr, nullptr, nullptr, true};
+	                                            &oldWords<description_word, description_end>, nullptr, nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 
 world_source_record::Type const &TestType() {
 	static world_source_record::Type const type{test_tag, 1, "test", "test", {}, test_forms, &readOld<test_end>, &oldWords<test_word, test_end>, nullptr,
-	                                            nullptr, nullptr, nullptr, true};
+	                                            nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
+#include "simulation/signals.h"
 #include "world/Event.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
@@ -132,6 +133,7 @@ OnCommandGet(std::span<char const> const Message)
                 auto const *foundevent = simulation::Events.FindEvent( *name );
                 if (foundevent != nullptr && (typeid(*foundevent) == typeid(multi_event)
                      || typeid(*foundevent) == typeid(lights_event)
+                     || typeid(*foundevent) == typeid(simulation::SignalEvent)
                      || foundevent->m_sibling != nullptr)) {
                     // tylko jawne albo niejawne Multiple
 						command_relay commandrelay;

@@ -100,6 +100,8 @@ struct global_settings {
 	std::string SceneryFile;
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
+    // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
+    std::string model_view;
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -859,8 +861,8 @@ struct global_settings {
     // (vulkan) the passes leave checkpoints where the gpu has them (VK_NV_device_diagnostic_checkpoints): the report of a lost device
     // in the log tells the pass the gpu got to
     bool gfx_vulkan_checkpoints { true };
+    // a vr headset, through openxr: on for one run with the argument -vr
     bool vr = false;
-    std::string vr_backend;
 
     float gfx_distance_factor_max { 3.f };
     float gfx_shadow_angle_min { -0.2f };
