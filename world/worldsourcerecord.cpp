@@ -277,14 +277,14 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 	return {};
 }
 
-// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
-// between them; of a type laying out its statements, as it lays them out
 // a word with ';' in it and nothing else the parser splits or reads otherwise (white space, a quote, a comment)
 bool splitAtSemicolonOnly(std::string_view const word) {
 	return word.find(';') != std::string_view::npos && word.find_first_of(" \t\r\n\"") == std::string_view::npos && word.find("//") == std::string_view::npos
 	       && word.find("/*") == std::string_view::npos;
 }
 
+// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
+// between them; of a type laying out its statements, as it lays them out
 std::string statementWords(Record const &record, std::span<std::uint32_t const> const lineEnds = {}) {
 	auto const *type{FindType(record.type)};
 	if (type != nullptr && type->LaidOut != nullptr)
