@@ -1669,7 +1669,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			// a model shown alone in the editor (the file taken above): an empty scene lit at noon, no vehicle, nothing converted
 			++i;
-			auto const scene{std::filesystem::temp_directory_path() / "eu07_model_view"};
+			// among the caches of the user, not in the shared temporary folder
+			auto const scene{user_cache_path("model_view")};
 			if (false == Global.model_view.empty() && model_view::WriteScenery(scene, "model.scn"))
 			{
 				Global.editor_session = true;

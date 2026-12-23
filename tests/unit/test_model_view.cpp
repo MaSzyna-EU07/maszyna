@@ -66,6 +66,16 @@ TEST_CASE("the skins of a model are those the sceneries of its data put on it, d
 	CHECK(model_view::SkinFile(folder.root(), "bud/blokpompas") == "bud/blokpompas");
 }
 
+TEST_CASE("the scene of a model is written into the folder given, and nowhere without one")
+{
+	test::scratch_folder const folder{"model_view_scene"};
+	CHECK(model_view::WriteScenery(folder.root() / "model_view", "model.scn"));
+	CHECK(std::filesystem::exists(folder.root() / "model_view/model.scn"));
+	// no folder of the caches: not into the folder the game runs in
+	CHECK_FALSE(model_view::WriteScenery({}, "model_view_nowhere.scn"));
+	CHECK_FALSE(std::filesystem::exists("model_view_nowhere.scn"));
+}
+
 #ifdef _WIN32
 TEST_CASE("the association of the models is made under the classes given, keeps the type the extension had and gives it back")
 {

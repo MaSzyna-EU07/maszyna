@@ -272,6 +272,9 @@ int RegisterModels(std::wstring const &Classes, bool const Register)
 
 bool WriteScenery(std::filesystem::path const &Folder, std::string const &Name)
 {
+	// no folder of the caches (no LOCALAPPDATA, HOME): nowhere to write it
+	if (Folder.empty())
+		return false;
 	std::error_code error;
 	std::filesystem::create_directories(Folder, error);
 	std::ofstream file{Folder / Name, std::ios::binary | std::ios::trunc};
