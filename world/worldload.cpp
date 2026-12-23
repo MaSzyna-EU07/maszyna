@@ -528,11 +528,11 @@ std::unique_ptr<Statement> readRecord(world_source_binary::FieldReader &fields, 
 std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run &run, Origin &where) {
 	auto const kind{fields.U8()};
 	if (kind == 0) {
-		std::string text{fields.Text()};
-		auto const lines{linesOf(text)};
-		auto reason{passedOver(text) ? std::string{} : std::string{"a statement of no type of records"}};
-		run.statements.push_back(std::make_unique<text_statement>(where, std::move(text), 0, std::move(reason)));
-		where.line += lines;
+		auto const text{fields.Text()};
+		// white space and comments make nothing: no statement
+		if (text.find_first_not_of(" \t\r\n") != std::string_view::npos && false == passedOver(std::string{text}))
+			run.statements.push_back(std::make_unique<text_statement>(where, std::string{text}, 0, "a statement of no type of records"));
+		where.line += linesOf(text);
 		return {};
 	}
 	if (kind == world_source_record::record_piece) {
