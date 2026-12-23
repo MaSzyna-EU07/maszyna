@@ -32,6 +32,8 @@ public:
 
 // methods
     bool Load( cParser *parser );
+    // the launcher made of its words, read from its text or its record of version 8 (world/worldloadlogic.cpp)
+    void Load( launcher_words::Definition const &Definition );
 	bool check_activation_key() const;
     bool check_activation();
     // checks conditions associated with the event. returns: true if the conditions are met

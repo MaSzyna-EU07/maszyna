@@ -29,6 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/MemCellReading.h"
+#include "world/launcherwords.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
@@ -3440,6 +3442,11 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     }
 
     event->deserialize( Input, Scratchpad );
+    add_event( event );
+}
+
+void
+state_serializer::add_event( basic_event *event ) {
 
     if( m_recording != nullptr ) {
         // the statement being read is the next one of the table
@@ -4126,43 +4133,17 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     else if( nodedata.type == "memcell" ) {
 
         auto *memorycell { deserialize_memorycell( Input, Scratchpad, nodedata ) };
-        if( false == insert_named( simulation::Memory, memorycell ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), memorycell );
-        simulation::Region->insert( memorycell );
-        scene::Layers.track( memorycell, { sourcebegin, Input.TokenEnd() } );
+        add_memorycell( memorycell, Input.Place( inputline ), { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "eventlauncher" ) {
 
         auto *eventlauncher { deserialize_eventlauncher( Input, Scratchpad, nodedata ) };
-        if( false == simulation::Events.insert( eventlauncher ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Input.Place(inputline)));
-        }
-        else {
-            note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
-        }
-            // event launchers can be either global, or local with limited range of activation
-            // each gets assigned different caretaker
-        if( true == eventlauncher->IsGlobal() ) {
-            simulation::Events.queue( eventlauncher );
-        }
-        else {
-            scene::Groups.insert( scene::Groups.handle(), eventlauncher );
-            if( false == eventlauncher->IsRadioActivated() ) {
-                // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
-                simulation::Region->insert( eventlauncher );
-            }
-        }
-        scene::Layers.track( eventlauncher, { sourcebegin, Input.TokenEnd() } );
+        add_eventlauncher( eventlauncher, Input.Place( inputline ), { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "sound" ) {
 
         auto *sound { deserialize_sound( Input, Scratchpad, nodedata ) };
-        if( false == insert_named( simulation::Sounds, sound ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Input.Place(inputline)));
-        }
-        simulation::Region->insert( sound );
+        add_sound( sound, Input.Place( inputline ) );
     }
 
     if( nodedata.layer != null_handle ) {
@@ -5028,12 +5009,62 @@ state_serializer::deserialize_tractionpowersource( cParser &Input, scene::scratc
 TMemCell *
 state_serializer::deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
+    return make_memorycell( Nodedata, ReadMemCellWords( Input ), Scratchpad );
+}
+
+TMemCell *
+state_serializer::make_memorycell( scene::node_data const &Nodedata, MemCellWords const &Words, scene::scratch_data const &Scratchpad ) {
+
     auto *memorycell = new TMemCell( Nodedata );
-    memorycell->Load( &Input );
+    memorycell->Load( Words );
     // adjust location
     memorycell->location( transform( memorycell->location(), Scratchpad ) );
 
     return memorycell;
+}
+
+void
+state_serializer::add_memorycell( TMemCell *memorycell, std::string_view const Place, scene::source_span const &Span ) {
+
+    if( false == insert_named( simulation::Memory, memorycell ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Place));
+    }
+    scene::Groups.insert( scene::Groups.handle(), memorycell );
+    simulation::Region->insert( memorycell );
+    scene::Layers.track( memorycell, Span );
+}
+
+void
+state_serializer::add_eventlauncher( TEventLauncher *eventlauncher, std::string_view const Place, scene::source_span const &Span ) {
+
+    if( false == simulation::Events.insert( eventlauncher ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Place));
+    }
+    else {
+        note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
+    }
+        // event launchers can be either global, or local with limited range of activation
+        // each gets assigned different caretaker
+    if( true == eventlauncher->IsGlobal() ) {
+        simulation::Events.queue( eventlauncher );
+    }
+    else {
+        scene::Groups.insert( scene::Groups.handle(), eventlauncher );
+        if( false == eventlauncher->IsRadioActivated() ) {
+            // NOTE: radio-activated launchers due to potentially large activation radius are resolved on global level rather than put in a region cell
+            simulation::Region->insert( eventlauncher );
+        }
+    }
+    scene::Layers.track( eventlauncher, Span );
+}
+
+void
+state_serializer::add_sound( sound_source *sound, std::string_view const Place ) {
+
+    if( false == insert_named( simulation::Sounds, sound ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Place));
+    }
+    simulation::Region->insert( sound );
 }
 
 TEventLauncher *
@@ -5046,9 +5077,15 @@ state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data
         >> location.y
         >> location.z;
 
+    return make_eventlauncher( Nodedata, location, launcher_words::Read( Input ), Scratchpad );
+}
+
+TEventLauncher *
+state_serializer::make_eventlauncher( scene::node_data const &Nodedata, glm::dvec3 const &Location, launcher_words::Definition const &Definition, scene::scratch_data const &Scratchpad ) {
+
     auto *eventlauncher = new TEventLauncher( Nodedata );
-    eventlauncher->Load( &Input );
-    eventlauncher->location( transform( location, Scratchpad ) );
+    eventlauncher->Load( Definition );
+    eventlauncher->location( transform( Location, Scratchpad ) );
 
     return eventlauncher;
 }
@@ -5303,15 +5340,21 @@ state_serializer::deserialize_sound( cParser &Input, scene::scratch_data &Scratc
         >> location.x
         >> location.y
         >> location.z;
-    // adjust location
-    location = transform( location, Scratchpad );
-
-    auto *sound = new sound_source( sound_placement::external, static_cast<float>( Nodedata.range_max ) );
-    sound->offset( location );
-    sound->name( Nodedata.name );
+    auto *sound { make_sound( Nodedata, location, Scratchpad ) };
     sound->deserialize( Input, sound_type::single );
 
     skip_until( Input, "endsound" );
+
+    return sound;
+}
+
+sound_source *
+state_serializer::make_sound( scene::node_data const &Nodedata, glm::dvec3 const &Location, scene::scratch_data const &Scratchpad ) {
+
+    auto *sound = new sound_source( sound_placement::external, static_cast<float>( Nodedata.range_max ) );
+    // adjust location
+    sound->offset( transform( Location, Scratchpad ) );
+    sound->name( Nodedata.name );
 
     return sound;
 }

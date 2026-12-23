@@ -40,7 +40,9 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/map_objects.h"
 #include "physics/vehicle.h"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
 #include <unordered_set>
 
 void
@@ -211,32 +213,58 @@ void
 basic_event::deserialize( cParser &Input, scene::scratch_data &Scratchpad ) {
 
     std::string token;
+    Head head;
 
     Input.getTokens();
-    Input >> m_delay;
+    Input >> head.delay;
 
     Input.getTokens();
     Input >> token;
-    deserialize_targets( token );
+    cParser targetparser { token };
+    std::string target;
+    while( false == ( target = targetparser.getToken<std::string>( true, "|," ) ).empty() ) {
+        head.targets.emplace_back( std::move( target ) );
+    }
+    LoadHead( head );
+
+    deserialize_( Input, Scratchpad );
+    // subclass method is expected to leave next token past its own data preloaded on its exit
+    std::vector<Option> options;
+    while( false == (token = Input.peek()).empty()
+        && token != "endevent" ) {
+
+        if( token == "randomdelay" || token == "departuredelay" ) {
+            Option option { token == "departuredelay" };
+            Input.getTokens();
+            Input >> option.value;
+            options.emplace_back( option );
+        }
+        Input.getTokens();
+    }
+    LoadOptions( options );
+}
+
+void
+basic_event::LoadHead( Head const &Read ) {
+
+    m_delay = Read.delay;
+    setTargets( Read.targets );
 
     if( m_name.starts_with("none_") ) {
         m_ignored = true; // Ra: takie są ignorowane
     }
+}
 
-    deserialize_( Input, Scratchpad );
-    // subclass method is expected to leave next token past its own data preloaded on its exit
-    while( false == (token = Input.peek()).empty()
-        && token != "endevent" ) {
+void
+basic_event::LoadOptions( std::span<Option const> const Read ) {
 
-        if( token == "randomdelay" ) { // losowe opóźnienie
-            Input.getTokens();
-            Input >> m_delayrandom; // Ra 2014-03-11
+    for( auto const &option : Read ) {
+        if( option.departure ) { // timetable-based delay
+            m_delaydeparture = option.value;
         }
-        if( token == "departuredelay" ) { // timetable-based delay
-            Input.getTokens();
-            Input >> m_delaydeparture;
+        else { // losowe opóźnienie
+            m_delayrandom = option.value; // Ra 2014-03-11
         }
-        Input.getTokens();
     }
 }
 
@@ -249,11 +277,9 @@ basic_event::collect_names( std::vector<std::string> &Names ) const {
 }
 
 void
-basic_event::deserialize_targets( std::string const &Input ) {
+basic_event::setTargets( std::vector<std::string> const &Names ) {
 
-    cParser targetparser { Input };
-    std::string target;
-    while( false == ( target = targetparser.getToken<std::string>( true, "|," ) ).empty() ) {
+    for( auto const &target : Names ) {
         // actual bindings to targets of proper type are created during scenario initialization
         if( target != "none" ) {
             m_targets.emplace_back( target, nullptr );
@@ -405,20 +431,20 @@ updatevalues_event::type() const {
 void
 updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens( 1, false ); // case sensitive
-    Input >> m_input.data_text;
-    if( m_input.data_text != "*" ) { //"*" - nie brac command pod uwage
-        m_input.flags |= flags::text;
+    std::string text;
+    Input >> text;
+    if( text != "*" ) { //"*" - nie brac command pod uwage
+        read.text = std::move( text );
     }
     Input.getTokens();
     if( Input.peek() != "*" ) { //"*" - nie brac val1 pod uwage
-        Input >> m_input.data_value_1;
-        m_input.flags |= flags::value1;
+        Input >> read.value1.emplace();
     }
     Input.getTokens();
     if( Input.peek() != "*" ) { //"*" - nie brac val2 pod uwage
-        Input >> m_input.data_value_2;
-        m_input.flags |= flags::value2;
+        Input >> read.value2.emplace();
     }
     Input.getTokens();
     // optional blocks
@@ -427,7 +453,7 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input, m_name );
+            std::ranges::move( event_conditions::Read( Input ), std::back_inserter( read.conditions ) );
             // NOTE: condition deserialization leaves preloaded next token
         }
         else {
@@ -436,6 +462,25 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
             Input.getTokens();
         }
     }
+    Load( read );
+}
+
+void
+updatevalues_event::Load( Values const &Read ) {
+
+    m_input.data_text = Read.text.value_or( "*" );
+    if( Read.text ) { //"*" - nie brac command pod uwage
+        m_input.flags |= flags::text;
+    }
+    if( Read.value1 ) { //"*" - nie brac val1 pod uwage
+        m_input.data_value_1 = *Read.value1;
+        m_input.flags |= flags::value1;
+    }
+    if( Read.value2 ) { //"*" - nie brac val2 pod uwage
+        m_input.data_value_2 = *Read.value2;
+        m_input.flags |= flags::value2;
+    }
+    m_conditions.Load( Read.conditions, m_name );
 }
 
 // run() subclass details
@@ -627,12 +672,33 @@ putvalues_event::type() const {
 void
 putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens( 3 );
     // location, previously held in param 3, 4, 5
     Input
-        >> m_input.location.x
-        >> m_input.location.y
-        >> m_input.location.z;
+        >> read.location.x
+        >> read.location.y
+        >> read.location.z;
+    Input.getTokens( 1, false ); // komendy 'case sensitive'
+    Input >> read.command;
+    // update data, previously stored in params 0, 1, 2
+    Input.getTokens();
+    if( Input.peek() != "none" ) {
+        Input >> read.value1.emplace();
+    }
+    Input.getTokens();
+    if( Input.peek() != "none" ) {
+        Input >> read.value2.emplace();
+    }
+    // preload next token
+    Input.getTokens();
+    Load( read, Scratchpad );
+}
+
+void
+putvalues_event::Load( Values const &Read, scene::scratch_data const &Scratchpad ) {
+
+    m_input.location = Read.location;
     // przesunięcie
     // tmp->pCenter.RotateY(aRotate.y/180.0*M_PI); //Ra 2014-11: uwzględnienie rotacji
     // TBD, TODO: take into account rotation as well?
@@ -642,9 +708,7 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     // world.planet: onto the body
     m_input.location = world_geometry::scenery_point( m_input.location );
 
-    std::string token;
-    Input.getTokens( 1, false ); // komendy 'case sensitive'
-    Input >> token;
+    auto token { Read.command };
     // command type, previously held in param 6
     if( token.starts_with("PassengerStopPoint:") ) {
         if( contains( token, '#' ) ) {
@@ -694,16 +758,12 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     }
     // update data, previously stored in params 0, 1, 2
     m_input.data_text = token;
-    Input.getTokens();
-    if( Input.peek() != "none" ) {
-        Input >> m_input.data_value_1;
+    if( Read.value1 ) {
+        m_input.data_value_1 = *Read.value1;
     }
-    Input.getTokens();
-    if( Input.peek() != "none" ) {
-        Input >> m_input.data_value_2;
+    if( Read.value2 ) {
+        m_input.data_value_2 = *Read.value2;
     }
-    // preload next token
-    Input.getTokens();
 }
 
 // run() subclass details
@@ -850,8 +910,7 @@ copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
 void
 copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    m_input.flags = flags::text | flags::value1 | flags::value2; // normalnie trzy
-
+    Values read;
     std::string token;
     int paramidx { 0 };
 
@@ -862,11 +921,11 @@ copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad 
         Input >> token;
         switch( ++paramidx ) {
             case 1: { // nazwa drugiej komórki (źródłowej) // previously stored in param 9
-                std::get<std::string>( m_input.data_source ) = token;
+                read.source = token;
                 break;
             }
             case 2: { // maska wartości
-                m_input.flags = stol_def( token, flags::text | flags::value1 | flags::value2 );
+                read.mask = stol_def( token, flags::text | flags::value1 | flags::value2 );
                 break;
             }
             default: {
@@ -874,6 +933,16 @@ copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad 
             }
         }
     }
+    Load( read );
+}
+
+void
+copyvalues_event::Load( Values const &Read ) {
+
+    if( Read.source ) {
+        std::get<std::string>( m_input.data_source ) = *Read.source;
+    }
+    m_input.flags = Read.mask.value_or( flags::text | flags::value1 | flags::value2 ); // normalnie trzy
 }
 
 // run() subclass details
@@ -946,26 +1015,25 @@ whois_event::type() const {
 void
 whois_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    m_input.flags = flags::text | flags::value1 | flags::value2; // normalnie trzy
-
+    Values read;
     std::string token;
-    int paramidx { 0 };
 
     while( true == Input.getTokens()
         && false == (token = Input.peek()).empty()
         && false == is_keyword(token) ) {
 
         Input >> token;
-        switch( ++paramidx ) {
-            case 1: { // maska wartości
-                m_input.flags = stol_def( token, flags::text | flags::value1 | flags::value2 );
-                break;
-            }
-            default: {
-                break;
-            }
+        if( false == read.mask.has_value() ) { // maska wartości
+            read.mask = stol_def( token, flags::text | flags::value1 | flags::value2 );
         }
     }
+    Load( read );
+}
+
+void
+whois_event::Load( Values const &Read ) {
+
+    m_input.flags = Read.mask.value_or( flags::text | flags::value1 | flags::value2 ); // normalnie trzy
 }
 
 // run() subclass details
@@ -1373,33 +1441,43 @@ multi_event::type() const {
 void
 multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    m_conditions.has_else = false;
-
+    Values read;
     std::string token;
     while( true == Input.getTokens()
         && false == (token = Input.peek()).empty()
         && false == is_keyword(token) ) {
 
         if( token == "condition" ) {
-            m_conditions.deserialize( Input, m_name );
+            read.conditions = event_conditions::Read( Input );
             // NOTE: condition block comes last so we can bail out afterwards
             break;
         }
         else if( token == "else" ) {
             // zmiana flagi dla słowa "else"
-            m_conditions.has_else = !m_conditions.has_else;
+            read.otherwise = !read.otherwise;
         }
         else {
             // potentially valid event name
-            if( token.starts_with("none_") ) {
-                // eventy rozpoczynające się od "none_" są ignorowane
-                WriteLog( "Multi-event \"" + m_name + "\" ignored link to event \"" + token + "\"" );
-            }
-            else {
-                m_children.emplace_back( token, nullptr, m_conditions.has_else == false );
-            }
+            read.children.emplace_back( token, read.otherwise );
         }
     }
+    Load( read );
+}
+
+void
+multi_event::Load( Values const &Read ) {
+
+    for( auto const &child : Read.children ) {
+        if( child.name.starts_with("none_") ) {
+            // eventy rozpoczynające się od "none_" są ignorowane
+            WriteLog( "Multi-event \"" + m_name + "\" ignored link to event \"" + child.name + "\"" );
+        }
+        else {
+            m_children.emplace_back( child.name, nullptr, child.otherwise == false );
+        }
+    }
+    m_conditions.has_else = Read.otherwise;
+    m_conditions.Load( Read.conditions, m_name );
 }
 
 void
@@ -1521,14 +1599,25 @@ sound_event::type() const {
 void
 sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens();
     // playback mode, previously held in param 0 // 0: wylaczyc, 1: wlaczyc; -1: wlaczyc zapetlone
-    Input >> m_soundmode;
+    Input >> read.mode;
     Input.getTokens();
     if( false == is_keyword( Input.peek() ) ) {
         // optional parameter, radio channel to receive/broadcast the sound, previously held in param 1
-        Input >> m_soundradiochannel;
+        Input >> read.channel.emplace();
         Input.getTokens(); // preload next token
+    }
+    Load( read );
+}
+
+void
+sound_event::Load( Values const &Read ) {
+
+    m_soundmode = Read.mode;
+    if( Read.channel ) {
+        m_soundradiochannel = *Read.channel;
     }
 }
 
@@ -1600,12 +1689,10 @@ sound_event::export_as_text_( std::ostream &Output ) const {
 }
 
 void
-sound_event::deserialize_targets( std::string const &Input ) {
+sound_event::setTargets( std::vector<std::string> const &Names ) {
     // sound objects don't inherit from scene node, so we can't use the same container
     // TODO: fix this, having sounds as scene nodes (or a node wrapper for one) might have benefits elsewhere
-    cParser targetparser{ Input };
-    std::string target;
-    while( false == ( target = targetparser.getToken<std::string>( true, "|," ) ).empty() ) {
+    for( auto const &target : Names ) {
         // actual bindings to targets of proper type are created during scenario initialization
         if( target != "none" ) {
             m_sounds.emplace_back( target, nullptr );
@@ -1655,20 +1742,28 @@ texture_event::type() const {
 void
 texture_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens( 3 );
     Input
-        >> m_skinindex
-        >> m_skin
-        >> std::get<std::string>( m_input.data_source );
+        >> read.skinIndex
+        >> read.skin
+        >> read.cell;
+    Input.getTokens(); // preload next token
+    Load( read );
+}
 
+void
+texture_event::Load( Values const &Read ) {
+
+    m_skinindex = Read.skinIndex;
+    m_skin = Read.skin;
+    std::get<std::string>( m_input.data_source ) = Read.cell;
     // validate input
     if( m_skinindex < 0 ) {
         // intercept potential error, index specified using .t3d format convention
         m_skinindex *= -1;
     }
     m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
-
-    Input.getTokens(); // preload next token
 }
 
 void
@@ -1767,112 +1862,110 @@ animation_event::type() const {
 void
 animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    std::string token;
-
+    Values read;
     Input.getTokens();
-    Input >> token;
-    if( token == "rotate" ) { // obrót względem osi
+    Input >> read.kind;
+    if( read.kind == "rotate" // obrót względem osi
+     || read.kind == "translate" // przesuw o wektor
+     || read.kind == "digital" // licznik cyfrowy
+     || read.kind.ends_with(".vmd") ) { // animacja z pliku VMD
         Input.getTokens();
         // animation submodel, previously held in param 9
-        Input >> m_animationsubmodel;
-        // animation type, previously held in param 0
-        m_animationtype = 1;
+        Input >> read.submodel;
         Input.getTokens( 4 );
         // animation params, previously held in param 1, 2, 3, 4
         Input
-            >> m_animationparams[ 0 ]
-            >> m_animationparams[ 1 ]
-            >> m_animationparams[ 2 ]
-            >> m_animationparams[ 3 ];
+            >> read.parameters[ 0 ]
+            >> read.parameters[ 1 ]
+            >> read.parameters[ 2 ]
+            >> read.parameters[ 3 ];
     }
-    else if( token == "translate" ) { // przesuw o wektor
-        Input.getTokens();
-        // animation submodel, previously held in param 9
-        Input >> m_animationsubmodel;
-        // animation type, previously held in param 0
-        m_animationtype = 2;
-        Input.getTokens( 4 );
-        // animation params, previously held in param 1, 2, 3, 4
-        Input
-            >> m_animationparams[ 0 ]
-            >> m_animationparams[ 1 ]
-            >> m_animationparams[ 2 ]
-            >> m_animationparams[ 3 ];
-    }
-    else if( token == "digital" ) { // licznik cyfrowy
-        Input.getTokens();
-        // animation submodel, previously held in param 9
-        Input >> m_animationsubmodel;
-        // animation type, previously held in param 0
-        m_animationtype = 8;
-        Input.getTokens( 4 );
-        // animation params, previously held in param 1, 2, 3, 4
-        Input
-            >> m_animationparams[ 0 ]
-            >> m_animationparams[ 1 ]
-            >> m_animationparams[ 2 ]
-            >> m_animationparams[ 3 ];
-    }
-    else if( token == "clip" ) {
-        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
-        // stops the clips playing
+    else if( read.kind == "clip" || read.kind == "channel" ) {
+        // an animation clip or a channel of the model (EU07M): its name, as written (the parser would lowercase it), and its pace
+        // or value
         Input.getTokens( 1, false );
-        Input >> m_animationsubmodel;
-        m_animationtype = clip_animation;
+        Input >> read.submodel;
         Input.getTokens( 1 );
         if( is_keyword( Input.peek() ) ) {
-            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            // no value: the keyword read is the next token of the event, not a number of it
+            read.first = false;
+            Load( read );
+            return;
+        }
+        Input >> read.parameters[ 0 ];
+    }
+    // preload next token
+    Input.getTokens();
+    Load( read );
+}
+
+void
+animation_event::Load( Values const &Read ) {
+
+    if( Read.kind == "clip" ) {
+        // a pace of 0 stops the clips playing
+        m_animationsubmodel = Read.submodel;
+        m_animationtype = clip_animation;
+        if( false == Read.first ) {
+            // no pace: the clip plays at its own
             m_animationparams[ 0 ] = 1.0;
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
             return;
         }
-        Input >> m_animationparams[ 0 ];
+        m_animationparams[ 0 ] = Read.parameters[ 0 ];
+        return;
     }
-    else if( token == "channel" ) {
-        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
-        Input.getTokens( 1, false );
-        Input >> m_animationsubmodel;
+    if( Read.kind == "channel" ) {
+        m_animationsubmodel = Read.submodel;
         m_animationtype = channel_animation;
-        Input.getTokens( 1 );
-        if( is_keyword( Input.peek() ) ) {
-            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+        if( false == Read.first ) {
+            // no value: the channel is set to 0
             m_animationparams[ 0 ] = 0.0;
             ErrorLog( std::format( R"(Bad event: "{}" (type: {}) gives no value for channel "{}", it's set to 0)", m_name, type(), m_animationsubmodel ) );
             return;
         }
-        Input >> m_animationparams[ 0 ];
+        m_animationparams[ 0 ] = Read.parameters[ 0 ];
+        return;
     }
-    else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
-    { // animacja z pliku VMD
-        {
-            m_animationfilename = token;
-            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-            auto size = file.tellg();   // ios::ate already positioned us at the end of the file
-            file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-            // animation data and its size, previously held in params 8 and 7
-            if( size > 0 ) {
-                m_animationfiledata.resize( static_cast<std::size_t>( size ) );
-                file.read( m_animationfiledata.data(), size ); // wczytanie pliku
-            }
-            else {
-                ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
-            }
-        }
-        Input.getTokens();
-        // animation submodel, previously held in param 9
-        Input >> m_animationsubmodel;
-        // animation type, previously held in param 0
+    // animation type, previously held in param 0
+    if( Read.kind == "rotate" ) { // obrót względem osi
+        m_animationtype = 1;
+    }
+    else if( Read.kind == "translate" ) { // przesuw o wektor
+        m_animationtype = 2;
+    }
+    else if( Read.kind == "digital" ) { // licznik cyfrowy
+        m_animationtype = 8;
+    }
+    else if( Read.kind.ends_with(".vmd") ) { // na razie tu, może będzie inaczej
+        loadFile( Read.kind );
         m_animationtype = 4;
-        Input.getTokens( 4 );
-        // animation params, previously held in param 1, 2, 3, 4
-        Input
-            >> m_animationparams[ 0 ]
-            >> m_animationparams[ 1 ]
-            >> m_animationparams[ 2 ]
-            >> m_animationparams[ 3 ];
     }
-    // preload next token
-    Input.getTokens();
+    else {
+        return;
+    }
+    // animation submodel, previously held in param 9
+    m_animationsubmodel = Read.submodel;
+    // animation params, previously held in param 1, 2, 3, 4
+    m_animationparams = Read.parameters;
+}
+
+// the animation of a .vmd file, in the folder of the models
+void
+animation_event::loadFile( std::string const &File ) {
+
+    m_animationfilename = File;
+    std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+    auto size = file.tellg();   // ios::ate already positioned us at the end of the file
+    file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
+    // animation data and its size, previously held in params 8 and 7
+    if( size > 0 ) {
+        m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+        file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+    }
+    else {
+        ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
+    }
 }
 
 // run() subclass details
@@ -1997,18 +2090,28 @@ lights_event::type() const {
 void
 lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-    // TBD, TODO: remove light count limit?
-    auto const lightcountlimit { 8 };
-    m_lights.resize( lightcountlimit );
-    int lightidx { 0 };
-
+    Values read;
     std::string token;
     while( true == Input.getTokens()
         && false == (token = Input.peek()).empty()
         && false == is_keyword(token) ) {
 
+        Input >> read.states.emplace_back();
+    }
+    Load( read );
+}
+
+void
+lights_event::Load( Values const &Read ) {
+
+    // TBD, TODO: remove light count limit?
+    auto const lightcountlimit { 8 };
+    m_lights.resize( lightcountlimit );
+    int lightidx { 0 };
+
+    for( auto const state : Read.states ) {
         if( lightidx < lightcountlimit ) {
-            Input >> m_lights[ lightidx++ ];
+            m_lights[ lightidx++ ] = state;
         }
         else {
             ErrorLog(std::format("Bad event: \"{}\" (type: {}) with more than {} parameters", m_name, type(), lightcountlimit));
@@ -2094,21 +2197,35 @@ switch_event::type() const {
 void
 switch_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens();
     // switch state, previously held in param 0
-    Input >> m_switchstate;
+    Input >> read.state;
     Input.getTokens();
     if( false == is_keyword( Input.peek() ) ) {
         // prędkość liniowa ruchu iglic
         // previously held in param 1
-        Input >> m_switchmoverate;
+        Input >> read.rate.emplace();
         Input.getTokens();
     }
     if( false == is_keyword( Input.peek() ) ) {
         // dodatkowy ruch drugiej iglicy (zamknięcie nastawnicze)
         // previously held in param 2
-        Input >> m_switchmovedelay;
+        Input >> read.delay.emplace();
         Input.getTokens();
+    }
+    Load( read );
+}
+
+void
+switch_event::Load( Values const &Read ) {
+
+    m_switchstate = Read.state;
+    if( Read.rate ) {
+        m_switchmoverate = *Read.rate;
+    }
+    if( Read.delay ) {
+        m_switchmovedelay = *Read.delay;
     }
 }
 
@@ -2179,10 +2296,18 @@ track_event::type() const {
 void
 track_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens();
-    Input >> m_velocity;
+    Input >> read.velocity;
     // preload next token
     Input.getTokens();
+    Load( read );
+}
+
+void
+track_event::Load( Values const &Read ) {
+
+    m_velocity = Read.velocity;
 }
 
 // run() subclass details
@@ -2226,9 +2351,17 @@ disconnector_event::type() const {
 // deserialize() subclass details
 void
 disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
+    Values read;
     Input.getTokens();
-    std::string state;
-    Input >> state;
+    Input >> read.state;
+    // preload next token
+    Input.getTokens();
+    Load( read );
+}
+
+void
+disconnector_event::Load( Values const &Read ) {
+    auto const &state { Read.state };
     if( state == "open" ) {
         m_state = 1;
     }
@@ -2241,8 +2374,6 @@ disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
     if( state != "open" && state != "earthed" && state != "closed" ) {
         ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
     }
-    // preload next token
-    Input.getTokens();
 }
 
 // run() subclass details
@@ -2283,35 +2414,49 @@ buckle_event::type() const {
 void
 buckle_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    Values read;
     Input.getTokens();
-    Input >> m_buckle.amplitude;
-    m_buckle.amplitude = std::clamp( m_buckle.amplitude, 0.f, static_cast<float>( 1000.0 * track_buckle::most_amplitude ) );
+    Input >> read.amplitude;
     Input.getTokens();
     // the length, the centre and the side, each optional
     if( false == is_keyword( Input.peek() ) ) {
-        Input >> m_buckle.length;
+        Input >> read.length.emplace();
+        Input.getTokens();
+    }
+    if( false == is_keyword( Input.peek() ) ) {
+        Input >> read.centre.emplace();
+        Input.getTokens();
+    }
+    if( false == is_keyword( Input.peek() ) ) {
+        Input >> read.side.emplace();
+        Input.getTokens();
+    }
+    Load( read );
+}
+
+void
+buckle_event::Load( Values const &Read ) {
+
+    m_buckle.amplitude = std::clamp( Read.amplitude, 0.f, static_cast<float>( 1000.0 * track_buckle::most_amplitude ) );
+    if( Read.length ) {
+        m_buckle.length = *Read.length;
         if( m_buckle.length > 0.f ) {
             m_buckle.length = std::clamp( m_buckle.length, static_cast<float>( track_buckle::least_length ), static_cast<float>( track_buckle::most_length ) );
         }
-        Input.getTokens();
     }
-    if( false == is_keyword( Input.peek() ) ) {
-        Input >> m_buckle.centre;
-        Input.getTokens();
+    if( Read.centre ) {
+        m_buckle.centre = *Read.centre;
     }
-    if( false == is_keyword( Input.peek() ) ) {
-        auto side { 0.f };
-        Input >> side;
-        if( side > 0.f ) {
+    if( Read.side ) {
+        if( *Read.side > 0.f ) {
             m_buckle.side = 1;
         }
-        else if( side < 0.f ) {
+        else if( *Read.side < 0.f ) {
             m_buckle.side = -1;
         }
         else {
             m_buckle.side = 0;
         }
-        Input.getTokens();
     }
 }
 
@@ -2354,10 +2499,18 @@ voltage_event::type() const {
 void
 voltage_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     // zmiana napięcia w zasilaczu (TractionPowerSource)
+    Values read;
     Input.getTokens();
-    Input >> m_voltage;
+    Input >> read.voltage;
     // preload next token
     Input.getTokens();
+    Load( read );
+}
+
+void
+voltage_event::Load( Values const &Read ) {
+
+    m_voltage = Read.voltage;
 }
 
 // run() subclass details
@@ -2417,10 +2570,18 @@ visible_event::type() const {
 void
 visible_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     // zmiana wyświetlania obiektu
+    Values read;
     Input.getTokens();
-    Input >> m_visible;
+    Input >> read.visible;
     // preload next token
     Input.getTokens();
+    Load( read );
+}
+
+void
+visible_event::Load( Values const &Read ) {
+
+    m_visible = Read.visible;
 }
 
 // run() subclass details
@@ -2461,10 +2622,18 @@ friction_event::type() const {
 void
 friction_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     // zmiana przyczepnosci na scenerii
+    Values read;
     Input.getTokens();
-    Input >> m_friction;
+    Input >> read.friction;
     // preload next token
     Input.getTokens();
+    Load( read );
+}
+
+void
+friction_event::Load( Values const &Read ) {
+
+    m_friction = Read.friction;
 }
 
 // run() subclass details
@@ -2545,11 +2714,21 @@ message_event::type() const {
 void
 message_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     // wyświetlenie komunikatu
+    Values read;
     std::string token;
     while( true == Input.getTokens()
         && false == (token = Input.peek()).empty()
         && false == is_keyword(token) ) {
-        m_message += ( m_message.empty() ? "" : " " ) + token;
+        read.words.emplace_back( token );
+    }
+    Load( read );
+}
+
+void
+message_event::Load( Values const &Read ) {
+
+    for( auto const &word : Read.words ) {
+        m_message += ( m_message.empty() ? "" : " " ) + word;
     }
 }
 
@@ -2579,6 +2758,11 @@ make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
     // launcher resolution) could match, since those normalize with the parser only.
     auto const name = Input.getToken<std::string>();
     auto const type = Input.getToken<std::string>();
+    return MakeEvent( type, name );
+}
+
+basic_event *
+MakeEvent( std::string_view const type, std::string const &name ) {
 
     basic_event *event { nullptr };
 
@@ -2604,7 +2788,7 @@ make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
     else if( type == "message" )      { event = new message_event(); }
 
     if( event == nullptr ) {
-        ErrorLog( "Bad event: unrecognized type \"" + type + "\" specified for event \"" + name + "\"." );
+        ErrorLog( std::format( R"(Bad event: unrecognized type "{}" specified for event "{}".)", type, name ) );
         return event;
     }
 

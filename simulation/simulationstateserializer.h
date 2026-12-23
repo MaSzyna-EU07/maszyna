@@ -30,7 +30,13 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <string_view>
 #include <vector>
+
+struct MemCellWords;
+namespace launcher_words {
+struct Definition;
+}
 
 namespace simulation {
 
@@ -173,6 +179,16 @@ public:
 	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
 	// returns: the vehicles made
 	std::vector<TDynamicObject *> insert_trainsets(std::string const &Definition);
+    // what the text of a statement and its record of version 8 (world/worldloadlogic.cpp) both end in: the object made of the values
+    // read, and put into the simulation. Place, where the statement is (cParser::Place(), world_load::Origin::Text()), goes to the
+    // log; Span is its text, invalid for a record
+    void add_event( basic_event *Event );
+    TMemCell * make_memorycell( scene::node_data const &Nodedata, MemCellWords const &Words, scene::scratch_data const &Scratchpad );
+    void add_memorycell( TMemCell *Cell, std::string_view Place, scene::source_span const &Span );
+    TEventLauncher * make_eventlauncher( scene::node_data const &Nodedata, glm::dvec3 const &Location, launcher_words::Definition const &Definition, scene::scratch_data const &Scratchpad );
+    void add_eventlauncher( TEventLauncher *Launcher, std::string_view Place, scene::source_span const &Span );
+    sound_source * make_sound( scene::node_data const &Nodedata, glm::dvec3 const &Location, scene::scratch_data const &Scratchpad );
+    void add_sound( sound_source *Sound, std::string_view Place );
 	// create new eventlauncher from node stirng
 	TEventLauncher * create_eventlauncher(std::string const &src, std::string const &name, const glm::dvec3 &position);
 	// creates model instances defined by an include directive placed or changed in the scenery editor, to show the outcome.
