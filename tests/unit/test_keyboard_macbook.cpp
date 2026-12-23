@@ -64,7 +64,8 @@ bool onMacBook(int const key)
 // (driver_mode::on_key(), OnKeyDown(), driver_ui::on_key()), or that macOS keeps for itself
 std::map<int, std::string> reservedKeys()
 {
-	using enum keyboard_input::keymodifier;
+	constexpr auto shift{keyboard_input::keymodifier::shift};
+	constexpr auto control{keyboard_input::keymodifier::control};
 	std::map<int, std::string> reserved;
 	for (int digit{GLFW_KEY_0}; digit <= GLFW_KEY_9; ++digit)
 	{

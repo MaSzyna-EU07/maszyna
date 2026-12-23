@@ -59,11 +59,12 @@ class cParser //: public std::stringstream
 {
   public:
     // parameters:
-    enum buffertype
+    enum class buffertype
     {
         buffer_FILE,
         buffer_TEXT
     };
+    using enum buffertype;
     // constructors:
     explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
