@@ -224,6 +224,8 @@ TEST_CASE("a trainset gives the same header, vehicles and assignment from its te
 			CHECK(parser.getToken<std::string>() == "enddynamic");
 		}
 	}
+	// each vehicle on its line, from that of the trainset
+	fromText.lines = {2, 3, 4};
 	CHECK(fromText == record);
 	REQUIRE(record.vehicles.size() == 3);
 	CHECK(record.reversed);

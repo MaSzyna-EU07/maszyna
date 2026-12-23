@@ -59,10 +59,11 @@ FloatWord floatWord(std::string const &word) {
 	return word;
 }
 
-// what is ahead of a word of a statement as written (a leading field of a record): the loader passes over it
-void passLead(world_load::Fields &fields) {
-	if (fields.Present())
-		static_cast<void>(fields.Text());
+// what is ahead of a word of a statement as written (a leading field of a record): the loader passes over it. returns the line ends in it
+std::size_t passLead(world_load::Fields &fields) {
+	if (false == fields.Present())
+		return 0;
+	return static_cast<std::size_t>(std::ranges::count(fields.Text(), '\n'));
 }
 
 // the load from the fields of its count on, as the text reads it: a count without its type is the vehicle ended by enddynamic in place
@@ -96,8 +97,8 @@ void modelOf(world_load::Fields &fields, Vehicle &values) {
 }
 
 // a vehicle of a record of a trainset, a group of its field vehicles (world_source_scenario::VehicleField)
-PlacedVehicle memberOf(world_load::Fields &fields) {
-	passLead(fields);
+PlacedVehicle memberOf(world_load::Fields &fields, std::size_t &lines) {
+	lines += passLead(fields);
 	PlacedVehicle placed;
 	placed.node = nodeOf(fields);
 	auto &values{placed.vehicle};
@@ -198,8 +199,8 @@ Camera CameraOf(world_load::Fields &fields) {
 	values.angles.x = fields.Real();
 	values.angles.y = fields.Real();
 	values.angles.z = fields.Real();
-	if (fields.Present())
-		values.number = static_cast<int>(fields.Integer());
+	// without the number the text reads endcamera in its place, as 0 (std::atoi())
+	values.number = fields.Present() ? static_cast<int>(fields.Integer()) : 0;
 	return values;
 }
 
@@ -344,9 +345,12 @@ TrainsetRecord TrainsetOf(world_load::Fields &fields) {
 	header.offset = fields.Float();
 	header.velocity = fields.Float();
 	record.reversed = fields.Flag();
-	passLead(fields);
-	for (auto vehicles{fields.Count()}; vehicles > 0; --vehicles)
-		record.vehicles.push_back(memberOf(fields));
+	// the line of each vehicle from that of the trainset: the line ends ahead of it
+	auto lines{passLead(fields)};
+	for (auto vehicles{fields.Count()}; vehicles > 0; --vehicles) {
+		record.vehicles.push_back(memberOf(fields, lines));
+		record.lines.push_back(lines);
+	}
 	passLead(fields);
 	if (fields.Present()) {
 		auto &assignment{record.assignment.emplace()};

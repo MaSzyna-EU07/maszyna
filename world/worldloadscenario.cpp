@@ -72,8 +72,12 @@ void makeTrainset(scenario_values::TrainsetRecord const &Trainset, Context &Load
 	serializer.LoadTrainset(Trainset.header, Load.scratchpad, place, place);
 	if (Trainset.reversed)
 		serializer.LoadReversed(Load.scratchpad, place);
-	for (auto const &member : Trainset.vehicles)
-		makeVehicle(member, Load, place);
+	for (std::size_t member = 0; member < Trainset.vehicles.size(); ++member) {
+		// each vehicle where its line is, as the text way gives it in the log
+		auto at{Where};
+		at.line += Trainset.lines[member];
+		makeVehicle(Trainset.vehicles[member], Load, [&at]() { return at.Text(); });
+	}
 	if (Trainset.assignment.has_value())
 		serializer.LoadAssignment(*Trainset.assignment, Load.scratchpad);
 	serializer.LoadEndTrainset(Load.scratchpad, place);

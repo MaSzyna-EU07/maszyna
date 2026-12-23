@@ -150,6 +150,8 @@ struct TrainsetRecord {
 	Trainset header;
 	bool reversed{false};
 	std::vector<PlacedVehicle> vehicles;
+	// the line of each vehicle, counted from that of the trainset
+	std::vector<std::size_t> lines;
 	std::optional<Assignment> assignment;
 	friend bool operator==(TrainsetRecord const &, TrainsetRecord const &) = default;
 };
