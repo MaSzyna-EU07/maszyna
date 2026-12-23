@@ -228,11 +228,11 @@ std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t con
 	modelFilesAhead().Name(model.values.model);
 	model.values.skin = Values.Text();
 	if (Values.Present()) {
-		for (auto count{Values.Count()}; count > 0; --count)
+		for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count)
 			model.values.lights.push_back(world_source_record::Word(Values.Real()));
 	}
 	if (Values.Present()) {
-		for (auto count{Values.Count()}; count > 0; --count)
+		for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count)
 			model.values.colours.emplace_back(Values.Lowered());
 	}
 	model.values.angles = readFloats(Values);

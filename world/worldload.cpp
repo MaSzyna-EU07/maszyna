@@ -123,6 +123,8 @@ struct body_record {
 struct template_body {
 	std::vector<body_record> records;
 	std::uint64_t source{0};
+	// the parameters of the definition as declared, with the values an instance without them takes (world_source_prefab::Declaration)
+	std::vector<world_source_prefab::Declaration> declared;
 };
 
 // what the load read of the templates: the bodies of the definitions, by their files in the store (none where a definition has no
@@ -186,6 +188,7 @@ std::shared_ptr<template_body const> readBody(std::string const &file, std::uint
 		return nullptr;
 	auto body{std::make_shared<template_body>()};
 	body->source = read.source;
+	body->declared = read.declared;
 	std::size_t ahead{0};
 	for (auto const &piece : pieces) {
 		if (piece.record.has_value()) {
@@ -249,12 +252,28 @@ private:
 	bool onDisk{false};
 };
 
+// the words of the parameters of the instance, as world_source_prefab_records::Instantiate() puts them in: those it gives, then up to
+// the last one declared, the value declared for none, else none as the parser puts it, or (pN) as written where it gives none at all
+std::vector<std::string> wordsOf(template_body const &body, std::vector<std::string> const &given) {
+	std::uint32_t highest{0};
+	for (auto const &declaration : body.declared)
+		highest = std::max(highest, declaration.number);
+	auto words{given};
+	for (auto number{static_cast<std::uint32_t>(words.size()) + 1}; number <= highest; ++number)
+		words.push_back(given.empty() ? std::format("(p{})", number) : std::string{"none"});
+	for (auto const &declaration : body.declared) {
+		if (declaration.number > given.size() && declaration.fallback.has_value())
+			words[declaration.number - 1] = *declaration.fallback;
+	}
+	return words;
+}
+
 // the statements of the records of the body, read with the values of the parameters of the instance in their slots: false where a
 // record has no reader, or its reader doesn't take it, or its fields are broken
 bool readBodyRecords(template_body const &body, instance_statement &instance, Origin const &where) {
-	auto const &parameters{instance.Instance().parameters};
+	auto const parameters{wordsOf(body, instance.Instance().parameters)};
 	// a parameter the instance doesn't give: none, as the parser puts it; (pN) as written where the instance gives none at all
-	auto *const missing{parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
+	auto *const missing{instance.Instance().parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
 	Origin inside{where};
 	inside.templateFile = instance.Name();
 	inside.templateLine = 1;
@@ -275,15 +294,24 @@ bool readBodyRecords(template_body const &body, instance_statement &instance, Or
 	return true;
 }
 
+// whether treegenx.classic rewrites the template of the file (the lowered name, as the directive gives it) into a tree of TreeGenX: one
+// of the files trees::classic_tree_node() takes. the text way then asks the rewriting, which takes or leaves the instance by its values
+bool rewrittenTree(std::string_view const lowered) {
+	if (false == Global.treegenx_classic)
+		return false;
+	auto const name{lowered.substr(lowered.find_last_of('/') + 1)};
+	return name == "tree.inc" || name == "treesmall.inc" || name == "treebig.inc";
+}
+
 // the instance made of the records of its definition, where the parser would read the template of that definition and the loader
 // reads all of them; none otherwise, so that it goes the text way: the traction left out with loadtraction off, a file other than a
-// template (.inc) or a template of the trackbeds of the switches, a definition which isn't of records alone, a file on the disk which
-// isn't its text
+// template (.inc) or a template of the trackbeds of the switches, a classic tree which treegenx.classic rewrites (the files of
+// trees::classic_tree_node()), a definition which isn't of records alone, a file on the disk which isn't its text
 std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance &instance, Origin const &where) {
 	auto file{instance.file};
 	replace_slashes(file);
 	auto const lowered{Lower(file)};
-	if (instance.traction || false == lowered.ends_with(".inc") || (Global.CreateSwitchTrackbeds && lowered.starts_with("zwr")))
+	if (instance.traction || false == lowered.ends_with(".inc") || (Global.CreateSwitchTrackbeds && lowered.starts_with("zwr")) || rewrittenTree(lowered))
 		return nullptr;
 	auto &store{templates()};
 	auto const stored{world_source_prefab::StoreName(Global.asCurrentSceneryPath, instance.definition)};

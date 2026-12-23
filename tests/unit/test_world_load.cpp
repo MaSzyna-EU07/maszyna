@@ -212,24 +212,33 @@ world_load::Reader cellReader(std::uint32_t const Tag) {
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
 }
 
-// the definition the package of the test names for the template tpl/cell.inc
+// the definition the package of the test names for its template, and the file of that template
 std::optional<std::uint64_t> &templateName() {
 	static std::optional<std::uint64_t> name;
 	return name;
 }
 
-std::optional<std::uint64_t> templateMade(std::string const &file) {
-	return file == "tpl/cell.inc" ? templateName() : std::nullopt;
+std::string &templateFile() {
+	static std::string file;
+	return file;
 }
 
-// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
-// instance of it: the folder of the package
-std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run) {
+std::optional<std::uint64_t> templateMade(std::string const &file) {
+	return file == templateFile() ? templateName() : std::nullopt;
+}
+
+// a scenery folder with the template (tpl/cell.inc unless given) on its disk, its definition of records in the store with the
+// parameters declared as given, and a package of a run with an instance of it: the folder of the package
+std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run,
+                                 std::vector<world_source_prefab::Declaration> const &Declared = {}, std::string const &File = "tpl/cell.inc") {
 	world_source_checks::Register();
-	static_cast<void>(Folder.write("scenery/tpl/cell.inc", Template));
+	static_cast<void>(Folder.write("scenery/" + File, Template));
 	world_source_prefab::Definition definition;
 	REQUIRE(world_source_prefab::MakeDefinition(Template, nullptr, definition).empty());
 	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	if (false == Declared.empty())
+		definition.declared = Declared;
+	templateFile() = File;
 	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 	auto const name{world_source_prefab::Name(definition)};
@@ -306,4 +315,27 @@ TEST_CASE("an instance of a prefab goes the text way where the parser reads anot
 	static_cast<void>(folder.write("scenery/tpl/cell.inc", cellTemplate));
 	auto const events{writeInstancePackage(folder, cellTemplate + "event (p1)_log logvalues 0 (p1) endevent\n", "include tpl/cell.inc cell_x Hello end\n")};
 	CHECK(readInstances(folder, events) == std::vector<bool>{true});
+}
+
+TEST_CASE("a parameter an instance leaves out is the value its definition declares for none, as the text way puts it in") {
+	test::scratch_folder const folder{"world_load_instance_declared"};
+	std::vector<world_source_prefab::Declaration> const declared{{1, "name", world_source_prefab::ParameterType::name, std::nullopt},
+	                                                            {2, "text", world_source_prefab::ParameterType::text, std::string{"Declared"}}};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tpl/cell.inc cell_x end\n", declared)};
+	auto const text{readInstances(folder, package)};
+	REQUIRE(text.size() == 1);
+	CHECK_FALSE(text.front());
+	auto const &cells{cellsRead().cells};
+	REQUIRE(cells.size() == 2);
+	CHECK(cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 cell_x memcell 0 0 0 Declared 1 2 none endmemcell").values);
+}
+
+TEST_CASE("an instance of a classic tree goes the text way with treegenx.classic, which rewrites it there") {
+	test::scratch_folder const folder{"world_load_instance_tree"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tree.inc cell_x Hello end\n", {}, "tree.inc")};
+	CHECK(readInstances(folder, package) == std::vector<bool>{false});
+	auto const classic{Global.treegenx_classic};
+	Global.treegenx_classic = true;
+	CHECK(readInstances(folder, package) == std::vector<bool>{true});
+	Global.treegenx_classic = classic;
 }
