@@ -83,6 +83,8 @@ public:
 	void Select(Document const &document, std::string_view name);
 	// whether the record in the form is changed but not applied, which a save would leave out
 	bool Pending() const;
+	// the statement of the object edited and not applied, empty for none
+	std::string Unsaved() const;
 	// begins a new record of the type shown (the first type with all shown)
 	void BeginNew();
 	// begins a new record of the type and form, for a view which shows this type alone

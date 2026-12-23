@@ -127,7 +127,7 @@ bool named(std::string_view const before) {
 }
 
 // what isn't a text to read: keys, names of encodings, a statement, words of the code
-std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as",
+std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", ".unsaved.txt", "eu07-package: ", "include {} {} end", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as",
                                                           // parts of the messages of the layers under the tool, and of the statements, looked for in them
                                                           "written in its record as it reads them: ", "left out of its record: ", " (read as ", "the game doesn't know", "a number between two vertices",
                                                           "an event of the type", "a value", "rotate 0 0 0"};

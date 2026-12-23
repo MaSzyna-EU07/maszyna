@@ -91,6 +91,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -3825,6 +3826,289 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_signal_overlay() const;
 	std::string signal_intent_label(signal_template const &Template, signal_spot const &Spot) const;
 	std::string signal_variant(signal_template const &Template, signal_spot const &Spot) const;
+	// the indicator or the signal the include of the file is described as, none for one not described as such
+	static std::optional<indicator_template> indicator_template_read(std::string const &File);
+	static std::optional<signal_template> signal_template_read(std::string const &File);
+	// all the templates and the indicators found, read to the lists of the tool
+	void signal_templates_read();
+	// of the templates of the kind: the one of the file, else one of the tile with the most variants; -1 for none
+	int signal_template_chosen(int const Kind, std::string_view const File) const;
+	using track_states = std::vector<std::pair<TTrack *, editor_track::state>>;
+	using include_directives = std::vector<std::pair<scene::instance_handle, std::string>>;
+	// the event Read of the signal moved to Spot given to the path it stands by now, and in the paths picked by hand to read it; Before:
+	// where it stood, none if by no track. the tracks changed go to States as they were
+	void signal_move_reads(signal_standing const &Standing, signal_spot const &Spot, signal_spot const *Before, std::string const &Read, track_states &States) const;
+	// the signal and its indicators taken up by a track aren't its any more
+	void signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators);
+	// the move of the signal as one step of the history: its directive, the ones of its indicators and the tracks as they were
+	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string_view const Node, track_states States);
+	// the place of an indicator to put under the lights of the signal of Models, the ones to stand under it moved down with the
+	// directives they had going to Moved. returns: false if it is refused, told in the status
+	bool signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved);
+	// the indicators under the lights from Place on, Heads the highest first, a place down each
+	bool signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved);
+	// the indicator of the signal at Index in its list stands under the lights
+	bool signal_indicator_head(signal_standing const &Found, std::size_t const Index) const;
+	static void signal_indicator_tooltip(signal_standing const &Found, standing_template const &Mark, indicator_template const &Item);
+	// the arrows of an indicator under the lights. returns: the index of the one it is to change places with, none if not clicked
+	std::optional<std::size_t> render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const;
+	// the list of the indicators to put on a signal: the one picked, nullptr for none
+	indicator_template const *signal_indicator_combo() const;
+	// what a step takes over from the tracks deleted, in editormodesignal.cpp
+	struct orphan_record;
+	struct orphan_takeover;
+	// the signal reading the event of the name in small letters, nullptr if none; the signals are looked for once an event waits
+	signal_standing const *orphan_reader(orphan_takeover &Takeover, std::string const &Name);
+	// the list of Best the signal reads it from, Target if it can't stand by it; List: the one on the deleted track
+	int orphan_read_list(signal_standing const &Standing, TTrack &Best, int const Path, int const List, int const Target) const;
+	// the event of the deleted track Old given to the track lying in its place, Standing the signal reading it. returns: false if none lies there
+	bool orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const;
+	void orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record);
+	static void orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created);
+	static std::string orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted);
+	// the signals to place with the event each is read by, none for one not read
+	using signal_read_orders = std::vector<std::pair<signal_spot, std::string>>;
+	// the step signal_batch() makes, in editormodesignal.cpp
+	struct signal_batch_step;
+	// the signals ordered as templates to place; Error: the kind of the first one with no template, none after it
+	void signal_batch_orders(std::vector<signal_order> const &Orders, std::vector<template_item> &Items, signal_read_orders &Reads, std::string &Error) const;
+	// the plate and the link in Values changed with the name of the signal, Named: the one it had, in small letters
+	static void signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values);
+	// Temporary: given a name of its own first, else the one it is to have, its indicators with it
+	void signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch);
+	void signal_batch_indicators(signal_standing const &Standing, std::string_view const Name, signal_batch_step &Batch);
+	void signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch);
+	void signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch);
+	// the values of a signal of the template Item for the template Variant put in its place, Stood: it stands by a track at Spot
+	std::vector<std::string> signal_values_for(signal_template const &Item, signal_template const &Variant, std::vector<std::string> const &Values, bool const Stood, signal_spot const &Spot) const;
+	// the read of the signal of the include taken off the tracks
+	void signal_batch_detach(scene::instance_handle const Instance, signal_template const &Item, signal_batch_step &Batch) const;
+	void signal_batch_remove(scene::instance_handle const Instance, signal_batch_step &Batch, std::vector<scene::instance_handle> &Removed) const;
+	// the templates placed out of the history. returns: their includes, none if they can't be, the reads then gone too
+	std::vector<scene::instance_handle> signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error);
+	static void signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch);
+	void signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created);
+	// the templates of the chosen kind which pass the filter, by the tile they go to, and the keys of the tiles
+	void signal_palette_groups(std::string_view const Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const;
+	static void signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed);
+	// the tile of the templates of the group, Shown: the one drawn on it
+	void render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown);
+	std::string signal_read_told(signal_template const &Current) const;
+	// the templates of the tile Key of the current one
+	void render_signal_variants(signal_template const &Current, std::string_view const Key);
+	static bool signal_has_substitute(signal_template const &Item);
+	// of the templates of the tile with the arms and with the substitute signal or without, the one leaning as the current one and most
+	// like it by its name; -1 for none
+	int signal_like(signal_template const &Current, std::string_view const Key, int const Arms, bool const Substitute) const;
+	// a semaphore of Count arms, Found taken for it
+	void render_signal_arm(int const Count, int const Arms, int const Found);
+	void render_signal_arms(signal_template const &Current, std::string_view const Key);
+	// where it stands: from the axis of its track, along it to the switch ahead, in the table begun for them. returns: true when it was
+	// moved, the table ended
+	bool render_signal_metre(signal_standing const &Found, signal_metre const &Metre);
+	bool render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry);
+	// its entry into the gauge of the tracks around. returns: true when it was taken off it
+	bool render_signal_gauge(signal_standing const &Found);
+	// the path at Index of those reading the signal. returns: true when Reads, a copy of them all, was changed by its buttons
+	static bool render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads);
+	// the template the signals of the kind are placed with, and the list of the others of the kind
+	void render_signal_kind(int const Kind);
+	void render_signal_kind_list(int const Kind, int const Chosen);
+	// draws over the view: the projection, the list and the marks of the signals, in editormodesignal.cpp
+	struct signal_pen;
+	void draw_signal_reads(signal_pen const &Pen, signal_standing const &Standing, bool const Selected) const;
+	// the signal at Index of the ones standing
+	void draw_signal_standing(signal_pen const &Pen, int const Index) const;
+	void draw_signal_preview(signal_pen const &Pen, signal_spot const &Spot, ImU32 const Colour, bool const Read) const;
+	// the signal placed, dragged, or placed by a click at the cursor
+	void draw_signal_placing(signal_pen const &Pen) const;
+	void draw_signal_gauge(signal_pen const &Pen) const;
+	// the step taken back, or made again unless Undone, when it takes one call and stays as it is for the other way. returns: false for
+	// a step of the tracks, the roads and the nodes, its includes restored already
+	bool restore_whole_step(EditorSnapshot &snap, bool const Undone);
+	void redo_delete(EditorSnapshot const &snap);
+	// the parts of update(), in the order they are done
+	// the drives of the switches go to the tips of their blades, the ones without their switches are told; once
+	void check_drives_once();
+	void tell_orphan_note();
+	// the buttons of the mouse let go where the editor didn't see it
+	void release_missed_buttons();
+	// the routines of the fixed step, 50 Hz
+	void fixed_step();
+	// the selection is dropped with its layer, a changed include applied, the models let go destroyed
+	void settle_selection();
+	void retire_models();
+	void draw_terrain_aids(double const Deltatime);
+	// chunks of the terrain which came since put the imagery onto them
+	void ground_arrivals();
+	void draw_track_aids();
+	void update_track_tab_tools();
+	void update_track_followers();
+	void update_cab_view();
+	void switch_cab_view(bool const Shown);
+	void tell_workspace();
+	// what follows the start of the frame: the catenary, the bindings and the templates looked for in the background
+	void prepare_scene();
+	// draws over the view: the projection, the list and the ground asked about, in editormode.cpp
+	struct terrain_pen;
+	static ImU32 terrain_brush_colour(terrain_tool const Tool);
+	void draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &Centre) const;
+	void draw_terrain_level(terrain_pen const &Pen, std::span<glm::dvec3 const> const circle, glm::dvec3 const &circleCentre) const;
+	void draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const;
+	void draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const;
+	void draw_terrain_water(terrain_pen const &Pen) const;
+	void draw_paint_outline(terrain_pen const &Pen) const;
+	void draw_grass_path(terrain_pen const &Pen) const;
+	void draw_water_outline(terrain_pen const &Pen) const;
+	// the settings of the orthophoto as edited in this frame, in editormode.cpp
+	struct orthophoto_edit;
+	static void render_orthophoto_layer(orthophoto_edit &Edit);
+	void render_orthophoto_origin(orthophoto_edit &Edit);
+	static void render_orthophoto_look(orthophoto_edit &Edit);
+	void render_orthophoto_height(orthophoto_edit &Edit);
+	static void render_orthophoto_picture(orthophoto_edit &Edit);
+	static void render_orthophoto_year(orthophoto_edit &Edit);
+	void render_orthophoto_cache(editor_orthophoto::statistics const &stats);
+	// a click of a tool of the terrain on the ground at the place; Shift takes back
+	void click_terrain_chunk(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_spacing(glm::dvec3 const &world);
+	void click_terrain_outline(glm::dvec3 const &world, bool const Shift);
+	void click_grass_path(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_water(glm::dvec3 const &world, bool const Shift);
+	// the triangles of the ground chosen to be converted, and the palette of their materials, in editormode.cpp
+	struct chosen_ground;
+	struct ground_palette;
+	static chosen_ground choose_ground(ground_conversion const &conversion);
+	bool convert_chunk(heightmap::chunk_key const &key, std::span<std::uint32_t const> const Indices, chosen_ground const &Chosen, ground_palette &Palette);
+	// the layers of the scenery which hold the converted ground; counts the files read from their binary form
+	static std::set<scene::layer_handle> ground_layers(ground_conversion const &conversion, std::size_t &binary);
+	// what a save gathers and writes, in editormode.cpp
+	struct save_pass;
+	bool save_refused();
+	bool catenary_names_valid();
+	bool gather_catenary_blocks(save_pass &Pass);
+	bool save_catenary_files(save_pass &Pass);
+	// returns: false if the files of the terrain couldn't be written, with the reason in Error
+	bool save_heightmap(save_pass &Pass, std::string &Error);
+	static void add_catenary_directives(save_pass &Pass);
+	void mark_scenery_state();
+	void settle_saved(save_pass const &Pass, scene::save_result const &result);
+	static void insert_starter_vehicle(std::span<std::string const> const trailing);
+	// a signal whose directive is changed: what it's read by before and after, and the name it had if it's another now
+	struct changed_signal
+	{
+		std::string read_before;
+		std::string read_after;
+		// a signal renamed: its indicators are named after it
+		std::string name_before;
+		glm::dvec3 standing{0.0};
+	};
+	// returns: false if a parameter would cut the directive short, the values of the directive are back then
+	bool include_values_fit();
+	void follow_signal_plate(std::string const &before);
+	changed_signal signal_change(std::string const &before);
+	void render_grass_kinds();
+	void render_grass_kind_edit();
+	// changes of the list of the WMS layers made by its buttons: the place of the layer swapped with the next one, and of the one removed
+	void arrange_wms_layers(int const moved, int const removed);
+	void render_orthophoto_row();
+	// the layers of the service read, ticked to be added
+	void render_wms_offer();
+	void add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers);
+	// the model turned and scaled as the area says, by the random numbers drawn for it
+	void pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale);
+	// the area chosen by each button of the list
+	struct fill_list_choice
+	{
+		std::string edit;
+		std::string remove;
+		std::string show;
+	};
+	// returns: false when the list changed under the row
+	bool render_fill_area_row(fill_store::area const &area, fill_list_choice &Choice);
+	// returns: true with the cursor over one of the buttons
+	static bool render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice);
+	void render_array_count();
+	void render_array_offsets();
+	void render_ortho_options();
+	void render_gizmo_settings();
+	// what the gizmo does with the include selected, or that nothing is
+	void render_gizmo_target() const;
+	// the gizmo of the tool or of the track, or none to be shown. returns: false when the gizmo of a node or of an include is
+	bool render_tool_gizmo();
+	void render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos);
+	// the node moved, turned or scaled by the gizmo as far as Matrix says, by Delta in this frame
+	void apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
+	// parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
+	struct include_axes
+	{
+		std::array<int, 3> position{-1, -1, -1};
+		std::array<int, 3> rotation{-1, -1, -1};
+		std::array<double, 3> location{};
+		std::array<double, 3> angles{};
+		int positions{0};
+		int rotations{0};
+	};
+	// the value of the include with the role, as a number. returns: its index, -1 with none or not a number
+	int numeric_parameter(char const *Role, double &Value) const;
+	include_axes read_include_axes() const;
+	// the axes the gizmo may move or turn, as ImGuizmo takes them
+	int include_gizmo_operation(include_axes const &Axes, bool const signal) const;
+	void write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos);
+	void render_terrain_material_rows();
+	void render_terrain_material_fields();
+	// the level, the material and the button of the chosen body of water. returns: true when it's to be removed
+	bool render_chosen_water();
+	// the level of the ground under the camera: the terrain, else the scenery; none if neither is below it
+	std::optional<double> level_below(glm::dvec3 const &camera) const;
+	// the camera put as the editor starts: out of the vehicle it was in, and where to look at a scenery just opened
+	void leave_vehicle_view();
+	void place_opening_camera();
+	void restore_saved_camera();
+	void show_first_track();
+	void show_empty_origin();
+	// the parts of on_key(). returns: true when the key was taken
+	static void release_modifier(int const Key);
+	bool ride_key(int const Key, int const Action, int const Mods);
+	bool terrain_brush_key(int const Key, int const Action, int const Mods);
+	bool models_key(int const Key, int const Action);
+	bool tool_key(int const Key, int const Action, int const Mods);
+	void escape_key(int const Action);
+	// gives up what is being clicked. returns: false with nothing going on
+	bool escape_outline();
+	void escape_track_mode();
+	void tab_key(int const Action, bool const anyModifier);
+	void backspace_key(int const Action);
+	void enter_key(int const Action);
+	// what a node was picked for, as it was when the button was pressed: the pick comes a few frames later
+	struct node_pick
+	{
+		nodebank_panel::edit_mode mode;
+		functions_panel::rotation_mode rotation_mode;
+		float fixed_rotation_value;
+		bool additive;
+	};
+	// the parts of on_mouse_button()
+	// a tool or a field of work which has the left button. returns: false if none has
+	bool tool_takes_left(int const Action);
+	bool workspace_takes_left(int const Action, int const Mods);
+	bool terrain_takes_left(int const Action);
+	void terrain_brush_left(int const Action);
+	void road_left(int const Action);
+	void left_pressed(int const Mods);
+	void left_released();
+	void switch_placing_released();
+	// returns: true for the menu at the cursor, the mouse input doesn't get the button then
+	bool right_button(int const Action, int const Mods);
+	void middle_pressed();
+	bool pick_in_reach(scene::basic_node const &node) const;
+	void copy_picked(scene::basic_node const *node);
+	void node_picked(scene::basic_node *node, node_pick const &Pick);
+	// a node a tool of its own edits: a point of the train protection, a power pole, a part of the catenary. returns: true if taken
+	bool pick_for_tool(scene::basic_node const *node);
+	// returns: the node, nullptr if it can't be edited; its include is selected in place of a node of a template
+	scene::basic_node *editable_pick(scene::basic_node *node);
+	void place_picked(node_pick const &Pick);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
@@ -4830,6 +5114,83 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_lift_start();
 	void road_lift_finish();
 	double road_lift_offset() const;
+	// parts of the road, the sweep and the turntable tools: of their windows, their clicks and what they draw over the view
+	// what's selected in the road tool, and what a road was to be led out of, forgotten once it's removed
+	void road_forget_removed();
+	bool render_spawn_set(roadpoint_node::state &State);
+	bool render_junction_surface(junction_node::state &State);
+	bool render_junction_kerb(junction_node::state &State);
+	bool render_junction_side(junction_node::state &State);
+	bool render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed);
+	bool render_junction_median(junction_node::state &State);
+	// a road being led from the point to build from to the cursor
+	struct road_lead;
+	void road_click_joint(glm::dvec3 const &Joint);
+	void road_click_select(glm::dvec3 const &Ground);
+	bool road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards);
+	bool road_start_off(glm::dvec3 const &Ground);
+	void road_click_start(glm::dvec3 const &Ground);
+	void road_click_build();
+	void road_bank_side(road_node::state &State, int const Side) const;
+	bool render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts);
+	bool render_road_lane_counts(road_node::state &State);
+	bool render_road_surface_type(road_node::state &State);
+	bool render_road_surface(road_node::state &State);
+	bool render_road_side(char const *Label, road_node::side_data &Data);
+	bool render_road_kerbs(road_node::state &State);
+	bool render_road_bank_lead();
+	bool render_road_banks(road_node::state &State, bool &Changed);
+	bool render_road_median(road_node::state &State);
+	void render_road_build_options();
+	void render_roadpoint_selection();
+	void render_road_heights();
+	void render_road_point_shape(editor_road::piece_end const &End);
+	void render_road_points_selection();
+	void render_junction_selection();
+	void render_road_piece_selection();
+	// what the road tools draw over the view
+	struct road_overlay;
+	void render_sweep_models();
+	// finds the variants of the textures the Count parameters of the template are parts of the names of
+	void sweep_template_variants(std::string const &Model, int const Count);
+	void sweep_template_load(std::string const &Model);
+	void render_sweep_parameter(std::size_t const Index);
+	void render_sweep_parameters();
+	void render_sweep_platform();
+	void render_sweep_lay();
+	void render_sweep_place();
+	void render_sweep_flags();
+	void render_sweep_stretch();
+	void render_sweep_copies() const;
+	// the line a model is laid on where it stands
+	struct bend_line;
+	bool render_bend_anchors();
+	bool render_bend_track(sweep_node const &Sweep, sweep_node::state &State) const;
+	bool render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
+	bool render_bend_platform(sweep_node::state &State) const;
+	bool render_bend_settings(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
+	void render_bend_end(sweep_node &Sweep, float const Half);
+	void render_bend_edited(sweep_node &Sweep);
+	void render_bend_source_track();
+	void render_bend_source_settings();
+	void render_bend_source(bend_source const &Source);
+	void render_bend_nearby(TTrack const *Track);
+	void render_bend_new(TTrack const *Track);
+	void bend_hover_handles(sweep_node const &Sweep);
+	void bend_hover();
+	void bend_drag_finish(sweep_node &Sweep);
+	bool bend_drag_end(sweep_node::state &State);
+	bool bend_drag_lift(sweep_node::state &State);
+	bool bend_drag_along(sweep_node::state &State);
+	void render_turntable_settings();
+	void render_turntable_fit(int const Index);
+	void render_turntable_fits();
+	void render_turntable_selected(TTrack &Table);
+	void render_turntable_templates();
+	void render_turntable_new(TTrack const *Selected);
+	// what the turntable tool draws over the view
+	struct turntable_overlay;
+	std::vector<int> turntable_slots(TTrack const &Table, std::string &Events);
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)

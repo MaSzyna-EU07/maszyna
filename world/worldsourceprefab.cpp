@@ -38,7 +38,7 @@ std::string_view node_end(std::string_view const type) {
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"}, {"model", "endmodel"},
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
-	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
+	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
 	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
 	auto const found{ends.find(type)};
@@ -378,6 +378,8 @@ bool readDeclarations(world_source_binary::FieldReader &fields, std::vector<Decl
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		Declaration declaration;
 		declaration.number = fields.U32();
+		if (declaration.number == 0 || declaration.number > parameter_limit)
+			return false;
 		declaration.name = fields.Text();
 		auto const type{fields.U8()};
 		if (type > last_parameter_type)
@@ -537,7 +539,8 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		// as the parser reads the number of a parameter (cParser::substituteParameters())
 		auto const number{static_cast<std::uint32_t>(std::atoi(bytes.substr(place + 2, close - place - 2).c_str()))};
 		made.places.push_back({place, number});
-		made.parameters = std::max(made.parameters, number);
+		if (number <= parameter_limit)
+			made.parameters = std::max(made.parameters, number);
 	}
 	// every template it includes, wherever the directive is: the parser opens one at any token, inside a statement too
 	Tokens all{bytes};
@@ -620,7 +623,8 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	Definition read;
-	read.parameters = fields.U32();
+	// one stored before the limit may have a broken number as its highest
+	read.parameters = std::min(fields.U32(), parameter_limit);
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		auto const offset{fields.U64()};
 		read.places.push_back({offset, fields.U32()});

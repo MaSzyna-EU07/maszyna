@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
 #include "vehicle/carfollowing.h"
+#include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -368,6 +369,10 @@ TController::Update( double const Timedelta ) {
     pick_optimal_speed( awarenessrange );
     if( iEngineActive ) {
         control_tractive_and_braking_force();
+    }
+    else if( engineless_braking::DriverBrakes( aiControlled, is_car(), mvControlling->SlippingWheels(), occupied->Vel ) ) {
+        // the brake pedal of a road vehicle works with the engine stalled, too
+        control_braking_force();
     }
     handRoadDemand();
     SetTimeControllers();

@@ -15,8 +15,10 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <exception>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <sstream>
 #include <utility>
 
@@ -26,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagecommands.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagetexts.h"
+#include "utilities/utilities.h"
 
 namespace package_tool {
 
@@ -263,7 +266,7 @@ void Window::Open(std::filesystem::path const &path) {
 }
 
 void Window::requestView(View const view) {
-	if (view == m_view)
+	if (view == m_view || false == editorDone())
 		return;
 	if (pendingView().empty())
 		showView(view);
@@ -616,7 +619,52 @@ std::string Window::pendingView() const {
 		return "the values of the prefab aren't applied";
 	if (m_prefabView.TemplateEdited())
 		return "the changes of the template aren't saved as a new one";
+	if (m_profileView.Pending())
+		return "the numbers of the profile can't be taken";
 	return {};
+}
+
+bool Window::editorDone() {
+	if (false == m_editing || m_document.RefusedEdit().empty())
+		return true;
+	setStatus(std::format("The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes.", m_document.RefusedEdit()), true);
+	return false;
+}
+
+std::string Window::unsavedText() const {
+	auto text{m_document.UnsavedText()};
+	auto const add{[&text](char const *const what, std::string const &typed) {
+		if (false == typed.empty())
+			text += std::format("// {}\n{}\n", Text(what), typed);
+	}};
+	// what the document has had no word of yet
+	if (m_editing && false == m_document.RefusedEdit().empty())
+		add("the text typed", m_editBuffer);
+	add("the event", m_eventView.Unsaved(m_document));
+	add("the object", m_recordView.Unsaved());
+	add("the prefab", m_prefabView.Unsaved(m_document));
+	add("the profile", m_profileView.Unsaved());
+	return text;
+}
+
+std::optional<std::filesystem::path> Window::Rescue() const {
+	try {
+		auto const text{unsavedText()};
+		if (text.empty())
+			return std::nullopt;
+		// beside the file, or beside the folder of a package, which holds nothing but its own files
+		auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")};
+		if (WriteFileWhole(beside, text))
+			return beside;
+		auto const kept{FreePath(std::filesystem::temp_directory_path() / m_document.Path().filename(), ".unsaved.txt")};
+		if (WriteFileWhole(kept, text))
+			return kept;
+	}
+	catch (std::exception const &error) {
+		// the program is ending already: nothing is left to do but say so
+		std::cerr << "eu07-package: " << error.what() << "\n";
+	}
+	return std::nullopt;
 }
 
 std::string Window::saveBlocked() const {
@@ -762,23 +810,8 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (auto const failure{takeScript()}; false == failure.empty()) {
-		setStatus(std::format("This change can't be taken: {}", failure), true);
-		return;
-	}
-	if (auto const pending{pendingView()}; false == pending.empty()) {
-		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
-		return;
-	}
-	if (false == m_document.Dirty())
-		return;
-	m_toPutRight = m_document.NewTexts();
-	if (false == m_toPutRight.empty()) {
-		m_askErrors = true;
-		setStatus(std::format("Not saved yet: entries to put right: {}", m_toPutRight.size()), true);
-		return;
-	}
-	saveNewest();
+	if (m_scriptChanged.has_value() || m_document.Dirty() || false == pendingView().empty())
+		saveNewest();
 }
 
 void Window::SaveNewest(bool const accepted) {
@@ -787,8 +820,14 @@ void Window::SaveNewest(bool const accepted) {
 }
 
 void Window::saveNewest() {
+	auto const accepted{std::exchange(m_formatAccepted, false)};
+	// the save ends the forms: what isn't applied in one would be gone
+	if (auto const pending{pendingView()}; false == pending.empty()) {
+		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
+		return;
+	}
 	// the version changes: what it means is told first
-	if (m_document.Outdated() && false == std::exchange(m_formatAccepted, false)) {
+	if (m_document.Outdated() && false == accepted) {
 		m_askFormat = true;
 		return;
 	}
@@ -801,8 +840,11 @@ void Window::saveNewest() {
 }
 
 void Window::exportText() {
-	auto out{m_document.Folder()};
-	out += ".scm";
+	if (m_document.Dirty() || false == pendingView().empty()) {
+		setStatus("Not exported: the export takes the package from the disk, so save your changes or drop them first.", true);
+		return;
+	}
+	auto const out{ExportFolder(m_document.Folder())};
 	if (auto const failure{UnpackPackage(m_document.Folder(), out)}; false == failure.empty())
 		setStatus(std::format("Not exported: {}", failure), true);
 	else
@@ -999,7 +1041,7 @@ void Window::drawMenu() {
 		auto const package{m_opened && m_document.Kind() == FileKind::package};
 		if (ImGui::MenuItem(Text("Export as .scm"), nullptr, false, package))
 			exportText();
-		Describe("Export as .scm", "Writes the package as text files into a folder beside it, whose name ends with .scm. The package itself stays as it is.", package ? nullptr : "Only a package can be exported.");
+		Describe("Export as .scm", "Writes the package as text files into the folder exported/ of the scenery. The package itself stays as it is, and the game doesn't read the exported files.", package ? nullptr : "Only a package can be exported.");
 		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, m_document.Dirty()))
 			revert();
 		Describe("Undo all changes", revertDescription, blocked);
@@ -1181,6 +1223,8 @@ void Window::drawTree(Area const &area) {
 		refreshVisible();
 		return;
 	}
+	if (false == editorDone())
+		return;
 	Select(clicked);
 	m_scrollTreeToSelected = false;
 }
@@ -1197,11 +1241,11 @@ void Window::drawTextPane(Area const &area) {
 	HeadingWithButtons(kind, Message(node.label), {}, labels, [this, &labels, &readOnly]() {
 		ImGui::BeginDisabled(false == readOnly.empty());
 		if (MainButton(labels.front(), readOnly.empty())) {
-			if (m_editing) {
+			if (m_editing && editorDone()) {
 				m_editing = false;
 				refreshText();
 			}
-			else
+			else if (false == m_editing)
 				BeginEdit();
 		}
 		ImGui::EndDisabled();
@@ -1257,7 +1301,7 @@ void Window::drawSearch() {
 	if (PlainButton("Search everywhere"))
 		everywhere = true;
 	Describe("Search everywhere", "Goes to the next part of the file which has the word. Pressed again, it goes on to the one after.");
-	if (everywhere && false == SearchEverywhere())
+	if (everywhere && editorDone() && false == SearchEverywhere())
 		setStatus(std::format("There is no \"{}\" anywhere in this file.", m_query), true);
 }
 
