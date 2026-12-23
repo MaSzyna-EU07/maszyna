@@ -27,11 +27,12 @@ class cParser;
 //
 //   node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
 //     [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
-//     [refersto <signal>] [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+//     [refersto <signal>] [tells <signal>]... [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
 //
-// refersto is the signal the template of this one names, only where it names one. model names an instance the signal lights, and what
+// refersto is the signal the template of this one names, only where it names one. tells names a warning disc or a repeater the signal
+// passes on what it shows to, by the events of its template. model names an instance the signal lights, and what
 // of the signal it shows: its lamps, its light stripes (stripes) or the indicator of the track of the other direction (lefttrack); a
-// signal lights no model it doesn't name. the properties may come in any order, each but model and aspect once; the records write them in the order above. the loader and the check of the records read a signal by the same function
+// signal lights no model it doesn't name. the properties may come in any order, each but tells, model and aspect once; the records write them in the order above. the loader and the check of the records read a signal by the same function
 namespace world_source_signal {
 
 inline constexpr std::uint32_t signal_tag{world_cache::four_cc('S', 'G', 'N', 'L')};
@@ -56,6 +57,8 @@ struct PlacedSignal {
 	double heading{0.0};
 	std::string system{"pl.ie1"};
 	signalling::SignalDefinition definition;
+	// the warning discs and the repeaters it tells what it shows
+	std::vector<std::string> tells;
 	std::vector<SignalModel> models;
 	// the fields it was read from
 	world_source_record::Record record;

@@ -266,7 +266,7 @@ A signal is a statement of the scenery, kept in the packages of the world format
 ```
 node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
   [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
-  [refersto <signal>] [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+  [refersto <signal>] [tells <signal>]... [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
 ```
 
 - `kind` is `main`, `block`, `distant`, `repeater`, `shunting`, `crossing`, `blocking` or `hump`; `system` is `pl.ie1` where it
@@ -275,6 +275,11 @@ node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [sy
   `fouraspects`, `shunting`, `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
   `shortblock`, `shortblockafternext`.
 - `refersto` is the optional reference to another signal (above), written only where the template has it.
+- `tells` names a warning disc or a repeater the signal passes on what it shows to, written only where the template has it. The
+  signal launches the event of the disc the templates launch: `_os1` for the stop and for what lets no train go on, `_os2` for the
+  line speed, `_os3` for 100 km/h, `_os4` for a lower speed; `_sp1` to `_sp4` of a repeater which has no `_os*`. So it works with
+  a disc which is still a template too. A signal may tell more than one. A repeater asked by `sp1` to `sp4` lights only its own
+  lamps, as in the templates, and tells no other.
 - `model` names a model instance the signal lights, and what of the signal it shows: `lamps`, `stripes` (the light stripes) or
   `lefttrack` (W24). A signal lights no model it doesn't name. The names of the templates differ too much to go by: of the 527
   older templates with a cell 273 light one model named as the signal, 109 have W24 as a model of its own, and others light
@@ -282,7 +287,7 @@ node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [sy
 - `aspect` is what the signal writes or lights in its own way for an aspect (`AspectOverrides`); `dark` is the signal with its
   lamps out.
 
-The properties may come in any order, each but `model` and `aspect` once; a record writes them in the order above, and a statement in another
+The properties may come in any order, each but `tells`, `model` and `aspect` once; a record writes them in the order above, and a statement in another
 order stays text in the packages. `ReadSignal()` reads the statement for the loader and for the check of the records alike, and
 refuses it with a reason where a property is unknown or without its value. The numbers have no hard range, so that they may be
 parameters of a prefab; `kind` and `traits` may not.

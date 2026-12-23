@@ -53,6 +53,7 @@ TEST_CASE("a signal becomes a record, which gives back its statement") {
 	    "node -1 0 A signal 10.5 0 -3 90 kind main endsignal",
 	    "node -1 0 A signal 10.5 0 -3 90 kind main lamps zpcpb stripes z traits entry shunting speeds 40 60 100 refersto B model lamps A model stripes As model lefttrack Aw24 endsignal",
 	    "node -1 0 ToA signal 0 0 0 0 kind distant lamps zp distance 700 refersto A endsignal",
+	    "node -1 0 A signal 0 0 0 0 kind main lamps zc tells ToA tells RepA model lamps A endsignal",
 	    "node -1 0 A signal 0 0 0 0 kind main system pl.ie1 arms 2 speedplate 60 endsignal",
 	    "node -1 0 1 signal 0 0 0 0 kind block lamps zcp aspect Sz cell SetVelocity 20 0 lights 0 0 0 0 2 aspect dark cell SetVelocity 0 19 aspect S1 lights 1 -1 endsignal"};
 	for (auto const &statement : statements)
@@ -72,7 +73,7 @@ TEST_CASE("the reference to another signal is there only where the statement has
 
 TEST_CASE("the loader reads a signal, its properties in any order") {
 	PlacedSignal signal;
-	REQUIRE(load("1 2 3 45 refersto B Traits independent lefttrack speeds 40 60 lamps ZPCPB kind main speedplate 80 "
+	REQUIRE(load("1 2 3 45 refersto B Traits independent lefttrack speeds 40 60 tells ToA lamps ZPCPB kind main tells RepA speedplate 80 "
 	             "aspect Sz cell SetVelocity 20 0 lights 0 0 0 0 2 aspect dark lights 0 endsignal",
 	             signal)
 	            .empty());
@@ -82,6 +83,7 @@ TEST_CASE("the loader reads a signal, its properties in any order") {
 	auto const &definition{signal.definition};
 	CHECK(definition.name == "a");
 	CHECK(definition.refersTo == "b");
+	CHECK(signal.tells == std::vector<std::string>{"toa", "repa"});
 	CHECK(definition.distance == 500.0);
 	CHECK(definition.head.kind == signalling::SignalKind::main);
 	CHECK(definition.head.lamps == "zpcpb");
@@ -109,6 +111,7 @@ TEST_CASE("a signal the loader can't read is refused, with its reason, and stays
 	    "0 0 0 0 kind main speedplate (p3) endsignal",
 	    "0 0 0 0 kind main traits (p3) endsignal",
 	    "0 0 0 0 kind main refersto endsignal",
+	    "0 0 0 0 kind main tells endsignal",
 	    "0 0 0 0 kind main next B endsignal", // no such property
 	    "0 0 0 0 kind main system xx endsignal",
 	    "0 0 0 0 kind main aspect Sz endsignal",
