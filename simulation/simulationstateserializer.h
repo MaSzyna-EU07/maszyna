@@ -195,6 +195,10 @@ public:
         std::vector<TAnimModel *> models;
         // the named instances the streaming makes and lets go of (world_load::Streamed()): in the tables, as those of the scenery file
         std::vector<TAnimModel *> named;
+        // the instances which stay in the scene as those of the scenery file do (a lamp, smoke, a platform), in the tables: made the first
+        // time alone, the statement made again leaves them out
+        std::size_t kept { 0 };
+        // the statement stays whole: made once (a node of the text way of another kind than a model, triangles or lines)
         bool stays { false };
         // the statement was made before (the tile or region is made anew): what it logs was logged then, once for its place
         bool again { false };
@@ -360,6 +364,9 @@ private:
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
 	// Place: where it is defined, for the log
 	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span );
+    // an instance of a tile the streaming makes which stays in the scene (tile_made::kept): counted the first time, deleted when the
+    // statement is made again, as the one made the first time stays. returns: whether it was deleted
+    bool keptPart( TAnimModel *Instance );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );

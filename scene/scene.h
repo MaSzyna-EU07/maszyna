@@ -248,6 +248,15 @@ public:
     // adds provided lines to the cell
     void
         insert( lines_node Lines );
+    // world.load.tiles: the shapes and lines of the Owner (shape_node::Owner()) let go of, with their geometry. returns: how many
+    std::size_t
+        DropOwned( std::uint32_t Owner );
+    // the shapes and lines of the owner From given to the owner To, each merged into one of To it would have gone into had it come so
+    void
+        Adopt( std::uint32_t From, std::uint32_t To );
+    // makes the geometry of the shapes and lines which came after those of the cell were made
+    void
+        MakeLateGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
     // adds provided path to the cell
     void
         insert( TTrack *Path );
@@ -616,6 +625,15 @@ public:
     // terrain files, its shapes), not the geometry of its cells
     void
         MakeShapeGeometry();
+    // world.load.tiles: the shapes and lines of the Owner let go of, those of the section and of its cells (basic_cell::DropOwned())
+    std::size_t
+        DropOwned( std::uint32_t Owner );
+    // the shapes and lines of the owner From given to the owner To (basic_cell::Adopt())
+    void
+        Adopt( std::uint32_t From, std::uint32_t To );
+    // makes the geometry of the shapes and lines which came after that of the section, or of its cell, was made
+    void
+        MakeLateGeometry();
     // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
     // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
     bool
@@ -842,6 +860,21 @@ public:
     // inserts provided lines in the region
     void
         insert( lines_node Lines, scratch_data &Scratchpad );
+    // world.load.tiles: the shapes and lines inserted from now on belong to the Owner (shape_node::Owner()), 0 to the scenery
+    void
+        OwnShapes( std::uint32_t const Owner ) {
+            shapeOwner = Owner; }
+    // how many shapes and lines went in for an owner other than the scenery so far
+    std::size_t
+        OwnedInserted() const {
+            return ownedInserted; }
+    // the shapes and lines of the owner From given to the owner To, merged as they'd have been had they come so, and the geometry of
+    // those in sections whose geometry is made made
+    void
+        AdoptShapes( std::uint32_t From, std::uint32_t To );
+    // the shapes and lines of the Owner let go of, with their geometry. returns: how many
+    std::size_t
+        DropShapes( std::uint32_t Owner );
     // inserts provided node in the region
     template <class Type_>
     void
@@ -1054,6 +1087,13 @@ public:
     bool shapesFlat { false }; // see KeepShapesFlat()
     bool shapesLeftOut { false }; // see LeaveShapesOut()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
+    // notes that the section holds shapes or lines of the owner inserted now (OwnShapes())
+    void
+        noteOwned( basic_section &Section );
+    std::uint32_t shapeOwner { 0 }; // see OwnShapes()
+    std::size_t ownedInserted { 0 }; // see OwnedInserted()
+    // the sections which hold shapes or lines of each owner other than the scenery
+    std::unordered_map<std::uint32_t, std::vector<basic_section *>> ownedSections;
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
     // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()
     prefab_blocks::Library prefabLibrary;

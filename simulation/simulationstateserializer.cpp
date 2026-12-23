@@ -4038,8 +4038,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // shapes and lines, for the source of the world format, see made_surroundings()
         m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
     }
-    if( m_tilemade != nullptr && ( nodedata.type != "model" || nodedata.range_min < 0.0 ) ) {
-        // a node of a tile of the surroundings other than a model instance (3d terrain is made into shapes) stays in the scene
+    if( m_tilemade != nullptr && nodedata.type != "model" && false == nodedata.type.starts_with( "triangle" ) && false == nodedata.type.starts_with( "line" ) ) {
+        // a node of a tile of the surroundings other than a model instance or shapes (3d terrain is made into shapes too, which go with the
+        // tile: basic_region::OwnShapes()) stays in the scene
         m_tilemade->stays = true;
     }
     if( nodedata.name == "none" ) { nodedata.name.clear(); }
@@ -4471,7 +4472,10 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
             m_tilemade->models.push_back( Instance );
             return true;
         }
-        m_tilemade->stays = true;
+        if( true == keptPart( Instance ) ) { return false; }
+    }
+    else if( streamednamed && false == plain_model( *Instance ) && true == keptPart( Instance ) ) {
+        return false;
     }
     if( true == chunk_instance( *Instance, Local ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
         // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
@@ -4505,11 +4509,19 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
         if( true == plain_model( *Instance ) ) {
             m_tilemade->named.push_back( Instance );
         }
-        else {
-            m_tilemade->stays = true;
-        }
     }
     return true;
+}
+
+bool
+state_serializer::keptPart( TAnimModel *Instance ) {
+
+    if( m_tilemade->again ) {
+        delete Instance;
+        return true;
+    }
+    ++m_tilemade->kept;
+    return false;
 }
 
 void

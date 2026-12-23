@@ -180,6 +180,7 @@ struct stream_tile {
     std::vector<TAnimModel *> kept; // the instances of the surroundings the statements made once made, which stay
     // the named instances of the logic made with it (world_load::Streamed()), in simulation::Instances while they're made
     std::vector<TAnimModel *> named;
+    std::size_t shapes { 0 }; // the shapes and lines its statements put into the region, which go with it (basic_region::OwnShapes())
     bool asked { false }; // its file is being read
     bool loaded { false }; // made, being made, or read to be made: what the camera asked for
     // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here.
@@ -202,6 +203,7 @@ struct surroundings_stream {
     std::size_t madecount { 0 }; // instances made, of the tiles made now
     std::size_t keptcount { 0 }; // instances of the surroundings which stay
     std::size_t keptstatements { 0 }; // statements of the tiles made once, which stay: they make more than the models of the tiles
+    std::size_t madeshapes { 0 }; // shapes and lines, of the tiles made now
     std::size_t reads { 0 }; // files of the tiles read
     std::size_t startreads { 0 }; // of these, before the first frame
     // when the log last told of the files read, and how many were read then
@@ -321,6 +323,13 @@ void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
 constexpr std::uint8_t kind_unknown { 0 };
 constexpr std::uint8_t kind_each { 1 };
 constexpr std::uint8_t kind_once { 2 };
+// the owner of the shapes and lines of the statement being made (basic_region::OwnShapes()), till it's known whether they go with its tile
+constexpr std::uint32_t statement_owner { 0xffff'ffff };
+
+// the owner of the shapes and lines of the tile, which go with it: one more than its place in the stream, 0 being the scenery's
+std::uint32_t tile_owner( surroundings_stream const &Stream, stream_tile const &Tile ) {
+    return static_cast<std::uint32_t>( &Tile - Stream.tiles.data() ) + 1;
+}
 
 // the middle of the tile whose file has the name (surroundings/<tile>.eu07), in the plane of the scenery; none for another name
 std::optional<glm::dvec3> file_tile_middle( std::string_view const File ) {
@@ -379,24 +388,34 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
     if( Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] == kind_once ) { return; }
     state_serializer::tile_made made;
     made.again = Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] != kind_unknown;
+    auto &region { *Region };
+    auto const owned { region.OwnedInserted() };
+    region.OwnShapes( statement_owner );
     {
         making_into const noting { *Stream.serializer, made };
         scene::node_data const node;
         world_load::Context context { *Stream.serializer, Stream.scratchpad, node };
         Statement.Make( context );
     }
+    region.OwnShapes( 0 );
+    auto const shapes { region.OwnedInserted() - owned };
     if( Tile.kinds.size() <= Tile.counted ) {
         Tile.kinds.resize( Tile.counted + 1, kind_unknown );
     }
-    // a statement that shows something which isn't a model of the tile (triangles, lines of a reader of their record) is made once and
-    // stays, like what the text way marks: the tile can't let go of it yet
-    if( made.stays || ( made.models.empty() && Statement.Shows() ) ) {
+    // the parts that stay (a lamp, smoke, a platform) are made the first time alone, into the tables (state_serializer::tile_made::kept)
+    Stream.keptcount += made.kept;
+    // a statement of what the text way marks as staying, or with nothing which goes with the tile, is made once
+    if( made.stays || ( made.models.empty() && made.named.empty() && shapes == 0 && ( Statement.Shows() || made.kept != 0 ) ) ) {
+        region.AdoptShapes( statement_owner, 0 );
         Tile.kinds[ Tile.counted ] = kind_once;
         Tile.kept.insert( Tile.kept.end(), made.models.begin(), made.models.end() );
         Stream.keptcount += made.models.size();
         ++Stream.keptstatements;
         return;
     }
+    region.AdoptShapes( statement_owner, tile_owner( Stream, Tile ) );
+    Tile.shapes += shapes;
+    Stream.madeshapes += shapes;
     Tile.kinds[ Tile.counted ] = kind_each;
     Tile.made.insert( Tile.made.end(), made.models.begin(), made.models.end() );
     Tile.named.insert( Tile.named.end(), made.named.begin(), made.named.end() );
@@ -503,6 +522,9 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
     }
     stream.madecount -= tile.made.size();
     tile.made.clear();
+    Region->DropShapes( tile_owner( stream, tile ) );
+    stream.madeshapes -= tile.shapes;
+    tile.shapes = 0;
 }
 
 // asks for the file of the tile
@@ -573,8 +595,8 @@ void update_stream( chunk_state &Chunks ) {
         stream.logged = now;
         stream.loggedreads = stream.reads;
         WriteLog( std::format(
-            "World tiles: {} files of the tiles of the surroundings read since the first frame; {} tiles made now, {} model instances in them; {} statements made once and kept, with {} model instances",
-            stream.reads - stream.startreads, std::ranges::count( stream.loaded, true ), stream.madecount, stream.keptstatements, stream.keptcount ) );
+            "World tiles: {} files of the tiles of the surroundings read since the first frame; {} tiles made now, {} model instances and {} shapes and lines in them; {} statements made once and kept, with {} model instances",
+            stream.reads - stream.startreads, std::ranges::count( stream.loaded, true ), stream.madecount, stream.madeshapes, stream.keptstatements, stream.keptcount ) );
     }
 }
 
@@ -789,8 +811,8 @@ std::string chunks_report() {
     auto const &chunks { state() };
     if( auto const &stream { chunks.stream }; false == stream.tiles.empty() ) {
         return std::format(
-            "tiles of the surroundings of version 8: {} tiles and regions of the logic, {} made or being made; {} instances made with them, {} which stay; {} files read, {} of them before the first frame",
-            stream.tiles.size(), std::ranges::count( stream.loaded, true ), stream.madecount, stream.keptcount, stream.reads, stream.startreads );
+            "tiles of the surroundings of version 8: {} tiles and regions of the logic, {} made or being made; {} instances and {} shapes and lines made with them, {} instances which stay; {} files read, {} of them before the first frame",
+            stream.tiles.size(), std::ranges::count( stream.loaded, true ), stream.madecount, stream.madeshapes, stream.keptcount, stream.reads, stream.startreads );
     }
     if( chunks.store.chunks() == 0 ) { return {}; }
     return std::format(
