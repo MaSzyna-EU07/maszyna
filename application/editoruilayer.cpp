@@ -1007,8 +1007,7 @@ void editor_ui::autohide_strips()
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
-		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
+		if (auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))}; ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
 			auto *list{ImGui::GetWindowDrawList()};
 			auto position{vec_add(ImGui::GetCursorScreenPos(), vertical ? ImVec2(0.0f, 4.0f) : ImVec2(4.0f, 0.0f))};
@@ -1371,15 +1370,13 @@ void editor_ui::render_tool_options()
 		return;
 	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
-	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
-	if (shown != m_toolmode)
+	if (auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)}; shown != m_toolmode)
 	{
 		m_toolmode = shown;
 		if (false == island)
 			ImGui::SetNextWindowFocus();
 	}
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Tool options")) + "###tooloptions").c_str(), island ? nullptr : &m_tooloptionsopen, flags))
 	{
 		if (island)
 			island_shadow();
@@ -1473,8 +1470,7 @@ void editor_ui::render_inspector()
 		return;
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(420, 480), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
+	if (auto const flags{island ? island_flags() | ImGuiWindowFlags_NoFocusOnAppearing : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Inspector")) + "###inspector").c_str(), island ? nullptr : &m_inspectoropen, flags))
 	{
 		if (island)
 		{
@@ -1582,8 +1578,7 @@ void editor_ui::render_scene()
 		place_island(island::drawer);
 	else
 		ImGui::SetNextWindowSize(ImVec2S(400, 420), ImGuiCond_FirstUseEver);
-	auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
+	if (auto const flags{island ? island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin((std::string(STR_C("Scene")) + "###scenetree").c_str(), island ? nullptr : &m_sceneopen, flags))
 	{
 		if (island)
 		{
@@ -1629,8 +1624,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
-					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
+					if (auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)}; ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
 						while (groupstart < layerend)
@@ -1924,9 +1918,8 @@ void editor_ui::set_notice(std::string const &Notice)
 {
 	if (Notice.empty() || ImGui::GetCurrentContext() == nullptr)
 		return;
-	auto &status{m_layerspanel.status};
 	// the status of the operation it follows, told a moment ago, stays above it
-	if (ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
+	if (auto &status{m_layerspanel.status}; ImGui::GetTime() - m_statustime < 1.0 && false == status.empty())
 		status += "\n" + Notice;
 	else
 	{

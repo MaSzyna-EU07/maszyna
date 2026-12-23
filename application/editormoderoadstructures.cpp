@@ -510,8 +510,7 @@ track_crossing merged_group(std::vector<track_crossing> const &Crossings, std::v
 	}
 	// the middle on the road: the road crosses the line half way between the outer axes there
 	auto const middle{0.5 * (low + high)};
-	auto const way{glm::dot(merged.road, across)};
-	if (std::abs(way) > 1e-6)
+	if (auto const way{glm::dot(merged.road, across)}; std::abs(way) > 1e-6)
 	{
 		auto const along{middle / way};
 		merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
@@ -1029,8 +1028,7 @@ heightmap::layer_def dominant_layer(std::vector<heightmap::layer_def> const &Pal
 	if (Chunk == nullptr)
 		return layer;
 	auto const &data{Chunk->data()};
-	auto const index{data.layers[data.dominant_slot()]};
-	if (index != heightmap::no_layer && index < Palette.size())
+	if (auto const index{data.layers[data.dominant_slot()]}; index != heightmap::no_layer && index < Palette.size())
 		layer = Palette[index];
 	return layer;
 }
@@ -1119,8 +1117,7 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 	for (auto const &outline : Made.holes)
 		for (auto const &cell : m_streamer.cells_under(outline))
 		{
-			auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))};
-			if (false == seen.insert(key).second)
+			if (auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))}; false == seen.insert(key).second)
 				continue;
 			auto const layer{dominant_layer(palette, m_streamer.chunk(cell.chunk))};
 			by_material[layer.material].emplace_back(cell.low, cell.size, cell.heights);

@@ -336,8 +336,7 @@ void editor_mode::draw_track_overlay() const
 	}
 	if (m_track_snap.track != nullptr)
 	{
-		ImVec2 screen;
-		if (projection.project(m_track_snap.position, screen))
+		if (ImVec2 screen; projection.project(m_track_snap.position, screen))
 			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
 		projection.line(drawlist, m_track_snap.position, m_track_snap.position + m_track_snap.direction * 5.0, IM_COL32(255, 60, 255, 200), 2.0f);
 	}
@@ -1166,8 +1165,7 @@ void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
 {
 	auto &edit{m_track_name};
 	std::string name{edit.text};
-	std::string reason;
-	if (false == editor_track::name_valid(Track, name, reason))
+	if (std::string reason; false == editor_track::name_valid(Track, name, reason))
 		return;
 	auto const before{editor_track::capture(Track)};
 	editor_track::rename(Track, name);
@@ -1236,8 +1234,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	else if (edit.synced != current && edit.synced == edit.text)
 		sync_track_name(Track, current);
 
-	std::string why;
-	if (false == scene::Layers.editable(&Track, &why))
+	if (std::string why; false == scene::Layers.editable(&Track, &why))
 	{
 		ImGui::Text(STR_C("Name: %s"), current.empty() ? STR_C("(no name)") : current.c_str());
 		ImGui::SameLine();
@@ -2739,8 +2736,7 @@ std::string editor_mode::straight_drag_readout() const
 		glm::dvec2 const normal{-grabbed.direction.y, grabbed.direction.x};
 		auto const offset{state.preview_start - grabbed.start};
 		auto text{format(STR_C("shift %+.3f m"), glm::dot(plan_of(offset), normal))};
-		auto const offer{straight_parallel_offer(grabbed, offset)};
-		if (offer.snaps)
+		if (auto const offer{straight_parallel_offer(grabbed, offset)}; offer.snaps)
 			text += "\n" + format(STR_C("parallel  %.2f m"), offer.spacing);
 		else if (offer.nearby)
 			text += "\n" + format(STR_C("close: %.2f m  %.1f°"), offer.spacing, offer.angle);
@@ -2817,8 +2813,7 @@ std::string editor_mode::track_readout() const
 		return straight_drag_readout();
 	if (m_track_set_using && m_track_gizmo_drag.operation == gizmo_operation::rotate)
 		return format(STR_C("turned %+.2f deg"), glm::degrees(m_track_gizmo_drag.angle));
-	auto const *track{selected_track()};
-	if (m_track_gizmo_using && track != nullptr)
+	if (auto const *track{selected_track()}; m_track_gizmo_using && track != nullptr)
 		return track_gizmo_readout(*track);
 	return {};
 }
@@ -3304,8 +3299,7 @@ std::size_t draw_lay_run(screen_projection const &projection, ImDrawList *drawli
 		}
 		along += piece;
 	}
-	ImVec2 screen;
-	if (projection.project(middle, screen))
+	if (ImVec2 screen; projection.project(middle, screen))
 	{
 		auto const label{curved ? format("R %.0f", sharpest) : std::string{STR_C("straight")}};
 		auto const size{ImGui::CalcTextSize(label.c_str())};
@@ -3391,8 +3385,7 @@ void editor_mode::draw_extend_overlay(screen_projection const &projection, ImDra
 	editor_track::snap_target target;
 	if (extend_snap(target))
 	{
-		ImVec2 screen;
-		if (projection.project(target.position, screen))
+		if (ImVec2 screen; projection.project(target.position, screen))
 			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
 		for (auto const &piece : extend_preview())
 			draw_path_line(projection, drawlist, piece, overlay_color::marked);

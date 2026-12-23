@@ -238,8 +238,7 @@ void find_sides(glm::dvec3 const &position, glm::dvec2 const &along, std::vector
 void add_route_text(TTrack *track, TTrack *other, auto const &entry, std::string &routes)
 {
 	editor_track::route route;
-	std::string error;
-	if (false == editor_track::find_route(track, other, route, error))
+	if (std::string error; false == editor_track::find_route(track, other, route, error))
 	{
 		routes += format(" [%s > %s: none]", track->name().c_str(), other->name().c_str());
 		return;

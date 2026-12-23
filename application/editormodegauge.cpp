@@ -604,10 +604,10 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
-			return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
-		})};
-		if (false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
+		if (auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
+			    return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
+		    })};
+		    false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
 			continue;
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
@@ -785,9 +785,8 @@ void gauge_tool::gauge_focus(int const Index)
 void gauge_tool::gauge_spot(gauge_hit const &Hit)
 {
 	m_gauge.spot = {};
-	auto const &paths{simulation::Paths.sequence()};
 	// the hit outlives the scan, the path may be gone since
-	if (Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
+	if (auto const &paths{simulation::Paths.sequence()}; Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
 		return;
 	auto *track{const_cast<TTrack *>(Hit.track)};
 	editor_track::route route;

@@ -1290,8 +1290,7 @@ bool placeSwitches(editor_track::chain const &Chain, alignment::result const &re
 		auto const angle{signed_angle(direction, plan(first.direction))};
 		// where the other end of the main track goes, set against the line
 		auto const moved{plan_of(first.position) + turned(plan_of(exit - entry), angle)};
-		auto const departure{glm::distance(moved, plan_of(last.position))};
-		if (departure > 0.02)
+		if (auto const departure{glm::distance(moved, plan_of(last.position))}; departure > 0.02)
 		{
 			error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
 			                     "Move the vertices so that the switch falls on a straight"),
@@ -1331,8 +1330,7 @@ LineIntervals cutLine(editor_track::chain const &Chain, alignment::result const 
 	for (std::size_t k = 0; k <= Chain.switches.size(); ++k)
 	{
 		auto const first{k == 0 ? std::size_t{0} : Chain.switches[k - 1].before};
-		auto const last{k == Chain.switches.size() ? Chain.tracks.size() : Chain.switches[k].before};
-		if (last > first && part < parts.size())
+		if (auto const last{k == Chain.switches.size() ? Chain.tracks.size() : Chain.switches[k].before}; last > first && part < parts.size())
 		{
 			auto const inner{alignment::breaks_at(result, editor_track::chain_joints(parts[part]), k == 0 ? 0.0 : ends[2 * k - 1], k == Chain.switches.size() ? result.length : ends[2 * k])};
 			cut.addPart(inner, part, first, last);
@@ -1825,8 +1823,7 @@ void editor_mode::route_pen::draw_ends(glm::dvec3 const &start, glm::dvec3 const
 	{
 		auto const &point{atend ? end : start};
 		auto const direction{atend ? design.end_direction : design.start_direction};
-		ImVec2 screen;
-		if (projection.project(point, screen))
+		if (ImVec2 screen; projection.project(point, screen))
 			drawlist->AddRectFilled(ImVec2(screen.x - 5.0f, screen.y - 5.0f), ImVec2(screen.x + 5.0f, screen.y + 5.0f), IM_COL32(70, 140, 255, 255));
 		auto const arrow{glm::dvec3{direction.x, 0.0, direction.y} * (atend ? 15.0 : -15.0)};
 		projection.line(drawlist, point, point + arrow, IM_COL32(70, 140, 255, 255), 2.0f);

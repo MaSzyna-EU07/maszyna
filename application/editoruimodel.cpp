@@ -1091,9 +1091,9 @@ void tidy(std::vector<t3d_edit::Edit> &Edits)
 			return (&Other != &edit) && Other.text.empty() && (Other.where.begin < Other.where.end) && (Other.where.begin <= edit.where.begin) && (edit.where.end <= Other.where.end) &&
 			       (edit.where.begin < Other.where.end) && ((Other.where.begin != edit.where.begin) || (Other.where.end != edit.where.end));
 		};
-		auto const later{std::any_of(Edits.begin() + static_cast<std::ptrdiff_t>(idx) + 1, Edits.end(),
-		                             [&edit](t3d_edit::Edit const &Other) { return (Other.where.begin == edit.where.begin) && (Other.where.end == edit.where.end); })};
-		if (later || std::ranges::any_of(Edits, within))
+		if (auto const later{std::any_of(Edits.begin() + static_cast<std::ptrdiff_t>(idx) + 1, Edits.end(),
+		                                 [&edit](t3d_edit::Edit const &Other) { return (Other.where.begin == edit.where.begin) && (Other.where.end == edit.where.end); })};
+		    later || std::ranges::any_of(Edits, within))
 		{
 			continue;
 		}
@@ -1114,8 +1114,7 @@ void scanModelFiles(std::vector<std::string> &files)
 	for (std::filesystem::recursive_directory_iterator entry{"models", std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error))
 	{
 		std::error_code status;
-		auto const extension{ToLower(entry->path().extension().string())};
-		if ((false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
+		if (auto const extension{ToLower(entry->path().extension().string())}; (false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
 		{
 			continue;
 		}
@@ -1508,8 +1507,7 @@ void eu07m_model_panel::linkText(bool const Keep)
 		link.local = eu07m::local_transform(m_model, idx);
 		auto const parent{m_model.nodes[idx].parent};
 		link.parent = parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr;
-		auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}};
-		if (link.record.has_value() && above.has_value())
+		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.record.has_value() && above.has_value())
 		{
 			written[idx] = *above * t3dFiles[link.file].text.submodels[*link.record].matrix;
 		}
@@ -1934,8 +1932,7 @@ void eu07m_model_panel::renderLightEntry(std::uint32_t const idx, std::vector<st
 	ImGui::ColorButton("##colour", ImVec4(light.color[0], light.color[1], light.color[2], 1.f), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker);
 	ImGui::SameLine();
 	auto const kind{light.kind == payload::light_kind::spot ? STR_C("spot") : STR_C("bulb")};
-	auto const label{std::format("{}  ({})", part_name(record.target), kind)};
-	if (ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
+	if (auto const label{std::format("{}  ({})", part_name(record.target), kind)}; ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
 	{
 		if (ImGui::GetIO().KeyShift)
 		{
@@ -2006,8 +2003,8 @@ void eu07m_model_panel::render_lights_page()
 	std::optional<std::uint32_t> range;
 	for (std::uint32_t idx = 0; idx < m_model.components.size(); ++idx)
 	{
-		auto const &record{m_model.components[idx]};
-		if ((record.type != eu07m::component::light) || (record.kind != eu07m::target_kind::node) || (record.target >= m_model.nodes.size()) ||
+		if (auto const &record{m_model.components[idx]};
+		    (record.type != eu07m::component::light) || (record.kind != eu07m::target_kind::node) || (record.target >= m_model.nodes.size()) ||
 		    (std::size_t{record.data_offset} + sizeof(payload::light) > m_model.component_data.size()))
 		{
 			continue;
@@ -4523,9 +4520,9 @@ bool eu07m_model_panel::canHoldLight(std::uint32_t const Node) const
 	}
 	// the light names its parent; the game takes the first part of the name it finds, so the name is to be the only one
 	auto const name{lowered(nameOf(Node))};
-	auto const same{std::ranges::count_if(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())),
-	                                      [this, &name](std::uint32_t const Other) { return lowered(nameOf(Other)) == name; })};
-	if (name.empty() || (same != 1))
+	if (auto const same{std::ranges::count_if(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())),
+	                                          [this, &name](std::uint32_t const Other) { return lowered(nameOf(Other)) == name; })};
+	    name.empty() || (same != 1))
 	{
 		return false;
 	}
@@ -5015,9 +5012,8 @@ bool eu07m_model_panel::canPivot(std::uint32_t const Node) const
 		return false;
 	}
 	auto const &link{found->second};
-	auto const &record{t3dFiles[link.file].text.submodels[*link.record]};
 	// a transform the game put into the vertices when it loaded the model (convertmodels) leaves no space of the part to move them in
-	if ((false == record.geometry) || ((false == record.identity) && (false == different(link.local, glm::mat4{1.f}))))
+	if (auto const &record{t3dFiles[link.file].text.submodels[*link.record]}; (false == record.geometry) || ((false == record.identity) && (false == different(link.local, glm::mat4{1.f}))))
 	{
 		return false;
 	}
@@ -5270,8 +5266,7 @@ bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &
 	{
 		return false;
 	}
-	auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })};
-	if (taken || (false == t3d_edit::Writable(Name)))
+	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })}; taken || (false == t3d_edit::Writable(Name)))
 	{
 		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
 		return false;

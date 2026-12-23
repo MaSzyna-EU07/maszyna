@@ -776,8 +776,7 @@ void editor_mode::render_switch_designer()
 	ImGui::EndChild();
 	ImGui::SameLine();
 	ImGui::BeginChild("##designedit", ImVec2(0.0f, 0.0f), false);
-	auto const &list{designer.from_catalogue ? designer.catalogue : designer.own};
-	if (designer.selected < 0 || designer.selected >= static_cast<int>(list.size()))
+	if (auto const &list{designer.from_catalogue ? designer.catalogue : designer.own}; designer.selected < 0 || designer.selected >= static_cast<int>(list.size()))
 	{
 		ImGui::TextWrapped("%s", STR_C("Choose a template on the left; copy a catalogue one to own templates to change it"));
 		item_tooltip("A template is a straight main track and the diverging track from the start of the switch as a chain of straights, arcs and transition curves; a double switch is two switches, the second one starting on the main track of the first");
@@ -924,22 +923,19 @@ void editor_mode::render_switch_designer()
 		{
 			if (begin_fields("##design2fields", 0.5f))
 			{
-				auto lead2{entry.lead2 >= 0.0 ? entry.lead2 : entry.lead};
-				if (input("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
+				if (auto lead2{entry.lead2 >= 0.0 ? entry.lead2 : entry.lead}; input("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
 				{
 					entry.lead2 = std::max(0.0, lead2);
 					changed = true;
 				}
 				item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
-				auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry};
-				if (input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
+				if (auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry}; input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
 				{
 					entry.entry2 = std::max(0.0, entry2);
 					changed = true;
 				}
 				item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
-				auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip};
-				if (input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
+				if (auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip}; input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
 				{
 					entry.tip2 = std::max(0.0, tip2);
 					changed = true;

@@ -951,8 +951,7 @@ void srk_tool::read_joints(std::string_view const word, record &entry)
 	{
 		auto const comma{std::min(word.find(',', from), word.size())};
 		std::string const item{word.substr(from, comma - from)};
-		glm::dvec3 point{0.0};
-		if (item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
+		if (glm::dvec3 point{0.0}; item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
 			(item.front() == '+' ? entry.joints_added : entry.joints_removed).push_back(point);
 		from = comma + 1;
 	}
@@ -1004,8 +1003,7 @@ void srk_tool::load()
 		for (auto const &text : scene::Layers.marked(layer, kMark))
 		{
 			std::istringstream words{text};
-			std::string word;
-			if ((words >> word).fail() || word != "station")
+			if (std::string word; (words >> word).fail() || word != "station")
 				continue;
 			record entry;
 			entry.layer = layer;
@@ -1774,12 +1772,10 @@ void srk_tool::render_station()
 			survey_signals();
 		}
 	}
-	auto const coded{false == stem_of_open().empty()};
-	if (false == coded)
+	if (auto const coded{false == stem_of_open().empty()}; false == coded)
 		ImGui::TextColored(kWrong, "%s", STR_C("Type the code of the station first: its switches, track circuits and signals are named after it"));
 	step_heading(1, STR_C("Switch numbers"));
-	int from{m_reversed ? 1 : 0};
-	if (segmented("##srkfrom", from,
+	if (int from{m_reversed ? 1 : 0}; segmented("##srkfrom", from,
 	              {{0, STR_C("From the left"), layout.kilometrage ? "From the lower km, as PKP PLK numbers them" : "From the west end of the station"},
 	               {1, STR_C("From the right"), layout.kilometrage ? "From the higher km" : "From the east end of the station"}}))
 	{
@@ -3962,8 +3958,7 @@ std::vector<std::pair<double, double>> srk_tool::add_line_sections(line_row &row
 	for (std::size_t k = 0; k < line.points.size() && k < line.distances.size() && k < line.owners.size(); ++k)
 	{
 		auto const *track{line.owners[k] < line.tracks.size() ? line.tracks[line.owners[k]] : nullptr};
-		auto const name{track == nullptr || track->Isolated.empty() ? std::string{} : track->Isolated.front()->asName};
-		if (row.sections.empty() || row.sections.back().name != name)
+		if (auto const name{track == nullptr || track->Isolated.empty() ? std::string{} : track->Isolated.front()->asName}; row.sections.empty() || row.sections.back().name != name)
 			row.sections.emplace_back(line.distances[k], line.distances[k], name);
 		row.sections.back().to = line.distances[k];
 		if (k > 0 && row.sections.size() > 1 && row.sections.back().from == line.distances[k])
@@ -4088,8 +4083,7 @@ void srk_tool::check_line_end(line_row const &row, station::line const &line)
 		{
 			auto const ahead{plan(target.position - end)};
 			auto const along{glm::dot(ahead, way)};
-			auto const direction{plan(target.direction)};
-			if (along < 5.0 || along < glm::length(ahead) * 0.8 || glm::length(direction) < 1e-9 || std::abs(glm::dot(glm::normalize(direction), way)) < 0.7)
+			if (auto const direction{plan(target.direction)}; along < 5.0 || along < glm::length(ahead) * 0.8 || glm::length(direction) < 1e-9 || std::abs(glm::dot(glm::normalize(direction), way)) < 0.7)
 				continue;
 			m_problems.emplace_back(format(STR_C("The line out of %s breaks off %.0f m beyond it, the tracks go on %.0f m farther"), row.entry.c_str(), line.length(), glm::length(ahead)), end);
 			break;
@@ -4385,8 +4379,7 @@ bool srk_tool::line_setting::sort_signals(std::size_t const index)
 	auto switched{false};
 	for (std::size_t k = 0; k < standing.size(); ++k)
 	{
-		double distance{0.0};
-		if (block_along(line, standing[k], distance, true))
+		if (double distance{0.0}; block_along(line, standing[k], distance, true))
 			wrong[index].push_back(k);
 		else if (block_along(line, standing[k], distance))
 			along[index].push_back(k);
@@ -4908,11 +4901,9 @@ bool srk_tool::line_setting::add_cut(station::line const &Line, double const Dis
 	auto const at{station::point_on(Line, Distance)};
 	if (at.track == nullptr || std::ranges::any_of(cuts, [&](cut const &Cut) { return glm::distance(Cut.point, at.point) < 0.5; }))
 		return true;
-	auto const &ends_of{at.track->m_paths.front().points};
-	if (std::min(glm::distance(at.point, ends_of[segment_data::point::start]), glm::distance(at.point, ends_of[segment_data::point::end])) <= 0.3)
+	if (auto const &ends_of{at.track->m_paths.front().points}; std::min(glm::distance(at.point, ends_of[segment_data::point::start]), glm::distance(at.point, ends_of[segment_data::point::end])) <= 0.3)
 		return true;
-	std::string reason;
-	if (false == editor_track::can_edit_geometry(*at.track, reason))
+	if (std::string reason; false == editor_track::can_edit_geometry(*at.track, reason))
 	{
 		tool.refuse(format(STR_C("%s can't be cut: %s"), name_of(*at.track).c_str(), reason.c_str()));
 		return false;
@@ -4963,8 +4954,7 @@ void srk_tool::line_setting::cut_tracks()
 	{
 		auto *track{piece_at(entry.track, entry.point)};
 		auto const parameter{editor_track::nearest_parameter(*track, entry.point)};
-		auto const &ends_of{track->m_paths.front().points};
-		if (std::min(glm::distance(entry.point, ends_of[segment_data::point::start]), glm::distance(entry.point, ends_of[segment_data::point::end])) <= 0.3)
+		if (auto const &ends_of{track->m_paths.front().points}; std::min(glm::distance(entry.point, ends_of[segment_data::point::start]), glm::distance(entry.point, ends_of[segment_data::point::end])) <= 0.3)
 			continue;
 		if (captured.insert(track).second)
 			states.emplace_back(track, editor_track::capture(*track));
@@ -5025,8 +5015,7 @@ void srk_tool::line_setting::name_tracks()
 void srk_tool::line_setting::change_standing(planned_signal const &signal, bool const block)
 {
 	auto const &found{standing[signal.match]};
-	auto const relink{block && false == found.linked.empty() && ToLower(found.linked) != ToLower(signal.linked)};
-	if (ToLower(found.name) != ToLower(signal.name) || relink)
+	if (auto const relink{block && false == found.linked.empty() && ToLower(found.linked) != ToLower(signal.linked)}; ToLower(found.name) != ToLower(signal.name) || relink)
 		changes.renamed.emplace_back(found.instance, signal.name, signal.plate, relink ? signal.linked : std::string{});
 	if (ToLower(found.name) != ToLower(signal.name))
 		++count.renamed;
@@ -5180,8 +5169,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 		return;
 	auto const described{line_of_open()};
 	double known{0.0};
-	auto const blocked{work.has_blocks()};
-	if (blocked && (false == km_of_open(0.0, known) || described.empty()))
+	if (auto const blocked{work.has_blocks()}; blocked && (false == km_of_open(0.0, known) || described.empty()))
 	{
 		refuse(STR_C("Give the station its line and its km first: the block signals and the block sections are named after them"));
 		return;
@@ -5759,8 +5747,7 @@ void srk_tool::shp_setting::find_place(head_check const &head)
 		return;
 	}
 	auto const &at{way[best]};
-	std::string reason;
-	if (false == scene::Layers.editable(at.track, &reason) || (false == joint && false == editor_track::can_edit_geometry(*at.track, reason)))
+	if (std::string reason; false == scene::Layers.editable(at.track, &reason) || (false == joint && false == editor_track::can_edit_geometry(*at.track, reason)))
 	{
 		problems.push_back(format(STR_C("%s can't be changed: %s"), name_of(*at.track).c_str(), reason.c_str()));
 		return;
@@ -5877,8 +5864,7 @@ void srk_tool::set_shp()
 	if (false == m_layout.has_value())
 		return;
 	include_info resonator;
-	std::string unreadable;
-	if (false == editor_includes::load(kResonator, resonator, unreadable))
+	if (std::string unreadable; false == editor_includes::load(kResonator, resonator, unreadable))
 	{
 		refuse(format(STR_C("%s isn't in the scenery folder: the SHP resonators can't be placed"), kResonator));
 		return;
@@ -6460,8 +6446,7 @@ void srk_tool::canvas_plot::line_tooltip() const
 	auto const &row{tool.m_lines[line_hover]};
 	ImGui::BeginTooltip();
 	ImGui::TextUnformatted((format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()) + ", " + (row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number))).c_str());
-	auto const run{std::ranges::find_if(row.sections, [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })};
-	if (run != row.sections.end())
+	if (auto const run{std::ranges::find_if(row.sections, [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })}; run != row.sections.end())
 	{
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name)), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);
 		if (row.km_known)
@@ -7041,8 +7026,7 @@ void srk_tool::selftest_block(std::istringstream &Words)
 	}
 	auto const values{selftest_values(Words)};
 	auto const entry{values.find("entry")};
-	auto const kind{values.find("kind")};
-	if (entry != values.end() && kind != values.end())
+	if (auto const kind{values.find("kind")}; entry != values.end() && kind != values.end())
 	{
 		selftest_block_kind(entry->second, kind->second);
 		m_changed = true;

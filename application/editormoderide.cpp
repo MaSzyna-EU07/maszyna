@@ -723,8 +723,7 @@ editor_selftest_result track_ride::selftest(std::string const &Command, std::ist
 	{
 		// rideahead: the switch ahead entered from its blades and the path the camera would take there
 		double distance{0.0};
-		auto *ahead{active() ? track_ride_walk::facing_switch_ahead(m_place, m_direction, switch_reach, distance) : nullptr};
-		if (ahead == nullptr)
+		if (auto *ahead{active() ? track_ride_walk::facing_switch_ahead(m_place, m_direction, switch_reach, distance) : nullptr}; ahead == nullptr)
 			WriteLog("SELFTEST rideahead: no switch ahead");
 		else
 			WriteLog(format("SELFTEST rideahead: %s in %.2f m, straight path %d", ahead->name().c_str(), distance, track_ride_walk::switch_path(*ahead, 0)));
