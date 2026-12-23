@@ -390,7 +390,8 @@ TEST_CASE("every key the reader of the catenary takes of an entry is one its rec
 	// the words of the reader (world/catenary_suspension.cpp) which may be keys: every word in quotes in its source, each tried as a key of
 	// each type of entries; one the reader takes, without "unexpected token", has to be in the keys of the record, or an entry with it
 	// would silently stay text
-	auto const source{std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path() / "world" / "catenary_suspension.cpp"};
+	// found from the data of the tests, an absolute path (__FILE__ may be relative to the build folder)
+	auto const source{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / "world" / "catenary_suspension.cpp"};
 	std::ifstream stream{source, std::ios_base::binary};
 	REQUIRE(stream.good());
 	std::string const text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
