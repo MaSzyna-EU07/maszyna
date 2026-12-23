@@ -17,11 +17,16 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+
+namespace world_geometry {
+struct scenery_placement;
+}
 
 namespace scene {
 
@@ -121,6 +126,10 @@ struct tile_ask {
     std::vector<std::size_t> load; // tiles wanted and not loaded, the most urgent first
     std::vector<std::size_t> drop; // tiles loaded and beyond the margin
 };
+// the point of the plane of the scenery the streaming makes the ring of tiles around before the first frame: where the player's vehicle
+// stands, if there is one to take, else the first camera of the scenario (driver_mode::enter()). both are points of the world, which on a
+// scenery put onto a body go back onto its plane through its Placement (nullptr: the scenery stays on the plane)
+glm::dvec3 stream_start( std::optional<glm::dvec3> const &Vehicle, glm::dvec3 const &Camera, world_geometry::scenery_placement const *Placement );
 tile_ask ask_tiles( std::span<glm::dvec3 const> Middles, std::vector<bool> const &Loaded, std::span<double const> Sides, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double Reach, double Margin );
 
 // the cache file of the surroundings of a scenario, next to its cache of the logic: scenery/<name>.surroundings.eu07

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenerychunks.h"
+#include "world/worldimport.h"
 
 #include <algorithm>
 #include <bit>
@@ -250,6 +251,12 @@ double square_distance( glm::dvec3 const &Middle, double const Side, glm::dvec3 
 }
 
 } // namespace
+
+glm::dvec3 stream_start( std::optional<glm::dvec3> const &Vehicle, glm::dvec3 const &Camera, world_geometry::scenery_placement const *Placement ) {
+
+    auto const start { Vehicle.value_or( Camera ) };
+    return Placement != nullptr ? Placement->locate( start ) : start;
+}
 
 tile_ask ask_tiles( std::span<glm::dvec3 const> const Middles, std::vector<bool> const &Loaded, std::span<double const> const Sides, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double const Reach, double const Margin ) {
 

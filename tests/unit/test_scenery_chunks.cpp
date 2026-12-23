@@ -2,8 +2,10 @@
 #include "doctest.h"
 #include "scene/scenerychunks.h"
 #include "scratch.h"
+#include "world/worldimport.h"
 
 #include <cmath>
+#include <optional>
 #include <vector>
 
 // the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3): the tiles of the surroundings an instance goes into, the
@@ -162,4 +164,23 @@ TEST_CASE("a region of the logic of 8192 m is asked for by the nearest point of 
 	glm::dvec3 const camera{0.0, 0.0, 0.0};
 	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, camera, 3500.0, 1024.0)};
 	CHECK(asked.load == std::vector<std::size_t>{0, 1});
+}
+
+TEST_CASE("the ring before the first frame is made where the player's vehicle stands on the plane, or the first camera with none") {
+	// a scenery put onto the planet (world.planet): the points of the world go back onto its plane, where the tiles are
+	world_geometry::scenery_placement const placement{world_geometry::body::fictional_planet(), world_geometry::DefaultAnchor()};
+	glm::dvec3 const vehicle{3500.0, 12.0, -2200.0};
+	glm::dvec3 const camera{-800.0, 5.0, 400.0};
+	auto const onVehicle{scene::stream_start(placement.place(vehicle), placement.place(camera), &placement)};
+	CHECK(glm::length(onVehicle - vehicle) < 1e-3);
+	auto const onCamera{scene::stream_start(std::nullopt, placement.place(camera), &placement)};
+	CHECK(glm::length(onCamera - camera) < 1e-3);
+	// on the plane the points are of the plane already
+	CHECK(scene::stream_start(vehicle, camera, nullptr) == vehicle);
+	// and the tile of the start is the first asked for: not the one around the centre of the planet, where the camera was at the load
+	std::vector<glm::dvec3> const middles{{3584.0, 0.0, -2048.0}, {0.0, 0.0, 0.0}};
+	std::vector<bool> const loaded(middles.size(), false);
+	std::vector<double> const sides(middles.size(), 1024.0);
+	auto const asked{scene::ask_tiles(middles, loaded, sides, onVehicle, onVehicle, 2000.0, 1024.0)};
+	CHECK(asked.load == std::vector<std::size_t>{0});
 }

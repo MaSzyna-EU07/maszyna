@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldtiles.h"
 #include "utilities/workerpool.h"
 #include "simulation/keptmodels.h"
+#include "vehicle/DynObj.h"
 
 #include <algorithm>
 #include <charconv>
@@ -713,7 +714,14 @@ void finish_surroundings( state_serializer &Serializer ) {
     if( stream.tiles.empty() ) { return; }
     stream.serializer = &Serializer;
     auto const start { std::chrono::steady_clock::now() };
-    stream.camera = stream_camera();
+    // the camera isn't placed yet: the ring is made where the player sees first
+    std::optional<glm::dvec3> vehicle;
+    if( Global.local_start_vehicle != "ghostview" ) {
+        if( auto const *found { Vehicles.find( Global.local_start_vehicle ) }; found != nullptr ) {
+            vehicle = found->GetPosition();
+        }
+    }
+    stream.camera = scene::stream_start( vehicle, Global.FreeCameraInit[ 0 ], world_geometry::session_scenery_placement() );
     make_ring( chunks, *stream.camera );
     stream.startreads = stream.reads;
     auto const logic { static_cast<std::size_t>( std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic; } ) ) };
@@ -722,9 +730,10 @@ void finish_surroundings( state_serializer &Serializer ) {
         WriteLog( std::format( "World tiles: what only shows of {} of the {} regions of the logic made before the first frame", made, logic ) );
     }
     WriteLog( std::format(
-        "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms",
+        "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms, around {:.0f} {:.0f} of the plane ({})",
         stream.startreads, stream.tiles.size() - logic, stream.madecount, stream.keptstatements, stream.keptcount,
-        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+        std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count(),
+        stream.camera->x, stream.camera->z, vehicle.has_value() ? Global.local_start_vehicle : std::string { "the first camera" } ) );
 }
 
 void update_chunks() {
