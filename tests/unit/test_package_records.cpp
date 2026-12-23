@@ -531,7 +531,7 @@ TEST_CASE("a comment glued to the end word of a record or of an include stays wi
 	REQUIRE(document.Save() == "");
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
-	CHECK(read.runs[0].text == "include tpl/cell.inc cell_z bye end\n// the cell\nevent ev_a multiple 3 none endevent// note\nevent ev_b multiple 0 none endevent\n");
+	CHECK(read.runs[0].text == "include tpl/cell.inc cell_z bye end// the cell\nevent ev_a multiple 3 none endevent// note\nevent ev_b multiple 0 none endevent\n");
 }
 
 TEST_CASE("a package saved names the definitions its own records named, not those of a package opened before") {

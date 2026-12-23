@@ -85,6 +85,11 @@ bool separating(char const letter) {
 	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
 }
 
+// bytes which end a word written right before them: a separator or a comment
+bool apart(std::string_view const bytes) {
+	return separating(bytes.front()) || bytes.starts_with("//") || bytes.starts_with("/*");
+}
+
 } // namespace
 
 std::vector<EventSource> Document::runSources() const {
@@ -183,7 +188,7 @@ void Document::separate(std::vector<world_source_record::Piece> const &pieces, s
 	std::string before;
 	for (auto at{place}; at > 0 && before.empty(); --at)
 		before = world_source_record::Text({pieces[at - 1]});
-	auto const joined{false == before.empty() && false == separating(before.back()) && (record.lead.empty() || false == separating(record.lead.front()))};
+	auto const joined{false == before.empty() && false == separating(before.back()) && (record.lead.empty() || false == apart(record.lead))};
 	if (joined || (EndsInLineComment(before) && false == record.lead.starts_with('\n') && false == record.lead.starts_with("\r\n")))
 		record.lead.insert(0, "\n");
 }
@@ -450,8 +455,9 @@ std::string Document::EditRecord(std::size_t const record, world_source_record::
 	auto text{runText(entry.source)};
 	if (auto const after{std::string_view{text}.substr(entry.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
 		bytes += '\n';
-	// the statement apart from the one before it, where its lead was empty or was taken away
-	if (entry.begin > 0 && false == separating(text[entry.begin - 1]) && (bytes.empty() || false == separating(bytes.front())))
+	// the statement apart from the one before it, where its lead was empty or was taken away; a comment ending the word before it, as a
+	// lead glued to an end word does (WordEnd()), stays where it was
+	if (entry.begin > 0 && false == separating(text[entry.begin - 1]) && (bytes.empty() || false == apart(bytes)))
 		bytes.insert(0, "\n");
 	text.replace(entry.begin, entry.end - entry.begin, bytes);
 	setRun(entry.source, std::move(text));
