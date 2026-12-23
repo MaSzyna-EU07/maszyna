@@ -1815,13 +1815,14 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis of the mirror pairs, one at each cab; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum VehicleSide;
                         // vehicle faces +Z in 'its' space, as for the doors negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         mirror_sounds mirror;
                         mirror.end = offset >= 0.f ? VehicleEnd::front : VehicleEnd::rear;
-                        for( auto const mirrorside : { VehicleSide::left, VehicleSide::right } ) {
+                        for( auto const mirrorside : { left, right } ) {
                             auto const location { glm::vec3 {
-                                physics->Dim.W * ( mirrorside == VehicleSide::left ? 0.5f : -0.5f ),
+                                physics->Dim.W * ( mirrorside == left ? 0.5f : -0.5f ),
                                 physics->Dim.H * 0.5f,
                                 offset } };
                             mirror.placement = mirrorside;
@@ -1836,12 +1837,13 @@ void TDynamicObject::loadLocationsSection( cParser &parser, std::string &token )
                     // a list of offsets along vehicle's z-axis; followed with "end"
                     while( (token = parser.getToken<std::string>()) != ""
                         && token != "end" ) {
+                        using enum sound_placement;
                         // vehicle faces +Z in 'its' space, for motor locations negative value means ahead of centre
                         auto const offset { std::atof( token.c_str() ) * -1.f };
                         // NOTE: we skip setting owner of the sounds, it'll be done during individual sound deserialization
-                        sound_source motor { sound_placement::external }; // generic traction motor sounds
-                        sound_source acmotor { sound_placement::external }; // inverter-specific traction motor sounds
-                        sound_source motorblower { sound_placement::engine }; // associated motor blowers
+                        sound_source motor { external }; // generic traction motor sounds
+                        sound_source acmotor { external }; // inverter-specific traction motor sounds
+                        sound_source motorblower { engine }; // associated motor blowers
                         // add entry to the list
                         auto const location { glm::vec3 { 0.f, 0.f, offset } };
                         motor.offset( location );
@@ -2314,51 +2316,52 @@ void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std
 void TDynamicObject::assignDefaultMMediaSounds() {
     // assign default samples to sound emitters which weren't included in the config file
     if( TestFlag( physics->CategoryFlag, 1 ) ) {
+        using enum sound_type;
         // rail vehicles:
         // engine
         if( physics->Power > 0 ) {
             if( true == m_powertrainsounds.dsbWejscie_na_bezoporow.empty() ) {
                 // hunter-111211: domyslne, gdy brak
-                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", sound_type::single );
+                m_powertrainsounds.dsbWejscie_na_bezoporow.deserialize( "wejscie_na_bezoporow", single );
                 m_powertrainsounds.dsbWejscie_na_bezoporow.owner( this );
             }
             if( true == m_powertrainsounds.motor_parallel.empty() ) {
-                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", sound_type::single );
+                m_powertrainsounds.motor_parallel.deserialize( "wescie_na_drugi_uklad", single );
                 m_powertrainsounds.motor_parallel.owner( this );
             }
         }
         // braking sounds
         if( true == rsUnbrake.empty() ) {
-            rsUnbrake.deserialize( "[1007]estluz", sound_type::single );
+            rsUnbrake.deserialize( "[1007]estluz", single );
             rsUnbrake.owner( this );
         }
         // couplers
         for( auto &couplersounds : m_couplersounds ) {
             if( true == couplersounds.attach_coupler.empty() ) {
-                couplersounds.attach_coupler.deserialize( "couplerattach_default", sound_type::single );
+                couplersounds.attach_coupler.deserialize( "couplerattach_default", single );
                 couplersounds.attach_coupler.owner( this );
             }
             if( true == couplersounds.detach_coupler.empty() ) {
-                couplersounds.detach_coupler.deserialize( "couplerdetach_default", sound_type::single );
+                couplersounds.detach_coupler.deserialize( "couplerdetach_default", single );
                 couplersounds.detach_coupler.owner( this );
             }
             if( true == couplersounds.dsbCouplerStretch.empty() ) {
-                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", sound_type::single );
+                couplersounds.dsbCouplerStretch.deserialize( "couplerstretch_default", single );
                 couplersounds.dsbCouplerStretch.owner( this );
             }
             if( true == couplersounds.dsbBufferClamp.empty() ) {
-                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", sound_type::single );
+                couplersounds.dsbBufferClamp.deserialize( "bufferclamp_default", single );
                 couplersounds.dsbBufferClamp.owner( this );
             }
         }
         // other sounds
         if( true == m_wheelflat.empty() ) {
-            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", sound_type::single, sound_parameters::frequency );
+            m_wheelflat.deserialize( "lomotpodkucia 0.23 0.0", single, sound_parameters::frequency );
             m_wheelflat.owner( this );
         }
         if( true == rscurve.empty() ) {
             // hunter-111211: domyslne, gdy brak
-            rscurve.deserialize( "curve", sound_type::single );
+            rscurve.deserialize( "curve", single );
             rscurve.owner( this );
         }
     }

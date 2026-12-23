@@ -1963,10 +1963,11 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// zegar analogowy
 		if (Parser.getToken<std::string>() == "analog" && DynamicObject->mdKabina)
 		{
+			using enum TGaugeAnimation;
 			// McZapkie-300302: zegarek
-			ggClockSInd.Init(DynamicObject->mdKabina->GetFromName("ClockShand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 60.0));
-			ggClockMInd.Init(DynamicObject->mdKabina->GetFromName("ClockMhand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 60.0));
-			ggClockHInd.Init(DynamicObject->mdKabina->GetFromName("ClockHhand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 12.0));
+			ggClockSInd.Init(DynamicObject->mdKabina->GetFromName("ClockShand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 60.0));
+			ggClockMInd.Init(DynamicObject->mdKabina->GetFromName("ClockMhand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 60.0));
+			ggClockHInd.Init(DynamicObject->mdKabina->GetFromName("ClockHhand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 12.0));
 		}
 	}
 	else if (Label == "clock_seconds:")

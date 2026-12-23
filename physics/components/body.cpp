@@ -1378,44 +1378,45 @@ std::string physics::Vehicle::EngineDescription(int what) const
 		}
 		else
 		{
-			if (DamageFlag.HasAll(VehicleDamage::thinWheel))
+			using enum VehicleDamage;
+			if (DamageFlag.HasAll(thinWheel))
 			{
 				if (Power > 0.1)
 					outstr = "Thin wheel";
 				else
 					outstr = "Load shifted";
 			}
-			if (wheelFlat > 5.0 || DamageFlag.HasAll(VehicleDamage::wheelWear))
+			if (wheelFlat > 5.0 || DamageFlag.HasAll(wheelWear))
 			{
 				outstr = "Wheel wear";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::bearing))
+			if (DamageFlag.HasAll(bearing))
 			{
 				outstr = "Bearing damaged";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::coupling))
+			if (DamageFlag.HasAll(coupling))
 			{
 				outstr = "Coupler broken";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::loadDamage))
+			if (DamageFlag.HasAll(loadDamage))
 			{
 				if (Power > 0.1)
 					outstr = "Ventilator damaged";
 				else
 					outstr = "Load damaged";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::loadDestroyed))
+			if (DamageFlag.HasAll(loadDestroyed))
 			{
 				if (Power > 0.1)
 					outstr = "Engine damaged";
 				else
 					outstr = "LOAD DESTROYED";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::axle))
+			if (DamageFlag.HasAll(axle))
 			{
 				outstr = "Axle broken";
 			}
-			if (DamageFlag.HasAll(VehicleDamage::derailed))
+			if (DamageFlag.HasAll(derailed))
 			{
 				outstr = "DERAILED";
 			}

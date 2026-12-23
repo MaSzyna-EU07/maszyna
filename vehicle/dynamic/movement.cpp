@@ -593,7 +593,8 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         }
     }
     if( leadingentry != nullptr ) {
-        auto const end { forwards ? VehicleEnd::front : VehicleEnd::rear };
+        using enum VehicleEnd;
+        auto const end { forwards ? front : rear };
         if( auto const *other { coupled_axle( end ) }; other != nullptr ) {
             auto const ahead { path_ahead( *other, leadingentry ) };
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
@@ -601,7 +602,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
                 WriteLog(
                     "Switch \"" + switch_name( leadingentry ) + ( leadingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
                     + ": running forked, it took way " + std::to_string( leading.GetPath() )
-                    + ", " + physics->Neighbours[ end ].vehicle->physics->Name + " coupled at its " + ( end == VehicleEnd::front ? "front" : "rear" )
+                    + ", " + physics->Neighbours[ end ].vehicle->physics->Name + " coupled at its " + ( end == front ? "front" : "rear" )
                     + " way " + std::to_string( *ahead ) );
             }
         }
