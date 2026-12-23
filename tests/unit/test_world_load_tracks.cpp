@@ -15,8 +15,8 @@
 #include <string_view>
 #include <vector>
 
-// the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the power lines and their poles,
-// the isolated circuits and the catenary read for the load from records (world/worldloadtracks.h) give what the game's reader reads of the statement of the record:
+// the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the points of the roads, the power
+// lines and their poles, the isolated circuits and the catenary read for the load from records (world/worldloadtracks.h) give what the game's reader reads of the statement of the record:
 // the same values, which the loader makes the same object of (state_serializer::LoadTrack() and the rest)
 
 namespace {
@@ -350,5 +350,30 @@ TEST_CASE("a power pole read from its record is the pole the game reads of its s
 		CHECK(error == told);
 		if (told.empty())
 			samePole(read, written);
+	}
+}
+
+TEST_CASE("a point of the roads read from its record is the point the game reads of its statement, with its vehicles") {
+	std::vector<std::string> const statements{
+	    "node -1 0 Przejazd_1 crossing 10.5 0 -3 clearance 7.5 warning 900 stoplines No memcell Cell_1 endcrossing",
+	    "node -1 0 c2 crossing 0 0 0 memcell none stoplines yes endcrossing",
+	    "node -1 0 sp1 spawn 0 0 0 interval 15 variation 0.3 velocity 60 count 4 node -1 0 car1 dynamic Cars/Osobowe skin1 Fiat126p 0 0 nobody 0 0 enddynamic "
+	    "copies 2 NODE -1 0 car2 dynamic cars/dostawcze none Zuk 0 0 nobody 0 5 Paleta enddynamic endspawn",
+	    "node -1 0 dsp despawn 1 2 3 radius 3.5 enddespawn", "node -1 0 cw crosswalk 1 2 3 length 6 endcrosswalk"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		auto const record{test::made(world_source_tracks::RoadPointType(), statement)};
+		auto const bytes{valuesOf(record)};
+		world_load::Fields fields{bytes};
+		auto const head{world_load::ReadNodeHead(fields)};
+		roadpoint_reading::Statement read;
+		REQUIRE(world_load::ReadRoadPoint(fields, read));
+		CHECK_FALSE(fields.Failed());
+		text_read text{record};
+		roadpoint_reading::Statement written;
+		auto const kind{world_source_tracks::RoadPointType().forms[record.form].name};
+		roadpoint_reading::Read(text.parser, kind, roadpoint_reading::Label(kind, text.head.name), written);
+		sameHead(head, text.head);
+		CHECK(read == written);
 	}
 }

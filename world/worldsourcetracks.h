@@ -29,6 +29,9 @@ inline constexpr std::uint32_t power_source_tag{world_cache::four_cc('T', 'P', '
 // world/TrackPointDefinition.h)
 inline constexpr std::uint32_t sweep_tag{world_cache::four_cc('S', 'W', 'E', 'P')};
 inline constexpr std::uint32_t track_point_tag{world_cache::four_cc('T', 'P', 'N', 'T')};
+// the points of the roads (node ... crossing ... endcrossing, spawn, despawn, crosswalk; world/RoadPoint.h), a form each, their
+// entries as roadpoint_reading::Read() takes them (world/RoadPointReading.h)
+inline constexpr std::uint32_t road_point_tag{world_cache::four_cc('R', 'P', 'N', 'T')};
 // the power lines (node ... powerline ... endpowerline, world/powerline_line.h) and their poles (node ... powerpole ... endpowerpole,
 // world/powerline_poleentry.h), their parts as powerline::ReadLine() and powerline::ReadPole() take them
 inline constexpr std::uint32_t power_line_tag{world_cache::four_cc('P', 'L', 'I', 'N')};
@@ -44,6 +47,7 @@ world_source_record::Type const &TractionType();
 world_source_record::Type const &PowerSourceType();
 world_source_record::Type const &SweepType();
 world_source_record::Type const &TrackPointType();
+world_source_record::Type const &RoadPointType();
 world_source_record::Type const &PowerLineType();
 world_source_record::Type const &PowerPoleType();
 world_source_record::Type const &RailProfileType();

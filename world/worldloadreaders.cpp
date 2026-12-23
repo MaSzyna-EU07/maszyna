@@ -237,6 +237,31 @@ std::unique_ptr<Statement> readTrackPoint(std::uint32_t const Form, std::uint32_
 	return std::make_unique<point_statement>(Where, std::move(head), std::move(read));
 }
 
+// a point of the roads, with its kind
+struct road_point_values {
+	std::string kind;
+	roadpoint_reading::Statement statement;
+};
+
+class road_point_statement final : public node_statement<road_point_values> {
+public:
+	using node_statement::node_statement;
+	void Make(Context &Load) override {
+		static_cast<void>(Load.serializer.LoadRoadPoint(read.statement, nodeOf(Load, head, read.kind), Load.scratchpad, placeOf(*this)));
+	}
+};
+
+std::unique_ptr<Statement> readRoadPoint(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	auto const &forms{world_source_tracks::RoadPointType().forms};
+	if (Version != 1 || Form >= forms.size())
+		return nullptr;
+	auto head{ReadNodeHead(Values)};
+	road_point_values read{std::string{forms[Form].name}, {}};
+	if (false == ReadRoadPoint(Values, read.statement))
+		return nullptr;
+	return std::make_unique<road_point_statement>(Where, std::move(head), std::move(read));
+}
+
 // a power line or a pole as read, with no offset, and the error of its reading
 template <typename Definition_> struct power_values {
 	Definition_ definition;
@@ -376,6 +401,7 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_tracks::power_source_tag, &readPowerSource},
 	    listed_reader{world_source_tracks::sweep_tag, &readSweep},
 	    listed_reader{world_source_tracks::track_point_tag, &readTrackPoint},
+	    listed_reader{world_source_tracks::road_point_tag, &readRoadPoint},
 	    listed_reader{world_source_tracks::power_line_tag, &readPowerLine},
 	    listed_reader{world_source_tracks::power_pole_tag, &readPowerPole},
 	    listed_reader{world_source_scenery::isolated_tag, &readIsolated},

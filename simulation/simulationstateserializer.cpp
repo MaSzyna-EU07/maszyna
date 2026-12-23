@@ -3918,16 +3918,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     else if( roadpoint_node::is_keyword( nodedata.type ) ) {
         // level crossing, or a point where road vehicles appear or are taken away
-        auto *point { new roadpoint_node( nodedata ) };
-        point->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Roadpoints, point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in {})", point->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), point );
+        roadpoint_reading::Statement statement;
+        roadpoint_reading::Read( Input, nodedata.type, roadpoint_reading::Label( nodedata.type, nodedata.name ), statement );
+        auto const *point { LoadRoadPoint( statement, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "trackpoint" ) {
@@ -4994,6 +4987,18 @@ state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, 
     // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
     // the export of the scenery goes through as well
     return powersource;
+}
+
+roadpoint_node *
+state_serializer::LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place ) {
+
+    auto *point { new roadpoint_node( Nodedata ) };
+    point->import_from( Statement, offsetOf( Scratchpad ) );
+    if( false == insert_named( simulation::Roadpoints, point ) ) {
+        ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in {})", point->name(), Place()));
+    }
+    scene::Groups.insert( scene::Groups.handle(), point );
+    return point;
 }
 
 powerline_node *

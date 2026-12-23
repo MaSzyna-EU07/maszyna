@@ -355,6 +355,50 @@ struct pole_part {
 	}
 };
 
+// an entry of a point of the roads (world_source_tracks::RoadPointType()): its members, each where the entry takes it
+struct road_point_entry {
+	std::string_view word;
+	float number{0.f};
+	std::int64_t whole{0};
+	std::string text;
+	std::array<std::string, 3> vehicle; // its folder, skin and type, in lower case as the parser gives them
+	std::vector<std::string> rest;
+
+	void Read(Fields &values) {
+		if (values.Present())
+			number = values.Float();
+		if (values.Present())
+			whole = values.Integer();
+		if (values.Present())
+			text = values.Lowered();
+		// the head of a vehicle, which the point passes over
+		for (auto passed = 0; passed < 3; ++passed) {
+			if (values.Present())
+				static_cast<void>(values.Text());
+		}
+		for (auto &part : vehicle) {
+			if (values.Present())
+				part = values.Lowered();
+		}
+		if (false == values.Present())
+			return;
+		for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
+			rest.emplace_back(values.Lowered());
+	}
+
+	// into the point as roadpoint_reading::Read() reads the entry
+	void Apply(roadpoint_reading::Statement &point) {
+		if (word == "node")
+			roadpoint_reading::AddVehicle(point.values, std::move(vehicle[0]), std::move(vehicle[1]), std::move(vehicle[2]), rest);
+		else if (auto *const into{roadpoint_reading::FloatProperty(point.values, word)}; into != nullptr)
+			*into = number;
+		else if (word == "count" || word == "copies")
+			roadpoint_reading::SetWhole(point, word, static_cast<int>(whole));
+		else
+			roadpoint_reading::SetWord(point.values, word, std::move(text));
+	}
+};
+
 // a part of a power line (world_source_tracks::PowerLineType()): its word and its members, each where the part takes it
 struct line_part {
 	std::string_view word;
@@ -603,6 +647,20 @@ bool ReadPowerPole(Fields &Values, powerline::PoleEntry &Output, std::string &Er
 		part.Apply(Output);
 	}
 	Error = powerline::PoleProblem(Output);
+	return false == Values.Failed();
+}
+
+bool ReadRoadPoint(Fields &Values, roadpoint_reading::Statement &Output) {
+	Output = roadpoint_reading::Statement{};
+	Output.values.position = pointOf(Values);
+	auto const &members{world_source_tracks::RoadPointType().forms[0].fields.back().Group()};
+	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count) {
+		road_point_entry entry;
+		if (false == choiceOf(Values, members[0].choices, entry.word))
+			return false;
+		entry.Read(Values);
+		entry.Apply(Output);
+	}
 	return false == Values.Failed();
 }
 

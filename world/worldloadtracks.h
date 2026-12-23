@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "world/RoadPointReading.h"
 #include "world/SweepReading.h"
 #include "world/TrackPointDefinition.h"
 #include "world/TrackReading.h"
@@ -24,8 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_poleentry.h"
 #include "world/worldload.h"
 
-// the fields of the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the power lines
-// and their poles (world/worldsourcetracks.h), the isolated circuits (world/worldsourcescenery.h) and the catenary (world/worldsourcecatenary.h) read for
+// the fields of the records of the tracks, the spans, the power sources, the sweeps, the points of the train protection, the points of the
+// roads, the power lines and their poles (world/worldsourcetracks.h), the isolated circuits (world/worldsourcescenery.h) and the catenary (world/worldsourcecatenary.h) read for
 // the load from records (world/worldload.h) into what the game's reader of each reads of its text: track_reading::Statement and the rest.
 // the loader makes the object of it as it makes it of the text (state_serializer::LoadTrack() and the rest), so the rules of a type are
 // written once. each reads the fields of the form of its record in their order, after the head of the node (ReadNodeHead()) where it has
@@ -55,6 +56,8 @@ bool ReadIsolated(Fields &Values, std::string &Name, std::vector<std::string> &T
 // an entry of the catenary of the form (its kind): its words as catenary_scene_node() takes them from the text, from node to its end word,
 // the ranges written as it writes them
 bool ReadCatenary(Fields &Values, std::uint32_t Form, std::vector<std::string> &Tokens);
+// a point of the roads of any kind (its form), as roadpoint_reading::Read() reads it
+bool ReadRoadPoint(Fields &Values, roadpoint_reading::Statement &Output);
 // a power line and a pole (world/worldsourcetracks.h) as powerline::ReadLine() and powerline::ReadPole() read them with no offset, and
 // Error as they give it (the first part which fails, what is wrong with the whole), empty where they read it
 bool ReadPowerLine(Fields &Values, powerline::LineDefinition &Output, std::string &Error);

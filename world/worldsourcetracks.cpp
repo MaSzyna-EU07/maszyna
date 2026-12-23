@@ -1127,6 +1127,140 @@ std::string lineCanonical(Record const &record, std::size_t const place, std::st
 	return numberCanonical(&lineWords, record, place, word);
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the points of the roads (world/RoadPoint.h, world/RoadPointReading.h): a crossing, a spawn point, a despawn point, a crosswalk
+
+constexpr std::array<std::string_view, 4> road_point_kinds{"crossing", "spawn", "despawn", "crosswalk"};
+constexpr std::array<std::string_view, 12> road_point_entry_words{"clearance", "warning", "stoplines", "memcell", "interval", "variation",
+                                                                  "velocity",  "count",   "copies",    "length",  "radius",   "node"};
+constexpr std::array<std::string_view, 12> road_point_entry_takes{"1", "1", "3", "3", "1", "1", "1", "2", "2", "1", "1", "456789a"};
+constexpr std::size_t road_point_vehicle{11};
+constexpr std::size_t vehicle_rest{10};
+constexpr std::array road_point_entry_members{
+    Choosing("entry", road_point_entry_words, "a property of the point, or node: a vehicle of a spawn point, given the way vehicles are put in a scenery"),
+    Optional(MakeField("number", FieldKind::real,
+                       "of clearance: m along the road to the stops; warning: m along the rails a train closes the crossing from; interval: s from a "
+                       "vehicle to the next; variation: the part of it drawn at random; velocity: km/h; length: m of the stripes; radius: m")),
+    Optional(MakeField("whole", FieldKind::integer, "of count: the vehicles of the point on the roads at a time; copies: of each vehicle, as the first sceneries gave the count")),
+    Optional(MakeField("word", FieldKind::text, "of stoplines: no for none painted; memcell: the cell the scenery tells the crossing by, none for the one named after it")),
+    Optional(MakeField("vehicle range max", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("vehicle range min", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("vehicle name", FieldKind::text, "of node: as written, which the point passes over")),
+    Optional(MakeField("folder", FieldKind::text, "of node: where the vehicle is defined, in the folder of the vehicles")),
+    Optional(MakeField("skin", FieldKind::text, "of node: the skin of the vehicle")),
+    Optional(MakeField("type", FieldKind::text, "of node: the name of its definition files")),
+    Optional(Listed(MakeField("rest", FieldKind::text, "of node: the words after the type up to enddynamic: the path, the offset, the driver and the velocity, "
+                                                       "which the point passes over, then the load and its type")))};
+constexpr std::array road_point_position_members{Measured(MakeField("x", FieldKind::real, "where the point is"), "m"),
+                                                 Measured(MakeField("y", FieldKind::real, "where the point is, its height"), "m"),
+                                                 Measured(MakeField("z", FieldKind::real, "where the point is"), "m")};
+constexpr std::array road_point_fields{range_max,
+                                       range_min,
+                                       MakeField("name", FieldKind::text, "the name of the point"),
+                                       Grouping("position", road_point_position_members, "where the point is"),
+                                       Listed(Grouping("entries", road_point_entry_members, "its properties and its vehicles, in their order"))};
+constexpr std::array road_point_forms{Form{"crossing", road_point_fields}, Form{"spawn", road_point_fields}, Form{"despawn", road_point_fields},
+                                      Form{"crosswalk", road_point_fields}};
+
+// a vehicle after its node: its head as written, dynamic, its folder, skin and type, and the words up to its enddynamic
+std::string readRoadVehicle(Words &words, Group &group) {
+	std::string word;
+	for (std::size_t member = 4; member <= 6; ++member) {
+		if (false == words.Take(word))
+			return missing;
+		group[member] = TextValue(word);
+	}
+	if (false == words.Take(word))
+		return missing;
+	if (world_source_record::Lowered(word) != "dynamic")
+		return "a node of a spawn point which isn't a vehicle";
+	for (std::size_t member = 7; member <= 9; ++member) {
+		if (false == words.Take(word))
+			return missing;
+		group[member] = TextValue(word);
+	}
+	Value rest{true, {}, {}, {}};
+	while (words.More() && words.Lower() != "enddynamic") {
+		words.Take(word);
+		rest.items.emplace_back(word);
+	}
+	if (false == words.Take(word))
+		return "a vehicle without its enddynamic";
+	group[vehicle_rest] = std::move(rest);
+	return {};
+}
+
+std::string readRoadPoint(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
+	if (words.size() < 9 || world_source_record::Lowered(words[0]) != "node")
+		return "not a point of the roads";
+	auto const kind{choiceOf(road_point_kinds, words[4])};
+	if (false == kind.has_value() || world_source_record::Lowered(words.back()) != std::format("end{}", road_point_kinds[static_cast<std::size_t>(*kind)]))
+		return "not a point of the roads";
+	record.form = static_cast<std::uint32_t>(*kind);
+	record.values = {real(words[1]), real(words[2]), TextValue(words[3])};
+	Words reader{words, 5, dropped};
+	Group position;
+	if (false == readGroup(reader, road_point_position_members, position))
+		return missing;
+	record.values.push_back(groupOf(std::move(position)));
+	Value entries{true, {}, {}, {}};
+	std::string word;
+	while (reader.More()) {
+		auto const entry{choiceOf(road_point_entry_words, reader.Peek())};
+		if (false == entry.has_value()) {
+			// the game passes over it with an error in the log
+			reader.Drop();
+			continue;
+		}
+		reader.Take(word);
+		auto const index{static_cast<std::size_t>(*entry)};
+		Group group(road_point_entry_members.size(), AbsentValue());
+		group[0] = WholeValue(*entry);
+		auto failure{index == road_point_vehicle ? readRoadVehicle(reader, group) : readEntry(reader, road_point_entry_takes[index], road_point_entry_members, group)};
+		if (false == failure.empty())
+			return failure;
+		entries.groups.push_back(std::move(group));
+	}
+	record.values.push_back(std::move(entries));
+	return droppedParameter(words, dropped);
+}
+
+std::vector<std::string> roadPointWords(Record const &record) {
+	auto const &values{record.values};
+	auto const kind{road_point_kinds[record.form]};
+	std::vector<std::string> words{"node", wordOf(values[0]), wordOf(values[1]), wordOf(values[2]), std::string{kind}};
+	groupWords(values[3].groups.front(), words);
+	for (auto const &group : values.back().groups) {
+		auto const entry{entryOf(group)};
+		words.emplace_back(road_point_entry_words[entry]);
+		if (entry != road_point_vehicle) {
+			entryWords(group, road_point_entry_takes[entry], road_point_entry_members, words);
+			continue;
+		}
+		for (std::size_t member = 4; member <= 6; ++member)
+			words.push_back(wordOf(group[member]));
+		words.emplace_back("dynamic");
+		for (std::size_t member = 7; member <= 9; ++member)
+			words.push_back(wordOf(group[member]));
+		for (auto const &item : group[vehicle_rest].items)
+			words.push_back(world_source_record::Word(item));
+		words.emplace_back("enddynamic");
+	}
+	words.push_back(std::format("end{}", kind));
+	return words;
+}
+
+std::string roadPointConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), road_point_entry_takes, road_point_entry_words, std::nullopt);
+}
+
+std::string roadPointCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	return numberCanonical(&roadPointWords, record, place, word);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------
+// the profiles of the rails
+
 constexpr std::array profile_point{Measured(MakeField("x", FieldKind::real, "across the rail, from its inner edge outwards"), "m"),
                                    Measured(MakeField("y", FieldKind::real, "up, from the top of the head; the foot is below it"), "m"),
                                    MakeField("normal x", FieldKind::real, "the normal of the outline there, across"),
@@ -1186,6 +1320,13 @@ world_source_record::Type const &TrackPointType() {
 	// check of the game's reading still refuses a point it reads past its end)
 	static world_source_record::Type const type{
 	    track_point_tag, 1, "track point", "node", "trackpoint", point_forms, &readPoint, &pointWords, &pointCanonical, &pointConsistent, nullptr, nullptr, true};
+	return type;
+}
+
+world_source_record::Type const &RoadPointType() {
+	// the vehicles of a spawn point are nodes inside it
+	static world_source_record::Type const type{road_point_tag, 1, "road point", "node", "crossing spawn despawn crosswalk", road_point_forms, &readRoadPoint, &roadPointWords,
+	                                            &roadPointCanonical, &roadPointConsistent, nullptr, nullptr, true};
 	return type;
 }
 

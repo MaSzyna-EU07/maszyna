@@ -47,6 +47,10 @@ class TrackPoint;
 struct TrackPointDefinition;
 class powerline_node;
 class powerpole_node;
+class roadpoint_node;
+namespace roadpoint_reading {
+struct Statement;
+}
 namespace powerline {
 struct LineDefinition;
 struct PoleEntry;
@@ -184,6 +188,8 @@ public:
 	TTractionPowerSource *LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	sweep_node *LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	TrackPoint *LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	// a point of the roads (a crossing, a spawn point, a despawn point, a crosswalk) as it is read (roadpoint_reading::Read())
+	roadpoint_node *LoadRoadPoint( roadpoint_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place );
 	// a power line or a pole as it is read, moved by the offset of the scratchpad (powerline::ReadLine(), powerline::ReadPole()), or the
 	// error of its reading, told as of End (where the reading stopped)
 	powerline_node *LoadPowerLine( powerline::LineDefinition Definition, std::string_view Error, scene::node_data const &Nodedata, scene::scratch_data const &Scratchpad, std::function<std::string()> const &Place, std::string_view End );

@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/RailProfileFile.h"
+#include "world/RoadPointReading.h"
 #include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
@@ -305,6 +306,20 @@ bool readTrackPoint(cParser &parser) {
 	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
 }
 
+// a point of the roads as roadpoint_reading::Read() reads it, up to its end word: false where the parser doesn't end there
+bool readRoadPoint(cParser &parser) {
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	scene::node_data nodedata;
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type != "crossing" && nodedata.type != "spawn" && nodedata.type != "despawn" && nodedata.type != "crosswalk")
+		return false;
+	roadpoint_reading::Statement statement;
+	roadpoint_reading::Read(parser, nodedata.type, nodedata.name, statement);
+	return parser.getToken<std::string>().empty();
+}
+
 // a power line and a pole as powerline::ReadLine() and powerline::ReadPole() read them, up to their end word, a broken one too (the
 // reader skips the rest of it): false where the parser doesn't end there
 bool readPowerLine(cParser &parser) {
@@ -550,6 +565,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
 	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
 	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
+	world_source_record::SetChecker(world_source_tracks::road_point_tag, &readRoadPoint);
 	world_source_record::SetChecker(world_source_tracks::power_line_tag, &readPowerLine);
 	world_source_record::SetChecker(world_source_tracks::power_pole_tag, &readPowerPole);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);

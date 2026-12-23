@@ -496,3 +496,25 @@ TEST_CASE("a power line or a pole whose reading the game gives up at a part stay
 	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline point 0 0 0 pole endpowerline").empty());
 	CHECK_FALSE(refused(PowerLineType(), "node -1 0 l powerline conductor c diameter ten endpowerline").empty());
 }
+
+TEST_CASE("a point of the roads of each kind becomes a record with its properties and its vehicles in their order") {
+	using world_source_tracks::RoadPointType;
+	static_cast<void>(made(RoadPointType(), "node -1 0 Przejazd_1 crossing 10.5 0 -3 clearance 7.5 warning 900 stoplines No memcell Cell_1 endcrossing"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 sp1 spawn 0 0 0 interval 15 variation 0.3 velocity 60 count 4 node -1 0 car1 dynamic Cars/Osobowe skin1 "
+	                                        "Fiat126p 0 0 nobody 0 0 enddynamic copies 2 NODE -1 0 car2 dynamic cars/dostawcze none Zuk 0 0 nobody 0 5 Paleta "
+	                                        "enddynamic endspawn"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 dsp despawn 1 2 3 radius 3.5 enddespawn"));
+	static_cast<void>(made(RoadPointType(), "node -1 0 cw crosswalk 1 2 3 length 6 endcrosswalk"));
+	// a word the game passes over with an error in the log is left out
+	auto const record{made(RoadPointType(), "node -1 0 c crossing 0 0 0 strange clearance 7 endcrossing")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+}
+
+TEST_CASE("a point of the roads the game reads otherwise than its record would stays text") {
+	using world_source_tracks::RoadPointType;
+	// a node which isn't a vehicle, a vehicle without its enddynamic, a value missing
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 s spawn 0 0 0 node -1 0 m model a.t3d none enddynamic endspawn").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 s spawn 0 0 0 node -1 0 c dynamic a b c 0 0 endspawn").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 0 clearance endcrossing").empty());
+	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 endcrossing").empty());
+}
