@@ -1610,8 +1610,9 @@ add_model_referrers( name_set &Referred ) {
             Referred.insert( suspension->support );
         }
     }
+    // in lower case, as the names of the models are
     for( auto const *cell : simulation::Memory.sequence() ) {
-        Referred.insert( cell->Text() );
+        Referred.insert( ToLower( cell->Text() ) );
     }
 }
 

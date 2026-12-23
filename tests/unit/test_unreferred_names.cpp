@@ -37,6 +37,17 @@ TEST_CASE("unreferred names: a Lua script names a node by a word, or by a litera
 	CHECK_FALSE(names.Name("lamp2"));
 }
 
+TEST_CASE("unreferred names: a quote in a Lua comment opens no literal, and one left open ends with its line") {
+	unreferred_names::ScriptNames names;
+	// the apostrophe of the comment would pair with the quote of "sem_" and take the rest of the script for literals
+	names.Add("-- don't touch\nlocal s = \"sem_\" .. n\n--[[ it's\nlong ]]\nlocal t = 'lamp_'\nlocal u = \"open\nlocal v = \"_r\"\n");
+	CHECK(names.Name("sem_12"));
+	CHECK(names.Name("lamp_3"));
+	CHECK(names.Name("way_r"));
+	// the literal left open isn't one
+	CHECK_FALSE(names.Name("open_x"));
+}
+
 TEST_CASE("unreferred names: no script names nothing") {
 	unreferred_names::ScriptNames const names;
 	CHECK_FALSE(names.Name("editor_1f0c-aa"));
