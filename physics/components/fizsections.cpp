@@ -33,6 +33,19 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 #include "physics/components/internal.h"
 
+namespace
+{
+// a size or a position the file of the vehicle gives, kept within the table it indexes: told in the log when it's cut
+int size_within(int const Value, int const Least, int const Most, std::string_view const What, std::string_view const Vehicle)
+{
+	auto const taken{std::clamp(Value, Least, Most)};
+	if (taken != Value)
+	{
+		ErrorLog(std::format("Bad data: {} {} of {} is outside of its table, {} used instead", What, Value, Vehicle, taken));
+	}
+	return taken;
+}
+} // namespace
 
 int s2NPW(std::string const &s)
 { // wylicza ilosc osi napednych z opisu ukladu osi
@@ -859,7 +872,7 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	extract_value(MainCtrlPosNo, "MCPN", line, "");
 	// the positions of the controller index RList, and the one after the current is read as well
-	MainCtrlPosNo = std::clamp(MainCtrlPosNo, 0, ResArraySize - 1);
+	MainCtrlPosNo = size_within(MainCtrlPosNo, 0, ResArraySize - 1, "MCPN", TypeName);
 	extract_value(scndCtrlPosNo, "SCPN", line, "");
 	extract_value(ScndInMain, "SCIM", line, "");
 	extract_value(mainCtrlMaxDirChangePos, "DirChangeMaxPos", line, "");
@@ -1710,7 +1723,7 @@ void physics::Vehicle::LoadFIZ_RList(std::string const &Input)
 {
 
 	extract_value(RlistSize, "Size", Input, "");
-	RlistSize = std::clamp(RlistSize, 0, ResArraySize);
+	RlistSize = size_within(RlistSize, 0, ResArraySize, "RList Size", TypeName);
 
 	if (auto const venttype{ToLower(extract_value("RVent", Input))}; venttype == "automatic")
 	{
@@ -1856,8 +1869,8 @@ void physics::Vehicle::LoadFIZ_LightsList(std::string const &Input)
 	extract_value(LightsDefPos, "Default", Input, "");
 	// the positions index the table of the lights, from 1: no file reaches past it
 	auto const capacity{static_cast<int>(std::size(Lights[VehicleEnd::front]))};
-	LightsPosNo = std::clamp(LightsPosNo, 0, capacity);
-	LightsDefPos = std::clamp(LightsDefPos, 1, capacity);
+	LightsPosNo = size_within(LightsPosNo, 0, capacity, "LightsList Size", TypeName);
+	LightsDefPos = size_within(LightsDefPos, 1, capacity, "LightsList Default", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
@@ -1869,8 +1882,8 @@ void physics::Vehicle::LoadFIZ_CompressorList(std::string const &Input)
 	// the positions index the table of the factors, whose column 0 is of the compressors without the programmer
 	auto &config{air.compressor.config};
 	auto const last{static_cast<int>(std::size(config.list[0])) - 1};
-	config.listPositions = std::clamp(config.listPositions, 0, last);
-	config.listDefaultPosition = std::clamp(config.listDefaultPosition, 0, last);
+	config.listPositions = size_within(config.listPositions, 0, last, "CompressorList Size", TypeName);
+	config.listDefaultPosition = size_within(config.listDefaultPosition, 0, last, "CompressorList Default", TypeName);
 }
 
 void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparameters, std::string const &Prefix, std::string const &Line)

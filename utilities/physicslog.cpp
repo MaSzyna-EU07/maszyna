@@ -23,8 +23,9 @@ http://mozilla.org/MPL/2.0/.
 
 physicslog_writer PhysicsLogs;
 
-// what no file name may have on Windows is replaced, on every system, so the logs are named alike everywhere: a spawned vehicle is named <spawn>:<number>, and on NTFS "a:1.dat"
-// isn't even an error but the stream 1.dat of the file a, which nothing lists
+// what no file name may have on Windows is replaced, on every system, so the logs are named alike everywhere: a
+// spawned vehicle is named <spawn>:<number>, and on NTFS "a:1.dat" isn't even an error but the stream 1.dat of the
+// file a, which nothing lists
 std::string vehicle_log_name(std::string const &Name) {
 	std::string name{Name};
 	for (auto &character : name) {
