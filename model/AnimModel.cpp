@@ -1039,7 +1039,7 @@ TSubModel * TAnimModel::TerrainSquare(int n)
 //---------------------------------------------------------------------------
 void TAnimModel::LightSet(int const n, float const v)
 { // ustawienie światła (n) na wartość (v)
-    if( n >= iMaxNumLights ) {
+    if( ( n < 0 ) || ( n >= iMaxNumLights ) ) {
         return; // przekroczony zakres
     }
     lsLights[ n ] = v;
@@ -1055,7 +1055,7 @@ void TAnimModel::LampParts( std::vector<TSubModel const *> &Parts ) const {
 
 std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::LightGet(const int n)
 {
-	if (n >= iMaxNumLights)
+	if (n < 0 || n >= iMaxNumLights)
 		return std::nullopt;
 	if (!LightsOn[n] && !LightsOff[n])
 		return std::nullopt;
