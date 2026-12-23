@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 import fs from 'node:fs';
 import { AccountStore } from './accounts.js';
 import { AdminStore } from './admins.js';
@@ -15,19 +24,24 @@ function isLoopbackHost(h) {
   return h === '127.0.0.1' || h === '::1' || h === 'localhost';
 }
 
+if (Boolean(process.env.TLS_CERT) !== Boolean(process.env.TLS_KEY)) {
+  throw new Error('[srv] Refusing to start: TLS_CERT and TLS_KEY have to be set both, or neither.');
+}
+
 let tlsOptions = null;
-if (process.env.TLS_CERT && process.env.TLS_KEY) {
+if (process.env.TLS_CERT) {
   tlsOptions = {
     cert: fs.readFileSync(process.env.TLS_CERT),
     key: fs.readFileSync(process.env.TLS_KEY),
   };
-} else {
-  if ((!isLoopbackHost(WS_HOST) || !isLoopbackHost(ADMIN_HOST)) && !ALLOW_INSECURE_BIND) {
-    throw new Error(
-      '[srv] Refusing to bind outside 127.0.0.1/::1 without TLS_CERT & TLS_KEY (set ALLOW_INSECURE_BIND=1 only behind a trusted TLS proxy).'
-    );
-  }
+} else if (isLoopbackHost(WS_HOST) && isLoopbackHost(ADMIN_HOST)) {
   console.warn('[srv] TLS_CERT / TLS_KEY not set — listening on loopback only.');
+} else if (ALLOW_INSECURE_BIND) {
+  console.warn('[srv] TLS_CERT / TLS_KEY not set — ALLOW_INSECURE_BIND=1, listening without TLS beyond loopback.');
+} else {
+  throw new Error(
+    '[srv] Refusing to bind outside 127.0.0.1/::1 without TLS_CERT & TLS_KEY (set ALLOW_INSECURE_BIND=1 only behind a trusted TLS proxy).'
+  );
 }
 
 const startedAt = Date.now();

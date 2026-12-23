@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
@@ -74,10 +83,12 @@ test('RoomManager prevents prototype pollution, enforces vehicle ownership, and 
   rooms.join(disp);
   rooms.join(drv);
 
-  rooms.recordDispatcherLight('test.scn', '__proto__', 0, 1.0);
-  const dState = rooms.getDispatcherState('test.scn');
+  rooms.recordDispatcherLight('test.scn', '__proto__', 0, 1.0, 'Disp');
+  const replay = rooms.getDispatcherReplay('test.scn', 0);
   assert.equal(({}).polluted, undefined);
-  assert.equal(dState.lights['__proto__']['0'], 1);
+  assert.equal(replay.length, 1);
+  assert.equal(replay[0].model, '__proto__');
+  assert.equal(replay[0].level, 1);
 
   const c1 = rooms.claimConsistVehicles('test.scn', 'p1', [{ name: 'EU07-1', basedir: 'pkp', typename: 'eu07' }]);
   const c2 = rooms.claimConsistVehicles('test.scn', 'p2', [{ name: 'EU07-1', basedir: 'pkp', typename: 'eu07' }]);

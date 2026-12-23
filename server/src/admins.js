@@ -1,8 +1,17 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { hashPassword, verifyPassword } from './cryptoUtil.js';
+import { hashPassword, verifyAgainstDummy, verifyPassword } from './cryptoUtil.js';
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(SERVER_ROOT, 'data');
@@ -133,6 +142,7 @@ export class AdminStore {
         return null;
       }
     }
+    await verifyAgainstDummy(String(password ?? ''));
     return null;
   }
 }

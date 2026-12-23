@@ -1,10 +1,19 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 import path from 'node:path';
 
 export const MAX_ROOMS = 50;
 export const MAX_PLAYERS_PER_ROOM = 64;
 export const MAX_TOTAL_PLAYERS = 256;
 const MAX_LIGHT_MODELS_PER_ROOM = 1000;
-const MAX_LIGHT_INDICES_PER_MODEL = 64;
+const MAX_DISPATCHER_EVENT_LOG = 4096;
 const HIGH_WATERMARK_BYTES = 2 * 1024 * 1024;
 const CRITICAL_WATERMARK_BYTES = 8 * 1024 * 1024;
 
@@ -24,6 +33,8 @@ export class RoomManager {
     this.trackMaps = new Map();
     this.dispatcherState = new Map();
     this.claimedVehicles = new Map();
+    // one counter for the whole server, so that a room made again continues above the numbers it gave before
+    this.lastDispatcherSeq = 0;
   }
 
   canJoin(sceneryKey) {
@@ -50,7 +61,7 @@ export class RoomManager {
     if (!this.rooms.has(sceneryKey)) {
       this.rooms.set(sceneryKey, new Map());
       this.chatLogs.set(sceneryKey, []);
-      this.dispatcherState.set(sceneryKey, { events: [], lights: new Map() });
+      this.dispatcherState.set(sceneryKey, { events: [], trimmedThrough: 0, lights: new Map() });
       this.claimedVehicles.set(sceneryKey, new Map());
     }
     const room = this.rooms.get(sceneryKey);
@@ -120,47 +131,59 @@ export class RoomManager {
     return count;
   }
 
-  recordDispatcherEvent(sceneryKey, eventName) {
-    const st = this.dispatcherState.get(sceneryKey);
-    if (!st || !eventName) return;
-    const idx = st.events.indexOf(eventName);
-    if (idx !== -1) {
-      st.events.splice(idx, 1);
-    }
-    st.events.push(eventName);
-    if (st.events.length > 500) st.events.shift();
+  nextDispatcherSeq() {
+    this.lastDispatcherSeq += 1;
+    return this.lastDispatcherSeq;
   }
 
-  recordDispatcherLight(sceneryKey, modelName, lightIdx, level) {
+  // Logs a relayed dispatcher event and returns its seq, or null outside a room.
+  recordDispatcherEvent(sceneryKey, eventName, by) {
     const st = this.dispatcherState.get(sceneryKey);
-    if (!st || !modelName) return;
+    if (!st || !eventName) return null;
+    const seq = this.nextDispatcherSeq();
+    st.events.push({ seq, event: eventName, by });
+    if (st.events.length > MAX_DISPATCHER_EVENT_LOG) {
+      st.trimmedThrough = st.events.shift().seq;
+    }
+    return seq;
+  }
+
+  // Keeps the latest level of a light and returns the seq of the change, or null outside a room.
+  // A change past the limit of models is still numbered and relayed, but not kept.
+  recordDispatcherLight(sceneryKey, modelName, lightIdx, level, by) {
+    const st = this.dispatcherState.get(sceneryKey);
+    if (!st || !modelName) return null;
+    const seq = this.nextDispatcherSeq();
     let modelMap = st.lights.get(modelName);
     if (!modelMap) {
       if (st.lights.size >= MAX_LIGHT_MODELS_PER_ROOM) {
-        return;
+        return seq;
       }
       modelMap = new Map();
       st.lights.set(modelName, modelMap);
     }
-    const idxKey = String(lightIdx);
-    if (!modelMap.has(idxKey) && modelMap.size >= MAX_LIGHT_INDICES_PER_MODEL) {
-      return;
-    }
-    modelMap.set(idxKey, Number(level));
+    modelMap.set(lightIdx, { seq, model: modelName, index: lightIdx, level: Number(level), by });
+    return seq;
   }
 
-  getDispatcherState(sceneryKey) {
+  // The logged events and the stored lights numbered above lastSeq, as the messages that relayed them, in seq order.
+  // When the log no longer reaches back to lastSeq + 1, or lastSeq is from before the server started, all of them.
+  getDispatcherReplay(sceneryKey, lastSeq = 0) {
     const st = this.dispatcherState.get(sceneryKey);
-    if (!st) return { events: [], lights: Object.create(null) };
-    const lightsObj = Object.create(null);
-    for (const [modelName, idxMap] of st.lights.entries()) {
-      const inner = Object.create(null);
-      for (const [idxStr, lvl] of idxMap.entries()) {
-        inner[idxStr] = lvl;
-      }
-      lightsObj[modelName] = inner;
+    if (!st) return [];
+    const from = st.trimmedThrough > lastSeq || lastSeq > this.lastDispatcherSeq ? 0 : lastSeq;
+    const out = [];
+    for (const e of st.events) {
+      if (e.seq > from) out.push({ type: 'dispatcher_event', event: e.event, by: e.by, seq: e.seq });
     }
-    return { events: [...st.events], lights: lightsObj };
+    for (const modelMap of st.lights.values()) {
+      for (const l of modelMap.values()) {
+        if (l.seq > from) {
+          out.push({ type: 'dispatcher_light', model: l.model, index: l.index, level: l.level, by: l.by, seq: l.seq });
+        }
+      }
+    }
+    return out.sort((a, b) => a.seq - b.seq);
   }
 
   hasTrackMap(sceneryKey) {

@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -52,6 +61,12 @@ function parseCookies(req) {
     }
   }
   return cookies;
+}
+
+function kickAccountSessions(rooms, accountId, reason) {
+  for (const s of rooms.findByAccountId(accountId)) {
+    rooms.kickPlayer(s.id, reason);
+  }
 }
 
 export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null, wsPort, accounts, admins, rooms, startedAt }) {
@@ -252,6 +267,10 @@ export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null,
         if (!updated) {
           sendJson(res, 404, { ok: false, error: 'Nie znaleziono konta.' });
           return;
+        }
+        // a changed password ends the player's sessions, as it does the administrator's
+        if (body.password !== undefined && String(body.password).length > 0) {
+          kickAccountSessions(rooms, id, 'Hasło konta zostało zmienione przez administratora.');
         }
         for (const s of rooms.findByAccountId(id)) {
           const muteChanged = s.muted !== updated.muted;

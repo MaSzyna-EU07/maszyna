@@ -2,11 +2,12 @@
   "name": "eu07-mp-srv",
   "version": "1.0.0",
   "description": "Multi-tenant WebSocket multiplayer server and admin panel for MaSzyna EU07",
+  "license": "MPL-2.0",
   "type": "module",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test test/server.test.js"
+    "test": "node --test test/server.test.js test/limits.test.js"
   },
   "dependencies": {
     "ws": "^8.18.0"

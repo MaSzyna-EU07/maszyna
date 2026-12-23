@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 export function isSafeRelativePath(p) {
   if (typeof p !== 'string' || p.length === 0 || p.length > 256) return false;
   if (p.startsWith('/') || p.startsWith('\\')) return false;
@@ -9,6 +18,8 @@ export function isSafeRelativePath(p) {
   }
   return true;
 }
+
+const MAX_LIGHT_INDEX = 7;
 
 function finiteNumber(val, fallback = 0, min = -1e9, max = 1e9) {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
@@ -28,6 +39,25 @@ function finiteVec3(arr) {
     return null;
   }
   return [x, y, z];
+}
+
+function sanitizeAxle(axle) {
+  if (!axle || typeof axle !== 'object' || Array.isArray(axle)) return null;
+  const { track, path: way, dist, dir } = axle;
+  if (typeof track !== 'string' || track.length > 256) return null;
+  if (!Number.isInteger(way) || way < 0 || way > 7) return null;
+  if (typeof dist !== 'number' || !Number.isFinite(dist) || dist < 0 || dist > 100000) return null;
+  if (dir !== -1 && dir !== 1) return null;
+  return { track, path: way, dist, dir };
+}
+
+// The two axles of a vehicle, front (Axle0) first; null when the field is missing or malformed.
+export function sanitizeAxles(axles) {
+  if (!Array.isArray(axles) || axles.length !== 2) return null;
+  const front = sanitizeAxle(axles[0]);
+  const rear = sanitizeAxle(axles[1]);
+  if (!front || !rear) return null;
+  return [front, rear];
 }
 
 function cleanString(val, maxLen = 256) {
@@ -66,7 +96,7 @@ export function sanitizeState(vehicles) {
     const up = finiteVec3(v.up);
     const left = finiteVec3(v.left);
     if (!pos || !front || !up || !left) continue;
-    out.push({
+    const entry = {
       name: cleanString(v.name, 256),
       track: cleanString(v.track, 256),
       pos,
@@ -97,7 +127,10 @@ export function sanitizeState(vehicles) {
       compressor: Boolean(v.compressor),
       pant_comp: Boolean(v.pant_comp),
       br_vent: Boolean(v.br_vent),
-    });
+    };
+    const axles = sanitizeAxles(v.axles);
+    if (axles) entry.axles = axles;
+    out.push(entry);
   }
   return out;
 }
@@ -131,6 +164,7 @@ export function validateClientMessage(raw) {
         login: msg.login.trim().slice(0, 64),
         password: msg.password.slice(0, 256),
         scenery: msg.scenery.slice(0, 256),
+        lastSeq: Number.isSafeInteger(msg.last_seq) && msg.last_seq >= 0 ? msg.last_seq : 0,
       };
     case 'consist': {
       const vehicles = sanitizeConsist(msg.vehicles);
@@ -145,11 +179,6 @@ export function validateClientMessage(raw) {
     case 'chat':
       if (typeof msg.text !== 'string') return null;
       return { type: 'chat', text: msg.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 300) };
-    case 'track_map': {
-      const segments = sanitizeSegments(msg.segments, 50000);
-      if (!segments) return null;
-      return { type: 'track_map', segments };
-    }
     case 'track_map_chunk': {
       const segments = sanitizeSegments(msg.segments, 2000);
       if (!segments) return null;
@@ -158,14 +187,17 @@ export function validateClientMessage(raw) {
       return { type: 'track_map_chunk', chunk, total, segments };
     }
     case 'dispatcher_event':
-      if (typeof msg.event !== 'string' || !msg.event || msg.event.length > 256) return null;
+      // '%' would make the client's queueevent read the rest of the name as the activating vehicle
+      if (typeof msg.event !== 'string' || !msg.event || msg.event.length > 256 || msg.event.includes('%')) return null;
       return { type: 'dispatcher_event', event: msg.event };
     case 'dispatcher_light':
       if (typeof msg.model !== 'string' || !msg.model || msg.model.length > 256) return null;
+      // the lights of a model are lsLights[0..7] (iMaxNumLights) on the client
+      if (!Number.isInteger(msg.index) || msg.index < 0 || msg.index > MAX_LIGHT_INDEX) return null;
       return {
         type: 'dispatcher_light',
         model: msg.model,
-        index: Math.trunc(finiteNumber(msg.index, 0, -100, 1000)),
+        index: msg.index,
         level: finiteNumber(msg.level, 0, 0, 10),
       };
     case 'radio_call': {

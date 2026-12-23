@@ -28,6 +28,11 @@ npm test
 | `TLS_KEY` | *(unset)* | Path to PEM private key for `wss://` and `https://`. |
 | `ALLOW_INSECURE_BIND` | `0` | Set to `1` only if running without TLS behind a trusted TLS reverse proxy. |
 
+`TLS_CERT` and `TLS_KEY` go together: with only one of them set the server refuses to start.
+
+Players on Linux and macOS can connect to `wss://` only with a game built with the CMake option `WITH_MULTIPLAYER_OPENSSL=ON`
+(off by default, so the packaged builds don't need the system's OpenSSL). On Windows the game always supports `wss://`.
+
 ## Running
 
 ```bash
