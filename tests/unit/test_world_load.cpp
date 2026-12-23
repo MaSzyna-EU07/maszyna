@@ -2,7 +2,10 @@
 #include "doctest.h"
 #include "world_source_records.h"
 #include "world/worldload.h"
+#include "utilities/Globals.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
 
@@ -11,6 +14,9 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -176,4 +182,138 @@ TEST_CASE("the names of the models the streaming makes later are known till the 
 	CHECK_FALSE(world_load::Streamed(""));
 	world_load::StreamNames({});
 	CHECK_FALSE(world_load::Streamed("semafor_a"));
+}
+
+namespace test {
+// the readers of the types for the unit tests (engine_stubs.cpp): none unless a test gives its own
+extern world_load::Reader (*readerOf)(std::uint32_t);
+} // namespace test
+
+namespace {
+
+// the values the reader of the memory cells of the test read, with the line of the template each is on
+struct cells_read {
+	std::mutex lock;
+	std::vector<std::pair<std::vector<Value>, std::size_t>> cells;
+};
+
+cells_read &cellsRead() {
+	static cells_read read;
+	return read;
+}
+
+class kept_statement final : public world_load::Statement {
+public:
+	using Statement::Statement;
+	void Make(world_load::Context &) override { /* the test looks at what was read, nothing is made */ }
+};
+
+// a reader of the memory cells which keeps the values of each, read by the fields of its form
+std::unique_ptr<world_load::Statement> keepCell(std::uint32_t const Form, std::uint32_t, world_load::Fields &Values, world_load::Origin const &Where) {
+	std::vector<Value> values;
+	for (auto const &field : world_source_events::MemoryCellType().forms[Form].fields)
+		values.push_back(readValue(Values, field));
+	std::scoped_lock const lock{cellsRead().lock};
+	cellsRead().cells.emplace_back(std::move(values), Where.templateLine);
+	return std::make_unique<kept_statement>(Where);
+}
+
+world_load::Reader cellReader(std::uint32_t const Tag) {
+	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
+}
+
+// the definition the package of the test names for the template tpl/cell.inc
+std::optional<std::uint64_t> &templateName() {
+	static std::optional<std::uint64_t> name;
+	return name;
+}
+
+std::optional<std::uint64_t> templateMade(std::string const &file) {
+	return file == "tpl/cell.inc" ? templateName() : std::nullopt;
+}
+
+// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
+// instance of it: the folder of the package
+std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run) {
+	world_source_checks::Register();
+	static_cast<void>(Folder.write("scenery/tpl/cell.inc", Template));
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(Template, nullptr, definition).empty());
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const name{world_source_prefab::Name(definition)};
+	auto const store{world_source_prefab::StoreName(Folder.path("scenery/"), name)};
+	static_cast<void>(Folder.write(store.substr(Folder.path().size()), world_source_prefab::Pack(definition)));
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, Run, false, "map/a.scm");
+	package.binary = true;
+	templateName() = name;
+	world_source_prefab::MakeDefinitions(&templateMade);
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::write(Folder.path("package"), package)};
+	world_source_record::MakeRecords(false);
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	return Folder.path("package");
+}
+
+// the statements of the run of the package, read with the reader of the memory cells, the scenery folder the scratch folder's
+std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string const &Package) {
+	auto const scenery{Global.asCurrentSceneryPath};
+	Global.asCurrentSceneryPath = Folder.path("scenery/");
+	test::readerOf = &cellReader;
+	world_load::ForgetTemplates();
+	cellsRead().cells.clear();
+	std::vector<bool> text;
+	{
+		world_load::PackageLoad load{Package};
+		CHECK(load.Failure().empty());
+		for (auto const &region : load.Regions()) {
+			for (auto const &run : region->runs) {
+				for (auto const &statement : run.statements)
+					text.push_back(statement->Text());
+			}
+		}
+	}
+	test::readerOf = nullptr;
+	world_load::ForgetTemplates();
+	Global.asCurrentSceneryPath = scenery;
+	return text;
+}
+
+std::string const cellTemplate{"// a cell and its pair\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n\nnode -1 0 (p1)_b memcell 0 0 0 text 1 2 none endmemcell\n"};
+
+} // namespace
+
+TEST_CASE("an instance of a prefab whose definition is of records is made of them, its parameters in their slots") {
+	test::scratch_folder const folder{"world_load_instance"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tpl/cell.inc cell_x Hello end\n")};
+	auto const text{readInstances(folder, package)};
+	REQUIRE(text.size() == 1);
+	CHECK_FALSE(text.front());
+	auto const &cells{cellsRead().cells};
+	REQUIRE(cells.size() == 2);
+	// the values of the statements the parser reads of the template with the values of the instance put in
+	CHECK(cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 cell_x memcell 0 0 0 Hello 1 2 none endmemcell").values);
+	CHECK(cells[1].first == test::made(world_source_events::MemoryCellType(), "node -1 0 cell_x_b memcell 0 0 0 text 1 2 none endmemcell").values);
+	// on the lines of the template
+	CHECK(cells[0].second == 2);
+	CHECK(cells[1].second == 4);
+}
+
+TEST_CASE("an instance of a prefab goes the text way where the parser reads another template, or a statement of it has no reader") {
+	test::scratch_folder const folder{"world_load_instance_text"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tpl/cell.inc cell_x Hello end\n")};
+	// the template on the disk changed since its definition was made
+	static_cast<void>(folder.write("scenery/tpl/cell.inc", cellTemplate + "// changed\n"));
+	CHECK(readInstances(folder, package) == std::vector<bool>{true});
+	// a statement no reader takes
+	static_cast<void>(folder.write("scenery/tpl/cell.inc", cellTemplate));
+	auto const events{writeInstancePackage(folder, cellTemplate + "event (p1)_log logvalues 0 (p1) endevent\n", "include tpl/cell.inc cell_x Hello end\n")};
+	CHECK(readInstances(folder, events) == std::vector<bool>{true});
 }

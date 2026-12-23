@@ -134,6 +134,8 @@ struct deserializer_state {
 	// read after them (heldtoken, held while they're made)
 	std::vector<std::unique_ptr<world_load::PackageLoad>> recordpackages;
 	std::optional<std::string> heldtoken;
+	// while they're made: of each model and skin, the instance made first, whose model and skin the next ones take (TAnimModel::Load())
+	std::unordered_map<std::string, TAnimModel const *> modeltwins;
 	bool recordsloaded { false };
 	cParser input;
 	scene::scratch_data scratchpad;
@@ -406,6 +408,8 @@ private:
     tile_made *m_tilemade { nullptr };
     // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
     bool made_again() const { return m_tilemade != nullptr && m_tilemade->again; }
+    // while the packages are made from their records: the instances whose model and skin the next ones take (make_packages())
+    std::unordered_map<std::string, TAnimModel const *> *m_modeltwins { nullptr };
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {
