@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 
 // the name of the template in the language of the editor: the words of the catalogue translated, the kind of a slip or
 // a crossing left out where its type says it
