@@ -1812,14 +1812,11 @@ void editor_mode::render_profile_earthworks()
 	                             "Chunks of heightmap terrain are made along the route where there's none, from the ground around,\nthen shaped. Where the scenery has its own ground triangles the chunk is left out: convert them instead"},
 	                            {STR_C("Formation under the ballast of the track"), &works.from_ballast,
 	                             "The terrain goes as deep under the track as its ballast reaches and as wide as its foot,\nread from each path of the route; off: the values given below"}});
-	if (works.from_ballast)
+	if (works.from_ballast && false == state.route.spans.empty() && state.route.spans.front().track != nullptr)
 	{
-		if (false == state.route.spans.empty() && state.route.spans.front().track != nullptr)
-		{
-			auto const [depth, halfWidth]{profile_ballast(*state.route.spans.front().track)};
-			// the depth is from the rail top, the grade line: the rails and the ballast under them
-			ImGui::TextDisabled(STR_C("Formation %.2f m below the rail top, the foot of the ballast %.2f m from the axis"), depth, halfWidth);
-		}
+		auto const [depth, halfWidth]{profile_ballast(*state.route.spans.front().track)};
+		// the depth is from the rail top, the grade line: the rails and the ballast under them
+		ImGui::TextDisabled(STR_C("Formation %.2f m below the rail top, the foot of the ballast %.2f m from the axis"), depth, halfWidth);
 	}
 	if (false == works.from_ballast && begin_fields("##earthworkfields", 0.55f))
 	{

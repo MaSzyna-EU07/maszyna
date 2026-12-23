@@ -673,12 +673,11 @@ void driver_mode::update_simulation(double const deltatime)
 	{
 
 		// awaria PoKeys mogła włączyć pauzę - przekazać informację
-		if (Global.iMultiplayer) // dajemy znać do serwera o wykonaniu
-			if (iPause != Global.iPause)
-			{ // przesłanie informacji o pauzie do programu nadzorującego
-				multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
-				iPause = Global.iPause;
-			}
+		if (Global.iMultiplayer && iPause != Global.iPause) // dajemy znać do serwera o wykonaniu
+		{ // przesłanie informacji o pauzie do programu nadzorującego
+			multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
+			iPause = Global.iPause;
+		}
 
 		// TODO: generic shake update pass for vehicles within view range
 		if (Camera.m_owner != nullptr)
@@ -883,13 +882,10 @@ void driver_mode::update_camera(double const Deltatime)
 					if (!d)
 						d = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 1000, false, false)); // dalej szukanie, jesli bliżej nie ma
 
-					if (d && pDynamicNearest)
+					// jeśli jakiś jest znaleziony wcześniej
+					if (d && pDynamicNearest && sq(10.0) * glm::length2(d->GetPosition() - Camera.Pos) > glm::length2(pDynamicNearest->GetPosition() - Camera.Pos)) // length2 is better than length for comparing because it does not require sqrt function
 					{
-						// jeśli jakiś jest znaleziony wcześniej
-						if (sq(10.0) * glm::length2(d->GetPosition() - Camera.Pos) > glm::length2(pDynamicNearest->GetPosition() - Camera.Pos)) // length2 is better than length for comparing because it does not require sqrt function
-						{
-							d = pDynamicNearest; // jeśli najbliższy nie jest 10 razy bliżej niż
-						}
+						d = pDynamicNearest; // jeśli najbliższy nie jest 10 razy bliżej niż
 					}
 					// poprzedni najbliższy, zostaje poprzedni
 					if (d)
@@ -1200,26 +1196,23 @@ void driver_mode::OnKeyDown(int cKey)
 				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &KeyEvents[i]->name());
 			}
 		}
-		else if (Global.ctrlState)
+		else if (Global.ctrlState && FreeFlyModeFlag)
 		{
 			// zapamiętywanie kamery może działać podczas pauzy
-			if (FreeFlyModeFlag)
+			// w trybie latania można przeskakiwać do ustawionych kamer
+			if (Global.FreeCameraInit[i].x == 0.0 && Global.FreeCameraInit[i].y == 0.0 && Global.FreeCameraInit[i].z == 0.0)
 			{
-				// w trybie latania można przeskakiwać do ustawionych kamer
-				if (Global.FreeCameraInit[i].x == 0.0 && Global.FreeCameraInit[i].y == 0.0 && Global.FreeCameraInit[i].z == 0.0)
-				{
-					// jeśli kamera jest w punkcie zerowym, zapamiętanie współrzędnych i kątów
-					Global.FreeCameraInit[i] = Camera.Pos;
-					Global.FreeCameraInitAngle[i] = Camera.Angle;
-					// logowanie, żeby można było do scenerii przepisać
-					WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
-					                 glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
-				}
-				else // również przeskakiwanie
-				{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
-					Global.pCamera.Pos = Global.FreeCameraInit[i]; // nowa pozycja dla generowania obiektów
-					Camera.Init(Global.FreeCameraInit[i], Global.FreeCameraInitAngle[i], nullptr); // przestawienie
-				}
+				// jeśli kamera jest w punkcie zerowym, zapamiętanie współrzędnych i kątów
+				Global.FreeCameraInit[i] = Camera.Pos;
+				Global.FreeCameraInitAngle[i] = Camera.Angle;
+				// logowanie, żeby można było do scenerii przepisać
+				WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
+				                     glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
+			}
+			else // również przeskakiwanie
+			{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
+				Global.pCamera.Pos = Global.FreeCameraInit[i]; // nowa pozycja dla generowania obiektów
+				Camera.Init(Global.FreeCameraInit[i], Global.FreeCameraInitAngle[i], nullptr); // przestawienie
 			}
 		}
 		return;

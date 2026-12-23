@@ -144,11 +144,9 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 		for (int idx = static_cast<int>(search_limit); idx >= 0; idx--) {
 			// Check if this position is a valid place to split (not in middle of UTF-8 char)
 			// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
-			if (idx == 0 || (static_cast<unsigned char>(str[idx - 1]) & 0xC0) != 0x80) {
-				// This is the start of a character (or beginning of string), check if it's a space
-				if (idx > 0 && str[idx - 1] == ' ') {
-					return idx - 1;  // Position of the space
-				}
+			if (idx > 0 && (static_cast<unsigned char>(str[idx - 1]) & 0xC0) != 0x80 && str[idx - 1] == ' ') {
+				// This is the start of a character (or beginning of string), and it's a space
+				return idx - 1;  // Position of the space
 			}
 		}
 		return std::string::npos;  // No suitable space found

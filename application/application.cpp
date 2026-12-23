@@ -664,17 +664,15 @@ int eu07_application::init(int Argc, char *Argv[])
 		return result;
 	}
 	mark_gfx_start(false);
-	if (crashreport_is_pending() && false == Global.test.enabled)
-	{ // run crashgui as early as possible: it's drawn by the renderer
-		if ((result = run_crashgui()) != 0)
-		{
-			// above 0 the player closed the window, which is no error
-			if (result < 0)
-				ErrorLog("Failed to run crash gui!");
-			else
-				WriteLog("Crash report window closed, closing");
-			return result;
-		}
+	// run crashgui as early as possible: it's drawn by the renderer
+	if (crashreport_is_pending() && false == Global.test.enabled && (result = run_crashgui()) != 0)
+	{
+		// above 0 the player closed the window, which is no error
+		if (result < 0)
+			ErrorLog("Failed to run crash gui!");
+		else
+			WriteLog("Crash report window closed, closing");
+		return result;
 	}
 	if ((result = init_audio()) != 0)
 	{
@@ -1124,19 +1122,13 @@ void eu07_application::exit()
 	step("done");
 	StopLogService();
 	auto it = Global.threads.find("LogService");
-	if (it != Global.threads.end())
-	{
-		if (it->second.joinable())
-			it->second.join();
-	}
+	if (it != Global.threads.end() && it->second.joinable())
+		it->second.join();
 
 	#if WITH_DISCORD_RPC
 	it = Global.threads.find("DiscordRPC");
-	if (it != Global.threads.end())
-	{
-		if (it->second.joinable())
-			it->second.join();
-	}
+	if (it != Global.threads.end() && it->second.joinable())
+		it->second.join();
 	#endif
 }
 

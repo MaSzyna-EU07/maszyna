@@ -1893,11 +1893,8 @@ void render_names_twice(std::unordered_map<std::string, int, transparent_string_
 	std::string twice;
 	std::size_t repeated{0};
 	for (auto const &[name, count] : named)
-		if (count > 1 && false == name.empty() && name != "none")
-		{
-			if (++repeated <= 12)
-				twice += (twice.empty() ? "" : ", ") + name;
-		}
+		if (count > 1 && false == name.empty() && name != "none" && ++repeated <= 12)
+			twice += (twice.empty() ? "" : ", ") + name;
 	if (repeated > 0)
 	{
 		told_wrapped(format(STR_P("%zu track name is used more than once in the scenery", "%zu track names are used more than once in the scenery", repeated), repeated).c_str());
