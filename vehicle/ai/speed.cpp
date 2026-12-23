@@ -840,7 +840,7 @@ TController::adjust_desired_speed_for_current_speed() {
 
     // NOTE: as a stop-gap measure the routine is limited to trains only while car calculations seem off
     if( is_train() && vel < VelDesired &&
-	    -AccDesired * BrakeAccFactor() < (false == Ready || VelNext > vel - 40.0 ? fBrake_a0[0] * 0.8 : -fAccThreshold) / (1.2 * braking_distance_multiplier(VelNext)) ) {
+	    -AccDesired * BrakeAccFactor() < (false == Ready || VelNext > vel - 40.0 ? fBrake_a0[0] * 0.8 : -fAccThreshold) / (1.2 * braking_distance_multiplier(static_cast<float>(VelNext))) ) {
 		// don't adjust acceleration when going above current target speed
 		AccDesired = std::max(EU07_AI_NOACCELERATION, AccDesired);
 	}

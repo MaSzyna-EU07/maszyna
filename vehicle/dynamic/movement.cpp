@@ -577,7 +577,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
     auto const &leading { forwards ? Axle0 : Axle1 };
     auto const &trailing { forwards ? Axle1 : Axle0 };
     auto *const leadingentry { forwards ? frontentry : rearentry };
-    auto *const trailingentry { forwards ? rearentry : frontentry };
+    auto const *const trailingentry { forwards ? rearentry : frontentry };
     if( leadingentry != nullptr
      && leadingentry->run_through() ) {
         split_at( *leadingentry );

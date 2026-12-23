@@ -344,7 +344,7 @@ bool TController::DecBrake() {
             bs ) {
         case TBrakeSystem::Individual: {
             auto const positionchange { 1 + std::floor( 0.5 + std::abs( AccDesired ) ) };
-            OK = occupied->brakes.config.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);
+            OK = occupied->brakes.config.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(static_cast<int>(positionchange)) : occupied->DecLocalBrakeLevel(static_cast<float>(positionchange));
             break;
         }
         case TBrakeSystem::Pneumatic: {
@@ -1222,7 +1222,7 @@ void TController::SetTimeControllers()
 		if (MaxPos > MinPos && mvControlling->MainCtrlPos() > 0 && AccDesired > 0)
 		{
 			double Factor = 5 * mvControlling->Vmax() / (mvControlling->Vmax() + mvControlling->Vel);
-			int DesiredPos = MinPos + (MaxPos - MinPos)*(VelDesired > mvControlling->Vel ? (VelDesired - mvControlling->Vel) / Factor : 0);
+			auto DesiredPos = static_cast<int>(MinPos + (MaxPos - MinPos)*(VelDesired > mvControlling->Vel ? (VelDesired - mvControlling->Vel) / Factor : 0));
 			if (DesiredPos > MaxPos) DesiredPos = MaxPos;
 			if (DesiredPos < MinPos) DesiredPos = MinPos;
 			if (!mvControlling->SlippingWheels())
