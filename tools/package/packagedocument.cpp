@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 
 namespace package_tool {
 
@@ -582,7 +583,7 @@ void Document::openPrefab(std::string const &bytes) {
 		m_problem = std::format("the definition can't be read: {}", failure);
 		return;
 	}
-	m_bytes = std::move(definition.bytes);
+	m_bytes = world_source_prefab_records::TextOf(definition);
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());

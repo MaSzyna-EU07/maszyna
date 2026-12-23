@@ -1583,4 +1583,15 @@ Census TakeCensus() {
 	return std::exchange(census(), Census{});
 }
 
+void AddToCensus(Census const &taken) {
+	std::scoped_lock const lock{censusLock()};
+	for (auto const &[name, count] : taken.records)
+		census().records[name] += count;
+	for (auto const &[reason, count] : taken.kept)
+		census().kept[reason] += count;
+	for (auto const &[kind, count] : taken.untyped)
+		census().untyped[kind] += count;
+	census().moved += taken.moved;
+}
+
 } // namespace world_source_record

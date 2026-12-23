@@ -91,7 +91,7 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 	auto const &info{document.Prefabs().Template(entry.file)};
 	if (false == info.definition.has_value())
 		return;
-	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
+	m_instanceBody = world_source_prefab_records::BodyOf(*info.definition);
 	if (m_values.size() < info.parameters.size())
 		m_values.resize(info.parameters.size());
 }
@@ -172,7 +172,7 @@ void PrefabView::SelectTemplate(Document const &document, std::string_view const
 	if (m_template.empty())
 		return;
 	if (auto const &info{document.Prefabs().Template(m_template)}; info.definition.has_value()) {
-		m_originalBody = world_source_prefab_records::MakeBody(*info.definition);
+		m_originalBody = world_source_prefab_records::BodyOf(*info.definition);
 		m_body = m_originalBody;
 	}
 	m_chosen.assign(document.Prefabs().Instances().size(), 0);

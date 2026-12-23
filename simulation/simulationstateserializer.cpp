@@ -1011,6 +1011,10 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     // what the file is read from, for the log
     std::string source { "the definition of its prefab" };
     if( world_source_prefab::Definition definition; true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
+        // a definition of records holds no text: the parser reads the text of its records
+        if( true == Bytes.empty() ) {
+            Bytes = world_source_prefab_records::TextOf( definition );
+        }
         // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
         if( true == Global.world_prefab_records ) {
             if( auto const records { world_source_prefab_records::NoteRead( std::string_view { Name }.substr( Global.asCurrentSceneryPath.size() ), definition ) }; records.has_value() ) {
@@ -1120,6 +1124,10 @@ make_prefab_definition( std::string const &File ) {
     world_source_prefab::Definition definition;
     if( false == world_source_prefab::MakeDefinition( std::move( bytes ), &world_source_prefab::Made, definition ).empty() ) { return std::nullopt; }
     auto const hash { world_source_prefab::Name( definition ) };
+    // its body as records, without the text, where no statement of it stays text (world.prefab.records)
+    if( true == Global.world_prefab_records ) {
+        world_source_prefab_records::ToRecords( definition );
+    }
     auto const packed { world_source_prefab::Pack( definition ) };
     world_source::write_counts counts;
     if( true == packed.empty() ) { return std::nullopt; }
@@ -1149,9 +1157,8 @@ log_prefab_census() {
 // the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
 // reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
-log_record_census( std::string_view const What = "the records" ) {
+log_record_census( std::string_view const What, world_source_record::Census const &census ) {
 
-    auto const census { world_source_record::TakeCensus() };
     for( auto const &[ type, count ] : census.records ) {
         WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
     }
@@ -1173,6 +1180,23 @@ log_record_census( std::string_view const What = "the records" ) {
     for( auto const &note : census.notes ) {
         WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
+}
+
+void
+log_record_census( std::string_view const What = "the records" ) {
+
+    log_record_census( What, world_source_record::TakeCensus() );
+}
+
+// the census of the definitions of the prefabs made records (world_source_prefab_records::ToRecords()): how many are records, how many
+// keep their text, and the records of the templates with what of them stays text
+void
+log_template_census() {
+
+    auto const census { world_source_prefab_records::TakeTemplateCensus() };
+    if( census.definitions.records == 0 && census.definitions.text == 0 ) { return; }
+    WriteLog( std::format( "World source: the definitions of the prefabs: {} of records, {} keep the text of their templates, a statement of them staying text", census.definitions.records, census.definitions.text ) );
+    log_record_census( "the records of the templates", census.records );
 }
 
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
@@ -1518,6 +1542,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     // the census of the packages and the stored scenario together
     log_prefab_census();
+    log_template_census();
     log_record_census();
 }
 

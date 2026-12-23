@@ -362,7 +362,7 @@ std::uint64_t Hash(std::string_view const bytes) {
 }
 
 std::uint64_t Name(Definition const &definition) {
-	auto name{Hash(definition.bytes)};
+	auto name{definition.bytes.empty() && false == definition.body.empty() ? definition.source : Hash(definition.bytes)};
 	for (auto const &nested : definition.nested) {
 		std::array<char, sizeof(std::uint64_t)> bytes{};
 		for (std::size_t index = 0; index < bytes.size(); ++index)
@@ -531,6 +531,13 @@ std::string Pack(Definition const &definition) {
 		fields.U64(hash);
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
+	if (false == definition.body.empty()) {
+		// of records: the hash of the text in place of the text, the body, the declared parameters (none: a count of 0)
+		fields.U64(definition.source);
+		fields.U64(definition.body.size());
+		auto const declared{declarationFields(definition.declared)};
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.body, declared}, world_source_binary::prefab_record_version);
+	}
 	fields.U64(definition.bytes.size());
 	if (definition.declared.empty())
 		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
@@ -563,7 +570,14 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		read.nested.push_back({std::move(file), fields.U64()});
 	}
 	read.leavesRotation = fields.U8() != 0;
-	read.bytes = fields.Text();
+	if (version >= world_source_binary::prefab_record_version) {
+		read.source = fields.U64();
+		read.body = fields.Text();
+		if (read.body.empty())
+			return "its fields are broken";
+	}
+	else
+		read.bytes = fields.Text();
 	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
 		return "its fields are broken";
 	if (false == fields.Done())

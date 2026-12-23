@@ -108,6 +108,8 @@ struct Declaration {
 // the definition of a prefab: the template as its file holds it, and what it is made of. not the name of the file: the same bytes
 // under two names are one definition
 struct Definition {
+	// the text of the template; empty in a definition whose body is records (version 8), whose text is made of them
+	// (world_source_prefab_records::TextOf())
 	std::string bytes;
 	// the places of its parameters, and the highest number among them
 	std::vector<Place> places;
@@ -120,6 +122,12 @@ struct Definition {
 	// parameters are (p1) to (pN) with no name nor type. a definition with them is of version 7 of the binary form, and they go into
 	// its name
 	std::vector<Declaration> declared;
+	// the hash of the text of the template (Hash()), which its name is made of: kept by a definition whose body is records, so that its
+	// name is the one of its text, and a template changed on the disk is another definition
+	std::uint64_t source{0};
+	// the body as records with slots, packed (world_source_prefab_records::PackBody()): a definition with it holds no text of its
+	// template, its places none, and is of version 8 of the binary form
+	std::string body;
 
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
@@ -131,8 +139,9 @@ std::string_view StatementEnd(std::string_view keyword);
 
 // FNV-1a of 64 bits of the bytes
 std::uint64_t Hash(std::string_view bytes);
-// the name of a definition: the hash of the bytes of its template and of the names of the definitions of the templates it includes, so
-// that a template whose nested one changed is another definition; then of its declared parameters, where it has them
+// the name of a definition: the hash of the bytes of its template (its source, where it has no bytes) and of the names of the
+// definitions of the templates it includes, so that a template whose nested one changed is another definition; then of its declared
+// parameters, where it has them
 std::uint64_t Name(Definition const &definition);
 
 // gives the definition of the template its directive names (the name relative to the folder of the sceneries), made and stored, none

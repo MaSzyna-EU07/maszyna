@@ -364,5 +364,8 @@ struct Census {
 	std::size_t replaced{0};
 };
 Census TakeCensus();
+// a census taken counted again, to that since: what is made apart (the templates, world_source_prefab_records::ToRecords()) is counted
+// apart without losing what was counted before
+void AddToCensus(Census const &taken);
 
 } // namespace world_source_record
