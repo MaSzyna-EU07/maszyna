@@ -163,7 +163,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "camera 0 0 0 0 0 0 1 endcamera\n"
+	                       "/$n Odd\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -176,7 +176,8 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("camera") == 1);
+	// words the loader passes over, which no type of records will take
+	CHECK(census.untyped.at("a word no statement begins with") == 2);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }
@@ -277,7 +278,7 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "camera 0 0 0 0 0 0 1 endcamera\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "/$n Odd\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -285,13 +286,22 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source_record::MakeRecords(false);
 	REQUIRE(world_source::write(folder.path("without"), package).empty());
 	static_cast<void>(world_source_record::TakeCensus());
-	for (auto const *name : {"package.eu07", "logic/package.eu07"}) {
-		std::string with;
-		std::string without;
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"with/"} + name), with));
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"without/"} + name), without));
-		CHECK(with == without);
-	}
+	std::string with;
+	std::string without;
+	REQUIRE(world_source::ReadBytes(folder.path("with/logic/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/logic/package.eu07"), without));
+	CHECK(with == without);
+	// the package file holds the text it stands for as the record of its include directive (world/worldsourcescenario.h), and gives
+	// back the same text
+	REQUIRE(world_source::ReadBytes(folder.path("with/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/package.eu07"), without));
+	world_source::PackageFile withFile;
+	world_source::PackageFile withoutFile;
+	REQUIRE(world_source::ReadPackageFile(with, withFile).empty());
+	REQUIRE(world_source::ReadPackageFile(without, withoutFile).empty());
+	CHECK(withFile.header.stands_for == withoutFile.header.stands_for);
+	CHECK(withFile.version == static_cast<int>(world_source_binary::record_version));
+	CHECK(withoutFile.version == static_cast<int>(world_source_binary::first_version));
 }
 
 TEST_CASE("a comment glued to the end word of an event or a memory cell stays after its record, with its line end") {
@@ -456,7 +466,8 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
+	// the include and the event
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
 	CHECK(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
 }

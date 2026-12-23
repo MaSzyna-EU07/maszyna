@@ -2863,6 +2863,29 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		CHECK(changed_files(before, files_of(folder.path("source"))) == std::vector<std::string>{"files/main.scn.eu07.bak"});
 		CHECK(*maps.Text("main.scn") == text);
 	}
+	SUBCASE("with the default settings the save keeps it binary: its statements as records (version 7), its index of the binary form") {
+		world_source_checks::Register();
+		REQUIRE_FALSE(world_source_record::Making());
+		auto const edited{text + "trainset T1 Track_A 0 0\n//$o a train\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"main.scn", edited}}, written).empty());
+		static_cast<void>(world_source_record::TakeCensus());
+		auto const files{files_of(folder.path("source"))};
+		CHECK(version_of(files.at("files/main.scn.eu07")) == world_source_binary::record_version);
+		// the newest version of a stored scenario, which the editors show
+		CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == world_source_binary::record_version);
+		CHECK(world_source_binary::IsKind(files.at("main.scenario.eu07"), world_source_binary::index_type));
+		std::string fields;
+		REQUIRE(world_source_binary::Unpack(files.at("files/main.scn.eu07"), world_source_binary::scenario_type, fields).empty());
+		CHECK(fields.find("trainset") == std::string::npos);
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back == edited);
+		// and saved again, it stays so
+		REQUIRE(maps.Write({{"main.scn", edited + "FirstInit\n"}}, written).empty());
+		static_cast<void>(world_source_record::TakeCensus());
+		CHECK(version_of(files_of(folder.path("source")).at("files/main.scn.eu07")) == world_source_binary::record_version);
+	}
 	SUBCASE("two saves in a row: the second goes on from the first, the copy is made once") {
 		auto const first{text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
 		auto const second{first + "trainset T2 Track_A 0 0\nnode -1 0 V2 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
@@ -2876,6 +2899,28 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		scenario_index::Index index;
 		REQUIRE(scenario_index::Read(indexfile, index).empty());
 		CHECK(index.trainsets.size() == 2);
+	}
+	SUBCASE("two saves of statements whose records write them otherwise (time 08:05, two spaces): the second isn't refused") {
+		world_source_checks::Register();
+		auto const first{text + "time 08:05  0:00 0:00 endtime\ntrainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0  nobody 3 0 enddynamic\nendtrainset\n"};
+		auto const second{first + "trainset T2 Track_A 0 0\nnode -1 0 V2 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"main.scn", first}}, written).empty());
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		// the records' own form: the disk holds another text than the editor's
+		CHECK(back.find("time 8:05 0:00 0:00 endtime") != std::string::npos);
+		CHECK(back != first);
+		CHECK(maps.Write({{"main.scn", second}}, written).empty());
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back.find("V2") != std::string::npos);
+		// taken back to the first save, a save from there isn't refused either
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Write({{"main.scn", second + "FirstInit\n"}}, written).empty());
+		// nor after taking that save back
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Write({{"main.scn", first + "FirstInit\n"}}, written).empty());
+		static_cast<void>(world_source_record::TakeCensus());
 	}
 	SUBCASE("a stored file read in the session is listed by the index with those before") {
 		maps.NoteStored("tpl/lamp.inc");

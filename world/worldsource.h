@@ -260,8 +260,13 @@ struct stored_run {
 // the stored scenario (docs/world-format-eu07.md, section 13, "The stored scenario"): the scenario file (Name: relative to the folder
 // of the sceneries) into its stored file (Path), so that the scenario loads with its file gone too, unless that holds the same already.
 // what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
-// stands for, by the name of the package. counted into Counts; returns the empty string on success, the reason of the failure otherwise
-std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts);
+// stands for, by the name of the package. the statements of the types of records go in as records (version 7) where the writes make
+// them (world_source_record::Making(), a compile with world.binary.standalone) or Records says so: a save of the editor, which keeps a
+// stored scenario binary whatever eu07.ini says. counted into Counts; returns the empty string on success, the reason of the failure
+// otherwise
+enum class StoredRecords { asWrites, always };
+std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts,
+                          StoredRecords records = StoredRecords::asWrites);
 // the packages of the stored scenario of the file (Path), each with the text it stands for now, in the order the scenario has them and
 // each once: what StoreScenario() takes to store the scenario anew, as the editor saved it. returns the empty string on success, the
 // reason of the failure otherwise
