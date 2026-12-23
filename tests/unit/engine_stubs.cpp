@@ -179,7 +179,11 @@ std::vector<float> const &TModel3d::lod_bounds() {
 
 // the text way of a load from records (world/worldload.h) needs the serializer, which the tests don't have
 void world_load::MakeText(Context &, std::string const &, Origin const &) {}
-// and so do the readers of the types: every record goes the text way
-world_load::Reader world_load::ReaderOf(std::uint32_t) {
-	return nullptr;
+void world_load::TemplateGroup(bool) {}
+// and so do the readers of the types: every record goes the text way, but for those of a test which gives readers of its own
+namespace test {
+world_load::Reader (*readerOf)(std::uint32_t){nullptr}; // NOSONAR(cpp:S5421) set by the test which gives readers of its own
+} // namespace test
+world_load::Reader world_load::ReaderOf(std::uint32_t const Tag) {
+	return test::readerOf != nullptr ? test::readerOf(Tag) : nullptr;
 }
