@@ -402,7 +402,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog(std::format("Bad model: non-positive hotspotpower {:f} of light \"{}\" in model \"{}\", ignored", power, pName, parser.Name()), logtype::model);
+					ErrorLog(std::format(R"(Bad model: non-positive hotspotpower {:f} of light "{}" in model "{}", ignored)", power, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "radius:")
@@ -415,7 +415,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 				}
 				else
 				{
-					ErrorLog(std::format("Bad model: negative radius {:f} of light \"{}\" in model \"{}\", ignored", radius, pName, parser.Name()), logtype::model);
+					ErrorLog(std::format(R"(Bad model: negative radius {:f} of light "{}" in model "{}", ignored)", radius, pName, parser.Name()), logtype::model);
 				}
 			}
 			else if (key == "shadeself:")
