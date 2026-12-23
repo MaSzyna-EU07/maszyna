@@ -306,6 +306,10 @@ void driver_ui::render_()
 		if (ImGui::Begin("Logowanie Multiplayer###mp_pass_prompt", nullptr, ImGuiWindowFlags_NoCollapse))
 		{
 			ImGui::Text("Podaj haslo dla konta: %s", Global.multiplayer.login.c_str());
+			if (mp.is_unencrypted())
+			{
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "%s", STR_C("Not encrypted: others on the network can read the password."));
+			}
 			ImGui::SetNextItemWidth(-1.0f);
 			bool const enter = ImGui::InputText(
 			    "##mp_pass_input",

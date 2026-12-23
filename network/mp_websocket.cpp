@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "network/mp_websocket.h"
+#include "network/mp_limits.h"
 
 #ifdef DBG_NEW
 #undef new
@@ -28,10 +29,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <format>
 #include <optional>
 #include <random>
@@ -43,9 +46,6 @@ namespace network
 
 namespace
 {
-
-constexpr size_t MAX_WS_FRAME_SIZE = 4 * 1024 * 1024;
-constexpr size_t MAX_WS_MESSAGE_SIZE = 16 * 1024 * 1024;
 
 uint32_t rol32(uint32_t v, int bits) noexcept
 {
@@ -255,6 +255,34 @@ std::string compute_ws_accept_key(std::string_view client_key)
 	return base64_encode(digest);
 }
 
+char const *ws_frame_error(uint8_t const first, uint8_t const second, bool const fragmented) noexcept
+{
+	uint8_t const opcode = first & 0x0F;
+	bool const last = (first & 0x80) != 0;
+	if ((first & 0x70) != 0)
+	{
+		return "Reserved bits set";
+	}
+	if ((second & 0x80) != 0)
+	{
+		return "Masked frame from the server";
+	}
+	if (opcode >= 0x8)
+	{
+		if (opcode > 0xA)
+		{
+			return "Unknown opcode";
+		}
+		return (last && (second & 0x7F) <= 125) ? nullptr : "Bad control frame";
+	}
+	if (opcode > 0x2)
+	{
+		return "Unknown opcode";
+	}
+	// a message begins with its kind and goes on without it
+	return ((opcode == 0x0) == fragmented) ? nullptr : "Fragments out of order";
+}
+
 bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept)
 {
 	auto const line_end = response_header.find("\r\n");
@@ -263,7 +291,7 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 		return false;
 	}
 	auto const status_line = response_header.substr(0, line_end);
-	if (status_line.find(" 101 ") == std::string_view::npos && !status_line.ends_with(" 101"))
+	if (!status_line.starts_with("HTTP/1.1 101 ") && status_line != "HTTP/1.1 101")
 	{
 		return false;
 	}
@@ -345,27 +373,31 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 #endif
 
 	std::mutex events_mutex;
-	std::vector<ws_event> events;
+	std::deque<ws_event> events;
+	size_t waiting_bytes{0}; // of the events
+	// queued by send_text() and the pings, and not sent yet
+	std::atomic<size_t> unsent_bytes{0};
 
 	std::mutex write_mutex;
 	std::deque<std::vector<uint8_t>> write_queue;
 	bool write_in_progress{false};
 
-	asio::streambuf handshake_buf;
+	// a server which doesn't answer the opening handshake; past it, it may be silent
+	asio::steady_timer handshake_timer{io};
+	asio::streambuf handshake_buf{limits::handshakeBytes};
 	std::string expected_accept;
 	std::vector<uint8_t> rx_pending;
 	size_t rx_pending_offset{0};
 
 	std::array<uint8_t, 2> frame_hdr{};
 	std::array<uint8_t, 8> ext_len_buf{};
-	std::array<uint8_t, 4> mask_buf{};
 	std::vector<uint8_t> payload_buf;
 	std::string fragment_buf;
 	uint8_t fragment_opcode{0};
+	bool fragmented{false}; // a message has begun and goes on
 
 	bool cur_fin{true};
 	uint8_t cur_opcode{0};
-	bool cur_masked{false};
 	uint64_t cur_len{0};
 
 	impl(std::atomic<bool> &flag, bool tls) : use_tls(tls), connected_flag(flag)
@@ -379,12 +411,35 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	void push_event(ws_event ev)
 	{
 		std::scoped_lock lock(events_mutex);
+		waiting_bytes += limits::eventOverhead + ev.text.size();
 		events.push_back(std::move(ev));
+	}
+
+	// a message for the game; false when more of them wait than it may keep: the connection is closed then
+	bool push_message(std::string text)
+	{
+		{
+			std::scoped_lock lock(events_mutex);
+			if (waiting_bytes + limits::eventOverhead + text.size() > limits::waitingBytes)
+			{
+				events.clear();
+				waiting_bytes = 0;
+			}
+			else
+			{
+				waiting_bytes += limits::eventOverhead + text.size();
+				events.push_back(ws_event{ws_event::kind_t::message, std::move(text), 0});
+				return true;
+			}
+		}
+		fail_and_close(1008, "Too many messages waiting");
+		return false;
 	}
 
 	void close_transport()
 	{
 		asio::error_code ec;
+		handshake_timer.cancel();
 		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
 		socket.close(ec);
 	}
@@ -414,7 +469,8 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				rx_pending.clear();
 				rx_pending_offset = 0;
 			}
-			cb(asio::error_code{}, n);
+			// not called from here: thousands of tiny frames that came with the handshake would go as deep on the stack
+			asio::post(io, [done = std::forward<Callback>(cb), n]() mutable { done(asio::error_code{}, n); });
 			return;
 		}
 
@@ -475,6 +531,13 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 #endif
 
 		auto self = shared_from_this();
+		handshake_timer.expires_after(std::chrono::seconds(limits::handshakeSeconds));
+		handshake_timer.async_wait([self](asio::error_code const &ec) {
+			if (!ec && !self->connected_flag.load())
+			{
+				self->fail_and_close(1006, "No answer from the server");
+			}
+		});
 		std::string const port_str = std::to_string(port);
 		resolver.async_resolve(host, port_str, [self, host, port](asio::error_code const &ec, asio::ip::tcp::resolver::results_type results) {
 			if (ec || self->closing.load())
@@ -642,17 +705,33 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		{
 			MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), whost.data(), wlen);
 		}
+		if (whost.find(L':') != std::wstring::npos)
+		{
+			whost = L'[' + whost + L']'; // an IPv6 address
+		}
 		winHttpSession = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 		if (winHttpSession != nullptr)
 		{
 			WinHttpSetTimeouts(winHttpSession, 5000, 5000, 5000, 30000);
+			// never below TLS 1.2; an older Windows doesn't know 1.3
+			DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+			DWORD newerProtocols = protocols | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+			if (!WinHttpSetOption(winHttpSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &newerProtocols, sizeof(newerProtocols)))
+#endif
+			{
+				WinHttpSetOption(winHttpSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof(protocols));
+			}
 			winHttpConnect = WinHttpConnect(winHttpSession, whost.c_str(), port, 0);
 		}
 		if (winHttpConnect != nullptr)
 		{
 			winHttpRequest = WinHttpOpenRequest(winHttpConnect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
 		}
-		if (winHttpRequest == nullptr || !attachWinHttp(winHttpRequest))
+		// the server asked for, no other it sends the client to, and nothing of the user's Windows account for it. the certificate
+		// and the name in it are always checked: WinHTTP does so unless told not to
+		DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_COOKIES;
+		if (winHttpRequest == nullptr || !WinHttpSetOption(winHttpRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) || !attachWinHttp(winHttpRequest))
 		{
 			fail_and_close(1006, "WinHTTP initialization failed");
 			return false;
@@ -715,7 +794,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			fail_and_close(status, std::string(reason.data(), reasonLength));
 			return false;
 		}
-		if (winHttpMessage.size() + done.bytes > MAX_WS_MESSAGE_SIZE)
+		if (winHttpMessage.size() + done.bytes > limits::messageBytes)
 		{
 			fail_and_close(1009, "Message too large");
 			return false;
@@ -723,7 +802,10 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		winHttpMessage.append(reinterpret_cast<char const *>(winHttpChunk.data()), done.bytes);
 		if (done.type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
 		{
-			push_event(ws_event{ws_event::kind_t::message, std::move(winHttpMessage), 0});
+			if (!push_message(std::move(winHttpMessage)))
+			{
+				return false;
+			}
 			winHttpMessage.clear();
 		}
 		else if (done.type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE)
@@ -791,6 +873,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				{
 					winHttpSending = std::move(winHttpWriteQueue.front());
 					winHttpWriteQueue.pop_front();
+					unsent_bytes -= winHttpSending.size();
 				}
 			}
 			if (!(done ? onWinHttpCompletion(*done) : sendWinHttp()))
@@ -855,7 +938,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		expected_accept = compute_ws_accept_key(ws_key);
 		std::string const req =
 		    "GET / HTTP/1.1\r\n"
-		    "Host: " + host + ":" + std::to_string(port) + "\r\n"
+		    "Host: " + (host.find(':') == std::string::npos ? host : "[" + host + "]") + ":" + std::to_string(port) + "\r\n"
 		    "Upgrade: websocket\r\n"
 		    "Connection: Upgrade\r\n"
 		    "Sec-WebSocket-Key: " + ws_key + "\r\n"
@@ -889,6 +972,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 					self->fail_and_close(1002, "Invalid WebSocket handshake response");
 					return;
 				}
+				self->handshake_timer.cancel();
 				self->connected_flag.store(true, std::memory_order_relaxed);
 				self->push_event(ws_event{ws_event::kind_t::connected, {}, 0});
 				self->read_frame_header();
@@ -903,6 +987,12 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			return;
 		}
 		auto self = shared_from_this();
+		if (unsent_bytes.load() + frame.size() > limits::unsentBytes)
+		{
+			asio::post(io, [self]() { self->fail_and_close(1008, "The server doesn't read what is sent to it"); });
+			return;
+		}
+		unsent_bytes += frame.size();
 		asio::post(io, [self, f = std::move(frame)]() mutable {
 			if (self->closing.load())
 			{
@@ -928,6 +1018,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				return;
 			}
 			std::scoped_lock lock(self->write_mutex);
+			self->unsent_bytes -= self->write_queue.front().size();
 			self->write_queue.pop_front();
 			if (!self->write_queue.empty() && !self->closing.load())
 			{
@@ -951,15 +1042,19 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			}
 			uint8_t const b0 = self->frame_hdr[0];
 			uint8_t const b1 = self->frame_hdr[1];
+			if (char const *error = ws_frame_error(b0, b1, self->fragmented); error != nullptr)
+			{
+				self->fail_and_close(1002, error);
+				return;
+			}
 			self->cur_fin = (b0 & 0x80) != 0;
 			self->cur_opcode = static_cast<uint8_t>(b0 & 0x0F);
-			self->cur_masked = (b1 & 0x80) != 0;
 			uint8_t const len7 = static_cast<uint8_t>(b1 & 0x7F);
 
 			if (len7 <= 125)
 			{
 				self->cur_len = len7;
-				self->read_mask_if_needed();
+				self->read_payload();
 			}
 			else if (len7 == 126)
 			{
@@ -970,7 +1065,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 						return;
 					}
 					self->cur_len = (static_cast<uint64_t>(self->ext_len_buf[0]) << 8) | self->ext_len_buf[1];
-					self->read_mask_if_needed();
+					self->read_payload();
 				});
 			}
 			else
@@ -987,39 +1082,20 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 						v = (v << 8) | self->ext_len_buf[i];
 					}
 					self->cur_len = v;
-					self->read_mask_if_needed();
+					self->read_payload();
 				});
 			}
 		});
 	}
 
-	void read_mask_if_needed()
-	{
-		if (cur_len > MAX_WS_FRAME_SIZE)
-		{
-			fail_and_close(1009, "Frame too large");
-			return;
-		}
-		if (cur_masked)
-		{
-			auto self = shared_from_this();
-			async_read_exact(mask_buf.data(), mask_buf.size(), [self](asio::error_code const &ec, size_t) {
-				if (ec)
-				{
-					self->fail_and_close(1006, ec.message());
-					return;
-				}
-				self->read_payload();
-			});
-		}
-		else
-		{
-			read_payload();
-		}
-	}
-
 	void read_payload()
 	{
+		// what of the message has come already counts too
+		if (cur_len > limits::messageBytes - fragment_buf.size())
+		{
+			fail_and_close(1009, "Message too large");
+			return;
+		}
 		payload_buf.resize(static_cast<size_t>(cur_len));
 		if (cur_len == 0)
 		{
@@ -1032,13 +1108,6 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			{
 				self->fail_and_close(1006, ec.message());
 				return;
-			}
-			if (self->cur_masked)
-			{
-				for (size_t i = 0; i < self->payload_buf.size(); ++i)
-				{
-					self->payload_buf[i] ^= self->mask_buf[i & 3];
-				}
 			}
 			self->handle_frame();
 		});
@@ -1066,22 +1135,21 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			std::string_view p(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
 			enqueue_frame(build_ws_frame(0xA, p));
 		}
-		else if (cur_opcode == 0x1 || cur_opcode == 0x2 || cur_opcode == 0x0)
+		else if (cur_opcode <= 0x2)
 		{
 			if (cur_opcode != 0x0)
 			{
 				fragment_opcode = cur_opcode;
-				fragment_buf.clear();
 			}
-			if (fragment_buf.size() + payload_buf.size() > MAX_WS_MESSAGE_SIZE)
+			fragmented = !cur_fin;
+			fragment_buf.append(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
+			// a binary message isn't of this protocol, it's read and left
+			if (cur_fin && fragment_opcode == 0x1 && !push_message(std::move(fragment_buf)))
 			{
-				fail_and_close(1009, "Message too large");
 				return;
 			}
-			fragment_buf.append(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
-			if (cur_fin && fragment_opcode == 0x1)
+			if (cur_fin)
 			{
-				push_event(ws_event{ws_event::kind_t::message, std::move(fragment_buf), 0});
 				fragment_buf.clear();
 			}
 		}
@@ -1113,8 +1181,18 @@ void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 	}
 	auto impl_ptr = m_impl;
 	m_thread = std::jthread([impl_ptr, host = std::move(host), port]() {
-		impl_ptr->start_connect(host, port);
-		impl_ptr->io.run();
+		try
+		{
+			impl_ptr->start_connect(host, port);
+			impl_ptr->io.run();
+		}
+		catch (std::exception const &error)
+		{
+			impl_ptr->fail_and_close(1006, error.what());
+		}
+		// what was cancelled still holds the impl, which holds it: let go of here, or it would stay in the memory for good
+		impl_ptr->io.restart();
+		impl_ptr->io.run_for(std::chrono::milliseconds(100));
 	});
 }
 
@@ -1134,7 +1212,8 @@ void mp_websocket::disconnect()
 		m_impl->closing.store(true);
 #endif
 		m_connected.store(false, std::memory_order_relaxed);
-		asio::post(m_impl->io, [impl_ptr = m_impl]() {
+		// not a shared pointer: the thread may have ended, and what waits in the io of an impl can't hold that impl
+		asio::post(m_impl->io, [impl_ptr = m_impl.get()]() {
 			impl_ptr->close_transport();
 			impl_ptr->io.stop();
 		});
@@ -1156,7 +1235,15 @@ void mp_websocket::send_text(std::string text)
 	if (m_impl->use_tls)
 	{
 		std::scoped_lock lock(m_impl->winHttpMutex);
-		m_impl->winHttpWriteQueue.push_back(std::move(text));
+		if (m_impl->unsent_bytes.load() + text.size() > limits::unsentBytes)
+		{
+			m_impl->fail_and_close(1008, "The server doesn't read what is sent to it");
+		}
+		else
+		{
+			m_impl->unsent_bytes += text.size();
+			m_impl->winHttpWriteQueue.push_back(std::move(text));
+		}
 		m_impl->winHttpCv.notify_all();
 		return;
 	}
@@ -1173,7 +1260,7 @@ bool mp_websocket::TlsSupported() noexcept
 #endif
 }
 
-std::vector<ws_event> mp_websocket::poll_events()
+std::vector<ws_event> mp_websocket::poll_events(size_t const max_bytes)
 {
 	if (!m_impl)
 	{
@@ -1181,7 +1268,14 @@ std::vector<ws_event> mp_websocket::poll_events()
 	}
 	std::scoped_lock lock(m_impl->events_mutex);
 	std::vector<ws_event> out;
-	out.swap(m_impl->events);
+	size_t bytes = 0;
+	while (!m_impl->events.empty() && bytes < max_bytes)
+	{
+		bytes += limits::eventOverhead + m_impl->events.front().text.size();
+		out.push_back(std::move(m_impl->events.front()));
+		m_impl->events.pop_front();
+	}
+	m_impl->waiting_bytes -= bytes;
 	return out;
 }
 

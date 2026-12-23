@@ -66,6 +66,7 @@ http://mozilla.org/MPL/2.0/.
 #endif
 
 #include "rendering/common/watersurroundings.h"
+#include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
 #ifdef _WIN32
@@ -1569,6 +1570,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		}
 		return -1;
 	}
+	// the server of --host, and whether --insecure-ws was given: put together once all is read, in whichever order it came
+	network::ServerAddress multiplayerserver;
+	bool insecurews{false};
 	if (testcommandline.timeout.has_value())
 	{
 		Global.test.timeout = *testcommandline.timeout;
@@ -1733,49 +1737,23 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				std::cerr << "--host requires a server IP, domain, or ws:// / wss:// URL" << std::endl;
 				return -1;
 			}
-			std::string raw_host = Argv[++i];
-			bool scheme_explicit = false;
-			if (raw_host.rfind("wss://", 0) == 0)
+			auto const address{network::parse_server_address(Argv[++i])};
+			if (false == address.has_value())
 			{
-				Global.multiplayer.use_tls = true;
-				scheme_explicit = true;
-				raw_host.erase(0, 6);
+				std::cerr << "invalid --host value" << std::endl;
+				return -1;
 			}
-			else if (raw_host.rfind("ws://", 0) == 0)
+			multiplayerserver = *address;
+			if (address->port)
 			{
-				Global.multiplayer.use_tls = false;
-				scheme_explicit = true;
-				raw_host.erase(0, 5);
+				Global.multiplayer.port = *address->port;
 			}
-			auto const slash_pos = raw_host.find('/');
-			if (slash_pos != std::string::npos)
-			{
-				raw_host.resize(slash_pos);
-			}
-			auto const colon_pos = raw_host.rfind(':');
-			if (colon_pos != std::string::npos && raw_host.find(']') == std::string::npos)
-			{
-				try
-				{
-					int const parsedport{std::stoi(raw_host.substr(colon_pos + 1))};
-					if (parsedport >= 1 && parsedport <= 65535)
-					{
-						Global.multiplayer.port = static_cast<uint16_t>(parsedport);
-						raw_host.resize(colon_pos);
-					}
-				}
-				catch (...) {}
-			}
-			if (!scheme_explicit && (raw_host == "127.0.0.1" || raw_host == "localhost" || raw_host == "::1"))
-			{
-				Global.multiplayer.use_tls = false;
-			}
-			Global.multiplayer.host = std::move(raw_host);
-			Global.multiplayer.enabled = !Global.multiplayer.host.empty();
+			Global.multiplayer.host = address->host;
+			Global.multiplayer.enabled = true;
 		}
 		else if (token == "--insecure-ws")
 		{
-			Global.multiplayer.use_tls = false;
+			insecurews = true;
 		}
 		else if (token == "--port")
 		{
@@ -1837,6 +1815,13 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	if (Global.multiplayer.enabled)
 	{
+		auto const tls{network::uses_tls(multiplayerserver, insecurews)};
+		if (false == tls.has_value())
+		{
+			std::cerr << "--host: ws:// to another machine sends the password unencrypted; use wss://, or add --insecure-ws if that is what you want" << std::endl;
+			return -1;
+		}
+		Global.multiplayer.use_tls = *tls;
 		if (!Global.multiplayer.pass_file.empty())
 		{
 			std::ifstream pf(Global.multiplayer.pass_file);
@@ -1856,6 +1841,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		else if (char const *env_pass = std::getenv("EU07_MP_PASS"); env_pass != nullptr && env_pass[0] != '\0')
 		{
 			Global.multiplayer.password = env_pass;
+			// not for the programs started from here, nor for the environment in a crash dump
+#ifdef _WIN32
+			_putenv_s("EU07_MP_PASS", "");
+#else
+			unsetenv("EU07_MP_PASS");
+#endif
 		}
 		if (Global.multiplayer.login.empty())
 		{

@@ -19,6 +19,7 @@ namespace physics
 
 void Vehicle::FollowRemote(RemoteState const &State)
 {
+	followsRemote = true;
 	SetV(State.speed);
 	Vel = std::abs(State.speed) * 3.6;
 	for (auto const end : VehicleEnds)

@@ -118,7 +118,35 @@ struct mp_server_message
 };
 
 std::string ensure_utf8(std::string_view input);
+// a text from the network as one line for the player and the log: without control characters, without those that turn the direction
+// of the text or aren't drawn, one space for any run of blank ones, at most so many bytes
+std::string clean_text(std::string_view text, size_t max_bytes);
+// clean_text() of a login. without square brackets, which mark the messages of the system and of the dispatchers in the chat
+std::string clean_login(std::string_view login);
+// a path of a file of the game data below its folder: it can't leave the folder, nor say anything else to the parser it's given to
 bool is_safe_relative_path(std::string_view path);
+
+enum class ServerScheme
+{
+	none,
+	ws,
+	wss
+};
+
+// a server as given with --host: [ws://|wss://]host[:port], an IPv6 address with a port or a scheme in []
+struct ServerAddress
+{
+	ServerScheme scheme{ServerScheme::none};
+	std::string host;
+	std::optional<uint16_t> port;
+};
+
+std::optional<ServerAddress> parse_server_address(std::string_view text);
+bool is_loopback_host(std::string_view host);
+// whether the connection is encrypted; none when it wouldn't be, with a server on another machine and --insecure-ws not given: the
+// password would go in the open
+std::optional<bool> uses_tls(ServerAddress const &address, bool insecure_allowed);
+
 // the lights of a model a dispatcher can set (TAnimModel, iMaxNumLights)
 constexpr int dispatcherLightCount{8};
 bool is_finite_vec3(glm::dvec3 const &v) noexcept;

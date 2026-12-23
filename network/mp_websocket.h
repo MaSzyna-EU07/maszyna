@@ -38,6 +38,9 @@ struct ws_event
 
 std::string compute_ws_accept_key(std::string_view client_key);
 bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept);
+// what is wrong with the frame of the server which starts with these two bytes, null when nothing is; fragmented: a message has
+// begun and goes on
+char const *ws_frame_error(uint8_t first, uint8_t second, bool fragmented) noexcept;
 
 class mp_websocket
 {
@@ -51,7 +54,8 @@ public:
 	void connect(std::string host, uint16_t port, bool use_tls = true);
 	void disconnect();
 	void send_text(std::string text);
-	std::vector<ws_event> poll_events();
+	// what came, in order; of what takes more than max_bytes the rest stays for the next call
+	std::vector<ws_event> poll_events(size_t max_bytes);
 
 	bool is_connected() const noexcept { return m_connected.load(std::memory_order_relaxed); }
 	// whether this build can connect to wss:// (Windows: WinHTTP; elsewhere: OpenSSL, CMake option WITH_MULTIPLAYER_OPENSSL).

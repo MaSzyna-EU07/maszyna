@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "world/Track.h"
 
+#include <cmath>
+
 namespace {
 
 // takes the vehicle off the list of the track it's on, if it's on it
@@ -47,6 +49,32 @@ bool TDynamicObject::PlaceAxles(std::array<AxlePlace, 2> const &Places)
     // the gaps between the couplers and the searches for neighbours go by it
     physics->SetLoc({-vPosition.x, vPosition.z, vPosition.y});
     return true;
+}
+
+TDynamicObject::PlacesFit TDynamicObject::FitOf(std::array<AxlePlace, 2> const &Places, glm::dvec3 const &Position, glm::dvec3 const &Front)
+{
+    using enum PlacesFit;
+    constexpr double nearest{1.0}; // [m]
+    constexpr double farthest{5.0}; // [m]
+    // probes aren't counted on the tracks they are put on
+    std::array<TTrackFollower, 2> axles;
+    for (std::size_t index = 0; index < axles.size(); ++index)
+    {
+        axles[index].MakeProbe(nullptr, nullptr);
+        if (false == axles[index].Place(Places[index]))
+        {
+            return elsewhere;
+        }
+    }
+    glm::dvec3 const between{axles[0].pPosition - axles[1].pPosition};
+    auto const distance{glm::length(between)};
+    glm::dvec3 const apart{Position - 0.5 * (axles[0].pPosition + axles[1].pPosition)};
+    if (distance < 0.1 || distance > 40.0 || false == (glm::length(apart) <= farthest))
+    {
+        return elsewhere;
+    }
+    glm::dvec3 const along{between / distance};
+    return (glm::length(apart) <= nearest && glm::dot(Front, along) >= 0.998) ? exact : beside;
 }
 
 void TDynamicObject::LiftAxles()

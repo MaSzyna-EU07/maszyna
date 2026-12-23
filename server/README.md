@@ -33,6 +33,8 @@ npm test
 
 Players on Linux and macOS can connect to `wss://` only with a game built with the CMake option `WITH_MULTIPLAYER_OPENSSL=ON`
 (off by default, so the packaged builds don't need the system's OpenSSL). On Windows the game always supports `wss://`.
+To a `ws://` server on another machine the game connects only with `--insecure-ws`, as the password then goes over the
+network readable.
 
 ## Running
 

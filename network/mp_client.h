@@ -11,11 +11,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
+#include "network/mp_limits.h"
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
@@ -30,7 +33,15 @@ struct remote_player
 	std::string id;
 	std::string login;
 	std::vector<remote_vehicle_desc> consist;
+	// those of the consist whose files are here; the type of one that can't be made is emptied
+	std::vector<remote_vehicle_desc> wanted;
 	std::vector<TDynamicObject *> vehicles;
+	// of the consist before, on the tracks until the vehicles of the new one are made
+	std::vector<TDynamicObject *> leaving;
+	std::unordered_map<TDynamicObject const *, MotionCheck> motion;
+	RateLimit vehicleLimit{limits::playerVehicleRate};
+	RateLimit searchLimit{limits::trackSearchRate};
+	bool budgetTold{false};
 	std::vector<std::string> vehicle_names;
 	std::vector<std::string> missing_vehicles;
 	// the vehicles of this scenery the player drives, hidden here while they do (TDynamicObject::Hide())
@@ -82,6 +93,8 @@ public:
 	bool is_active() const noexcept { return m_running; }
 	bool is_authenticated() const noexcept { return m_authenticated; }
 	bool is_rejected() const noexcept { return m_rejected; }
+	// the password goes to another machine in the open (--insecure-ws)
+	bool is_unencrypted() const;
 	bool is_muted() const noexcept { return m_muted; }
 	bool is_dispatcher() const noexcept { return m_role == "dispatcher"; }
 	bool has_dispatchers() const noexcept { return m_dispatcher_count > 0; }
@@ -118,6 +131,12 @@ private:
 	void handle_player_state(mp_server_message const &msg);
 	void handle_radio(mp_server_message const &msg);
 	void add_system_message(std::string text);
+	// a line of the log a message from the network leads to: at most so many of them (limits::logRate)
+	void log_remote(std::string const &text, bool error = false);
+	void show_notice(std::string const &text, float seconds);
+	// the other player of this id, made if there's none yet; null for this player, and when there are too many
+	remote_player *player_with(std::string const &id);
+	void set_consist(remote_player &rp, std::vector<remote_vehicle_desc> const &consist);
 	void apply_dispatcher_changes();
 	void send_auth();
 	void send_local_consist_if_changed();
@@ -128,7 +147,8 @@ private:
 	void spawn_remote_consist(remote_player &rp);
 	void despawn_remote_consist(remote_player &rp);
 	void hide_claimed_scenery(remote_player &rp);
-	TDynamicObject *take_remote_vehicle(remote_player &rp, std::vector<TDynamicObject *> &previous, remote_vehicle_desc const &desc, remote_vehicle_state const &st);
+	TDynamicObject *take_remote_vehicle(remote_player &rp, std::vector<TDynamicObject *> &previous, remote_vehicle_desc &desc, remote_vehicle_state const &st);
+	void give_up_vehicle(remote_player &rp, remote_vehicle_desc &desc) const;
 	void park_remote_vehicle(TDynamicObject *v);
 	void update_remote_players(double dt);
 	void update_remote_player(remote_player &rp, double dt);
@@ -165,13 +185,21 @@ private:
 		float level{0.0f};
 		std::int64_t seq{0};
 	};
-	std::vector<DispatcherChange> m_dispatcherQueue;
+	std::deque<DispatcherChange> m_dispatcherQueue;
 	// the number of the last change of the dispatcher run here, for the server to send those after it on a reconnect
 	std::int64_t m_lastAppliedSeq{0};
 	std::vector<std::string> m_refusedVehicles;
 	// the vehicles of the other players taken off the tracks, to be used again for one of the same kind
 	std::vector<TDynamicObject *> m_vehiclePool;
 	int m_spawnedCount{0};
+	VehicleBudget m_vehicleBudget;
+	RateLimit m_vehicleLimit{limits::vehicleRate};
+	RateLimit m_radioCallLimit{limits::radioCallRate};
+	RateLimit m_radioMessageLimit{limits::radioMessageRate};
+	RateLimit m_radioStopLimit{limits::radioStopRate};
+	RateLimit m_noticeLimit{limits::noticeRate};
+	RateLimit m_logLimit{limits::logRate};
+	std::unordered_set<std::string> m_radioSounds; // the files of the radio messages played
 };
 
 } // namespace network

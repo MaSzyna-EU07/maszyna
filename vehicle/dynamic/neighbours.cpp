@@ -307,6 +307,9 @@ TDynamicObject::ABuFindObject( int &Foundcoupler, double &Distance, TTrack const
         if( InLine && offTrackBeside( *this, *dynamic ) ) {
             continue;
         }
+        if( InLine && false == dynamic->Collides() ) {
+            continue;
+        }
         if( byway && passes_by( *dynamic, Path, dynamic->path_on( Track ) ) ) {
             continue;
         }

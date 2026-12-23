@@ -7,6 +7,7 @@
 #include "world/TrkFoll.h"
 
 #include <array>
+#include <limits>
 #include <string>
 
 // the axles of a vehicle put at given places and taken off again (vehicle/dynamic/trackplace.cpp), as the vehicles of the other
@@ -118,4 +119,34 @@ TEST_CASE("remote occupancy: a hidden vehicle is counted out, and back where it 
 	vehicle.LiftAxles();
 	CHECK(line.counts() == counts{0, 0, 0});
 	test::take_journal();
+}
+
+TEST_CASE("remote occupancy: the axles sent have to be where the body is")
+{
+	test::reset_engine();
+	Line line;
+	using enum TDynamicObject::PlacesFit;
+	using counts = std::array<int, 3>;
+	glm::dvec3 const front{0.0, 0.0, 1.0};
+	auto const places{at(line.first, 40.0, line.first, 30.0)};
+
+	CHECK(TDynamicObject::FitOf(places, {0.0, 0.0, 35.0}, front) == exact);
+	CHECK(TDynamicObject::FitOf(places, {0.5, 0.0, 35.0}, front) == exact);
+	// beside the track, as a car on a road or a vehicle off the rails, or facing elsewhere: drawn, but in no collision
+	CHECK(TDynamicObject::FitOf(places, {3.0, 0.0, 35.0}, front) == beside);
+	CHECK(TDynamicObject::FitOf(places, {0.0, 0.0, 35.0}, {1.0, 0.0, 0.0}) == beside);
+	CHECK(TDynamicObject::FitOf(places, {0.0, 0.0, 35.0}, -front) == beside);
+	// a section occupied away from the place the train is drawn at
+	CHECK(TDynamicObject::FitOf(at(line.last, 40.0, line.last, 30.0), {0.0, 0.0, 35.0}, front) == elsewhere);
+	CHECK(TDynamicObject::FitOf(places, {0.0, 0.0, 50.0}, front) == elsewhere);
+	// one axle far off, both at one point, on no track, and a place that isn't one
+	CHECK(TDynamicObject::FitOf(at(line.first, 60.0, line.first, 10.0), {0.0, 0.0, 35.0}, front) == elsewhere);
+	CHECK(TDynamicObject::FitOf(at(line.last, 60.0, line.first, 4.0), {0.0, 0.0, 96.0}, front) == elsewhere);
+	CHECK(TDynamicObject::FitOf(at(line.first, 35.0, line.first, 35.0), {0.0, 0.0, 35.0}, front) == elsewhere);
+	CHECK(TDynamicObject::FitOf(at(nullptr, 40.0, line.first, 30.0), {0.0, 0.0, 35.0}, front) == elsewhere);
+	CHECK(TDynamicObject::FitOf(places, glm::dvec3{std::numeric_limits<double>::quiet_NaN()}, front) == elsewhere);
+
+	// looking changes nothing on the tracks
+	CHECK(line.counts() == counts{0, 0, 0});
+	CHECK(test::take_journal().empty());
 }

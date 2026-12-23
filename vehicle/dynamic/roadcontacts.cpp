@@ -42,7 +42,7 @@ namespace
 // vehicle off the track, meets the others in update_off_track_contacts()
 bool onItsTrack(TDynamicObject const &vehicle)
 {
-	return vehicle.bEnabled && (vehicle.physics->CategoryFlag & 3) != 0 && false == vehicle.physics->OffTrack.active() && false == vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed);
+	return vehicle.bEnabled && vehicle.Collides() && (vehicle.physics->CategoryFlag & 3) != 0 && false == vehicle.physics->OffTrack.active() && false == vehicle.physics->DamageFlag.HasAll(VehicleDamage::derailed);
 }
 
 // coupled to each other, or the neighbours the search along the track found: their ends meet, in the collisions of

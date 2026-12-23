@@ -51,6 +51,11 @@ bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *
 	{
 		return false;
 	}
+	if (followsRemote || ConnectTo->followsRemote)
+	{
+		// the vehicle of another player isn't moved by the forces here: coupled to it, a train would be torn off wherever it's sent
+		return false;
+	}
 
 	auto &thiscoupler{Couplers[ConnectNo]};
 	auto const otherend{ConnectToNr != 2 ? ConnectToNr : thiscoupler.ConnectedNr};

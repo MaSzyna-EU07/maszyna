@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include "network/mp_limits.h"
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
@@ -36,7 +37,7 @@ TEST_CASE("mp_protocol: is_safe_relative_path validates paths")
 	CHECK_FALSE(network::is_safe_relative_path("radio/LPT9.wav"));
 	CHECK(network::is_safe_relative_path("pkp/console"));
 	CHECK(network::is_safe_relative_path("com10/eu07"));
-	CHECK(network::is_safe_relative_path("pkp/com0"));
+	CHECK_FALSE(network::is_safe_relative_path("pkp/com0"));
 }
 
 TEST_CASE("mp_protocol: orthonormalize_basis handles degenerate and valid axes")
@@ -206,4 +207,206 @@ TEST_CASE("mp_websocket: RFC 6455 Sec-WebSocket-Accept verification")
 	    "HTTP/1.1 101 Switching Protocols\r\n"
 	    "Sec-WebSocket-Accept: wrong==\r\n\r\n";
 	CHECK_FALSE(network::verify_ws_handshake_response(bad_hdr, accept));
+}
+
+TEST_CASE("mp_protocol: a path says nothing else to the file system or to the parser of the data files")
+{
+	// a space, a comma or a bracket would start another word in the line the .mmd is read by: an include of any file
+	for (char const *path : {"skin end include x/secret.txt end", "skin\tend", "a,b", "a;b", "{a}", "(p3)", "a\nb", "a%s", "$HOME/a", "a`b", "end include .. /x"})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(network::is_safe_relative_path(path));
+	}
+	// other computers and web pages: opening a UNC path sends the hash of the user's Windows password there
+	for (char const *path : {"\\\\server\\share\\x", "//server/share/x", "a\\\\server\\x", "http://server/x", "file:///c:/x", "\\\\?\\C:\\x", "x/", "x\\"})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(network::is_safe_relative_path(path));
+	}
+	// Windows drops the dots and the spaces at the end of a name
+	for (char const *path : {"a/.. /b", "a/..", "a/...", "a./b", ".", "a/./b", "a.", "CONIN$", "con.wav", "a/aux"})
+	{
+		CAPTURE(path);
+		CHECK_FALSE(network::is_safe_relative_path(path));
+	}
+	// bytes no name of the game data has, and the conversion of the names on Windows can fail on
+	CHECK_FALSE(network::is_safe_relative_path("a\xC2\x81"));
+	CHECK_FALSE(network::is_safe_relative_path(std::string("a\0b", 3)));
+	CHECK_FALSE(network::is_safe_relative_path(std::string(257, 'a')));
+	// names there are in the data
+	for (char const *path : {"EP09-023'12", "pkp/303e_v1", "[1007]36wea_f1000.wav", "20786_203e_reverser_+0_1.wav", "!hamulce-su46.wav", "436w_m&l", "sounds\\radio\\x.ogg", "104E.v2/x"})
+	{
+		CAPTURE(path);
+		CHECK(network::is_safe_relative_path(path));
+	}
+}
+
+TEST_CASE("mp_protocol: a text for the player is one line with nothing hidden in it")
+{
+	CHECK(network::clean_text("a\nb\r\n\tc", 100) == "a b c");
+	CHECK(network::clean_text(std::string("a\0b\x1B[31mc\x7F", 9), 100) == "ab[31mc");
+	// the direction turned over, a zero width space, a line separator, a no-break space
+	CHECK(network::clean_text("a\xE2\x80\xAE"
+	                          "b\xE2\x80\x8B"
+	                          "c\xE2\x80\xA8"
+	                          "d\xC2\xA0"
+	                          "e",
+	                          100) == "abc d e");
+	CHECK(network::clean_text("   a                                   b   ", 100) == "a b");
+	CHECK(network::clean_text("Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87", 100) == "Za\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87");
+	// never cut in the middle of a letter
+	CHECK(network::clean_text("a\xC5\xBC", 2) == "a");
+	CHECK(network::clean_text("a\xC5\xBC", 3) == "a\xC5\xBC");
+	CHECK_NOTHROW(nlohmann::json(network::clean_text("\xF0\x9F", 100)).dump());
+	CHECK_NOTHROW(nlohmann::json(network::clean_text("\xFF\xFE", 100)).dump());
+}
+
+TEST_CASE("mp_protocol: a login can't pass for the system or a dispatcher in the chat")
+{
+	CHECK(network::clean_login("[SYSTEM] ") == "(SYSTEM)");
+	CHECK(network::clean_login("[Dyzurny] Jan") == "(Dyzurny) Jan");
+	CHECK(network::clean_login(std::string(500, 'x')).size() == network::limits::loginBytes);
+	auto const chat = network::parse_server_message(R"({"type":"chat","login":"Jan\n[SYSTEM]","text":"a\n[SYSTEM] b","role":"driver"})");
+	REQUIRE(chat.has_value());
+	CHECK(chat->login == "Jan (SYSTEM)");
+	CHECK(chat->text == "a [SYSTEM] b");
+	CHECK_FALSE(network::parse_server_message(R"({"type":"chat","login":"Jan","text":"\u200b\n"})").has_value());
+}
+
+TEST_CASE("mp_protocol: what a message holds is limited before it's kept")
+{
+	// deep and wide ones, below the limit of the size
+	CHECK_FALSE(network::parse_server_message(std::string(1'000'000, '[')).has_value());
+	auto const nested = [](int const depth) { return R"({"type":"pong","x":)" + std::string(depth, '[') + std::string(depth, ']') + "}"; };
+	CHECK(network::parse_server_message(nested(5)).has_value());
+	CHECK_FALSE(network::parse_server_message(nested(100)).has_value());
+	std::string wide = R"({"type":"pong","x":[0)";
+	for (std::size_t i = 0; i < network::limits::jsonValues; ++i)
+	{
+		wide += ",0";
+	}
+	CHECK_FALSE(network::parse_server_message(wide + "]}").has_value());
+
+	auto const many = [](std::string const &item, int const count) {
+		std::string items;
+		for (int i = 0; i < count; ++i)
+		{
+			items += (i > 0 ? "," : "") + item;
+		}
+		return "[" + items + "]";
+	};
+	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":)" + many(R"({"basedir":"a","typename":"b"})", 200) + "}");
+	REQUIRE(consist.has_value());
+	CHECK(consist->consist.size() == network::limits::vehiclesPerConsist);
+	auto const players = network::parse_server_message(R"({"type":"auth_ok","players":)" + many(R"({"playerId":"p1"})", 200) + "}");
+	REQUIRE(players.has_value());
+	CHECK(players->players.size() == network::limits::players);
+	auto const refused = network::parse_server_message(R"({"type":"consist_rejected","vehicles":)" + many(R"("a\nb")", 200) + "}");
+	REQUIRE(refused.has_value());
+	CHECK(refused->rejected_vehicles.size() == network::limits::vehiclesPerConsist);
+	CHECK(refused->rejected_vehicles[0] == "a b");
+}
+
+TEST_CASE("mp_protocol: whole numbers beyond the signed 64 bits don't turn negative")
+{
+	auto const event = network::parse_server_message(R"({"type":"dispatcher_event","event":"e","seq":18446744073709551615})");
+	REQUIRE(event.has_value());
+	CHECK(event->seq == 0);
+	auto const large = network::parse_server_message(R"({"type":"dispatcher_event","event":"e","seq":9223372036854775807})");
+	REQUIRE(large.has_value());
+	CHECK(large->seq == 0);
+	auto const count = network::parse_server_message(R"({"type":"dispatcher_presence","count":-5})");
+	REQUIRE(count.has_value());
+	CHECK(count->dispatcher_count == 0);
+	// cut to 32 bits this would be the light 1
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_light","model":"m","index":4294967297,"level":1})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_light","model":"m","index":18446744073709551615,"level":1})").has_value());
+}
+
+TEST_CASE("mp_protocol: places and axes out of reach are dropped")
+{
+	auto const state = [](std::string const &pos, std::string const &front) {
+		return network::parse_server_message(R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":)" + pos + R"(,"front":)" + front + R"(,"up":[0,1,0],"left":[1,0,0]}]})");
+	};
+	auto const kept = [&state](std::string const &pos, std::string const &front) {
+		auto const message = state(pos, front);
+		return message.has_value() && message->states.size() == 1;
+	};
+	CHECK(kept("[1,2,3]", "[0,0,1]"));
+	CHECK_FALSE(kept("[1e300,2,3]", "[0,0,1]"));
+	CHECK_FALSE(kept("[1,2,-1000001]", "[0,0,1]"));
+	CHECK_FALSE(kept("[1,2,3]", "[0,0,1e200]"));
+	CHECK_FALSE(kept("[1,null,3]", "[0,0,1]"));
+	CHECK_FALSE(kept("[1,2]", "[0,0,1]"));
+	// JSON has no NaN and no infinity
+	CHECK_FALSE(state("[1e999,2,3]", "[0,0,1]").has_value());
+	CHECK_FALSE(state("[NaN,2,3]", "[0,0,1]").has_value());
+	// an axis of no length gives a sound one
+	auto const zero = state("[1,2,3]", "[0,0,0]");
+	REQUIRE(zero.has_value());
+	REQUIRE(zero->states.size() == 1);
+	CHECK(glm::length(zero->states[0].front) == doctest::Approx(1.0));
+}
+
+TEST_CASE("mp_protocol: ids, names and radio messages of a strange form")
+{
+	CHECK(network::parse_server_message(R"({"type":"player_left","playerId":"3f2a-B_1"})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"player_left","playerId":"x end include y"})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"player_left","playerId":""})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_event","event":"a\nb"})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_stop","channel":3})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_call","channel":3,"call":7,"pos":[0,0,0]})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_msg","channel":3,"sound":"\\\\server\\share\\a.wav","pos":[0,0,0]})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_msg","channel":3,"sound":"a { soundmain b }","pos":[0,0,0]})").has_value());
+	// not UTF-8
+	CHECK_FALSE(network::parse_server_message("{\"type\":\"chat\",\"login\":\"a\",\"text\":\"\xFF\"}").has_value());
+	auto const consist = network::parse_server_message(R"({"type":"player_consist","playerId":"p1","vehicles":[{"basedir":"a","typename":"b","skin":"x end include ../../y end"}]})");
+	REQUIRE(consist.has_value());
+	REQUIRE(consist->consist.size() == 1);
+	CHECK(consist->consist[0].skin.empty());
+}
+
+TEST_CASE("mp_protocol: the server given with --host")
+{
+	using network::ServerScheme;
+	auto const full = network::parse_server_address("wss://example.com:443/path");
+	REQUIRE(full.has_value());
+	CHECK(full->scheme == ServerScheme::wss);
+	CHECK(full->host == "example.com");
+	CHECK(full->port.value_or(0) == 443);
+	auto const bare = network::parse_server_address("example.com");
+	REQUIRE(bare.has_value());
+	CHECK(bare->scheme == ServerScheme::none);
+	CHECK_FALSE(bare->port.has_value());
+	auto const six = network::parse_server_address("ws://[::1]:42400");
+	REQUIRE(six.has_value());
+	CHECK(six->host == "::1");
+	CHECK(six->port.value_or(0) == 42400);
+	CHECK(network::parse_server_address("::1").has_value());
+	for (char const *text : {"", "ws://", "a:0", "a:70000", "a:", "a:12x", "[::1", "a\r\nX-Header: b", "a b", "wss://a@b"})
+	{
+		CAPTURE(text);
+		CHECK_FALSE(network::parse_server_address(text).has_value());
+	}
+}
+
+TEST_CASE("mp_protocol: the password doesn't leave the computer unencrypted unless asked for")
+{
+	// 1 encrypted, 0 not, -1 refused
+	auto const tls = [](char const *text, bool const insecure) {
+		auto const result = network::uses_tls(network::parse_server_address(text).value(), insecure);
+		return result.has_value() ? static_cast<int>(*result) : -1;
+	};
+	CHECK(tls("example.com", false) == 1);
+	CHECK(tls("wss://example.com", false) == 1);
+	CHECK(tls("localhost", false) == 0);
+	CHECK(tls("ws://127.0.0.1:42400", false) == 0);
+	CHECK(tls("ws://[::1]", false) == 0);
+	CHECK(tls("ws://example.com", false) == -1);
+	CHECK(tls("ws://127.0.0.1.example.com", false) == -1);
+	CHECK(tls("ws://example.com", true) == 0);
+	CHECK(tls("example.com", true) == 0);
+	// what was asked for as encrypted stays so
+	CHECK(tls("wss://example.com", true) == 1);
+	CHECK(tls("wss://localhost", true) == 1);
 }

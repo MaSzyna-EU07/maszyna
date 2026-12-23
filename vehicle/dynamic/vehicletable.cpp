@@ -1350,7 +1350,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
     std::vector<std::size_t> offtrack;
     parallel_checks::InOrder( offtrack, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &places ) {
         for( auto index { first }; index < last; ++index ) {
-            if( m_items[ index ]->bEnabled && m_items[ index ]->physics->OffTrack.active() ) {
+            if( m_items[ index ]->bEnabled && m_items[ index ]->Collides() && m_items[ index ]->physics->OffTrack.active() ) {
                 places.push_back( index );
             }
         } } );
@@ -1368,7 +1368,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
         auto const reach { std::hypot( print.half_length, print.half_width ) };
         for( std::size_t otherplace = 0; otherplace < m_items.size(); ++otherplace ) {
             auto *other { m_items[ otherplace ] };
-            if( otherplace == place || false == other->bEnabled ) {
+            if( otherplace == place || false == other->bEnabled || false == other->Collides() ) {
                 continue;
             }
             // each pair of two off the track once
@@ -1477,6 +1477,7 @@ namespace {
 bool on_rails( TDynamicObject const &Vehicle ) {
 
     return Vehicle.bEnabled
+        && Vehicle.Collides()
         && TestFlag( Vehicle.physics->CategoryFlag, 1 )
         && ( false == Vehicle.physics->OffTrack.active() );
 }

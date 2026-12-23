@@ -2027,6 +2027,7 @@ class Vehicle
 	void KeepRemoteSupplied();
 
   private:
+	bool followsRemote{false}; // FollowRemote(): nothing is coupled to it
 	// the state and the definition no code outside the vehicle uses
 	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())
 	int dieselGovernorPosition() const;

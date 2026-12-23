@@ -1161,9 +1161,20 @@ public:
         return Show(); }
     bool IsHidden() const {
         return hidden; }
+    // how the Places of the axles fit a body at the Position facing the Front: on them, beside them (a vehicle beside its track,
+    // on a road or off the rails), or elsewhere. nothing is put on the tracks
+    enum class PlacesFit { exact, beside, elsewhere };
+    static PlacesFit FitOf( std::array<AxlePlace, 2> const &Places, glm::dvec3 const &Position, glm::dvec3 const &Front );
+    // whether the vehicle takes part in the collisions: the others go through one of another player which isn't known to be
+    // where it is (network::MotionCheck)
+    bool Collides() const {
+        return collides; }
+    void SetCollides( bool const State ) {
+        collides = State; }
 private:
     void move_remote_pantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
     bool hidden { false };
+    bool collides { true };
     std::array<AxlePlace, 2> hiddenPlaces {};
 public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
