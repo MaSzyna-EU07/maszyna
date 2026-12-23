@@ -504,7 +504,7 @@ void editor_mode::nmt_path_places(TTrack *track, std::size_t const path, double 
 		// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
 		// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
 		// and the ground between them sinks under the foot by a few centimetres up to a dozen
-		result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
+		result.emplace_back(at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track));
 	}
 }
 
@@ -3779,12 +3779,12 @@ std::vector<editor_track::route_span> editor_mode::nmt_line_fit::exits() const
 {
 	auto const &profile{mode.m_profile};
 	std::vector<editor_track::route_span> exits;
-	exits.emplace_back(editor_track::route_span{profile.route.spans.front().track, profile.route.spans.front().path, false == profile.route.spans.front().forward});
-	exits.emplace_back(editor_track::route_span{profile.route.spans.back().track, profile.route.spans.back().path, profile.route.spans.back().forward});
+	exits.emplace_back(profile.route.spans.front().track, profile.route.spans.front().path, false == profile.route.spans.front().forward);
+	exits.emplace_back(profile.route.spans.back().track, profile.route.spans.back().path, profile.route.spans.back().forward);
 	for (auto const &span : profile.route.spans)
 		if (span.track->eType == tt_Switch && span.track->m_paths.size() >= 2)
 			for (auto const outward : {true, false})
-				exits.emplace_back(editor_track::route_span{span.track, 1 - span.path, outward});
+				exits.emplace_back(span.track, 1 - span.path, outward);
 	return exits;
 }
 
@@ -3810,7 +3810,7 @@ void editor_mode::nmt_line_fit::lead_on(walk const &step, editor_track::continua
 		return;
 	}
 	auto const length{length_of(*next.track, next.path)};
-	open.emplace_back(walk{next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length)});
+	open.emplace_back(next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length));
 	if (false == next.forward && next.track->eType == tt_Switch && frog_beside(*next.track, next.path))
 		open.emplace_back(walk{{next.track, 1 - next.path, true}, step.between, step.bending});
 }
@@ -3976,7 +3976,7 @@ void editor_mode::nmt_line_fit::crossings_in(std::vector<laid_point> const &cell
 		// where the axes meet
 		auto const here{cross_of(offset, other) / sine};
 		auto const there{cross_of(offset, along) / sine};
-		found.emplace_back(crossing{sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along});
+		found.emplace_back(sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along);
 	}
 }
 

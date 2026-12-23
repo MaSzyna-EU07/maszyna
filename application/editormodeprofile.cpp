@@ -749,7 +749,7 @@ std::vector<profile::pvi> editor_mode::profile_joining::joined_points()
 	else
 		line.front().chainage = 0.0;
 	if (line.back().chainage < length - 0.5)
-		line.emplace_back(profile::pvi{length, end.value_or(samples.back().position.y)});
+		line.emplace_back(length, end.value_or(samples.back().position.y));
 	else
 		line.back().chainage = length;
 	line.front().radius = 0.0;
@@ -1879,7 +1879,7 @@ void editor_mode::profile_check()
 	std::vector<mark> marks;
 	for (auto *index : {&state.selected, &state.dragging, &state.curve_grip})
 		if (*index >= 0 && *index < static_cast<int>(points.size()))
-			marks.emplace_back(mark{index, points[*index].chainage, points[*index].joint});
+			marks.emplace_back(index, points[*index].chainage, points[*index].joint);
 	profile::complete(state.line, state.context);
 	for (auto const &mark : marks)
 	{
