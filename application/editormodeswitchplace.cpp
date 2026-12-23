@@ -1467,8 +1467,8 @@ bool editor_mode::shape_slip(editor_track::straight const &Line, editor_track::s
 {
 	bool const plain{Shape.type == "Skrz"};
 	auto const *gauged{Line.tracks.front()};
-	auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
-	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, Angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, blade.first, blade.second)};
+	auto const [bladestretch, bladeangle]{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
+	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, Angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, bladestretch, bladeangle)};
 	curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
 	auto half{plain ? Shape.a : curve.tangent()};
 	if (plain && half > Available)
@@ -1641,10 +1641,10 @@ void take_cut_back(std::vector<std::pair<TTrack *, editor_track::state>> const &
 {
 	for (auto *track : created)
 		editor_track::retire(*track);
-	for (auto const &entry : states)
+	for (auto const &[track, state] : states)
 	{
-		editor_track::apply(*entry.first, entry.second);
-		editor_track::commit({entry.first});
+		editor_track::apply(*track, state);
+		editor_track::commit({track});
 	}
 	for (auto *track : removed)
 	{
@@ -1932,8 +1932,8 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 	auto const oldhalf{glm::distance(plan_of(a.point), crossing)};
 	slip.crossing = crossing;
 	slip.oldhalf = oldhalf;
-	auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
-	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, angle, 0.5 * std::abs(switches[0]->fTrackWidth) + switches[0]->rail_dimensions().head + 0.002, blade.first, blade.second)};
+	auto const [bladestretch, bladeangle]{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
+	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, angle, 0.5 * std::abs(switches[0]->fTrackWidth) + switches[0]->rail_dimensions().head + 0.002, bladestretch, bladeangle)};
 	curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
 	auto const full{curve.tangent()};
 	auto half{full};
@@ -2685,8 +2685,8 @@ bool editor_mode::plan_curved_slip(editor_track::switch_template const &Shape, i
 		return false;
 	auto const *gauged{tool.frame_tracks.front()};
 	auto const angle{std::atan(1.0 / (Shape.ratio > 0.0 ? Shape.ratio : 9.0))};
-	auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
-	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, blade.first, blade.second)};
+	auto const [bladestretch, bladeangle]{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
+	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, bladestretch, bladeangle)};
 	curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
 	auto const half{curve.tangent()};
 	auto const total{tool.frame.back().station};

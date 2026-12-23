@@ -365,10 +365,10 @@ namespace
         if (ground_held <= ground_limit)
             return;
         std::vector<std::uint64_t> ages;
-        for (auto const &record : ground_shapes)
-            ages.emplace_back(record.second.used);
-        for (auto const &record : ground_models)
-            ages.emplace_back(record.second.used);
+        for (auto const &[key, record] : ground_shapes)
+            ages.emplace_back(record.used);
+        for (auto const &[key, record] : ground_models)
+            ages.emplace_back(record.used);
         std::ranges::sort(ages);
         // the older half goes, except for what the current question needed
         auto const threshold = std::min(ages[ages.size() / 2], ground_question - 1);
@@ -397,8 +397,8 @@ namespace
     // forgets the meshes of the shapes, whose geometry can be changed in place (terrain being sculpted)
     void forget_ground_shapes()
     {
-        for (auto const &record : ground_shapes)
-            ground_held -= record.second.mesh.size();
+        for (auto const &[key, record] : ground_shapes)
+            ground_held -= record.mesh.size();
         ground_shapes.clear();
     }
 
@@ -1608,11 +1608,11 @@ void editor_mode::settle_selection()
 void editor_mode::retire_models()
 {
     // models replaced after changes of includes are destroyed once the renderer can't have them among its pick candidates
-    for (auto &retired : m_retired)
+    for (auto &[model, frames] : m_retired)
     {
-        if (--retired.second <= 0)
+        if (--frames <= 0)
         {
-            simulation::Instances.purge(retired.first);
+            simulation::Instances.purge(model);
         }
     }
     std::erase_if(m_retired, [](std::pair<TAnimModel *, int> const &Retired) { return Retired.second <= 0; });
@@ -3532,12 +3532,12 @@ void editor_mode::add_chunks_around(int const Count)
 {
     if (false == ensure_terrain())
         return;
-    auto const centre = heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z);
+    auto const [centrex, centrez] = heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z);
     auto const first = -(Count - 1) / 2;
     int made = 0;
     for (int dz = 0; dz < Count; ++dz)
         for (int dx = 0; dx < Count; ++dx)
-            if (add_chunk_from_ground({centre.first + first + dx, centre.second + first + dz}, m_terrain_spacing))
+            if (add_chunk_from_ground({centrex + first + dx, centrez + first + dz}, m_terrain_spacing))
                 ++made;
     m_terrain_status = format(STR_C("%d chunks made"), made);
 }
@@ -3800,10 +3800,10 @@ namespace
             auto const &t = triangles[i];
             // a triangle which only touches the edge of a chunk gives it nothing but the edge, which the chunk on the other side has
             auto const margin{1e-3};
-            auto const low{heightmap::chunk_at(std::min({t[0].x, t[1].x, t[2].x}) + margin, std::min({t[0].z, t[1].z, t[2].z}) + margin)};
-            auto const high{heightmap::chunk_at(std::max({t[0].x, t[1].x, t[2].x}) - margin, std::max({t[0].z, t[1].z, t[2].z}) - margin)};
-            for (int x = low.first; x <= high.first; ++x)
-                for (int z = low.second; z <= high.second; ++z)
+            auto const [lowx, lowz]{heightmap::chunk_at(std::min({t[0].x, t[1].x, t[2].x}) + margin, std::min({t[0].z, t[1].z, t[2].z}) + margin)};
+            auto const [highx, highz]{heightmap::chunk_at(std::max({t[0].x, t[1].x, t[2].x}) - margin, std::max({t[0].z, t[1].z, t[2].z}) - margin)};
+            for (int x = lowx; x <= highx; ++x)
+                for (int z = lowz; z <= highz; ++z)
                     buckets[{x, z}].push_back(i);
         }
         return buckets;
@@ -3877,8 +3877,8 @@ namespace
     std::vector<std::pair<std::size_t, std::uint16_t>> chunk_ranking(std::map<std::uint16_t, std::size_t> const &counts)
     {
         std::vector<std::pair<std::size_t, std::uint16_t>> ranking;
-        for (auto const &count : counts)
-            ranking.emplace_back(count.second, count.first);
+        for (auto const &[material, count] : counts)
+            ranking.emplace_back(count, material);
         std::ranges::sort(ranking, [](auto const &A, auto const &B) { return A.first > B.first; });
         if (ranking.size() > heightmap::max_chunk_layers)
             ranking.resize(heightmap::max_chunk_layers);
@@ -3986,12 +3986,12 @@ std::string editor_mode::convert_ground()
     auto const dropped = drop_terrain_shapes(chosen.files, handles);
     std::size_t binary = 0;
     auto const layers{ground_layers(conversion, binary)};
-    auto const erased = scene::Layers.erase_shapes(handles, &layers);
-    auto summary = format(STR_C("Ground converted: %zu chunks of heightmap terrain made, %zu shapes taken out of the scene, %zu triangle nodes go from the terrain files on save"), made, dropped, erased.first);
+    auto const [erased, unwritable] = scene::Layers.erase_shapes(handles, &layers);
+    auto summary = format(STR_C("Ground converted: %zu chunks of heightmap terrain made, %zu shapes taken out of the scene, %zu triangle nodes go from the terrain files on save"), made, dropped, erased);
     if (skipped > 0)
         summary += format(STR_C(", %zu chunks kept as there was terrain already"), skipped);
-    if (erased.second > 0)
-        summary += format(STR_C(", %zu nodes stay as their files can't be rewritten"), erased.second);
+    if (unwritable > 0)
+        summary += format(STR_C(", %zu nodes stay as their files can't be rewritten"), unwritable);
     if (binary > 0)
         summary += format(STR_C(". %zu of the files are binary (.btf) without their text: their triangles come back with the next load, until the files are taken out of the terrain directive"), binary);
     WriteLog("Editor: " + summary, logtype::generic);
@@ -4541,7 +4541,7 @@ void editor_mode::place_include(std::string const &File, int const RotationMode,
         return;
     }
     // show the models of the template right away. the rest of it comes into play when the saved scenery is loaded
-    auto const preview = simulation::State.preview_include(directive, context, layer, instance);
+    auto const [models, others] = simulation::State.preview_include(directive, context, layer, instance);
 
     EditorSnapshot snap;
     snap.instance = instance;
@@ -4550,8 +4550,8 @@ void editor_mode::place_include(std::string const &File, int const RotationMode,
     g_redo.clear();
     select_include(instance);
 
-    ui()->set_status(format(STR_C("\"%s\" placed in layer \"%s\", models shown: %d"), info.name.c_str(), scene::Layers.layer(layer).name.c_str(), static_cast<int>(preview.first)) +
-                     (preview.second > 0 ? format(STR_C(", other statements of the template, working once the scenery is saved and loaded again: %d"), static_cast<int>(preview.second)) : std::string{}));
+    ui()->set_status(format(STR_C("\"%s\" placed in layer \"%s\", models shown: %d"), info.name.c_str(), scene::Layers.layer(layer).name.c_str(), static_cast<int>(models)) +
+                     (others > 0 ? format(STR_C(", other statements of the template, working once the scenery is saved and loaded again: %d"), static_cast<int>(others)) : std::string{}));
 }
 
 bool editor_mode::drive_nearest_vehicle()
@@ -4943,10 +4943,10 @@ void editor_mode::capture_terrain()
     triangle_grid const surface(std::move(tris), lo - glm::dvec2(1.0), hi + glm::dvec2(1.0));
 
     // the chunks under the model are made where missing, then take its shape wherever it has any
-    auto const first = heightmap::chunk_at(lo.x, lo.y);
-    auto const last = heightmap::chunk_at(hi.x, hi.y);
-    for (int cz = first.second; cz <= last.second; ++cz)
-        for (int cx = first.first; cx <= last.first; ++cx)
+    auto const [firstx, firstz] = heightmap::chunk_at(lo.x, lo.y);
+    auto const [lastx, lastz] = heightmap::chunk_at(hi.x, hi.y);
+    for (int cz = firstz; cz <= lastz; ++cz)
+        for (int cx = firstx; cx <= lastx; ++cx)
             add_chunk_from_ground({cx, cz}, m_terrain_spacing);
     m_streamer.reshape(lo, hi, [&surface](double X, double Z, float &Height) {
         double y;
@@ -6596,8 +6596,8 @@ std::vector<std::pair<glm::dvec3, glm::vec3>> editor_mode::array_placements(TAni
         std::vector<glm::dvec3> points;
         points.reserve(places.size() + 1);
         points.push_back(Base.location());
-        for (auto const &place : places)
-            points.push_back(place.first);
+        for (auto const &[place, turn] : places)
+            points.push_back(place);
         std::vector<char> found;
         auto const heights = ground_heights(points, true, &found);
         if (found[0])

@@ -1700,8 +1700,8 @@ void editor_mode::gather_track_values(std::vector<TTrack *> const &Tracks, std::
 	{
 		auto values{values_of(list[i], Tracks)};
 		std::size_t applies{0};
-		for (auto const &value : values)
-			applies += static_cast<std::size_t>(value.second);
+		for (auto const &[value, count] : values)
+			applies += static_cast<std::size_t>(count);
 		cache.applies[i] = applies;
 		cache.values[i] = std::move(values);
 	}

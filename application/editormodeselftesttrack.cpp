@@ -91,9 +91,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			if (station < sweep->start() || station > sweep->end())
 				continue;
 			double top{-1000.0};
-			for (auto const &point : entry.points)
-				if (point.first < entry.edge + 0.15)
-					top = std::max(top, point.second);
+			for (auto const &[lateral, height] : entry.points)
+				if (lateral < entry.edge + 0.15)
+					top = std::max(top, height);
 			auto const at{sweep->frame_at(station)};
 			auto const head{0.18 + sweep_node::rail_head(at.roll, definition.lateral)};
 			WriteLog(format("SELFTEST probe %s at %.0f m: edge %.3f m from the axis, its top %.3f m over the rail head (cant %.1f deg, gauge widening %.3f m, cant part %.3f m)", sweep->name().c_str(), station, entry.edge, top - head, at.roll,
@@ -123,9 +123,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 					continue;
 				auto const axis{sweep->frame_at(at)};
 				auto const height{vertex.position.y - axis.position.y - 0.18 - sweep_node::rail_head(axis.roll, definition.lateral)};
-				auto &column{columns.try_emplace(static_cast<int>(std::floor(lateral / 0.1)), std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()).first->second};
-				column.first = std::min(column.first, height);
-				column.second = std::max(column.second, height);
+				auto &[lowest, highest]{columns.try_emplace(static_cast<int>(std::floor(lateral / 0.1)), std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()).first->second};
+				lowest = std::min(lowest, height);
+				highest = std::max(highest, height);
 			}
 		std::string text;
 		for (auto const &[index, column] : columns)
@@ -762,9 +762,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			}
 			else
 				file = infra::name(binding.type);
-			auto &entry{unknown[std::string{infra::name(binding.type)} + " " + file]};
-			++entry.first;
-			entry.second = format("%.1f m", candidate.offset);
+			auto &[uses, example]{unknown[std::string{infra::name(binding.type)} + " " + file]};
+			++uses;
+			example = format("%.1f m", candidate.offset);
 		}
 		std::string text;
 		for (auto const &[name, count] : kinds)

@@ -608,10 +608,10 @@ struct track_labeller
 		auto const straight{editor_track::is_straight(track, tolerance)};
 		auto const run{row_of(track, straight)};
 		double length{0.0};
-		for (auto const &member : run)
+		for (auto const &[member, forward] : run)
 		{
-			labelled.insert(member.first);
-			length += bezier{member.first->m_paths.front()}.plan_length();
+			labelled.insert(member);
+			length += bezier{member->m_paths.front()}.plan_length();
 		}
 		if (length < 0.5)
 			return;
@@ -740,8 +740,8 @@ void editor_mode::draw_track_legend() const
 	auto const line{ImGui::GetTextLineHeightWithSpacing()};
 	auto const swatch{ImGui::GetTextLineHeight()};
 	float width{ImGui::CalcTextSize(title.c_str()).x};
-	for (auto const &row : rows)
-		width = std::max(width, swatch + 6.0f + ImGui::CalcTextSize(row.second.c_str()).x);
+	for (auto const &[colour, label] : rows)
+		width = std::max(width, swatch + 6.0f + ImGui::CalcTextSize(label.c_str()).x);
 	auto const pad{8.0f};
 	// in the bottom right corner, over the profile strip when it's open
 	auto const bottom{m_profile.strip_top > editor_ui::view_min().y + 4.0f * line ? std::min(editor_ui::view_max().y, m_profile.strip_top) : editor_ui::view_max().y};
@@ -2482,8 +2482,8 @@ void editor_mode::track_set_turn(double const Angle)
 	if (std::abs(step) < 1e-9)
 		return;
 	drag.angle += step;
-	for (auto &entry : m_track_set_joints)
-		editor_track::rotate_y(*entry.first, m_track_set_pivot, step);
+	for (auto const &[member, joints] : m_track_set_joints)
+		editor_track::rotate_y(*member, m_track_set_pivot, step);
 	for (auto const &[entryFirst, entrySecond] : m_track_set_joints)
 		editor_track::follow(*entryFirst, entrySecond);
 	m_track_dirty = true;

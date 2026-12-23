@@ -2208,8 +2208,8 @@ namespace
 bool waits_for_event(TTrack &Track)
 {
 	for (auto const index : {1, 2})
-		for (auto const &event : editor_track::events(Track, index))
-			if (false == event.first.empty() && event.second == nullptr)
+		for (auto const &[event, target] : editor_track::events(Track, index))
+			if (false == event.empty() && target == nullptr)
 				return true;
 	return false;
 }
@@ -2364,8 +2364,8 @@ using text_set = std::unordered_set<std::string, transparent_string_hash, std::e
 bool carries_records(TTrack &Track)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(Track, list))
-			if (false == event.first.empty())
+		for (auto const &[event, target] : editor_track::events(Track, list))
+			if (false == event.empty())
 				return true;
 	return false == Track.Isolated.empty();
 }
@@ -2379,8 +2379,8 @@ text_set events_on_tracks()
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carried.insert(ToLower(event.first));
+			for (auto const &[event, target] : editor_track::events(*track, list))
+				carried.insert(ToLower(event));
 	}
 	return carried;
 }
@@ -2938,8 +2938,8 @@ bool editor_mode::signal_heads(std::vector<signal_head> &Heads, bool const Wait)
 			continue;
 		auto const kind{kind_index(item.kind)};
 		std::vector<std::string> names;
-		for (auto const &aspect : item.aspect_events)
-			names.push_back(aspect.first);
+		for (auto const &[aspect, event] : item.aspect_events)
+			names.push_back(aspect);
 		// a semaphore described with its arms but not its aspects: those its arms give, Sr1 and Sr2 of the first, Sr3 of the second
 		if (names.empty() && item.arms > 0)
 		{
