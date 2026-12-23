@@ -71,14 +71,15 @@ ImU32 colour(infra::category const Category, int const Alpha = 255)
 {
 	switch (Category)
 	{
-	case infra::category::signal: return IM_COL32(255, 80, 80, Alpha);
-	case infra::category::sign: return IM_COL32(255, 220, 60, Alpha);
-	case infra::category::pole: return IM_COL32(160, 160, 255, Alpha);
-	case infra::category::catenary: return IM_COL32(80, 200, 255, Alpha);
-	case infra::category::logic: return IM_COL32(220, 120, 255, Alpha);
-	case infra::category::other: return IM_COL32(200, 200, 200, Alpha);
-	case infra::category::equipment: return IM_COL32(255, 150, 60, Alpha);
-	case infra::category::environment: return IM_COL32(110, 190, 110, Alpha);
+		using enum infra::category;
+	case signal: return IM_COL32(255, 80, 80, Alpha);
+	case sign: return IM_COL32(255, 220, 60, Alpha);
+	case pole: return IM_COL32(160, 160, 255, Alpha);
+	case catenary: return IM_COL32(80, 200, 255, Alpha);
+	case logic: return IM_COL32(220, 120, 255, Alpha);
+	case other: return IM_COL32(200, 200, 200, Alpha);
+	case equipment: return IM_COL32(255, 150, 60, Alpha);
+	case environment: return IM_COL32(110, 190, 110, Alpha);
 	}
 	return IM_COL32(200, 200, 200, Alpha);
 }
@@ -1282,14 +1283,15 @@ void editor_mode::infra_restore_state(infra::object_state const &State)
 		*binding = State.saved;
 	switch (State.saved.type)
 	{
-	case infra::kind::model: move_model(static_cast<TAnimModel *>(State.saved.node), State.location, State.angles); break;
-	case infra::kind::include:
+		using enum infra::kind;
+	case model: move_model(static_cast<TAnimModel *>(State.saved.node), State.location, State.angles); break;
+	case include:
 		if (false == State.directive.empty() && State.directive != scene::Layers.directive(State.saved.include))
 			set_include_directive(State.saved.include, State.directive);
 		break;
-	case infra::kind::traction: move_traction(static_cast<TTraction *>(State.saved.node), State.points); break;
-	case infra::kind::memcell: move_memcell(static_cast<TMemCell *>(State.saved.node), State.location); break;
-	case infra::kind::launcher: move_launcher(static_cast<TEventLauncher *>(State.saved.node), State.location); break;
+	case traction: move_traction(static_cast<TTraction *>(State.saved.node), State.points); break;
+	case memcell: move_memcell(static_cast<TMemCell *>(State.saved.node), State.location); break;
+	case launcher: move_launcher(static_cast<TEventLauncher *>(State.saved.node), State.location); break;
 	}
 }
 
