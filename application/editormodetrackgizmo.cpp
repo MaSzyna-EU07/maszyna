@@ -350,8 +350,7 @@ void editor_mode::track_gizmo_take_partners(TTrack &Track)
 	{
 		auto const &[other, theirs]{partner};
 		bool const own{other == &Track};
-		bool const fixed{own ? m_track_point.path != 0 : other->eType != tt_Normal || false == editable(*other)};
-		if (fixed)
+		if (bool const fixed{own ? m_track_point.path != 0 : other->eType != tt_Normal || false == editable(*other)}; fixed)
 		{
 			track_gizmo_fix_end(own, end, other, theirs);
 			continue;

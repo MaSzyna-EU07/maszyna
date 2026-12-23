@@ -217,8 +217,7 @@ glm::dmat4 placement_of(TAnimModel const &Instance)
 // the model of the include with the lights, else the first one
 TAnimModel *main_model(std::vector<TAnimModel *> const &Models)
 {
-	auto const lit{std::ranges::find_if(Models, [](TAnimModel const *Model) { return Model->iNumLights > 0; })};
-	if (lit != Models.end())
+	if (auto const lit{std::ranges::find_if(Models, [](TAnimModel const *Model) { return Model->iNumLights > 0; })}; lit != Models.end())
 	{
 		return *lit;
 	}
@@ -1138,8 +1137,7 @@ struct nearest_signal_path
 		{
 			bezier const curve{Track->m_paths[p]};
 			auto const low{glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3)))};
-			auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))};
-			if (glm::length(glm::max(glm::max(low - plan_of(location), plan_of(location) - high), glm::dvec2{0.0})) >= best)
+			if (auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))}; glm::length(glm::max(glm::max(low - plan_of(location), plan_of(location) - high), glm::dvec2{0.0})) >= best)
 				continue;
 			auto const distance{geometry::plan_distance(curve.point(nearest_on(*Track, p, location)), location)};
 			if (distance < best)
@@ -1541,8 +1539,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	item.yaw = Standing.include.yaw;
 	item.described = true;
 	item.values["#1"] = name;
-	std::string error;
-	if (place_templates({item}, error, output_layer("srk")) == 0)
+	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		for (auto const &[instance, directive] : moved)
 			set_include_directive(instance, directive);
@@ -1904,8 +1901,7 @@ editor_mode::indicator_template const *editor_mode::signal_indicator_combo() con
 
 bool editor_mode::render_signal_indicators(signal_standing const &Found)
 {
-	auto const &tool{m_signal};
-	if (tool.indicators.empty())
+	if (auto const &tool{m_signal}; tool.indicators.empty())
 		return false;
 	if (false == Found.indicators.empty())
 		ImGui::TextDisabled("%s", STR_C("Indicators on it:"));
@@ -2299,8 +2295,7 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	auto const instance{Standing.include.instance};
 	auto const name{Standing.name};
 	auto const read{ToLower(Standing.read)};
-	auto const same{Reads.size() == Standing.reads.size() && std::ranges::all_of(Reads, [&](auto const &Read) { return std::ranges::find(Standing.reads, Read) != Standing.reads.end(); })};
-	if (same)
+	if (auto const same{Reads.size() == Standing.reads.size() && std::ranges::all_of(Reads, [&](auto const &Read) { return std::ranges::find(Standing.reads, Read) != Standing.reads.end(); })}; same)
 	{
 		tool.status = format(STR_C("Signal %s is read so already"), name.c_str());
 		return false;
@@ -3098,8 +3093,7 @@ void editor_mode::signal_batch_values(scene::instance_handle const Instance, std
 {
 	auto const before{scene::Layers.directive(Instance)};
 	std::string file;
-	std::vector<std::string> standing;
-	if (false == editor_includes::parse_directive(before, file, standing))
+	if (std::vector<std::string> standing; false == editor_includes::parse_directive(before, file, standing))
 		return;
 	if (auto const directive{editor_includes::compose_directive(file, Values)}; directive != before)
 	{
@@ -3662,8 +3656,7 @@ bool editor_mode::render_signal_gauge(signal_standing const &Found)
 	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
 		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
-		auto const *item{signal_template_of(Found.include.file)};
-		if ((item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
+		if (auto const *item{signal_template_of(Found.include.file)}; (item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
 		{
 			if (signal_spot spot; signal_standing_spot(Found, spot))
 				signal_move_to(Found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
@@ -3784,8 +3777,7 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("By the path it stands by"), ImVec2(width, 0.0f)))
 	{
-		signal_spot spot;
-		if (signal_standing_spot(Found, spot) && spot.reader != nullptr)
+		if (signal_spot spot; signal_standing_spot(Found, spot) && spot.reader != nullptr)
 			return signal_read_set(Found, {{spot.reader, spot.reader_list}});
 		tool.status = refused(STR_C("No track by the signal to read it"));
 	}

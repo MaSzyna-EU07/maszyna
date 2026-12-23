@@ -242,9 +242,9 @@ void editor_mode::update_track_hover()
 {
 	if (typed_meaning() == nullptr)
 		m_typed.clear();
-	bool const blocked{ImGui::GetIO().WantCaptureMouse || mouseHold || m_track_set_using || m_track_box.active || m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || m_track_gizmo_using || m_route_dragging || m_extend.active || m_switch.placing ||
-	                   m_straights.dragging || m_lay.active};
-	if (blocked)
+	if (bool const blocked{ImGui::GetIO().WantCaptureMouse || mouseHold || m_track_set_using || m_track_box.active || m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS || m_track_gizmo_using || m_route_dragging || m_extend.active || m_switch.placing ||
+	                       m_straights.dragging || m_lay.active};
+	    blocked)
 	{
 		m_hover = {};
 		return;
@@ -666,8 +666,7 @@ struct label_placer
 // the label in its place, a line leading back to its track from one moved out
 void draw_placed_label(ImDrawList *drawlist, track_label const &label, ImVec2 const &at, ImVec2 const &nearest, ImVec2 const &from, ImVec2 const &to)
 {
-	ImVec2 const middle{(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f};
-	if (std::hypot(middle.x - nearest.x, middle.y - nearest.y) > 1.0f)
+	if (ImVec2 const middle{(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f}; std::hypot(middle.x - nearest.x, middle.y - nearest.y) > 1.0f)
 	{
 		ImVec2 const end{std::clamp(at.x, from.x, to.x), std::clamp(at.y, from.y, to.y)};
 		auto const lead{(label.colour & 0x00ffffffu) | (170u << 24)};
@@ -827,8 +826,7 @@ bool editor_mode::lay_intent(track_intent &intent, bool const shift) const
 		intent.snap = lay.mouse_snap;
 		intent.track = lay.mouse_snap.track;
 		intent.position = lay.mouse_snap.position;
-		auto const diverging{lay.mouse_snap.track->eType == tt_Switch && lay.mouse_snap.point == editor_track::point_ref{1, editor_track::point_kind::end}};
-		if (lay.points.empty() && diverging && m_track_layout != track_layout::straight)
+		if (auto const diverging{lay.mouse_snap.track->eType == tt_Switch && lay.mouse_snap.point == editor_track::point_ref{1, editor_track::point_kind::end}}; lay.points.empty() && diverging && m_track_layout != track_layout::straight)
 			return offer_click(intent, kind::lay_end, "Click: start from this free end, drag: the curve of the switch goes on");
 		return offer_click(intent, kind::lay_end, lay.points.empty() ? "Click: start from this free end, drag: lead a track out of it" : "Click: join this end and lay");
 	}
@@ -938,8 +936,7 @@ bool editor_mode::signals_intent(track_intent &intent, bool const shift)
 	}
 	if (auto const *armed{signal_armed()}; armed != nullptr)
 	{
-		signal_spot spot;
-		if (m_hover.track != nullptr && signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *armed, spot))
+		if (signal_spot spot; m_hover.track != nullptr && signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *armed, spot))
 		{
 			signal_snap(spot, *armed);
 			intent.track = m_hover.track;
@@ -1177,8 +1174,7 @@ bool editor_mode::switch_slide_intent(track_intent &intent) const
 		intent.path = m_hover.path;
 		intent.position = m_hover.point;
 		// one bent into a curve slides along the curve
-		auto const bent{m_hover.track->eType == tt_Switch && m_hover.track->m_paths.size() == 2 && geometry::has_controls(m_hover.track->m_paths.front())};
-		if (bent)
+		if (auto const bent{m_hover.track->eType == tt_Switch && m_hover.track->m_paths.size() == 2 && geometry::has_controls(m_hover.track->m_paths.front())}; bent)
 			return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the curve" : "Click: edit this switch, drag: slide it along the curve");
 		return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the straight" : "Click: edit this switch, drag: slide it along the straight");
 	}
@@ -1616,8 +1612,7 @@ std::string editor_mode::hover_details(TTrack const *track) const
 	auto const tangent{curve.first(bestAt)};
 	if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
 		details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
-	auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
-	if (roll > 1e-3f)
+	if (auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))}; roll > 1e-3f)
 		details += format(STR_C("   cant %.0f mm"), 1500.0 * std::sin(glm::radians(static_cast<double>(roll))));
 	return details;
 }
@@ -1631,14 +1626,12 @@ void editor_mode::draw_track_intent() const
 		return;
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	ImVec2 at;
-	if (projection.project(intent.position, at))
+	if (ImVec2 at; projection.project(intent.position, at))
 		draw_intent_mark(intent, drawlist, at);
 	if (intent.action.empty() || false == track_readout().empty())
 		return;
 	std::string details;
-	auto const *track{m_hover.track};
-	if (intent.what == kind::select && track != nullptr && track == intent.track && ImGui::GetTime() - m_hover.since >= kHoverLabelDelay)
+	if (auto const *track{m_hover.track}; intent.what == kind::select && track != nullptr && track == intent.track && ImGui::GetTime() - m_hover.since >= kHoverLabelDelay)
 		details = hover_details(track);
 	auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 	auto const actionsize{ImGui::CalcTextSize(intent.action.c_str())};
@@ -2203,8 +2196,7 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 	auto const reach_on = [this, &Start, &reached, &done, &queue](TTrack *other, editor_track::point_ref const &point, double const further) {
 		if (other == nullptr || done.contains(other) || false == spread_takes(*other, point, Start))
 			return;
-		auto const known{reached.find(other)};
-		if (known != reached.end() && known->second <= further)
+		if (auto const known{reached.find(other)}; known != reached.end() && known->second <= further)
 			return;
 		reached[other] = further;
 		queue.push({further, other});

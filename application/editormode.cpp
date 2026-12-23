@@ -475,8 +475,7 @@ namespace
             return;
         auto const &verts = GfxRenderer->Vertices(data.geometry);
         auto const &indices = GfxRenderer->Indices(data.geometry);
-        auto const count = (indices.empty() ? verts.size() : indices.size()) / 3;
-        if (count >= ground_small)
+        if (auto const count = (indices.empty() ? verts.size() : indices.size()) / 3; count >= ground_small)
         {
             collect_large_shape(data, verts, indices, count, Min, Max, Out);
             return;
@@ -526,8 +525,7 @@ namespace
     // those of the shapes of a cell, and of its models at least ModelRadius large if ModelsAsGround
     void gather_cell_triangles(scene::basic_cell const &cell, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const ModelsAsGround, float const ModelRadius, std::vector<world_triangle> &Out)
     {
-        double const r = cell.m_area.radius;
-        if (cell.m_area.center.x + r < Min.x || cell.m_area.center.x - r > Max.x || cell.m_area.center.z + r < Min.y || cell.m_area.center.z - r > Max.y)
+        if (double const r = cell.m_area.radius; cell.m_area.center.x + r < Min.x || cell.m_area.center.x - r > Max.x || cell.m_area.center.z + r < Min.y || cell.m_area.center.z - r > Max.y)
             return;
         for (auto const &shape : cell.m_shapesopaque)
             gather_shape_triangles(shape, Min, Max, Out);
@@ -733,8 +731,7 @@ ground_tile &ground_tile_at(std::pair<int, int> const &key, bool const Fresh, do
 {
     auto &tile = ground_tiles[key];
     bool const missing = (tile.grid == nullptr);
-    bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime;
-    if (stale && (Fresh ? missing : ground_tile_frame != frame))
+    if (bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime; stale && (Fresh ? missing : ground_tile_frame != frame))
     {
         glm::dvec2 const tilemin{key.first * ground_tile_size, key.second * ground_tile_size};
         glm::dvec2 const tilemax{tilemin + glm::dvec2{ground_tile_size}};
@@ -1270,8 +1267,7 @@ void editor_mode::undo_one()
         redoSnap.joined = snap.joined;
         g_redo.push_back(std::move(redoSnap));
 
-        TAnimModel *created = simulation::State.create_model(snap.serialized, snap.node_name, snap.position);
-        if (created)
+        if (TAnimModel *created = simulation::State.create_model(snap.serialized, snap.node_name, snap.position); created)
         {
             scene::Layers.move(created, snap.layer); // back to the layer it was deleted from, rather than the active one
             created->location(snap.position);
@@ -1456,8 +1452,7 @@ void editor_mode::redo_one()
 
     if (snap.action == EditorSnapshot::Action::Add)
     {
-        TAnimModel *created = simulation::State.create_model(snap.serialized, snap.node_name, snap.position);
-        if (created)
+        if (TAnimModel *created = simulation::State.create_model(snap.serialized, snap.node_name, snap.position); created)
         {
             scene::Layers.move(created, snap.layer);
             created->location(snap.position);
@@ -2594,13 +2589,12 @@ void editor_mode::render_terrain_water_list()
     for (std::size_t i = 0; i < water.size(); ++i)
     {
         ImGui::PushID(static_cast<int>(i));
-        auto const material = water[i].material.empty() ? std::string(STR_C("default material")) : water[i].material;
-        if (ImGui::Selectable(format(STR_C("%s, %.2f m, %zu points, %s"), water[i].name.c_str(), water[i].level, water[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_water_selected))
+        if (auto const material = water[i].material.empty() ? std::string(STR_C("default material")) : water[i].material;
+            ImGui::Selectable(format(STR_C("%s, %.2f m, %zu points, %s"), water[i].name.c_str(), water[i].level, water[i].outline.size(), material.c_str()).c_str(), static_cast<int>(i) == m_water_selected))
             m_water_selected = static_cast<int>(i);
         item_tooltip("Chooses this water, its level and material are changed below; a texture dragged from the browser onto it becomes its material");
         // a texture dropped on an entry becomes the material of that water
-        std::string name;
-        if (material_drop(name))
+        if (std::string name; material_drop(name))
             dropped = std::make_pair(i, name);
         ImGui::PopID();
     }
@@ -2925,8 +2919,7 @@ void editor_mode::draw_terrain_overlay()
 
     // the brush aimed at the ground itself along the ray through the cursor
     glm::dvec3 brushcentre = cursor;
-    bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre);
-    if (terrain_brush() && onground)
+    if (bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre); terrain_brush() && onground)
         draw_terrain_brush(pen, brushcentre);
     draw_terrain_chunks(pen, cursor, hovering);
     draw_terrain_water(pen);
@@ -3768,8 +3761,7 @@ struct editor_mode::ground_palette
 
     std::uint16_t layer_of(std::uint16_t const Material)
     {
-        auto const found{palette.find(Material)};
-        if (found != palette.end())
+        if (auto const found{palette.find(Material)}; found != palette.end())
             return found->second;
         auto const layer{streamer.layer(names[Material])};
         palette.emplace(Material, layer);
@@ -5288,8 +5280,7 @@ void editor_mode::arrange_wms_layers(int const moved, int const removed)
 void editor_mode::render_orthophoto_row()
 {
     ImGui::PushID("orthophoto");
-    bool enabled{m_orthophoto.enabled()};
-    if (ImGui::Checkbox("##visible", &enabled))
+    if (bool enabled{m_orthophoto.enabled()}; ImGui::Checkbox("##visible", &enabled))
         choose_orthophoto(enabled);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"));
@@ -5441,8 +5432,7 @@ void editor_mode::render_wms_adding()
     ImGui::PopTextWrapPos();
     ImGui::SetNextItemWidth(-1.0f);
     auto const entered{ImGui::InputTextWithHint("##url", "https://...", adding.url.data(), adding.url.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
-    std::string const url{adding.url.data()};
-    if ((ImGui::Button(STR_C("Read the layers")) || entered) && false == adding.reading.valid() && false == url.empty())
+    if (std::string const url{adding.url.data()}; (ImGui::Button(STR_C("Read the layers")) || entered) && false == adding.reading.valid() && false == url.empty())
     {
         adding.info.reset();
         adding.ticked.clear();
@@ -8392,8 +8382,8 @@ void editor_mode::render_gizmo_options()
         m_track_tab != lineside)
         return;
     auto &enabled{ui()->mode() == nodebank_panel::TRACK ? m_track_gizmo_on : m_gizmo_enabled};
-    int op{enabled ? static_cast<int>(m_gizmo_op) : -1};
-    if (segmented("gizmo", op,
+    if (int op{enabled ? static_cast<int>(m_gizmo_op) : -1};
+        segmented("gizmo", op,
                   {{-1, STR_C("Off"), "The gizmo hidden: the selected things won't move by chance"},
                    {static_cast<int>(gizmo_operation::translate), ui::with_key(STR_C("Translate"), editor_commands::command::gizmo_translate), "Arrows which move the selected thing"},
                    {static_cast<int>(gizmo_operation::rotate), ui::with_key(STR_C("Rotate"), editor_commands::command::gizmo_rotate), "Rings which turn the selected thing"},
@@ -8895,8 +8885,7 @@ void editor_mode::update_camera(double const Deltatime)
 
     // a camera at no finite place, as a zoom or a framing aimed at a broken path could put it, draws nothing sane and can
     // stall the graphics card: it goes back to where it last was
-    auto const number = [](auto const &Vector) { return false == glm::any(glm::isnan(Vector)) && false == glm::any(glm::isinf(Vector)); };
-    if (number(Camera.Pos) && number(Camera.Angle))
+    if (auto const number = [](auto const &Vector) { return false == glm::any(glm::isnan(Vector)) && false == glm::any(glm::isinf(Vector)); }; number(Camera.Pos) && number(Camera.Angle))
     {
         m_camera_finite_pos = Camera.Pos;
         m_camera_finite_angle = Camera.Angle;
@@ -9282,8 +9271,7 @@ bool editor_mode::models_key(int const Key, int const Action)
     if (Global.ctrlState && (Key == GLFW_KEY_Z || Key == GLFW_KEY_Y) && is_press(Action) && m_models_open)
     {
         auto &panel{ui()->model_panel()};
-        auto const whole{panel.moves_whole()};
-        if (Key == GLFW_KEY_Z && (whole || false == panel.undo()))
+        if (auto const whole{panel.moves_whole()}; Key == GLFW_KEY_Z && (whole || false == panel.undo()))
             undo_last();
         else if (Key == GLFW_KEY_Y && (whole || false == panel.redo()))
             redo_last();

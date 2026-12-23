@@ -561,8 +561,7 @@ void editor_mode::point_drag_start(editor_track::point_ref const &Point)
 bool editor_mode::point_drag_begin(TTrack *track)
 {
 	auto &drag{m_point_drag};
-	std::string reason;
-	if (false == editor_track::can_edit_geometry(*track, reason))
+	if (std::string reason; false == editor_track::can_edit_geometry(*track, reason))
 	{
 		ui()->set_status(reason, true);
 		drag = {};
@@ -577,8 +576,7 @@ bool editor_mode::point_drag_begin(TTrack *track)
 	{
 		for (auto const &connection : editor_track::connected_points(*track, editor_track::point_position(*track, m_track_point)))
 		{
-			std::string neighbourreason;
-			if (false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
+			if (std::string neighbourreason; false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
 				continue;
 			m_track_drag_points.emplace_back(connection);
 			if (std::find(m_track_drag.begin(), m_track_drag.end(), connection.first) == m_track_drag.end())
@@ -769,12 +767,10 @@ std::vector<segment_data> editor_mode::extend_pieces() const
 	m_eased_last.reset();
 	std::vector<segment_data> result;
 	auto const &tool{m_extend};
-	editor_track::snap_target target;
-	if (extend_snap(target))
+	if (editor_track::snap_target target; extend_snap(target))
 	{
 		editor_track::branch_link link;
-		std::string reason;
-		if (plan_branch_link(link, reason))
+		if (std::string reason; plan_branch_link(link, reason))
 		{
 			m_join_last = {};
 			return link.pieces;
@@ -801,11 +797,11 @@ std::vector<segment_data> editor_mode::extend_preview() const
 {
 	auto const &tool{m_extend};
 	auto const &io{ImGui::GetIO()};
-	std::vector<double> key{tool.mouse.x, tool.mouse.y, tool.mouse.z, tool.point.x, tool.point.z, io.MousePos.x, io.MousePos.y, tool.snap.position.x, tool.snap.position.z,
-	                        static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.track)), static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.snap.track)), static_cast<double>(tool.path),
-	                        static_cast<double>(tool.active) + 2.0 * tool.atend + 4.0 * io.KeyShift + 8.0 * io.KeyCtrl + 16.0 * io.KeyAlt, m_join_radius, static_cast<double>(m_join_variant),
-	                        static_cast<double>(m_track_layout), static_cast<double>(m_history.size())};
-	if (false == m_extend_memo.fresh(key))
+	if (std::vector<double> key{tool.mouse.x, tool.mouse.y, tool.mouse.z, tool.point.x, tool.point.z, io.MousePos.x, io.MousePos.y, tool.snap.position.x, tool.snap.position.z,
+	                            static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.track)), static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.snap.track)), static_cast<double>(tool.path),
+	                            static_cast<double>(tool.active) + 2.0 * static_cast<double>(tool.atend) + 4.0 * static_cast<double>(io.KeyShift) + 8.0 * static_cast<double>(io.KeyCtrl) + 16.0 * static_cast<double>(io.KeyAlt), m_join_radius, static_cast<double>(m_join_variant),
+	                            static_cast<double>(m_track_layout), static_cast<double>(m_history.size())};
+	    false == m_extend_memo.fresh(key))
 	{
 		m_follow_preview = true;
 		m_extend_memo.keep(std::move(key), extend_pieces());
@@ -1039,8 +1035,7 @@ void editor_mode::finish_crossover(crossover_plan const &plan)
 
 void editor_mode::finish_extend()
 {
-	auto const &io{ImGui::GetIO()};
-	if (glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_extend.pressed) < kDragPixels)
+	if (auto const &io{ImGui::GetIO()}; glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_extend.pressed) < kDragPixels)
 	{
 		extend_clicked();
 		return;
@@ -1270,8 +1265,7 @@ bool editor_mode::track_wheel(double const Offset)
 	}
 	if ((false == io.KeyCtrl && false == io.KeyShift) || Offset == 0.0)
 		return false;
-	bool const laying{m_lay.active && false == m_lay.points.empty()};
-	if (false == m_extend.active && false == laying)
+	if (bool const laying{m_lay.active && false == m_lay.points.empty()}; false == m_extend.active && false == laying)
 		return false;
 	int const step{wheel_step(Offset, false == io.KeyCtrl)};
 	if (step == 0)
@@ -1334,8 +1328,7 @@ editor_track::easing ease_at(editor_track::snap_target const &Joint, alignment::
 	if (Joint.track == nullptr || Joint.track->eType != tt_Normal)
 		return editor_track::easing{};
 	auto result{editor_track::ease_out_of(*Joint.track, Joint.position, grade * Sign, design.speed, design.norms)};
-	auto const own{Sign * curvature_at(shape, Chainage)};
-	if (std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
+	if (auto const own{Sign * curvature_at(shape, Chainage)}; std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
 		result.pieces.clear();
 	return result;
 }
@@ -1392,8 +1385,7 @@ std::optional<std::vector<segment_data>> editor_mode::lay_between_eases(lay_line
 {
 	std::vector<segment_data> pieces;
 	auto easeddesign{eased_ends(plan.design, plan.shape, in, out, End)};
-	auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())};
-	if (easedshape.valid)
+	if (auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())}; easedshape.valid)
 	{
 		Length = editor_track::eased_length(in, easedshape.length, out);
 		Error = lines_of(easedshape.warnings);
@@ -1506,8 +1498,7 @@ glm::dvec3 lifted(glm::dvec2 const &Point, double const Height)
 bool lines_meet(glm::dvec2 const &From, glm::dvec2 const &Along, glm::dvec2 const &To, glm::dvec2 const &Arriving, glm::dvec2 &Point)
 {
 	double t;
-	double u;
-	if (false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
+	if (double u; false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
 		return false;
 	Point = From + Along * t;
 	return true;
@@ -2947,8 +2938,8 @@ void editor_mode::render_lay_look()
 {
 	auto &tool{m_lay};
 	ImGui::TextDisabled("%s", STR_C("Look of the new track"));
-	int source{tool.copy_selected ? 1 : 0};
-	if (segmented("laylook", source,
+	if (int source{tool.copy_selected ? 1 : 0};
+	    segmented("laylook", source,
 	              {{0, STR_C("These textures"), "The rails and the trackbed chosen below.\nA track started or finished at a free end always takes them from the track it joins"},
 	               {1, STR_C("Like the selected one"), "Takes the textures and the other parameters from the selected track.\nA track started or finished at a free end always takes them from the track it joins"}}))
 		tool.copy_selected = source == 1;

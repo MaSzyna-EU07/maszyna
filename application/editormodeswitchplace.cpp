@@ -651,9 +651,9 @@ void editor_mode::join_last_steps()
 		return;
 	auto &last{m_history.back()};
 	// a step of more than the includes placed, as the paths laid after others were taken out, is undone together with the one before
-	auto const more{false == last.tracks.empty() || false == last.created.empty() || false == last.removed.empty() || false == last.directives.empty() || false == last.sweeps.empty() || false == last.sweeps_toggled.empty() ||
-	                false == last.infra.empty() || last.alignments.has_value() || last.switch_records.has_value() || last.profiles || false == last.copies.empty() || last.terrain != nullptr};
-	if (more)
+	if (auto const more{false == last.tracks.empty() || false == last.created.empty() || false == last.removed.empty() || false == last.directives.empty() || false == last.sweeps.empty() || false == last.sweeps_toggled.empty() ||
+	                    false == last.infra.empty() || last.alignments.has_value() || last.switch_records.has_value() || last.profiles || false == last.copies.empty() || last.terrain != nullptr};
+	    more)
 	{
 		last.joined = true;
 		return;
@@ -773,8 +773,7 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 {
 	auto const from{From};
 	auto const to{To};
-	std::string reason;
-	if (false == tracks_editable(Line.tracks, reason))
+	if (std::string reason; false == tracks_editable(Line.tracks, reason))
 	{
 		m_switch.status = refused(reason);
 		std::vector<segment_data> paths;
@@ -1025,8 +1024,7 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 	auto const side{lateral > 0.0 ? 1.0 : -1.0};
 	auto const &control{(diverging.pieces.empty() ? diverging : diverging.pieces.back()).points[segment_data::point::control2]};
 	auto const tangent{glm::normalize(control != glm::dvec3{} ? -plan_of(control) : plan_of(frog - origin))};
-	auto const angle{std::atan2(std::abs(cross(axis, tangent)), glm::dot(axis, tangent))};
-	if (angle < 1e-4)
+	if (auto const angle{std::atan2(std::abs(cross(axis, tangent)), glm::dot(axis, tangent))}; angle < 1e-4)
 		return false;
 
 	auto const ground{tool.mouse};
@@ -1399,8 +1397,7 @@ struct crossing_search
 		{
 			auto const next{straight ? plan_of(path.points[segment_data::point::end]) : plan_of(curve.point(static_cast<double>(i) / pieces))};
 			auto const segment{next - previous};
-			auto const determinant{cross(Line.direction, segment)};
-			if (std::abs(determinant) > 1e-9)
+			if (auto const determinant{cross(Line.direction, segment)}; std::abs(determinant) > 1e-9)
 			{
 				auto const offset{previous - plan_of(Line.start)};
 				auto const along{cross(offset, segment) / determinant};
@@ -1703,8 +1700,8 @@ bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dv
 	if (false == cut_straight(Line, alongfirst - reach, alongfirst + reach, states, created, removed, &style))
 		return false;
 	auto const secondline{other != nullptr ? editor_track::find_straight(*other, m_straights.tolerance) : editor_track::straight{}};
-	auto const secondalong{other != nullptr ? glm::dot(crossing - plan_of(secondline.start), secondline.direction) : 0.0};
-	if (other != nullptr && (secondline.tracks.empty() || false == cut_straight(secondline, secondalong - half, secondalong + half, states, created, removed, nullptr)))
+	if (auto const secondalong{other != nullptr ? glm::dot(crossing - plan_of(secondline.start), secondline.direction) : 0.0};
+	    other != nullptr && (secondline.tracks.empty() || false == cut_straight(secondline, secondalong - half, secondalong + half, states, created, removed, nullptr)))
 	{
 		take_cut_back(states, created, removed);
 		return false;
@@ -2353,12 +2350,10 @@ struct editor_mode::curved_switch_laying
 			if (candidate->m_editorremoved || candidate->eType != tt_Normal)
 				continue;
 			auto const t{editor_track::nearest_parameter(*candidate, point)};
-			auto const found{editor_track::point_at(*candidate, t)};
-			if (plan_distance(found, point) > 0.05)
+			if (auto const found{editor_track::point_at(*candidate, t)}; plan_distance(found, point) > 0.05)
 				continue;
 			auto const &own{candidate->m_paths.front()};
-			auto const atjoint{std::min(plan_distance(own.points[segment_data::point::start], point), plan_distance(own.points[segment_data::point::end], point)) < kJointSnap};
-			if (false == atjoint && t > 0.002 && t < 0.998)
+			if (auto const atjoint{std::min(plan_distance(own.points[segment_data::point::start], point), plan_distance(own.points[segment_data::point::end], point)) < kJointSnap}; false == atjoint && t > 0.002 && t < 0.998)
 			{
 				keep(*candidate);
 				if (auto *second{editor_track::split_path(*candidate, t)})
@@ -2391,8 +2386,7 @@ struct editor_mode::curved_switch_laying
 	{
 		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
 		{
-			auto const off{plan_distance(candidate->m_paths.front().points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], target)};
-			if (off < 1e-4 || off > kJointSnap)
+			if (auto const off{plan_distance(candidate->m_paths.front().points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], target)}; off < 1e-4 || off > kJointSnap)
 				continue;
 			keep(*candidate);
 			editor_track::move_point(*candidate, {0, kind}, target);

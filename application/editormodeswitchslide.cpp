@@ -693,8 +693,9 @@ struct editor_mode::double_laying
 			ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis.along(From) - target : target - axis.along(From)}});
 			return true;
 		};
-		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
-		    false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true))
+			return false;
+		if (false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
 			return false;
 		std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
 		return true;
@@ -825,9 +826,9 @@ struct editor_mode::slip_movers
 		{
 			if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
 				continue;
-			auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
-			                editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
-			if (false == free)
+			if (auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
+			                    editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
+			    false == free)
 			{
 				Reason = STR_C("The crossing track of the slip is joined on beyond it: the slip stays where the two tracks cross");
 				return false;
@@ -1435,8 +1436,7 @@ void editor_mode::draw_switch_slide() const
 	auto const &slide{m_switch.slide};
 	if (false == slide.active || slide.track == nullptr || slide.track->m_paths.size() < 2)
 		return;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
+	if (auto const &mouse{ImGui::GetIO().MousePos}; glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
 		return;
 	auto paths{slide.frame.empty() ? editor_track::slid(*slide.track, slide.distance) : bent_switch_paths(*slide.track, slide.frame, slide.station, slide.distance)};
 	if (paths.empty())

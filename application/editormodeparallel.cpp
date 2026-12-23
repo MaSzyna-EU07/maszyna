@@ -344,8 +344,7 @@ void parallel_tool::parallel_lay(std::vector<std::pair<TTrack *, segment_data>> 
 		piece.points[segment_data::point::control1] = control1 * startscale;
 		piece.points[segment_data::point::control2] = control2 * endscale;
 		piece.rolls = source.rolls;
-		auto const middle{0.5 * (curvature(source, false) + curvature(source, true))};
-		if (source.radius != 0.0f && std::abs(middle) > 1e-7)
+		if (auto const middle{0.5 * (curvature(source, false) + curvature(source, true))}; source.radius != 0.0f && std::abs(middle) > 1e-7)
 			piece.radius = static_cast<float>(std::copysign(std::abs(std::abs(static_cast<double>(source.radius)) - std::copysign(offset, middle)), static_cast<double>(source.radius)));
 		tool.length += bezier{piece}.plan_length();
 		tool.pieces.push_back(piece);

@@ -1837,8 +1837,7 @@ void editor_mode::render_property_choice(std::vector<TTrack *> const &Tracks, st
 	auto const &property{properties()[Index]};
 	auto const &values{m_track_values.values[Index]};
 	auto const current{values.size() == 1 ? std::atoi(values.front().first.c_str()) : -1};
-	auto const preview{current >= 0 && current < static_cast<int>(property.choices.size()) ? std::string{STR_C(property.choices[current])} : format(STR_C("different (%d)"), static_cast<int>(values.size()))};
-	if (ImGui::BeginCombo("##value", preview.c_str()))
+	if (auto const preview{current >= 0 && current < static_cast<int>(property.choices.size()) ? std::string{STR_C(property.choices[current])} : format(STR_C("different (%d)"), static_cast<int>(values.size()))}; ImGui::BeginCombo("##value", preview.c_str()))
 	{
 		for (int i = 0; i < static_cast<int>(property.choices.size()); ++i)
 			if (ImGui::Selectable(STR_C(property.choices[i]), i == current))
@@ -2027,8 +2026,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 	auto const &cache{m_track_values};
 	// the values are gathered again when the selection or the tracks change, for a large selection not on every frame
 	auto const signature{tracks_signature(Tracks)};
-	auto const stale{cache.signature != signature || cache.generation_seen != cache.generation || cache.history != m_history.size() || Tracks.size() <= kLargeSelection || ImGui::GetFrameCount() - cache.frame > 15};
-	if (stale)
+	if (auto const stale{cache.signature != signature || cache.generation_seen != cache.generation || cache.history != m_history.size() || Tracks.size() <= kLargeSelection || ImGui::GetFrameCount() - cache.frame > 15}; stale)
 		gather_track_values(Tracks, signature);
 
 	// the lines under the rows come and go with no mouse button held: rows moved under a click would give it to another row
@@ -2968,8 +2966,7 @@ editor_mode::selftest_result editor_mode::selftest_props(std::string const &Comm
 	{
 		std::string key;
 		Words >> key;
-		auto const index{track_property_index(key)};
-		if (index >= 0)
+		if (auto const index{track_property_index(key)}; index >= 0)
 			select_tracks(similar_tracks(index, selected_tracks()));
 		WriteLog(format("SELFTEST tracksimilar %s: %zu selected", key.c_str(), selected_tracks().size()));
 		return selftest_result::handled;

@@ -899,8 +899,7 @@ space_rail make_space_rail(TTrack *Track, track_rails::rail_layout const &layout
 // the lines of the part from the nearer of its cuts
 space_lines lines_at(space_piece const &Part, double const S)
 {
-	auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))};
-	if (before)
+	if (auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))}; before)
 		return {&Part.before->starting.offsets, &Part.before->starting.extents, &Part.before->starting.inner};
 	if (Part.after != nullptr)
 		return {&Part.after->ending.offsets, &Part.after->ending.extents, &Part.after->ending.inner};
@@ -1042,8 +1041,7 @@ class space_beside
 			return;
 		if (distance < -1e8)
 			distance = track_rails::nearest_distance(*theirs.line, centre);
-		auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)};
-		if (distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
+		if (auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)}; distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
 			return;
 		if (theirs.track == ours.track && (theirs.side == ours.side && distance < theirs.heel + 0.1 || throwable(part)))
 			return;
@@ -1106,8 +1104,7 @@ class space_test
 
 	std::vector<space_rail> &rails_of(TTrack *Track)
 	{
-		auto found{rails.find(Track)};
-		if (found != rails.end())
+		if (auto const found{rails.find(Track)}; found != rails.end())
 			return found->second;
 		auto &result{rails[Track]};
 		auto const &layout{layouts.try_emplace(Track, Track->plan_rails(true)).first->second};
@@ -1382,8 +1379,7 @@ void acute_report(TTrack const *track, track_rails::rail_crossing const &crossin
 	{
 		if (other.track != track || other.angle > track_rails::wide_angle || other.facing >= 0.0)
 			continue;
-		auto const there{crossing_point(crossing.track, other)};
-		if (glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
+		if (auto const there{crossing_point(crossing.track, other)}; glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
 			continue;
 		++partners;
 		noses += other.nose ? 1 : 0;

@@ -312,8 +312,7 @@ void vehicle_tool::render_options()
 {
 	auto &tool{m_vehicle};
 	auto *selected{m_selection.selected_track()};
-	auto const &hover{m_selection.hovered_track()};
-	if (selected != nullptr && selected == tool.track && hover.track == selected && ImGui::IsMouseClicked(0) && false == ImGui::GetIO().WantCaptureMouse)
+	if (auto const &hover{m_selection.hovered_track()}; selected != nullptr && selected == tool.track && hover.track == selected && ImGui::IsMouseClicked(0) && false == ImGui::GetIO().WantCaptureMouse)
 		start(*selected, hover.point);
 	else if (selected != nullptr && selected != tool.track)
 		start(*selected, hover.track == selected ? hover.point : bezier{selected->m_paths.front()}.point(0.5));
