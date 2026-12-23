@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -465,7 +466,7 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 	do {
 		auto const low{static_cast<std::uint8_t>(size & 0x7f)};
 		size >>= 7;
-		bytes.push_back(size != 0 ? static_cast<std::uint8_t>(low | 0x80) : low);
+		bytes.push_back(size != 0 ? std::to_integer<std::uint8_t>(std::byte{low} | std::byte{0x80}) : low);
 	} while (size != 0);
 	bytes.push_back(0x01);
 	bytes.push_back('x');

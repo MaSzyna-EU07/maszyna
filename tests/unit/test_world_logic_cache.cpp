@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -1241,9 +1242,9 @@ std::uint64_t get_number(std::string_view const Bytes, std::size_t &Position) {
 	std::uint64_t value{0};
 	int shift{0};
 	while (Position < Bytes.size()) {
-		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
-		value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
-		if ((byte & 0x80) == 0)
+		auto const byte{static_cast<std::byte>(Bytes[Position++])};
+		value |= std::to_integer<std::uint64_t>(byte & std::byte{0x7F}) << shift;
+		if ((byte & std::byte{0x80}) == std::byte{0})
 			break;
 		shift += 7;
 	}

@@ -11,6 +11,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -198,7 +199,7 @@ std::vector<std::uint8_t> deflated(tiff const &Tiff, std::vector<std::uint8_t> B
 	STBIW_FREE(packed);
 	if (Tiff.damage && result.size() > 6)
 		for (std::size_t i = 2; i < result.size() - 4; ++i)
-			result[i] ^= 0x5A;
+			result[i] = std::to_integer<std::uint8_t>(std::byte{result[i]} ^ std::byte{0x5A});
 	return result;
 }
 

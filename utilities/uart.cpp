@@ -12,6 +12,7 @@
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
 #include <span>
 
@@ -472,10 +473,10 @@ void uart_input::postPins(std::array<std::uint8_t, 16> const &Packet) const
 	for (auto const &[pin, type, command1, command2] : m_inputbindings)
 	{
 		auto const byte{pin / 8};
-		auto const bit{pin % 8};
+		auto const mask{std::byte{1} << (pin % 8)};
 
-		bool const state{(Packet[byte] & 1 << bit) != 0};
-		if (bool const before{(old_packet[byte] & 1 << bit) != 0}; before == state)
+		bool const state{(std::byte{Packet[byte]} & mask) != std::byte{0}};
+		if (bool const before{(std::byte{old_packet[byte]} & mask) != std::byte{0}}; before == state)
 		{
 			continue;
 		}
@@ -520,11 +521,11 @@ void uart_input::postLevers(std::array<std::uint8_t, 16> const &Packet) const
 	}
 	if (conf.radiochannelenable)
 	{
-		post(radiochannelset, Packet[12] & 0xF);
+		post(radiochannelset, std::to_integer<int>(std::byte{Packet[12]} & std::byte{0xF}));
 	}
 	if (conf.radiovolumeenable)
 	{
-		auto const requested{(Packet[12] & 0xF0) >> 4};
+		auto const requested{std::to_integer<int>(std::byte{Packet[12]} >> 4)};
 		post(radiovolumeset, requested == 0xF ? 1.0 : requested * (1.0 / 15.0));
 	}
 	if (conf.dynamicenable)
@@ -562,47 +563,47 @@ void uart_input::sendState(TTrain const &Train)
 		//byte 0-1 (counting without preamble)
 		SPLIT_INT16(tacho),
 		//byte 2
-		(uint8_t)(
-			trainstate.epbrake_enabled << 0
-		  | trainstate.ventilator_overload << 1
-		  | trainstate.motor_overload_threshold << 2
-		  | trainstate.emergencybrake << 3
-		  | trainstate.lockpipe << 4
-		  | trainstate.dir_forward << 5
-		  | trainstate.dir_backward << 6),
+		std::to_integer<uint8_t>(
+			std::byte{ trainstate.epbrake_enabled } << 0
+		  | std::byte{ trainstate.ventilator_overload } << 1
+		  | std::byte{ trainstate.motor_overload_threshold } << 2
+		  | std::byte{ trainstate.emergencybrake } << 3
+		  | std::byte{ trainstate.lockpipe } << 4
+		  | std::byte{ trainstate.dir_forward } << 5
+		  | std::byte{ trainstate.dir_backward } << 6),
 		//byte 3
-		(uint8_t)(
-			trainstate.coupled_hv_voltage_relays << 0
-		  | trainstate.doorleftallowed << 1
-		  | trainstate.doorleftopened << 2
-		  | trainstate.doorrightallowed << 3
-		  | trainstate.doorrightopened << 4
-		  | trainstate.doorstepallowed << 5
-		  | trainstate.battery << 6
-		  | trainstate.radiomessageindicator << 7),
+		std::to_integer<uint8_t>(
+			std::byte{ trainstate.coupled_hv_voltage_relays } << 0
+		  | std::byte{ trainstate.doorleftallowed } << 1
+		  | std::byte{ trainstate.doorleftopened } << 2
+		  | std::byte{ trainstate.doorrightallowed } << 3
+		  | std::byte{ trainstate.doorrightopened } << 4
+		  | std::byte{ trainstate.doorstepallowed } << 5
+		  | std::byte{ trainstate.battery } << 6
+		  | std::byte{ trainstate.radiomessageindicator } << 7),
 		//byte 4
-		(uint8_t)(
-			trainstate.train_heating << 0
-		  | trainstate.motor_resistors << 1
-		  | trainstate.wheelslip << 2
-		  | trainstate.alerter << 6
-		  | trainstate.shp << 7),
+		std::to_integer<uint8_t>(
+			std::byte{ trainstate.train_heating } << 0
+		  | std::byte{ trainstate.motor_resistors } << 1
+		  | std::byte{ trainstate.wheelslip } << 2
+		  | std::byte{ trainstate.alerter } << 6
+		  | std::byte{ trainstate.shp } << 7),
 		//byte 5
-		(uint8_t)(
-			trainstate.motor_connectors << 0
-		  | trainstate.converter_overload << 2
-		  | trainstate.ground_relay << 3
-		  | trainstate.motor_overload << 4
-		  | trainstate.line_breaker << 5
-		  | trainstate.compressor_overload << 6),
+		std::to_integer<uint8_t>(
+			std::byte{ trainstate.motor_connectors } << 0
+		  | std::byte{ trainstate.converter_overload } << 2
+		  | std::byte{ trainstate.ground_relay } << 3
+		  | std::byte{ trainstate.motor_overload } << 4
+		  | std::byte{ trainstate.line_breaker } << 5
+		  | std::byte{ trainstate.compressor_overload } << 6),
 		//byte 6
-		(uint8_t)(
-			m_trainstatecab << 2
-		  | trainstate.recorder_braking << 3
-		  | trainstate.recorder_power << 4
-		  | trainstate.radio_stop << 5
-		  | trainstate.springbrake_active << 6
-		  | trainstate.alerter_sound << 7),
+		std::to_integer<uint8_t>(
+			std::byte{ m_trainstatecab } << 2
+		  | std::byte{ trainstate.recorder_braking } << 3
+		  | std::byte{ trainstate.recorder_power } << 4
+		  | std::byte{ trainstate.radio_stop } << 5
+		  | std::byte{ trainstate.springbrake_active } << 6
+		  | std::byte{ trainstate.alerter_sound } << 7),
 		//byte 7-8
 		SPLIT_INT16(brake_press),
 		//byte 9-10
