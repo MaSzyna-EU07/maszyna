@@ -10,6 +10,7 @@
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <set>
@@ -151,6 +152,31 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e-999 0 endevent").find("isn't finite") != std::string::npos);
 	CHECK(world_source_record::ReadReal("1e308") == 1e308);
 	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
+}
+
+TEST_CASE("the words which are plain numbers are the same on every library, those cParser::parseNumber() takes for a double") {
+	struct Case {
+		std::string_view word;
+		bool number;
+	};
+	for (auto const &[word, number] : std::vector<Case>{
+	         {"0.5", true},  {"0.50", true},   {"-0.5", true},   {".5", true},     {"-.5", true},   {"5.", true},    {"7", true},
+	         {"-0", true},   {"1e5", true},    {"1E-3", true},   {"-7.62939e-005", true},             {"+1", false},   {"+.5", false},
+	         {" 1", false},  {"1 ", false},    {"", false},      {"-", false},     {".", false},    {"-.", false},   {"e5", false},
+	         {"inf", false}, {"-inf", false},  {"nan", false},   {"INF", false},   {"0x10", false}, {"1,5", false},  {"1.5.2", false},
+	         {"1e", false},  {"1e999", false}, {"-1e999", false}, {"undefined", false}}) {
+		INFO(word);
+		double value{0.};
+		CHECK(world_source_record::PlainNumber(word, value) == number);
+#ifdef __cpp_lib_to_chars
+		// as the parser takes it, where the library has std::from_chars() for floats (GCC, MSVC)
+		double parsed{0.};
+		CHECK((cParser::parseNumber(word, parsed) && std::isfinite(parsed)) == number);
+#endif
+	}
+	// two writings of a number read to the same, so that a record is made of either
+	auto const record{made(EventType(), "event e1 updatevalues 0.50 c t 1 2 endevent")};
+	CHECK(world_source_record::Statement(record) == "event e1 updatevalues 0.5 c t 1 2 endevent");
 }
 
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {

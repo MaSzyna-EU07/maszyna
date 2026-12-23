@@ -197,8 +197,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
-// a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
-// which the game reads in a way of its own (a stream, atof()) and the types leave as text
+// a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double, and finite: false for any
+// other word, which the game reads in a way of its own (a stream, atof()) and the types leave as text. the same words on every library,
+// those where parseNumber() takes no double too (libc++ of macOS)
 bool PlainNumber(std::string_view word, double &value);
 
 // the types of records this build knows, and the one of the tag (nullptr for none)

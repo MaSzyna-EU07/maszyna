@@ -189,13 +189,29 @@ template <typename Number> Number gameNumber(std::string_view const word) {
 	return value;
 }
 
+// whether the word is a number from its start to its end, as cParser::parseNumber() takes one for a double: an optional minus, a digit or
+// a point, then std::from_chars() to the end (an exponent, but no plus, no space, no inf or nan, nothing out of the range). the same
+// on every library: parseNumber() takes no double where the library doesn't declare std::from_chars() for floats (libc++ of macOS)
+bool numberWord(std::string_view const word, double &value) {
+	auto const *first{word.data()};
+	auto const *last{first + word.size()};
+	auto const *digits{(first != last && *first == '-') ? first + 1 : first};
+	if (digits == last || ((*digits < '0' || *digits > '9') && *digits != '.'))
+		return false;
+	double number{0.};
+	if (auto const [end, error]{std::from_chars(first, last, number)}; error != std::errc{} || end != last)
+		return false;
+	value = number;
+	return true;
+}
+
 // whether the game reads the two words to the same: the same text, or both numbers which read to the same bits in every type the game
 // reads a number into
 bool sameWord(std::string_view const left, std::string_view const right) {
 	if (left == right)
 		return true;
 	double number{0.};
-	if (false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
+	if (false == numberWord(left, number) || false == numberWord(right, number))
 		return false;
 	return std::bit_cast<std::uint64_t>(gameNumber<double>(left)) == std::bit_cast<std::uint64_t>(gameNumber<double>(right))
 	       && std::bit_cast<std::uint32_t>(gameNumber<float>(left)) == std::bit_cast<std::uint32_t>(gameNumber<float>(right))
@@ -862,7 +878,7 @@ Value AbsentValue() {
 }
 
 bool PlainNumber(std::string_view const word, double &value) {
-	return cParser::parseNumber(word, value) && std::isfinite(value);
+	return numberWord(word, value) && std::isfinite(value);
 }
 
 std::string Word(Scalar const &value) {
