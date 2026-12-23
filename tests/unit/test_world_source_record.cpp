@@ -17,6 +17,7 @@
 #include <iterator>
 #include <regex>
 #include <set>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -520,4 +521,50 @@ TEST_CASE("every word the loader begins a statement with is one the scan knows, 
 	CHECK(world_source_record::LoaderReads("include"));
 	CHECK(world_source_record::LoaderReads("cond"));
 	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
+}
+
+TEST_CASE("every kind of a node the loader reads has its end word known to the scan, and a type of records but those not made yet") {
+	// the kinds state_serializer::deserialize_node() reads, from its source, and the kinds of the points of the roads
+	// (roadpoint_node::is_keyword())
+	auto const root{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".."};
+	auto const read{[](std::filesystem::path const &file) {
+		std::ifstream stream{file, std::ios::binary};
+		REQUIRE(stream.good());
+		return std::string{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	}};
+	auto const text{read(root / "simulation" / "simulationstateserializer.cpp")};
+	auto const begin{text.find("state_serializer::deserialize_node( cParser")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::set<std::string, std::less<>> kinds;
+	std::regex const kind{R"re(nodedata\.type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), kind}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	auto const points{read(root / "world" / "RoadPoint.cpp")};
+	auto const keyword{points.find("roadpoint_node::is_keyword(")};
+	REQUIRE(keyword != std::string::npos);
+	auto const test{points.substr(keyword, points.find('}', keyword) - keyword)};
+	std::regex const point{R"re(Type == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{test.begin(), test.end(), point}, end; found != end; ++found)
+		kinds.insert((*found)[1].str());
+	REQUIRE(kinds.size() > 25);
+	CHECK(kinds.contains("sweep"));
+	CHECK(kinds.contains("crosswalk"));
+	// the kinds whose statements stay text in a stored file, as no type of records takes them yet: once one does, it goes off this list
+	std::set<std::string, std::less<>> const untyped{"road", "junction", "crossing", "spawn", "despawn", "crosswalk", "powerline", "powerpole"};
+	auto const typed{[](std::string_view const node) {
+		return std::ranges::any_of(world_source_record::Types(), [node](world_source_record::Type const *type) {
+			std::istringstream words{std::string{type->node}};
+			for (std::string word; words >> word;) {
+				if (word == node)
+					return true;
+			}
+			return false;
+		});
+	}};
+	for (auto const &node : kinds) {
+		INFO(node);
+		CHECK_FALSE(world_source_prefab::NodeEnd(node).empty());
+		CHECK(typed(node) != untyped.contains(node));
+	}
 }

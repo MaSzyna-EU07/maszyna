@@ -24,6 +24,11 @@ namespace world_source_tracks {
 inline constexpr std::uint32_t track_tag{world_cache::four_cc('T', 'R', 'C', 'K')};
 inline constexpr std::uint32_t traction_tag{world_cache::four_cc('T', 'R', 'A', 'C')};
 inline constexpr std::uint32_t power_source_tag{world_cache::four_cc('T', 'P', 'W', 'R')};
+// the sweeps along a curve (node ... sweep ... endsweep, world/Sweep.h) and the points of the train protection on the tracks (node ...
+// trackpoint ... endtrackpoint, world/TrackPoint.h), their fields as the game's readers take them (world/SweepReading.h,
+// world/TrackPointDefinition.h)
+inline constexpr std::uint32_t sweep_tag{world_cache::four_cc('S', 'W', 'E', 'P')};
+inline constexpr std::uint32_t track_point_tag{world_cache::four_cc('T', 'P', 'N', 'T')};
 // a profile of the rails, the record of its file of the binary form (world/RailProfileFile.h); no statement of a run
 inline constexpr std::uint32_t rail_profile_tag{world_cache::four_cc('R', 'P', 'R', 'F')};
 
@@ -33,6 +38,8 @@ enum class TrackForm : std::uint32_t { normal, switchTrack, turn, table, road, c
 world_source_record::Type const &TrackType();
 world_source_record::Type const &TractionType();
 world_source_record::Type const &PowerSourceType();
+world_source_record::Type const &SweepType();
+world_source_record::Type const &TrackPointType();
 world_source_record::Type const &RailProfileType();
 
 } // namespace world_source_tracks

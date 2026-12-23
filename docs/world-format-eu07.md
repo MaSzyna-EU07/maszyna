@@ -2179,6 +2179,24 @@ of files of their own:
 - **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
   the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
   left out.
+- **A sweep** (`SWEP`, `node ... sweep ... endsweep`, `world/Sweep.h`): the head of the node, the model and its skin, and its
+  properties in their order as a list of groups, each a choice of the 16 words `sweep_node::import_from()` reads (`mode`, `axis`,
+  `parameters`, `anchor`, `point`, `scale`, `step`, `range`, `offset`, `piece` and the flags `flip`, `mirror`, `tilt`, `noface`,
+  `widen`, `platform`) with the values that word takes: a mode, an axis and the anchors as choices, the parameters of a template as a
+  list, a piece of the curve as the 15 numbers of a path of a track. A word of a choice the game reads as another (a mode other than
+  `repeat`, which it reads as `bend`; an anchor it doesn't know, as the origin) keeps the statement text. The loader and the check read
+  it through `sweep_reading::Read()` (`world/SweepReading.h`).
+- **A point of the train protection** (`TPNT`, `node ... trackpoint ... endtrackpoint`, `world/TrackPointDefinition.h`): the head,
+  the place, and its properties in their order (`track`, `facing`, `system`, `kind`, `memcell`, `signal`, `event`, `eventalong`,
+  `eventagainst`, `eventif`, `data`, `model`), the model its file, skin and its offset, rotation and scale in their order up to
+  `endmodel`; a name refers to a track, a memory cell or an event. A model without its `endmodel` (the point ended in it), and a
+  facing or a condition of the events the game doesn't know, keep the statement text. The loader and the check read it through
+  `ReadTrackPoint()`.
+- The scan knows `endsweep` and `endtrackpoint` (`world_source_prefab::NodeEnd()`), so the statements after a sweep or a point are
+  records too. A stored file of version 7 or 8 written by a build without these types holds them as text, which reads as it did; one
+  written with them is refused by such a build, as a record of a type it doesn't know. Of the kinds of the nodes the loader reads,
+  the roads, the junctions, the points of the roads (`crossing`, `spawn`, `despawn`, `crosswalk`), the power lines and their poles
+  have no type of records yet and stay text; a unit test lists them, and fails for any other kind without a type.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain

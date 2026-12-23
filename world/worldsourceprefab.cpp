@@ -40,7 +40,7 @@ std::string_view node_end(std::string_view const type) {
 	    {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
 	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
-	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
+	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}, {"sweep", "endsweep"}, {"trackpoint", "endtrackpoint"}};
 	auto const found{ends.find(type)};
 	return found == ends.end() ? std::string_view{} : found->second;
 }
