@@ -491,12 +491,13 @@ namespace {
 // triggered SetRotate/SetTranslate at runtime, which would silently break if
 // the model were batched.
 bool anim_type_unsafe_for_instancing( TAnimType a ) {
+    using enum TAnimType;
     switch( a ) {
-    case TAnimType::at_Rotate:
-    case TAnimType::at_RotateXYZ:
-    case TAnimType::at_Translate:
-    case TAnimType::at_DigiClk:    // mutates child submodels via SetRotate
-    case TAnimType::at_Undefined:  // `anim: true` / unknown — driven by events
+    case at_Rotate:
+    case at_RotateXYZ:
+    case at_Translate:
+    case at_DigiClk:    // mutates child submodels via SetRotate
+    case at_Undefined:  // `anim: true` / unknown — driven by events
         return true;
     default:
         return false;
@@ -508,17 +509,18 @@ bool anim_type_unsafe_for_instancing( TAnimType a ) {
 // transform. The batch evaluates it once and the per-instance placement comes
 // from the instance matrix, the result is the same as with per-instance drawing.
 bool anim_type_shared_by_instances( TAnimType a ) {
+    using enum TAnimType;
     switch( a ) {
-    case TAnimType::at_SecondsJump:
-    case TAnimType::at_MinutesJump:
-    case TAnimType::at_HoursJump:
-    case TAnimType::at_Hours24Jump:
-    case TAnimType::at_Seconds:
-    case TAnimType::at_Minutes:
-    case TAnimType::at_Hours:
-    case TAnimType::at_Hours24:
-    case TAnimType::at_Wind:
-    case TAnimType::at_Sky:
+    case at_SecondsJump:
+    case at_MinutesJump:
+    case at_HoursJump:
+    case at_Hours24Jump:
+    case at_Seconds:
+    case at_Minutes:
+    case at_Hours:
+    case at_Hours24:
+    case at_Wind:
+    case at_Sky:
         return true;
     default:
         return false;
