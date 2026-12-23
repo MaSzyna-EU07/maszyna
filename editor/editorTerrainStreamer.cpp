@@ -1183,8 +1183,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 		{
 			auto const &chunk{*owned};
 			auto const &data{chunk.data()};
-			auto const count{data.grass_count()};
-			if (count == 0 || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count || false == data.valid())
+			if (auto const count{data.grass_count()}; count == 0 || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count || false == data.valid())
 				continue;
 			// distance from the camera to the area of the chunk
 			auto const low{data.corner()};
@@ -1795,8 +1794,7 @@ bool terrain_streamer::reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min
 				continue;
 			shaped = true;
 			auto const change{height - heights[index]};
-			auto const shapedbymodifier{std::abs(heights[index] - adjust[index] - base[index]) > 0.0005f};
-			if (shapedbymodifier || adjust[index] != 0.f)
+			if (auto const shapedbymodifier{std::abs(heights[index] - adjust[index] - base[index]) > 0.0005f}; shapedbymodifier || adjust[index] != 0.f)
 			{
 				adjust[index] += change;
 				touched = true;
@@ -2765,11 +2763,9 @@ bool terrain_streamer::save(std::string *Error)
 	};
 	std::error_code ec;
 	// written over as it's named on the disk, not joined by a second one next to it
-	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
-	if (m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
+	if (auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")}; m_manifestchanged || modified() || false == std::filesystem::exists(manifestpath, ec))
 	{
-		std::string error;
-		if (false == heightmap::save_manifest(manifestpath, m_manifest, &error))
+		if (std::string error; false == heightmap::save_manifest(manifestpath, m_manifest, &error))
 			return fail(error);
 		m_manifestchanged = false;
 	}
@@ -2826,8 +2822,7 @@ std::optional<std::string> terrain_streamer::save_pack(heightmap::pack_key const
 std::optional<std::string> terrain_streamer::kept_chunks(std::string const &Path, std::shared_ptr<heightmap::pack_file> &File, std::vector<heightmap::chunk_ptr> &Chunks, std::set<chunk_key> &Taken)
 {
 	// what's in the file now, unless it's in memory or removed
-	std::error_code ec;
-	if (false == std::filesystem::exists(Path, ec))
+	if (std::error_code ec; false == std::filesystem::exists(Path, ec))
 		return std::nullopt;
 	File = std::make_shared<heightmap::pack_file>();
 	auto &file{*File};

@@ -2627,8 +2627,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 			{
 				auto const speed{path_speed(track, here.path)};
 				auto limit{speed};
-				auto const set{track.SwitchExtension != nullptr ? std::abs(static_cast<double>(track.SwitchExtension->fVelocity)) : here.track->VelocityGet()};
-				if (speed > 0.0 && set >= 2.0)
+				if (auto const set{track.SwitchExtension != nullptr ? std::abs(static_cast<double>(track.SwitchExtension->fVelocity)) : here.track->VelocityGet()}; speed > 0.0 && set >= 2.0)
 					limit = std::min(speed, set);
 				if (limit > 0.0 && (here.speed <= 0.0 || limit < here.speed))
 					here.speed = limit;

@@ -160,8 +160,7 @@ bool adjoining_direction(TTrack const *Neighbour, glm::dvec3 const &Joint, bool 
 	{
 		for (auto const atend : {false, true})
 		{
-			auto const &point{path.points[atend ? segment_data::point::end : segment_data::point::start]};
-			if (glm::distance(point, Joint) > kSamePoint)
+			if (auto const &point{path.points[atend ? segment_data::point::end : segment_data::point::start]}; glm::distance(point, Joint) > kSamePoint)
 				continue;
 			// measured on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends,
 			// R 300.9 at the end of the diverging track of a switch of R 300
@@ -241,8 +240,7 @@ bool designed_pieces(std::vector<std::pair<TTrack *, bool>> const &Run, std::vec
 				return radius > 0.0 ? 1.0 / radius : 0.0;
 			};
 			auto const start{curvature_at(0.0)};
-			auto const end{curvature_at(1.0)};
-			if (std::abs(start - end) <= 0.1 * std::max(start, end))
+			if (auto const end{curvature_at(1.0)}; std::abs(start - end) <= 0.1 * std::max(start, end))
 				Pieces.emplace_back(length, curvature_at(0.5), curvature_at(0.5));
 			else
 				Pieces.emplace_back(length, start, end);
@@ -817,8 +815,7 @@ std::vector<editor_track::joint> editor_track::joints(TTrack const &Track)
 			point_ref const own{i, kind};
 			for (auto const &[other, theirs] : connected_points(Track, point_position(Track, own)))
 			{
-				std::string reason;
-				if (has_switch_paths(*other) || false == can_edit_geometry(*other, reason))
+				if (std::string reason; has_switch_paths(*other) || false == can_edit_geometry(*other, reason))
 					continue;
 				if (std::ranges::any_of(result, [track = other, &end = theirs](joint const &Joint) { return Joint.other == track && Joint.theirs == end; }))
 					continue;
@@ -1726,8 +1723,7 @@ editor_track::straight editor_track::find_straight(TTrack &Track, straight_toler
 			auto const &end{path.points[segment_data::point::end]};
 			if (glm::distance(start, Joint) > kSamePoint && glm::distance(end, Joint) > kSamePoint)
 				continue;
-			auto const otherdirection{glm::normalize(plan_of(end - start))};
-			if (std::abs(cross(direction, otherdirection)) > Tolerance.angle)
+			if (auto const otherdirection{glm::normalize(plan_of(end - start))}; std::abs(cross(direction, otherdirection)) > Tolerance.angle)
 				continue;
 			if (lateral(start) > Tolerance.offset || lateral(end) > Tolerance.offset)
 				continue;
@@ -1955,8 +1951,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 		auto last{first + 1};
 		while (last < run.size() && false == varying[first] && false == varying[last] && std::abs(curvatures[last] - curvatures[first]) <= 0.05 * curvatures[first])
 			++last;
-		auto const length{std::accumulate(lengths.begin() + first, lengths.begin() + last, 0.0)};
-		if (curvatures[first] < 0.9 * peak && (varying[first] || length < kShortestCompoundArc || curvatures[first] < 0.1 * peak))
+		if (auto const length{std::accumulate(lengths.begin() + first, lengths.begin() + last, 0.0)}; curvatures[first] < 0.9 * peak && (varying[first] || length < kShortestCompoundArc || curvatures[first] < 0.1 * peak))
 			for (auto i = first; i < last; ++i)
 				varying[i] = true;
 		first = last;
@@ -1997,8 +1992,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 				between += lengths[i];
 			continue;
 		}
-		auto const radius{1.0 / curvatures[i]};
-		if (false == arcs.empty() && std::abs(arcs.back().radius - radius) < 0.05 * radius)
+		if (auto const radius{1.0 / curvatures[i]}; false == arcs.empty() && std::abs(arcs.back().radius - radius) < 0.05 * radius)
 			arcs.back().turn += (lengths[i] + between) / radius;
 		else
 			arcs.push_back({radius, lengths[i] / radius, arcs.empty() ? 0.0 : between});
@@ -2037,8 +2031,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 				continue;
 			}
 			inside = inside || straight;
-			auto const radius{2.0 / (piece.from + piece.to)};
-			if (false == designedarcs.empty() && innerBetween < 1e-6 && std::abs(designedarcs.back().radius - radius) <= 0.02 * radius)
+			if (auto const radius{2.0 / (piece.from + piece.to)}; false == designedarcs.empty() && innerBetween < 1e-6 && std::abs(designedarcs.back().radius - radius) <= 0.02 * radius)
 				designedarcs.back().turn += piece.length / radius;
 			else
 				designedarcs.push_back({radius, piece.length / radius, designedarcs.empty() ? 0.0 : innerBetween});
@@ -2154,8 +2147,7 @@ std::vector<editor_track::line_vertex> editor_track::recognize_line(chain const 
 		for (auto i = First; i <= Last; ++i)
 			run.emplace_back(Chain.tracks[i], Chain.forward[i]);
 		analyse_curve(run, Gauge, vertex.shape);
-		auto &shape{vertex.shape};
-		if (false == shape.designed.has_value() && false == shape.compound && shape.reversals == 0)
+		if (auto &shape{vertex.shape}; false == shape.designed.has_value() && false == shape.compound && shape.reversals == 0)
 		{
 			auto const pieces = [&](double const Length, bool const Fromstart) {
 				std::size_t runCount{0};
@@ -2274,8 +2266,7 @@ editor_track::straight_run editor_track::straight_beyond(chain const &Chain, boo
 	auto direction{glm::normalize(plan_of(Atend ? Chain.end_direction : -Chain.start_direction))};
 	while (current != nullptr && run.tracks.size() < 1000)
 	{
-		std::string reason;
-		if (current->eType != tt_Normal || current->m_editorremoved || false == can_edit_geometry(*current, reason))
+		if (std::string reason; current->eType != tt_Normal || current->m_editorremoved || false == can_edit_geometry(*current, reason))
 			break;
 		if (std::ranges::find(Chain.tracks, current) != Chain.tracks.end() || std::ranges::find(run.tracks, current) != run.tracks.end())
 			break;

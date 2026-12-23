@@ -857,8 +857,7 @@ double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool con
 		// the soft foot widens the bend of the slope into the ground (slopedHeight()) by this many metres of height, and the ground
 		// rises above the slope by up to a quarter of the whole bend, at the foot
 		auto const bend{0.25 * soften * std::min(std::abs(drop), 6.0) * band.smooth};
-		auto const tolerance{Tolerance + band.bumps};
-		if (drop < band.shallow - (tolerance + bend) || drop > band.steep + tolerance)
+		if (auto const tolerance{Tolerance + band.bumps}; drop < band.shallow - (tolerance + bend) || drop > band.steep + tolerance)
 			break;
 		kept = offset;
 	}

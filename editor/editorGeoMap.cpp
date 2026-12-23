@@ -205,8 +205,7 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 	// with the world map of the foreign sources the whole of Europe, Finland too; else around Poland
 	auto const wide{foreign_map()};
 	auto const latitude = [wide](double const Value) { return wide ? Value >= 34.0 && Value <= 72.0 : Value >= 48.0 && Value <= 56.0; };
-	auto const longitude = [wide](double const Value) { return wide ? Value >= -25.0 && Value <= 45.0 : Value >= 13.0 && Value <= 25.0; };
-	if (latitude(values[0]) && longitude(values[1]))
+	if (auto const longitude = [wide](double const Value) { return wide ? Value >= -25.0 && Value <= 45.0 : Value >= 13.0 && Value <= 25.0; }; latitude(values[0]) && longitude(values[1]))
 		Point = to_puwg(values[0], values[1]);
 	else if (longitude(values[0]) && latitude(values[1]))
 		Point = to_puwg(values[1], values[0]);

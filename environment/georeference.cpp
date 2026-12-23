@@ -81,12 +81,10 @@ constexpr int marked_lines{200};
 
 std::unique_ptr<std::istream> georeference::SceneryStream(std::string const &Name)
 {
-	auto file{std::make_unique<std::ifstream>(scenery_file(Name))};
-	if (file->is_open())
+	if (auto file{std::make_unique<std::ifstream>(scenery_file(Name))}; file->is_open())
 		return file;
 	std::string text;
-	auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())};
-	if (false == stored.empty())
+	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())}; false == stored.empty())
 		world_source::ReadStoredFile(FileOnDisk(stored), text);
 	return std::make_unique<std::istringstream>(std::move(text));
 }

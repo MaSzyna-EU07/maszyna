@@ -719,8 +719,7 @@ bool readHeader(std::ifstream &File, Header &Out, std::string &Error)
 	}
 	std::string body(size, '\0');
 	File.read(body.data(), static_cast<std::streamsize>(body.size()));
-	Reader reader{body};
-	if (false == File.good() || false == readHeaderBody(reader, Out))
+	if (Reader reader{body}; false == File.good() || false == readHeaderBody(reader, Out))
 	{
 		Error = "the file of the layer is cut short";
 		return false;
@@ -849,8 +848,7 @@ bool unpack(std::span<std::uint8_t const> const Zip, ZipEntry const &Entry, std:
 		return false;
 	}
 	Out.assign(Entry.unpacked, '\0');
-	auto const length{stbi_zlib_decode_noheader_buffer(Out.data(), static_cast<int>(Out.size()), reinterpret_cast<char const *>(packed.data()), static_cast<int>(packed.size()))};
-	if (length < 0 || static_cast<std::size_t>(length) != Entry.unpacked)
+	if (auto const length{stbi_zlib_decode_noheader_buffer(Out.data(), static_cast<int>(Out.size()), reinterpret_cast<char const *>(packed.data()), static_cast<int>(packed.size()))}; length < 0 || static_cast<std::size_t>(length) != Entry.unpacked)
 	{
 		Error = std::format("{}: can't be unpacked", Entry.name);
 		return false;
@@ -880,8 +878,7 @@ void convertLayer(std::string const &Name, std::string_view const Text, std::str
 		return;
 	std::vector<Feature> features;
 	std::string error;
-	ReadWatch const watch{Stopped, &Out.skipped};
-	if (false == ReadLayer(Text, *layer, features, error, watch) || false == WriteLayerFile(LayerPath(Folder, Teryt, code), layer->shape, features, error))
+	if (ReadWatch const watch{Stopped, &Out.skipped}; false == ReadLayer(Text, *layer, features, error, watch) || false == WriteLayerFile(LayerPath(Folder, Teryt, code), layer->shape, features, error))
 	{
 		// a layer left when told to stop didn't fail
 		if (false == (Stopped && Stopped()))
@@ -956,8 +953,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape const Form, Box const &To)
 		return out;
 	if (Form == Shape::point)
 	{
-		auto const &point{Whole.parts.front().front()};
-		if (point.x >= To.low.x && point.x < To.high.x && point.y >= To.low.y && point.y < To.high.y)
+		if (auto const &point{Whole.parts.front().front()}; point.x >= To.low.x && point.x < To.high.x && point.y >= To.low.y && point.y < To.high.y)
 			out.push_back(Whole);
 		return out;
 	}
@@ -1179,8 +1175,7 @@ bool ConvertPackage(std::span<std::uint8_t const> const Zip, std::string_view co
 		return false;
 	}
 	auto const wanted{[](std::string const &Name) { return LayerOf(LayerCodeOf(Name)) != nullptr; }};
-	auto const sink{[Folder, Teryt, &Out, &Stopped](std::string const &Name, std::string_view const Text) { convertLayer(Name, Text, Folder, Teryt, Out, Stopped); }};
-	if (false == ReadZip(Zip, wanted, sink, Error, Stopped))
+	if (auto const sink{[Folder, Teryt, &Out, &Stopped](std::string const &Name, std::string_view const Text) { convertLayer(Name, Text, Folder, Teryt, Out, Stopped); }}; false == ReadZip(Zip, wanted, sink, Error, Stopped))
 		return false;
 	if (Stopped && Stopped())
 	{

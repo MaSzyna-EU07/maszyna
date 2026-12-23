@@ -521,9 +521,7 @@ void ui::map_panel::render_contents()
 	glm::vec2 surface_size(surface_size_im.x, surface_size_im.y);
 
 	glm::mat4 aspect_transform;
-	float aspect = surface_size.y / surface_size.x;
-
-	if (aspect > 1.0f / aspect)
+	if (float aspect = surface_size.y / surface_size.x; aspect > 1.0f / aspect)
 		aspect_transform = glm::scale(glm::mat4(), glm::vec3(aspect, 1.0f, 1.0f));
 	else
 		aspect_transform = glm::scale(glm::mat4(), glm::vec3(1.0f, 1.0f, 1.0f / aspect));
@@ -601,9 +599,7 @@ void ui::map_panel::render_contents()
 		const ImVec2 screen_pos = ImGui::GetMousePos();
 		const glm::vec2 surface_pos(screen_pos.x - screen_origin.x, screen_pos.y - screen_origin.y);
 		const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
-		const ImGuiIO &io = ImGui::GetIO();
-
-		if (io.MouseWheel != 0.0f)
+		if (const ImGuiIO &io = ImGui::GetIO(); io.MouseWheel != 0.0f)
 		{
 			float prev_zoom = zoom;
 			zoom *= std::pow(2.0, io.MouseWheel);
@@ -777,8 +773,7 @@ void ui::semaphore_window::render_content()
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-			std::string res = std::format("  ##{}", i);
-			if (ImGui::Button(res.c_str()))
+			if (std::string res = std::format("  ##{}", i); ImGui::Button(res.c_str()))
 			{
 				level += 1.0f;
 				if (level >= 3.0f)

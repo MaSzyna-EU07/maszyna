@@ -1719,8 +1719,7 @@ class node_layers::save_state::FileWriter
 	bool writeTemporary(layer_handle const Output)
 	{
 		std::error_code failure;
-		auto const filepath{std::filesystem::path(layers.path(Output))};
-		if (filepath.has_parent_path())
+		if (auto const filepath{std::filesystem::path(layers.path(Output))}; filepath.has_parent_path())
 		{
 			std::filesystem::create_directories(filepath.parent_path(), failure);
 		}

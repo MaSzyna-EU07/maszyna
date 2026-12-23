@@ -460,8 +460,7 @@ class maker
 					auto const p{w.start + w.way * next};
 					if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
 						break;
-					double ground{0.0};
-					if (false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
+					if (double ground{0.0}; false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
 						break;
 					u = next;
 				}
