@@ -2066,7 +2066,10 @@ Three types:
   otherwise. An entry the reader reports a fault of stays text, the game reading it as before. A record is made only where
   `catenary::parse_suspensions()` makes of the words of its fields the very entry it makes of the words written: the two entries
   written again by the writers of the editor are compared. An edited record is checked by the same reader (`Type::Consistent`), so
-  that a fault between fields (a variant of the texture its sign hasn't) is refused.
+  that a fault between fields (a variant of the texture its sign hasn't) is refused, and its words are read back to its values: a
+  name in a list which is also a key (`skin` among the contact wires of a suspension), which the reader would take for that key, is
+  refused. A key the reader takes which the tables of the record lack leaves its entries text, so a unit test tries every word in
+  quotes of the reader as a key of each type and requires each one taken to be in the tables.
 - **The skin of a file of the catenary** (`CSKN`, `skin <texture>`) and **the directive of a file** (`CATF`, `catenary <file>
   endcatenary`, the words between, which the game passes over, left out).
 - **The stored files of the catenary** (section 13, "The stored files"): with `world.binary.standalone` a file of the catenary is
@@ -2080,7 +2083,8 @@ Check: unit tests (`test_world_source_catenary_records.cpp`): every type of an e
 (`catenary::write_suspension()` and the others) and as the samples of the tests of the catenary write it, made a record whose
 statement `catenary::parse_suspensions()` reads to the same entry, its binary fields read back the same; the refusals (keys out of
 order, an unknown key, a word not of a choice, a number where the reader compares a word, a value out of range, an end word in
-capitals, an entry the reader reports a fault of); a field edited and checked, a fault between fields refused; the skin and the directive; a whole file of the catenary as records with its comments at the
+capitals, an entry the reader reports a fault of); a field edited and checked, a fault between fields and a name which is also a key
+refused; every key the reader takes in the tables; the skin and the directive; a whole file of the catenary as records with its comments at the
 head, its stored file of version 7 read back, stored again the same, and of version 5 without records.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and

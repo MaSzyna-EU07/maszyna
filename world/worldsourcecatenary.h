@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
@@ -41,5 +43,7 @@ world_source_record::Type const &CatenaryFileType();
 // a line each, the suspensions, then the chains, gantries, anchors, earthings, disconnectors and substations: what a record of an
 // entry is compared by with the statement it is made of
 std::string WrittenEntries(catenary::suspension_file const &file);
+// the keys of an entry of the type (suspension, chain, ...) its record holds, in the order the editor writes them; none for another word
+std::vector<std::string_view> EntryKeys(std::string_view kind);
 
 } // namespace world_source_catenary

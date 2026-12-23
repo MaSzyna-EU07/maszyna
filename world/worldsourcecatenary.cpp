@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -853,9 +854,17 @@ std::string readCatenary(std::vector<std::string> const &words, Record &record, 
 }
 
 // an edited entry the reader of the catenary takes without a fault, where the fault lies between fields (a variant of the texture its
-// sign hasn't)
+// sign hasn't), and whose words read back to its values: a name in a list which is also a key (skin among the contact wires of a
+// suspension) would be read as that key, the names after it lost
 std::string consistentCatenary(Record const &record) {
-	return parsedEntry(catenaryWords(record)).fault;
+	auto const words{catenaryWords(record)};
+	if (auto fault{parsedEntry(words).fault}; false == fault.empty())
+		return fault;
+	Record again;
+	std::vector<std::size_t> dropped;
+	if (auto const failure{readCatenary(words, again, dropped)}; false == failure.empty() || again.values != record.values)
+		return "its words read back to other values: a name in a list which is also a key";
+	return {};
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------
@@ -896,6 +905,13 @@ std::vector<std::string> fileWords(Record const &record) {
 }
 
 } // namespace
+
+std::vector<std::string_view> EntryKeys(std::string_view const kind) {
+	std::vector<std::string_view> keys;
+	if (auto const found{std::ranges::find(kinds, kind, &Kind::type)}; found != kinds.end())
+		std::ranges::transform(found->keys, std::back_inserter(keys), &Key::word);
+	return keys;
+}
 
 std::string WrittenEntries(catenary::suspension_file const &file) {
 	std::string text;

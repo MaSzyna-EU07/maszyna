@@ -14,7 +14,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
+#include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -365,6 +370,50 @@ TEST_CASE("an edited field of an entry of the catenary is checked by its range a
 	auto const references{world_source_record::References(made(CatenaryType(), catenary::write_chain(fullChain())))};
 	CHECK(std::ranges::find(references, std::pair<std::string_view, std::string>{"power source", "Pt_1"}) != references.end());
 	CHECK(std::ranges::find(references, std::pair<std::string_view, std::string>{"suspension", "s_4"}) != references.end());
+}
+
+TEST_CASE("an edited list of an entry of the catenary with a name which is also a key is refused") {
+	auto record{made(CatenaryType(), catenary::write_suspension(fullSuspension()))};
+	auto const contact{std::ranges::find(world_source_record::FormOf(record)->fields, std::string_view{"contact"}, &world_source_record::Field::name)
+	                   - world_source_record::FormOf(record)->fields.begin()};
+	auto names{world_source_record::TextValue("t_1")};
+	names.items.push_back(world_source_record::TextValue("t_2").items.front());
+	record.values[static_cast<std::size_t>(contact)] = names;
+	CHECK(world_source_record::Check(record).empty());
+	// skin among them: the reader of the catenary takes it for its key, and t_2 for the texture
+	names.items.insert(names.items.begin() + 1, world_source_record::TextValue("skin").items.front());
+	record.values[static_cast<std::size_t>(contact)] = names;
+	CHECK(world_source_record::Check(record).find("a name in a list which is also a key") != std::string::npos);
+}
+
+TEST_CASE("every key the reader of the catenary takes of an entry is one its record holds") {
+	// the words of the reader (world/catenary_suspension.cpp) which may be keys: every word in quotes in its source, each tried as a key of
+	// each type of entries; one the reader takes, without "unexpected token", has to be in the keys of the record, or an entry with it
+	// would silently stay text
+	auto const source{std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path() / "world" / "catenary_suspension.cpp"};
+	std::ifstream stream{source, std::ios_base::binary};
+	REQUIRE(stream.good());
+	std::string const text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::regex const quoted{R"re("([a-z][a-z0-9_]*)")re"};
+	std::set<std::string, std::less<>> words;
+	for (std::sregex_iterator found{text.begin(), text.end(), quoted}, end; found != end; ++found)
+		if (auto const word{(*found)[1].str()}; word != "node" && false == word.starts_with("end"))
+			words.insert(word);
+	REQUIRE(words.size() > 100);
+	for (std::string const kind : {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"}) {
+		auto const keys{world_source_catenary::EntryKeys(kind)};
+		REQUIRE(false == keys.empty());
+		for (auto const &word : words) {
+			catenary::suspension_file file;
+			std::vector<std::string> errors;
+			catenary::parse_suspensions(tokensOf(std::format("node -1 0 n {} {} 1 1 1 1 1 1 1 1 end{}", kind, word, kind)), "test", file, errors, false);
+			auto const unexpected{std::format("unexpected token \"{}\"", word)};
+			if (std::ranges::any_of(errors, [&unexpected](std::string const &error) { return error.find(unexpected) != std::string::npos; }))
+				continue;
+			INFO(kind, " ", word);
+			CHECK(std::ranges::find(keys, std::string_view{word}) != keys.end());
+		}
+	}
 }
 
 TEST_CASE("the skin of a file of the catenary and the directive of a file become records") {
