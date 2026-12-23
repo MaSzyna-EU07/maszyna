@@ -9,8 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "world/worldcache.h"
@@ -53,7 +55,13 @@ world_source_record::Type const &AreaType();
 world_source_record::Type const &HeightmapTerrainType();
 world_source_record::Type const &ConditionType();
 
-// the values of a record of the triangles and of the lines past the head of the node (its ranges and its name), and of a terrain and a
+// the word of a colour of the material by its number (ambient:, diffuse:, specular:), empty for none; the numbers of a vertex of the
+// triangles and of the lines
+std::string_view ColourWord(std::size_t colour);
+std::size_t ShapeVertexNumbers();
+std::size_t LineVertexNumbers();
+
+// (world/worldsourcescenerysources.cpp) the values of a record of the triangles and of the lines past the head of the node (its ranges and its name), and of a terrain and a
 // heightmap_terrain directive, read through world_load::Fields as the text way reads their words (scene::node_words::ReadShape(),
 // ReadLines(), state_serializer::deserialize_terrain(), deserialize_heightmapterrain()): the same values, bit for bit. what they're
 // read into goes to the code the text goes to (scene::shape_node::make(), scene::lines_node::make(), state_serializer::LoadTerrain(),

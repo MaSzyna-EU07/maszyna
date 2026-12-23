@@ -23,7 +23,6 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "utilities/parser.h"
-#include "world/worldload.h"
 
 namespace world_source_scenery {
 
@@ -897,60 +896,16 @@ world_source_record::Type const &PlacementType() {
 	return type;
 }
 
-bool ReadShapeSource(world_load::Fields &values, scene::node_words::ShapeSource &shape) {
-	if (values.Present()) {
-		for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count) {
-			auto const colour{values.Integer()};
-			// read one after another: the order of the arguments of a constructor isn't that of their evaluation
-			auto const red{values.Float()};
-			auto const green{values.Float()};
-			auto const blue{values.Float()};
-			if (colour < 0 || static_cast<std::size_t>(colour) >= colour_words.size())
-				return false;
-			shape.colours.emplace_back(std::string{colour_words[static_cast<std::size_t>(colour)]}, glm::vec3{red, green, blue});
-		}
-	}
-	shape.texture = values.Lowered();
-	// the count of broken bytes reserves nothing: the values run out first
-	for (auto count{values.Vertices(shape_vertex.size())}; count > 0 && false == values.Failed(); --count) {
-		auto &vertex{shape.vertices.emplace_back()};
-		vertex.position.x = values.Real();
-		vertex.position.y = values.Real();
-		vertex.position.z = values.Real();
-		vertex.normal.x = values.Float();
-		vertex.normal.y = values.Float();
-		vertex.normal.z = values.Float();
-		vertex.texture.s = values.Float();
-		vertex.texture.t = values.Float();
-	}
-	return true;
+std::string_view ColourWord(std::size_t const colour) {
+	return colour < colour_words.size() ? colour_words[colour] : std::string_view{};
 }
 
-void ReadLinesSource(world_load::Fields &values, scene::node_words::LinesSource &lines) {
-	lines.colour.r = values.Float();
-	lines.colour.g = values.Float();
-	lines.colour.b = values.Float();
-	lines.width = values.Float();
-	for (auto count{values.Vertices(line_vertex.size())}; count > 0 && false == values.Failed(); --count) {
-		auto &point{lines.points.emplace_back()};
-		point.position.x = values.Real();
-		point.position.y = values.Real();
-		point.position.z = values.Real();
-	}
+std::size_t ShapeVertexNumbers() {
+	return shape_vertex.size();
 }
 
-std::vector<std::string> ReadTerrainFiles(world_load::Fields &values) {
-	std::vector<std::string> files;
-	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
-		files.emplace_back(values.Lowered());
-	return files;
-}
-
-std::vector<std::string> ReadHeightmapWords(world_load::Fields &values) {
-	std::vector<std::string> words;
-	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
-		words.emplace_back(values.Text());
-	return words;
+std::size_t LineVertexNumbers() {
+	return line_vertex.size();
 }
 
 } // namespace world_source_scenery
