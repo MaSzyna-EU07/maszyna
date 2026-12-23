@@ -132,35 +132,74 @@ void SignalTable::showChanged()
 	{
 		for (auto const &name : network->TakeChanged())
 		{
-			if (auto const *signal{find(name)}; signal != nullptr)
-				show(name, *signal);
+			if (auto const found{m_signals.find(name)}; found != m_signals.end())
+				show(name, found->second);
 		}
 	}
 }
 
-std::vector<std::pair<std::string, std::string>> SignalTable::ShowAll()
+void SignalTable::ShowAll()
 {
 	for (auto const &network : m_networks | std::views::values)
 		network->TakeChanged();
+	for (auto &[name, signal] : m_signals)
+		show(name, signal);
+}
+
+void SignalTable::LightMissing()
+{
+	for (auto &[name, signal] : m_signals)
+	{
+		if (signal.missing.empty())
+			continue;
+		std::vector<world_source_signal::SignalModel> models;
+		std::ranges::copy_if(signal.placed.models, std::back_inserter(models), [&signal](auto const &Model) { return signal.missing.contains(Model.instance); });
+		light(name, signal, models);
+	}
+}
+
+std::vector<std::pair<std::string, std::string>> SignalTable::Missing() const
+{
 	std::vector<std::pair<std::string, std::string>> missing;
 	for (auto const &[name, signal] : m_signals)
 	{
-		for (auto &model : show(name, signal))
-			missing.emplace_back(name, std::move(model));
+		for (auto const &model : signal.missing)
+			missing.emplace_back(name, model);
 	}
 	return missing;
 }
 
-std::vector<std::string> SignalTable::show(std::string_view const Name, Entry const &Signal) const
+std::vector<std::string> SignalTable::UnusedAspects(std::string_view const Name) const
+{
+	std::vector<std::string> unused;
+	auto const *signal{find(Name)};
+	if (signal == nullptr)
+		return unused;
+	auto const &definition{signal->placed.definition};
+	// the empty name is the signal with its lamps out
+	for (auto const &aspect : definition.overrides | std::views::keys)
+	{
+		if (false == aspect.empty() && false == signal->system->CanShow(aspect, definition.head))
+			unused.push_back(aspect);
+	}
+	return unused;
+}
+
+void SignalTable::show(std::string_view const Name, Entry &Signal)
 {
 	if (auto const written{Signal.network->Cell(Name)}; written.has_value())
 		m_output.WriteCell(std::format("{}{}", Name, CellSuffix(Name)), *written);
+	light(Name, Signal, Signal.placed.models);
+}
+
+void SignalTable::light(std::string_view const Name, Entry &Signal, std::span<world_source_signal::SignalModel const> const Models)
+{
 	// the lamps from the top, a chamber without a lamp left out as in the models, then the stripes
 	auto const lights{Signal.network->Lights(Name)};
 	auto const lamps{std::min(lights.size(), static_cast<std::size_t>(std::ranges::count_if(Signal.placed.definition.head.lamps, [](char const Lamp) { return Lamp != 'x'; })))};
 	std::array const leftTrack{Signal.network->Find(Name)->shown.leftTrack ? 1 : 0};
-	std::vector<std::string> missing;
-	for (auto const &[part, instance] : Signal.placed.models)
+	Signal.missing.clear();
+	for (auto const &[part, instance] : Models)
 	{
 		using world_source_signal::SignalPart;
 		std::span<int const> values{leftTrack};
@@ -169,9 +208,8 @@ std::vector<std::string> SignalTable::show(std::string_view const Name, Entry co
 		else if (part == SignalPart::stripes)
 			values = std::span{lights}.subspan(lamps);
 		if (false == m_output.Light(instance, values))
-			missing.push_back(instance);
+			Signal.missing.insert(instance);
 	}
-	return missing;
 }
 
 void SignalTable::ExportAsText(std::ostream &Output) const

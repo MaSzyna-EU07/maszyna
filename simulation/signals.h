@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -59,9 +60,15 @@ class SignalTable
 	bool AskByAlias(std::string_view Name, std::string_view Event);
 	// puts out the substitute signals whose time has passed
 	void Update();
-	// writes the cells and the lamps of all of them anew: once the scenery is loaded, and after a region of its logic is. returns
-	// the models the signals name which aren't there, each after its signal
-	std::vector<std::pair<std::string, std::string>> ShowAll();
+	// writes the cells and the lamps of all of them, once the scenery is loaded
+	void ShowAll();
+	// lights the models which weren't there when their signal last lit them: they may have come with a region of the logic. what else
+	// the signals write, and the models lit already, stay as the scenery has them
+	void LightMissing();
+	// the models the signals name which weren't there, each after its signal
+	std::vector<std::pair<std::string, std::string>> Missing() const;
+	// the aspects the statement of the signal gives something for which its head never shows, as with a name written wrong
+	std::vector<std::string> UnusedAspects(std::string_view Name) const;
 
 	bool Empty() const { return m_signals.empty(); }
 	void ExportAsText(std::ostream &Output) const;
@@ -77,12 +84,14 @@ class SignalTable
 		world_source_signal::PlacedSignal placed;
 		signalling::SignallingSystem const *system{nullptr};
 		signalling::SignalNetwork *network{nullptr};
+		// the instances which weren't there when it last lit its models
+		std::set<std::string, std::less<>> missing;
 	};
 
 	Entry const *find(std::string_view Name) const;
 	void showChanged();
-	// returns the models it names which aren't there
-	std::vector<std::string> show(std::string_view Name, Entry const &Signal) const;
+	void show(std::string_view Name, Entry &Signal);
+	void light(std::string_view Name, Entry &Signal, std::span<world_source_signal::SignalModel const> Models);
 
 	SignalOutput &m_output;
 	std::map<std::string, Entry, std::less<>> m_signals;

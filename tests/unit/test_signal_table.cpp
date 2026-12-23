@@ -35,7 +35,7 @@ class Written : public simulation::SignalOutput {
 public:
 	void WriteCell(std::string const &Cell, SignalCell const &Values) override { cells[Cell] = Values; }
 	bool Light(std::string const &Model, std::span<int const> const Values) override {
-		if (Model == "missing")
+		if (Model == "missing" || Model == away)
 			return false;
 		lights[Model].assign(Values.begin(), Values.end());
 		return true;
@@ -43,6 +43,8 @@ public:
 
 	std::map<std::string, SignalCell, std::less<>> cells;
 	std::map<std::string, Lamps, std::less<>> lights;
+	// a model whose region isn't loaded
+	std::string away;
 };
 
 bool holds(std::vector<std::string_view> const &Names, std::string_view const Name) {
@@ -60,7 +62,8 @@ TEST_CASE("a signal of the scenery writes to its cell and lights in its model wh
 	CHECK_FALSE(signals.Add(placed("a", "0 0 0 0 kind main lamps zc")));
 	CHECK(signals.ReadingSuffix("a") == "_sem_info");
 	CHECK(signals.ReadingSuffix("to_a") == "_sem_distinfo");
-	CHECK(signals.ShowAll().empty());
+	signals.ShowAll();
+	CHECK(signals.Missing().empty());
 	CHECK(written.cells.at("a_sem_mem") == SignalCell{"SetVelocity", 0.0, 0.0});
 	CHECK(written.cells.at("to_a_sem_distmem") == SignalCell{"SetProximityVelocity", 700.0, 0.0});
 	CHECK(written.lights.at("head_a") == Lamps{0, 0, 1, 0, 0});
@@ -120,7 +123,8 @@ TEST_CASE("a signal lights only the models it names, each with its part, and tel
 	SignalTable signals{written};
 	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb")));
 	REQUIRE(signals.Add(placed("b", "0 0 0 0 kind main lamps zpcpb traits lefttrack model lamps head model lefttrack w24 model lamps missing")));
-	auto const missing{signals.ShowAll()};
+	signals.ShowAll();
+	auto const missing{signals.Missing()};
 	REQUIRE(missing.size() == 1);
 	CHECK(missing.front().first == "b");
 	CHECK(missing.front().second == "missing");
@@ -132,6 +136,53 @@ TEST_CASE("a signal lights only the models it names, each with its part, and tel
 	CHECK(written.lights.at("head") == Lamps{1, 0, 0, 1, 0});
 	CHECK(signals.AskByAlias("b", "s1"));
 	CHECK(written.lights.at("w24") == Lamps{0});
+}
+
+TEST_CASE("a region which comes lights the models its signals missed, and nothing else of the signals") {
+	Written written;
+	SignalTable signals{written};
+	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb traits lefttrack model lamps head model lefttrack w24")));
+	REQUIRE(signals.Add(placed("b", "0 0 0 0 kind main lamps zcb model lamps b")));
+	// the region of the head isn't there as the scenery starts
+	written.away = "head";
+	signals.ShowAll();
+	CHECK(written.lights.contains("w24"));
+	CHECK_FALSE(written.lights.contains("head"));
+	CHECK(signals.Missing().size() == 1);
+	// what the events of the scenery wrote and lit themselves stays
+	SignalCell const own{"SetVelocity", 33.0, 44.0};
+	written.cells["a_sem_mem"] = own;
+	written.cells["b_sem_mem"] = own;
+	written.lights["w24"] = {7};
+	written.lights["b"] = {7};
+	written.away.clear();
+	signals.LightMissing();
+	CHECK(signals.Missing().empty());
+	CHECK(written.lights.at("head") == Lamps{0, 0, 1, 0, 0});
+	CHECK(written.lights.at("w24") == Lamps{7});
+	CHECK(written.lights.at("b") == Lamps{7});
+	CHECK(written.cells.at("a_sem_mem") == own);
+	CHECK(written.cells.at("b_sem_mem") == own);
+
+	// the signal changes with the region let go of; the model comes back with the lights it was let go of with
+	written.away = "head";
+	CHECK(signals.AskByAlias("a", "s2"));
+	CHECK(written.lights.at("head") == Lamps{0, 0, 1, 0, 0});
+	written.away.clear();
+	signals.LightMissing();
+	CHECK(written.lights.at("head") == Lamps{1, 0, 0, 0, 0});
+	// one which didn't change meanwhile keeps the lights the scenery gave it
+	written.lights["head"] = {7};
+	signals.LightMissing();
+	CHECK(written.lights.at("head") == Lamps{7});
+}
+
+TEST_CASE("the aspects a statement describes which its signal never shows are told") {
+	Written written;
+	SignalTable signals{written};
+	REQUIRE(signals.Add(placed("a", "0 0 0 0 kind main lamps zpcpb aspect S2 lights 1 0 0 0 0 aspect sz lights 0 0 0 0 2 aspect S10a lights 1 0 0 0 0 aspect dark lights 0 0 0 0 0")));
+	CHECK(signals.UnusedAspects("a") == std::vector<std::string>{"S10a", "sz"});
+	CHECK(signals.UnusedAspects("b").empty());
 }
 
 TEST_CASE("what is asked of a signal comes back from a snapshot") {

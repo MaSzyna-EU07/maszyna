@@ -297,11 +297,14 @@ Lua scripts use it as before:
 | memory cell | `<name>_sem_mem`, of a warning disc `<name>_sem_distmem` | holds what the indication gives (`CellOf()`); a repeater has none |
 | event reading the cell | `<name>_sem_info`, of a warning disc `<name>_sem_distinfo` | for `event1` or `event2` of a track |
 | events of the aspects | `<name>_s1`, `_s10`, `_sz1`, `_ms2`, `_uszk`, ... | those the head can show (`AliasesOf()`); each asks the signal for its aspect |
-| lamps, light stripes, W24 | the model instances the statement names (`model`) | the lights in the order of the lamps; the log tells of an instance which isn't there |
+| lamps, light stripes, W24 | the model instances the statement names (`model`) | the lights in the order of the lamps; the log tells of an instance which isn't there, unless regions of the logic are left to load |
 
 A signal starts at stop, one of the automatic block at green, as the templates do. The substitute signal goes out by itself after
 90 s. A snapshot keeps what is asked of each signal, and the export of a scenery writes their statements. The signals belong to no
-region of the logic, so they are all there with `world.regions` too; the lamps of a model come on when its region loads.
+region of the logic, so they are all there with `world.regions` too. A model whose region wasn't there when its signal last changed is lit as the region
+comes; the cells, and the lamps of the other models, stay as the scenery has them then. The cell and the events belong to the group
+of the statement, by which the map of the driver finds the signal, as it does the one of a template. The log tells of an `aspect` the
+head can't show, as one with its name written wrong (`sz` for `Sz`).
 
 Not there yet: the arms of the shaped signals, which their templates move with animations (the log tells of such a signal; its cell
 works), the sounds and the SHP commands some templates have, and the signalling system of a day (`signalling::Find()` gives the
