@@ -1170,6 +1170,7 @@ void driver_mode::OnKeyDown(int cKey)
 			keyinfo += "Pause";
 			break;
 		}
+		default: break;
 		}
 	}
 	if (keyinfo.empty() == false)

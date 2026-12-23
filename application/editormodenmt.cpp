@@ -3851,7 +3851,7 @@ void editor_mode::nmt_line_fit::tie_exit(editor_track::route_span const &exiting
 		if (step.between >= kFarthest || false == seen.insert({step.span.track, step.span.path, step.span.forward}).second)
 			continue;
 		auto onward{editor_track::continuations(step.span)};
-		std::erase_if(onward, [&](editor_track::continuation const &Next) { return on_route(Next.span.track); });
+		std::erase_if(onward, [this](editor_track::continuation const &Next) { return on_route(Next.span.track); });
 		// met unlinked, laid apart in height: on as if linked
 		if (onward.empty())
 			if (auto const end{partner_of(step.span, step.span.forward)})
@@ -5194,7 +5194,10 @@ void editor_mode::nmt_grade_share::add_path(TTrack const *track, segment_data co
 		heights[b] = end.y;
 	}
 	if (is_steep)
-		fixed[a] = fixed[b] = 1;
+	{
+		fixed[b] = 1;
+		fixed[a] = 1;
+	}
 	if (state.on_hump.contains(track))
 		hump_nodes.insert({a, b});
 	// what stays where it is holds its ends whatever comes up to them; nothing else moves it

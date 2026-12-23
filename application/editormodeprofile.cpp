@@ -312,10 +312,10 @@ void editor_mode::profiles_restore(std::vector<stored_profile> Library)
 std::uint64_t editor_mode::fitted_shape(TTrack const &Track)
 {
 	// the points of the paths to a centimetre: what's read back from the files is the same shape
-	std::uint64_t hash{1469598103934665603ull};
+	std::uint64_t hash{1469598103934665603ULL};
 	auto const add = [&](std::int64_t const Value) {
 		for (int i = 0; i < 8; ++i)
-			hash = (hash ^ static_cast<std::uint64_t>((Value >> (8 * i)) & 0xff)) * 1099511628211ull;
+			hash = (hash ^ static_cast<std::uint64_t>((Value >> (8 * i)) & 0xff)) * 1099511628211ULL;
 	};
 	for (auto const &path : Track.m_paths)
 		for (auto const &point : path.points)
@@ -1201,7 +1201,7 @@ void editor_mode::profile_zone_switches()
 				continue;
 			}
 			auto const label{switch_store::label(*found)};
-			context.switches.push_back({span.from, span.to, found->number != "-" ? found->number + ' ' + label : label});
+			context.switches.emplace_back(span.from, span.to, found->number != "-" ? found->number + ' ' + label : label);
 			open = found;
 		}
 		else if (span.track->eType != tt_Normal)
@@ -1683,8 +1683,10 @@ void editor_mode::render_ground_file(std::size_t const index)
 	ImGui::EndDisabled();
 	item_tooltip("Converts the triangles of this file; a file which couldn't be read can't be chosen");
 	ImGui::SameLine();
-	if (source.good)
-		ImGui::TextDisabled(source.text ? STR_C("(text, %zu triangles)") : STR_C("(binary, %zu triangles)"), source.count);
+	if (source.good && source.text)
+		ImGui::TextDisabled(STR_C("(text, %zu triangles)"), source.count);
+	else if (source.good)
+		ImGui::TextDisabled(STR_C("(binary, %zu triangles)"), source.count);
 	else
 		ImGui::TextDisabled("(%s)", source.message.c_str());
 	ImGui::PopID();
@@ -2930,7 +2932,7 @@ struct editor_mode::profile_view
 	ImVec2 corner;
 	ImVec2 size;
 	float strip;
-	float top;
+	float top{18.0f};
 	float height;
 	double across;
 	double vertical;
@@ -2938,7 +2940,7 @@ struct editor_mode::profile_view
 	double centre;
 
 	profile_view(profile_state const &State, ImVec2 const Corner, ImVec2 const Size) :
-	    corner{Corner}, size{Size}, strip{State.show_plan ? 44.0f : 0.0f}, top{18.0f}, height{Size.y - strip - top},
+	    corner{Corner}, size{Size}, strip{State.show_plan ? 44.0f : 0.0f}, height{Size.y - strip - top},
 	    across{std::max(1.0, State.view_to - State.view_from) / Size.x}, vertical{across / State.exaggeration}, from{State.view_from}, centre{State.view_centre}
 	{
 	}

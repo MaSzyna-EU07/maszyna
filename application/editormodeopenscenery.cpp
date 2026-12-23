@@ -924,9 +924,9 @@ namespace
 {
 
 // a name of the game, in the code page of the system, as UTF-8 text, with '/'
-std::string utf8(std::string const &name)
+std::string utf8(fs::path const &name)
 {
-	auto const text{fs::path{name}.generic_u8string()};
+	auto const text{name.generic_u8string()};
 	return {text.begin(), text.end()};
 }
 

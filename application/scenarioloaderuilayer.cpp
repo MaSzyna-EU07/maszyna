@@ -230,7 +230,7 @@ void scenarioloader_ui::render_()
 
 	// Trivia 
 	// draw only if we have any trivia loaded
-	if (m_trivia.size() > 0)
+	if (!m_trivia.empty())
 	{
 		const float margin_right = 80.0f * scale;
 		const float margin_bottom = 80.0f * scale;

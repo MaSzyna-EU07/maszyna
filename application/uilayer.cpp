@@ -120,7 +120,7 @@ ui_layer::ui_layer()
 	m_logpanel.size = {700, 400};
 }
 
-ui_layer::~ui_layer() {}
+ui_layer::~ui_layer() = default;
 
 bool ui_layer::key_callback(int key, int scancode, int action, int mods)
 {
