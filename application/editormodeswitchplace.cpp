@@ -66,7 +66,7 @@ std::vector<double> editor_mode::switch_memo_key() const
 	auto const heading{tool.free_heading.value_or(glm::dvec2{9.0})};
 	return {tool.mouse.x, tool.mouse.y, tool.mouse.z, tool.point.x, tool.point.z, io.MousePos.x, io.MousePos.y, heading.x, heading.y, tool.free_end.position.x, tool.free_end.position.z,
 	        static_cast<double>(reinterpret_cast<std::uintptr_t>(tool.free_end.track)), tool.along, tool.pressed, static_cast<double>(tool.armed), static_cast<double>(tool.connection),
-	        static_cast<double>(tool.placing) + 2.0 * tool.free + 4.0 * tool.curved + 8.0 * tool.one_sided + 16.0 * io.KeyShift + 32.0 * io.KeyCtrl + 64.0 * io.KeyAlt, static_cast<double>(m_history.size())};
+	        static_cast<double>(tool.placing) + 2.0 * static_cast<double>(tool.free) + 4.0 * static_cast<double>(tool.curved) + 8.0 * static_cast<double>(tool.one_sided) + 16.0 * static_cast<double>(io.KeyShift) + 32.0 * static_cast<double>(io.KeyCtrl) + 64.0 * static_cast<double>(io.KeyAlt), static_cast<double>(m_history.size())};
 }
 
 std::vector<segment_data> editor_mode::switch_preview() const

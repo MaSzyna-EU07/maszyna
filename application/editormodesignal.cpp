@@ -442,7 +442,7 @@ void draw_signal_icon(ImDrawList *Draw, ImVec2 const Origin, ImVec2 const Size, 
 	Draw->AddRectFilled(ImVec2(centre - headwidth * 0.5f, headtop), ImVec2(centre + headwidth * 0.5f, headtop + headheight), IM_COL32(25, 25, 25, 255), 3.0f);
 	Draw->AddRect(ImVec2(centre - headwidth * 0.5f, headtop), ImVec2(centre + headwidth * 0.5f, headtop + headheight), Frame, 3.0f);
 	for (int i = 0; i < static_cast<int>(Lamps.size()); ++i)
-		Draw->AddCircleFilled(ImVec2(centre, headtop + 2.0f + lamp * 1.1f + i * lamp * 2.2f), lamp, lamp_colour(Lamps[i]));
+		Draw->AddCircleFilled(ImVec2(centre, headtop + 2.0f + lamp * 1.1f + static_cast<float>(i) * lamp * 2.2f), lamp, lamp_colour(Lamps[i]));
 }
 
 

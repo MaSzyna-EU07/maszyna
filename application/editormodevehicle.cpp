@@ -400,7 +400,7 @@ void vehicle_tool::render_train(int &Loads)
 	auto const height{std::round(line * 1.8f)};
 	auto const width_of = [&](ui::skin_set const &Skin) {
 		auto const size{Skin.mini.size()};
-		return size.y > 0 ? std::round(height * size.x / size.y) : height * 3.0f;
+		return size.y > 0 ? std::round(height * static_cast<float>(size.x) / static_cast<float>(size.y)) : height * 3.0f;
 	};
 	float total_width{0.0f};
 	for (auto const &item : tool.consist)

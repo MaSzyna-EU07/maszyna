@@ -95,7 +95,7 @@ void side_picture::track(float const Y, ImU32 const Colour, bool const Dashed) c
 void side_picture::label_at(int const Row, char const *Label, bool const Lit) const
 {
 	auto const size{ImGui::CalcTextSize(Label)};
-	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (Row + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
+	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (static_cast<float>(Row) + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
 }
 
 void side_picture::draw_side(int const side, bool const chosen, ImU32 const accent, double const Spacing) const
@@ -109,8 +109,9 @@ void side_picture::draw_side(int const side, bool const chosen, ImU32 const acce
 	auto const x{std::round(left + (right - left) * 0.62f)};
 	ImU32 const dimension{IM_COL32(255, 210, 60, 255)};
 	list->AddLine(ImVec2(x, middle), ImVec2(x, y), dimension, 1.5f);
-	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + side * 6.0f), ImVec2(x + 3.0f, middle + side * 6.0f), dimension);
-	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - side * 6.0f), ImVec2(x + 3.0f, y - side * 6.0f), dimension);
+	auto const sidesign{static_cast<float>(side)};
+	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + sidesign * 6.0f), ImVec2(x + 3.0f, middle + sidesign * 6.0f), dimension);
+	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - sidesign * 6.0f), ImVec2(x + 3.0f, y - sidesign * 6.0f), dimension);
 	auto const text{std::format("{:.2f} m", Spacing)};
 	auto const size{ImGui::CalcTextSize(text.c_str())};
 	ImVec2 const at{x + 6.0f, std::round((middle + y) * 0.5f - size.y * 0.5f)};

@@ -72,7 +72,7 @@ std::string editor_mode::grade_line_key(std::string const &Name, TTrack const &T
 	if (Track.m_paths.empty())
 		return Name;
 	auto const &start{Track.m_paths.front().points[segment_data::point::start]};
-	return format("%s@%lld,%lld", Name.c_str(), static_cast<long long>(std::llround(start.x)), static_cast<long long>(std::llround(start.z)));
+	return format("%s@%lld,%lld", Name.c_str(), std::llround(start.x), std::llround(start.z));
 }
 
 // the grade lines shared go to the scenery files as "//$w" comment lines, by those keys

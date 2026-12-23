@@ -3524,8 +3524,11 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
         for (std::size_t ix = 0; ix < side; ++ix)
         {
             auto const index = iz * side + ix;
-            if (ground.height_at(low.x + ix * step, low.y + iz * step, std::numeric_limits<double>::max(), heights[index]))
-                found[index] = 1, any = true;
+            if (ground.height_at(low.x + static_cast<double>(ix) * step, low.y + static_cast<double>(iz) * step, std::numeric_limits<double>::max(), heights[index]))
+            {
+                found[index] = 1;
+                any = true;
+            }
         }
     // past the edge of the ground the chunk is carried on level with the nearest point of it
     if (any)
@@ -6499,7 +6502,7 @@ void editor_mode::render_fill_area_list()
     }
     // the buttons act after the list is drawn: they change the list
     fill_list_choice choice;
-    if (ImGui::BeginTable("fillareas", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(10, static_cast<int>(areas.size()) + 1) * ImGui::GetFrameHeightWithSpacing())))
+    if (ImGui::BeginTable("fillareas", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, static_cast<float>(std::min(10, static_cast<int>(areas.size()) + 1)) * ImGui::GetFrameHeightWithSpacing())))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn(STR_C("Name"), ImGuiTableColumnFlags_WidthStretch, 3.0f);
