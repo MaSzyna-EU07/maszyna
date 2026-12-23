@@ -25,6 +25,9 @@ namespace simulation {
 // the chunks of the scenery with world.chunks (scene/scenerychunks.h): the model instances nothing can refer to are kept in the tiles
 // of the layer of the surroundings, and made only while the camera is within their range
 
+// whether the model of the instance is one a tile may keep: it has no smoke and isn't of a platform (peron in the name of its file or
+// folder), which the deer look for among the instances of the cells (world/deer.cpp), farther than a tile may be made
+bool plain_model( TAnimModel const &Instance );
 // whether the instance is one of the surroundings, which a record of a tile keeps whole: a model nothing can refer to, with no name,
 // lights, smoke, nor a platform. whatever world.chunks is set to: the source of the world format puts these apart (world/worldsource.h).
 // a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then

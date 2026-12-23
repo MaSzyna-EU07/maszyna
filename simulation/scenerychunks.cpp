@@ -290,13 +290,6 @@ void delete_retired( chunk_state &Chunks ) {
         return false; } );
 }
 
-// a model of a platform or of what stands on one: peron in the name of its file or of its folder (peronowe/). the deer look for them
-// among the instances of the cells (world/deer.cpp, platform_model), farther than a tile may be made, so they stay out of the tiles
-bool platform_model( TModel3d const &Model ) {
-
-    return ToLower( Model.NameGet() ).find( "peron" ) != std::string::npos;
-}
-
 void update_tiles( chunk_state &Chunks, std::size_t const Budget ) {
 
     // the tiles are of the plane of the scenery, where the camera is located on a scenery put onto a body
@@ -538,32 +531,12 @@ void update_stream( chunk_state &Chunks ) {
     }
 }
 
-// a model with no smoke, which isn't a platform
-bool plain_model( TAnimModel const &Instance ) {
-
-    return Instance.Model() != nullptr && Instance.Model()->smoke_sources().empty() && false == platform_model( *Instance.Model() );
-}
-
 // an instance with no name and a model with no smoke, which isn't a platform: what a tile may keep, if a record holds all of it
 bool unnamed_plain_model( TAnimModel const &Instance ) {
 
     if( false == Instance.name().empty() ) { return false; }
     return plain_model( Instance );
 }
-
-} // namespace
-
-bool surroundings_instance( TAnimModel const &Instance ) {
-
-    return unnamed_plain_model( Instance ) && Instance.surroundings().has_value();
-}
-
-bool tile_instance( TAnimModel const &Instance ) {
-
-    return plain_model( Instance ) && Instance.surroundings().has_value();
-}
-
-namespace {
 
 // how the instance looks in a tile, if it's of the kind the tiles take
 auto candidate_appearance( TAnimModel const &Instance ) -> decltype( Instance.surroundings() ) {
