@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <array>
 
 namespace
@@ -387,7 +388,7 @@ void speed_tool::render_result(int const index)
 		name += verdict.path == 0 ? STR_C(" (main)") : STR_C(" (branch)");
 	if (bad)
 		ImGui::PushStyleColor(ImGuiCol_Text, colour);
-	if (ImGui::Selectable((name + "##speed" + std::to_string(index)).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
+	if (ImGui::Selectable(std::format("{}##speed{}", name, index).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
 		speed_focus(index);
 	if (ImGui::IsItemHovered())
 	{

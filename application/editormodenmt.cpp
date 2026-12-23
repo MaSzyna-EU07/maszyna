@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <optional>
 #include <set>
@@ -595,7 +596,7 @@ void editor_mode::nmt_locate()
 		state.sheetscenery = scenery;
 		auto const stored{EditorSettings.sheets(scenery)};
 		state.sheets = stored.on;
-		std::snprintf(state.sheetfolder, sizeof(state.sheetfolder), "%s", stored.folder.c_str());
+		*std::format_to_n(state.sheetfolder, sizeof(state.sheetfolder) - 1, "{}", stored.folder).out = '\0';
 		state.correction = static_cast<float>(stored.correction);
 	}
 	// as stored, not as being typed
@@ -1181,7 +1182,7 @@ void editor_mode::nmt_begin_formation(heightmap::modifier &modifier, nmt_place c
 	auto const &state{m_nmt_state};
 	if (modifier.name.empty())
 	{
-		modifier.name = "nmt " + formation_name(*place.track) + (place.track->m_paths.size() > 1 ? " " + std::to_string(place.path) : std::string{}) + (piece > 0 ? " #" + std::to_string(piece) : std::string{});
+		modifier.name = std::format("nmt {}{}{}", formation_name(*place.track), place.track->m_paths.size() > 1 ? std::format(" {}", place.path) : std::string{}, piece > 0 ? std::format(" #{}", piece) : std::string{});
 		modifier.slope = state.slope;
 		modifier.reach = state.reach;
 	}
@@ -2843,7 +2844,7 @@ bool editor_mode::render_nmt_place(bool const Moving, bool const Button)
 	if (map.render({width, height}))
 	{
 		auto const degrees{editor_geo::to_degrees(map.point())};
-		std::snprintf(state.place, sizeof(state.place), "%.6f, %.6f", degrees.x, degrees.y);
+		*std::format_to_n(state.place, sizeof(state.place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 		state.chosen = true;
 	}
 	ImGui::EndChild();
@@ -2935,7 +2936,7 @@ void editor_mode::render_nmt_placed(bool const busy)
 		glm::dvec2 const point{config.east, config.north};
 		m_nmt_map.pick(point);
 		m_nmt_map.show(point, 8.0);
-		std::snprintf(state.place, sizeof(state.place), "%.6f, %.6f", degrees.x, degrees.y);
+		*std::format_to_n(state.place, sizeof(state.place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 		state.chosen = false;
 		state.moving = true;
 	}

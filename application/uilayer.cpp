@@ -850,15 +850,15 @@ void ui_layer::render_hierarchy(){
 
             if (node)
             {
-                char buf[512];
-                std::snprintf(buf, sizeof(buf), "%s | %s (%.1f, %.1f, %.1f)",
-                            node->name().c_str(),
-                            uuid.c_str(),
+                std::array<char, 512> buf{};
+                std::format_to_n(buf.data(), buf.size() - 1, "{} | {} ({:.1f}, {:.1f}, {:.1f})",
+                            node->name(),
+                            uuid,
                             node->location().x,
                             node->location().y,
                             node->location().z);
 
-                if (ImGui::Selectable(buf, false))
+                if (ImGui::Selectable(buf.data(), false))
                 {
                     // Focus camera on selected node
                     auto const &node_pos = node->location();

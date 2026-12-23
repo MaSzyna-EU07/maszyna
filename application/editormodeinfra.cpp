@@ -833,8 +833,8 @@ void editor_mode::infra_load()
 			++resolved;
 		}
 	}
-	WriteLog("Editor: " + std::to_string(resolved) + " object(s) bound to the paths read from the scenery" +
-	             (m_bindings_unresolved.empty() ? std::string{} : std::format(", {} binding(s) whose objects or paths weren't found are kept as they are", m_bindings_unresolved.size())),
+	WriteLog(std::format("Editor: {} object(s) bound to the paths read from the scenery{}", resolved,
+	                     m_bindings_unresolved.empty() ? std::string{} : std::format(", {} binding(s) whose objects or paths weren't found are kept as they are", m_bindings_unresolved.size())),
 	         logtype::generic);
 }
 
@@ -878,8 +878,7 @@ void editor_mode::infra_store()
 			auto const point{context.to_local(Point)};
 			return format("%.4f %.4f %.4f", point.x, point.y, point.z);
 		};
-		auto text{std::string{infra::name(binding.type)} + ' ' + std::to_string(static_cast<int>(binding.group)) + ' ' + local(points.front()) + ' ' + object_key(binding) + ' ' +
-		          (binding.turns ? "1 " : "0 ") + std::to_string(binding.anchors.size())};
+		auto text{std::format("{} {} {} {} {} {}", infra::name(binding.type), static_cast<int>(binding.group), local(points.front()), object_key(binding), binding.turns ? '1' : '0', binding.anchors.size())};
 		for (auto const &anchor : binding.anchors)
 		{
 			auto const &path{anchor.at.track->m_paths[anchor.at.path]};
@@ -1972,11 +1971,11 @@ void editor_mode::render_infra_search()
 			for (std::size_t i = 0; i < state.rules.size(); ++i)
 			{
 				auto &rule{state.rules[i]};
-				char buffer[512];
-				std::snprintf(buffer, sizeof(buffer), "%s", rule.keywords.c_str());
+				std::array<char, 512> buffer{};
+				std::format_to_n(buffer.data(), buffer.size() - 1, "{}", rule.keywords);
 				ImGui::SetNextItemWidth(360.f);
-				if (ImGui::InputText((std::string{STR_C(infra::name(rule.group))} + "##rule" + std::to_string(i)).c_str(), buffer, sizeof(buffer)))
-					rule.keywords = buffer;
+				if (ImGui::InputText(std::format("{}##rule{}", STR_C(infra::name(rule.group)), i).c_str(), buffer.data(), buffer.size()))
+					rule.keywords = buffer.data();
 				item_tooltip("Parts of the names, separated by spaces: an object whose name holds one of them goes to this group");
 			}
 			if (ImGui::SmallButton(STR_C("Default rules")))
