@@ -215,9 +215,6 @@ drivermouse_input::init() {
     DWORD systemkeyboardspeed;
     ::SystemParametersInfo( SPI_GETKEYBOARDSPEED, 0, &systemkeyboardspeed, 0 );
     m_updaterate = std::lerp( 0.5, 0.04, systemkeyboardspeed / 31.0 );
-    DWORD systemkeyboarddelay;
-    ::SystemParametersInfo( SPI_GETKEYBOARDDELAY, 0, &systemkeyboarddelay, 0 );
-    m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
     default_bindings();
