@@ -557,7 +557,12 @@ bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Sc
 	return false == fields.Failed();
 }
 
-bool readValue(world_source_binary::FieldReader &fields, Field const &field, Value &value) {
+bool readValue(world_source_binary::FieldReader &fields, Field const &field, std::uint32_t const layout, Value &value) {
+	// not in a record of an older layout
+	if (field.since > layout) {
+		value.present = false;
+		return true;
+	}
 	if (field.optional) {
 		value.present = fields.U8() != 0;
 		if (false == value.present)
@@ -574,7 +579,7 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 		}
 		auto &group{value.groups.emplace_back(field.Group().size())};
 		for (std::size_t member = 0; member < field.Group().size(); ++member) {
-			if (false == readValue(fields, field.Group()[member], group[member]))
+			if (false == readValue(fields, field.Group()[member], layout, group[member]))
 				return false;
 		}
 	}
@@ -1538,6 +1543,16 @@ void Write(world_source_binary::FieldWriter &fields, Record const &record) {
 	fields.Text(values.Bytes());
 }
 
+bool ReadValues(std::string_view const bytes, std::span<Field const> const fields, std::uint32_t const layout, std::vector<Value> &values) {
+	world_source_binary::FieldReader reader{bytes};
+	values.assign(fields.size(), Value{});
+	for (std::size_t index = 0; index < fields.size(); ++index) {
+		if (false == readValue(reader, fields[index], layout, values[index]))
+			return false;
+	}
+	return reader.Done();
+}
+
 std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 	record = Record{};
 	record.type = fields.U32();
@@ -1555,13 +1570,7 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 	auto const *form{FormOf(record)};
 	if (form == nullptr)
 		return std::format("a record of the type {} of a form this build doesn't know", type->name);
-	world_source_binary::FieldReader reader{values};
-	record.values.resize(form->fields.size());
-	for (std::size_t index = 0; index < form->fields.size(); ++index) {
-		if (false == readValue(reader, form->fields[index], record.values[index]))
-			return std::format("the fields of a record of the type {} are broken", type->name);
-	}
-	if (false == reader.Done())
+	if (false == ReadValues(values, form->fields, version, record.values))
 		return std::format("the fields of a record of the type {} are broken", type->name);
 	// values a writer of this build doesn't make (a file of another tool, or a faulty one): the statement isn't made of them
 	if (auto failure{checkFields(record)}; false == failure.empty())

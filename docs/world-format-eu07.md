@@ -2042,9 +2042,12 @@ the events and the cells in `world/worldsourceevents.h`.
   version 7. The package file of a package with records is of version 7, with the fields of version 5.
 - **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
   the editor of #1027, the editor's patch and "Export to `.scn`" work on it as on the text. A record of a type this build doesn't
-  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package; so is a record whose values
-  no writer of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a
-  condition without the value its test needs), from a file of another tool or a faulty one. Where the files of the map are still
+  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package. A record of an older layout
+  is read with the fields of its own layout: each field says the layout of its type it came in with (`Field::since`, 1 for the
+  first; `Since()`), and a field added later is optional and left absent in a record written before it, so that raising the version
+  of a type with a new field keeps every record written before readable (`ReadValues()`). A record whose values no writer
+  of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a condition
+  without the value its test needs), from a file of another tool or a faulty one, is refused too. Where the files of the map are still
   on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
   text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
   written whole more often. The statements of models, triangles, lines, sounds, launchers and the placement are made again of their
