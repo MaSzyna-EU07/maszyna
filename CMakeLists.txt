@@ -1216,6 +1216,8 @@ set(CORE_SOURCES
 "world/catenary_suspension.cpp"
 # and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
 "world/worldsourcescenery.cpp"
+# and their values read by the loader, apart so that eu07-package, which uses the types alone, doesn't link the loader
+"world/worldsourcescenerysources.cpp"
 # the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
 "world/worldload.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
