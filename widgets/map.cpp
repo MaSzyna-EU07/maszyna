@@ -269,9 +269,9 @@ void ui::map_panel::collect_paths(glm::mat4 const &transform)
 		track->get_map_future_paths(m_colored_paths);
 	}
 
-    for (std::pair<TTrack*, int> &entry : highlighted_switches) {
-        if (entry.first)
-            entry.first->get_map_paths_for_state(m_colored_paths, entry.second);
+    for (auto const &[track, state] : highlighted_switches) {
+        if (track)
+            track->get_map_paths_for_state(m_colored_paths, state);
     }
 }
 
@@ -736,13 +736,13 @@ ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_obje
 
 void ui::disambiguation_popup::render_content()
 {
-	for (auto &item : m_list)
+	for (auto &[distance, object] : m_list)
 	{
-		if (ImGui::Button(item.second->name.c_str()))
+		if (ImGui::Button(object->name.c_str()))
 		{
 			ImGui::CloseCurrentPopup();
 
-			handle_map_object_click(m_parent, item.second);
+			handle_map_object_click(m_parent, object);
 		}
 	}
 }

@@ -713,12 +713,12 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 	bool all{true};
 	{
 		std::scoped_lock lock{m_mutex};
-		auto const low{key_of(m_east - Max.x, m_north + Min.y)};
-		auto const high{key_of(m_east - Min.x, m_north + Max.y)};
-		auto const middle{key_of(m_east - 0.5 * (Min.x + Max.x), m_north + 0.5 * (Min.y + Max.y))};
+		auto const [lowEast, lowNorth]{key_of(m_east - Max.x, m_north + Min.y)};
+		auto const [highEast, highNorth]{key_of(m_east - Min.x, m_north + Max.y)};
+		auto const [middleEast, middleNorth]{key_of(m_east - 0.5 * (Min.x + Max.x), m_north + 0.5 * (Min.y + Max.y))};
 		auto const now{seconds()};
-		for (auto e = low.first; e <= high.first; ++e)
-			for (auto n = low.second; n <= high.second; ++n)
+		for (auto e = lowEast; e <= highEast; ++e)
+			for (auto n = lowNorth; n <= highNorth; ++n)
 			{
 				key const square{e, n};
 				if (auto const found{m_squares.find(square)}; found != m_squares.end())
@@ -731,8 +731,8 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 				if (false == m_queued.contains(square))
 					wanted.push_back(square);
 			}
-		std::ranges::sort(wanted, [&](key const &Left, key const &Right) {
-			auto const distance = [&](key const &Square) { return std::abs(Square.first - middle.first) + std::abs(Square.second - middle.second); };
+		std::ranges::sort(wanted, [centreEast = middleEast, centreNorth = middleNorth](key const &Left, key const &Right) {
+			auto const distance = [centreEast, centreNorth](key const &Square) { return std::abs(Square.first - centreEast) + std::abs(Square.second - centreNorth); };
 			return distance(Left) < distance(Right);
 		});
 		for (auto const &square : wanted)
@@ -804,10 +804,10 @@ std::size_t editor_nmt::waiting() const
 bool editor_nmt::retrying(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 {
 	std::scoped_lock lock{m_mutex};
-	auto const low{key_of(m_east - Max.x, m_north + Min.y)};
-	auto const high{key_of(m_east - Min.x, m_north + Max.y)};
-	for (auto e = low.first; e <= high.first; ++e)
-		for (auto n = low.second; n <= high.second; ++n)
+	auto const [lowEast, lowNorth]{key_of(m_east - Max.x, m_north + Min.y)};
+	auto const [highEast, highNorth]{key_of(m_east - Min.x, m_north + Max.y)};
+	for (auto e = lowEast; e <= highEast; ++e)
+		for (auto n = lowNorth; n <= highNorth; ++n)
 			if (auto const found{m_squares.find({e, n})}; found != m_squares.end() && found->second->failed && false == found->second->outside)
 				return true;
 	return false;

@@ -815,20 +815,19 @@ std::vector<editor_track::joint> editor_track::joints(TTrack const &Track)
 		for (auto const kind : {point_kind::start, point_kind::end})
 		{
 			point_ref const own{i, kind};
-			for (auto const &connection : connected_points(Track, point_position(Track, own)))
+			for (auto const &[other, theirs] : connected_points(Track, point_position(Track, own)))
 			{
-				auto *other{connection.first};
 				std::string reason;
 				if (has_switch_paths(*other) || false == can_edit_geometry(*other, reason))
 					continue;
-				if (std::any_of(result.begin(), result.end(), [&](joint const &Joint) { return Joint.other == other && Joint.theirs == connection.second; }))
+				if (std::ranges::any_of(result, [track = other, &end = theirs](joint const &Joint) { return Joint.other == track && Joint.theirs == end; }))
 					continue;
-				auto const &path{other->m_paths[connection.second.path]};
-				bool const start{connection.second.kind == point_kind::start};
+				auto const &path{other->m_paths[theirs.path]};
+				bool const start{theirs.kind == point_kind::start};
 				auto control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
 				if (control == glm::dvec3{})
 					control = (path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]) / 3.0;
-				result.emplace_back(own, other, connection.second, end_direction(Track.m_paths[i], kind), control);
+				result.emplace_back(own, other, theirs, end_direction(Track.m_paths[i], kind), control);
 			}
 		}
 	}
@@ -1767,13 +1766,13 @@ editor_track::straight editor_track::find_straight(TTrack &Track, straight_toler
 	double high{0.0};
 	glm::dvec3 lowpoint{origin};
 	glm::dvec3 highpoint{origin};
-	for (auto const &member : run)
+	for (auto const &[track, path] : run)
 	{
-		result.tracks.push_back(member.first);
-		result.paths.push_back(member.second);
+		result.tracks.push_back(track);
+		result.paths.push_back(path);
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
 		{
-			auto const &point{member.first->m_paths[member.second].points[index]};
+			auto const &point{track->m_paths[path].points[index]};
 			auto const along{glm::dot(plan_of(point - origin), direction)};
 			if (along < low)
 			{
@@ -2567,8 +2566,8 @@ editor_track::route editor_track::run_route(TTrack &Track, double const Maximum,
 		if (std::none_of(ahead.begin(), ahead.end(), [&](route_node const &Other) { return std::get<0>(Other) == std::get<0>(*node); }))
 			result.spans.emplace_back(std::get<0>(*node), std::get<1>(*node), false == std::get<2>(*node));
 	result.spans.emplace_back(&Track, own, true);
-	for (auto const &node : ahead)
-		result.spans.emplace_back(std::get<0>(node), std::get<1>(node), std::get<2>(node));
+	for (auto const &[track, path, forward] : ahead)
+		result.spans.emplace_back(track, path, forward);
 	return result;
 }
 
@@ -3686,18 +3685,18 @@ void editor_track::move_straight(straight const &Line, glm::dvec3 const &Start, 
 				if (neighbour == nullptr || member(neighbour) || std::find(moved.begin(), moved.end(), neighbour) != moved.end())
 					continue;
 				moved.push_back(neighbour);
-				for (auto const &joint : joints)
+				for (auto const &[from, to] : joints)
 				{
 					bool touches{false};
 					for (auto const &path : neighbour->m_paths)
 						for (auto const index : {segment_data::point::start, segment_data::point::end})
-							touches |= glm::distance(path.points[index], joint.first) <= kSamePoint;
+							touches |= glm::distance(path.points[index], from) <= kSamePoint;
 					if (false == touches)
 						continue;
 					if (has_switch_paths(*neighbour))
 					{
 						auto const before{neighbour->m_paths};
-						rigid_move(*neighbour, joint.first, joint.second, angle);
+						rigid_move(*neighbour, from, to, angle);
 						for (auto *next : neighbours(*neighbour))
 						{
 							if (member(next) || next == neighbour)
@@ -3709,7 +3708,7 @@ void editor_track::move_straight(straight const &Line, glm::dvec3 const &Start, 
 					}
 					else
 					{
-						follow_joint(*neighbour, joint.first, joint.second, angle);
+						follow_joint(*neighbour, from, to, angle);
 					}
 					break;
 				}
