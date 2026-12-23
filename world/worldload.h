@@ -221,6 +221,12 @@ bool MakeRegion(ReadRegion const &Region, Context &Load, Part What, Cursor &From
 // the text way: the statements of the text read by the parser as a scenery file holds them, with the placement of the scratchpad, their
 // place in the log as the parser of the text of the package names it. defined with the serializer (simulationstateserializer.cpp)
 void MakeText(Context &Load, std::string const &Text, Origin const &Where);
+// the group of the nodes of an included template (.inc) opened, and closed, as the parser opens and closes it around the file of the
+// include. defined with the serializer
+void TemplateGroup(bool Open);
+// an instance of a prefab whose definition holds its body as records is made of them (ReadRegionFile()): the bodies read and the
+// templates looked at on the disk are kept for the load. Forget: as a new load starts
+void ForgetTemplates();
 
 // a package of a map made from its records at the start of a load: its region files read on threads, then made in the order of the
 // runs of the package (the order of the text), a slice of time at a time
