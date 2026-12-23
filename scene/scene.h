@@ -545,7 +545,7 @@ public:
         Unspill( shape_spill::Spill const &File );
     // adds provided lines to the section
     void
-        insert( lines_node Lines );
+        insert( lines_node const &Lines );
     // adds provided node to the section
     template <class Type_>
     void
@@ -840,7 +840,7 @@ public:
         RadioStop( glm::dvec3 const &Location );
     // inserts provided shape in the region
     void
-        insert( shape_node Shape, scratch_data &Scratchpad, bool const Transform );
+        insert( shape_node const &Shape, scratch_data &Scratchpad, bool const Transform );
     // inserts provided lines in the region
     void
         insert( lines_node Lines, scratch_data &Scratchpad );

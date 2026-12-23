@@ -275,7 +275,7 @@ void ui::map_panel::collect_paths(glm::mat4 const &transform)
     }
 }
 
-void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size)
+void ui::map_panel::render_map_texture(glm::mat4 const &transform, glm::vec2 surface_size)
 {
 	collect_paths(transform);
 
@@ -449,7 +449,7 @@ void ui::map_panel::go_to(station &Station)
 		translate = glm::vec2(stop.x, stop.z) * -zoom;
 }
 
-void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const
+void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
 	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())

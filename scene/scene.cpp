@@ -1261,7 +1261,7 @@ basic_section::Unspill( shape_spill::Spill const &File ) {
 
 // adds provided lines to the section
 void
-basic_section::insert( lines_node Lines ) {
+basic_section::insert( lines_node const &Lines ) {
 
     cell( Lines.data().area.center ).insert( Lines );
 }
@@ -3359,7 +3359,7 @@ std::vector<std::string> switchtrackbedtextures {
     "zwrotp65r1200pods-new" };
 
 void
-basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Transform ) {
+basic_region::insert( shape_node const &Shape, scratch_data &Scratchpad, bool const Transform ) {
 
     if( Global.CreateSwitchTrackbeds ) {
 

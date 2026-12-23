@@ -125,10 +125,10 @@ class map_panel : public ui_panel
 	// the paths seen through transform: the tracks of the sections, the route ahead, the switches as set, the tracks occupied
 	// and those of the switch pointed at
 	void collect_paths(glm::mat4 const &transform);
-	void render_map_texture(glm::mat4 transform, glm::vec2 surface_size);
+	void render_map_texture(glm::mat4 const &transform, glm::vec2 surface_size);
 	// the map drawn with imgui into the window's draw list, the top left corner of the surface at origin
 	void render_map_lines(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size);
-	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const;
+	void render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const;
 
 	bool init_done = false;
 	// the renderer can't draw the map into an image (not the opengl renderer): the map is drawn as lines of imgui

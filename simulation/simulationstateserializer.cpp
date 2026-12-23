@@ -3523,7 +3523,7 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
     // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
     Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Input.RootTemplate().number != 0 );
     simulation::Region->insert(
-        std::move( shape ),
+        shape,
         Scratchpad,
         true );
     Scratchpad.binary.templateShape = false;
