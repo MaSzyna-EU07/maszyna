@@ -503,7 +503,8 @@ void editor_mode::cut_out_field()
 	if (m_paint_outline.size() < 3 || layers.empty())
 		return;
 	auto const &settings{m_field};
-	auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+	// a copy: painting the field turned adds a layer to the list, which may move it
+	auto const chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
 	heightmap::surface_patch patch;
 	patch.material = chosen.material;
 	patch.size = chosen.size;
@@ -1229,16 +1230,19 @@ std::vector<std::string> filterWords(char const *filter)
 // the fields the filter shows, by their place in the list
 std::vector<int> const &shownPatches(std::vector<heightmap::surface_patch> const &patches, char const *filter, std::vector<std::string> const &words)
 {
-	// filtered again only when the filter or the list changes: tens of thousands of names a frame cost a frame
+	// filtered again only when the filter or the names change: tens of thousands of names a frame cost a frame. the names themselves
+	// are compared, as another list may come to lie where the one before it was; without a filter all are shown, whatever their names
 	static std::vector<int> shown;
 	static std::string shown_filter;
-	static void const *shown_revision{nullptr};
+	static std::vector<std::string> shown_names;
 	static std::size_t shown_count{0};
-	if (shown_filter != filter || shown_revision != static_cast<void const *>(patches.data()) || shown_count != patches.size())
+	if (shown_filter != filter || shown_count != patches.size() || (false == words.empty() && false == std::ranges::equal(patches, shown_names, {}, &heightmap::surface_patch::name)))
 	{
 		shown_filter = filter;
-		shown_revision = static_cast<void const *>(patches.data());
 		shown_count = patches.size();
+		shown_names.clear();
+		if (false == words.empty())
+			std::ranges::transform(patches, std::back_inserter(shown_names), &heightmap::surface_patch::name);
 		shown.clear();
 		shown.reserve(patches.size());
 		for (int i = 0; i < static_cast<int>(patches.size()); ++i)
@@ -1413,7 +1417,8 @@ void editor_mode::render_patches_list()
         ImGui::BeginDisabled(layers.empty() || shown.empty());
         if (ImGui::SmallButton(STR_C("Material of the palette to all shown")))
         {
-            auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
+            // a copy: painting the fields may add a layer to the list, which may move it
+            auto const chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
             auto all{patches};
             std::vector<std::size_t> changed;
             giveMaterial(all, changed, shown, chosen);

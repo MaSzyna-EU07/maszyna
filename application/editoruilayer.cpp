@@ -1695,6 +1695,13 @@ void editor_ui::render_menu_contents()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Leaves the editor straight into the cab of the vehicle nearest to the camera, within 50 m"));
 		command_item(export_dump);
+		if (m_exportscnavailable && m_exportscnavailable())
+		{
+			if (ImGui::MenuItem(STR_C("Export to .scn")) && m_exportscn)
+				m_exportscn();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("Writes the scenario, the files of its maps from their packages and the files stored beside them as text into the folder export of the game"));
+		}
 		ImGui::EndMenu();
 	}
 	if (m_editmenu)

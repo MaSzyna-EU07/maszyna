@@ -1388,12 +1388,16 @@ std::vector<int> set_positions(std::vector<std::string> const &Values, int const
 {
 	std::vector<int> slots;
 	std::vector<double> seen;
-	for (int i = 0; i < Count && First + i < static_cast<int>(Values.size()); ++i)
+	for (int i = 0; i < Count; ++i)
+	{
+		if (First + i >= static_cast<int>(Values.size()))
+			break;
 		if (double angle; numeric(Values[First + i], angle) && std::ranges::none_of(seen, [&](double const Other) { return std::abs(circular(Other - angle)) < 0.01; }))
 		{
 			seen.push_back(angle);
 			slots.push_back(i + 1);
 		}
+	}
 	return slots;
 }
 
@@ -1504,8 +1508,10 @@ std::vector<int> editor_mode::turntable_slots(TTrack const &Table, std::string &
 	auto const &name{Table.name()};
 	std::vector<int> slots;
 	scan_turntables();
-	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count() && slots.empty(); ++handle)
+	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 	{
+		if (false == slots.empty())
+			break;
 		if (false == scene::Layers.tracked(handle))
 			continue;
 		auto const &included{scene::Layers.instance(handle)};

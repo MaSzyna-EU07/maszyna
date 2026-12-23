@@ -136,8 +136,17 @@ class editor_ui : public ui_layer
 	void set_file_actions(std::function<void()> Save, std::function<void()> Export);
 	// "Drive the nearest vehicle" of the File menu (Shift+F11)
 	void set_drive_action(std::function<void()> Drive) { m_drive = std::move(Drive); }
+	// "Export to .scn" of the File menu, shown while the maps of the scenery are read from the packages of the world source: whether
+	// they are, and the export
+	void set_export_scn_action(std::function<bool()> Available, std::function<void()> Export)
+	{
+		m_exportscnavailable = std::move(Available);
+		m_exportscn = std::move(Export);
+	}
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
+	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
+	void OnModelChange(std::function<void(TAnimModel &, std::string const &)> Change) { m_itempropertiespanel.onChange = std::move(Change); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
 	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
 	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor
@@ -359,6 +368,8 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<bool()> m_exportscnavailable;
+	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;
 	std::function<void()> m_openscenery;
 	brush_object_list m_brushobjects;

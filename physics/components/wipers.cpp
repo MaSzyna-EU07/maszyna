@@ -180,6 +180,43 @@ void Wipers::stepByHand(Arm &arm, bool const held, double const dt) const
 	}
 }
 
+int Wipers::MaskChannelWiper(int const channel, int const count, int const cab, int const cabWipers)
+{
+	if (cab == 0 || channel < 0)
+	{
+		return -1;
+	}
+	if (MaskByCab(count, cabWipers))
+	{
+		if (channel >= cabWipers)
+		{
+			return -1;
+		}
+		auto const wiper{cab > 0 ? channel : cabWipers + channel};
+		return wiper < count ? wiper : -1;
+	}
+	if (channel >= count)
+	{
+		return -1;
+	}
+	return cab > 0 ? channel : count - 1 - channel;
+}
+
+// a pneumatic wiper whose handle is dragged: towards the position of the handle, one stroke in ManualTime at the most, and
+// it stays where it is when it gets there
+void Wipers::stepDragged(Arm &arm, double const target, double const dt) const
+{
+	arm.handle = Handle::none;
+	auto const step{dt / config.manualStrokeTime};
+	auto const goal{std::clamp(target, 0.0, 1.0)};
+	if (goal == arm.position)
+	{
+		return;
+	}
+	arm.returning = goal < arm.position;
+	arm.position = arm.returning ? std::max(goal, arm.position - step) : std::min(goal, arm.position + step);
+}
+
 std::vector<WiperMotion> const &Wipers::Update(WiperSupply const &supply, double const dt)
 {
 	motions.assign(arms.size(), WiperMotion{});
@@ -192,6 +229,11 @@ std::vector<WiperMotion> const &Wipers::Update(WiperSupply const &supply, double
 			// the air stops it where it is; its handle moves it then
 			arm.outTimer += dt;
 			arm.parkTimer += dt;
+			if (wiper < controlCount && handleDrag[wiper].has_value())
+			{
+				stepDragged(arm, *handleDrag[wiper], dt);
+				continue;
+			}
 			stepByHand(arm, wiper < controlCount && handleHeld[wiper], dt);
 			continue;
 		}

@@ -1,0 +1,152 @@
+==== includes
+-- save: nothing changed
+  saved: No changes to save
+  dropped.scm as it was
+  lamp.inc as it was
+  root.scn as it was
+  start.inc as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 0 0 end", directive "" read as "include lamp.inc 1 0 0 end"
+  include 2 of lamp.inc: in 1 at "include lamp.inc 2 0 0 end", directive "" read as "include lamp.inc 2 0 0 end"
+  include 3 of lamp.inc: in 1 at "include lamp.inc 3 0 0 end", directive "" read as "include lamp.inc 3 0 0 end"
+  include 4 of lamp.inc: in 2 at "include lamp.inc 4 0 0 end", directive "" read as "include lamp.inc 4 0 0 end"
+  sources: 1 good, 0 bad
+  still changed:
+-- save: changed
+  saved: Saved: root.scn, sub.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  file root.scn, before the save 135 bytes
+  file sub.scm, before the save 41 bytes
+  edit root.scn [0, 26) include - 1 "include lamp.inc 11 22 33 end"
+  edit root.scn [27, 53) include - 0 ""
+  edit root.scn [111, 135) include - 0 ""
+  edit root.scn [135, 135) include - 5 "include lamp.inc 5 0 0 end$"
+  edit sub.scm [41, 41) include - 6 "include lamp.inc 6 0 0 end$"
+  dropped.scm as it was
+  lamp.inc as it was
+  root.scn
+    include lamp.inc 11 22 33 end$
+     // second$
+    include lamp.inc 3 0 0 end$
+    include sub.scm end$
+    include lamp.inc 5 0 0 end$
+    <end>
+  root.scn.bak
+    include lamp.inc 1 0 0 end$
+    include lamp.inc 2 0 0 end // second$
+    include lamp.inc 3 0 0 end$
+    include sub.scm end$
+    include dropped.scm end$
+    <end>
+  start.inc as it was
+  sub.scm
+    origin 10 0 0$
+    include lamp.inc 4 0 0 end$
+    include lamp.inc 6 0 0 end$
+    <end>
+  sub.scm.bak
+    origin 10 0 0$
+    include lamp.inc 4 0 0 end$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of other.inc: in 1 at "include lamp.inc 11 22 33 end", directive "" read as "include lamp.inc 11 22 33 end"
+  include 2 of lamp.inc: in 1, removed, dead at -, directive "" read as -
+  include 3 of lamp.inc: in 1 at "include lamp.inc 3 0 0 end", directive "" read as "include lamp.inc 3 0 0 end"
+  include 4 of lamp.inc: in 2 at "include lamp.inc 4 0 0 end", directive "" read as "include lamp.inc 4 0 0 end"
+  include 5 of lamp.inc: in 1 at "include lamp.inc 5 0 0 end", directive "" read as "include lamp.inc 5 0 0 end"
+  include 6 of lamp.inc: in 2 at "include lamp.inc 6 0 0 end", directive "" read as "include lamp.inc 6 0 0 end"
+  include 7 of lamp.inc: in 2, removed, dead at -, directive "include lamp.inc 7 0 0 end" read as -
+  include 8 of lamp.inc: in 3 at nowhere, directive "include lamp.inc 8 0 0 end" read as "include lamp.inc 8 0 0 end"
+  sources: 1 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  dropped.scm as it was
+  lamp.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  start.inc as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of other.inc: in 1 at "include lamp.inc 11 22 33 end", directive "" read as "include lamp.inc 11 22 33 end"
+  include 2 of lamp.inc: in 1, removed, dead at -, directive "" read as -
+  include 3 of lamp.inc: in 1 at "include lamp.inc 3 0 0 end", directive "" read as "include lamp.inc 3 0 0 end"
+  include 4 of lamp.inc: in 2 at "include lamp.inc 4 0 0 end", directive "" read as "include lamp.inc 4 0 0 end"
+  include 5 of lamp.inc: in 1 at "include lamp.inc 5 0 0 end", directive "" read as "include lamp.inc 5 0 0 end"
+  include 6 of lamp.inc: in 2 at "include lamp.inc 6 0 0 end", directive "" read as "include lamp.inc 6 0 0 end"
+  include 7 of lamp.inc: in 2, removed, dead at -, directive "include lamp.inc 7 0 0 end" read as -
+  include 8 of lamp.inc: in 3 at nowhere, directive "include lamp.inc 8 0 0 end" read as "include lamp.inc 8 0 0 end"
+  sources: 1 good, 0 bad
+  still changed:
+-- save: changed again
+  saved: Saved: root.scn, sub.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  file root.scn, before the save 115 bytes
+  file sub.scm, before the save 68 bytes
+  edit root.scn [88, 114) include - 5 "include lamp.inc 55 0 0 end"
+  edit sub.scm [14, 41) include - 0 ""
+  dropped.scm as it was
+  lamp.inc as it was
+  root.scn
+    include lamp.inc 11 22 33 end$
+     // second$
+    include lamp.inc 3 0 0 end$
+    include sub.scm end$
+    include lamp.inc 55 0 0 end$
+    <end>
+  root.scn.bak as it was
+  start.inc as it was
+  sub.scm
+    origin 10 0 0$
+    include lamp.inc 6 0 0 end$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of other.inc: in 1 at "include lamp.inc 11 22 33 end", directive "" read as "include lamp.inc 11 22 33 end"
+  include 2 of lamp.inc: in 1, removed, dead at -, directive "" read as -
+  include 3 of lamp.inc: in 1 at "include lamp.inc 3 0 0 end", directive "" read as "include lamp.inc 3 0 0 end"
+  include 4 of lamp.inc: in 2, removed, dead at -, directive "" read as -
+  include 5 of lamp.inc: in 1 at "include lamp.inc 55 0 0 end", directive "" read as "include lamp.inc 55 0 0 end"
+  include 6 of lamp.inc: in 2 at "include lamp.inc 6 0 0 end", directive "" read as "include lamp.inc 6 0 0 end"
+  include 7 of lamp.inc: in 2, removed, dead at -, directive "include lamp.inc 7 0 0 end" read as -
+  include 8 of lamp.inc: in 3 at nowhere, directive "include lamp.inc 8 0 0 end" read as "include lamp.inc 8 0 0 end"
+  sources: 1 good, 0 bad
+  still changed:
+==== an include placed for another origin
+-- save: refused
+  failed: Scenery not saved: include "lamp.inc" was placed for different origin, rotation or scale than its layer file receives it with
+  log: Scenery not saved: include "lamp.inc" was placed for different origin, rotation or scale than its layer file receives it with
+  dropped.scm as it was
+  lamp.inc as it was
+  root.scn as it was
+  start.inc as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 0 0 end", directive "" read as "include lamp.inc 1 0 0 end"
+  include 2 of lamp.inc: in 1 at "include lamp.inc 2 0 0 end", directive "" read as "include lamp.inc 2 0 0 end"
+  include 3 of lamp.inc: in 1 at "include lamp.inc 3 0 0 end", directive "" read as "include lamp.inc 3 0 0 end"
+  include 4 of lamp.inc: in 2 at "include lamp.inc 4 0 0 end", directive "" read as "include lamp.inc 4 0 0 end"
+  include 5 of lamp.inc: in 2 at nowhere, directive "include lamp.inc 6 0 0 end" read as "include lamp.inc 6 0 0 end"
+  sources: 1 good, 0 bad
+  still changed:

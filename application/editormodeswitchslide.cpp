@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <tuple>
 
 namespace
@@ -248,23 +249,21 @@ bool editor_mode::switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec
 	return true;
 }
 
-std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const
+namespace
 {
-	auto *first{Joint.other};
-	if (first == nullptr || first->eType != tt_Normal || first->m_paths.empty())
-		return std::nullopt;
+
+// the tracks from the switch on: a straight up to the curve maybe, the curve, the straight past it, from the index straight on. false
+// where there's no straight past a curve
+bool branch_run(TTrack *first, bool atstart, editor_track::straight_tolerance const &tolerance, std::vector<TTrack *> &run, std::size_t &straight)
+{
 	auto const category{first->iCategoryFlag & 15};
-	auto const regular = [&](TTrack const *Other) { return Other != nullptr && Other->eType == tt_Normal && false == Other->m_editorremoved && editor_track::is_supported(*Other) && (Other->iCategoryFlag & 15) == category; };
-	// from the switch on: a straight up to the curve maybe, the curve, the straight past it
-	std::vector<TTrack *> run;
+	auto const regular = [category](TTrack const *Other) { return Other != nullptr && Other->eType == tt_Normal && false == Other->m_editorremoved && editor_track::is_supported(*Other) && (Other->iCategoryFlag & 15) == category; };
 	auto *current{first};
-	auto atstart{Joint.theirs.kind == editor_track::point_kind::start};
 	int phase{0};
-	std::size_t straight{0};
 	double past{0.0};
 	while (regular(current) && std::find(run.begin(), run.end(), current) == run.end() && past < kBranchStraight)
 	{
-		auto const plain{editor_track::is_straight(*current, m_straights.tolerance)};
+		auto const plain{editor_track::is_straight(*current, tolerance)};
 		if (false == plain && phase == 2)
 			break;
 		if (false == plain)
@@ -283,7 +282,19 @@ std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack
 		atstart = next->trPrev == current;
 		current = next;
 	}
-	if (phase != 2)
+	return phase == 2;
+}
+
+} // namespace
+
+std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const
+{
+	auto *first{Joint.other};
+	if (first == nullptr || first->eType != tt_Normal || first->m_paths.empty())
+		return std::nullopt;
+	std::vector<TTrack *> run;
+	std::size_t straight{0};
+	if (false == branch_run(first, Joint.theirs.kind == editor_track::point_kind::start, m_straights.tolerance, run, straight))
 		return std::nullopt;
 	switch_branch branch;
 	branch.joint = Index;
@@ -325,29 +336,30 @@ std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack
 	return branch;
 }
 
-bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const
+namespace
 {
-	auto const atend{Joint.own.kind == editor_track::point_kind::end};
-	auto const start{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
-	auto const outward{end_outward(Path, atend)};
-	auto laid{Branch.design};
-	laid.start = start;
-	laid.start_direction = glm::normalize(plan_of(outward));
-	laid.start_grade = grade_of(outward);
-	auto const original{Branch.design.vertices.front()};
-	auto const make = [&](double const Factor) {
+
+// the curve next to a switch, laid from the new end of the switch with its shape made larger or tighter by a factor
+struct branch_curve
+{
+	alignment::design &laid;
+	alignment::vertex const &original;
+
+	alignment::result make(double const Factor) const
+	{
 		laid.vertices = {scaled(original, Factor)};
 		return alignment::compute(laid);
-	};
+	}
+
 	// compute() makes the curve tighter when it doesn't fit between the ends
-	auto const fits = [&](alignment::result const &Result) { return Result.valid && false == Result.curves.empty() && Result.curves.front().radius >= laid.vertices.front().radius * (1.0 - 1e-6); };
-	double factor{1.0};
-	auto result{make(factor)};
-	if (false == result.valid || result.curves.empty())
-		return false;
-	if (false == fits(result))
+	bool fits(alignment::result const &Result) const
 	{
-		// the design keeps the curve the way it was made to fit
+		return Result.valid && false == Result.curves.empty() && Result.curves.front().radius >= laid.vertices.front().radius * (1.0 - 1e-6);
+	}
+
+	// the design keeps the curve the way it was made to fit
+	bool tighten(alignment::result &result, double &factor) const
+	{
 		auto &vertex{laid.vertices.front()};
 		auto const &report{result.curves.front()};
 		auto const reduced{report.radius / vertex.radius};
@@ -361,12 +373,12 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 		}
 		factor = reduced;
 		result = alignment::compute(laid);
-		if (false == result.valid)
-			return false;
+		return result.valid;
 	}
-	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1)
+
+	// the curve which adjoined the switch keeps to it: the largest one which fits
+	bool enlarge(alignment::result &result, double &factor) const
 	{
-		// the curve which adjoined the switch keeps to it: the largest one which fits
 		double low{1.0};
 		double high{1.5};
 		while (fits(make(high)) && high < 5.0)
@@ -380,13 +392,18 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 		}
 		factor = low;
 		result = make(factor);
-		if (false == result.valid)
-			return false;
+		return result.valid;
 	}
-	// the paths are laid up to the first joint on the straight past the old and the new curve
+};
+
+} // namespace
+
+// the paths are laid up to the first joint on the straight past the old and the new curve
+bool editor_mode::lay_up_to_joint(alignment::design const &laid, alignment::result const &result, double const factor, glm::dvec3 const &start, switch_branch &Branch)
+{
 	auto const &chain{Branch.chain};
 	auto const end{plan_of(chain.end)};
-	auto const behind = [&](glm::dvec3 const &Point) { return glm::dot(end - plan_of(Point), laid.end_direction); };
+	auto const behind = [&end, &laid](glm::dvec3 const &Point) { return glm::dot(end - plan_of(Point), laid.end_direction); };
 	auto const curveend{closing(result)};
 	auto last{chain.tracks.size()};
 	for (auto k{Branch.straight - 1}; k < chain.tracks.size(); ++k)
@@ -421,6 +438,110 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 	return true;
 }
 
+bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const
+{
+	auto const atend{Joint.own.kind == editor_track::point_kind::end};
+	auto const start{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
+	auto const outward{end_outward(Path, atend)};
+	auto laid{Branch.design};
+	laid.start = start;
+	laid.start_direction = glm::normalize(plan_of(outward));
+	laid.start_grade = grade_of(outward);
+	auto const original{Branch.design.vertices.front()};
+	branch_curve const curve{laid, original};
+	double factor{1.0};
+	auto result{curve.make(factor)};
+	if (false == result.valid || result.curves.empty())
+		return false;
+	if (false == curve.fits(result))
+	{
+		if (false == curve.tighten(result, factor))
+			return false;
+	}
+	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1 && false == curve.enlarge(result, factor))
+		return false;
+	return lay_up_to_joint(laid, result, factor, start, Branch);
+}
+
+namespace
+{
+
+// the corner next to the switch moved along its other leg to the line from the switch; false where they don't meet ahead of it
+bool move_corner(std::vector<glm::dvec2> const &corners, alignment::design const &laid, bool const atstart, std::size_t const k, std::vector<alignment::vertex> &vertices)
+{
+	auto const outward{laid.start_direction};
+	auto const corner{corners[k]};
+	auto const leg{corners[atstart ? 1 : k - 1] - corner};
+	auto const determinant{cross(outward, leg)};
+	if (std::abs(determinant) < 1e-9)
+		return false;
+	auto const offset{cross(corner - plan_of(laid.start), leg) / determinant};
+	if (offset <= 0.0)
+		return false;
+	vertices[k].offset = offset;
+	return true;
+}
+
+// the curve next to the switch takes the shape it was laid with
+void shape_corner(alignment::vertex const &shape, double const factor, bool const atstart, alignment::vertex &vertex)
+{
+	if (shape.compound || vertex.compound)
+		vertex = scaled(vertex, factor);
+	else
+	{
+		vertex.radius = shape.radius;
+		vertex.transition_in = atstart ? shape.transition_in : shape.transition_out;
+		vertex.transition_out = atstart ? shape.transition_out : shape.transition_in;
+	}
+}
+
+} // namespace
+
+// the design kept of the index, of the line starting, atstart, or ending at the switch, follows it
+void editor_mode::follow_switch_branch(switch_branch const &Branch, std::size_t const index, bool const atstart)
+{
+	auto const &record{alignment_store::records()[index]};
+	auto const joint{Branch.part.end};
+	auto design{record.design};
+	auto &vertices{design.vertices};
+	if (vertices.empty())
+		return;
+	auto const outward{Branch.laid.start_direction};
+	auto const k{atstart ? std::size_t{0} : vertices.size() - 1};
+	if (atstart)
+	{
+		design.start = Branch.laid.start;
+		design.start_direction = outward;
+		design.start_grade = Branch.laid.start_grade;
+	}
+	else
+	{
+		design.end = Branch.laid.start;
+		design.end_direction = -outward;
+		design.end_grade = -Branch.laid.start_grade;
+	}
+	if (auto const &corners{record.result.vertices}; vertices.size() >= 2 && corners.size() == vertices.size() && false == move_corner(corners, Branch.laid, atstart, k, vertices))
+		return;
+	shape_corner(Branch.laid.vertices.front(), Branch.factor, atstart, vertices[k]);
+	auto const result{alignment::compute(design)};
+	if (false == result.valid || false == alignment_store::follows(result, Branch.part.tracks))
+		return;
+	// the km of the joint the paths are laid up to stays as it was
+	auto origin{record.origin};
+	if (atstart)
+	{
+		auto const before{alignment_store::chainage_on(record.result, joint)};
+		auto const after{alignment_store::chainage_on(result, joint)};
+		if (before.has_value() && after.has_value())
+			origin += *before - *after;
+	}
+	auto const layer{record.layer};
+	auto const source{record.source};
+	auto const fit{record.fit};
+	alignment_store::forget(static_cast<int>(index));
+	alignment_store::store(design, result, origin, layer, source, fit);
+}
+
 void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit)
 {
 	for (auto *track : Branch.part.tracks)
@@ -430,7 +551,6 @@ void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::e
 	// the design kept for the line starting or ending at the switch follows it
 	auto const &records{alignment_store::records()};
 	auto const from{Branch.chain.start};
-	auto const joint{Branch.part.end};
 	for (std::size_t i = 0; i < records.size(); ++i)
 	{
 		auto const &record{records[i]};
@@ -439,65 +559,7 @@ void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::e
 		auto const atstart{plan_distance(record.design.start, from) < geometry::same_point};
 		if (false == atstart && plan_distance(record.design.end, from) >= geometry::same_point)
 			continue;
-		auto design{record.design};
-		auto &vertices{design.vertices};
-		if (vertices.empty())
-			return;
-		auto const outward{Branch.laid.start_direction};
-		auto const k{atstart ? std::size_t{0} : vertices.size() - 1};
-		if (atstart)
-		{
-			design.start = Branch.laid.start;
-			design.start_direction = outward;
-			design.start_grade = Branch.laid.start_grade;
-		}
-		else
-		{
-			design.end = Branch.laid.start;
-			design.end_direction = -outward;
-			design.end_grade = -Branch.laid.start_grade;
-		}
-		auto const &corners{record.result.vertices};
-		if (vertices.size() >= 2 && corners.size() == vertices.size())
-		{
-			// the corner moves along its other leg to the line from the switch
-			auto const corner{corners[k]};
-			auto const leg{corners[atstart ? 1 : k - 1] - corner};
-			auto const determinant{cross(outward, leg)};
-			if (std::abs(determinant) < 1e-9)
-				return;
-			auto const offset{cross(corner - plan_of(Branch.laid.start), leg) / determinant};
-			if (offset <= 0.0)
-				return;
-			vertices[k].offset = offset;
-		}
-		// the curve next to the switch takes the shape it was laid with
-		auto const &shape{Branch.laid.vertices.front()};
-		if (shape.compound || vertices[k].compound)
-			vertices[k] = scaled(vertices[k], Branch.factor);
-		else
-		{
-			vertices[k].radius = shape.radius;
-			vertices[k].transition_in = atstart ? shape.transition_in : shape.transition_out;
-			vertices[k].transition_out = atstart ? shape.transition_out : shape.transition_in;
-		}
-		auto const result{alignment::compute(design)};
-		if (false == result.valid || false == alignment_store::follows(result, Branch.part.tracks))
-			return;
-		// the km of the joint the paths are laid up to stays as it was
-		auto origin{record.origin};
-		if (atstart)
-		{
-			auto const before{alignment_store::chainage_on(record.result, joint)};
-			auto const after{alignment_store::chainage_on(result, joint)};
-			if (before.has_value() && after.has_value())
-				origin += *before - *after;
-		}
-		auto const layer{record.layer};
-		auto const source{record.source};
-		auto const fit{record.fit};
-		alignment_store::forget(static_cast<int>(i));
-		alignment_store::store(design, result, origin, layer, source, fit);
+		follow_switch_branch(Branch, i, atstart);
 		return;
 	}
 }
@@ -601,6 +663,92 @@ bool editor_mode::double_room(double_switch const &Set, double &Low, double &Hig
 	return true;
 }
 
+// a double switch laid by new paths: its two switches with what they join
+struct editor_mode::double_laying
+{
+	struct outer_end
+	{
+		TTrack *track{nullptr};
+		switch_end_move move;
+	};
+	std::vector<outer_end> ends;
+	std::array<TTrack *, 2> switches{};
+	std::array<std::vector<editor_track::joint>, 2> joints;
+	std::array<std::vector<glm::dvec3>, 2> positions;
+	std::array<std::vector<bool>, 2> handled;
+	std::array<std::vector<switch_branch>, 2> branches;
+
+	// the ends of the set moved along its straight, in the order they're to be moved; false where there's no room for one
+	bool find_ends(double_switch const &Set, std::vector<segment_data> const &Paths, editor_track::straight_axis const &axis, bool const online, std::pair<double, double> const &room, double const offset, std::string &Status)
+	{
+		auto const outer = [this, &axis, online, &room, offset, &Status](TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, bool const Atstart) {
+			if (false == online || glm::distance(From, To) < 0.005 || axis.lateral(To) > offset)
+				return true;
+			auto const target{axis.along(To)};
+			if (target < room.first - 0.01 || target > room.second + 0.01)
+			{
+				Status = STR_C("The switch would run into another switch or past the end of the straight");
+				return false;
+			}
+			ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis.along(From) - target : target - axis.along(From)}});
+			return true;
+		};
+		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
+		    false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+			return false;
+		std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
+		return true;
+	}
+
+	void collect(double_switch const &Set)
+	{
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			joints[k] = editor_track::joints(*switches[k]);
+			for (auto const &joint : joints[k])
+			{
+				positions[k].push_back(editor_track::point_position(*switches[k], joint.own));
+				handled[k].push_back(joint.other == Set.link || joint.other == Set.first || joint.other == Set.second);
+			}
+		}
+	}
+
+	// the joints where the end was go to the track laid up to its new place
+	void leave(glm::dvec3 const &from)
+	{
+		for (std::size_t k = 0; k < 2; ++k)
+			for (std::size_t i = 0; i < joints[k].size(); ++i)
+				if (glm::distance(positions[k][i], from) < geometry::same_point)
+					handled[k][i] = true;
+	}
+
+	// the lines leaving the switches off their straight, planned for the paths laid; what they tell the user
+	std::string plan_branches(editor_mode const &mode)
+	{
+		std::string notes;
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			auto const note{mode.plan_switch_branches(*switches[k], joints[k], branches[k], handled[k])};
+			if (false == note.empty())
+				notes += (notes.empty() ? "" : "\n") + note;
+		}
+		return notes;
+	}
+
+	// the tracks joined again; the names of the ones too far
+	std::string rejoin(editor_track::edit &edit) const
+	{
+		std::string loose;
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			auto const left{switch_rejoin(*switches[k], joints[k], handled[k], edit)};
+			if (false == left.empty())
+				loose += (loose.empty() ? "" : ", ") + left;
+		}
+		return loose;
+	}
+};
+
 bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segment_data> const &Paths, std::string &Status)
 {
 	auto const axis{editor_track::main_axis(*Set.first)};
@@ -616,56 +764,22 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 		Status = reason;
 		return false;
 	}
-	struct outer_end
-	{
-		TTrack *track{nullptr};
-		switch_end_move move;
-	};
-	std::vector<outer_end> ends;
-	auto const outer = [&](TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, bool const Atstart) {
-		if (false == online || glm::distance(From, To) < 0.005 || axis->lateral(To) > m_straights.tolerance.offset)
-			return true;
-		auto const target{axis->along(To)};
-		if (target < low - 0.01 || target > high + 0.01)
-		{
-			Status = STR_C("The switch would run into another switch or past the end of the straight");
-			return false;
-		}
-		ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis->along(From) - target : target - axis->along(From)}});
-		return true;
-	};
-	if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
-	    false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+	double_laying laying{};
+	if (false == laying.find_ends(Set, Paths, *axis, online, {low, high}, m_straights.tolerance.offset, Status))
 		return false;
-	std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
-	std::array<TTrack *, 2> const switches{Set.first, Set.second};
-	std::array<std::vector<editor_track::joint>, 2> joints;
-	std::array<std::vector<glm::dvec3>, 2> positions;
-	std::array<std::vector<bool>, 2> handled;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		joints[k] = editor_track::joints(*switches[k]);
-		for (auto const &joint : joints[k])
-		{
-			positions[k].push_back(editor_track::point_position(*switches[k], joint.own));
-			handled[k].push_back(joint.other == Set.link || joint.other == Set.first || joint.other == Set.second);
-		}
-	}
+	laying.switches = {Set.first, Set.second};
+	laying.collect(Set);
 	auto const joint{Set.first->m_paths.front().points[segment_data::point::end]};
 	auto const &link{Set.link->m_paths.front()};
 	bool const reversed{glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint)};
-	std::array<std::vector<switch_branch>, 2> branches;
 	for (std::size_t k = 0; k < 2; ++k)
-		branches[k] = switch_branches(*switches[k], joints[k], {Set.first, Set.link, Set.second});
+		laying.branches[k] = switch_branches(*laying.switches[k], laying.joints[k], {Set.first, Set.link, Set.second});
 	editor_track::edit edit;
 	for (auto *track : {Set.first, Set.link, Set.second})
 		edit.capture(*track);
-	for (auto const &end : ends)
+	for (auto const &end : laying.ends)
 	{
-		for (std::size_t k = 0; k < 2; ++k)
-			for (std::size_t i = 0; i < joints[k].size(); ++i)
-				if (glm::distance(positions[k][i], end.move.from) < geometry::same_point)
-					handled[k][i] = true;
+		laying.leave(end.move.from);
 		auto const line{editor_track::find_straight(*end.track, m_straights.tolerance)};
 		if (false == switch_vacate(*end.track, end.move.from, end.move.to, end.move.shift, line, edit, Status))
 			return false;
@@ -673,22 +787,10 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 	Set.first->m_paths.assign(Paths.begin(), Paths.begin() + 2);
 	Set.second->m_paths.assign(Paths.begin() + 2, Paths.begin() + 4);
 	Set.link->m_paths = {reversed ? geometry::reversed(Paths[4]) : Paths[4]};
-	std::string notes;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		auto const note{plan_switch_branches(*switches[k], joints[k], branches[k], handled[k])};
-		if (false == note.empty())
-			notes += (notes.empty() ? "" : "\n") + note;
-	}
-	std::string loose;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		auto const left{switch_rejoin(*switches[k], joints[k], handled[k], edit)};
-		if (false == left.empty())
-			loose += (loose.empty() ? "" : ", ") + left;
-	}
+	auto const notes{laying.plan_branches(*this)};
+	auto const loose{laying.rejoin(edit)};
 	editor_track::commit(edit.changed);
-	for (auto const &set : branches)
+	for (auto const &set : laying.branches)
 		for (auto const &branch : set)
 			lay_switch_branch(branch, edit);
 	push_track_snapshot(std::move(edit.states), std::move(edit.created), std::move(edit.removed));
@@ -698,6 +800,79 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 		Status += (Status.empty() ? "" : "\n") + notes;
 	return true;
 }
+
+// what a slip slid along its first track takes along
+struct editor_mode::slip_movers
+{
+	slip_set const &Slip;
+	slip_slide &Slide;
+
+	bool outside(TTrack const *Track) const
+	{
+		return std::ranges::find(Slip.parts, Track) == Slip.parts.end();
+	}
+
+	bool straight_along(TTrack const &Track) const
+	{
+		return Track.eType == tt_Normal && Track.m_paths.size() == 1 && false == has_controls(Track.m_paths.front()) &&
+		       std::abs(geometry::cross(glm::normalize(plan_of(Track.m_paths.front().points[segment_data::point::end] - Track.m_paths.front().points[segment_data::point::start])), plan_of(Slide.shift))) < 1e-3;
+	}
+
+	// the tracks past the end of the crossing track; false where it's joined on beyond them
+	bool take_crossing(TTrack const &part, glm::dvec3 const &end, std::string &Reason) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(part, end))
+		{
+			if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
+				continue;
+			auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
+			                editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
+			if (false == free)
+			{
+				Reason = STR_C("The crossing track of the slip is joined on beyond it: the slip stays where the two tracks cross");
+				return false;
+			}
+			Slide.movers.push_back(other);
+		}
+		return true;
+	}
+
+	bool take_crossings(std::string &Reason) const
+	{
+		for (std::size_t end = 2; end < 4; ++end)
+		{
+			for (auto const *part : Slip.parts)
+				if (false == take_crossing(*part, Slip.ends[end], Reason))
+					return false;
+		}
+		return true;
+	}
+
+	// the straight past the end of the first track as long as the one of the crossing track going along
+	void take_reach(TTrack const &part, glm::dvec3 const &end, double const extension, glm::dvec3 &joint) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(part, end))
+			if (outside(other) && straight_along(*other) && std::abs(geometry::chord_length(other->m_paths.front()) - extension) < 0.01 &&
+			    std::ranges::find(Slide.movers, other) == Slide.movers.end())
+			{
+				Slide.movers.push_back(other);
+				joint = editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start});
+			}
+	}
+
+	// the track giving or taking the length at the end, whether it's a straight along the slip and the room on it
+	void find_end(TTrack const &track, std::size_t const end, glm::dvec3 const &joint, bool &straight, double &room) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(track, joint))
+		{
+			if (std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
+				continue;
+			Slide.ends[end] = {other, point};
+			straight = straight_along(*other);
+			room = straight ? geometry::chord_length(other->m_paths.front()) - 1.0 : 0.0;
+		}
+	}
+};
 
 bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string &Reason) const
 {
@@ -718,56 +893,24 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 		return false;
 	Slide.shift = chord / run;
 	Slide.movers = Slip.parts;
-	auto const outside = [&](TTrack const *Track) { return std::ranges::find(Slip.parts, Track) == Slip.parts.end(); };
+	slip_movers const taking{Slip, Slide};
 	// its crossing track goes along where it goes on into tracks ending free, as when it was laid on one straight
-	for (std::size_t end = 2; end < 4; ++end)
-	{
-		for (auto const *part : Slip.parts)
-			for (auto const &[other, point] : editor_track::connected_points(*part, Slip.ends[end]))
-			{
-				if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
-					continue;
-				auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
-				                editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
-				if (false == free)
-				{
-					Reason = STR_C("The crossing track of the slip is joined on beyond it: the slip stays where the two tracks cross");
-					return false;
-				}
-				Slide.movers.push_back(other);
-			}
-	}
+	if (false == taking.take_crossings(Reason))
+		return false;
 	// the straights of its first track out to the joints of its template, as long as the ones of its crossing track going along, go
 	// along too, the joints with them
 	auto const extension{Slide.movers.size() > Slip.parts.size() ? geometry::chord_length(Slide.movers.back()->m_paths.front()) : 0.0};
-	auto const straight_along = [&](TTrack const &Track) {
-		return Track.eType == tt_Normal && Track.m_paths.size() == 1 && false == has_controls(Track.m_paths.front()) &&
-		       std::abs(geometry::cross(glm::normalize(plan_of(Track.m_paths.front().points[segment_data::point::end] - Track.m_paths.front().points[segment_data::point::start])), plan_of(Slide.shift))) < 1e-3;
-	};
 	std::array<glm::dvec3, 2> joints{Slip.ends[0], Slip.ends[1]};
 	for (std::size_t end = 0; end < 2 && extension > 0.0; ++end)
 		for (auto const *part : Slip.parts)
-			for (auto const &[other, point] : editor_track::connected_points(*part, Slip.ends[end]))
-				if (outside(other) && straight_along(*other) && std::abs(geometry::chord_length(other->m_paths.front()) - extension) < 0.01 &&
-				    std::ranges::find(Slide.movers, other) == Slide.movers.end())
-				{
-					Slide.movers.push_back(other);
-					joints[end] = editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start});
-				}
+			taking.take_reach(*part, Slip.ends[end], extension, joints[end]);
 	Slide.joints = joints;
 	// the straights of its first track before it and past it give and take the length, a metre of them kept at least
 	std::array<double, 2> room{1e4, 1e4};
 	std::array<bool, 2> straight{true, true};
 	for (std::size_t end = 0; end < 2; ++end)
 		for (auto *track : Slide.movers)
-			for (auto const &[other, point] : editor_track::connected_points(*track, joints[end]))
-			{
-				if (std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
-					continue;
-				Slide.ends[end] = {other, point};
-				straight[end] = straight_along(*other);
-				room[end] = straight[end] ? geometry::chord_length(other->m_paths.front()) - 1.0 : 0.0;
-			}
+			taking.find_end(*track, end, joints[end], straight[end], room[end]);
 	// back, it shortens the track before it and lengthens the one past it; on, the other way
 	Slide.low = straight[1] ? -std::max(0.0, room[0]) : 0.0;
 	Slide.high = straight[0] ? std::max(0.0, room[1]) : 0.0;
@@ -915,6 +1058,58 @@ bool editor_mode::slide_bent_switch(TTrack &Track, double const Distance)
 	return true;
 }
 
+namespace
+{
+
+// what the user is told of the switch laid: the tracks taken up whole, the ones left unjoined, the lines leaving it
+void tell_bent_laid(std::vector<std::string> const &gone, std::string const &loose, std::string const &notes, std::string &Notes)
+{
+	for (auto const &name : gone)
+		Notes += (Notes.empty() ? "" : "\n") + format(STR_C("%s taken up whole, the switch joins what it joined"), name.c_str());
+	if (false == loose.empty())
+		Notes += (Notes.empty() ? "" : "\n") + std::string{STR_C("Too far from the new ends of the switch, left unjoined: ")} + loose;
+	if (false == notes.empty())
+		Notes += (Notes.empty() ? "" : "\n") + notes;
+}
+
+} // namespace
+
+std::vector<editor_mode::switch_branch> editor_mode::diverging_branches(TTrack const &Track, std::vector<editor_track::joint> const &joints) const
+{
+	std::vector<switch_branch> branches;
+	for (std::size_t i = 0; i < joints.size(); ++i)
+		if (joints[i].own.path == 1)
+			if (auto branch{take_switch_branch(Track, joints[i], i)})
+				branches.push_back(std::move(*branch));
+	return branches;
+}
+
+// the path of a track next to the switch, joined to it at the joint, laid along the curve up to its new end there, at the station
+segment_data editor_mode::path_along_curve(segment_data const &path, std::vector<curve_sample> const &Frame, glm::dvec3 const &joint, double const station, glm::dvec3 const &end)
+{
+	auto const atend{glm::distance(path.points[segment_data::point::end], joint) < glm::distance(path.points[segment_data::point::start], joint)};
+	auto from{nearest_station(Frame, path.points[segment_data::point::start])};
+	auto to{nearest_station(Frame, path.points[segment_data::point::end])};
+	(atend ? to : from) = station;
+	auto const a{sample_at(Frame, from)};
+	auto const b{sample_at(Frame, to)};
+	auto const way{to >= from ? 1.0 : -1.0};
+	auto const span{std::abs(to - from)};
+	auto const turn{std::abs(geometry::signed_angle(a.tangent, b.tangent))};
+	auto const handle{turn > 1e-6 ? 4.0 / 3.0 * std::tan(turn / 4.0) * span / turn : span / 3.0};
+	segment_data laid{path};
+	laid.pieces.clear();
+	laid.points[segment_data::point::start] = a.position;
+	laid.points[segment_data::point::end] = b.position;
+	// right at the new end of the switch
+	laid.points[atend ? segment_data::point::end : segment_data::point::start] = end;
+	auto const rise{laid.points[segment_data::point::end].y - laid.points[segment_data::point::start].y};
+	laid.points[segment_data::point::control1] = {a.tangent.x * way * handle, rise / 3.0, a.tangent.y * way * handle};
+	laid.points[segment_data::point::control2] = {-b.tangent.x * way * handle, -rise / 3.0, -b.tangent.y * way * handle};
+	laid.rolls = {static_cast<float>(a.roll * way), static_cast<float>(b.roll * way)};
+	return laid;
+}
+
 bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const &Frame, std::array<TTrack *, 2> const &Sides, std::vector<segment_data> const &Paths, std::string &Notes)
 {
 	Notes.clear();
@@ -926,11 +1121,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 	auto const joints{editor_track::joints(Track)};
 	std::vector<bool> handled(joints.size(), false);
 	// the line leaving the end of the diverging track: the curve past it laid again up to the straight beyond it
-	std::vector<switch_branch> branches;
-	for (std::size_t i = 0; i < joints.size(); ++i)
-		if (joints[i].own.path == 1)
-			if (auto branch{take_switch_branch(Track, joints[i], i)})
-				branches.push_back(std::move(*branch));
+	auto branches{diverging_branches(Track, joints)};
 	editor_track::edit edit;
 	edit.capture(Track);
 	// the tracks of the curve on both sides laid along it up to the new ends of the switch
@@ -951,26 +1142,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 		}
 		auto const joint{Track.m_paths.front().points[k == 0 ? segment_data::point::start : segment_data::point::end]};
 		auto const &path{side.m_paths.front()};
-		auto const atend{glm::distance(path.points[segment_data::point::end], joint) < glm::distance(path.points[segment_data::point::start], joint)};
-		auto from{nearest_station(Frame, path.points[segment_data::point::start])};
-		auto to{nearest_station(Frame, path.points[segment_data::point::end])};
-		(atend ? to : from) = ends[k];
-		auto const a{sample_at(Frame, from)};
-		auto const b{sample_at(Frame, to)};
-		auto const way{to >= from ? 1.0 : -1.0};
-		auto const span{std::abs(to - from)};
-		auto const turn{std::abs(geometry::signed_angle(a.tangent, b.tangent))};
-		auto const handle{turn > 1e-6 ? 4.0 / 3.0 * std::tan(turn / 4.0) * span / turn : span / 3.0};
-		segment_data laid{path};
-		laid.pieces.clear();
-		laid.points[segment_data::point::start] = a.position;
-		laid.points[segment_data::point::end] = b.position;
-		// right at the new end of the switch
-		laid.points[atend ? segment_data::point::end : segment_data::point::start] = main.points[k == 0 ? segment_data::point::start : segment_data::point::end];
-		auto const rise{laid.points[segment_data::point::end].y - laid.points[segment_data::point::start].y};
-		laid.points[segment_data::point::control1] = {a.tangent.x * way * handle, rise / 3.0, a.tangent.y * way * handle};
-		laid.points[segment_data::point::control2] = {-b.tangent.x * way * handle, -rise / 3.0, -b.tangent.y * way * handle};
-		laid.rolls = {static_cast<float>(a.roll * way), static_cast<float>(b.roll * way)};
+		auto const laid{path_along_curve(path, Frame, joint, ends[k], main.points[k == 0 ? segment_data::point::start : segment_data::point::end])};
 		edit.capture(side);
 		side.m_paths.front() = laid;
 	}
@@ -981,12 +1153,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 	for (auto const &branch : branches)
 		lay_switch_branch(branch, edit);
 	push_track_snapshot(std::move(edit.states), std::move(edit.created), std::move(edit.removed));
-	for (auto const &name : gone)
-		Notes += (Notes.empty() ? "" : "\n") + format(STR_C("%s taken up whole, the switch joins what it joined"), name.c_str());
-	if (false == loose.empty())
-		Notes += (Notes.empty() ? "" : "\n") + std::string{STR_C("Too far from the new ends of the switch, left unjoined: ")} + loose;
-	if (false == notes.empty())
-		Notes += (Notes.empty() ? "" : "\n") + notes;
+	tell_bent_laid(gone, loose, notes, Notes);
 	return true;
 }
 
@@ -1060,6 +1227,86 @@ bool editor_mode::switch_slides(TTrack const &Track) const
 	return bent_switch_frame(Track, frame, sides, station);
 }
 
+void editor_mode::start_slip_slide(slip_set const &Slip)
+{
+	auto &slide{m_switch.slide};
+	std::string reason;
+	slip_slide room;
+	auto const axis{editor_track::main_axis(*Slip.switches.front())};
+	if (false == slip_room(Slip, room, reason) || false == axis.has_value())
+	{
+		if (false == reason.empty())
+			ui()->set_status(reason, true);
+		return;
+	}
+	auto const &mouse{ImGui::GetIO().MousePos};
+	slide.active = true;
+	slide.track = Slip.switches.front();
+	slide.pressed = {mouse.x, mouse.y};
+	slide.grip = axis->along(cursor_level(axis->origin.y));
+	slide.length = 0.0;
+	slide.low = room.low;
+	slide.high = room.high;
+}
+
+// along the curve the switch is bent into
+void editor_mode::start_bent_slide(TTrack &Track)
+{
+	auto &slide{m_switch.slide};
+	auto const &main{Track.m_paths.front()};
+	auto const &mouse{ImGui::GetIO().MousePos};
+	slide.active = true;
+	slide.track = &Track;
+	slide.pressed = {mouse.x, mouse.y};
+	slide.grip = nearest_station(slide.frame, cursor_level(main.points[segment_data::point::start].y));
+	slide.length = nearest_station(slide.frame, main.points[segment_data::point::end]) - slide.station;
+	slide.low = -slide.station;
+	slide.high = std::max(0.0, slide.frame.back().station - slide.station - slide.length);
+	auto const joints{editor_track::joints(Track)};
+	for (std::size_t i = 0; i < joints.size(); ++i)
+		if (joints[i].own.path == 1)
+			if (auto branch{take_switch_branch(Track, joints[i], i)})
+				slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
+}
+
+// the ends of the tracks on the straight of the switches, the slide draws to them
+void editor_mode::collect_slide_joints(std::vector<TTrack *> const &members, editor_track::straight_axis const &axis)
+{
+	auto &slide{m_switch.slide};
+	for (auto *member : members)
+	{
+		if (member->eType != tt_Switch)
+			continue;
+		auto const line{editor_track::find_straight(*member, m_straights.tolerance)};
+		for (std::size_t i = 0; i < line.tracks.size(); ++i)
+		{
+			if (std::find(members.begin(), members.end(), line.tracks[i]) != members.end())
+				continue;
+			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
+			for (auto const index : {segment_data::point::start, segment_data::point::end})
+				slide.joints.push_back(axis.along(path.points[index]));
+		}
+	}
+}
+
+void editor_mode::collect_slide_branches(std::span<TTrack *const> members, std::optional<double_switch> const &set)
+{
+	auto &slide{m_switch.slide};
+	std::vector<TTrack const *> const skip(members.begin(), members.end());
+	for (auto *member : members)
+	{
+		if (member->eType != tt_Switch)
+			continue;
+		std::size_t const offset{set.has_value() && member == set->second ? 2u : 0u};
+		auto const joints{editor_track::joints(*member)};
+		for (auto &branch : switch_branches(*member, joints, skip))
+		{
+			auto const &joint{joints[branch.joint]};
+			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
+		}
+	}
+}
+
 void editor_mode::switch_slide_start(TTrack &Track)
 {
 	auto &slide{m_switch.slide};
@@ -1068,41 +1315,13 @@ void editor_mode::switch_slide_start(TTrack &Track)
 	// a slip along its first track, from its first switch
 	if (auto const slip{slip_of(Track)})
 	{
-		slip_slide room;
-		auto const axis{editor_track::main_axis(*slip->switches.front())};
-		if (false == slip_room(*slip, room, reason) || false == axis.has_value())
-		{
-			if (false == reason.empty())
-				ui()->set_status(reason, true);
-			return;
-		}
-		auto const &mouse{ImGui::GetIO().MousePos};
-		slide.active = true;
-		slide.track = slip->switches.front();
-		slide.pressed = {mouse.x, mouse.y};
-		slide.grip = axis->along(cursor_level(axis->origin.y));
-		slide.length = 0.0;
-		slide.low = room.low;
-		slide.high = room.high;
+		start_slip_slide(*slip);
 		return;
 	}
 	// bent into a curve: along it, the tracks next to it keeping a metre, the curve past its diverging track drawn as it'll be laid
 	if (std::array<TTrack *, 2> sides; bent_switch_frame(Track, slide.frame, sides, slide.station))
 	{
-		auto const &main{Track.m_paths.front()};
-		auto const &mouse{ImGui::GetIO().MousePos};
-		slide.active = true;
-		slide.track = &Track;
-		slide.pressed = {mouse.x, mouse.y};
-		slide.grip = nearest_station(slide.frame, cursor_level(main.points[segment_data::point::start].y));
-		slide.length = nearest_station(slide.frame, main.points[segment_data::point::end]) - slide.station;
-		slide.low = -slide.station;
-		slide.high = std::max(0.0, slide.frame.back().station - slide.station - slide.length);
-		auto const joints{editor_track::joints(Track)};
-		for (std::size_t i = 0; i < joints.size(); ++i)
-			if (joints[i].own.path == 1)
-				if (auto branch{take_switch_branch(Track, joints[i], i)})
-					slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
+		start_bent_slide(Track);
 		return;
 	}
 	auto const set{double_of(Track)};
@@ -1125,33 +1344,8 @@ void editor_mode::switch_slide_start(TTrack &Track)
 	std::vector members{&first};
 	if (set.has_value())
 		members = {set->first, set->link, set->second};
-	for (auto *member : members)
-	{
-		if (member->eType != tt_Switch)
-			continue;
-		auto const line{editor_track::find_straight(*member, m_straights.tolerance)};
-		for (std::size_t i = 0; i < line.tracks.size(); ++i)
-		{
-			if (std::find(members.begin(), members.end(), line.tracks[i]) != members.end())
-				continue;
-			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				slide.joints.push_back(axis->along(path.points[index]));
-		}
-	}
-	std::vector<TTrack const *> const skip(members.begin(), members.end());
-	for (auto *member : members)
-	{
-		if (member->eType != tt_Switch)
-			continue;
-		std::size_t const offset{set.has_value() && member == set->second ? 2u : 0u};
-		auto const joints{editor_track::joints(*member)};
-		for (auto &branch : switch_branches(*member, joints, skip))
-		{
-			auto const &joint{joints[branch.joint]};
-			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
-		}
-	}
+	collect_slide_joints(members, *axis);
+	collect_slide_branches(members, set);
 }
 
 void editor_mode::switch_slide_update()
@@ -1210,18 +1404,10 @@ void editor_mode::switch_slide_finish()
 		slide_switch(*track, distance);
 }
 
-void editor_mode::draw_switch_slide() const
+// the paths of the switch slid with the ones going along: a slip with all it takes along, a double switch whole
+void editor_mode::add_slide_members(std::vector<segment_data> &paths) const
 {
 	auto const &slide{m_switch.slide};
-	if (false == slide.active || slide.track == nullptr || slide.track->m_paths.size() < 2)
-		return;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
-		return;
-	auto paths{slide.frame.empty() ? editor_track::slid(*slide.track, slide.distance) : bent_switch_paths(*slide.track, slide.frame, slide.station, slide.distance)};
-	if (paths.empty())
-		return;
-	// a slip with all it takes along
 	if (auto const slip{slip_of(*slide.track)})
 	{
 		slip_slide room;
@@ -1242,9 +1428,23 @@ void editor_mode::draw_switch_slide() const
 		for (auto &path : paths)
 			path.translate(shift);
 	}
+}
+
+void editor_mode::draw_switch_slide() const
+{
+	auto const &slide{m_switch.slide};
+	if (false == slide.active || slide.track == nullptr || slide.track->m_paths.size() < 2)
+		return;
+	auto const &mouse{ImGui::GetIO().MousePos};
+	if (glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
+		return;
+	auto paths{slide.frame.empty() ? editor_track::slid(*slide.track, slide.distance) : bent_switch_paths(*slide.track, slide.frame, slide.station, slide.distance)};
+	if (paths.empty())
+		return;
+	add_slide_members(paths);
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const draw = [&](segment_data const &Path, ImU32 const Color, float const Width) {
+	auto const draw = [&projection, drawlist](segment_data const &Path, ImU32 const Color, float const Width) {
 		bezier const curve{Path};
 		auto previous{curve.point(0.0)};
 		for (int i = 1; i <= 24; ++i)

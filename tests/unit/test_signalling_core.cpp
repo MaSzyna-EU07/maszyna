@@ -3,6 +3,7 @@
 
 #include "signalling/systems/plie1.h"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,11 @@ class KsSketch final : public SignallingSystem
 	std::string_view Id() const override { return "de.ds301.sketch"; }
 	// the sketch follows no edition of DS 301
 	std::chrono::year_month_day ValidFrom() const override { return std::chrono::year{2026} / std::chrono::January / 1; }
+
+	bool CanShow(std::string_view const Name, Head const &) const override
+	{
+		return std::ranges::find(aspects(), Name) != aspects().end();
+	}
 
 	Indication Interpret(Aspect const &Shown, Head const &Signal) const override
 	{
@@ -116,6 +122,11 @@ class KsSketch final : public SignallingSystem
 	}
 
   private:
+	static std::vector<std::string_view> const &aspects()
+	{
+		static std::vector<std::string_view> const names{"Hp0", "Ks1", "Ks1v", "Ks2", "Sh1", "Zs1"};
+		return names;
+	}
 	static std::vector<std::pair<std::string_view, ShuntOrder>> const &ra()
 	{
 		using enum signalling::ShuntOrder;
@@ -234,4 +245,20 @@ TEST_CASE("signalling: the hand signals of the shunting of two systems give the 
 	CHECK(ie1.HandSignalOf(ShuntOrder::slowDown) == "Rm3");
 	CHECK_FALSE(ks.HandSignalOf(ShuntOrder::slowDown).has_value());
 	CHECK_FALSE(ie1.HandSignal("Ra1").has_value());
+}
+
+TEST_CASE("the signs of the speed hold as the AI holds them: a lower one from the head, a higher one from the end of the train")
+{
+	auto const inForce{[](std::vector<SpeedRestriction> const &Signs, double const Head) { return InForce(SpeedLimit::Line(), Signs, Head, 200.0, SpeedLimit::Line(), SpeedLimit::Line()); }};
+	// W27a 120, 60 and 100 along the line, each until the next one
+	std::vector<SpeedRestriction> const line{{120, 0.0, 1000.0, {}, RestrictionKind::lineSpeed}, {60, 1000.0, 1100.0, {}, RestrictionKind::lineSpeed}, {100, 1100.0, 5000.0, {}, RestrictionKind::lineSpeed}};
+	CHECK(inForce(line, 999.0) == SpeedLimit::Of(120));
+	CHECK(inForce(line, 1000.0) == SpeedLimit::Of(60));
+	CHECK(inForce(line, 1299.0) == SpeedLimit::Of(60));
+	CHECK(inForce(line, 1300.0) == SpeedLimit::Of(100));
+	// W9 40 over 300 m
+	std::vector<SpeedRestriction> const section{{40, 500.0, 800.0}};
+	CHECK(inForce(section, 499.0) == SpeedLimit::Line());
+	CHECK(inForce(section, 999.0) == SpeedLimit::Of(40));
+	CHECK(inForce(section, 1000.0) == SpeedLimit::Line());
 }

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/messaging.h"
+#include "input/commandframe.h"
 
 #include "utilities/Globals.h"
 #include "application/application.h"
@@ -26,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <optional>
+#include <string_view>
 
 #ifdef _WIN32
 extern "C"
@@ -73,9 +76,41 @@ Navigate([[maybe_unused]] std::string const &ClassName, [[maybe_unused]] UINT Ms
 #endif
 }
 
+namespace {
+
+// the text at Offset of the Content of a message with the command Command; none, with a line in the log, if it goes beyond the content
+std::optional<std::string>
+received_text( int const Command, std::span<char const> const Content, std::size_t const Offset ) {
+
+    auto text { ReadCommandText( Content, Offset ) };
+    if( false == text.has_value() ) {
+        ErrorLog( std::format( "Bad message: command {} ignored, its text goes beyond the {} bytes received", Command, commandHeaderSize + Content.size() ) );
+    }
+    return text;
+}
+
+// the vehicle a message names, "*" is the one of the user; nullptr if there is none
+TDynamicObject *
+named_vehicle( std::string const &Name ) {
+
+    if( false == Name.starts_with( '*' ) ) {
+        return simulation::Vehicles.find( Name );
+    }
+    return simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr;
+}
+
+} // namespace
+
 void
-OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
+OnCommandGet(std::span<char const> const Message)
 { // odebranie komunikatu z serwera
+    auto const frame { ReadCommandFrame( Message ) };
+    if( false == frame.has_value() ) {
+        ErrorLog( std::format( "Bad message: ignored, {} bytes received are less than its header", Message.size() ) );
+        return;
+    }
+    auto const *pRozkaz { &*frame };
+    auto const content { Message.subspan( commandHeaderSize ) }; // the texts are read from here, as far as they came
     if (pRozkaz->iSygn == EU07_MESSAGEHEADER )
         switch (pRozkaz->iComm)
         {
@@ -89,10 +124,12 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             break;
         case 2: {
             // event
-            CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
+            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
+            if( false == name.has_value() ) { break; }
+            CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
 
             if( Global.iMultiplayer ) {
-                auto const *foundevent = simulation::Events.FindEvent( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
+                auto const *foundevent = simulation::Events.FindEvent( *name );
                 if (foundevent != nullptr && (typeid(*foundevent) == typeid(multi_event)
                      || typeid(*foundevent) == typeid(lights_event)
                      || foundevent->m_sibling != nullptr)) {
@@ -106,26 +143,31 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 3: // rozkaz dla AI
             if (Global.iMultiplayer)
             {
-                auto i = int(pRozkaz->cString[8]); // długość pierwszego łańcucha (z przodu dwa floaty)
-                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 11 + i, static_cast<unsigned>(pRozkaz->cString[10 + i]))));
+                auto const order { received_text( pRozkaz->iComm, content, 8 ) }; // pierwszy łańcuch (z przodu dwa floaty)
+                if( false == order.has_value() ) { break; }
                 // nazwa pojazdu jest druga
-                auto *vehicle = simulation::Vehicles.find( { pRozkaz->cString + 11 + i, (unsigned)pRozkaz->cString[ 10 + i ] } );
+                auto const name { received_text( pRozkaz->iComm, content, 10 + order->size() ) };
+                if( false == name.has_value() ) { break; }
+                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
+                auto *vehicle = simulation::Vehicles.find( *name );
                 if( vehicle != nullptr
                  && vehicle->Mechanik != nullptr ) {
                     vehicle->Mechanik->PutCommand(
-                        { pRozkaz->cString + 9, static_cast<std::size_t>(i) },
+                        *order,
                         pRozkaz->fPar[0], pRozkaz->fPar[1],
                         nullptr,
                         stopExt ); // floaty są z przodu
-                    WriteLog("AI command: " + std::string(pRozkaz->cString + 9, i));
+                    WriteLog("AI command: " + *order);
                 }
             }
             break;
         case 4: // badanie zajętości toru
         {
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
+            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
+            if( false == name.has_value() ) { break; }
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
 
-            auto *track = simulation::Paths.find( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
+            auto *track = simulation::Paths.find( *name );
             if( track != nullptr
              && track->IsEmpty() ) {
                 WyslijWolny( track->name() );
@@ -161,10 +203,12 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 6: // pobranie parametrów ruchu pojazdu
             if (Global.iMultiplayer) {
                 // Ra 2014-12: to ma działać również dla pojazdów bez obsady
-                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
-                if (pRozkaz->cString[0]) {
+                auto const name { received_text( pRozkaz->iComm, content, 0 ) };
+                if( false == name.has_value() ) { break; }
+                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
+                if( false == name->empty() ) {
                     // jeśli długość nazwy jest niezerowa szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #7
-                    auto const *vehicle = pRozkaz->cString[1] == '*' ? simulation::Train->Dynamic() : simulation::Vehicles.find(std::string{pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0]});
+                    auto const *vehicle = named_vehicle( *name );
                     if( vehicle != nullptr ) {
                         WyslijNamiary( vehicle ); // wysłanie informacji o pojeździe
                     }
@@ -183,22 +227,28 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
 			CommLog(std::format("{} {} all busy isolated rcvd", Now(), pRozkaz->iComm));
             simulation::Paths.IsolatedBusyList();
             break;
-        case 10: // badanie zajętości jednego odcinka izolowanego
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
-            simulation::Paths.IsolatedBusy( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
+        case 10: { // badanie zajętości jednego odcinka izolowanego
+            auto const name { received_text( pRozkaz->iComm, content, 0 ) };
+            if( false == name.has_value() ) { break; }
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
+            simulation::Paths.IsolatedBusy( *name );
             break;
+        }
         case 11: // ustawienie parametrów ruchu pojazdu
             break;
 		case 12: // skrocona ramka parametrow pojazdow AI (wszystkich!!)
 			CommLog(std::format("{} {} obsadzone rcvd", Now(), pRozkaz->iComm));
             WyslijObsadzone();
 			break;
-		case 13: // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
-			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
-            if( pRozkaz->cString[ 1 ] ) // jeśli długość nazwy jest niezerowa
+		case 13: { // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
+            auto const name { received_text( pRozkaz->iComm, content, 1 ) };
+            if( false == name.has_value() ) { break; }
+            // the byte of the flags is taken for the length of the text logged, as it always was, but for no more than what came
+            auto const logged { std::string_view( content.data(), content.size() ).substr( 1, static_cast<unsigned char>( pRozkaz->cString[0] ) ) };
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, logged));
+            if( false == name->empty() ) // jeśli długość nazwy jest niezerowa
             { // szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #13
-                auto *lookup = pRozkaz->cString[2] == '*' ? simulation::Train->Dynamic() : // nazwa pojazdu użytkownika
-				                                            simulation::Vehicles.find(std::string(pRozkaz->cString + 2, (unsigned)pRozkaz->cString[1])); // nazwa pojazdu
+                auto *lookup = named_vehicle( *name );
                 if( lookup == nullptr ) { break; } // nothing found, nothing to do
                 auto *d { lookup };
                 while( d != nullptr ) {
@@ -213,6 +263,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
                 WyslijUszkodzenia( lookup->asName, static_cast<char>(lookup->physics->equipmentFaults.Bits()) ); // zwrot informacji o pojeździe
             }
 			break;
+        }
         default:
             break;
 		}

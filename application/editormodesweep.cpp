@@ -525,10 +525,12 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 		for (auto const &piece : definition.pieces)
 		{
 			bezier const curve{piece};
-			for (int k = 0; k <= 8 && false == close; ++k)
+			for (int k = 0; k <= 8; ++k)
 			{
 				auto const point{curve.point(k / 8.0)};
 				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
+				if (close)
+					break;
 			}
 			if (close)
 				break;
@@ -1279,9 +1281,9 @@ double lengthen(sweep_node::state &State, bool const Atend, glm::dvec3 const &Ta
 bool reach_to(sweep_node &Line, sweep_node::state &State, glm::dvec3 const &Point, bool const Atend)
 {
 	auto grown{false};
-	for (int i = 0; i < 200 && past_end(State, Point, Atend); ++i)
+	for (int i = 0; i < 200; ++i)
 	{
-		if (lengthen(State, Atend, Point) <= 0.0)
+		if (false == past_end(State, Point, Atend) || lengthen(State, Atend, Point) <= 0.0)
 			break;
 		grown = true;
 	}
@@ -1309,8 +1311,10 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 		auto const [at, out]{edge_of(State, Atend)};
 		auto const target{Target != nullptr ? *Target : at + out * Need};
 		double added{0.0};
-		for (int i = 0; i < 200 && added < Need + 0.01; ++i)
+		for (int i = 0; i < 200; ++i)
 		{
+			if (false == (added < Need + 0.01))
+				break;
 			auto const length{lengthen(State, Atend, target)};
 			if (length <= 0.0)
 				break;

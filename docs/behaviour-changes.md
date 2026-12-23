@@ -114,6 +114,11 @@ existing data.
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
+  `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
+  is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
+  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
+  Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
   looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
   game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
@@ -147,6 +152,27 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI drives a road vehicle no harder than 3 m/s²** (#1040). The traction of a road vehicle the AI drives is held to
+  3 m/s² times the mass of the vehicle, about 0 to 50 km/h in 5 s. Before, the AI had all the force of the `.fiz`, for many
+  of them far more than tyres can take: 16.7 m/s² for `passat.fiz`, 9.7 for the Defender, 6 to 7 for `a4`, `golf`, `ka` and
+  `arosa`, and 8 to 22 for the pedestrians, the cyclists and the horse, which are road vehicles too. A road-rail vehicle
+  (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
+  Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
+  person an event waits for may come a little later. Needs: nothing.
+- **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
+  (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
+  (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
+  at every look, whatever the current. With a heavy train under about 10 km/h the current of a high position goes on
+  rising for seconds as the engine runs up, a relay of the ST43 tripped at 1250 A, the AI took the controller to 0 and
+  began again: 25 coal wagons of 40 t restarted on 10 permille tripped the relays 33 times, the train rolled back up to
+  13 m and reached 10 km/h 158 to 332 s after the signal cleared. Now the AI takes no further position once the greatest
+  current of a group is at 0.88 of the setting of its relay (1100 A on the ST43, as `docs/st43-physics.md` tells a
+  driver) and goes a position back at 0.94 (1175 A). From 0.8 of the setting on it also reads the rise of the current
+  2 s ahead: no further up when that comes to 0.94, a position back when it comes to the setting. Notices: the ST43 with
+  that train restarts with no relay tripped and reaches 10 km/h in 75 s, and starts 40 wagons on the level with none
+  tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
+  heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
+  without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
 
 ## Cab controls
 
@@ -411,7 +437,31 @@ existing data.
   stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
   making the cache out of date. With `world.source` too, a package of the world source none of whose map files is there is read
   in place of them, as long as it was made with the settings of the load (#965); the log gets `World source: the files of the
-  map of the package "<folder>" aren't there, the package is their source`.
+  map of the package "<folder>" aren't there, the package is their source`. With `world.source` too, the compiler writes the
+  packages in their binary form, version 5, which a build before it doesn't read (docs/world-format-eu07.md, section 13, "The
+  binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
+  what it writes.
+- **The packages of the world source are read by default where a scenario has some** (`world.source.read`, on by default,
+  #1033): a scenario one of whose include directives opens a file with a package in `scenery/source/` that it can read (the
+  package stands for a part of its text, and it is current with the files of its map or none of them is there) is read as with
+  `world.source yes`: its maps from the packages which stand for its text and are current (the files of the maps out of date
+  against them are read instead, with the log line `World source: the package "<folder>" is out of date (...)`), and from a
+  package whose map files aren't there (stage E3, as with `world.binary.standalone`), and a template, catenary or other file it
+  reads as a file from its stored file in `scenery/source/files/` when that file isn't there (the log says `World source:
+  "<file>" isn't there, read from its stored file "<stored file>"` unless `world.binary.standalone` is on). The scenarios without
+  such a package (none, only those of other scenarios of the map, or only out of date ones), the editor, `--build-caches` and
+  `EU07_WORLD_SOURCE=write` load as before. Notices:
+  - Such a load uses no logic cache and no binary terrain file of the scenario (`.sbt`) and writes neither, and `world.terrain`,
+    `world.streaming` and `world.regions` have no effect on it; the log says so: `World source: "<scenario>" includes maps with
+    packages, read from them (world.source.read): ...`. It parses the scenario and the packages on every start, which costs
+    time against a start from a current logic cache (see the numbers of #1033).
+  - `world.source yes` alone now reads the packages whose map files are gone and the stored files too, which it did only with
+    `world.binary.standalone yes` before, and `world.source no` set explicitly no longer keeps the packages out: that takes
+    `world.source.read no`.
+  - The editor reads the maps whose files are gone from their packages and the stored files with `world.source.read` too, not
+    only with `world.source yes` and `world.binary.standalone yes`; with the files of the maps there nothing changes in it.
+  - Needs: the packages in `scenery/source/`; without them nothing changes. `world.source.read no` brings the old loading back:
+    packages only with `world.source yes`, and the editor as before.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
@@ -482,6 +532,21 @@ existing data.
   there (on the SP32, whose two voltages are the same, only under `HGeneratorMinRPM`). Before it took
   the whole `HeatingP` at any revolutions, which stalled the SP32's engine when the heating was switched on at idling.
   Notices: no vehicle of the SVN (none has both). Needs: nothing.
+- **The SP32 brakes with its motors on their resistors** (#1038).
+  `RheostaticBrake:` (`Resistance`, `FieldCurrent`, `CurrentLimit`, `SwitchDelay`, `FanVoltage`) on a vehicle with the
+  SP32's main circuit (`Alternator:`): the force of the rheostatic brake comes from the currents of the motors, each
+  group on its resistor, the fields fed by the alternator, see `docs/sp32-physics.md`. Against the lever brake of
+  `EDBrakeFmax` and `EDBrakePmax` it had before: at full effort about the same force over 44 km/h and under it a force
+  that goes with the speed as before; on a lower position the force now rises with the speed up to the limit of 820 A
+  rather than being a fixed share; the brake comes on 2 s after the lever, and the drive 2 s after the brake; the
+  ammeters of the groups show the currents of the resistors, and the engine carries the fields. Without the section
+  the SP32 brakes as before. Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. Needs: nothing.
+- **The SP32 gives less power on the positions under the last** (#1038). The
+  `LoadSchedule:` of `docs/sp32_v1/sp32.fiz` goes with the cube of the revolutions, as the power curve of a published
+  characteristic of the M820SR does, rather than with their square, which was an assumption: 120 / 174 / 284 / 431 /
+  623 / 778 kW on positions 1 / 3 / 6 / 9 / 12 / 14 where it had 239 / 307 / 425 / 562 / 719 / 834, and at 30 km/h a
+  tractive effort of 9.6 / 15.1 / 26.2 / 41.4 / 61.0 / 76.8 kN. The last position is as it was. No code changes with
+  it. Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. Needs: nothing.
 - **The main circuit of a diesel-electric can be excited by an exciter with a carbon-pile regulator, and its engine can
   have a centrifugal governor with steps of the fill** (#773, on #768): the exciter with its three
   windings, the regulator and its tachogenerator, two groups of motors with their fields ahead of their armatures, a
@@ -601,6 +666,10 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
+  ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
+  game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
+  goes on (the node takes what was read). Valid files load as before. Needs: nothing.
 
 ## Sound
 
@@ -689,6 +758,10 @@ existing data.
   nothing but the time of the frame.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
+- **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
+  pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
+  grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
+  and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
 
 ## Editor
 
@@ -712,6 +785,10 @@ existing data.
   `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
   message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
   read-only disk. Needs: nothing.
+- **The cut of the track bed follows its slopes to their foot** (#968, #1062). The pieces of the embankments and cuttings
+  stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
+  the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
+  Needs: nothing; pieces cut before keep their width until the track bed is cut again.
 - **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
   was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
   arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
@@ -749,12 +826,18 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Control=Single` | Each of the first four wipers has its own switch (a valve or a knob) going through the rows of WiperList; a row with a mask other than 0 runs it, from either cab. Commands `wiper1switchincrease` .. `wiper4switchdecrease`, cab `wiper1_sw:` .. `wiper4_sw:`. Wipers 5 and up stay on the common switch (`wiperswitchincrease` / `wiperswitchdecrease`, `wipers_sw:`), counted from the active cab. Without `Control=Single` the `wiperN` commands move the common switch. The `N` of `wiperN` in the cab labels and the commands numbers the wipers of the model, not of the cab: the second cab of a two-cab vehicle binds the numbers of its own wipers. | Same. | feat/pneumatic-wipers |
 | `.mmd` cab `wiper1cutoff_sw:` .. `wiper4cutoff_sw:`, commands `wiper1cutofftoggle` .. | A valve (or an isolating switch) that cuts one wiper off its drive, electric or pneumatic. A wiper cut off stops where it is; switched off or without the battery, an electric wiper still goes back to park. | 401Da and the like. | feat/pneumatic-wipers |
 | `.mmd` cab `wiper1drive:` .. `wiper4drive:`, commands `wiper1handle` .. , `.fiz` WiperList `ManualTime=<s>` (default 1; zero or less is ignored) | The handle on the drive turns with the wiper; held, it moves a pneumatic wiper its air doesn't drive out and back, one stroke in `ManualTime`, and ends the stroke when let go. No keys are bound by default. | SM42 (`mech_wyc_raczka01..04`). | feat/pneumatic-wipers |
+| `.fiz` WiperList `CabWipers=<n>` | For a vehicle with a cab at each end and n wipers at the glass of each, the first n at the front cab and the next n at the rear one: the channels of the wiper masks of the glasses follow the wipers of the cab the crew is in, in their order in both cabs (R the first wiper of the cab, G the second ..), so both cabs of one cab model take one mask; the channels past n follow nothing. The masks are read in the occupied cab whichever cab is activated, so a glass no longer wipes after the wipers of the other end. Without the key, or with n at least the number of the wipers (one cab), the channels follow the wipers counted from the end of the activated cab, as before (R the last wiper in the rear cab). | ST43 (`CabWipers=2`; `dynamic/pkp/st43_v1/szyby_wipermask.tga`: the right glass R, the left G). | feat/wiper-mask-per-cab |
+| `.mmd` cab `drag: <up\|down\|left\|right>` in `wiper1drive:` .. `wiper4drive:`, commands `wiper1handleset` .. `wiper4handleset` | The handle is dragged with the mouse instead of held: a pneumatic wiper its air doesn't drive follows it to any position between park and the far end, one stroke in `ManualTime` at the most, and stays where the handle is let go. Without `drag:` the handle works as before. | ST43 (`raczka_wycieraczki_1..4`). | feat/wiper-drive-handle-drag |
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
+| load model: submodels `ciagly_00`, `ciagly_01`, ... and `ciagly_00_daleko`, ..., load name ending in `_<metres>` | A load longer than one wagon (long welded rails), laid along the coupled wagons carrying the same load and bending with the track; each wagon draws the pieces lying over it. The number at the end of the load name is the length of a bundle, without it one bundle covers the row. How the pieces are to be modelled is in `vehicle/continuousload.h`. | A rail model and the wagons carrying it (Rs). | #1034 |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
 | `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |
+| `.fiz` `RheostaticBrake:` `Resistance`, `FieldCurrent`, `CurrentLimit`, `SwitchDelay`, `FanVoltage` | The rheostatic brake of the SP32's main circuit (`Alternator:`), see Physics and scenery and `docs/sp32-physics.md`. Without it the lever brake of `EDBrake=Lever` as before. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #1038 |
 | `.fiz` Engine `GovernorDroop`, `GovernorDeadBand`, `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare`; `DieselFillSteps:` ... `END-DFS`, `DieselPartLoad: Fill1=...` ... `END-DPL` | With `DieselTorqueModel=Yes`: a centrifugal governor with a droop in place of the PI one, for each position the revolutions it holds with no load and the stop of its rack; the moment and the fuel of the engine at its part fills; the fans, gears and compressor the engine drives. | The SM41. | #773 |
 | `.fiz` `Exciter:`, `ExciterMagnetisation:` ... `END-EXM`, `PileRegulator:`, `TachoGenerator:` ... `END-TG`, `ExcitationSteps:` ... `END-EXS`, `FieldShunting:`, `GeneratorMagnetisation:` ... `END-GM`, `GeneratorIronLoss:` ... `END-GIL`; `MainGenerator:` `ArmatureReactionSq`, `WindingsFollowArmature`, `ShuntWindingRes`, `ShuntOpenRes`, `SeriesWindingRes`, `HeatRes`; `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise`; `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | The main circuit of a diesel-electric excited by an exciter with a carbon-pile regulator, see Physics and scenery and `docs/sm41-physics.md`. | `dynamic/pkp/sm41_v1/sm41-111.fiz`, `sm41-126.fiz`, `sm41-164.fiz` take `docs/sm41_v1/sm41.fiz`; their `.mmd` take its `hvcurrent:`. | #773 |
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
+| model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | feat/highbeam-upper-dimmed |
+| model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | feat/highbeam-upper-dimmed |

@@ -71,6 +71,11 @@ public:
     };
 // methods
     std::vector<scene::basic_node *> target_nodes() const;
+    // the names the event refers to as its statement gives them, before init() resolves them: its targets, and what each kind adds
+    // (the events a multiple sets off, the cell a copyvalues copies from)
+    virtual
+    void
+        collect_names( std::vector<std::string> &Names ) const;
     // adds what the event refers to, as resolved by init(): its target nodes, and what each kind adds to them
     virtual
     void
@@ -275,6 +280,7 @@ public:
 // methods
     // prepares event for use
     void init() override;
+    void collect_names( std::vector<std::string> &Names ) const override;
 
 private:
 // methods
@@ -399,6 +405,7 @@ public:
     void init() override;
 
 	std::vector<std::string> dump_children_names() const;
+	void collect_names( std::vector<std::string> &Names ) const override;
 	std::vector<basic_event *> children() const;
 	// the events it sets off, each with whether it's one of those set off when its condition isn't met
 	std::vector<std::pair<basic_event *, bool>> branches() const;
@@ -438,6 +445,7 @@ public:
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
+    void collect_names( std::vector<std::string> &Names ) const override;
 
 private:
 // types
@@ -471,6 +479,7 @@ public:
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
+    void collect_names( std::vector<std::string> &Names ) const override;
 
 private:
 // types

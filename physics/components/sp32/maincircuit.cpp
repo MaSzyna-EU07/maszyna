@@ -78,6 +78,21 @@ void readFieldWeakening(DieselElectricCircuit &circuit, std::string const &line)
 	}
 }
 
+// RheostaticBrake: the motors braking into their resistors (rheostaticbrake.h)
+void readRheostaticBrake(DieselElectricCircuit &circuit, std::string const &line)
+{
+	auto &config{circuit.brake.config};
+	ReadNotNegative(config.resistance, "Resistance", line);
+	ReadNotNegative(config.fieldCurrent, "FieldCurrent", line);
+	ReadNotNegative(config.currentLimit, "CurrentLimit", line);
+	ReadNotNegative(config.switchDelay, "SwitchDelay", line);
+	ReadNotNegative(config.fanVoltage, "FanVoltage", line);
+	if (false == circuit.brake.IsDefined())
+	{
+		WriteLog("RheostaticBrake: needs Resistance and FieldCurrent over 0, the vehicle brakes without it");
+	}
+}
+
 // the sections of values of the circuit of its own and their readers; those the models read alike are in
 // groupedmaincircuit.cpp
 struct ValueSection
@@ -91,6 +106,7 @@ constexpr std::array valueSections{
     ValueSection{alternatorTitle, "Alternator", &readAlternator},
     ValueSection{"FieldRegulator:", "FieldRegulator", &readFieldRegulator},
     ValueSection{"FieldWeakening:", "FieldWeakening", &readFieldWeakening},
+    ValueSection{"RheostaticBrake:", "RheostaticBrake", &readRheostaticBrake},
 };
 // the section of a list of its own, and its end
 constexpr std::string_view alternatorLimitTitle{"AlternatorLimit:"};
@@ -250,7 +266,21 @@ void physics::sp32::MainCircuit::Update(Inputs const &in)
 {
 	auto inputs{circuitInputs(in)};
 	inputs.revolutionsShortfall = revolutionsShortfall(in);
-	circuit.Update(inputs);
+	circuit.Update(inputs, in.brakeDemand);
+}
+
+double physics::sp32::MainCircuit::GreatestMotorCurrent() const
+{
+	return circuit.brake.IsBraking() ? std::abs(circuit.brake.GreatestCurrent()) : GroupedMainCircuit::GreatestMotorCurrent();
+}
+
+double physics::sp32::MainCircuit::AmmeterCurrent(int const ammeter) const
+{
+	if (circuit.brake.IsBraking() && ammeter > 0 && ammeter <= circuit.groups.config.groups)
+	{
+		return std::abs(circuit.brake.Current(static_cast<std::size_t>(ammeter) - 1));
+	}
+	return GroupedMainCircuit::AmmeterCurrent(ammeter);
 }
 
 std::vector<double> physics::sp32::MainCircuit::SaveNumbers() const
@@ -258,6 +288,7 @@ std::vector<double> physics::sp32::MainCircuit::SaveNumbers() const
 	auto const state{circuit.Save()};
 	std::vector numbers{state.regulator, static_cast<double>(state.voltageRelays.stage), state.voltageRelays.sinceChange, state.voltageRelays.lowTime};
 	addSharedNumbers(numbers);
+	numbers.insert(numbers.end(), {state.brake.waited, state.brake.releaseLeft});
 	return numbers;
 }
 
@@ -272,7 +303,12 @@ physics::DieselElectricMainCircuit::Numbers physics::sp32::MainCircuit::NumbersO
 	{
 		return {};
 	}
-	return {.count = stateSize + outcomeSize, .whole = true};
+	// a snapshot of a build without the rheostatic brake has the vehicle's numbers right after these: none, the shares of
+	// the force, or the shares and the fuse. with the time relays of the brake there are more than that, or they alone
+	constexpr std::size_t mostOfVehicle{maxMotors + 2};
+	auto const after{numbers.size() - (stateSize + outcomeSize)};
+	auto const withBrake{after == brakeSize || after > mostOfVehicle};
+	return {.count = stateSize + outcomeSize + (withBrake ? brakeSize : 0), .whole = true};
 }
 
 void physics::sp32::MainCircuit::RestoreNumbers(std::span<double const> const numbers)
@@ -281,5 +317,9 @@ void physics::sp32::MainCircuit::RestoreNumbers(std::span<double const> const nu
 	state.regulator = numbers[0];
 	state.voltageRelays = {static_cast<int>(numbers[1]), numbers[2], numbers[3]};
 	ReadSharedNumbers(numbers.subspan(ownScalars), state.shared);
+	if (numbers.size() >= stateSize + outcomeSize + brakeSize)
+	{
+		state.brake = {numbers[stateSize + outcomeSize], numbers[stateSize + outcomeSize + 1]};
+	}
 	circuit.Restore(state);
 }

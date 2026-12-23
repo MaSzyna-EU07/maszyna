@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "editor/editorForeign.hpp"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -34,7 +35,7 @@ namespace fs = std::filesystem;
 struct scratch_folder
 {
 	fs::path before{fs::current_path()};
-	fs::path path{fs::path{EU07_UNIT_TESTS_SCRATCH} / "foreign_test"};
+	fs::path path{test::scratch_path("foreign")};
 	scratch_folder()
 	{
 		std::error_code error;
@@ -44,8 +45,8 @@ struct scratch_folder
 	}
 	~scratch_folder()
 	{
-		fs::current_path(before);
 		std::error_code error;
+		fs::current_path(before, error);
 		fs::remove_all(path, error);
 		editor_foreign::reload();
 	}

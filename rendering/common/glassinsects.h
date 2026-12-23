@@ -70,8 +70,9 @@ class GlassInsects
 	}
 
 	// the blades of the vehicle for the glasses of this frame (gl::wiper_blades), Positions (dWiperPos) and Directions
-	// (wiperDirection), seen from Cab (GlassInsects::Cab()): the memory of the cab left is kept, the one of the cab come to is put back
-	void Blades(gl::scene_ubs &Scene, std::vector<double> const &Positions, std::vector<bool> const &Directions, int const Cab, float const Rain)
+	// (wiperDirection), seen from Cab (GlassInsects::Cab()): the memory of the cab left is kept, the one of the cab come to is put back.
+	// Channels: the wiper each channel of the masks follows (TDynamicObject::WiperMaskChannels())
+	void Blades(gl::scene_ubs &Scene, std::vector<double> const &Positions, std::vector<bool> const &Directions, int const Cab, std::array<int, 4> const &Channels, float const Rain)
 	{
 		if (auto const cab{(Cab < 0) ? std::size_t{1} : std::size_t{0}}; cab != m_cab)
 		{
@@ -80,7 +81,7 @@ class GlassInsects
 			Load(m_cabs[m_cab], Scene);
 		}
 		auto const bugs{glm::vec2{static_cast<float>(m_bugs[0]), static_cast<float>(m_bugs[1])}};
-		gl::wiper_blades(Scene, m_cabs[m_cab].last, Positions, Directions, Cab < 0, Rain, bugs);
+		gl::wiper_blades(Scene, m_cabs[m_cab].last, Positions, Directions, Channels, Rain, bugs);
 	}
 
 	// the insects met so far by the glasses at the front and the rear end (for the tests)

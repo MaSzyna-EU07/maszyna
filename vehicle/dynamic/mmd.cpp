@@ -55,6 +55,7 @@ extern thread_local bool g_model_layout_only_request;
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "application/uitranscripts.h"
@@ -2487,8 +2488,17 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
         loadmodel = TModelsManager::GetModel( genericloadfilename, true, false );
     }
 
-    if ( loadmodel != nullptr )
+    if ( loadmodel != nullptr ) {
         loadmodel->GetSMRoot()->WillBeAnimated();
+        // the pieces of a load lying on more than one wagon are placed anew in each frame: without the mark the renderer leaves
+        // their placement out, and the conversion of the model (convertmodels) works their transforms into the vertices
+        for( std::size_t index = 0; auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) }; ++index ) {
+            piece->WillBeAnimated();
+            if( auto *farpiece { loadmodel->GetFromName( continuous_load::FarPieceName( index ) ) }; farpiece != nullptr ) {
+                farpiece->WillBeAnimated();
+            }
+        }
+    }
 
     return loadmodel;
 }

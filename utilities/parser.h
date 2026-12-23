@@ -85,6 +85,14 @@ class cParser //: public std::stringstream
     // files where the load takes the binary terrain file in their place
     static void ReadAhead( bool Ahead );
     static bool ReadingAhead();
+    // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
+    // false if it has none; the name as the parser names the file, its folder and its name
+    using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
+    static void ReadStoredFiles( stored_file_reader Reader );
+    // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
+    // there's no reader or it has none. the name as the parser names the file
+    static bool ReadStored( std::string const &Name, std::string &Bytes );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -286,6 +294,12 @@ class cParser //: public std::stringstream
     bool hasChar();
     bool getChar( char &Char );
     void updateCharClasses( char const *Break );
+    // the parts of readTokenFromStream(), for the class of the next character of the text; there has to be one. inline, as every
+    // token goes through them: defined and used in parser.cpp only
+    inline void appendPlainRun( std::string &token, bool toLower );
+    // true if the token ends with the character
+    inline bool readSpecialChar( std::string &token, bool toLower, bool &separated );
+    inline void skipSeparators();
     // members:
     bool m_autoclear { true }; // unretrieved tokens are discarded when another read command is issued (legacy behaviour)
     bool LoadTraction { true }; // load traction?

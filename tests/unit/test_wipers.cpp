@@ -357,6 +357,47 @@ TEST_CASE("wipers: the handle moves a pneumatic wiper without its air out and ba
 	CHECK_FALSE(wipers.IsReturning(0));
 }
 
+TEST_CASE("wipers: a dragged handle takes a pneumatic wiper without its air to its position, and leaves it there") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.manualStrokeTime = 1.0;
+	physics::WiperSupply const noair{1, true, 0.0};
+	wipers.DragHandle(0, 0.4);
+	run(wipers, noair, 0.2, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.2).epsilon(0.05)); // no faster than a stroke in ManualTime
+	CHECK_FALSE(wipers.IsReturning(0));
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == 0.4); // there, and no farther
+	CHECK(wipers.Position(1) == 0.0);
+	wipers.DragHandle(0, 0.1); // dragged back
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	CHECK(wipers.IsReturning(0));
+	wipers.DragHandle(0, std::nullopt); // let go: it stays
+	run(wipers, noair, 3.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	wipers.DragHandle(0, 1.7); // beyond the end: to the end
+	run(wipers, noair, 2.0, 0.01);
+	CHECK(wipers.Position(0) == 1.0);
+}
+
+TEST_CASE("wipers: a dragged handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
+	auto electric{wipersOf(physics::WiperDrive::electric)};
+	electric.DragHandle(0, 0.5);
+	run(electric, cab1, 1.0);
+	CHECK(electric.Position(0) == 0.0);
+
+	auto pneumaticWipers{wipersOf(physics::WiperDrive::pneumatic)};
+	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
+	pneumaticWipers.StepSelector(1);
+	reference.StepSelector(1);
+	pneumaticWipers.DragHandle(0, 0.5);
+	for (auto step{0}; step < 200; ++step) {
+		pneumaticWipers.Update(cab1, 0.02);
+		reference.Update(cab1, 0.02);
+		REQUIRE(pneumaticWipers.Position(0) == reference.Position(0));
+	}
+}
+
 TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
 	auto electric{wipersOf(physics::WiperDrive::electric)};
 	electric.HoldHandle(0, true);
@@ -389,6 +430,44 @@ TEST_CASE("wipers: a pneumatic wiper moving tells the vehicle its air works, an 
 		CHECK(out);
 		CHECK(air == (drive == physics::WiperDrive::pneumatic));
 	}
+}
+
+TEST_CASE("wipers: the channels of the masks follow the wipers from the end of the cab, by default") {
+	using W = physics::Wipers;
+	// front cab: R the first wiper, G the second ..; rear cab: R the last one, G the one before ..
+	CHECK(W::MaskChannelWiper(0, 4, 1, 0) == 0);
+	CHECK(W::MaskChannelWiper(1, 4, 1, 0) == 1);
+	CHECK(W::MaskChannelWiper(3, 4, 1, 0) == 3);
+	CHECK(W::MaskChannelWiper(0, 4, -1, 0) == 3);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 0) == 2);
+	CHECK(W::MaskChannelWiper(2, 2, 1, 0) == -1); // a channel without a wiper
+	CHECK(W::MaskChannelWiper(0, 4, 0, 0) == -1); // no cab
+	// all the wipers at one cab (CabWipers=4 of 4) count as not given
+	CHECK(W::MaskChannelWiper(0, 4, -1, 4) == 3);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 6) == 2);
+}
+
+TEST_CASE("wipers: with CabWipers the channels follow the wipers of the cab, alike in both cabs") {
+	using W = physics::Wipers;
+	// two at each cab, the first two at the front one: one mask for both cabs
+	CHECK(W::MaskChannelWiper(0, 4, 1, 2) == 0);
+	CHECK(W::MaskChannelWiper(1, 4, 1, 2) == 1);
+	CHECK(W::MaskChannelWiper(0, 4, -1, 2) == 2);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 2) == 3);
+	CHECK(W::MaskChannelWiper(2, 4, 1, 2) == -1); // B and A follow nothing: the wipers of the other cab aren't at this glass
+	CHECK(W::MaskChannelWiper(3, 4, -1, 2) == -1);
+	CHECK(W::MaskChannelWiper(0, 4, 0, 2) == -1);
+	// one at each cab
+	CHECK(W::MaskChannelWiper(0, 2, 1, 1) == 0);
+	CHECK(W::MaskChannelWiper(0, 2, -1, 1) == 1);
+	CHECK(W::MaskChannelWiper(1, 2, -1, 1) == -1);
+	// the rear cab short of wipers: none
+	CHECK(W::MaskChannelWiper(1, 3, -1, 2) == -1);
+
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}, {"3", "1.0", "0.0", "0.5"}})).set("WiperList", "CabWipers", 2)};
+	CHECK(cab->wipers.config.cabWipers == 2);
+	vehicle without{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}}))};
+	CHECK(without->wipers.config.cabWipers == 0);
 }
 
 TEST_CASE("wipers: a wiper the model doesn't have stands parked") {

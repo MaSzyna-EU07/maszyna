@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "utilities/parser.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
@@ -90,13 +91,16 @@ bool is_utf8(std::string const &Text, bool &HasExtended)
 // the callers
 bool read_file(std::filesystem::path const &Path, std::string const &File, template_text &Text)
 {
-	std::ifstream input{Path, std::ios_base::binary};
-	if (false == input.is_open())
+	auto &content{Text.content};
+	if (std::ifstream input{Path, std::ios_base::binary}; input.is_open())
 	{
+		content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	}
+	else if (false == cParser::ReadStored(Path.generic_string(), content))
+	{
+		// not on the disk, nor in its stored file of the world source (cParser::ReadStoredFiles())
 		return false;
 	}
-	auto &content{Text.content};
-	content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 
 	auto const bom{content.compare(0, 3, "\xEF\xBB\xBF") == 0};
 	Text.start = bom ? 3 : 0;

@@ -430,7 +430,12 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				TSubModel const *speaker{nullptr};
 				for (auto const *source : {DynamicObject->mdKabina, DynamicObject->mdLowPolyInt})
 				{
-					if (source != nullptr && (speaker = source->GetFromName(speakername)) != nullptr)
+					if (source == nullptr)
+					{
+						continue;
+					}
+					speaker = source->GetFromName(speakername);
+					if (speaker != nullptr)
 					{
 						break;
 					}
