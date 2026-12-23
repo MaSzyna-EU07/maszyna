@@ -27,6 +27,8 @@ namespace network::tcp
 
 		void connected() override;
 		void disconnect() override;
+		// drops the connection and lets go of its handler: nothing more is read
+		void stop_reading();
 		void send_messages(const std::vector<std::shared_ptr<message> > &messages) override;
 		void send_message(const message &msg) override;
 
@@ -41,8 +43,6 @@ namespace network::tcp
 		void read_header();
 		void handle_header(const asio::error_code &err, size_t bytes_transferred);
 		void handle_data(const asio::error_code &err, size_t bytes_transferred);
-		// drops the connection and lets go of its handler: nothing more is read
-		void stop_reading();
 	};
 
 	class server : public network::server
