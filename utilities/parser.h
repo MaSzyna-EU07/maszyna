@@ -360,9 +360,7 @@ cParser::parseNumber( std::string_view const Token, Type_ &Output ) {
 
     using type = std::remove_cv_t<Type_>;
     if constexpr(
-#ifdef __cpp_lib_to_chars
         std::is_floating_point_v<type> ||
-#endif
         ( std::is_integral_v<type>
        && false == std::is_same_v<type, bool>
        && false == std::is_same_v<type, char>
