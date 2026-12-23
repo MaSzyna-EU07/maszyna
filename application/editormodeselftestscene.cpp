@@ -596,7 +596,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const 
 		if (extent > 0.0f)
 			Global.EditorOrthoExtent = std::clamp(extent, 5.0f, 50000.0f);
 		if (false == ballast.empty())
-			Global.EditorOrthoTracks = ballast == "rails" ? 2 : ballast == "noballast" ? 1 : 0;
+		{
+			if (ballast == "rails")
+				Global.EditorOrthoTracks = 2;
+			else
+				Global.EditorOrthoTracks = ballast == "noballast" ? 1 : 0;
+		}
 		WriteLog(format("SELFTEST ortho extent %.0f tracks %d", Global.EditorOrthoExtent, Global.EditorOrthoTracks));
 		return selftest_result::handled;
 	}
@@ -670,8 +675,11 @@ editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string co
 			return handled;
 		auto const id{static_cast<editor_commands::command>(index)};
 		auto const toggles{editor_commands::toggles(id)};
+		char const *shown{"-"};
+		if (toggles)
+			shown = command_on(id) ? "1" : "0";
 		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
-		                toggles ? (command_on(id) ? "1" : "0") : "-"));
+		                shown));
 		return handled;
 	}
 	if (command == "docks")

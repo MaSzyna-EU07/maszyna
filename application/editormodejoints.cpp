@@ -73,7 +73,8 @@ glm::dvec3 into(TTrack const &Track, editor_track::point_ref const &Point)
 	bool const start{at_start(Point)};
 	auto const &point{path.points[start ? segment_data::point::start : segment_data::point::end]};
 	auto const &control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
-	glm::dvec3 const direction{control != glm::dvec3{} ? control : path.points[start ? segment_data::point::end : segment_data::point::start] - point};
+	auto const &opposite{path.points[start ? segment_data::point::end : segment_data::point::start]};
+	glm::dvec3 const direction{control != glm::dvec3{} ? control : opposite - point};
 	return glm::length(direction) > 1e-9 ? glm::normalize(direction) : glm::dvec3{0.0, 0.0, 1.0};
 }
 
@@ -931,7 +932,11 @@ editor_selftest_result joints_tool::selftest_joints(std::istringstream &Words)
 		if (false == points.empty() && std::ranges::none_of(points, [&issue](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
 			continue;
 		++around;
-		auto const name = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name() + (Track->eType == tt_Switch ? "(switch)" : ""); };
+		auto const name = [](TTrack const *Track) {
+			if (Track == nullptr)
+				return std::string{"-"};
+			return Track->name() + (Track->eType == tt_Switch ? "(switch)" : "");
+		};
 		auto const rise{issue.other != nullptr ? editor_track::point_position(*issue.other, issue.theirs).y - issue.position.y : 0.0};
 		WriteLog(format("SELFTEST joints: %s %.3f at %.1f %.1f, %s / %s, rise %.3f", kinds[static_cast<int>(issue.type)], issue.value, issue.position.x, issue.position.z, name(issue.track).c_str(), name(issue.other).c_str(), rise));
 	}

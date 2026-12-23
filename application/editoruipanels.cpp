@@ -98,7 +98,12 @@ bool card(ImVec2 const &Cell, float const Side, std::uint64_t const Texture, cha
 	auto const hovered{ImGui::IsItemHovered()};
 	auto *list{ImGui::GetWindowDrawList()};
 	ImVec2 const end{position.x + Cell.x, position.y + Cell.y};
-	list->AddRectFilled(position, end, ImGui::GetColorU32(Selected ? ImGuiCol_Header : hovered ? ImGuiCol_HeaderHovered : ImGuiCol_FrameBg), style.FrameRounding);
+	ImGuiCol background{ImGuiCol_FrameBg};
+	if (Selected)
+		background = ImGuiCol_Header;
+	else if (hovered)
+		background = ImGuiCol_HeaderHovered;
+	list->AddRectFilled(position, end, ImGui::GetColorU32(background), style.FrameRounding);
 	ImVec2 const imagemin{position.x + 2.0f, position.y + 2.0f};
 	ImVec2 const imagemax{position.x + Side - 2.0f, position.y + Side - 2.0f};
 	if (Texture != 0)
@@ -822,8 +827,9 @@ nodebank_panel::nodebank_panel(std::string const &Name, bool const Isopen) : ui_
 			continue;
 		}
 		auto const labelend{line.find("node")};
-		auto const nodedata{(labelend == std::string::npos ? "" : labelend == 0 ? line : line.substr(labelend))};
-		auto const label{(labelend == std::string::npos ? line : labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend))};
+		auto const nodedata{labelend == std::string::npos ? std::string{} : line.substr(labelend)};
+		// a line without a node is a label as a whole
+		auto const label{labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend)};
 
 		m_nodebank.push_back({label, std::make_shared<std::string>(nodedata)});
 	}
@@ -860,8 +866,9 @@ void nodebank_panel::nodebank_reload()
 			continue;
 		}
 		auto const labelend{line.find("node")};
-		auto const nodedata{(labelend == std::string::npos ? "" : labelend == 0 ? line : line.substr(labelend))};
-		auto const label{(labelend == std::string::npos ? line : labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend))};
+		auto const nodedata{labelend == std::string::npos ? std::string{} : line.substr(labelend)};
+		// a line without a node is a label as a whole
+		auto const label{labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend)};
 
 		m_nodebank.push_back({label, std::make_shared<std::string>(nodedata)});
 	}
@@ -2010,7 +2017,11 @@ void itemproperties_panel::render_include()
 		auto const described{lookup != std::end(include.info.parameters)};
 		auto const role{described ? lookup->role : std::string{"free"}};
 		// the label from the description, or what the description tells about the parameter
-		auto const label{described && false == lookup->label.empty() ? lookup->label : role != "free" ? role : "(p" + std::to_string(id) + ")"};
+		auto label{role != "free" ? role : std::format("(p{})", id)};
+		if (described && false == lookup->label.empty())
+		{
+			label = lookup->label;
+		}
 		auto &value{include.values[idx]};
 
 		ImGui::PushID(id);
@@ -2261,7 +2272,19 @@ void layers_panel::render_list()
 		}
 		if (ImGui::IsItemHovered())
 		{
-			std::string content{layer.created ? STR("New layer, its file is created on save") : isremoved ? STR("Dropped from the scenery on save") : STR("Scenery file")};
+			std::string content;
+			if (layer.created)
+			{
+				content = STR("New layer, its file is created on save");
+			}
+			else if (isremoved)
+			{
+				content = STR("Dropped from the scenery on save");
+			}
+			else
+			{
+				content = STR("Scenery file");
+			}
 			if (scene::Layers.valid(layer.parent))
 			{
 				content += "\n" + format(STR_C("included by: %s"), layer_name(scene::Layers.resolve(layer.parent)).c_str());
@@ -2579,7 +2602,15 @@ void includes_panel::render_list()
 		for (auto row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
 		{
 			auto const &entry{entries[m_listed[row]]};
-			auto const marker{entry.complete ? std::string{STR_C("[ready]")} + "  " : entry.described ? std::string{STR_C("[incomplete]")} + "  " : std::string{}};
+			std::string marker;
+			if (entry.complete)
+			{
+				marker = std::string{STR_C("[ready]")} + "  ";
+			}
+			else if (entry.described)
+			{
+				marker = std::string{STR_C("[incomplete]")} + "  ";
+			}
 			auto const label{std::format("{}{}{}{}##{}", marker, data_name_to_utf8(entry.file), entry.name.empty() ? "" : "  -  ", entry.name, m_listed[row])};
 			if (false == entry.described)
 			{

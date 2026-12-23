@@ -203,10 +203,13 @@ roadpoint_node::kind_type point_kind(int const Index)
 char const *point_label(roadpoint_node::kind_type const Kind)
 {
 	using enum roadpoint_node::kind_type;
-	return Kind == spawn     ? STR_C("spawn point") :
-	       Kind == despawn   ? STR_C("removal point") :
-	       Kind == crosswalk ? STR_C("pedestrian crossing") :
-	                                                      STR_C("level crossing");
+	switch (Kind)
+	{
+	case spawn: return STR_C("spawn point");
+	case despawn: return STR_C("removal point");
+	case crosswalk: return STR_C("pedestrian crossing");
+	default: return STR_C("level crossing");
+	}
 }
 
 std::string cannot_change(std::string const &Name, std::string const &Reason)
@@ -309,7 +312,11 @@ void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
 	ImGui::SameLine();
 	ImGui::TextUnformatted(Point.closed() ? STR_C("The entry is closed") : STR_C("The entry is open"));
 	// the value can be tried out right here; the scenery isn't changed by it
-	int control{Cell.Value1() > 0.0 ? 1 : Cell.Value1() < 0.0 ? 2 : 0};
+	int control{0};
+	if (Cell.Value1() > 0.0)
+		control = 1;
+	else if (Cell.Value1() < 0.0)
+		control = 2;
 	auto const before{control};
 	ImGui::RadioButton(STR_C("By the trains"), &control, 0);
 	item_tooltip("First value 0: the crossing closes and opens by the trains coming. Tried out here only, it isn't saved with the scenery");
@@ -320,7 +327,14 @@ void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
 	ImGui::RadioButton(STR_C("Kept open"), &control, 2);
 	item_tooltip("Sets the first value of the memory cell, the way an event of the scenery would. It isn't saved with the scenery");
 	if (control != before)
-		Cell.UpdateValues("", control == 1 ? 1.0 : control == 2 ? -1.0 : 0.0, 0.0, basic_event::flags::value1);
+	{
+		double value{0.0};
+		if (control == 1)
+			value = 1.0;
+		else if (control == 2)
+			value = -1.0;
+		Cell.UpdateValues("", value, 0.0, basic_event::flags::value1);
+	}
 }
 
 }
@@ -2234,8 +2248,12 @@ bool editor_mode::road_points_delete()
 	push_road_snapshot(std::move(record));
 	// the points which stayed are still selected, so it's clear which ones these are
 	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
-	tool.status = (taken == 0 ? std::string{STR_C("Nothing deleted")} : taken == 1 ? std::string{STR_C("Point deleted, Ctrl+Z brings it back")} :
-	                                                                 format(STR_C("Points deleted: %d, Ctrl+Z brings them back"), taken));
+	if (taken == 0)
+		tool.status = STR_C("Nothing deleted");
+	else if (taken == 1)
+		tool.status = STR_C("Point deleted, Ctrl+Z brings it back");
+	else
+		tool.status = format(STR_C("Points deleted: %d, Ctrl+Z brings them back"), taken);
 	tool.status += notes;
 	return true;
 }

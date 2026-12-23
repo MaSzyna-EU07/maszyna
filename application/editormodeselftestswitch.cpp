@@ -60,7 +60,9 @@ void add_blade_gaps(std::string &text, TTrack const *track)
 		auto const gap = [&shape](double const At) {
 			auto const &gauge{shape.gauge};
 			auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })};
-			return next == gauge.end() ? (gauge.empty() ? -1.0 : gauge.back().y) : next->y;
+			if (next != gauge.end())
+				return next->y;
+			return gauge.empty() ? -1.0 : gauge.back().y;
 		};
 		text += format(", path %d %s side %d gaps", path, shape.valid ? "shaped" : "not shaped", track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1);
 		for (auto const at : {0.354, 1.0, 1.248, 2.0, 4.0, 6.0, 8.0, 9.4})
@@ -591,7 +593,10 @@ editor_mode::selftest_result editor_mode::selftest_switch_layhold(std::string co
 			point.y = 5000.0;
 			std::vector<char> found;
 			auto const ground{ground_heights({point}, true, &found)};
-			point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+			if (found[0] != 0)
+				point.y = ground[0];
+			else
+				point.y = m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
 			m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, point, 3.0, {});
 			m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point);
 			lay_click();
@@ -631,8 +636,9 @@ editor_mode::selftest_result editor_mode::selftest_connection_drag()
 {
 	auto const &tool{m_switch};
 	recognise_connection();
+	auto const together{tool.connection_together ? 1 : 0};
 	WriteLog(std::string{"SELFTEST connection drag: "} + (tool.connection < 0 ? "a switch" : connection::word(static_cast<connection::kind>(tool.connection))) + (tool.partner != nullptr ? " with " + tool.partner->name() : std::string{}) +
-	         (tool.connection == static_cast<int>(connection::kind::double_crossover) ? format(", gap %.2f, together %d", tool.connection_gap, tool.connection_together ? 1 : 0) : std::string{}));
+	         (tool.connection == static_cast<int>(connection::kind::double_crossover) ? format(", gap %.2f, together %d", tool.connection_gap, together) : std::string{}));
 	if (tool.connection >= 0 && false == tool.curved)
 	{
 		connection::request request;
@@ -763,7 +769,13 @@ editor_mode::selftest_result editor_mode::selftest_switch_connections(std::strin
 		std::string word;
 		int sub{0};
 		words >> word >> sub;
-		auto const kind{word == "slip" ? slip : word == "crossing" ? crossing : word == "connection" ? connection : single};
+		auto kind{single};
+		if (word == "slip")
+			kind = slip;
+		else if (word == "crossing")
+			kind = crossing;
+		else if (word == "connection")
+			kind = connection;
 		m_switch.connection_kind = sub;
 		choose_switch_kind(kind);
 		WriteLog(format("SELFTEST switchkind %s: kind %d, connection %d, armed %d", word.c_str(), static_cast<int>(current_switch_kind()), m_switch.connection, m_switch.armed));
@@ -1362,7 +1374,11 @@ editor_mode::selftest_result editor_mode::selftest_switch_paths(std::string cons
 	}
 	if (command == "switchlinks")
 	{
-		auto const name_of = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name().empty() ? std::string{"(noname)"} : Track->name(); };
+		auto const name_of = [](TTrack const *Track) {
+			if (Track == nullptr)
+				return std::string{"-"};
+			return Track->name().empty() ? std::string{"(noname)"} : Track->name();
+		};
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)

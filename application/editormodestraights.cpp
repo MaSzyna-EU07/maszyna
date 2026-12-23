@@ -173,8 +173,15 @@ struct editor_mode::straights_drawing
 		if (projection.project(at, screen))
 		{
 			auto const angle{glm::degrees(std::abs(std::asin(std::clamp(line.direction.x * other.direction.y - line.direction.y * other.direction.x, -1.0, 1.0))))};
-			auto const text{highlighted ? (offer.snaps ? format(STR_C("parallel  %.2f m"), offer.spacing) : format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle)) :
-			                             (angle > 0.05 ? format("%.2f m  %.1f°", std::abs(lateral), angle) : format("%.2f m", std::abs(lateral)))};
+			std::string text;
+			if (highlighted && offer.snaps)
+				text = format(STR_C("parallel  %.2f m"), offer.spacing);
+			else if (highlighted)
+				text = format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle);
+			else if (angle > 0.05)
+				text = format("%.2f m  %.1f°", std::abs(lateral), angle);
+			else
+				text = format("%.2f m", std::abs(lateral));
 			auto const *label{text.c_str()};
 			auto const size{ImGui::CalcTextSize(label)};
 			drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 2.0f), ImVec2(screen.x + size.x + 4.0f, screen.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
@@ -197,7 +204,9 @@ struct editor_mode::straights_drawing
 		glm::dvec3 const foot{line.start.x + line.direction.x * middle, line.start.y + line.grade * middle, line.start.z + line.direction.y * middle};
 		glm::dvec3 const target{foot.x + normal.x * lateral, foot.y, foot.z + normal.y * lateral};
 		bool const highlighted{offer.nearby && offer.neighbour == &other};
-		auto const tick{highlighted ? (offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255)) : IM_COL32(255, 230, 120, 230)};
+		auto tick{IM_COL32(255, 230, 120, 230)};
+		if (highlighted)
+			tick = offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255);
 		if (highlighted)
 			projection.line(drawlist, other.start, other.end, tick, 3.0f);
 		projection.line(drawlist, foot, target, tick, highlighted ? 3.0f : 1.5f);
@@ -1248,7 +1257,8 @@ void editor_mode::apply_straight_tool()
 		double speed{-1.0};
 		for (auto const *track : line.tracks)
 			speed = std::max(speed, editor_track::velocity(*track));
-		auto const transition{state.auto_transitions ? alignment::recommend(speed > 0.0 ? speed : 100.0, radius, laying_norms()).transition : state.transition};
+		auto const designspeed{speed > 0.0 ? speed : 100.0};
+		auto const transition{state.auto_transitions ? alignment::recommend(designspeed, radius, laying_norms()).transition : state.transition};
 		auto const reach{radius * std::tan(std::min(std::abs(angle), 3.0) * 0.5) + transition * 0.5 + 10.0};
 		straight_reshape(line, state.tool_at - reach, state.tool_at + reach,
 			[pivot, angle](glm::dvec3 const &Point) {
@@ -1427,7 +1437,8 @@ void editor_mode::apply_detour()
 	double speed{-1.0};
 	for (auto const *track : line.tracks)
 		speed = std::max(speed, editor_track::velocity(*track));
-	auto const transition{state.auto_transitions ? alignment::recommend(speed > 0.0 ? speed : 100.0, radius, laying_norms()).transition : state.transition};
+	auto const designspeed{speed > 0.0 ? speed : 100.0};
+	auto const transition{state.auto_transitions ? alignment::recommend(designspeed, radius, laying_norms()).transition : state.transition};
 	auto const reach{radius * std::tan(slope * 0.5) + transition * 0.5 + 5.0};
 	auto const from{std::max(0.0, stations[0] - reach)};
 	auto const to{std::min(line.length, stations[3] + reach)};
