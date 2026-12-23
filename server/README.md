@@ -148,8 +148,12 @@ eu07 -s <scenery>.scn --host wss://mp.example.org:443 --login <login>
 ```
 
 Everybody who starts the same scenery is in one room. The game asks for the password; it can also be read from a file
-(`--pass-file <file>`) or from the variable `EU07_MP_PASS`. Without a port in the address the game takes 42400. On Linux and macOS
-`wss://` needs a game built with the CMake option `WITH_MULTIPLAYER_OPENSSL=ON`; on Windows it always works.
+(`--pass-file <file>`) or from the variable `EU07_MP_PASS`. Without a port in the address the game takes 42400.
+
+`wss://` works on Windows, Linux and macOS. On Linux the game needs the system's libcurl (package `libcurl4` on Debian and
+Ubuntu, `libcurl` on Fedora, `curl` on Arch), which most systems have; macOS has its own. The certificate of the server has to
+be one the player's system trusts (for example Let's Encrypt) and made for the name the players connect to. Others are
+refused, and nothing turns that off.
 
 ## Settings
 

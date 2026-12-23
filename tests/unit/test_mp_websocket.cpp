@@ -8,11 +8,30 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
-// the WebSocket client of the multiplayer (network/mp_websocket.h) without a server: what a build without TLS does with
-// wss://, and that disconnect() doesn't wait for a server that never answers
+// the WebSocket client of the multiplayer (network/mp_websocket.h): what a build without TLS does with wss://, that disconnect()
+// doesn't wait for a server that never answers, what it takes from a hostile server, and wss:// over the system's libcurl
+
+TEST_CASE("mp_websocket: a build with an implementation of TLS has it at run time")
+{
+#if defined(_WIN32) || defined(EU07_WITH_CURL)
+	// WinHTTP comes with Windows. libcurl isn't linked, it's loaded when first needed: the tests below don't quietly skip one that
+	// failed to load
+	CHECK(network::mp_websocket::TlsSupported());
+#else
+	CHECK_FALSE(network::mp_websocket::TlsSupported());
+#endif
+}
 
 TEST_CASE("mp_websocket: a build without TLS refuses wss:// at once, with a reason" * doctest::skip(network::mp_websocket::TlsSupported()))
 {
@@ -71,44 +90,71 @@ namespace
 
 constexpr std::size_t allBytes{64 * 1024 * 1024};
 
+// asks again and again, for 10 s at most
+template <typename Condition> bool waitUntil(Condition const &condition)
+{
+	auto const end{std::chrono::steady_clock::now() + std::chrono::seconds(10)};
+	while (false == condition())
+	{
+		if (std::chrono::steady_clock::now() > end)
+		{
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	}
+	return true;
+}
+
 // a server on this machine for one client: answers its handshake, sends the bytes given with the answer, then those after it
 class HostileServer
 {
 public:
 	HostileServer(std::string answer, std::string together, std::string after = {}, int const repeat = 1)
 	    : thread([this, answer = std::move(answer), together = std::move(together), after = std::move(after), repeat]() {
-		      asio::error_code ec;
-		      asio::ip::tcp::socket socket{context};
-		      acceptor.accept(socket, ec);
-		      asio::streambuf request;
-		      asio::read_until(socket, request, "\r\n\r\n", ec);
-		      std::string const text{asio::buffers_begin(request.data()), asio::buffers_end(request.data())};
-		      std::string const name{"Sec-WebSocket-Key: "};
-		      auto const key{text.find(name)};
-		      if (ec || key == std::string::npos)
-		      {
-			      return;
-		      }
-		      auto const start{key + name.size()};
-		      auto const accept{network::compute_ws_accept_key(text.substr(start, text.find("\r\n", start) - start))};
-		      auto const header{answer.empty() ? "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n" : answer};
-		      asio::write(socket, asio::buffer(header + together), ec);
-		      for (int i = 0; i < repeat && !ec; ++i)
-		      {
-			      asio::write(socket, asio::buffer(after), ec);
-		      }
-		      // until the client goes
-		      std::array<char, 1024> rest{};
-		      while (!ec)
-		      {
-			      socket.read_some(asio::buffer(rest), ec);
-		      }
+		      serve(answer, together, after, repeat);
 	      })
 	{
 	}
 	unsigned short port() const { return acceptor.local_endpoint().port(); }
 
 private:
+	void serve(std::string const &answer, std::string const &together, std::string const &after, int const repeat)
+	{
+		asio::error_code ec;
+		asio::ip::tcp::socket socket{context};
+		acceptor.accept(socket, ec);
+		asio::streambuf request;
+		asio::read_until(socket, request, "\r\n\r\n", ec);
+		auto const header{answer.empty() ? acceptance({asio::buffers_begin(request.data()), asio::buffers_end(request.data())}) : answer};
+		if (ec || header.empty())
+		{
+			return;
+		}
+		asio::write(socket, asio::buffer(header + together), ec);
+		for (int i = 0; i < repeat; ++i)
+		{
+			asio::write(socket, asio::buffer(after), ec);
+		}
+		// until the client goes
+		std::array<char, 1024> rest{};
+		while (!ec)
+		{
+			socket.read_some(asio::buffer(rest), ec);
+		}
+	}
+	// the answer which accepts the request of the client, empty without a key in it
+	static std::string acceptance(std::string const &request)
+	{
+		constexpr std::string_view name{"Sec-WebSocket-Key: "};
+		auto const key{request.find(name)};
+		if (key == std::string::npos)
+		{
+			return {};
+		}
+		auto const rest{std::string_view(request).substr(key + name.size())};
+		return "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: " + network::compute_ws_accept_key(rest.substr(0, rest.find("\r\n"))) + "\r\n\r\n";
+	}
+
 	asio::io_context context;
 	asio::ip::tcp::acceptor acceptor{context, {asio::ip::address_v4::loopback(), 0}};
 	std::jthread thread;
@@ -139,25 +185,28 @@ struct Received
 	std::string last;
 	int closeCode{0};
 };
+void note(Received &result, network::ws_event const &event)
+{
+	if (event.kind == network::ws_event::kind_t::message)
+	{
+		++result.messages;
+		result.last = event.text;
+	}
+	else if (event.kind == network::ws_event::kind_t::disconnected)
+	{
+		result.closeCode = event.close_code;
+	}
+}
 Received receive(network::mp_websocket &socket, std::size_t const messages)
 {
 	Received result;
-	for (int i = 0; i < 2000 && result.closeCode == 0 && result.messages < messages; ++i)
-	{
+	waitUntil([&socket, &result, messages]() {
 		for (auto const &event : socket.poll_events(allBytes))
 		{
-			if (event.kind == network::ws_event::kind_t::message)
-			{
-				++result.messages;
-				result.last = event.text;
-			}
-			else if (event.kind == network::ws_event::kind_t::disconnected)
-			{
-				result.closeCode = event.close_code;
-			}
+			note(result, event);
 		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(5));
-	}
+		return result.closeCode != 0 || result.messages >= messages;
+	});
 	return result;
 }
 
@@ -216,10 +265,8 @@ TEST_CASE("mp_websocket: what waits for the game is limited, then the server is 
 	HostileServer server{{}, {}, text_frame(std::string(1024 * 1024, 'x')), 40};
 	network::mp_websocket socket;
 	socket.connect("127.0.0.1", server.port(), false);
-	for (int i = 0; i < 2000 && (i < 20 || socket.is_connected()); ++i)
-	{
-		std::this_thread::sleep_for(std::chrono::milliseconds(5));
-	}
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	waitUntil([&socket]() { return false == socket.is_connected(); });
 	auto const received{receive(socket, 1)};
 	CHECK(received.messages == 0);
 	CHECK(received.closeCode == 1008);
@@ -232,12 +279,236 @@ TEST_CASE("mp_websocket: a flood is handed over in pieces")
 	socket.connect("127.0.0.1", server.port(), false);
 	std::this_thread::sleep_for(std::chrono::milliseconds(300));
 	std::size_t messages{0};
-	for (int i = 0; i < 2000 && messages < 10; ++i)
-	{
+	waitUntil([&socket, &messages]() {
 		auto const events{socket.poll_events(150'000)};
 		CHECK(events.size() <= 3);
-		messages += std::ranges::count(events, network::ws_event::kind_t::message, &network::ws_event::kind);
-		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-	}
+		messages += static_cast<std::size_t>(std::ranges::count(events, network::ws_event::kind_t::message, &network::ws_event::kind));
+		return messages >= 10;
+	});
 	CHECK(messages == 10);
 }
+
+namespace
+{
+
+// answers whoever connects at once, without TLS, and leaves
+class PlainServer
+{
+public:
+	PlainServer() { accept(); }
+	~PlainServer() { context.stop(); }
+	PlainServer(PlainServer const &) = delete;
+	PlainServer &operator=(PlainServer const &) = delete;
+	unsigned short port() const { return acceptor.local_endpoint().port(); }
+
+private:
+	void accept()
+	{
+		acceptor.async_accept([this](asio::error_code const &ec, asio::ip::tcp::socket client) {
+			if (ec)
+			{
+				return;
+			}
+			asio::error_code ignored;
+			asio::write(client, asio::buffer(std::string{"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"}), ignored);
+			accept();
+		});
+	}
+
+	asio::io_context context;
+	asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+	asio::ip::tcp::acceptor acceptor{context, {asio::ip::address_v4::loopback(), 0}};
+	std::jthread thread{[this]() { context.run(); }};
+};
+
+} // namespace
+
+TEST_CASE("mp_websocket: wss:// to a server without TLS is refused" * doctest::skip(!network::mp_websocket::TlsSupported()))
+{
+	PlainServer server;
+	network::mp_websocket socket;
+	socket.connect("127.0.0.1", server.port(), true);
+	auto const received{receive(socket, 1)};
+	CHECK(received.messages == 0);
+	CHECK(received.closeCode == 1006);
+	CHECK_FALSE(socket.is_connected());
+}
+
+#if defined(EU07_WITH_CURL)
+
+namespace
+{
+
+// sends back what comes, over TLS with the certificate from the folder; writes its port there, ends with its input
+constexpr std::string_view echoServer{R"python(
+import base64, hashlib, os, socket, ssl, sys, threading
+
+folder = sys.argv[1]
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(os.path.join(folder, 'certificate.pem'), os.path.join(folder, 'key.pem'))
+
+def serve(connection):
+    with context.wrap_socket(connection, server_side=True) as tls, tls.makefile('rb') as stream:
+        key = b''
+        while line := stream.readline().strip():
+            if line.lower().startswith(b'sec-websocket-key:'):
+                key = line.split(b':', 1)[1].strip()
+        accept = base64.b64encode(hashlib.sha1(key + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest())
+        tls.sendall(b'HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: ' + accept + b'\r\n\r\n')
+        while len(head := stream.read(2)) == 2:
+            length = head[1] & 127
+            extended = stream.read({126: 2, 127: 8}.get(length, 0))
+            length = int.from_bytes(extended, 'big') if extended else length
+            mask = stream.read(4)
+            data = bytes(byte ^ mask[i & 3] for i, byte in enumerate(stream.read(length)))
+            tls.sendall(bytes([head[0], head[1] & 127]) + extended + data)
+
+def quietly(connection):
+    try:
+        serve(connection)
+    except OSError:
+        pass
+
+def accept(listener):
+    while True:
+        threading.Thread(target=quietly, args=(listener.accept()[0],), daemon=True).start()
+
+listener = socket.create_server(('127.0.0.1', 0))
+threading.Thread(target=accept, args=(listener,), daemon=True).start()
+with open(os.path.join(folder, 'port.new'), 'w') as file:
+    file.write(str(listener.getsockname()[1]))
+os.rename(os.path.join(folder, 'port.new'), os.path.join(folder, 'port'))
+sys.stdin.read()
+os._exit(0)
+)python"};
+
+// that server with a certificate of its own for "localhost", made with the tools of the system
+class TlsEchoServer
+{
+public:
+	TlsEchoServer()
+	{
+		std::filesystem::create_directories(folder);
+		std::ofstream{folder / "server.py"} << echoServer;
+		auto const makeCertificate{std::format(
+		    "openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost "
+		    "-keyout {0}/key.pem -out {0}/certificate.pem 2> {0}/openssl.txt",
+		    folder.generic_string())};
+		if (std::system(makeCertificate.c_str()) != 0) // NOSONAR: a fixed command of the test
+		{
+			return;
+		}
+		process = ::popen(std::format("python3 {0}/server.py {0} 2> {0}/python.txt", folder.generic_string()).c_str(), "w"); // NOSONAR: as above
+		waitUntil([this]() { return std::filesystem::exists(folder / "port"); });
+		std::ifstream{folder / "port"} >> port;
+	}
+	~TlsEchoServer()
+	{
+		if (process != nullptr)
+		{
+			::pclose(process);
+		}
+		std::error_code error;
+		std::filesystem::remove_all(folder, error);
+	}
+	TlsEchoServer(TlsEchoServer const &) = delete;
+	TlsEchoServer &operator=(TlsEchoServer const &) = delete;
+
+	std::uint16_t Port() const { return port; } // 0 when it couldn't be started
+	std::string Certificate() const { return (folder / "certificate.pem").string(); }
+
+private:
+	std::filesystem::path folder{std::filesystem::temp_directory_path() / std::format("eu07_mp_tls_{}", std::chrono::system_clock::now().time_since_epoch().count())};
+	std::FILE *process{nullptr};
+	std::uint16_t port{0};
+};
+
+// the certificates trusted, for the length of a test
+class TrustedCertificates
+{
+public:
+	explicit TrustedCertificates(std::string const &file)
+	{
+		if (char const *const value{std::getenv(name)}; value != nullptr)
+		{
+			before = value;
+		}
+		::setenv(name, file.c_str(), 1);
+	}
+	~TrustedCertificates()
+	{
+		if (before.empty())
+		{
+			::unsetenv(name);
+		}
+		else
+		{
+			::setenv(name, before.c_str(), 1);
+		}
+	}
+	TrustedCertificates(TrustedCertificates const &) = delete;
+	TrustedCertificates &operator=(TrustedCertificates const &) = delete;
+
+private:
+	static constexpr char const *name{"SSL_CERT_FILE"};
+	std::string before;
+};
+
+int refusal(std::string const &host, std::uint16_t const port)
+{
+	network::mp_websocket socket;
+	socket.connect(host, port, true);
+	auto const received{receive(socket, 1)};
+	CHECK_FALSE(socket.is_connected());
+	return received.closeCode;
+}
+
+std::size_t openFiles()
+{
+	std::error_code error;
+	std::filesystem::directory_iterator const files{"/proc/self/fd", error}; // Linux only, elsewhere none
+	return static_cast<std::size_t>(std::distance(begin(files), end(files)));
+}
+
+} // namespace
+
+TEST_CASE("mp_websocket: wss:// over the system's libcurl" * doctest::skip(!network::mp_websocket::TlsSupported()))
+{
+	TlsEchoServer const server;
+	if (server.Port() == 0)
+	{
+		// the machines of the CI have both, so there it would hide that wss:// isn't tested
+		CHECK_MESSAGE(std::getenv("CI") == nullptr, "no TLS server: it needs openssl and python3");
+		return;
+	}
+	// a certificate nobody trusts, then one which is trusted but of another name
+	CHECK(refusal("localhost", server.Port()) == 1006);
+	TrustedCertificates const trusted{server.Certificate()};
+	CHECK(refusal("127.0.0.1", server.Port()) == 1006);
+
+	network::mp_websocket socket;
+	auto const echoed = [&socket, &server](std::string const &text) {
+		socket.connect("localhost", server.Port(), true);
+		waitUntil([&socket]() { return socket.is_connected(); });
+		socket.send_text("first");
+		socket.send_text(text);
+		auto const received{receive(socket, 2)};
+		return received.messages == 2 && received.last == text;
+	};
+	CHECK(echoed("second"));
+	CHECK(echoed(std::string(1024 * 1024, 'x')));
+	auto const before{openFiles()};
+	int working{0};
+	for (int i = 0; i < 20; ++i)
+	{
+		working += echoed("again") ? 1 : 0;
+	}
+	CHECK(working == 20);
+	CHECK(openFiles() == before);
+
+	auto const start{std::chrono::steady_clock::now()};
+	socket.disconnect();
+	CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+}
+
+#endif

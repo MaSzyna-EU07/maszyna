@@ -17,14 +17,24 @@ http://mozilla.org/MPL/2.0/.
 
 #define ASIO_DISABLE_VISIBILITY
 #include <asio.hpp>
-#if defined(EU07_WITH_OPENSSL)
-#include <asio/ssl.hpp>
-#include <openssl/ssl.h>
-#endif
 
-#ifdef _WIN32
+// wss://: the system's libcurl where the build has its headers (Linux and macOS), WinHTTP on Windows
+#if defined(EU07_WITH_CURL)
+// of libcurl only the types and the constants: its functions are looked up at run time, as editor/editorHttp.cpp does, so the
+// game starts on a system without libcurl and only wss:// is off there
+#include <curl/curl.h>
+#include <dlfcn.h>
+#include <cstdlib>
+#include <filesystem>
+#elif defined(_WIN32)
+#define EU07_MP_WINHTTP
 #include <windows.h>
 #include <winhttp.h>
+#endif
+
+#ifndef _WIN32
+#include <csignal>
+#include <pthread.h>
 #endif
 
 #include <algorithm>
@@ -36,10 +46,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cstring>
 #include <deque>
 #include <format>
+#include <mutex>
 #include <optional>
 #include <random>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace network
 {
@@ -47,12 +59,12 @@ namespace network
 namespace
 {
 
-uint32_t rol32(uint32_t v, int bits) noexcept
+uint32_t rotateLeft(uint32_t v, int bits) noexcept
 {
 	return (v << bits) | (v >> (32 - bits));
 }
 
-std::array<uint8_t, 20> sha1_digest(std::string_view input)
+std::array<uint8_t, 20> sha1Digest(std::string_view input)
 {
 	uint32_t h0 = 0x67452301u;
 	uint32_t h1 = 0xEFCDAB89u;
@@ -61,7 +73,7 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 	uint32_t h4 = 0xC3D2E1F0u;
 
 	std::vector<uint8_t> msg(input.begin(), input.end());
-	uint64_t const bit_len = static_cast<uint64_t>(msg.size()) * 8ULL;
+	uint64_t const bitLength = static_cast<uint64_t>(msg.size()) * 8ULL;
 	msg.push_back(0x80u);
 	while ((msg.size() % 64) != 56)
 	{
@@ -69,7 +81,7 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 	}
 	for (int shift = 56; shift >= 0; shift -= 8)
 	{
-		msg.push_back(static_cast<uint8_t>((bit_len >> shift) & 0xFFu));
+		msg.push_back(static_cast<uint8_t>((bitLength >> shift) & 0xFFu));
 	}
 
 	std::array<uint32_t, 80> w{};
@@ -85,7 +97,7 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 		}
 		for (size_t i = 16; i < 80; ++i)
 		{
-			w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+			w[i] = rotateLeft(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
 		}
 
 		uint32_t a = h0;
@@ -118,10 +130,10 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 				f = b ^ c ^ d;
 				k = 0xCA62C1D6u;
 			}
-			uint32_t const temp = rol32(a, 5) + f + e + k + w[i];
+			uint32_t const temp = rotateLeft(a, 5) + f + e + k + w[i];
 			e = d;
 			d = c;
-			c = rol32(b, 30);
+			c = rotateLeft(b, 30);
 			b = a;
 			a = temp;
 		}
@@ -145,17 +157,17 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 	return digest;
 }
 
-std::string base64_encode(std::span<uint8_t const> data)
+std::string base64Encode(std::span<uint8_t const> data)
 {
 	static constexpr std::string_view table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 	std::string out;
 	out.reserve(((data.size() + 2) / 3) * 4);
 	for (size_t i = 0; i < data.size(); i += 3)
 	{
-		uint32_t const octet_a = data[i];
-		uint32_t const octet_b = (i + 1 < data.size()) ? data[i + 1] : 0;
-		uint32_t const octet_c = (i + 2 < data.size()) ? data[i + 2] : 0;
-		uint32_t const triple = (octet_a << 16) | (octet_b << 8) | octet_c;
+		uint32_t const octetA = data[i];
+		uint32_t const octetB = (i + 1 < data.size()) ? data[i + 1] : 0;
+		uint32_t const octetC = (i + 2 < data.size()) ? data[i + 2] : 0;
+		uint32_t const triple = (octetA << 16) | (octetB << 8) | octetC;
 
 		out.push_back(table[(triple >> 18) & 0x3F]);
 		out.push_back(table[(triple >> 12) & 0x3F]);
@@ -165,7 +177,7 @@ std::string base64_encode(std::span<uint8_t const> data)
 	return out;
 }
 
-std::string generate_ws_key()
+std::string generateKey()
 {
 	std::random_device rd;
 	std::array<uint8_t, 16> bytes{};
@@ -173,75 +185,458 @@ std::string generate_ws_key()
 	{
 		b = static_cast<uint8_t>(rd() & 0xFF);
 	}
-	return base64_encode(bytes);
+	return base64Encode(bytes);
 }
 
-std::vector<uint8_t> build_ws_frame(uint8_t opcode, std::string_view payload)
+std::vector<uint8_t> buildFrame(uint32_t const opcode, std::string_view const payload)
 {
 	std::vector<uint8_t> frame;
-	size_t const len = payload.size();
-	frame.reserve(14 + len);
+	size_t const length = payload.size();
+	frame.reserve(14 + length);
 
-	frame.push_back(static_cast<uint8_t>(0x80 | (opcode & 0x0F)));
+	frame.push_back(static_cast<uint8_t>(0x80u | (opcode & 0x0Fu)));
 
-	if (len <= 125)
+	if (length <= 125)
 	{
-		frame.push_back(static_cast<uint8_t>(0x80 | len));
+		frame.push_back(static_cast<uint8_t>(0x80u | length));
 	}
-	else if (len <= 65535)
+	else if (length <= 65535)
 	{
-		frame.push_back(static_cast<uint8_t>(0x80 | 126));
-		frame.push_back(static_cast<uint8_t>((len >> 8) & 0xFF));
-		frame.push_back(static_cast<uint8_t>(len & 0xFF));
+		frame.push_back(static_cast<uint8_t>(0x80u | 126u));
+		frame.push_back(static_cast<uint8_t>((length >> 8) & 0xFFu));
+		frame.push_back(static_cast<uint8_t>(length & 0xFFu));
 	}
 	else
 	{
-		frame.push_back(static_cast<uint8_t>(0x80 | 127));
+		frame.push_back(static_cast<uint8_t>(0x80u | 127u));
 		for (int shift = 56; shift >= 0; shift -= 8)
 		{
-			frame.push_back(static_cast<uint8_t>((static_cast<uint64_t>(len) >> shift) & 0xFF));
+			frame.push_back(static_cast<uint8_t>((static_cast<uint64_t>(length) >> shift) & 0xFFu));
 		}
 	}
 
 	// from the system each time: whoever sees some of the masks must not be able to tell the next one (RFC 6455, 10.3)
-	thread_local std::random_device system_random;
-	uint32_t const mask_val = system_random();
-	std::array<uint8_t, 4> const mask{
-	    static_cast<uint8_t>((mask_val >> 24) & 0xFF),
-	    static_cast<uint8_t>((mask_val >> 16) & 0xFF),
-	    static_cast<uint8_t>((mask_val >> 8) & 0xFF),
-	    static_cast<uint8_t>(mask_val & 0xFF)};
-	frame.insert(frame.end(), mask.begin(), mask.end());
-
-	for (size_t i = 0; i < len; ++i)
+	thread_local std::random_device systemRandom;
+	uint32_t const maskValue = systemRandom();
+	std::array<uint32_t, 4> const mask{(maskValue >> 24) & 0xFFu, (maskValue >> 16) & 0xFFu, (maskValue >> 8) & 0xFFu, maskValue & 0xFFu};
+	for (uint32_t const part : mask)
 	{
-		frame.push_back(static_cast<uint8_t>(payload[i]) ^ mask[i & 3]);
+		frame.push_back(static_cast<uint8_t>(part));
+	}
+
+	for (size_t i = 0; i < length; ++i)
+	{
+		frame.push_back(static_cast<uint8_t>(static_cast<uint8_t>(payload[i]) ^ mask[i & 3]));
 	}
 	return frame;
 }
 
-std::string to_lower_ascii(std::string_view s)
+std::string toLowerAscii(std::string_view const text)
 {
 	std::string out;
-	out.reserve(s.size());
-	for (unsigned char const c : s)
+	out.reserve(text.size());
+	for (unsigned char const c : text)
 	{
 		out.push_back(static_cast<char>(std::tolower(c)));
 	}
 	return out;
 }
 
-std::string_view trim_ascii(std::string_view s)
+std::string_view trimAscii(std::string_view text)
 {
-	while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+	constexpr std::string_view blanks{" \t\r\n"};
+	text.remove_prefix(std::min(text.find_first_not_of(blanks), text.size()));
+	return text.substr(0, text.find_last_not_of(blanks) + 1);
+}
+
+// what came and waits for the game: written by the network thread, read by the main one
+class EventQueue
+{
+public:
+	void Push(ws_event event)
 	{
-		s.remove_prefix(1);
+		std::scoped_lock lock(mutex);
+		waitingBytes += limits::eventOverhead + event.text.size();
+		events.push_back(std::move(event));
 	}
-	while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
+
+	// a message; false when more would wait than may: nothing waits any more then
+	bool PushMessage(std::string text)
 	{
-		s.remove_suffix(1);
+		std::scoped_lock lock(mutex);
+		size_t const bytes = limits::eventOverhead + text.size();
+		if (waitingBytes + bytes > limits::waitingBytes)
+		{
+			events.clear();
+			waitingBytes = 0;
+			return false;
+		}
+		waitingBytes += bytes;
+		events.emplace_back(ws_event::kind_t::message, std::move(text), uint16_t{0});
+		return true;
 	}
-	return s;
+
+	std::vector<ws_event> Take(size_t const maxBytes)
+	{
+		std::scoped_lock lock(mutex);
+		std::vector<ws_event> out;
+		size_t bytes = 0;
+		while (!events.empty() && bytes < maxBytes)
+		{
+			bytes += limits::eventOverhead + events.front().text.size();
+			out.push_back(std::move(events.front()));
+			events.pop_front();
+		}
+		waitingBytes -= bytes;
+		return out;
+	}
+
+private:
+	std::mutex mutex;
+	std::deque<ws_event> events;
+	size_t waitingBytes{0};
+};
+
+#if defined(EU07_WITH_CURL)
+
+// the functions of the system's libcurl the client uses, with the types its headers give them
+struct CurlLibrary
+{
+	decltype(&::curl_global_init) globalInit{nullptr};
+	decltype(&::curl_easy_init) easyInit{nullptr};
+	decltype(&::curl_easy_cleanup) easyCleanup{nullptr};
+	decltype(&::curl_easy_setopt) easySetopt{nullptr};
+	decltype(&::curl_easy_strerror) easyStrerror{nullptr};
+	decltype(&::curl_easy_recv) easyRecv{nullptr};
+	decltype(&::curl_easy_send) easySend{nullptr};
+	decltype(&::curl_multi_init) multiInit{nullptr};
+	decltype(&::curl_multi_cleanup) multiCleanup{nullptr};
+	decltype(&::curl_multi_add_handle) multiAdd{nullptr};
+	decltype(&::curl_multi_remove_handle) multiRemove{nullptr};
+	decltype(&::curl_multi_perform) multiPerform{nullptr};
+	decltype(&::curl_multi_info_read) multiInfoRead{nullptr};
+	decltype(&::curl_slist_append) listAppend{nullptr};
+	decltype(&::curl_slist_free_all) listFree{nullptr};
+	bool loaded{false}; // all of them found
+};
+
+template <typename Function>
+bool resolveFunction(void *const library, char const *const name, Function &into) // NOSONAR: cpp:S5008 - the handle dlopen() gives
+{
+	// dlsym() gives a function's address as void *, which POSIX lets be converted back to the function's type
+	into = reinterpret_cast<Function>(::dlsym(library, name));
+	return into != nullptr;
+}
+
+// the names of the runtime packages of libcurl, then that of its development files, then the library macOS ships
+CurlLibrary loadCurl()
+{
+	void *library{nullptr};
+	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so", "libcurl.4.dylib"})
+	{
+		if (library == nullptr)
+		{
+			library = ::dlopen(name, RTLD_NOW | RTLD_LOCAL);
+		}
+	}
+	CurlLibrary curl;
+	if (library == nullptr)
+	{
+		return curl;
+	}
+	curl.loaded = resolveFunction(library, "curl_global_init", curl.globalInit) && resolveFunction(library, "curl_easy_init", curl.easyInit) &&
+	              resolveFunction(library, "curl_easy_cleanup", curl.easyCleanup) && resolveFunction(library, "curl_easy_setopt", curl.easySetopt) &&
+	              resolveFunction(library, "curl_easy_strerror", curl.easyStrerror) && resolveFunction(library, "curl_easy_recv", curl.easyRecv) &&
+	              resolveFunction(library, "curl_easy_send", curl.easySend) && resolveFunction(library, "curl_multi_init", curl.multiInit) &&
+	              resolveFunction(library, "curl_multi_cleanup", curl.multiCleanup) && resolveFunction(library, "curl_multi_add_handle", curl.multiAdd) &&
+	              resolveFunction(library, "curl_multi_remove_handle", curl.multiRemove) && resolveFunction(library, "curl_multi_perform", curl.multiPerform) &&
+	              resolveFunction(library, "curl_multi_info_read", curl.multiInfoRead) && resolveFunction(library, "curl_slist_append", curl.listAppend) &&
+	              resolveFunction(library, "curl_slist_free_all", curl.listFree) && curl.globalInit(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+	return curl;
+}
+
+// opened when it's first needed and kept for the rest of the run
+CurlLibrary const &libcurl()
+{
+	static CurlLibrary const curl{loadCurl()};
+	return curl;
+}
+
+// the file of the certificates the server's is checked with: the one the user names, or the one the distribution keeps; empty
+// leaves libcurl's own (as editor/editorHttp.cpp does)
+std::string certificatesFile()
+{
+	std::error_code error;
+	for (char const *const variable : {"SSL_CERT_FILE", "CURL_CA_BUNDLE"})
+	{
+		if (char const *const value = std::getenv(variable); value != nullptr && std::filesystem::is_regular_file(value, error))
+		{
+			return value;
+		}
+	}
+	for (char const *const candidate : {
+	         "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Arch, SteamOS, Gentoo, NixOS
+	         "/etc/pki/tls/certs/ca-bundle.crt", // Fedora, RHEL
+	         "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // Fedora, RHEL
+	         "/etc/ssl/ca-bundle.pem", // openSUSE
+	         "/etc/ssl/cert.pem", // Alpine, the BSDs, macOS
+	     })
+	{
+		if (std::filesystem::is_regular_file(candidate, error))
+		{
+			return candidate;
+		}
+	}
+	return {};
+}
+
+// TLS over the connected socket, made by libcurl: a transfer of the "connect only" kind, which ends with the handshake done, and
+// then curl_easy_recv() and curl_easy_send() for the bytes. libcurl is handed the socket (CURLOPT_OPENSOCKETFUNCTION): the name
+// is looked up, the socket connected, waited on and closed by asio, as without TLS, so nothing here ever blocks. An
+// AsyncReadStream and AsyncWriteStream of asio, so asio::async_read() and the others work with it. For the network thread only
+class TlsStream
+{
+public:
+	using executor_type = asio::ip::tcp::socket::executor_type;
+
+	explicit TlsStream(asio::ip::tcp::socket &connected) : socket(connected) {}
+	~TlsStream() { Close(); }
+	TlsStream(TlsStream const &) = delete;
+	TlsStream &operator=(TlsStream const &) = delete;
+
+	executor_type get_executor() { return socket.get_executor(); }
+
+	// checks the certificate of the server and the name in it; done is called with what went wrong, empty when nothing did
+	template <typename Done> void AsyncHandshake(std::string const &host, uint16_t const port, Done done)
+	{
+		if (prepare(host, port))
+		{
+			continueHandshake(std::move(done));
+		}
+		else
+		{
+			done(std::string{"TLS couldn't be started"});
+		}
+	}
+
+	template <typename Buffers, typename Handler> void async_read_some(Buffers const &buffers, Handler handler)
+	{
+		readInto(asio::mutable_buffer{*asio::buffer_sequence_begin(buffers)}, std::move(handler));
+	}
+
+	template <typename Buffers, typename Handler> void async_write_some(Buffers const &buffers, Handler handler)
+	{
+		writeFrom(asio::const_buffer{*asio::buffer_sequence_begin(buffers)}, std::move(handler));
+	}
+
+	// has to come before the socket is closed: libcurl may still write to it
+	void Close()
+	{
+		retry.cancel();
+		if (easy == nullptr && multi == nullptr)
+		{
+			return; // a ws:// connection doesn't load libcurl
+		}
+		auto const &curl = libcurl();
+		if (multi != nullptr && easy != nullptr)
+		{
+			curl.multiRemove(multi, easy);
+		}
+		if (easy != nullptr)
+		{
+			curl.easyCleanup(easy);
+			easy = nullptr;
+		}
+		if (multi != nullptr)
+		{
+			curl.multiCleanup(multi);
+			multi = nullptr;
+		}
+		if (addresses != nullptr)
+		{
+			curl.listFree(addresses);
+			addresses = nullptr;
+		}
+	}
+
+private:
+	struct Moved
+	{
+		asio::error_code error;
+		size_t bytes{0};
+	};
+
+	// the socket which is connected already, once: libcurl has no other to open
+	static curl_socket_t openSocket(void *const stream, curlsocktype, curl_sockaddr *) // NOSONAR: cpp:S5008 - a callback of libcurl
+	{
+		auto *const self = static_cast<TlsStream *>(stream);
+		return std::exchange(self->handedOver, true) ? CURL_SOCKET_BAD : static_cast<curl_socket_t>(self->socket.native_handle());
+	}
+	static int socketConnected(void *, curl_socket_t, curlsocktype) { return CURL_SOCKOPT_ALREADY_CONNECTED; } // NOSONAR: cpp:S5008 - as above
+	static int leaveSocketOpen(void *, curl_socket_t) { return 0; } // NOSONAR: cpp:S5008 - as above
+
+	bool prepare(std::string const &host, uint16_t const port)
+	{
+		auto const &curl = libcurl();
+		easy = curl.easyInit();
+		multi = curl.multiInit();
+		if (easy == nullptr || multi == nullptr)
+		{
+			return false;
+		}
+		// the address isn't used, as the socket is connected; given, so that libcurl doesn't look the name up again
+		addresses = curl.listAppend(nullptr, std::format("{}:{}:127.0.0.1", host, port).c_str());
+		auto const url = std::format("https://{}:{}/", host.find(':') == std::string::npos ? host : '[' + host + ']', port);
+		auto const set = [&curl, this](CURLoption const option, auto const value) { return curl.easySetopt(easy, option, value) == CURLE_OK; };
+		if (auto const certificates = certificatesFile(); !certificates.empty())
+		{
+			set(CURLOPT_CAINFO, certificates.c_str()); // refused by a libcurl which has only the store of the system: that one is used
+		}
+		set(CURLOPT_ERRORBUFFER, errorText.data());
+		return set(CURLOPT_URL, url.c_str()) && set(CURLOPT_RESOLVE, addresses) && set(CURLOPT_CONNECT_ONLY, 1L) && set(CURLOPT_NOSIGNAL, 1L) &&
+		       set(CURLOPT_PROXY, "") && set(CURLOPT_SSL_VERIFYPEER, 1L) && set(CURLOPT_SSL_VERIFYHOST, 2L) &&
+		       set(CURLOPT_SSLVERSION, static_cast<long>(CURL_SSLVERSION_TLSv1_2)) && // the oldest one allowed
+		       set(CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1)) && set(CURLOPT_CONNECTTIMEOUT, static_cast<long>(limits::handshakeSeconds)) &&
+		       set(CURLOPT_OPENSOCKETFUNCTION, &TlsStream::openSocket) && set(CURLOPT_OPENSOCKETDATA, this) &&
+		       set(CURLOPT_SOCKOPTFUNCTION, &TlsStream::socketConnected) && set(CURLOPT_CLOSESOCKETFUNCTION, &TlsStream::leaveSocketOpen) &&
+		       curl.multiAdd(multi, easy) == CURLM_OK;
+	}
+
+	// a step of the handshake, again and again until it's done; the limit of its time is the timer of the connection
+	template <typename Done> void continueHandshake(Done done)
+	{
+		if (easy == nullptr)
+		{
+			done(std::string{"Closed"});
+			return;
+		}
+		int running = 0;
+		if (libcurl().multiPerform(multi, &running) != CURLM_OK || running == 0)
+		{
+			done(handshakeError());
+			return;
+		}
+		retry.expires_after(handshakeStep);
+		retry.async_wait([this, done = std::move(done)](asio::error_code const &) mutable { continueHandshake(std::move(done)); });
+	}
+
+	// of a handshake that ended, empty when it went well
+	std::string handshakeError()
+	{
+		int left = 0;
+		CURLMsg const *const message = libcurl().multiInfoRead(multi, &left);
+		if (message == nullptr || message->msg != CURLMSG_DONE)
+		{
+			return "TLS handshake failed";
+		}
+		if (message->data.result == CURLE_OK)
+		{
+			return {};
+		}
+		return std::format("TLS handshake failed: {}", errorText[0] != '\0' ? errorText.data() : libcurl().easyStrerror(message->data.result));
+	}
+
+	Moved result(CURLcode const code, size_t const bytes, bool const reading) const
+	{
+		if (code == CURLE_AGAIN)
+		{
+			return {asio::error::would_block};
+		}
+		if (code != CURLE_OK)
+		{
+			return {asio::error::connection_reset};
+		}
+		if (bytes == 0)
+		{
+			return {reading ? asio::error_code{asio::error::eof} : asio::error_code{asio::error::would_block}};
+		}
+		return {{}, bytes};
+	}
+
+	Moved receive(asio::mutable_buffer const &into)
+	{
+		if (easy == nullptr)
+		{
+			return {asio::error::operation_aborted};
+		}
+		size_t bytes = 0;
+		auto const code = libcurl().easyRecv(easy, into.data(), into.size(), &bytes);
+		return result(code, bytes, true);
+	}
+
+	Moved send(asio::const_buffer const &from)
+	{
+		if (easy == nullptr)
+		{
+			return {asio::error::operation_aborted};
+		}
+		size_t bytes = 0;
+		auto const code = libcurl().easySend(easy, from.data(), from.size(), &bytes);
+		return result(code, bytes, false);
+	}
+
+	// always tried before it's waited for: what TLS has read from the socket and holds doesn't wake up anyone
+	template <typename Handler> void readInto(asio::mutable_buffer const into, Handler handler)
+	{
+		auto const [error, bytes] = receive(into);
+		if (error != asio::error::would_block)
+		{
+			finish(std::move(handler), error, bytes);
+			return;
+		}
+		socket.async_wait(asio::ip::tcp::socket::wait_read, [this, into, handler = std::move(handler)](asio::error_code const &waitError) mutable {
+			if (waitError)
+			{
+				handler(waitError, size_t{0});
+				return;
+			}
+			readInto(into, std::move(handler));
+		});
+	}
+
+	// tried again after a while rather than when the socket can be written to: TLS may as well wait for something to read
+	template <typename Handler> void writeFrom(asio::const_buffer const from, Handler handler)
+	{
+		auto const [error, bytes] = send(from);
+		if (error != asio::error::would_block)
+		{
+			finish(std::move(handler), error, bytes);
+			return;
+		}
+		retry.expires_after(writeStep);
+		retry.async_wait([this, from, handler = std::move(handler)](asio::error_code const &) mutable { writeFrom(from, std::move(handler)); });
+	}
+
+	// not called from here, as asio asks of a stream: the callers would pile up on the stack
+	template <typename Handler> void finish(Handler handler, asio::error_code const error, size_t const bytes)
+	{
+		asio::post(socket.get_executor(), [handler = std::move(handler), error, bytes]() mutable { handler(error, bytes); });
+	}
+
+	static constexpr std::chrono::milliseconds handshakeStep{10};
+	static constexpr std::chrono::milliseconds writeStep{5};
+
+	asio::ip::tcp::socket &socket;
+	asio::steady_timer retry{socket.get_executor()}; // of the handshake, then of the writes
+	CURL *easy{nullptr};
+	CURLM *multi{nullptr};
+	curl_slist *addresses{nullptr};
+	std::array<char, CURL_ERROR_SIZE> errorText{};
+	bool handedOver{false};
+};
+
+#endif
+
+// a write to a connection the server has closed must not end the game: asio asks the system for an error instead, the TLS library
+// under libcurl may not
+void blockPipeSignal()
+{
+#ifndef _WIN32
+	sigset_t signals;
+	sigemptyset(&signals);
+	sigaddset(&signals, SIGPIPE);
+	pthread_sigmask(SIG_BLOCK, &signals, nullptr);
+#endif
 }
 
 } // namespace
@@ -252,19 +647,19 @@ std::string compute_ws_accept_key(std::string_view client_key)
 	combined.reserve(client_key.size() + 36);
 	combined.append(client_key);
 	combined.append("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
-	auto const digest = sha1_digest(combined);
-	return base64_encode(digest);
+	auto const digest = sha1Digest(combined);
+	return base64Encode(digest);
 }
 
-char const *ws_frame_error(uint8_t const first, uint8_t const second, bool const fragmented) noexcept
+char const *ws_frame_error(uint32_t const first, uint32_t const second, bool const fragmented) noexcept
 {
-	uint8_t const opcode = first & 0x0F;
-	bool const last = (first & 0x80) != 0;
-	if ((first & 0x70) != 0)
+	uint32_t const opcode = first & 0x0Fu;
+	bool const last = (first & 0x80u) != 0;
+	if ((first & 0x70u) != 0)
 	{
 		return "Reserved bits set";
 	}
-	if ((second & 0x80) != 0)
+	if ((second & 0x80u) != 0)
 	{
 		return "Masked frame from the server";
 	}
@@ -274,7 +669,7 @@ char const *ws_frame_error(uint8_t const first, uint8_t const second, bool const
 		{
 			return "Unknown opcode";
 		}
-		return (last && (second & 0x7F) <= 125) ? nullptr : "Bad control frame";
+		return (last && (second & 0x7Fu) <= 125) ? nullptr : "Bad control frame";
 	}
 	if (opcode > 0x2)
 	{
@@ -291,8 +686,7 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 	{
 		return false;
 	}
-	auto const status_line = response_header.substr(0, line_end);
-	if (!status_line.starts_with("HTTP/1.1 101 ") && status_line != "HTTP/1.1 101")
+	if (auto const status_line = response_header.substr(0, line_end); !status_line.starts_with("HTTP/1.1 101 ") && status_line != "HTTP/1.1 101")
 	{
 		return false;
 	}
@@ -316,36 +710,61 @@ bool verify_ws_handshake_response(std::string_view response_header, std::string_
 		{
 			continue;
 		}
-		if (to_lower_ascii(trim_ascii(line.substr(0, colon))) == "sec-websocket-accept")
+		if (toLowerAscii(trimAscii(line.substr(0, colon))) == "sec-websocket-accept")
 		{
-			return trim_ascii(line.substr(colon + 1)) == expected_accept;
+			return trimAscii(line.substr(colon + 1)) == expected_accept;
 		}
 	}
 	return false;
 }
 
-struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
+// one connection to a server. the network thread runs it; the main thread only sends, reads the events and asks for its end
+struct mp_websocket::Connection : std::enable_shared_from_this<mp_websocket::Connection>
 {
+	// a frame being read
+	struct Frame
+	{
+		std::array<uint8_t, 2> header{};
+		std::array<uint8_t, 8> longLength{};
+		size_t longLengthBytes{0};
+		std::vector<uint8_t> payload;
+		uint32_t opcode{0};
+		bool last{true};
+	};
+	// a message put together of its frames
+	struct Message
+	{
+		std::string text;
+		uint32_t opcode{0};
+		bool goesOn{false}; // it has begun, and its last frame hasn't come
+	};
+	// bytes of the server that came together with its answer to the handshake
+	struct Early
+	{
+		std::vector<uint8_t> bytes;
+		size_t used{0};
+	};
+
 	asio::io_context io;
 	asio::ip::tcp::resolver resolver{io};
 	asio::ip::tcp::socket socket{io};
-#if defined(EU07_WITH_OPENSSL)
-	asio::ssl::context ssl_ctx{asio::ssl::context::tls_client};
-	std::unique_ptr<asio::ssl::stream<asio::ip::tcp::socket &>> tls_stream;
-#endif
 	// set before the network thread starts and never changed, so both threads read it without a lock
-	bool use_tls;
-	std::atomic<bool> &connected_flag;
+	bool const useTls;
+#if defined(EU07_WITH_CURL)
+	TlsStream tls{socket};
+#endif
+	std::atomic<bool> connected{false};
 	std::atomic<bool> closing{false};
+	std::atomic<bool> lookingUp{false}; // the system may be looking the name of the server up, which can't be given up
 
-#ifdef _WIN32
+#if defined(EU07_MP_WINHTTP)
 	// wss:// on Windows: WinHTTP in its asynchronous mode. Every WinHTTP call is made on the network thread, which then waits
 	// on winHttpCv for what it started; the callback of WinHTTP, on threads of its own, only queues the completions. The
 	// main thread only sets `closing` (under winHttpMutex, so the waiting thread can't miss it) and queues messages to
 	// send; the network thread then closes the handles itself. In the asynchronous mode closing a handle is how what is
 	// pending on it is cancelled (WinHttpCloseHandle), so a server that is gone holds nothing up. Each handle that carries
-	// this impl as its context gets WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING as its last callback; the network thread waits
-	// for all of them before it ends, so no callback can come once the impl is gone.
+	// this connection as its context gets WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING as its last callback; the network thread waits
+	// for all of them before it ends, so no callback can come once the connection object is gone.
 	struct WinHttpCompletion
 	{
 		DWORD status{0};
@@ -371,160 +790,139 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	std::string winHttpMessage;
 	std::string winHttpSending;
 	bool winHttpSendPending{false};
+	std::chrono::steady_clock::time_point winHttpDeadline; // of the opening handshake
 #endif
 
-	std::mutex events_mutex;
-	std::deque<ws_event> events;
-	size_t waiting_bytes{0}; // of the events
+	EventQueue events;
 	// queued by send_text() and the pings, and not sent yet
-	std::atomic<size_t> unsent_bytes{0};
-
-	std::mutex write_mutex;
-	std::deque<std::vector<uint8_t>> write_queue;
-	bool write_in_progress{false};
+	std::atomic<size_t> unsentBytes{0};
+	std::deque<std::vector<uint8_t>> writeQueue; // the network thread's own; the first one is being sent
 
 	// a server which doesn't answer the opening handshake; past it, it may be silent
-	asio::steady_timer handshake_timer{io};
-	asio::streambuf handshake_buf{limits::handshakeBytes};
-	std::string expected_accept;
-	std::vector<uint8_t> rx_pending;
-	size_t rx_pending_offset{0};
+	asio::steady_timer handshakeTimer{io};
+	asio::streambuf handshakeAnswer{limits::handshakeBytes};
+	std::string expectedAccept;
+	Early early;
+	Frame frame;
+	Message message;
 
-	std::array<uint8_t, 2> frame_hdr{};
-	std::array<uint8_t, 8> ext_len_buf{};
-	std::vector<uint8_t> payload_buf;
-	std::string fragment_buf;
-	uint8_t fragment_opcode{0};
-	bool fragmented{false}; // a message has begun and goes on
-
-	bool cur_fin{true};
-	uint8_t cur_opcode{0};
-	uint64_t cur_len{0};
-
-	impl(std::atomic<bool> &flag, bool tls) : use_tls(tls), connected_flag(flag)
-	{
-#if defined(EU07_WITH_OPENSSL)
-		// TLS 1.3 where the server has it, never below 1.2
-		SSL_CTX_set_min_proto_version(ssl_ctx.native_handle(), TLS1_2_VERSION);
-#endif
-	}
-
-	void push_event(ws_event ev)
-	{
-		std::scoped_lock lock(events_mutex);
-		waiting_bytes += limits::eventOverhead + ev.text.size();
-		events.push_back(std::move(ev));
-	}
+	explicit Connection(bool const tlsWanted) : useTls(tlsWanted) {}
 
 	// a message for the game; false when more of them wait than it may keep: the connection is closed then
-	bool push_message(std::string text)
+	bool pushMessage(std::string text)
 	{
+		if (events.PushMessage(std::move(text)))
 		{
-			std::scoped_lock lock(events_mutex);
-			if (waiting_bytes + limits::eventOverhead + text.size() > limits::waitingBytes)
-			{
-				events.clear();
-				waiting_bytes = 0;
-			}
-			else
-			{
-				waiting_bytes += limits::eventOverhead + text.size();
-				events.push_back(ws_event{ws_event::kind_t::message, std::move(text), 0});
-				return true;
-			}
+			return true;
 		}
-		fail_and_close(1008, "Too many messages waiting");
+		failAndClose(1008, "Too many messages waiting");
 		return false;
 	}
 
-	void close_transport()
+	void closeTransport()
 	{
 		asio::error_code ec;
-		handshake_timer.cancel();
+		handshakeTimer.cancel();
+#if defined(EU07_WITH_CURL)
+		tls.Close();
+#endif
 		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
 		socket.close(ec);
 	}
 
-	void fail_and_close(uint16_t code, std::string reason)
+	void failAndClose(uint16_t const code, std::string reason)
 	{
 		if (closing.exchange(true))
 		{
 			return;
 		}
-		connected_flag.store(false);
-		close_transport();
-		push_event(ws_event{ws_event::kind_t::disconnected, std::move(reason), code});
+		connected.store(false);
+		closeTransport();
+		events.Push(ws_event{ws_event::kind_t::disconnected, std::move(reason), code});
 		io.stop();
 	}
 
-	template <typename Callback>
-	void async_read_exact(void *dst, size_t n, Callback &&cb)
+	// for the main thread: the network thread then closes the connection itself and ends
+	void RequestClose()
 	{
-		size_t const avail = rx_pending.size() - rx_pending_offset;
-		if (avail >= n)
+#if defined(EU07_MP_WINHTTP)
 		{
-			std::memcpy(dst, rx_pending.data() + rx_pending_offset, n);
-			rx_pending_offset += n;
-			if (rx_pending_offset == rx_pending.size())
+			// under the mutex the WinHTTP thread waits with, so that it can't miss the wake-up
+			std::scoped_lock lock(winHttpMutex);
+			closing.store(true);
+		}
+		winHttpCv.notify_all();
+#else
+		closing.store(true);
+#endif
+		connected.store(false);
+		// not a shared pointer: the thread may have ended, and what waits in the io of a connection can't hold that connection
+		asio::post(io, [this]() {
+			closeTransport();
+			io.stop();
+		});
+	}
+
+	// the network thread
+	void Run(std::string const &host, uint16_t const port)
+	{
+		blockPipeSignal();
+		try
+		{
+			startConnect(host, port);
+			io.run();
+		}
+		catch (std::exception const &error) // NOSONAR: cpp:S1181 - whatever it is, it ends the connection and not the game
+		{
+			failAndClose(1006, error.what());
+		}
+		// what was cancelled still holds the connection, which holds it: let go of here, or it would stay in the memory for good
+		io.restart();
+		io.run_for(std::chrono::milliseconds(100));
+	}
+
+	// calls the action with what the bytes go through: TLS or the socket itself
+	template <typename Action> void withStream(Action action)
+	{
+#if defined(EU07_WITH_CURL)
+		if (useTls)
+		{
+			action(tls);
+			return;
+		}
+#endif
+		action(socket);
+	}
+
+	// fills the buffer, then goes on with the step; an error closes the connection
+	void readExact(std::span<uint8_t> const into, void (Connection::*next)())
+	{
+		size_t const copied = std::min(early.bytes.size() - early.used, into.size());
+		std::copy_n(early.bytes.begin() + static_cast<std::ptrdiff_t>(early.used), copied, into.begin());
+		early.used += copied;
+		auto done = [self = shared_from_this(), next](asio::error_code const &ec, size_t) {
+			if (ec || self->closing.load())
 			{
-				rx_pending.clear();
-				rx_pending_offset = 0;
+				self->failAndClose(1006, ec ? ec.message() : "Closed");
+				return;
 			}
+			((*self).*next)();
+		};
+		if (copied == into.size())
+		{
 			// not called from here: thousands of tiny frames that came with the handshake would go as deep on the stack
-			asio::post(io, [done = std::forward<Callback>(cb), n]() mutable { done(asio::error_code{}, n); });
+			asio::post(io, [done = std::move(done), copied]() { done(asio::error_code{}, copied); });
 			return;
 		}
-
-		size_t copied = 0;
-		if (avail > 0)
-		{
-			std::memcpy(dst, rx_pending.data() + rx_pending_offset, avail);
-			rx_pending.clear();
-			rx_pending_offset = 0;
-			copied = avail;
-		}
-
-		auto buf = asio::buffer(static_cast<uint8_t *>(dst) + copied, n - copied);
-#if defined(EU07_WITH_OPENSSL)
-		if (use_tls && tls_stream)
-		{
-			asio::async_read(*tls_stream, buf, std::forward<Callback>(cb));
-			return;
-		}
-#endif
-		asio::async_read(socket, buf, std::forward<Callback>(cb));
+		early = {};
+		auto const rest = into.subspan(copied);
+		withStream([rest, &done](auto &stream) { asio::async_read(stream, asio::buffer(rest.data(), rest.size()), std::move(done)); });
 	}
 
-	template <typename Callback>
-	void async_write_buf(asio::const_buffer buf, Callback &&cb)
+	void startConnect(std::string const &host, uint16_t const port)
 	{
-#if defined(EU07_WITH_OPENSSL)
-		if (use_tls && tls_stream)
-		{
-			asio::async_write(*tls_stream, buf, std::forward<Callback>(cb));
-			return;
-		}
-#endif
-		asio::async_write(socket, buf, std::forward<Callback>(cb));
-	}
-
-	template <typename Callback>
-	void async_read_handshake(Callback &&cb)
-	{
-#if defined(EU07_WITH_OPENSSL)
-		if (use_tls && tls_stream)
-		{
-			asio::async_read_until(*tls_stream, handshake_buf, "\r\n\r\n", std::forward<Callback>(cb));
-			return;
-		}
-#endif
-		asio::async_read_until(socket, handshake_buf, "\r\n\r\n", std::forward<Callback>(cb));
-	}
-
-	void start_connect(std::string const &host, uint16_t port)
-	{
-#ifdef _WIN32
-		if (use_tls)
+#if defined(EU07_MP_WINHTTP)
+		if (useTls)
 		{
 			runWinHttp(host, port);
 			return;
@@ -532,82 +930,68 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 #endif
 
 		auto self = shared_from_this();
-		handshake_timer.expires_after(std::chrono::seconds(limits::handshakeSeconds));
-		handshake_timer.async_wait([self](asio::error_code const &ec) {
-			if (!ec && !self->connected_flag.load())
+		handshakeTimer.expires_after(std::chrono::seconds(limits::handshakeSeconds));
+		handshakeTimer.async_wait([self](asio::error_code const &ec) {
+			if (!ec && !self->connected.load())
 			{
-				self->fail_and_close(1006, "No answer from the server");
+				self->failAndClose(1006, "No answer from the server");
 			}
 		});
-		std::string const port_str = std::to_string(port);
-		resolver.async_resolve(host, port_str, [self, host, port](asio::error_code const &ec, asio::ip::tcp::resolver::results_type results) {
+		resolver.async_resolve(host, std::to_string(port), [self, host, port](asio::error_code const &ec, asio::ip::tcp::resolver::results_type const &found) {
+			self->lookingUp.store(false);
 			if (ec || self->closing.load())
 			{
-				self->fail_and_close(1006, ec ? ec.message() : "Resolve cancelled");
+				self->failAndClose(1006, ec ? ec.message() : "Resolve cancelled");
 				return;
 			}
-			asio::async_connect(self->socket, results, [self, host, port](asio::error_code const &conn_ec, asio::ip::tcp::endpoint const &) {
-				if (conn_ec || self->closing.load())
+			self->connectTcp(found, host, port);
+		});
+	}
+
+	void connectTcp(asio::ip::tcp::resolver::results_type const &found, std::string const &host, uint16_t const port)
+	{
+		asio::async_connect(socket, found, [self = shared_from_this(), host, port](asio::error_code const &ec, asio::ip::tcp::endpoint const &) {
+			if (ec || self->closing.load())
+			{
+				self->failAndClose(1006, ec ? ec.message() : "Connect cancelled");
+				return;
+			}
+			self->onTcpConnected(host, port);
+		});
+	}
+
+	void onTcpConnected(std::string const &host, uint16_t const port)
+	{
+		asio::error_code noDelayError;
+		socket.set_option(asio::ip::tcp::no_delay(true), noDelayError);
+#if defined(EU07_WITH_CURL)
+		if (useTls)
+		{
+			tls.AsyncHandshake(host, port, [self = shared_from_this(), host, port](std::string const &error) {
+				if (!error.empty() || self->closing.load())
 				{
-					self->fail_and_close(1006, conn_ec ? conn_ec.message() : "Connect cancelled");
+					self->failAndClose(1006, error);
 					return;
 				}
-				self->onTcpConnected(host, port);
+				self->sendHandshake(host, port);
 			});
-		});
-	}
-
-	void onTcpConnected(std::string const &host, uint16_t port)
-	{
-		asio::error_code nodelay_ec;
-		socket.set_option(asio::ip::tcp::no_delay(true), nodelay_ec);
-#if defined(EU07_WITH_OPENSSL)
-		if (use_tls)
-		{
-			startTlsHandshake(host, port);
 			return;
 		}
 #endif
-		send_handshake(host, port);
+		sendHandshake(host, port);
 	}
 
-#if defined(EU07_WITH_OPENSSL)
-	void startTlsHandshake(std::string const &host, uint16_t port)
-	{
-		asio::error_code ssl_ec;
-		ssl_ctx.set_default_verify_paths(ssl_ec);
-		if (ssl_ec)
-		{
-			fail_and_close(1006, ssl_ec.message());
-			return;
-		}
-		tls_stream = std::make_unique<asio::ssl::stream<asio::ip::tcp::socket &>>(socket, ssl_ctx);
-		tls_stream->set_verify_mode(asio::ssl::verify_peer);
-		tls_stream->set_verify_callback(asio::ssl::host_name_verification(host));
-		SSL_set_tlsext_host_name(tls_stream->native_handle(), host.c_str());
-		auto self = shared_from_this();
-		tls_stream->async_handshake(asio::ssl::stream_base::client, [self, host, port](asio::error_code const &hs_ec) {
-			if (hs_ec || self->closing.load())
-			{
-				self->fail_and_close(1006, hs_ec ? hs_ec.message() : "TLS handshake failed");
-				return;
-			}
-			self->send_handshake(host, port);
-		});
-	}
-#endif
-
-#ifdef _WIN32
+#if defined(EU07_MP_WINHTTP)
 	static constexpr DWORD winHttpNotifications =
 	    WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES | WINHTTP_CALLBACK_STATUS_SHUTDOWN_COMPLETE;
 
 	static void CALLBACK WinHttpCallback(HINTERNET, DWORD_PTR context, DWORD status, LPVOID info, DWORD infoLength)
 	{
-		// the handles without this impl as their context (the session, the connection, a request before its context is
+		// the handles without this connection as their context (the session, the connection, a request before its context is
 		// set) have nothing to report
 		if (context != 0)
 		{
-			reinterpret_cast<impl *>(context)->onWinHttpStatus(status, info, infoLength);
+			reinterpret_cast<Connection *>(context)->onWinHttpStatus(status, info, infoLength);
 		}
 	}
 
@@ -629,7 +1013,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			std::memcpy(&result, info, sizeof(result));
 			done.error = result.dwError;
 		}
-		// notified under the lock: once the last handle is closed the network thread may end and the impl go, so nothing
+		// notified under the lock: once the last handle is closed the network thread may end and the connection object go, so nothing
 		// of it may be touched after the lock is released
 		std::scoped_lock lock(winHttpMutex);
 		if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
@@ -643,11 +1027,11 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		winHttpCv.notify_all();
 	}
 
-	// makes the callback report the handle's completions to this impl, and counts the handle until it closes
+	// makes the callback report the handle's completions to this connection, and counts the handle until it closes
 	bool attachWinHttp(HINTERNET handle)
 	{
 		auto context = reinterpret_cast<DWORD_PTR>(this);
-		if (WinHttpSetStatusCallback(handle, &impl::WinHttpCallback, winHttpNotifications, 0) == WINHTTP_INVALID_STATUS_CALLBACK ||
+		if (WinHttpSetStatusCallback(handle, &Connection::WinHttpCallback, winHttpNotifications, 0) == WINHTTP_INVALID_STATUS_CALLBACK ||
 		    !WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
 		{
 			return false;
@@ -666,11 +1050,14 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		}
 	}
 
-	// the next completion; none once the client is closing
+	// the next completion of the opening handshake; none once the client is closing, or when the server takes too long
 	std::optional<WinHttpCompletion> nextWinHttpCompletion()
 	{
 		std::unique_lock lock(winHttpMutex);
-		winHttpCv.wait(lock, [this]() { return closing.load() || !winHttpCompletions.empty(); });
+		if (!winHttpCv.wait_until(lock, winHttpDeadline, [this]() { return closing.load() || !winHttpCompletions.empty(); }))
+		{
+			failAndClose(1006, "No answer from the server");
+		}
 		if (closing.load())
 		{
 			return std::nullopt;
@@ -691,7 +1078,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			}
 			if (done->status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR)
 			{
-				fail_and_close(1006, std::format("TLS WebSocket request failed (WinHTTP error {})", done->error));
+				failAndClose(1006, std::format("TLS WebSocket request failed (WinHTTP error {})", done->error));
 				return false;
 			}
 		}
@@ -734,7 +1121,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_COOKIES;
 		if (winHttpRequest == nullptr || !WinHttpSetOption(winHttpRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) || !attachWinHttp(winHttpRequest))
 		{
-			fail_and_close(1006, "WinHTTP initialization failed");
+			failAndClose(1006, "WinHTTP initialization failed");
 			return false;
 		}
 		return true;
@@ -747,7 +1134,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		if (!WinHttpSetOption(winHttpRequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
 		    !WinHttpSendRequest(winHttpRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context))
 		{
-			fail_and_close(1006, "TLS WebSocket request failed");
+			failAndClose(1006, "TLS WebSocket request failed");
 			return false;
 		}
 		if (!waitWinHttpStep(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE))
@@ -756,7 +1143,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		}
 		if (!WinHttpReceiveResponse(winHttpRequest, nullptr))
 		{
-			fail_and_close(1006, "TLS WebSocket request failed");
+			failAndClose(1006, "TLS WebSocket request failed");
 			return false;
 		}
 		if (!waitWinHttpStep(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE))
@@ -766,7 +1153,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		winHttpSocket = WinHttpWebSocketCompleteUpgrade(winHttpRequest, context);
 		if (winHttpSocket == nullptr || !attachWinHttp(winHttpSocket))
 		{
-			fail_and_close(1002, "WebSocket upgrade failed");
+			failAndClose(1002, "WebSocket upgrade failed");
 			return false;
 		}
 		closeWinHttpHandle(winHttpRequest);
@@ -779,7 +1166,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		{
 			return true;
 		}
-		fail_and_close(1006, "WebSocket closed");
+		failAndClose(1006, "WebSocket closed");
 		return false;
 	}
 
@@ -792,18 +1179,18 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			DWORD reasonLength = 0;
 			std::array<char, WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON_LENGTH> reason{};
 			WinHttpWebSocketQueryCloseStatus(winHttpSocket, &status, reason.data(), static_cast<DWORD>(reason.size()), &reasonLength);
-			fail_and_close(status, std::string(reason.data(), reasonLength));
+			failAndClose(status, std::string(reason.data(), reasonLength));
 			return false;
 		}
 		if (winHttpMessage.size() + done.bytes > limits::messageBytes)
 		{
-			fail_and_close(1009, "Message too large");
+			failAndClose(1009, "Message too large");
 			return false;
 		}
 		winHttpMessage.append(reinterpret_cast<char const *>(winHttpChunk.data()), done.bytes);
 		if (done.type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
 		{
-			if (!push_message(std::move(winHttpMessage)))
+			if (!pushMessage(std::move(winHttpMessage)))
 			{
 				return false;
 			}
@@ -827,7 +1214,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			winHttpSendPending = false;
 			return true;
 		case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
-			fail_and_close(1006, std::format("WebSocket closed (WinHTTP error {})", done.error));
+			failAndClose(1006, std::format("WebSocket closed (WinHTTP error {})", done.error));
 			return false;
 		default:
 			return true;
@@ -838,7 +1225,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	{
 		if (WinHttpWebSocketSend(winHttpSocket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, winHttpSending.data(), static_cast<DWORD>(winHttpSending.size())) != NO_ERROR)
 		{
-			fail_and_close(1006, "WebSocket closed");
+			failAndClose(1006, "WebSocket closed");
 			return false;
 		}
 		winHttpSendPending = true;
@@ -874,7 +1261,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				{
 					winHttpSending = std::move(winHttpWriteQueue.front());
 					winHttpWriteQueue.pop_front();
-					unsent_bytes -= winHttpSending.size();
+					unsentBytes -= winHttpSending.size();
 				}
 			}
 			if (!(done ? onWinHttpCompletion(*done) : sendWinHttp()))
@@ -905,7 +1292,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	}
 
 	// closing the WebSocket and the request cancels whatever is pending on them; their HANDLE_CLOSING is waited for, after
-	// which no callback refers to this impl. The connection and the session have no context and nothing pending
+	// which no callback refers to this connection. The connection and the session have no context and nothing pending
 	void closeWinHttp()
 	{
 		closeWinHttpHandle(winHttpSocket);
@@ -921,10 +1308,11 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	void runWinHttp(std::string const &host, uint16_t port)
 	{
 		winHttpChunk.resize(65536);
+		winHttpDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(limits::handshakeSeconds);
 		if (openWinHttp(host, port) && upgradeWinHttp())
 		{
-			connected_flag.store(true);
-			push_event(ws_event{ws_event::kind_t::connected, {}, 0});
+			connected.store(true);
+			events.Push(ws_event{ws_event::kind_t::connected, {}, 0});
 			runWinHttpOpen();
 			shutdownWinHttp();
 		}
@@ -932,235 +1320,224 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	}
 #endif
 
-	void send_handshake(std::string const &host, uint16_t port)
+	void sendHandshake(std::string const &host, uint16_t const port)
 	{
-		auto self = shared_from_this();
-		std::string const ws_key = generate_ws_key();
-		expected_accept = compute_ws_accept_key(ws_key);
-		std::string const req =
+		auto const key = generateKey();
+		expectedAccept = compute_ws_accept_key(key);
+		auto const request = std::make_shared<std::string>(std::format(
 		    "GET / HTTP/1.1\r\n"
-		    "Host: " + (host.find(':') == std::string::npos ? host : "[" + host + "]") + ":" + std::to_string(port) + "\r\n"
+		    "Host: {}:{}\r\n"
 		    "Upgrade: websocket\r\n"
 		    "Connection: Upgrade\r\n"
-		    "Sec-WebSocket-Key: " + ws_key + "\r\n"
-		    "Sec-WebSocket-Version: 13\r\n\r\n";
+		    "Sec-WebSocket-Key: {}\r\n"
+		    "Sec-WebSocket-Version: 13\r\n\r\n",
+		    host.find(':') == std::string::npos ? host : '[' + host + ']', port, key));
 
-		auto buf = std::make_shared<std::string>(req);
-		async_write_buf(asio::buffer(*buf), [self, buf](asio::error_code const &ec, size_t) {
+		auto sent = [self = shared_from_this(), request](asio::error_code const &ec, size_t) {
 			if (ec || self->closing.load())
 			{
-				self->fail_and_close(1006, ec ? ec.message() : "Handshake write failed");
+				self->failAndClose(1006, ec ? ec.message() : "Handshake write failed");
 				return;
 			}
-			self->async_read_handshake([self](asio::error_code const &read_ec, size_t bytes_transferred) {
-				if (read_ec || self->closing.load())
-				{
-					self->fail_and_close(1006, read_ec ? read_ec.message() : "Handshake read failed");
-					return;
-				}
-				std::string header(asio::buffers_begin(self->handshake_buf.data()), asio::buffers_begin(self->handshake_buf.data()) + bytes_transferred);
-				self->handshake_buf.consume(bytes_transferred);
-				if (self->handshake_buf.size() > 0)
-				{
-					self->rx_pending.assign(
-					    asio::buffers_begin(self->handshake_buf.data()),
-					    asio::buffers_end(self->handshake_buf.data()));
-					self->rx_pending_offset = 0;
-					self->handshake_buf.consume(self->handshake_buf.size());
-				}
-				if (!verify_ws_handshake_response(header, self->expected_accept))
-				{
-					self->fail_and_close(1002, "Invalid WebSocket handshake response");
-					return;
-				}
-				self->handshake_timer.cancel();
-				self->connected_flag.store(true);
-				self->push_event(ws_event{ws_event::kind_t::connected, {}, 0});
-				self->read_frame_header();
-			});
-		});
+			self->readHandshake();
+		};
+		withStream([&request, &sent](auto &stream) { asio::async_write(stream, asio::buffer(*request), std::move(sent)); });
 	}
 
-	void enqueue_frame(std::vector<uint8_t> frame)
+	void readHandshake()
+	{
+		auto came = [self = shared_from_this()](asio::error_code const &ec, size_t const bytes) {
+			if (ec || self->closing.load())
+			{
+				self->failAndClose(1006, ec ? ec.message() : "Handshake read failed");
+				return;
+			}
+			self->onHandshakeAnswer(bytes);
+		};
+		withStream([this, &came](auto &stream) { asio::async_read_until(stream, handshakeAnswer, "\r\n\r\n", std::move(came)); });
+	}
+
+	void onHandshakeAnswer(size_t const headerBytes)
+	{
+		auto const begin = asio::buffers_begin(handshakeAnswer.data());
+		std::string const header(begin, begin + static_cast<std::ptrdiff_t>(headerBytes));
+		handshakeAnswer.consume(headerBytes);
+		early.bytes.assign(asio::buffers_begin(handshakeAnswer.data()), asio::buffers_end(handshakeAnswer.data()));
+		handshakeAnswer.consume(handshakeAnswer.size());
+		if (!verify_ws_handshake_response(header, expectedAccept))
+		{
+			failAndClose(1002, "Invalid WebSocket handshake response");
+			return;
+		}
+		handshakeTimer.cancel();
+		connected.store(true);
+		events.Push(ws_event{ws_event::kind_t::connected, {}, 0});
+		readFrame();
+	}
+
+	// from both threads
+	void enqueueFrame(std::vector<uint8_t> bytes)
 	{
 		if (closing.load())
 		{
 			return;
 		}
 		auto self = shared_from_this();
-		if (unsent_bytes.load() + frame.size() > limits::unsentBytes)
+		if (unsentBytes.load() + bytes.size() > limits::unsentBytes)
 		{
-			asio::post(io, [self]() { self->fail_and_close(1008, "The server doesn't read what is sent to it"); });
+			asio::post(io, [self]() { self->failAndClose(1008, "The server doesn't read what is sent to it"); });
 			return;
 		}
-		unsent_bytes += frame.size();
-		asio::post(io, [self, f = std::move(frame)]() mutable {
+		unsentBytes += bytes.size();
+		asio::post(io, [self, bytes = std::move(bytes)]() mutable {
 			if (self->closing.load())
 			{
 				return;
 			}
-			std::scoped_lock lock(self->write_mutex);
-			self->write_queue.push_back(std::move(f));
-			if (!self->write_in_progress)
+			self->writeQueue.push_back(std::move(bytes));
+			if (self->writeQueue.size() == 1)
 			{
-				self->write_in_progress = true;
-				self->do_write();
+				self->writeNext();
 			}
 		});
 	}
 
-	void do_write()
+	void writeNext()
 	{
-		auto self = shared_from_this();
-		async_write_buf(asio::buffer(write_queue.front()), [self](asio::error_code const &ec, size_t) {
+		auto written = [self = shared_from_this()](asio::error_code const &ec, size_t) {
 			if (ec)
 			{
-				self->fail_and_close(1006, ec.message());
+				self->failAndClose(1006, ec.message());
 				return;
 			}
-			std::scoped_lock lock(self->write_mutex);
-			self->unsent_bytes -= self->write_queue.front().size();
-			self->write_queue.pop_front();
-			if (!self->write_queue.empty() && !self->closing.load())
+			self->unsentBytes -= self->writeQueue.front().size();
+			self->writeQueue.pop_front();
+			if (!self->writeQueue.empty() && !self->closing.load())
 			{
-				self->do_write();
+				self->writeNext();
 			}
-			else
-			{
-				self->write_in_progress = false;
-			}
-		});
+		};
+		withStream([this, &written](auto &stream) { asio::async_write(stream, asio::buffer(writeQueue.front()), std::move(written)); });
 	}
 
-	void read_frame_header()
+	void readFrame() { readExact(frame.header, &Connection::onFrameHeader); }
+
+	void onFrameHeader()
 	{
-		auto self = shared_from_this();
-		async_read_exact(frame_hdr.data(), frame_hdr.size(), [self](asio::error_code const &ec, size_t) {
-			if (ec || self->closing.load())
-			{
-				self->fail_and_close(1006, ec ? ec.message() : "Closed");
-				return;
-			}
-			uint8_t const b0 = self->frame_hdr[0];
-			uint8_t const b1 = self->frame_hdr[1];
-			if (char const *error = ws_frame_error(b0, b1, self->fragmented); error != nullptr)
-			{
-				self->fail_and_close(1002, error);
-				return;
-			}
-			self->cur_fin = (b0 & 0x80) != 0;
-			self->cur_opcode = static_cast<uint8_t>(b0 & 0x0F);
-			uint8_t const len7 = static_cast<uint8_t>(b1 & 0x7F);
-
-			if (len7 <= 125)
-			{
-				self->cur_len = len7;
-				self->read_payload();
-			}
-			else if (len7 == 126)
-			{
-				self->async_read_exact(self->ext_len_buf.data(), 2, [self](asio::error_code const &e2, size_t) {
-					if (e2)
-					{
-						self->fail_and_close(1006, e2.message());
-						return;
-					}
-					self->cur_len = (static_cast<uint64_t>(self->ext_len_buf[0]) << 8) | self->ext_len_buf[1];
-					self->read_payload();
-				});
-			}
-			else
-			{
-				self->async_read_exact(self->ext_len_buf.data(), 8, [self](asio::error_code const &e8, size_t) {
-					if (e8)
-					{
-						self->fail_and_close(1006, e8.message());
-						return;
-					}
-					uint64_t v = 0;
-					for (int i = 0; i < 8; ++i)
-					{
-						v = (v << 8) | self->ext_len_buf[i];
-					}
-					self->cur_len = v;
-					self->read_payload();
-				});
-			}
-		});
+		uint32_t const first = frame.header[0];
+		uint32_t const second = frame.header[1];
+		if (char const *const error = ws_frame_error(first, second, message.goesOn); error != nullptr)
+		{
+			failAndClose(1002, error);
+			return;
+		}
+		frame.last = (first & 0x80u) != 0;
+		frame.opcode = first & 0x0Fu;
+		uint32_t const length = second & 0x7Fu;
+		if (length <= 125)
+		{
+			readPayload(length);
+			return;
+		}
+		frame.longLengthBytes = length == 126 ? 2 : 8;
+		readExact(std::span(frame.longLength).first(frame.longLengthBytes), &Connection::onLongLength);
 	}
 
-	void read_payload()
+	void onLongLength()
+	{
+		uint64_t length = 0;
+		for (uint8_t const part : std::span(frame.longLength).first(frame.longLengthBytes))
+		{
+			length = length * 256 + part;
+		}
+		readPayload(length);
+	}
+
+	void readPayload(uint64_t const length)
 	{
 		// what of the message has come already counts too
-		if (cur_len > limits::messageBytes - fragment_buf.size())
+		if (length > limits::messageBytes - message.text.size())
 		{
-			fail_and_close(1009, "Message too large");
+			failAndClose(1009, "Message too large");
 			return;
 		}
-		payload_buf.resize(static_cast<size_t>(cur_len));
-		if (cur_len == 0)
+		frame.payload.resize(static_cast<size_t>(length));
+		if (length == 0)
 		{
-			handle_frame();
+			handleFrame();
 			return;
 		}
-		auto self = shared_from_this();
-		async_read_exact(payload_buf.data(), payload_buf.size(), [self](asio::error_code const &ec, size_t) {
-			if (ec)
-			{
-				self->fail_and_close(1006, ec.message());
-				return;
-			}
-			self->handle_frame();
-		});
+		readExact(frame.payload, &Connection::handleFrame);
 	}
 
-	void handle_frame()
+	void handleFrame()
 	{
-		if (cur_opcode == 0x8)
+		if (frame.opcode == 0x8)
 		{
-			uint16_t code = 1000;
-			std::string reason;
-			if (payload_buf.size() >= 2)
-			{
-				code = static_cast<uint16_t>((payload_buf[0] << 8) | payload_buf[1]);
-				if (payload_buf.size() > 2)
-				{
-					reason.assign(reinterpret_cast<char const *>(payload_buf.data() + 2), payload_buf.size() - 2);
-				}
-			}
-			fail_and_close(code, std::move(reason));
+			handleClosingFrame();
 			return;
 		}
-		if (cur_opcode == 0x9)
+		std::string_view const payload(reinterpret_cast<char const *>(frame.payload.data()), frame.payload.size());
+		if (frame.opcode == 0x9)
 		{
-			std::string_view p(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
-			enqueue_frame(build_ws_frame(0xA, p));
+			enqueueFrame(buildFrame(0xA, payload));
 		}
-		else if (cur_opcode <= 0x2)
+		else if (frame.opcode <= 0x2 && !addToMessage(payload))
 		{
-			if (cur_opcode != 0x0)
-			{
-				fragment_opcode = cur_opcode;
-			}
-			fragmented = !cur_fin;
-			fragment_buf.append(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
-			// a binary message isn't of this protocol, it's read and left
-			if (cur_fin && fragment_opcode == 0x1 && !push_message(std::move(fragment_buf)))
-			{
-				return;
-			}
-			if (cur_fin)
-			{
-				fragment_buf.clear();
-			}
+			return;
 		}
-
 		if (!closing.load())
 		{
-			read_frame_header();
+			readFrame();
 		}
 	}
+
+	void handleClosingFrame()
+	{
+		uint16_t code = 1000;
+		std::string reason;
+		if (auto const &payload = frame.payload; payload.size() >= 2)
+		{
+			code = static_cast<uint16_t>(payload[0] * 256u + payload[1]);
+			reason.assign(payload.begin() + 2, payload.end());
+		}
+		failAndClose(code, std::move(reason));
+	}
+
+	// false when the connection ends with it
+	bool addToMessage(std::string_view const payload)
+	{
+		if (frame.opcode != 0x0)
+		{
+			message.opcode = frame.opcode;
+		}
+		message.goesOn = !frame.last;
+		message.text.append(payload);
+		if (!frame.last)
+		{
+			return true;
+		}
+		// a binary message isn't of this protocol, it's read and left
+		bool const kept = message.opcode != 0x1 || pushMessage(std::move(message.text));
+		message.text.clear();
+		return kept;
+	}
 };
+
+namespace
+{
+
+// why wss:// can't be used here
+char const *noTlsReason() noexcept
+{
+#if defined(EU07_WITH_CURL)
+	return "wss:// needs the system's libcurl (libcurl.so.4), which is missing or too old: install it (the package libcurl4, libcurl or curl)";
+#else
+	return "wss:// isn't available in this build of the game (it was built without the headers of libcurl); use a ws:// server";
+#endif
+}
+
+} // namespace
 
 mp_websocket::~mp_websocket()
 {
@@ -1168,123 +1545,97 @@ mp_websocket::~mp_websocket()
 	{
 		disconnect();
 	}
-	catch (std::exception const &)
+	catch (std::exception const &) // NOSONAR: cpp:S1181 - none may leave the destructor
 	{
-		m_impl.reset(); // the thread couldn't be waited for: nothing more to close
+		connection.reset(); // the thread couldn't be waited for: nothing more to close
 	}
 }
 
 void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 {
 	disconnect();
-	m_connected.store(false);
-	m_impl = std::make_shared<impl>(m_connected, use_tls);
+	connection = std::make_shared<Connection>(use_tls);
 	if (use_tls && !TlsSupported())
 	{
-		m_impl->push_event(ws_event{
-		    ws_event::kind_t::disconnected,
-		    "wss:// isn't available in this build (built without WITH_MULTIPLAYER_OPENSSL); use a ws:// server",
-		    1015});
+		connection->events.Push(ws_event{ws_event::kind_t::disconnected, noTlsReason(), 1015});
 		return;
 	}
-	auto impl_ptr = m_impl;
-	m_thread = std::jthread([impl_ptr, host = std::move(host), port]() {
-		try
-		{
-			impl_ptr->start_connect(host, port);
-			impl_ptr->io.run();
-		}
-		catch (std::exception const &error)
-		{
-			impl_ptr->fail_and_close(1006, error.what());
-		}
-		// what was cancelled still holds the impl, which holds it: let go of here, or it would stay in the memory for good
-		impl_ptr->io.restart();
-		impl_ptr->io.run_for(std::chrono::milliseconds(100));
-	});
+#if defined(EU07_MP_WINHTTP)
+	connection->lookingUp.store(!use_tls); // WinHTTP gives up looking the name up as well
+#else
+	connection->lookingUp.store(true);
+#endif
+	thread = std::jthread([running = connection, host = std::move(host), port]() { running->Run(host, port); });
 }
 
 void mp_websocket::disconnect()
 {
-	if (m_impl)
+	if (connection)
 	{
-#ifdef _WIN32
-		{
-			// under the mutex the WinHTTP thread waits with, so that it can't miss the wake-up; that thread then closes
-			// the connection itself
-			std::scoped_lock lock(m_impl->winHttpMutex);
-			m_impl->closing.store(true);
-		}
-		m_impl->winHttpCv.notify_all();
-#else
-		m_impl->closing.store(true);
-#endif
-		m_connected.store(false);
-		// not a shared pointer: the thread may have ended, and what waits in the io of an impl can't hold that impl
-		asio::post(m_impl->io, [impl_ptr = m_impl.get()]() {
-			impl_ptr->close_transport();
-			impl_ptr->io.stop();
-		});
+		connection->RequestClose();
 	}
-	if (m_thread.joinable())
+	if (connection && thread.joinable() && connection->lookingUp.load())
 	{
-		m_thread.join();
+		// the system looks the name of the server up for as long as it wants (many seconds without an answer of the DNS), and the
+		// connection can't go before it ends. so another thread waits for that
+		std::jthread([abandoned = std::move(connection), running = std::move(thread)]() mutable {
+			running.join();
+			abandoned.reset();
+		}).detach();
+		return;
 	}
-	m_impl.reset();
+	if (thread.joinable())
+	{
+		thread.join();
+	}
+	connection.reset();
 }
 
-void mp_websocket::send_text(std::string text)
+bool mp_websocket::is_connected() const noexcept
 {
-	if (!m_impl || !m_connected.load())
+	return connection != nullptr && connection->connected.load();
+}
+
+void mp_websocket::send_text(std::string_view text) // NOSONAR: cpp:S5817 - it changes the connection, only not the pointer to it
+{
+	if (!is_connected())
 	{
 		return;
 	}
-#ifdef _WIN32
-	if (m_impl->use_tls)
+#if defined(EU07_MP_WINHTTP)
+	if (connection->useTls)
 	{
-		std::scoped_lock lock(m_impl->winHttpMutex);
-		if (m_impl->unsent_bytes.load() + text.size() > limits::unsentBytes)
+		std::scoped_lock lock(connection->winHttpMutex);
+		if (connection->unsentBytes.load() + text.size() > limits::unsentBytes)
 		{
-			m_impl->fail_and_close(1008, "The server doesn't read what is sent to it");
+			connection->failAndClose(1008, "The server doesn't read what is sent to it");
 		}
 		else
 		{
-			m_impl->unsent_bytes += text.size();
-			m_impl->winHttpWriteQueue.push_back(std::move(text));
+			connection->unsentBytes += text.size();
+			connection->winHttpWriteQueue.emplace_back(text);
 		}
-		m_impl->winHttpCv.notify_all();
+		connection->winHttpCv.notify_all();
 		return;
 	}
 #endif
-	m_impl->enqueue_frame(build_ws_frame(0x1, text));
+	connection->enqueueFrame(buildFrame(0x1, text));
 }
 
 bool mp_websocket::TlsSupported() noexcept
 {
-#if defined(_WIN32) || defined(EU07_WITH_OPENSSL)
+#if defined(EU07_WITH_CURL)
+	return libcurl().loaded;
+#elif defined(EU07_MP_WINHTTP)
 	return true;
 #else
 	return false;
 #endif
 }
 
-std::vector<ws_event> mp_websocket::poll_events(size_t const max_bytes)
+std::vector<ws_event> mp_websocket::poll_events(size_t const max_bytes) // NOSONAR: cpp:S5817 - as send_text()
 {
-	if (!m_impl)
-	{
-		return {};
-	}
-	std::scoped_lock lock(m_impl->events_mutex);
-	std::vector<ws_event> out;
-	size_t bytes = 0;
-	while (!m_impl->events.empty() && bytes < max_bytes)
-	{
-		bytes += limits::eventOverhead + m_impl->events.front().text.size();
-		out.push_back(std::move(m_impl->events.front()));
-		m_impl->events.pop_front();
-	}
-	m_impl->waiting_bytes -= bytes;
-	return out;
+	return connection ? connection->events.Take(max_bytes) : std::vector<ws_event>{};
 }
 
 } // namespace network
