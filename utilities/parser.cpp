@@ -627,7 +627,7 @@ void cParser::skipIncludeBlock() {
 }
 
 // leaves the include of a terrain file out where the terrain comes from elsewhere; true if it did
-bool cParser::leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) {
+bool cParser::leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) const {
 	// the thread reading ahead doesn't look at the state of the binary terrain, which the load sets
 	if (false == reading_ahead() && true == Global.file_binary_terrain_state) {
 		WriteLog("SBT found, ignoring: " + includefile);
@@ -710,7 +710,7 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 }
 
 // tells the scenery layers of the file of the include
-void cParser::openIncludeLayer(std::string const &includefile, std::string const &layername) {
+void cParser::openIncludeLayer(std::string const &includefile, std::string const &layername) const {
 	mIncludeParser->sceneryLayers = true;
 	// content of an included scenery file forms a layer of its own. *.inc files are node templates
 	// reused all over the scenery, so their content stays in the layer of the file which includes them

@@ -84,7 +84,7 @@ void ui::scenerylist_panel::draw_scenery_list()
 	}
 }
 
-void ui::scenerylist_panel::draw_scenery_info()
+void ui::scenerylist_panel::draw_scenery_info() const
 {
 	if (selected_scenery) {
 		ImGui::TextWrapped("%s", selected_scenery->name.c_str());
@@ -157,7 +157,7 @@ void ui::scenerylist_panel::draw_launch_box()
 	}
 }
 
-bool ui::scenerylist_panel::launch_simulation()
+bool ui::scenerylist_panel::launch_simulation() const
 {
 	bool found = false;
 	for (auto const &veh : selected_trainset->vehicles) {
