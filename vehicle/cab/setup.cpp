@@ -69,7 +69,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	using enum sound_placement;
 	using enum sound_type;
 	// initialize sounds so potential entries from previous vehicle don't stick around
-	std::unordered_map<std::string, std::tuple<std::optional<sound_source> &, sound_placement, float, sound_type, int, double>> internalsounds = {
+	std::unordered_map<std::string, std::tuple<std::optional<sound_source> &, sound_placement, float, sound_type, int, double>, transparent_string_hash, std::equal_to<>> internalsounds = {
 	    {"ctrl:", {dsbNastawnikJazdy, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"ctrlscnd:", {dsbNastawnikBocz, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"reverserkey:", {dsbReverserKey, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
@@ -1211,7 +1211,7 @@ void TTrain::set_cab_controls(int const Cab)
 bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
-	std::unordered_map<std::string, TButton &> const lights = {
+	std::unordered_map<std::string, TButton &, transparent_string_hash, std::equal_to<>> const lights = {
 	    {"i-maxft:", btLampkaMaxSila},
 	    {"i-maxftt:", btLampkaPrzekrMaxSila},
 	    {"i-radio:", btLampkaRadio},
@@ -1341,7 +1341,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 		}
 	}
 	// TODO: move viable dedicated lights to the automatic light array
-	std::unordered_map<std::string, bool const *> const autolights = {
+	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autolights = {
 	    {"i-doors:", &m_doors},
 	    {"i-doorpermit_left:", &m_doorspermitleft},
 	    {"i-doorpermit_right:", &m_doorspermitright},
@@ -1409,7 +1409,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
-	std::unordered_map<std::string, TGauge &> const gauges = {{"jointctrl:", ggJointCtrl},
+	std::unordered_map<std::string, TGauge &, transparent_string_hash, std::equal_to<>> const gauges = {{"jointctrl:", ggJointCtrl},
 	                                                          {"mainctrl:", ggMainCtrl},
 	                                                          {"scndctrl:", ggScndCtrl},
 	                                                          {"dirkey:", ggDirKey},
@@ -1638,7 +1638,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	// dedicated gauges with state-driven optional submodel
 	// TODO: move viable gauges here
 	// TODO: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
-	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>> const stategauges = {
+	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>, transparent_string_hash, std::equal_to<>> const stategauges = {
 	    {"tempomat_sw:", {ggScndCtrlButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"speedinc_bt:", {ggSpeedControlIncreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
@@ -1675,7 +1675,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, bool const *> const autoboolgauges = {
+	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
 	    {"coolingfans_sw:", &controlled->RVentForceOn()},
 	    {"pantfront_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_enabled},
@@ -1702,7 +1702,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, int const *> const autointgauges = {
+	std::unordered_map<std::string, int const *, transparent_string_hash, std::equal_to<>> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
 	};
