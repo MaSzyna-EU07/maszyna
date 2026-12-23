@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/EvLaunch.h"
+#include "world/launcherwords.h"
 #include <format>
 
 #include "utilities/Globals.h"
@@ -109,41 +110,21 @@ std::string activation_time_token( int Hour, int Minute ) {
 
 bool TEventLauncher::Load(cParser *parser)
 { // wczytanie wyzwalacza zdarzeń
-    std::string token;
-    parser->getTokens();
-    *parser >> dRadius; // promień działania
+    auto const definition { launcher_words::Read( *parser ) };
+    dRadius = definition.radius; // promień działania
     if (dRadius > 0.0)
         dRadius *= dRadius; // do kwadratu, pod warunkiem, że nie jest ujemne
-    parser->getTokens(); // klawisz sterujący
-    *parser >> token;
-    if (token != "none") {
-        iKey = activation_key( token );
+    if (definition.key != "none") { // klawisz sterujący
+        iKey = activation_key( definition.key );
     }
-    parser->getTokens();
-    *parser >> DeltaTime;
-    parser->getTokens();
-    *parser >> token;
-    asEvent1Name = token; // pierwszy event
-    parser->getTokens();
-    *parser >> token;
-    asEvent2Name = token; // drugi event
-    if (asEvent2Name == "end" || asEvent2Name == "condition" || asEvent2Name == "traintriggered")
-    { // drugiego eventu może nie być, bo są z tym problemy, ale ciii...
-		token = asEvent2Name; // rozpoznane słowo idzie do dalszego przetwarzania
-        asEvent2Name = "none"; // a drugiego eventu nie ma
-    }
-    else
-    { // gdy są dwa eventy
-        parser->getTokens();
-        *parser >> token;
-    }
-    if (token == "condition")
+    DeltaTime = definition.time;
+    asEvent1Name = definition.event1; // pierwszy event
+    asEvent2Name = definition.event2; // drugi event, none where there isn't one
+    if (definition.condition)
     { // obsługa wyzwalania warunkowego
-        load_condition( *parser, token );
-        parser->getTokens(); // słowo zamykające
-        *parser >> token;
+        load_condition( definition );
     }
-    if (token == "traintriggered")
+    if (definition.trainTriggered)
     {
         train_triggered = true;
     }
@@ -152,31 +133,24 @@ bool TEventLauncher::Load(cParser *parser)
     return true;
 }
 
-// the memory cell, the text and the values the launcher checks before it's set off. Token: the word read last, which stays as it is
-// where the definition is cut short
-void TEventLauncher::load_condition( cParser &Parser, std::string &Token ) {
+// the memory cell, the text and the values the launcher checks before it's set off
+void TEventLauncher::load_condition( launcher_words::Definition const &Definition ) {
 
-    Parser.getTokens();
-    Parser >> Token;
-    asMemCellName = Token;
-    Parser.getTokens();
-    Parser >> Token;
-    szText = Token;
-    if (Token != "*") //*=nie brać command pod uwagę
+    asMemCellName = Definition.cell;
+    szText = Definition.text;
+    if (szText != "*") //*=nie brać command pod uwagę
         iCheckMask |= basic_event::flags::text;
-    fVal1 = load_condition_value( Parser, Token, basic_event::flags::value1 );
-    fVal2 = load_condition_value( Parser, Token, basic_event::flags::value2 );
+    fVal1 = load_condition_value( Definition.value1, basic_event::flags::value1 );
+    fVal2 = load_condition_value( Definition.value2, basic_event::flags::value2 );
 }
 
 // a value of the condition, marked by its flag as one to check
-double TEventLauncher::load_condition_value( cParser &Parser, std::string &Token, int const Flag ) {
+double TEventLauncher::load_condition_value( std::string const &Word, int const Flag ) {
 
-    Parser.getTokens();
-    Parser >> Token;
-    if (Token == "*") //*=nie brać wartości pod uwagę
+    if (Word == "*") //*=nie brać wartości pod uwagę
         return 0;
     iCheckMask |= Flag;
-    return atof(Token.c_str());
+    return atof(Word.c_str());
 }
 
 // makes the interval or the hour of the time read from the definition
