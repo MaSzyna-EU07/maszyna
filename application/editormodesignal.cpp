@@ -2568,6 +2568,8 @@ bool lies_along(TTrack const &Track, TTrack const &Old)
 
 editor_mode::signal_standing const *editor_mode::orphan_reader(orphan_takeover &Takeover, std::string const &Name)
 {
+	// not the signals standing as last listed, nor the templates once found: the step taken may hold one of them; looked for once an event
+	// waits
 	if (false == Takeover.known)
 	{
 		Takeover.known = true;
