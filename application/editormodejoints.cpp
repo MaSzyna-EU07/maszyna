@@ -235,7 +235,7 @@ bool on_bridge(editor_ground &terrain, nmt_place const &Place, double const shif
 			ground.push_back(terrain.terrain_model().height(sample.position.x, sample.position.z, height) ? height + terrain.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
 		}
 		auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
-		found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
+		found = routes.try_emplace(Place.track, std::move(samples), std::move(spans)).first;
 	}
 	auto const &[samples, spans]{found->second};
 	auto nearest{std::numeric_limits<double>::max()};
@@ -321,7 +321,7 @@ bool joints_tool::joints_model()
 		auto const key{std::make_pair(state.places[i].track, state.places[i].path)};
 		auto const found{worst.find(key)};
 		if (found == worst.end())
-			worst.emplace(key, i);
+			worst.try_emplace(key, i);
 		else if (std::abs(differences[i]) > std::abs(differences[found->second]))
 			found->second = i;
 	}

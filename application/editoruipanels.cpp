@@ -832,7 +832,7 @@ nodebank_panel::nodebank_panel(std::string const &Name, bool const Isopen) : ui_
 		// a line without a node is a label as a whole
 		auto const label{labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend)};
 
-		m_nodebank.push_back({label, std::make_shared<std::string>(nodedata)});
+		m_nodebank.emplace_back(label, std::make_shared<std::string>(nodedata));
 	}
 	index_previews();
 	// sort alphabetically content of each group
@@ -871,7 +871,7 @@ void nodebank_panel::nodebank_reload()
 		// a line without a node is a label as a whole
 		auto const label{labelend == 0 ? generate_node_label(nodedata) : line.substr(0, labelend)};
 
-		m_nodebank.push_back({label, std::make_shared<std::string>(nodedata)});
+		m_nodebank.emplace_back(label, std::make_shared<std::string>(nodedata));
 	}
 	index_previews();
 	// sort alphabetically content of each group
@@ -1784,7 +1784,7 @@ void nodebank_panel::add_template(const std::string &desc)
 {
 
 	auto const label{generate_node_label(desc)};
-	m_nodebank.push_back({label, std::make_shared<std::string>(desc)});
+	m_nodebank.emplace_back(label, std::make_shared<std::string>(desc));
 
 	std::ofstream file;
 	file.open("nodebank.txt", std::ios_base::out | std::ios_base::app | std::ios_base::binary);
