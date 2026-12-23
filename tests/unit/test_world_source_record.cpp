@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -529,4 +532,34 @@ TEST_CASE("a word with quotes inside it and a comment outside them is no word a 
 	world_source_binary::FieldReader reader{fields.Bytes()};
 	world_source_record::Record read;
 	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
+}
+
+TEST_CASE("every word the loader begins a statement with is one the scan knows, as the table of the loader has them") {
+	// the table of state_serializer::deserialize_statement() and the words it reads apart, read from its source, as the simulation
+	// can't be built for a test
+	auto const source{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / "simulation" / "simulationstateserializer.cpp"};
+	std::ifstream stream{source, std::ios::binary};
+	REQUIRE(stream.good());
+	std::string const text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::set<std::string, std::less<>> words;
+	std::regex const key{R"re(\{\s*"([a-z_]+)",\s*&state_serializer::deserialize_)re"};
+	for (std::sregex_iterator found{text.begin(), text.end(), key}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	REQUIRE(words.size() > 25);
+	auto const begin{text.find("state_serializer::deserialize_statement(")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::regex const apart{R"re(Token == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), apart}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	CHECK(words.contains("heightmap_terrain"));
+	CHECK(words.contains("catenary"));
+	for (auto const &word : words) {
+		INFO(word);
+		CHECK(world_source_record::LoaderReads(word));
+	}
+	// the parser reads the include itself, and the scan a cond of the old builds
+	CHECK(world_source_record::LoaderReads("include"));
+	CHECK(world_source_record::LoaderReads("cond"));
+	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
 }
