@@ -4,6 +4,7 @@
 #include "scratch.h"
 
 #include <cmath>
+#include <vector>
 
 // the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3): the tiles of the surroundings an instance goes into, the
 // records read back from the cache file the same as they went in, and the tiles the camera asks for by the ranges of their instances
@@ -127,4 +128,27 @@ TEST_CASE("the camera asks for the tiles within the range of their instances, an
 TEST_CASE("the cache file of the surroundings lies next to the cache of the logic") {
 	CHECK(scene::surroundings_file_name("scenery/", "country.scn") == "scenery/country.surroundings.eu07");
 	CHECK(scene::surroundings_file_name("scenery/", "$$wrzosy.scn") == "scenery/wrzosy.surroundings.eu07");
+}
+
+TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones ahead first, and lets them go a margin beyond it") {
+	// a row of tiles of 1024 m along x, the camera in the middle of the first, looking towards +x
+	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {1024.0, 0.0, 0.0}, {-1024.0, 0.0, 0.0}, {3072.0, 0.0, 0.0}, {6144.0, 0.0, 0.0}};
+	std::vector<bool> loaded(middles.size(), false);
+	glm::dvec3 const camera{0.0, 0.0, 0.0};
+	glm::dvec3 const ahead{1024.0, 0.0, 0.0};
+	// reach 2000 m: the square of the tile at 3072 m begins 2560 m away, out of it
+	auto const asked{scene::ask_tiles(middles, loaded, 1024.0, camera, ahead, 2000.0, 1024.0)};
+	REQUIRE(asked.load.size() == 3);
+	CHECK(asked.load[0] == 0);
+	// the one ahead before the one behind at the same distance
+	CHECK(asked.load[1] == 1);
+	CHECK(asked.load[2] == 2);
+	CHECK(asked.drop.empty());
+
+	// loaded: kept to the reach and the margin, let go of beyond it
+	loaded = {true, true, true, true, true};
+	auto const kept{scene::ask_tiles(middles, loaded, 1024.0, camera, ahead, 2000.0, 1024.0)};
+	CHECK(kept.load.empty());
+	// 2560 m is within 2000 + 1024 m, 5632 m isn't
+	CHECK(kept.drop == std::vector<std::size_t>{4});
 }

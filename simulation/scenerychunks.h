@@ -10,10 +10,15 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <glm/glm.hpp>
 
 class TAnimModel;
+
+namespace simulation {
+class state_serializer;
+}
 
 namespace simulation {
 
@@ -25,6 +30,9 @@ namespace simulation {
 // a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then
 // (EU07_WORLD_SOURCE=write) has all of its instances in logic/. --build-caches loads the assets whatever test.noassets says
 bool surroundings_instance( TAnimModel const &Instance );
+// whether an instance made of a tile of the surroundings of version 8 is let go of with the tile: as surroundings_instance(), whatever its
+// name, which the package keeps only where nothing refers to it; it isn't put into the table of the instances
+bool tile_instance( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
 // plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
 // (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)
@@ -35,6 +43,20 @@ bool chunk_candidate( TAnimModel const &Instance );
 // once the scenery has loaded and its binary file is written: the tiles go to the cache file of the surroundings, and the ones around
 // the camera are made at once, except in the test mode, which makes none
 void finish_chunks( std::string const &File );
+// the tiles of the surroundings of a scenario of version 8 (docs/world-format-eu07.md, section 9): its packages made from their records
+// (world/worldload.h) leave their files surroundings/<tile>.eu07 to the streaming, which reads them on threads when the camera comes
+// within the draw range and one tile of them, makes their statements a portion a frame, and lets go of their models one tile farther.
+// the start and a jump of the camera make the ring around it at once. the files of the cache of the surroundings and of the shapes
+// aren't needed for these tiles; world.chunks takes no instance into its tiles while they're streamed
+
+// whether the load leaves the tiles of the surroundings of the packages it makes from their records to the streaming: world.load.records
+// and world.load.tiles, and not the editor, which loads everything, nor a run which builds the caches
+bool stream_surroundings();
+// the tiles of the surroundings of a package made from its records: Package its folder, Files the names of their files in it
+void add_surroundings( std::string const &Package, std::vector<std::string> const &Files );
+// once the scenery has loaded: the tiles of the ring around the camera read and made, before the first frame. Serializer makes their
+// statements, now and as the camera moves
+void finish_surroundings( state_serializer &Serializer );
 // makes the instances of the tiles the camera has come within range of, and drops those of the tiles it has left; once a frame
 void update_chunks();
 // a new scenery is to be loaded: the instances made from the tiles of the old one, which the old region held, are deleted, and the

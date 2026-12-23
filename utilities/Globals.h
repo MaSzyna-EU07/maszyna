@@ -206,6 +206,10 @@ struct global_settings {
     // made of them (world/worldload.h); the objects are the same as of the text. on by default; off: each record is made into its
     // statement and read by the parser, as before
     bool world_load_records{ true };
+    // world.load.tiles: with world.load.records, the tiles of the surroundings of a scenario of version 8 (surroundings/<tile>.eu07) are
+    // read and made only around the camera, as it moves (simulation/scenerychunks.h). on by default; off: they're made with their
+    // package at the start, as the rest of it
+    bool world_load_tiles{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn

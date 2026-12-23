@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -111,6 +112,16 @@ private:
     std::size_t m_instances { 0 };
     std::size_t m_loaded { 0 };
 };
+
+// the tiles of the surroundings of a scenario of version 8 the camera asks for (simulation/scenerychunks.h). a tile is wanted while the
+// nearest point of its square (Side, centred on its point of Middles) is within Reach of the camera, and let go of past Reach and
+// Margin. the ones to load come by their distance from the camera and from the point Ahead, the mean of the two: the tiles the camera
+// looks at and goes to come before the ones behind it at the same distance
+struct tile_ask {
+    std::vector<std::size_t> load; // tiles wanted and not loaded, the most urgent first
+    std::vector<std::size_t> drop; // tiles loaded and beyond the margin
+};
+tile_ask ask_tiles( std::span<glm::dvec3 const> Middles, std::vector<bool> const &Loaded, double Side, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double Reach, double Margin );
 
 // the cache file of the surroundings of a scenario, next to its cache of the logic: scenery/<name>.surroundings.eu07
 std::string surroundings_file_name( std::string const &Sceneryfolder, std::string const &Scenariofile );

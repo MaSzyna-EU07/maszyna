@@ -228,17 +228,21 @@ class PackageLoad {
 public:
 	// whether the package in the folder is of the binary form, which a load from records takes
 	static bool Takes(std::string const &Folder);
-	// reads the package file and all its region files, these on threads; Failure() tells why they couldn't be
-	explicit PackageLoad(std::string Folder);
+	// reads the package file and all its region files, these on threads; Failure() tells why they couldn't be. Surroundings false: the
+	// files of the tiles of the surroundings aren't read, their names are kept (Surroundings()) for the streaming to read them
+	explicit PackageLoad(std::string Folder, bool Surroundings = true);
 	std::string const &Failure() const { return failure; }
 	// makes the part of the statements of the runs, from where it stopped, until Budget runs out: true once all are made
 	bool Make(Context &Load, Part What, std::chrono::steady_clock::duration Budget);
 	// the regions read, for the streaming to keep
 	std::vector<std::unique_ptr<ReadRegion>> &Regions() { return regions; }
+	// the names of the files of the tiles of the surroundings left unread, in the folder of the package
+	std::vector<std::string> const &Surroundings() const { return surroundings; }
 
 private:
 	std::string failure;
 	std::vector<std::unique_ptr<ReadRegion>> regions;
+	std::vector<std::string> surroundings;
 	// the runs in the order of the package: the region and the run in it
 	std::vector<std::pair<ReadRegion const *, std::size_t>> order;
 	std::size_t next{0};

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <limits>
 
 namespace scene {
@@ -236,6 +237,40 @@ void chunk_store::clear() {
     m_loaded = 0;
     if( m_input.is_open() ) { m_input.close(); }
     m_reader = world_cache::reader {};
+}
+
+namespace {
+
+// how far the point is from the square of the side centred on the middle, on the ground (x and z)
+double square_distance( glm::dvec3 const &Middle, double const Side, glm::dvec3 const &Point ) {
+
+    auto const dx { std::max( std::abs( Point.x - Middle.x ) - Side * 0.5, 0.0 ) };
+    auto const dz { std::max( std::abs( Point.z - Middle.z ) - Side * 0.5, 0.0 ) };
+    return std::hypot( dx, dz );
+}
+
+} // namespace
+
+tile_ask ask_tiles( std::span<glm::dvec3 const> const Middles, std::vector<bool> const &Loaded, double const Side, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double const Reach, double const Margin ) {
+
+    tile_ask result;
+    std::vector<std::pair<double, std::size_t>> wanted;
+    for( std::size_t index = 0; index < Middles.size(); ++index ) {
+        auto const distance { square_distance( Middles[ index ], Side, Camera ) };
+        if( Loaded[ index ] ) {
+            if( distance > Reach + Margin ) { result.drop.push_back( index ); }
+            continue;
+        }
+        if( distance <= Reach ) {
+            wanted.emplace_back( ( distance + square_distance( Middles[ index ], Side, Ahead ) ) * 0.5, index );
+        }
+    }
+    std::ranges::sort( wanted );
+    result.load.reserve( wanted.size() );
+    for( auto const &[ urgency, index ] : wanted ) {
+        result.load.push_back( index );
+    }
+    return result;
 }
 
 std::string surroundings_file_name( std::string const &Sceneryfolder, std::string const &Scenariofile ) {

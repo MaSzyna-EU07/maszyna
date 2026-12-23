@@ -161,6 +161,16 @@ public:
 	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
 	void
 	    deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place );
+    // what the statements of a tile of the surroundings made while the streaming makes them (simulation/scenerychunks.h): the model
+    // instances of the surroundings, which go into the region alone and are let go of with the tile, and whether anything which stays
+    // in the scene was made (shapes, lines, 3d terrain, an instance of another kind)
+    struct tile_made {
+        std::vector<TAnimModel *> models;
+        bool stays { false };
+    };
+    // the statements made from now on note there what they make; nullptr: they don't any more
+    void
+        make_into( tile_made *Made ) { m_tilemade = Made; }
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -340,6 +350,8 @@ private:
         bool geometry { false };
         bool cachedShapes { false };
     } m_statementmade;
+    // while the streaming makes a tile of the surroundings, what its statement made (make_into())
+    tile_made *m_tilemade { nullptr };
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {

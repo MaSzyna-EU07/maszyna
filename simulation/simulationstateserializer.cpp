@@ -1790,16 +1790,18 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
         // open there), which the package has to have been made with (the state holds the parser)
         // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
-        auto const records { [ packages = &state->recordpackages ]( std::string const &Folder ) {
+        // the tiles of its surroundings are left to the streaming (simulation/scenerychunks.h), except in the editor
+        auto const records { [ packages = &state->recordpackages, streamed = stream_surroundings() ]( std::string const &Folder ) {
             if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
                 return false;
             }
             // its region files read here, on threads: one which can't be read leaves the package to the text way, which says why
-            auto package { std::make_unique<world_load::PackageLoad>( Folder ) };
+            auto package { std::make_unique<world_load::PackageLoad>( Folder, false == streamed ) };
             if( false == package->Failure().empty() ) {
                 WriteLog( std::format( R"(World load: the package "{}" is read from its text, its records can't be: {})", Folder, package->Failure() ) );
                 return false;
             }
+            add_surroundings( Folder, package->Surroundings() );
             packages->push_back( std::move( package ) );
             return true; } };
         state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, standalone, records ]( std::string const &File, std::string_view const Text ) {
@@ -3240,6 +3242,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
     finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
+    // the tiles of the surroundings of the packages of version 8 made from their records: the ring around the camera
+    finish_surroundings( *this );
 
 	// geometry of the roads is generated on each load instead of being kept in the binary terrain file,
 	// so it's inserted in the region only after that file had its chance to be written
@@ -3773,6 +3777,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // shapes and lines, for the source of the world format, see made_surroundings()
         m_statementmade.geometry = ( nodedata.type.starts_with( "triangle" ) || nodedata.type.starts_with( "line" ) );
     }
+    if( m_tilemade != nullptr && ( nodedata.type != "model" || nodedata.range_min < 0.0 ) ) {
+        // a node of a tile of the surroundings other than a model instance (3d terrain is made into shapes) stays in the scene
+        m_tilemade->stays = true;
+    }
     if( nodedata.name == "none" ) { nodedata.name.clear(); }
     // type-based deserialization. not elegant but it'll do
     if( nodedata.type == "dynamic" ) {
@@ -4213,6 +4221,16 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, c
         if( m_statementmade.models == 1 && true == surroundings_instance( *Instance ) ) {
             m_statementmade.tile = world_source::surroundings_tile( Local.x, Local.z );
         }
+    }
+    if( m_tilemade != nullptr ) {
+        // a tile of the surroundings being made by the streaming: its instances go into the region alone, their names into no table, to be
+        // let go of with it. an instance of another kind stays as one of the scenery file does
+        if( true == tile_instance( *Instance ) ) {
+            simulation::Region->insert( Instance );
+            m_tilemade->models.push_back( Instance );
+            return true;
+        }
+        m_tilemade->stays = true;
     }
     if( true == chunk_instance( *Instance, Local ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
         // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
