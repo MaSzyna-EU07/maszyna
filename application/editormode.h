@@ -4830,6 +4830,83 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_lift_start();
 	void road_lift_finish();
 	double road_lift_offset() const;
+	// parts of the road, the sweep and the turntable tools: of their windows, their clicks and what they draw over the view
+	// what's selected in the road tool, and what a road was to be led out of, forgotten once it's removed
+	void road_forget_removed();
+	bool render_spawn_set(roadpoint_node::state &State);
+	bool render_junction_surface(junction_node::state &State);
+	bool render_junction_kerb(junction_node::state &State);
+	bool render_junction_side(junction_node::state &State);
+	bool render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed);
+	bool render_junction_median(junction_node::state &State);
+	// a road being led from the point to build from to the cursor
+	struct road_lead;
+	void road_click_joint(glm::dvec3 const &Joint);
+	void road_click_select(glm::dvec3 const &Ground);
+	bool road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards);
+	bool road_start_off(glm::dvec3 const &Ground);
+	void road_click_start(glm::dvec3 const &Ground);
+	void road_click_build();
+	void road_bank_side(road_node::state &State, int const Side) const;
+	bool render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts);
+	bool render_road_lane_counts(road_node::state &State);
+	bool render_road_surface_type(road_node::state &State);
+	bool render_road_surface(road_node::state &State);
+	bool render_road_side(char const *Label, road_node::side_data &Data);
+	bool render_road_kerbs(road_node::state &State);
+	bool render_road_bank_lead();
+	bool render_road_banks(road_node::state &State, bool &Changed);
+	bool render_road_median(road_node::state &State);
+	void render_road_build_options();
+	void render_roadpoint_selection();
+	void render_road_heights();
+	void render_road_point_shape(editor_road::piece_end const &End);
+	void render_road_points_selection();
+	void render_junction_selection();
+	void render_road_piece_selection();
+	// what the road tools draw over the view
+	struct road_overlay;
+	void render_sweep_models();
+	// finds the variants of the textures the Count parameters of the template are parts of the names of
+	void sweep_template_variants(std::string const &Model, int const Count);
+	void sweep_template_load(std::string const &Model);
+	void render_sweep_parameter(std::size_t const Index);
+	void render_sweep_parameters();
+	void render_sweep_platform();
+	void render_sweep_lay();
+	void render_sweep_place();
+	void render_sweep_flags();
+	void render_sweep_stretch();
+	void render_sweep_copies() const;
+	// the line a model is laid on where it stands
+	struct bend_line;
+	bool render_bend_anchors();
+	bool render_bend_track(sweep_node const &Sweep, sweep_node::state &State) const;
+	bool render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
+	bool render_bend_platform(sweep_node::state &State) const;
+	bool render_bend_settings(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
+	void render_bend_end(sweep_node &Sweep, float const Half);
+	void render_bend_edited(sweep_node &Sweep);
+	void render_bend_source_track();
+	void render_bend_source_settings();
+	void render_bend_source(bend_source const &Source);
+	void render_bend_nearby(TTrack const *Track);
+	void render_bend_new(TTrack const *Track);
+	void bend_hover_handles(sweep_node const &Sweep);
+	void bend_hover();
+	void bend_drag_finish(sweep_node &Sweep);
+	bool bend_drag_end(sweep_node::state &State);
+	bool bend_drag_lift(sweep_node::state &State);
+	bool bend_drag_along(sweep_node::state &State);
+	void render_turntable_settings();
+	void render_turntable_fit(int const Index);
+	void render_turntable_fits();
+	void render_turntable_selected(TTrack &Table);
+	void render_turntable_templates();
+	void render_turntable_new(TTrack const *Selected);
+	// what the turntable tool draws over the view
+	struct turntable_overlay;
+	std::vector<int> turntable_slots(TTrack const &Table, std::string &Events);
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
