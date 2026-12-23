@@ -2147,7 +2147,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         auto best { std::numeric_limits<std::size_t>::max() };
         std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
         { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
-          for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
+          for( auto const &warning : plain.warnings ) { if( warning.find( "was lowered to the highest mount position" ) != std::string::npos ) { ++baseline; } } }
         // obniżanie zaczepu ukośnika tylko przy podmienionych izolatorach
         auto const steps { swapped ? 5 : 0 };
         for( int step = 0; step <= steps; ++step ) {

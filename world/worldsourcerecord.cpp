@@ -824,11 +824,15 @@ bool QuotedInside(std::string_view const word) {
 	if (word.empty() || word.front() == '"' || word.find('\\') != std::string_view::npos || std::ranges::count(word, '"') % 2 != 0)
 		return false;
 	auto inside{false};
+	auto previous{'\0'};
 	for (auto const letter : word) {
 		if (letter == '"')
 			inside = !inside;
-		else if (false == inside && separator(letter))
+		// a separator, or the start of a comment (// or /*), outside the quotes would split the word, or put a comment into the middle of
+		// its statement
+		else if (false == inside && (separator(letter) || (previous == '/' && (letter == '/' || letter == '*'))))
 			return false;
+		previous = inside ? '\0' : letter;
 	}
 	return std::ranges::count(word, '"') > 0;
 }

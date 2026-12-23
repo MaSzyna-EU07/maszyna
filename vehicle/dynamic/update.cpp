@@ -1306,8 +1306,10 @@ void TDynamicObject::TurnOff()
     m_headlamp21.TurnOff();
     m_headlamp22.TurnOff();
     m_headlamp23.TurnOff();
+    m_highbeam11.TurnOff();
     m_highbeam12.TurnOff();
     m_highbeam13.TurnOff();
+    m_highbeam21.TurnOff();
 	m_highbeam22.TurnOff();
     m_highbeam23.TurnOff();
     m_headsignal12.TurnOff();

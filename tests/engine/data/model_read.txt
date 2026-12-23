@@ -1,0 +1,113 @@
+lamp none endmodel rest
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left rest
+LAMP none lights 1 0 2.5 3 4 5 6 endmodel rest
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 1 0 2.5 3 4 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left rest
+lamp none lights 1 off 2,5 lightcolors ff8000 -1 00ff7f nocolour 123456 0 endmodel rest
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  error: Bad data: the state of a light "off" in file "" (line 1) isn't a number, 0 used instead
+  error: Bad data: the colour of a light "nocolour" in file "" (line 1) isn't a number, the light keeps its colour
+  = true lights 5 1 0 2 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour 1 0.501961 0
+  colour -1 -1 -1
+  colour 0 1 0.498039
+  colour -1 -1 -1
+  colour 0.070588 0.203922 0.337255
+  left rest
+lamp skin.dds lights endmodel
+  skin skin.dds looked for
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "skin.dds" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left
+lamp *Warszawa lights 3.4 angles 10 20 30 scale 2 3 4 notransition endmodel rest
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 3.4 0 0 0 0 0 0 0 angles 10 20 30 scale 2 3 4 transition false skin "*Warszawa" text "Warszawa" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left rest
+lamp missing scale 0 1 1 scale -1 2 2 scale 0.5 0.5 2 endmodel
+  skin missing looked for
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 0 0 0 0 0 0 0 0 angles 0 0 0 scale 0.5 0.5 2 transition true skin "missing" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left
+poles\pole tex\wood notransition lights 1 1 angles 1 2 3 endmodel rest
+  skin tex/wood looked for
+  model poles/pole wanted, dynamic false errors true uid 0 streamable true
+  = true lights 0 0 0 0 0 0 0 0 0 angles 1 2 3 scale 1 1 1 transition false skin "tex/wood" text "" instanced true
+  left rest
+nomodel none endmodel rest
+  model nomodel wanted, dynamic false errors true uid 0 streamable true
+  error: Missed file: nomodel
+  = true lights 0 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  left rest
+notload none angles 0 45 0 endmodel
+  model notload wanted, dynamic false errors true uid 0 streamable true
+  = true lights 0 0 0 0 0 0 0 0 0 angles 0 45 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  left
+lamp none strange words lights 1 endmodel rest
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 1 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left rest
+lamp none lights 1 2
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 1 2 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left
+lamp none lightcolors 0000ff lights 2 1 lights 0 endmodel
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  colour 0 0 1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left
+lamp
+  skin  looked for
+  model lamp wanted, dynamic false errors true uid 0 streamable true
+  = true lights 5 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "" text "" instanced false
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  colour -1 -1 -1
+  left
+ground.t3d none endmodel rest
+  model ground.t3d wanted, dynamic false errors true uid 0 streamable true
+  = true lights 0 0 0 0 0 0 0 0 0 angles 0 0 0 scale 1 1 1 transition true skin "none" text "" instanced false
+  left rest

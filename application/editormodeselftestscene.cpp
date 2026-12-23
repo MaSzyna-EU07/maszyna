@@ -108,11 +108,151 @@ void selftest_convert_catenary(std::string const &Output, std::string Scenery, s
 	WriteLog(std::format("SELFTEST catconvert: {} files read, {} spans, {} pole includes; {} entries, {} spans taken out, {} definitions to take out, {} kinds of problems",
 	    result.files, result.spans, result.poles, result.lines.size(), result.convertedSpans, result.removed.size(), result.problems.size()));
 }
+
+// the path nearest the point on the plan, nullptr for none; distance: the least so far, of the one found when it returns
+TTrack *nearest_path(glm::dvec3 const &point, double &distance)
+{
+	TTrack *nearest{nullptr};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
+			continue;
+		auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)};
+		if (d < distance)
+		{
+			distance = d;
+			nearest = track;
+		}
+	}
+	return nearest;
+}
+
+// as nearest_path, of the plain tracks only
+TTrack *nearest_plain_track(glm::dvec3 const &point, double &distance)
+{
+	TTrack *nearest{nullptr};
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && false == track->m_paths.empty() && track->eType == tt_Normal)
+			if (auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)}; d < distance)
+			{
+				distance = d;
+				nearest = track;
+			}
+	return nearest;
+}
+
+// the geometry of every path made anew, as the editor does it after a change, timed
+void rebuild_all_paths()
+{
+	auto const start{std::chrono::steady_clock::now()};
+	auto count{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		auto const &section{simulation::Region->section(track->location())};
+		if (false == section.m_geometrycreated)
+			continue;
+		track->rebuild_geometry(section.m_geometrybank);
+		++count;
+	}
+	WriteLog(format("SELFTEST rebuildall: %d paths in %.1f ms", count, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
+}
+
+// the sleepers laid again on all the tracks, which the renderer otherwise does as they come in sight, timed by section
+void lay_all_sleepers()
+{
+	std::map<scene::basic_section const *, double> sectiontimes;
+	auto laidcount{0};
+	std::size_t parts{0};
+	auto laytime{0.0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || false == track->m_sleepers3d.active)
+			continue;
+		auto const laystart{std::chrono::steady_clock::now()};
+		track_sleepers::lay(*track);
+		auto const took{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - laystart).count()};
+		laytime += took;
+		sectiontimes[&simulation::Region->section(track->location())] += took;
+		++laidcount;
+		for (auto const &instances : track->m_sleepers3d.instances)
+			parts += instances.size();
+	}
+	auto slowest{0.0};
+	for (auto const &sectiontime : sectiontimes)
+		slowest = std::max(slowest, sectiontime.second);
+	WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
+	    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
+}
+
+// the layers of the scenery listed in the log
+void log_layers()
+{
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+	{
+		auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
+		WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
+	}
+}
+
+// the model instance nearest the point on the plan, within 50 m
+TAnimModel *nearest_model(glm::dvec3 const &point)
+{
+	TAnimModel *nearest{nullptr};
+	auto best{50.0};
+	for (auto *model : simulation::Instances.sequence())
+	{
+		if (model == nullptr)
+			continue;
+		auto const distance{glm::length(glm::dvec2{model->location().x - point.x, model->location().z - point.z})};
+		if (distance < best)
+		{
+			best = distance;
+			nearest = model;
+		}
+	}
+	return nearest;
+}
+
+// the box from low to high grown by the geometry of the submodel, transform: of its model in the scene
+void grow_box(TSubModel const &submodel, glm::dmat4 const &transform, glm::dvec3 &boxlow, glm::dvec3 &boxhigh)
+{
+	glm::dmat4 local{1.0};
+	for (auto const *parent = &submodel; parent != nullptr; parent = parent->Parent)
+		if ((parent->iFlags & 0xC000) != 0 && parent->GetMatrix() != nullptr)
+			local = glm::dmat4(glm::make_mat4(parent->GetMatrix()->readArray())) * local;
+	for (auto const &vertex : GfxRenderer->Vertices(submodel.m_geometry.handle))
+	{
+		auto const world{glm::dvec3(transform * local * glm::dvec4(glm::dvec3(vertex.position), 1.0))};
+		boxlow = glm::min(boxlow, world);
+		boxhigh = glm::max(boxhigh, world);
+	}
+}
+
+// the box grown by the geometry of all the submodels of the model
+void grow_box_by_model(TModel3d &model, glm::dmat4 const &transform, glm::dvec3 &boxlow, glm::dvec3 &boxhigh)
+{
+	std::vector pending{model.GetSMRoot()};
+	while (false == pending.empty())
+	{
+		auto *submodel{pending.back()};
+		pending.pop_back();
+		for (; submodel != nullptr; submodel = submodel->Next)
+		{
+			if (submodel->Child != nullptr)
+				pending.push_back(submodel->Child);
+			if (submodel->eType != GL_TRIANGLES || submodel->fSquareMinDist > 0.f || (submodel->m_geometry.handle.bank == 0 && submodel->m_geometry.handle.chunk == 0))
+				continue;
+			grow_box(*submodel, transform, boxlow, boxhigh);
+		}
+	}
+}
 } // namespace
 
-editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
+// the conversion of the catenary, the camera and the path selected by a point
+editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string const &command, std::istringstream &words)
 {
-	auto &test{m_selftest};
 	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
 		return selftest_result::handled;
 	if (command == "catconvert")
@@ -159,25 +299,20 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		glm::dvec3 point{0.0};
 		words >> point.x >> point.z;
-		TTrack *nearest{nullptr};
 		double distance{1e9};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
-				continue;
-			auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)};
-			if (d < distance)
-			{
-				distance = d;
-				nearest = track;
-			}
-		}
+		auto *nearest{nearest_path(point, distance)};
 		m_node = distance < 3.0 ? nearest : nullptr;
 		m_track_point = {};
 		ui()->set_node(m_node);
 		WriteLog(format("SELFTEST selectat %.1f %.1f: %s", point.x, point.z, m_node != nullptr ? m_node->name().c_str() : "nothing"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the ends of a track, a track split and one selected by its name
+editor_mode::selftest_result editor_mode::selftest_scene_tracks(std::string const &command, std::istringstream &words)
+{
 	if (command == "trackends")
 	{
 		// the ends of the first path of the track, against the ground under them
@@ -203,15 +338,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		// K on the track nearest the point: split there, the point between at the height of the ground and the ballast
 		glm::dvec3 point{0.0};
 		words >> point.x >> point.z;
-		TTrack *nearest{nullptr};
 		double distance{1e9};
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && false == track->m_editorremoved && false == track->m_paths.empty() && track->eType == tt_Normal)
-				if (auto const d{geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point)}; d < distance)
-				{
-					distance = d;
-					nearest = track;
-				}
+		auto *nearest{nearest_plain_track(point, distance)};
 		if (nearest == nullptr || distance > 3.0)
 		{
 			WriteLog(format("SELFTEST kbreak %.1f %.1f: no track", point.x, point.z));
@@ -239,6 +367,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST select " + name + (m_node != nullptr ? "" : ": no such track"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the times of the frames and of the geometry made anew, the frames of a sweep, the weather
+editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string const &command, std::istringstream &words)
+{
 	if (command == "perf")
 	{
 		// the frames drawn and the time gone since the last perf, with the timings and the counts the renderer keeps
@@ -259,43 +393,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "rebuildall")
 	{
-		// the geometry of every path made anew, as the editor does it after a change, timed
-		auto const start{std::chrono::steady_clock::now()};
-		auto count{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			auto const &section{simulation::Region->section(track->location())};
-			if (false == section.m_geometrycreated)
-				continue;
-			track->rebuild_geometry(section.m_geometrybank);
-			++count;
-		}
-		WriteLog(format("SELFTEST rebuildall: %d paths in %.1f ms", count, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()));
-		// the sleepers laid again on all the tracks, which the renderer otherwise does as they come in sight, timed by section
-		std::map<scene::basic_section const *, double> sectiontimes;
-		auto laidcount{0};
-		std::size_t parts{0};
-		auto laytime{0.0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || false == track->m_sleepers3d.active)
-				continue;
-			auto const laystart{std::chrono::steady_clock::now()};
-			track_sleepers::lay(*track);
-			auto const took{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - laystart).count()};
-			laytime += took;
-			sectiontimes[&simulation::Region->section(track->location())] += took;
-			++laidcount;
-			for (auto const &instances : track->m_sleepers3d.instances)
-				parts += instances.size();
-		}
-		auto slowest{0.0};
-		for (auto const &sectiontime : sectiontimes)
-			slowest = std::max(slowest, sectiontime.second);
-		WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
-		    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
+		rebuild_all_paths();
+		lay_all_sleepers();
 		return selftest_result::handled;
 	}
 	if (command == "frames")
@@ -325,6 +424,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST weather: %02d:%02d, fog end %.0f m, overcast %.2f", time.wHour, time.wMinute, Global.fFogEnd, Global.Overcast));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the projection to the screen, the wizard of a new scenery, the vehicles
+editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const &command, std::istringstream & /*words*/)
+{
 	if (command == "projtest")
 	{
 		screen_projection const projection;
@@ -350,7 +455,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 				continue;
 			auto const head{vehicle->HeadPosition()};
 			auto const front{vehicle->VectorFront()};
-			auto const coupler = [&](int const End) {
+			auto const coupler = [vehicle](int const End) {
 				auto const &endCoupler{vehicle->physics->Couplers[End]};
 				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
@@ -358,6 +463,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		}
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the mouse, the screenshots and the saving
+editor_mode::selftest_result editor_mode::selftest_scene_input(std::string const &command, std::istringstream &words)
+{
+	auto &test{m_selftest};
 	if (command == "mouseat")
 	{
 		glm::dvec3 at{0.0};
@@ -425,6 +537,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST sourcecompilewait: done");
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the layers of the scenery
+editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string const &command, std::istringstream &words)
+{
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
@@ -446,11 +564,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		words >> what >> name;
 		if (what == "list")
 		{
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-			{
-				auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
-				WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
-			}
+			log_layers();
 			return selftest_result::handled;
 		}
 		auto const handle{selftest_layer(name)};
@@ -465,6 +579,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(std::format("SELFTEST layer {} {}: {}", what, name, handle != null_handle ? "done" : "no such layer"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the view from the top and the colours of the editor
+editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const &command, std::istringstream &words)
+{
 	if (command == "ortho")
 	{
 		float extent{0.0f};
@@ -489,8 +609,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST palette %d", EditorSettings.palette()));
 		return selftest_result::handled;
 	}
-	// the menus and the commands of the table clicked as the user would: the mouse onto the title of a menu or onto an entry, and
-	// the left button; hover only moves the mouse there and leaves the tooltip shown
+	return selftest_result::unhandled;
+}
+
+// the menus and the commands of the table clicked as the user would: the mouse onto the title of a menu or onto an entry, and
+// the left button; hover only moves the mouse there and leaves the tooltip shown
+editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string const &command, std::istringstream &words)
+{
+	auto &test{m_selftest};
 	if (command == "menuopen" || command == "menuitem")
 	{
 		std::string what;
@@ -529,23 +655,36 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), clicks.begin(), clicks.end());
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the state of a command and the docks
+editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string const &command, std::istringstream &words)
+{
+	using enum editor_selftest_result;
 	if (command == "commandstate")
 	{
 		int index{-1};
 		words >> index;
 		if (index < 0 || index >= static_cast<int>(editor_commands::command::count))
-			return selftest_result::handled;
+			return handled;
 		auto const id{static_cast<editor_commands::command>(index)};
 		auto const toggles{editor_commands::toggles(id)};
 		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
 		                toggles ? (command_on(id) ? "1" : "0") : "-"));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "docks")
 	{
 		WriteLog("SELFTEST docks " + editor_ui::docks_report());
-		return selftest_result::handled;
+		return handled;
 	}
+	return unhandled;
+}
+
+// the state of the map, the work area of the models and a model placed
+editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &command, std::istringstream &words)
+{
 	if (command == "mapstate")
 	{
 		auto const marked{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$o")};
@@ -588,6 +727,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modelplace " + file + (m_node != nullptr ? "" : ": not placed"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the panel of the models: the vehicle shown, the saving, the lights
+editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::string const &command, std::istringstream &words)
+{
 	if (command == "modelvehicle")
 	{
 		// a vehicle of the name, its body or its cab ("cab")
@@ -646,6 +791,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(std::format("SELFTEST modelclick {} {}: {}", point.x, point.y, ui()->model_panel().ClickForTest(point)));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the cabs of the vehicle driven
+editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string const &command, std::istringstream &words)
+{
 	if (command == "modelcab")
 	{
 		// another cab of the vehicle driven taken, by its index: 0 the engine room, 1 the front cab, 2 the rear one
@@ -671,6 +822,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the part picked in the panel of the models: its history, moved and posed
+editor_mode::selftest_result editor_mode::selftest_scene_model_pose(std::string const &command, std::istringstream &words)
+{
 	if (command == "modelundo" || command == "modelredo" || command == "modelremove")
 	{
 		auto &panel{ui()->model_panel()};
@@ -711,6 +868,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(format("SELFTEST modelpose %.2f", value) + (moved.has_value() ? " " + *moved : ": the part doesn't move in the game"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the time, the wind and the fog, the lamps of the scenery model shown
+editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string const &command, std::istringstream &words)
+{
 	if (command == "daytime")
 	{
 		// the time of the day, minutes from midnight, as the window of the weather and the time sets it
@@ -768,6 +931,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			WriteLog("SELFTEST modelwhere: nothing picked");
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the parts of the model shown: made, hung on another, written out, their look
+editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string const &command, std::istringstream &words)
+{
 	if ((command == "modelempty") || (command == "modelcopy"))
 	{
 		// an empty point added under the part picked in the window of the model, or the part copied
@@ -825,6 +994,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST modellook " + field + " " + value + ": " + look.value_or("no look to change"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the nodes selected, moved and turned
+editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string const &command, std::istringstream &words)
+{
 	if (command == "modelnode")
 	{
 		// a node picked in the window of the EU07M model shown
@@ -838,19 +1013,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		glm::dvec3 point{0.0};
 		words >> point.x >> point.z;
-		TAnimModel *nearest{nullptr};
-		auto best{50.0};
-		for (auto *model : simulation::Instances.sequence())
-		{
-			if (model == nullptr)
-				continue;
-			auto const distance{glm::length(glm::dvec2{model->location().x - point.x, model->location().z - point.z})};
-			if (distance < best)
-			{
-				best = distance;
-				nearest = model;
-			}
-		}
+		auto *nearest{nearest_model(point)};
 		// as a click picks it: a model of a template or of a locked layer has only its model edited
 		if ((nearest == nullptr) || (false == modelsClick(nearest)))
 		{
@@ -865,19 +1028,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		glm::dvec3 point{0.0};
 		words >> point.x >> point.z;
-		TAnimModel *nearest{nullptr};
-		auto best{50.0};
-		for (auto *model : simulation::Instances.sequence())
-		{
-			if (model == nullptr)
-				continue;
-			auto const distance{glm::length(glm::dvec2{model->location().x - point.x, model->location().z - point.z})};
-			if (distance < best)
-			{
-				best = distance;
-				nearest = model;
-			}
-		}
+		auto *nearest{nearest_model(point)};
 		select_node(nearest, true);
 		WriteLog("SELFTEST addmodel: " + (nearest != nullptr ? format("%s at %.2f %.2f %.2f", nearest->name().c_str(), nearest->location().x, nearest->location().y, nearest->location().z) : std::string{"none"}));
 		return selftest_result::handled;
@@ -918,6 +1069,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		selection_follow(glm::dvec3(0.0), turned, m_node->location());
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the selection copied, grouped and deleted, an include selected by a point
+editor_mode::selftest_result editor_mode::selftest_scene_selection_keys(std::string const &command, std::istringstream &words)
+{
 	if (command == "copy")
 	{
 		copy_selection();
@@ -977,6 +1134,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the include selected and the box of the model selected
+editor_mode::selftest_result editor_mode::selftest_scene_include(std::string const &command, std::istringstream &words)
+{
 	if (command == "moveinclude" && m_instance != 0)
 	{
 		// the include selected moved on the plane by its parameters of the place (the second and the fourth), as its panel does
@@ -1036,33 +1199,17 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &item : probe.items())
 		{
 			auto const transform{source.transform * glm::scale(glm::dmat4(1.0), source.scale) * item.transform};
-			std::vector pending{item.model->GetSMRoot()};
-			while (false == pending.empty())
-			{
-				auto *submodel{pending.back()};
-				pending.pop_back();
-				for (; submodel != nullptr; submodel = submodel->Next)
-				{
-					if (submodel->Child != nullptr)
-						pending.push_back(submodel->Child);
-					if (submodel->eType != GL_TRIANGLES || submodel->fSquareMinDist > 0.f || (submodel->m_geometry.handle.bank == 0 && submodel->m_geometry.handle.chunk == 0))
-						continue;
-					glm::dmat4 local{1.0};
-					for (auto *parent = submodel; parent != nullptr; parent = parent->Parent)
-						if ((parent->iFlags & 0xC000) != 0 && parent->GetMatrix() != nullptr)
-							local = glm::dmat4(glm::make_mat4(parent->GetMatrix()->readArray())) * local;
-					for (auto const &vertex : GfxRenderer->Vertices(submodel->m_geometry.handle))
-					{
-						auto const world{glm::dvec3(transform * local * glm::dvec4(glm::dvec3(vertex.position), 1.0))};
-						boxlow = glm::min(boxlow, world);
-						boxhigh = glm::max(boxhigh, world);
-					}
-				}
-			}
+			grow_box_by_model(*item.model, transform, boxlow, boxhigh);
 		}
 		WriteLog(format("SELFTEST modelbox: %.2f %.2f %.2f - %.2f %.2f %.2f", boxlow.x, boxlow.y, boxlow.z, boxhigh.x, boxhigh.y, boxhigh.z));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the keys and the events queued
+editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string const &command, std::istringstream &words)
+{
 	if (command == "key")
 	{
 		std::string key;
@@ -1094,6 +1241,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST event " + name + (namedEvent != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the events run, the channels and the clips of the models, the memory
+editor_mode::selftest_result editor_mode::selftest_scene_events(std::string const &command, std::istringstream &words)
+{
 	if (command == "eventrun")
 	{
 		std::string name;
@@ -1141,6 +1294,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			WriteLog(std::format("SELFTEST memory {}: {}", label, line));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the streaming of the models, a submodel animated, the memory cells, the windows of the sceneries, the changes not saved
+editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string const &command, std::istringstream &words)
+{
 	if (command == "modelstream")
 	{
 		// the streaming of the geometry (modelstreaming): evict lets go of the geometry of every streamed model which isn't kept for
@@ -1201,6 +1360,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the files of the scenery and their journal, the window of the repository opened
+editor_mode::selftest_result editor_mode::selftest_scene_files(std::string const &command, std::istringstream & /*words*/)
+{
 	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
 	if (command == "sceneryfiles")
 	{
@@ -1228,11 +1393,18 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		repositoryWindow.asked = true;
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the window of the repository
+editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string const &command, std::istringstream &words)
+{
+	using enum editor_selftest_result;
 	// repositorywait: the window waited for until git or svn is done, then what it shows
 	if (command == "repositorywait")
 	{
 		if (repositoryWindow.asked || repositoryWindow.pending.valid())
-			return selftest_result::again;
+			return again;
 		auto const &state{repositoryWindow};
 		std::string tool{"none"};
 		if (state.repository.has_value())
@@ -1241,26 +1413,32 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
-		return selftest_result::handled;
+		return handled;
 	}
 	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
 	if (command == "repositorypull")
 	{
 		repositoryPull();
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "repositorypush")
 	{
 		repositoryPush();
-		return selftest_result::handled;
+		return handled;
 	}
 	// repositorycommit <message>: the changes chosen in the window committed with the message
 	if (command == "repositorycommit")
 	{
 		std::getline(words >> std::ws, repositoryWindow.message);
 		repositoryCommit();
-		return selftest_result::handled;
+		return handled;
 	}
+	return unhandled;
+}
+
+// the windows of the interface, the array, another scenery opened
+editor_mode::selftest_result editor_mode::selftest_scene_windows(std::string const &command, std::istringstream &words)
+{
 	// saveversion: File > Save version opened
 	if (command == "saveversion")
 	{
@@ -1313,6 +1491,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog(restart_editor(name) ? "SELFTEST openscenery: started " + name : "SELFTEST openscenery: failed");
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+// the history, the classic trees converted, the log
+editor_mode::selftest_result editor_mode::selftest_scene_history(std::string const &command, std::istringstream &words)
+{
 	if (command == "undo")
 	{
 		undo_last();
@@ -1323,7 +1507,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&name](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);
@@ -1350,5 +1534,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST" + text);
 		return selftest_result::handled;
 	}
+	return selftest_result::unhandled;
+}
+
+editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
+{
+	for (auto const group : {&editor_mode::selftest_scene_camera, &editor_mode::selftest_scene_tracks, &editor_mode::selftest_scene_measure, &editor_mode::selftest_scene_view, &editor_mode::selftest_scene_input, &editor_mode::selftest_scene_layers, &editor_mode::selftest_scene_look, &editor_mode::selftest_scene_menus, &editor_mode::selftest_scene_commands, &editor_mode::selftest_scene_map, &editor_mode::selftest_scene_model_lights, &editor_mode::selftest_scene_model_cab, &editor_mode::selftest_scene_model_pose, &editor_mode::selftest_scene_weather, &editor_mode::selftest_scene_model_parts, &editor_mode::selftest_scene_selection, &editor_mode::selftest_scene_selection_keys, &editor_mode::selftest_scene_include, &editor_mode::selftest_scene_keys, &editor_mode::selftest_scene_events, &editor_mode::selftest_scene_streaming, &editor_mode::selftest_scene_files, &editor_mode::selftest_scene_repository, &editor_mode::selftest_scene_windows, &editor_mode::selftest_scene_history})
+		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)
+			return result;
 	return selftest_result::unhandled;
 }

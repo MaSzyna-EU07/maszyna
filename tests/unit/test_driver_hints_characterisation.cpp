@@ -1007,3 +1007,80 @@ TEST_CASE("driver hints: a hint given again is kept once, with the parameter giv
 	panel.update();
 	CHECK(panel.waiting() == 1);
 }
+
+TEST_CASE("driver hints: a lower force is waited for until it is lower by 5%") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto &engine{*panel.object(0)->physics};
+	for (auto const &[hint, force] : {std::pair{tractiveforcedecrease, std::string_view{"ft"}}, std::pair{brakingforcedecrease, std::string_view{"fb"}}}) {
+		CAPTURE(nameOf(hint));
+		panel.base(true);
+		put(engine, force, 60000.0);
+		panel.cue(hint, 0.f);
+		REQUIRE(panel.waiting() == 1);
+		put(engine, force, 58000.0);
+		panel.update();
+		CHECK(panel.waiting() == 1);
+		put(engine, force, 56900.0);
+		panel.update();
+		CHECK(panel.waiting() == 0);
+	}
+	// a few newtons are lowered to none
+	panel.base(true);
+	put(engine, "ft", 4.0);
+	panel.cue(tractiveforcedecrease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	CHECK(panel.parameterWaiting() == 0.f);
+}
+
+TEST_CASE("driver hints: the independent brake is waited for with an emergency position of the controller too") {
+	settingsKept const settings;
+	bench panel{trainSetups().back()};
+	auto &cab{*panel.object(0)->physics};
+	REQUIRE(cab.EIMCtrlEmergency());
+	panel.base(true);
+	panel.cue(driver_hint::independentbrakeapply, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	cab.brakes.SetIndependentPosition(0.8);
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	cab.brakes.SetIndependentPosition(0.9); // where the ai puts it
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
+
+TEST_CASE("driver hints: a coupling adapter is waited for at the end it was asked for") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto &couplers{panel.object(0)->physics->Couplers};
+	panel.base(false); // screw couplers at both ends
+	panel.cue(couplingadapterattach, 1.f);
+	REQUIRE(panel.waiting() == 1);
+	couplers[VehicleEnd::front].CouplerType = TCouplerType::Automatic;
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	couplers[VehicleEnd::rear].CouplerType = TCouplerType::Automatic;
+	panel.update();
+	CHECK(panel.waiting() == 0);
+	couplers[VehicleEnd::rear].adapter_type = TCouplerType::Automatic;
+	panel.cue(couplingadapterremove, 1.f);
+	REQUIRE(panel.waiting() == 1);
+	couplers[VehicleEnd::rear].adapter_type = TCouplerType::NoCoupler;
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
+
+TEST_CASE("driver hints: the air source of the pantographs is asked for one way at a time") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto &pantographs{panel.object(0)->physics->pantographAir};
+	panel.base(false);
+	panel.cue(pantographairsourcesetmain, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	pantographs.ConnectToMainReservoir(true);
+	panel.cue(pantographairsourcesetauxiliary, 0.f);
+	CHECK(panel.waiting() == 1);
+}

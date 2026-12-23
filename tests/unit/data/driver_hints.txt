@@ -216,7 +216,7 @@ oilpumpoff(0) takes back: oilpumpon
 fuelpumpon(0) takes back: fuelpumpoff
 fuelpumpoff(0) takes back: fuelpumpon
 pantographairsourcesetmain(0) takes back: pantographairsourcesetauxiliary
-pantographairsourcesetauxiliary(0) takes back: pantographcompressoron
+pantographairsourcesetauxiliary(0) takes back: pantographairsourcesetmain
 pantographcompressoron(0) takes back: pantographcompressoroff
 pantographcompressoroff(0) takes back: pantographcompressoron
 pantographsvalveon(0) takes back: pantographsvalveoff
@@ -408,14 +408,14 @@ eu07 off ai consistheatingoff(0): done
 eu07 off ai securitysystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>0,0,0,0,0,0,1,0,0,1,1 done
 eu07 off ai shpsystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>999,0,0,0,0,0,1,0,0,1,1 done
 eu07 off ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-eu07 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+eu07 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 eu07 off ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 eu07 off ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 eu07 off ai secondcontrollersetzero(0): waits 0
-eu07 off ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:60000>30000 waits 0
+eu07 off ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:60000>30000 waits 28500
 eu07 off ai tractiveforceincrease(0): IncSpeed v0.ft:60000>60010 waits 0
-eu07 off ai brakingforcedecrease(0): DecBrake waits 0
-eu07 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+eu07 off ai brakingforcedecrease(0): DecBrake waits 380
+eu07 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 380
 eu07 off ai brakingforceincrease(0): IncBrake v0.fb:400>600 waits 630
 eu07 off ai brakingforceincrease(2): IncBrake braketime:0>2 v0.fb:400>600 waits 630
 eu07 off ai brakingforcesetzero(0): DecBrake DecBrake DecBrake DecBrake waits 0
@@ -523,14 +523,14 @@ eu07 off human consistheatingoff(0): done
 eu07 off human securitysystemreset(0): waits 0
 eu07 off human shpsystemreset(0): waits 0
 eu07 off human couplingadapterattach(0): waits 0
-eu07 off human couplingadapterattach(1): waits 0
+eu07 off human couplingadapterattach(1): waits 1
 eu07 off human couplingadapterremove(0): done
 eu07 off human couplingadapterremove(1): done
 eu07 off human secondcontrollersetzero(0): waits 0
-eu07 off human tractiveforcedecrease(0): waits 0
+eu07 off human tractiveforcedecrease(0): waits 57000
 eu07 off human tractiveforceincrease(0): waits 0
-eu07 off human brakingforcedecrease(0): waits 0
-eu07 off human brakingforcedecrease(2): waits 0
+eu07 off human brakingforcedecrease(0): waits 380
+eu07 off human brakingforcedecrease(2): waits 380
 eu07 off human brakingforceincrease(0): waits 420
 eu07 off human brakingforceincrease(2): waits 420
 eu07 off human brakingforcesetzero(0): waits 0
@@ -642,7 +642,7 @@ eu07 on ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) done
 eu07 on ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 eu07 on ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 eu07 on ai secondcontrollersetzero(0): done
-eu07 on ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:20>10 waits 0
+eu07 on ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:20>10 waits 5
 eu07 on ai tractiveforceincrease(0): IncSpeed v0.ft:20>30 waits 0
 eu07 on ai brakingforcedecrease(0): DecBrake done
 eu07 on ai brakingforcedecrease(2): DecBrake done
@@ -757,7 +757,7 @@ eu07 on human couplingadapterattach(1): done
 eu07 on human couplingadapterremove(0): done
 eu07 on human couplingadapterremove(1): done
 eu07 on human secondcontrollersetzero(0): done
-eu07 on human tractiveforcedecrease(0): waits 0
+eu07 on human tractiveforcedecrease(0): waits 15
 eu07 on human tractiveforceincrease(0): waits 0
 eu07 on human brakingforcedecrease(0): done
 eu07 on human brakingforcedecrease(2): done
@@ -848,32 +848,32 @@ eu07 on, controlled.force 0, ai bufferscompress(0): IncSpeed v0.ft:0>10 waits 0
 eu07 on, controlled.force 0, human tractiveforcedecrease(0): done
 eu07 on, controlled.force 0, human tractiveforceincrease(0): waits 0
 eu07 on, controlled.force 0, human bufferscompress(0): waits 0
-eu07 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 0
+eu07 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 15
 eu07 off, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v0.ft:-40>-30 waits 0
 eu07 off, controlled.force -40, ai bufferscompress(0): IncSpeed v0.ft:-40>-30 waits 0
-eu07 off, controlled.force -40, human tractiveforcedecrease(0): waits 0
+eu07 off, controlled.force -40, human tractiveforcedecrease(0): waits 35
 eu07 off, controlled.force -40, human tractiveforceincrease(0): waits 0
 eu07 off, controlled.force -40, human bufferscompress(0): done
-eu07 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 0
+eu07 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 15
 eu07 on, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v0.ft:-40>-30 waits 0
 eu07 on, controlled.force -40, ai bufferscompress(0): IncSpeed v0.ft:-40>-30 waits 0
-eu07 on, controlled.force -40, human tractiveforcedecrease(0): waits 0
+eu07 on, controlled.force -40, human tractiveforcedecrease(0): waits 35
 eu07 on, controlled.force -40, human tractiveforceincrease(0): waits 0
 eu07 on, controlled.force -40, human bufferscompress(0): done
-eu07 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-eu07 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+eu07 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+eu07 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 8.55
 eu07 off, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v0.fb:-9>191 waits 200.55
 eu07 off, controlled.braking force -9, ai brakingforceincrease(2): IncBrake braketime:0>2 v0.fb:-9>191 waits 200.55
-eu07 off, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-eu07 off, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+eu07 off, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+eu07 off, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 eu07 off, controlled.braking force -9, human brakingforceincrease(0): waits 14
 eu07 off, controlled.braking force -9, human brakingforceincrease(2): waits 14
-eu07 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-eu07 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 0
+eu07 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+eu07 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 8.55
 eu07 on, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v0.fb:-9>191 waits 200.55
 eu07 on, controlled.braking force -9, ai brakingforceincrease(2): IncBrake v0.fb:-9>191 waits 200.55
-eu07 on, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-eu07 on, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+eu07 on, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+eu07 on, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 eu07 on, controlled.braking force -9, human brakingforceincrease(0): waits 14
 eu07 on, controlled.braking force -9, human brakingforceincrease(2): waits 14
 eu07 off, occupied.no pipe lock, ai trainbrakesetpipeunlock(0): done
@@ -957,12 +957,12 @@ eu07 on, occupied.both, no alert yet, ai shpsystemreset(0): v0.security:999,0,0,
 eu07 on, occupied.both, no alert yet, human securitysystemreset(0): waits 0
 eu07 on, occupied.both, no alert yet, human shpsystemreset(0): waits 0
 eu07 off, trainman, ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-eu07 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+eu07 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 eu07 off, trainman, ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 eu07 off, trainman, ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 eu07 off, trainman, ai headcodepc5(0): RaLightsSet(v1,-1,98) waits 0
 eu07 off, trainman, human couplingadapterattach(0): waits 0
-eu07 off, trainman, human couplingadapterattach(1): waits 0
+eu07 off, trainman, human couplingadapterattach(1): waits 1
 eu07 off, trainman, human couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 eu07 off, trainman, human couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 eu07 off, trainman, human headcodepc5(0): is_connected(v1,v0,4) RaLightsSet(v1,-1,98) waits 0
@@ -1156,22 +1156,22 @@ eu07 off shpsystemreset(0) given: 0000000000000000000000000000000000000000000000
 eu07 off shpsystemreset(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000
 eu07 off couplingadapterattach(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
 eu07 off couplingadapterattach(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-eu07 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-eu07 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
+eu07 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
+eu07 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
 eu07 off couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 eu07 off couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-eu07 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+eu07 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 eu07 off couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 eu07 off secondcontrollersetzero(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off secondcontrollersetzero(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off tractiveforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-eu07 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+eu07 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off tractiveforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off tractiveforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off brakingforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-eu07 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+eu07 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off brakingforcedecrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-eu07 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+eu07 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off brakingforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off brakingforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off brakingforceincrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -1386,11 +1386,11 @@ eu07 on shpsystemreset(0) given: 11111111111111111111111111111111111111111111111
 eu07 on shpsystemreset(0) kept:  ...............................................................................................................................................................................................................
 eu07 on couplingadapterattach(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
 eu07 on couplingadapterattach(0) kept:  ...............................................................................................................................................................................................................
-eu07 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
+eu07 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111111111
 eu07 on couplingadapterattach(1) kept:  ...............................................................................................................................................................................................................
 eu07 on couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 eu07 on couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-eu07 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+eu07 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 eu07 on couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 eu07 on secondcontrollersetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 eu07 on secondcontrollersetzero(0) kept:  ...............................................................................................................................................................................................................
@@ -1528,14 +1528,14 @@ sm42 off ai consistheatingoff(0): done
 sm42 off ai securitysystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>0,0,0,0,0,0,1,0,0,1,1 done
 sm42 off ai shpsystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>999,0,0,0,0,0,1,0,0,1,1 done
 sm42 off ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-sm42 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+sm42 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 sm42 off ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 sm42 off ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 sm42 off ai secondcontrollersetzero(0): waits 0
-sm42 off ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:60000>30000 waits 0
+sm42 off ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:60000>30000 waits 28500
 sm42 off ai tractiveforceincrease(0): IncSpeed v0.ft:60000>60010 waits 0
-sm42 off ai brakingforcedecrease(0): DecBrake waits 0
-sm42 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+sm42 off ai brakingforcedecrease(0): DecBrake waits 380
+sm42 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 380
 sm42 off ai brakingforceincrease(0): IncBrake v0.fb:400>600 waits 630
 sm42 off ai brakingforceincrease(2): IncBrake braketime:0>2 v0.fb:400>600 waits 630
 sm42 off ai brakingforcesetzero(0): DecBrake DecBrake DecBrake DecBrake waits 0
@@ -1643,14 +1643,14 @@ sm42 off human consistheatingoff(0): done
 sm42 off human securitysystemreset(0): waits 0
 sm42 off human shpsystemreset(0): waits 0
 sm42 off human couplingadapterattach(0): waits 0
-sm42 off human couplingadapterattach(1): waits 0
+sm42 off human couplingadapterattach(1): waits 1
 sm42 off human couplingadapterremove(0): done
 sm42 off human couplingadapterremove(1): done
 sm42 off human secondcontrollersetzero(0): waits 0
-sm42 off human tractiveforcedecrease(0): waits 0
+sm42 off human tractiveforcedecrease(0): waits 57000
 sm42 off human tractiveforceincrease(0): waits 0
-sm42 off human brakingforcedecrease(0): waits 0
-sm42 off human brakingforcedecrease(2): waits 0
+sm42 off human brakingforcedecrease(0): waits 380
+sm42 off human brakingforcedecrease(2): waits 380
 sm42 off human brakingforceincrease(0): waits 420
 sm42 off human brakingforceincrease(2): waits 420
 sm42 off human brakingforcesetzero(0): waits 0
@@ -1762,7 +1762,7 @@ sm42 on ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) done
 sm42 on ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 sm42 on ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 sm42 on ai secondcontrollersetzero(0): done
-sm42 on ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:20>10 waits 0
+sm42 on ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:20>10 waits 5
 sm42 on ai tractiveforceincrease(0): IncSpeed v0.ft:20>30 waits 0
 sm42 on ai brakingforcedecrease(0): DecBrake done
 sm42 on ai brakingforcedecrease(2): DecBrake done
@@ -1877,7 +1877,7 @@ sm42 on human couplingadapterattach(1): done
 sm42 on human couplingadapterremove(0): done
 sm42 on human couplingadapterremove(1): done
 sm42 on human secondcontrollersetzero(0): done
-sm42 on human tractiveforcedecrease(0): waits 0
+sm42 on human tractiveforcedecrease(0): waits 15
 sm42 on human tractiveforceincrease(0): waits 0
 sm42 on human brakingforcedecrease(0): done
 sm42 on human brakingforcedecrease(2): done
@@ -1968,32 +1968,32 @@ sm42 on, controlled.force 0, ai bufferscompress(0): IncSpeed v0.ft:0>10 waits 0
 sm42 on, controlled.force 0, human tractiveforcedecrease(0): done
 sm42 on, controlled.force 0, human tractiveforceincrease(0): waits 0
 sm42 on, controlled.force 0, human bufferscompress(0): waits 0
-sm42 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 0
+sm42 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 15
 sm42 off, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v0.ft:-40>-30 waits 0
 sm42 off, controlled.force -40, ai bufferscompress(0): IncSpeed v0.ft:-40>-30 waits 0
-sm42 off, controlled.force -40, human tractiveforcedecrease(0): waits 0
+sm42 off, controlled.force -40, human tractiveforcedecrease(0): waits 35
 sm42 off, controlled.force -40, human tractiveforceincrease(0): waits 0
 sm42 off, controlled.force -40, human bufferscompress(0): done
-sm42 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 0
+sm42 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v0.ft:-40>-20 waits 15
 sm42 on, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v0.ft:-40>-30 waits 0
 sm42 on, controlled.force -40, ai bufferscompress(0): IncSpeed v0.ft:-40>-30 waits 0
-sm42 on, controlled.force -40, human tractiveforcedecrease(0): waits 0
+sm42 on, controlled.force -40, human tractiveforcedecrease(0): waits 35
 sm42 on, controlled.force -40, human tractiveforceincrease(0): waits 0
 sm42 on, controlled.force -40, human bufferscompress(0): done
-sm42 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-sm42 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+sm42 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+sm42 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 8.55
 sm42 off, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v0.fb:-9>191 waits 200.55
 sm42 off, controlled.braking force -9, ai brakingforceincrease(2): IncBrake braketime:0>2 v0.fb:-9>191 waits 200.55
-sm42 off, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-sm42 off, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+sm42 off, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+sm42 off, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 sm42 off, controlled.braking force -9, human brakingforceincrease(0): waits 14
 sm42 off, controlled.braking force -9, human brakingforceincrease(2): waits 14
-sm42 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-sm42 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 0
+sm42 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+sm42 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 8.55
 sm42 on, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v0.fb:-9>191 waits 200.55
 sm42 on, controlled.braking force -9, ai brakingforceincrease(2): IncBrake v0.fb:-9>191 waits 200.55
-sm42 on, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-sm42 on, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+sm42 on, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+sm42 on, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 sm42 on, controlled.braking force -9, human brakingforceincrease(0): waits 14
 sm42 on, controlled.braking force -9, human brakingforceincrease(2): waits 14
 sm42 off, occupied.no pipe lock, ai trainbrakesetpipeunlock(0): done
@@ -2077,12 +2077,12 @@ sm42 on, occupied.both, no alert yet, ai shpsystemreset(0): v0.security:999,0,0,
 sm42 on, occupied.both, no alert yet, human securitysystemreset(0): waits 0
 sm42 on, occupied.both, no alert yet, human shpsystemreset(0): waits 0
 sm42 off, trainman, ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-sm42 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+sm42 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 sm42 off, trainman, ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 sm42 off, trainman, ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 sm42 off, trainman, ai headcodepc5(0): RaLightsSet(v1,-1,98) waits 0
 sm42 off, trainman, human couplingadapterattach(0): waits 0
-sm42 off, trainman, human couplingadapterattach(1): waits 0
+sm42 off, trainman, human couplingadapterattach(1): waits 1
 sm42 off, trainman, human couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 sm42 off, trainman, human couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 sm42 off, trainman, human headcodepc5(0): is_connected(v1,v0,4) RaLightsSet(v1,-1,98) waits 0
@@ -2276,22 +2276,22 @@ sm42 off shpsystemreset(0) given: 0000000000000000000000000000000000000000000000
 sm42 off shpsystemreset(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000
 sm42 off couplingadapterattach(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
 sm42 off couplingadapterattach(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-sm42 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-sm42 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
+sm42 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
+sm42 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
 sm42 off couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 sm42 off couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-sm42 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+sm42 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 sm42 off couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 sm42 off secondcontrollersetzero(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off secondcontrollersetzero(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off tractiveforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-sm42 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+sm42 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off tractiveforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off tractiveforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off brakingforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-sm42 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+sm42 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off brakingforcedecrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-sm42 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+sm42 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off brakingforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off brakingforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off brakingforceincrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -2506,11 +2506,11 @@ sm42 on shpsystemreset(0) given: 11111111111111111111111111111111111111111111111
 sm42 on shpsystemreset(0) kept:  ...............................................................................................................................................................................................................
 sm42 on couplingadapterattach(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
 sm42 on couplingadapterattach(0) kept:  ...............................................................................................................................................................................................................
-sm42 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
+sm42 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111111111
 sm42 on couplingadapterattach(1) kept:  ...............................................................................................................................................................................................................
 sm42 on couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 sm42 on couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-sm42 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+sm42 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 sm42 on couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 sm42 on secondcontrollersetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 sm42 on secondcontrollersetzero(0) kept:  ...............................................................................................................................................................................................................
@@ -2648,14 +2648,14 @@ en57 off ai consistheatingoff(0): done
 en57 off ai securitysystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>0,0,0,0,0,0,1,0,0,1,1 done
 en57 off ai shpsystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>999,0,0,0,0,0,1,0,0,1,1 done
 en57 off ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-en57 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+en57 off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 en57 off ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 en57 off ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 en57 off ai secondcontrollersetzero(0): waits 0
-en57 off ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:60000>30000 waits 0
+en57 off ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:60000>30000 waits 28500
 en57 off ai tractiveforceincrease(0): IncSpeed v1.ft:60000>60010 waits 0
-en57 off ai brakingforcedecrease(0): DecBrake waits 0
-en57 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+en57 off ai brakingforcedecrease(0): DecBrake waits 380
+en57 off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 380
 en57 off ai brakingforceincrease(0): IncBrake v1.fb:400>600 waits 630
 en57 off ai brakingforceincrease(2): IncBrake braketime:0>2 v1.fb:400>600 waits 630
 en57 off ai brakingforcesetzero(0): DecBrake DecBrake DecBrake DecBrake waits 0
@@ -2763,14 +2763,14 @@ en57 off human consistheatingoff(0): done
 en57 off human securitysystemreset(0): waits 0
 en57 off human shpsystemreset(0): waits 0
 en57 off human couplingadapterattach(0): waits 0
-en57 off human couplingadapterattach(1): waits 0
+en57 off human couplingadapterattach(1): waits 1
 en57 off human couplingadapterremove(0): done
 en57 off human couplingadapterremove(1): done
 en57 off human secondcontrollersetzero(0): waits 0
-en57 off human tractiveforcedecrease(0): waits 0
+en57 off human tractiveforcedecrease(0): waits 57000
 en57 off human tractiveforceincrease(0): waits 0
-en57 off human brakingforcedecrease(0): waits 0
-en57 off human brakingforcedecrease(2): waits 0
+en57 off human brakingforcedecrease(0): waits 380
+en57 off human brakingforcedecrease(2): waits 380
 en57 off human brakingforceincrease(0): waits 420
 en57 off human brakingforceincrease(2): waits 420
 en57 off human brakingforcesetzero(0): waits 0
@@ -2882,7 +2882,7 @@ en57 on ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) done
 en57 on ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 en57 on ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 en57 on ai secondcontrollersetzero(0): done
-en57 on ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:20>10 waits 0
+en57 on ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:20>10 waits 5
 en57 on ai tractiveforceincrease(0): IncSpeed v1.ft:20>30 waits 0
 en57 on ai brakingforcedecrease(0): DecBrake done
 en57 on ai brakingforcedecrease(2): DecBrake done
@@ -2997,7 +2997,7 @@ en57 on human couplingadapterattach(1): done
 en57 on human couplingadapterremove(0): done
 en57 on human couplingadapterremove(1): done
 en57 on human secondcontrollersetzero(0): done
-en57 on human tractiveforcedecrease(0): waits 0
+en57 on human tractiveforcedecrease(0): waits 15
 en57 on human tractiveforceincrease(0): waits 0
 en57 on human brakingforcedecrease(0): done
 en57 on human brakingforcedecrease(2): done
@@ -3088,32 +3088,32 @@ en57 on, controlled.force 0, ai bufferscompress(0): IncSpeed v1.ft:0>10 waits 0
 en57 on, controlled.force 0, human tractiveforcedecrease(0): done
 en57 on, controlled.force 0, human tractiveforceincrease(0): waits 0
 en57 on, controlled.force 0, human bufferscompress(0): waits 0
-en57 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 0
+en57 off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 15
 en57 off, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v1.ft:-40>-30 waits 0
 en57 off, controlled.force -40, ai bufferscompress(0): IncSpeed v1.ft:-40>-30 waits 0
-en57 off, controlled.force -40, human tractiveforcedecrease(0): waits 0
+en57 off, controlled.force -40, human tractiveforcedecrease(0): waits 35
 en57 off, controlled.force -40, human tractiveforceincrease(0): waits 0
 en57 off, controlled.force -40, human bufferscompress(0): done
-en57 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 0
+en57 on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 15
 en57 on, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v1.ft:-40>-30 waits 0
 en57 on, controlled.force -40, ai bufferscompress(0): IncSpeed v1.ft:-40>-30 waits 0
-en57 on, controlled.force -40, human tractiveforcedecrease(0): waits 0
+en57 on, controlled.force -40, human tractiveforcedecrease(0): waits 35
 en57 on, controlled.force -40, human tractiveforceincrease(0): waits 0
 en57 on, controlled.force -40, human bufferscompress(0): done
-en57 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-en57 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+en57 off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+en57 off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 8.55
 en57 off, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v1.fb:-9>191 waits 200.55
 en57 off, controlled.braking force -9, ai brakingforceincrease(2): IncBrake braketime:0>2 v1.fb:-9>191 waits 200.55
-en57 off, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-en57 off, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+en57 off, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+en57 off, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 en57 off, controlled.braking force -9, human brakingforceincrease(0): waits 14
 en57 off, controlled.braking force -9, human brakingforceincrease(2): waits 14
-en57 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-en57 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 0
+en57 on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+en57 on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 8.55
 en57 on, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v1.fb:-9>191 waits 200.55
 en57 on, controlled.braking force -9, ai brakingforceincrease(2): IncBrake v1.fb:-9>191 waits 200.55
-en57 on, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-en57 on, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+en57 on, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+en57 on, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 en57 on, controlled.braking force -9, human brakingforceincrease(0): waits 14
 en57 on, controlled.braking force -9, human brakingforceincrease(2): waits 14
 en57 off, occupied.no pipe lock, ai trainbrakesetpipeunlock(0): done
@@ -3197,12 +3197,12 @@ en57 on, occupied.both, no alert yet, ai shpsystemreset(0): v0.security:999,0,0,
 en57 on, occupied.both, no alert yet, human securitysystemreset(0): waits 0
 en57 on, occupied.both, no alert yet, human shpsystemreset(0): waits 0
 en57 off, trainman, ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-en57 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+en57 off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 en57 off, trainman, ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 en57 off, trainman, ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 en57 off, trainman, ai headcodepc5(0): RaLightsSet(v2,-1,98) waits 0
 en57 off, trainman, human couplingadapterattach(0): waits 0
-en57 off, trainman, human couplingadapterattach(1): waits 0
+en57 off, trainman, human couplingadapterattach(1): waits 1
 en57 off, trainman, human couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 en57 off, trainman, human couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 en57 off, trainman, human headcodepc5(0): is_connected(v2,v0,4) RaLightsSet(v2,-1,98) waits 0
@@ -3396,22 +3396,22 @@ en57 off shpsystemreset(0) given: 0000000000000000000000000000000000000000000000
 en57 off shpsystemreset(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000
 en57 off couplingadapterattach(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
 en57 off couplingadapterattach(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-en57 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-en57 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
+en57 off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
+en57 off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
 en57 off couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 en57 off couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-en57 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+en57 off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 en57 off couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 en57 off secondcontrollersetzero(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off secondcontrollersetzero(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000001001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off tractiveforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-en57 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+en57 off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off tractiveforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off tractiveforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-en57 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+en57 off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforcedecrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-en57 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+en57 off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off brakingforceincrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -3626,11 +3626,11 @@ en57 on shpsystemreset(0) given: 11111111111111111111111111111111111111111111111
 en57 on shpsystemreset(0) kept:  ...............................................................................................................................................................................................................
 en57 on couplingadapterattach(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
 en57 on couplingadapterattach(0) kept:  ...............................................................................................................................................................................................................
-en57 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
+en57 on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111111111
 en57 on couplingadapterattach(1) kept:  ...............................................................................................................................................................................................................
 en57 on couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 en57 on couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-en57 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+en57 on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 en57 on couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 en57 on secondcontrollersetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111001111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 en57 on secondcontrollersetzero(0) kept:  ...............................................................................................................................................................................................................
@@ -3768,14 +3768,14 @@ impuls off ai consistheatingoff(0): done
 impuls off ai securitysystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>0,0,0,0,0,0,1,0,0,1,1 done
 impuls off ai shpsystemreset(0): v0.security:999,1,0,0,1,0,1,0,0,1,1>999,0,0,0,0,0,1,0,0,1,1 done
 impuls off ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-impuls off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+impuls off ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 impuls off ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 impuls off ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 impuls off ai secondcontrollersetzero(0): done
-impuls off ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:60000>30000 waits 0
+impuls off ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:60000>30000 waits 28500
 impuls off ai tractiveforceincrease(0): IncSpeed v1.ft:60000>60010 waits 0
-impuls off ai brakingforcedecrease(0): DecBrake waits 0
-impuls off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+impuls off ai brakingforcedecrease(0): DecBrake waits 380
+impuls off ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 380
 impuls off ai brakingforceincrease(0): IncBrake v1.fb:400>600 waits 630
 impuls off ai brakingforceincrease(2): IncBrake braketime:0>2 v1.fb:400>600 waits 630
 impuls off ai brakingforcesetzero(0): DecBrake DecBrake DecBrake DecBrake waits 0
@@ -3883,19 +3883,19 @@ impuls off human consistheatingoff(0): done
 impuls off human securitysystemreset(0): waits 0
 impuls off human shpsystemreset(0): waits 0
 impuls off human couplingadapterattach(0): waits 0
-impuls off human couplingadapterattach(1): waits 0
+impuls off human couplingadapterattach(1): waits 1
 impuls off human couplingadapterremove(0): done
 impuls off human couplingadapterremove(1): done
 impuls off human secondcontrollersetzero(0): done
-impuls off human tractiveforcedecrease(0): waits 0
+impuls off human tractiveforcedecrease(0): waits 57000
 impuls off human tractiveforceincrease(0): waits 0
-impuls off human brakingforcedecrease(0): waits 0
-impuls off human brakingforcedecrease(2): waits 0
+impuls off human brakingforcedecrease(0): waits 380
+impuls off human brakingforcedecrease(2): waits 380
 impuls off human brakingforceincrease(0): waits 420
 impuls off human brakingforceincrease(2): waits 420
 impuls off human brakingforcesetzero(0): waits 0
 impuls off human brakingforcelap(0): done
-impuls off human independentbrakeapply(0): done
+impuls off human independentbrakeapply(0): waits 0.9
 impuls off human independentbrakerelease(0): waits 0
 impuls off human antislip(0): waits 0
 impuls off human waitloadexchange(0): waits 0
@@ -4002,7 +4002,7 @@ impuls on ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) done
 impuls on ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 impuls on ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 impuls on ai secondcontrollersetzero(0): done
-impuls on ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:20>10 waits 0
+impuls on ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:20>10 waits 5
 impuls on ai tractiveforceincrease(0): IncSpeed v1.ft:20>30 waits 0
 impuls on ai brakingforcedecrease(0): DecBrake done
 impuls on ai brakingforcedecrease(2): DecBrake done
@@ -4117,7 +4117,7 @@ impuls on human couplingadapterattach(1): done
 impuls on human couplingadapterremove(0): done
 impuls on human couplingadapterremove(1): done
 impuls on human secondcontrollersetzero(0): done
-impuls on human tractiveforcedecrease(0): waits 0
+impuls on human tractiveforcedecrease(0): waits 15
 impuls on human tractiveforceincrease(0): waits 0
 impuls on human brakingforcedecrease(0): done
 impuls on human brakingforcedecrease(2): done
@@ -4125,7 +4125,7 @@ impuls on human brakingforceincrease(0): waits 5
 impuls on human brakingforceincrease(2): waits 5
 impuls on human brakingforcesetzero(0): done
 impuls on human brakingforcelap(0): done
-impuls on human independentbrakeapply(0): done
+impuls on human independentbrakeapply(0): waits 0.9
 impuls on human independentbrakerelease(0): done
 impuls on human antislip(0): waits 0
 impuls on human waitloadexchange(0): done
@@ -4208,32 +4208,32 @@ impuls on, controlled.force 0, ai bufferscompress(0): IncSpeed v1.ft:0>10 waits 
 impuls on, controlled.force 0, human tractiveforcedecrease(0): done
 impuls on, controlled.force 0, human tractiveforceincrease(0): waits 0
 impuls on, controlled.force 0, human bufferscompress(0): waits 0
-impuls off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 0
+impuls off, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 15
 impuls off, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v1.ft:-40>-30 waits 0
 impuls off, controlled.force -40, ai bufferscompress(0): IncSpeed v1.ft:-40>-30 waits 0
-impuls off, controlled.force -40, human tractiveforcedecrease(0): waits 0
+impuls off, controlled.force -40, human tractiveforcedecrease(0): waits 35
 impuls off, controlled.force -40, human tractiveforceincrease(0): waits 0
 impuls off, controlled.force -40, human bufferscompress(0): done
-impuls on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 0
+impuls on, controlled.force -40, ai tractiveforcedecrease(0): DecSpeed(false) v1.ft:-40>-20 waits 15
 impuls on, controlled.force -40, ai tractiveforceincrease(0): IncSpeed v1.ft:-40>-30 waits 0
 impuls on, controlled.force -40, ai bufferscompress(0): IncSpeed v1.ft:-40>-30 waits 0
-impuls on, controlled.force -40, human tractiveforcedecrease(0): waits 0
+impuls on, controlled.force -40, human tractiveforcedecrease(0): waits 35
 impuls on, controlled.force -40, human tractiveforceincrease(0): waits 0
 impuls on, controlled.force -40, human bufferscompress(0): done
-impuls off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-impuls off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 0
+impuls off, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+impuls off, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake braketime:0>2 waits 8.55
 impuls off, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v1.fb:-9>191 waits 200.55
 impuls off, controlled.braking force -9, ai brakingforceincrease(2): IncBrake braketime:0>2 v1.fb:-9>191 waits 200.55
-impuls off, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-impuls off, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+impuls off, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+impuls off, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 impuls off, controlled.braking force -9, human brakingforceincrease(0): waits 14
 impuls off, controlled.braking force -9, human brakingforceincrease(2): waits 14
-impuls on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 0
-impuls on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 0
+impuls on, controlled.braking force -9, ai brakingforcedecrease(0): DecBrake waits 8.55
+impuls on, controlled.braking force -9, ai brakingforcedecrease(2): DecBrake waits 8.55
 impuls on, controlled.braking force -9, ai brakingforceincrease(0): IncBrake v1.fb:-9>191 waits 200.55
 impuls on, controlled.braking force -9, ai brakingforceincrease(2): IncBrake v1.fb:-9>191 waits 200.55
-impuls on, controlled.braking force -9, human brakingforcedecrease(0): waits 0
-impuls on, controlled.braking force -9, human brakingforcedecrease(2): waits 0
+impuls on, controlled.braking force -9, human brakingforcedecrease(0): waits 8.55
+impuls on, controlled.braking force -9, human brakingforcedecrease(2): waits 8.55
 impuls on, controlled.braking force -9, human brakingforceincrease(0): waits 14
 impuls on, controlled.braking force -9, human brakingforceincrease(2): waits 14
 impuls off, occupied.no pipe lock, ai trainbrakesetpipeunlock(0): done
@@ -4317,12 +4317,12 @@ impuls on, occupied.both, no alert yet, ai shpsystemreset(0): v0.security:999,0,
 impuls on, occupied.both, no alert yet, human securitysystemreset(0): waits 0
 impuls on, occupied.both, no alert yet, human shpsystemreset(0): waits 0
 impuls off, trainman, ai couplingadapterattach(0): attach_coupler_adapter(v0,0,false) waits 0
-impuls off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 0
+impuls off, trainman, ai couplingadapterattach(1): attach_coupler_adapter(v0,1,false) waits 1
 impuls off, trainman, ai couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 impuls off, trainman, ai couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 impuls off, trainman, ai headcodepc5(0): RaLightsSet(v3,-1,98) waits 0
 impuls off, trainman, human couplingadapterattach(0): waits 0
-impuls off, trainman, human couplingadapterattach(1): waits 0
+impuls off, trainman, human couplingadapterattach(1): waits 1
 impuls off, trainman, human couplingadapterremove(0): remove_coupler_adapter(v0,0) done
 impuls off, trainman, human couplingadapterremove(1): remove_coupler_adapter(v0,1) done
 impuls off, trainman, human headcodepc5(0): is_connected(v3,v0,4) RaLightsSet(v3,-1,98) waits 0
@@ -4516,22 +4516,22 @@ impuls off shpsystemreset(0) given: 00000000000000000000000000000000000000000000
 impuls off shpsystemreset(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000
 impuls off couplingadapterattach(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
 impuls off couplingadapterattach(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-impuls off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
-impuls off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010010000000000000000
+impuls off couplingadapterattach(1) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
+impuls off couplingadapterattach(1) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000
 impuls off couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 impuls off couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-impuls off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+impuls off couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 impuls off couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 impuls off secondcontrollersetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 impuls off secondcontrollersetzero(0) kept:  ...............................................................................................................................................................................................................
 impuls off tractiveforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
-impuls off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+impuls off tractiveforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off tractiveforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000001100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off tractiveforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000001100001101010000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforcedecrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-impuls off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+impuls off brakingforcedecrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforcedecrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
-impuls off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000
+impuls off brakingforcedecrease(2) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000110000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforceincrease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforceincrease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforceincrease(2) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -4540,8 +4540,8 @@ impuls off brakingforcesetzero(0) given: 000000000000000000000000000000000000000
 impuls off brakingforcesetzero(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 impuls off brakingforcelap(0) kept:  ...............................................................................................................................................................................................................
-impuls off independentbrakeapply(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
-impuls off independentbrakeapply(0) kept:  ...............................................................................................................................................................................................................
+impuls off independentbrakeapply(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000
+impuls off independentbrakeapply(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000
 impuls off independentbrakerelease(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off independentbrakerelease(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off antislip(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001110000000000000000000000000000000000000000000000000000000
@@ -4746,11 +4746,11 @@ impuls on shpsystemreset(0) given: 111111111111111111111111111111111111111111111
 impuls on shpsystemreset(0) kept:  ...............................................................................................................................................................................................................
 impuls on couplingadapterattach(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
 impuls on couplingadapterattach(0) kept:  ...............................................................................................................................................................................................................
-impuls on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111111
+impuls on couplingadapterattach(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111011111111111111111
 impuls on couplingadapterattach(1) kept:  ...............................................................................................................................................................................................................
 impuls on couplingadapterremove(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
 impuls on couplingadapterremove(0) kept:  ...............................................................................................................................................................................................................
-impuls on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111
+impuls on couplingadapterremove(1) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110111111111111111
 impuls on couplingadapterremove(1) kept:  ...............................................................................................................................................................................................................
 impuls on secondcontrollersetzero(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111101111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 impuls on secondcontrollersetzero(0) kept:  ...............................................................................................................................................................................................................
@@ -4770,8 +4770,8 @@ impuls on brakingforcesetzero(0) given: 1111111111111111111111111111111111111111
 impuls on brakingforcesetzero(0) kept:  ...............................................................................................................................................................................................................
 impuls on brakingforcelap(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 impuls on brakingforcelap(0) kept:  ...............................................................................................................................................................................................................
-impuls on independentbrakeapply(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
-impuls on independentbrakeapply(0) kept:  ...............................................................................................................................................................................................................
+impuls on independentbrakeapply(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000
+impuls on independentbrakeapply(0) kept:  000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011000000000000000000000000000000000000000000000000000000000000000000000
 impuls on independentbrakerelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111000111111111111111111111111111111111111111111111111111111111111111111111
 impuls on independentbrakerelease(0) kept:  ...............................................................................................................................................................................................................
 impuls on antislip(0) given: 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001110000000000000000000000000000000000000000000000000000000
