@@ -38,11 +38,11 @@ public:
     // maintenance method, called when the mode is deactivated
     void exit() override;
     // input handlers
-    void on_key( int const Key, int const Scancode, int const Action, int const Mods ) override { ; }
-    void on_cursor_pos( double const Horizontal, double const Vertical ) override { ; }
-    void on_mouse_button( int const Button, int const Action, int const Mods ) override { ; }
-	void on_scroll( double const Xoffset, double const Yoffset ) override { ; }
-	void on_window_resize( int w, int h ) override { ; }
-    void on_event_poll() override { ; }
+    void on_key( int const Key, int const Scancode, int const Action, int const Mods ) override { /* no input while loading */ }
+    void on_cursor_pos( double const Horizontal, double const Vertical ) override { /* no input while loading */ }
+    void on_mouse_button( int const Button, int const Action, int const Mods ) override { /* no input while loading */ }
+	void on_scroll( double const Xoffset, double const Yoffset ) override { /* no input while loading */ }
+	void on_window_resize( int w, int h ) override { /* no input while loading */ }
+    void on_event_poll() override { /* no input while loading */ }
     bool is_command_processor() const override;
 };

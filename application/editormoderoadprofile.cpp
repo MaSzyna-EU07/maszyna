@@ -972,8 +972,9 @@ template <typename View, typename Sample> void forget_gone_road(View &view, Samp
 // the nodes of the graph at the points
 template <typename View> void select_nodes_at(View &view, std::vector<glm::dvec3> const &Points)
 {
-	for (std::size_t i = 0; i < view.selected.size(); ++i)
-		view.selected[i] = std::any_of(Points.begin(), Points.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
+	auto const count{view.selected.size()};
+	for (std::size_t i = 0; i < count; ++i)
+		view.selected[i] = std::ranges::any_of(Points, [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
 }
 
 // points selected in the view: the nodes of the graph with them; a point of another road: the window goes to it
@@ -981,7 +982,7 @@ template <typename View, typename Sample> void sync_road_points(View &view, std:
 {
 	view.synced = Points;
 	select_nodes_at(view, Points);
-	if (Points.empty() || std::any_of(view.selected.begin(), view.selected.end(), [](char const Selected) { return Selected != 0; }))
+	if (Points.empty() || std::ranges::any_of(view.selected, [](char const Selected) { return Selected != 0; }))
 		return;
 	auto const ends{editor_road::ends_at(Points.front())};
 	if (false == ends.empty() && ends.front().road != view.road)
@@ -1153,7 +1154,8 @@ template <typename View, typename Commit> bool drop_profile_nodes(View &view, fl
 		return false;
 	auto heights{profile.heights};
 	auto grades{profile.grades};
-	for (std::size_t i = 0; i < heights.size(); ++i)
+	auto const count{heights.size()};
+	for (std::size_t i = 0; i < count; ++i)
 		if (view.selected[i] != 0)
 			heights[i] += offset;
 	moved_grades(profile, heights, view.selected, grades);
@@ -1177,8 +1179,9 @@ template <typename View, typename Select> void profile_box(View &view, ImDrawLis
 	auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
 	if (false == io.KeyShift)
 		std::ranges::fill(view.selected, 0);
+	auto const count{view.node_runs.size()};
 	if (false == tiny)
-		for (std::size_t i = 0; i < view.node_runs.size(); ++i)
+		for (std::size_t i = 0; i < count; ++i)
 		{
 			auto const p{Frame.at(view.node_runs[i], view.node_heights[i])};
 			// across the run is enough: a box over a stretch takes all its nodes, whatever their heights

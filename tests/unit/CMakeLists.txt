@@ -27,8 +27,11 @@ add_executable(${UNIT_TESTS_NAME}
 	freed_memory.cpp
 	# the signals of the scenery, writing to an output of the test (test_signal_table.cpp)
 	"${CMAKE_SOURCE_DIR}/simulation/signals.cpp"
-	# the messages of the network as they come from another machine (test_network_message.cpp)
+	# the messages of the network as they come from another machine (test_network_message.cpp), and what the server takes of a
+	# client (test_network_server.cpp), also through sockets of this machine (test_network_tcp.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
+	"${CMAKE_SOURCE_DIR}/network/network.cpp"
+	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
@@ -101,6 +104,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the view the controls are picked along with a vr headset
+	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
+	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand
+	"${CMAKE_SOURCE_DIR}/vr/handpose.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
