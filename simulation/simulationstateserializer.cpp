@@ -59,6 +59,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world/RailProfileFile.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
@@ -1335,6 +1336,21 @@ storedListing( std::vector<std::string> const &Sources, std::vector<world_source
     return listed;
 }
 
+// the profiles of the rails read from their texts go into their files of the binary form (world/RailProfileFile.h), so that the tracks
+// get them where the texts aren't there
+void
+writeRailProfiles() {
+
+    world_source::write_counts counts;
+    for( auto const &[ name, points ] : rail_profile::Noted() ) {
+        auto const path { rail_profile::StoredName( Global.asCurrentSceneryPath, name ) };
+        if( auto const failure { world_source::StorePacked( FileOnDiskToWrite( path ), rail_profile::Pack( points ), counts ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}", failure ) );
+        }
+    }
+    WriteLog( std::format( "World source: the profiles of the rails stored: {} written, {} as they were", counts.written, counts.kept ) );
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file. a file that isn't there keeps the stored file it has
 void
@@ -1482,6 +1498,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        writeRailProfiles();
         writeStoredScenario( Loading, result.packages );
     }
 }
@@ -1655,6 +1672,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const storedonly { stored_scenario_only( Scenariofile ) };
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
     cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
+    // and so a profile of the rails whose text isn't there
+    rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };

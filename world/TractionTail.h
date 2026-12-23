@@ -123,8 +123,8 @@ writeEnds( std::ostream &Output, traction_tail const &Tail ) {
 
 } // namespace traction_tail_detail
 
-// czyta dopiski do "endtraction" włącznie; Origin: przesunięcie punktów (origin scenerii)
-inline void
+// czyta dopiski do "endtraction" włącznie; Origin: przesunięcie punktów (origin scenerii). false where the words end before endtraction
+inline bool
 read_traction_tail( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Tail ) {
     auto token { Parser.getToken<std::string>() };
     while( false == token.empty() && token != "endtraction" ) {
@@ -133,6 +133,7 @@ read_traction_tail( cParser &Parser, glm::dvec3 const &Origin, traction_tail &Ta
         }
         token = Parser.getToken<std::string>();
     }
+    return false == token.empty();
 }
 
 // zapisuje dopiski w postaci, którą czyta read_traction_tail(), bez "endtraction"; każdy zakończony spacją
