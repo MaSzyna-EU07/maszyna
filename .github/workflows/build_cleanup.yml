@@ -16,6 +16,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.event.ref }}
+        # the tag as the publish job of build_bin.yml chooses it; only the release of this very branch is deleted
+        # (feat/x and feat-x share a tag, and no other branch ever takes build-master or build-staging)
         run: |
-          slug="$(printf '%s' "$BRANCH" | tr '/ ' '--' | tr -cd '[:alnum:]._-')"
-          gh release delete "build-$slug" --yes --cleanup-tag || true
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$'; then
+            echo "The branch name has no release tag."
+            exit 0
+          fi
+          tag="build-${BRANCH//\//-}"
+          if ! name="$(gh release view "$tag" --json name --jq .name 2>/dev/null)"; then
+            echo "No release $tag."
+            exit 0
+          fi
+          if [ "$name" != "Build: $BRANCH" ]; then
+            echo "The release $tag is the build of another branch ($name), kept."
+            exit 0
+          fi
+          gh release delete "$tag" --yes --cleanup-tag
