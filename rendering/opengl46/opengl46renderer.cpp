@@ -2734,7 +2734,8 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 
 		// projection
 		auto zfar  = ( Zfar  > 1.f ? Zfar : Config.draw_range * Zfar );
-		auto const znear = ( Znear > 1.f ? Znear : Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor);
+		auto const relativeznear = ( Znear > 0.f ? Znear * zfar : 0.1f * Global.ZoomFactor );
+		auto const znear = ( Znear > 1.f ? Znear : relativeznear );
 		if (EditorModeFlag && Viewport.main)
 			zfar = editor_track_view_range(zfar, true);
 		Config.znear = znear;
@@ -4206,10 +4207,8 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 	// the draws without the alpha test first, then the ones with it, one program each
 	for( auto prepassclass = 1; prepassclass <= 2; ++prepassclass ) {
 		auto &program { prepassclass == 1 ? *m_prepass_shader : *m_prepass_alpha_shader };
-		auto *multidrawprogram {
-			m_indirectmultidraw ?
-				( prepassclass == 1 ? m_prepass_multidraw_shader.get() : m_prepass_alpha_multidraw_shader.get() ) :
-				nullptr };
+		auto *const classprogram { prepassclass == 1 ? m_prepass_multidraw_shader.get() : m_prepass_alpha_multidraw_shader.get() };
+		auto *multidrawprogram { m_indirectmultidraw ? classprogram : nullptr };
 		auto bound { false };
 		for( std::size_t index = 0; index < count; ) {
 			texture_handle texture;
@@ -4338,12 +4337,10 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 		// the materials with a vertex shader of their own are drawn one by one, with it (Bind_Material_Shadow())
 		auto const ownvertex = [ this ]( material_handle const Material ) {
 			return ( false == m_cubeshadows ) && ( Material_Shadow_Program( Material, Indirect_Shadow_Texture( Material ) != null_handle ) != nullptr ); };
-		if( auto *multidrawprogram {
-				( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ?
-					( m_cubeshadows ?
-						m_localshadows.multidraw_program( texture != null_handle ) :
-						( texture != null_handle ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get() ) ) :
-					nullptr };
+		auto const shadowprogram = [ this ]( bool const Alpha ) {
+			if( m_cubeshadows ) { return m_localshadows.multidraw_program( Alpha ); }
+			return Alpha ? m_alpha_shadow_multidraw_shader.get() : m_shadow_multidraw_shader.get(); };
+		if( auto *multidrawprogram { ( m_indirectmultidraw && ( false == ownvertex( draw.material ) ) ) ? shadowprogram( texture != null_handle ) : nullptr };
 			multidrawprogram != nullptr ) {
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test
 			auto last { index + 1 };
