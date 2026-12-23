@@ -19,12 +19,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldload.h"
+#include "world/worldsourcerecord.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <limits>
+#include <span>
 #include <sstream>
 
 namespace scenario_values {
@@ -244,7 +247,7 @@ Time TimeOf(world_load::Fields &fields) {
 	values.hour = clockOf(fields.Integer());
 	values.minute = clockOf(fields.Integer());
 	// the sunrise and the sunset of old
-	for (auto old{fields.Count()}; old > 0; --old)
+	for (auto old{fields.Count()}; old > 0 && false == fields.Failed(); --old)
 		static_cast<void>(fields.Text());
 	return values;
 }
@@ -269,7 +272,7 @@ Lua LuaOf(world_load::Fields &fields) {
 }
 
 void PassOldOf(world_load::Fields &fields) {
-	for (auto words{fields.Count()}; words > 0; --words)
+	for (auto words{fields.Count()}; words > 0 && false == fields.Failed(); --words)
 		static_cast<void>(fields.Text());
 }
 
@@ -347,20 +350,30 @@ TrainsetRecord TrainsetOf(world_load::Fields &fields) {
 	record.reversed = fields.Flag();
 	// the line of each vehicle from that of the trainset: the line ends ahead of it
 	auto lines{passLead(fields)};
-	for (auto vehicles{fields.Count()}; vehicles > 0; --vehicles) {
+	for (auto vehicles{fields.Count()}; vehicles > 0 && false == fields.Failed(); --vehicles) {
 		record.vehicles.push_back(memberOf(fields, lines));
 		record.lines.push_back(lines);
 	}
 	passLead(fields);
 	if (fields.Present()) {
 		auto &assignment{record.assignment.emplace()};
-		for (auto texts{fields.Count()}; texts > 0; --texts) {
+		for (auto texts{fields.Count()}; texts > 0 && false == fields.Failed(); --texts) {
 			std::string language{fields.Lowered()};
 			assignment.texts.emplace_back(std::move(language), std::string{fields.Text()});
 		}
 	}
 	passLead(fields);
 	return record;
+}
+
+std::string ConfigText(std::span<config_setting const> const settings) {
+	std::string words;
+	for (auto const &setting : settings) {
+		words += std::format("{}\n", world_source_record::Quoted(setting.key));
+		for (auto const &value : setting.values)
+			words += std::format("{}\n", world_source_record::Quoted(value));
+	}
+	return words;
 }
 
 } // namespace scenario_values

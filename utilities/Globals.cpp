@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 
 #include "simulation/simulation.h"
+#include "simulation/scenariovalues.h"
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
 #include "vehicle/snowwake.h"
@@ -2204,13 +2205,7 @@ void global_settings::ConfigParseScenery(std::span<config_setting const> const S
     std::optional<ini_only_settings> const inionly{std::in_place, *this};
     // the keys and their values in their order, the words of the block: a key reads the words after it whichever setting of the record
     // holds them, as it reads them in the block
-    std::string words;
-    for (auto const &setting : Settings)
-    {
-        words += std::format("{}\n", setting.key);
-        for (auto const &value : setting.values)
-            words += std::format("{}\n", value);
-    }
+    auto const words{scenario_values::ConfigText(Settings)};
     cParser parser{words, cParser::buffer_TEXT};
     parseKeys(*this, parser);
     restoreIniOnly(*this, inionly);

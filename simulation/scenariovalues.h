@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -19,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/vec3.hpp>
 
 class cParser;
+struct config_setting;
 namespace world_load {
 class Fields;
 }
@@ -156,5 +158,10 @@ struct TrainsetRecord {
 	friend bool operator==(TrainsetRecord const &, TrainsetRecord const &) = default;
 };
 TrainsetRecord TrainsetOf(world_load::Fields &fields);
+
+// config: the words of the block as its record holds them (world_source_scenario::ConfigType()), the keys and their values in
+// their order, each word quoted where the block had it quoted (a space, a ';' or a comment in it; the record takes a value starting with
+// a letter for a key): what the parser of eu07.ini reads (global_settings::ConfigParseScenery())
+std::string ConfigText(std::span<config_setting const> settings);
 
 } // namespace scenario_values

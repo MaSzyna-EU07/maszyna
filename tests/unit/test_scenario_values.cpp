@@ -10,9 +10,12 @@
 #include "world/worldsourcescenario.h"
 
 #include <array>
+#include <cstdint>
 #include <random>
 #include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 // the values of the statements of a scenario (simulation/scenariovalues.h) are the same whether the loader takes them from the text or
 // from the fields of the record of the statement (world/worldload.h), and applied, they make the same state
@@ -236,4 +239,82 @@ TEST_CASE("a trainset gives the same header, vehicles and assignment from its te
 	REQUIRE(record.assignment->texts.size() == 2);
 	// the assignment keeps its letters
 	CHECK(record.assignment->texts[0].second == "Jedz do Krakowa");
+}
+
+TEST_CASE("a config block gives the parser of eu07.ini the same words from its text and from its record") {
+	// the values quoted in the block: one with a space, one with ';' and one with '//', which unquoted the parser would split, end or take
+	// for a comment
+	std::string const statement{R"(config sound.hrtf.profile "Default HRTF" sound.resampler "Cubic;x" sound.openal.renderer "OpenAL//Soft" endconfig)"};
+	// the words global_settings::ConfigParse() reads of the block, to its end word
+	std::vector<std::string> fromText;
+	statement_text text{statement};
+	for (auto word{text.parser.getToken<std::string>(false)}; false == word.empty() && word != "endconfig"; word = text.parser.getToken<std::string>(false))
+		fromText.push_back(word);
+	CHECK(fromText == std::vector<std::string>{"sound.hrtf.profile", "Default HRTF", "sound.resampler", "Cubic;x", "sound.openal.renderer", "OpenAL//Soft"});
+	// the settings as world_load::ReadConfigRecord() reads them from the fields of the record, and the words
+	// global_settings::ConfigParseScenery() gives the same parser of them
+	auto const settings{fromRecord(world_source_scenario::ConfigType(), statement, [](world_load::Fields &fields) {
+		std::vector<config_setting> read;
+		for (auto count{fields.Count()}; count > 0 && false == fields.Failed(); --count) {
+			auto &setting{read.emplace_back()};
+			setting.key = fields.Text();
+			for (auto values{fields.Count()}; values > 0 && false == fields.Failed(); --values)
+				setting.values.emplace_back(fields.Text());
+		}
+		return read;
+	})};
+	cParser parser{scenario_values::ConfigText(settings), cParser::buffer_TEXT};
+	std::vector<std::string> fromRecordWords;
+	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false))
+		fromRecordWords.push_back(word);
+	CHECK(fromRecordWords == fromText);
+}
+
+TEST_CASE("a count of a scenario record past its bytes ends where the bytes do") {
+	using namespace scenario_values;
+	constexpr std::uint32_t counted{0xFFFFFFFF};
+	{
+		// time 8:05, then sunrise and sunset words counted past the end
+		world_source_binary::FieldWriter writer;
+		writer.U8(0);
+		writer.U64(8);
+		writer.U8(0);
+		writer.U64(5);
+		writer.U32(counted);
+		auto const bytes{writer.Bytes()};
+		world_load::Fields fields{bytes};
+		auto const values{TimeOf(fields)};
+		CHECK(fields.Failed());
+		CHECK(values.hour == 8);
+	}
+	{
+		world_source_binary::FieldWriter writer;
+		writer.U32(counted);
+		auto const bytes{writer.Bytes()};
+		world_load::Fields fields{bytes};
+		PassOldOf(fields);
+		CHECK(fields.Failed());
+	}
+	{
+		// a trainset's header, then its vehicles counted past the end
+		world_source_binary::FieldWriter writer;
+		for (std::string_view const word : {"train", "t1"}) {
+			writer.U8(0);
+			writer.Text(word);
+		}
+		for (auto number{0}; number < 2; ++number) {
+			writer.U8(0); // a number: its digits and exponent as varints of 0
+			writer.U8(0);
+			writer.U8(0);
+		}
+		writer.U8(0); // not reversed
+		writer.U8(0);
+		writer.U8(0); // no lead
+		writer.U32(counted);
+		auto const bytes{writer.Bytes()};
+		world_load::Fields fields{bytes};
+		auto const record{TrainsetOf(fields)};
+		CHECK(fields.Failed());
+		CHECK(record.vehicles.size() <= 1);
+	}
 }
