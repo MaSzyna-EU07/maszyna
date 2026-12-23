@@ -3365,7 +3365,7 @@ class PieceSpans
 				continue;
 			}
 			for (std::size_t j = 0; j < count; ++j)
-				spans.emplace_back(i, e.length * j / count, e.length * (j + 1) / count);
+				spans.emplace_back(i, e.length * static_cast<double>(j) / static_cast<double>(count), e.length * static_cast<double>(j + 1) / static_cast<double>(count));
 			if (lead.has_value())
 			{
 				extendBack(spans[spans.size() - count], *lead);
@@ -4872,7 +4872,7 @@ class ArcsFitter
 			double sum{0.0};
 			int inside{0};
 			for (auto const &[chainage, curvature] : curvatures)
-				if (chainage >= from + span * j && chainage < from + span * (j + 1))
+				if (chainage >= from + span * static_cast<double>(j) && chainage < from + span * static_cast<double>(j + 1))
 				{
 					sum += curvature;
 					++inside;

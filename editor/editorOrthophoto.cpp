@@ -2318,8 +2318,8 @@ bool drawGrid(OverlayTarget const &Target, TilePlane const &Plane, TileHeights c
 		for (int i = 0; i < side; ++i)
 		{
 			auto const index = static_cast<std::size_t>(j) * side + i;
-			float const u = i * segmentsize;
-			float const v = j * segmentsize;
+			float const u = static_cast<float>(i) * segmentsize;
+			float const v = static_cast<float>(j) * segmentsize;
 			glm::vec4 const position = Plane.at(u, v, Heights.at(i, j));
 			points[index] = {position, {u, v}};
 			codes[index] = beyondSides(position);

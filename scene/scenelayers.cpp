@@ -685,7 +685,7 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 
 	// the include directive goes after the last file included by the parent ahead of the scenario initialization,
 	// so the scenery files stay ahead of what follows them in a scenario, like the vehicles
-	auto anchor{null_handle};
+	layer_handle anchor{null_handle};
 	std::streamoff anchorend{-1};
 	auto const &init{layer(Parent).init};
 	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)

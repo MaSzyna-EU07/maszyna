@@ -409,7 +409,7 @@ basic_cell::Stretch( shape_node &Shape ) {
     // re-calculate cell radius, in case shape geometry extends outside the cell's boundaries
     m_area.radius = std::max<float>(
         m_area.radius,
-	    glm::length( m_area.center - Shape.data().area.center ) + Shape.radius() );
+	    static_cast<float>( glm::length( m_area.center - Shape.data().area.center ) + Shape.radius() ) );
 }
 
 // adds provided shape to the cell
@@ -721,13 +721,13 @@ basic_cell::find( glm::dvec3 const &Point, float const Radius, bool const Onlyco
             }
             if( false == Findbycoupler ) {
                 // basic search, checks vehicles' center points
-                distance = glm::length2( glm::dvec3{ vehicle->GetPosition() } - Point );
+                distance = static_cast<float>( glm::length2( glm::dvec3{ vehicle->GetPosition() } - Point ) );
             }
             else {
                 // alternative search, checks positions of vehicles' couplers
-                distance = std::min(
+                distance = static_cast<float>( std::min(
                     glm::length2( glm::dvec3{ vehicle->HeadPosition() } - Point ),
-                    glm::length2( glm::dvec3{ vehicle->RearPosition() } - Point ) );
+                    glm::length2( glm::dvec3{ vehicle->RearPosition() } - Point ) ) );
             }
             if( distance > distancecutoff
              || distance > leastdistance ){
@@ -802,7 +802,7 @@ basic_cell::find( glm::dvec3 const &Point, TTraction const *Other, int const Cur
          || traction->fResistance[endpoint] < 0.0 ) {
             continue;
         }
-        distance = glm::length2( traction->location() - Point );
+        distance = static_cast<float>( glm::length2( traction->location() - Point ) );
         if( distance < distancenearest ) {
             std::tie( tractionnearest, endpointnearest, distancenearest ) = std::tie( traction, endpoint, distance );
         }
@@ -958,7 +958,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 	for (auto *path : m_paths) {
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
-		float dist2 = glm::distance2(ep, pos);
+		float dist2 = static_cast<float>(glm::distance2(ep, pos));
 		if (dist2 < minDistance) {
 			point = ep;
 			minDistance = dist2;
@@ -3189,7 +3189,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     }
     WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
         Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
-        summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+        static_cast<double>( summary.bytes ) / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
     WriteLog( std::format( "Height layer: \"{}\" stands for the shared file \"{}\"", Filename, shared ) );
     return HeightsStored::written;
 }
