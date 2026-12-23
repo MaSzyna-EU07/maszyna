@@ -415,7 +415,7 @@ std::string title(package_tool::Window const &window) {
 	if (false == window.HasDocument())
 		return "eu07-package";
 	auto const &document{window.CurrentDocument()};
-	return std::format("{}{} - eu07-package", document.Dirty() ? "* " : "", utf8(document.Path().filename()));
+	return std::format("{}{} - eu07-package", window.Changed() ? "* " : "", utf8(document.Path().filename()));
 }
 
 // the program ends on an exception: what it was, and where the text not saved is kept

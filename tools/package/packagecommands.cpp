@@ -229,16 +229,30 @@ void checkText(std::string const &name, std::string text, ScriptReport &report) 
 
 // a file of statements, or one of the source of the world format, by the text it stands for (eu07-package cat)
 void checkFile(fs::path const &path, ScriptReport &report) {
+	auto const unreadable{[&path, &report](std::string_view const reason) {
+		++report.unreadable;
+		report.text += std::format("{}: error: it can't be read: {}\n", PathText(path), reason);
+	}};
 	if (path.extension() != ".eu07") {
 		std::ifstream file{path, std::ios_base::binary};
+		if (false == file.is_open()) {
+			unreadable("the file can't be opened");
+			return;
+		}
 		std::string bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 		++report.files;
 		checkText(PathText(path), IsDataUtf8(bytes) ? std::move(bytes) : Cp1250ToUtf8(bytes), report);
 		return;
 	}
 	Document document;
-	if (false == document.Open(path).empty())
+	if (auto const failure{document.Open(path)}; false == failure.empty()) {
+		unreadable(failure);
 		return;
+	}
+	if (false == document.Problem().empty()) {
+		unreadable(document.Problem());
+		return;
+	}
 	if (document.HoldsScript()) {
 		++report.files;
 		checkText(PathText(path), document.NodeText(document.Nodes().back()), report);
@@ -274,7 +288,9 @@ int checkCommand(std::vector<std::string> const &arguments, std::ostream &out, s
 		return fail(errors, std::format("\"{}\" isn't there", PathText(path)));
 	auto const report{CheckScripts(path)};
 	out << report.text << std::format("files: {}, errors: {}, warnings: {}, notes: {}\n", report.files, report.errors, report.warnings, report.notes);
-	return report.errors == 0 ? 0 : 1;
+	if (report.unreadable > 0)
+		out << std::format("not read: {}\n", report.unreadable);
+	return report.errors == 0 && report.unreadable == 0 ? 0 : 1;
 }
 
 int censusCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
@@ -402,6 +418,10 @@ ScriptReport CheckScripts(fs::path const &path) {
 	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
 		if (entry->is_regular_file(error) && isChecked(entry->path()))
 			checkFile(entry->path(), report);
+	}
+	if (error) {
+		++report.unreadable;
+		report.text += std::format("{}: error: its files can't all be listed: {}\n", PathText(path), error.message());
 	}
 	return report;
 }

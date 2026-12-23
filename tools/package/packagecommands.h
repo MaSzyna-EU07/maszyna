@@ -43,6 +43,8 @@ std::string UnregisterAssociation();
 // script of the window is (Script): a line of each, <file>:<line>:<column>: error|warning|note: <message>. the number of the errors
 struct ScriptReport {
 	std::size_t files{0};
+	// those which couldn't be read, not among the files checked
+	std::size_t unreadable{0};
 	std::size_t errors{0};
 	std::size_t warnings{0};
 	std::size_t notes{0};

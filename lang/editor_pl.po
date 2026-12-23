@@ -33148,4 +33148,12 @@ msgctxt "eu07-package"
 msgid "What you haven't saved is kept as text in the file {}"
 msgstr "To, czego nie zapisano, jest jako tekst w pliku {}"
 
+msgctxt "eu07-package"
+msgid "the script"
+msgstr "skrypt"
+
+msgctxt "eu07-package"
+msgid "the text typed in the script can't be taken"
+msgstr "tekstu wpisanego w skrypcie nie da się przyjąć"
+
 # eu07-package: end

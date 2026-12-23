@@ -27,6 +27,7 @@ using world_source_record::Lowered;
 // a mark: /*<sign><number><sign> label */. the sign is no letter of a scenery
 constexpr char sign{'\x01'};
 constexpr std::string_view opening{"/*\x01"};
+static_assert(opening.size() == ShownScript::MarkOpening);
 // so many statements alike one after another are folded to one line
 constexpr std::size_t leastOfGroup{3};
 

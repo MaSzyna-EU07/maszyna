@@ -46,6 +46,8 @@ std::vector<std::string> ParameterNames(std::string_view text);
 
 class ShownScript {
 public:
+	// the length of what every mark opens with
+	static constexpr std::size_t MarkOpening{3};
 	struct Mark {
 		std::string label;
 		// what it stands for; of a heading, the text its fragment opens with which isn't shown

@@ -517,6 +517,17 @@ void ScriptView::changed() {
 	if (change.Empty())
 		return;
 	m_keptMark = false == m_shown.KeepsMarks(m_script.Text(), change);
+	// a mark taken away right ahead of another one: what both begin with was found the same, and what is gone ends with it
+	for (std::size_t back = 1; m_keptMark && back <= std::min({change.begin, change.removed.size(), ShownScript::MarkOpening}); ++back) {
+		auto const same{m_script.Text().substr(change.begin - back, back)};
+		if (false == change.inserted.empty() || false == change.removed.ends_with(same))
+			break;
+		ScriptChange moved{change.begin - back, same + change.removed.substr(0, change.removed.size() - back), {}};
+		if (m_shown.KeepsMarks(m_script.Text(), moved)) {
+			change = std::move(moved);
+			m_keptMark = false;
+		}
+	}
 	if (m_keptMark) {
 		// a part of a mark means nothing: the edit is taken back
 		replace({change.begin, change.inserted, change.removed});
@@ -667,6 +678,8 @@ void ScriptView::Draw(std::string const &kind, std::string const &name, bool con
 	drawParameters();
 	drawText(readOnly);
 	EndIsland();
+	// what was typed in this frame has moved the places of the problems, or taken them away
+	refreshProblems();
 	drawProblems(problems);
 }
 

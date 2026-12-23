@@ -1333,6 +1333,23 @@ std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, s
 	return pieces;
 }
 
+// the statements which stay text in a stored file: those of its pieces, and the words which begin none (a keyword mistyped), which the
+// pieces have as a comment (world_source_record::RecordPieces()) and the game would read no more
+std::vector<std::string> storedTexts(std::string const &bytes, std::string const &name) {
+	auto texts{textsOf(storedPieces(bytes, name), recordsOf(name))};
+	Script script;
+	script.SetText(bytes);
+	for (auto const &part : script.Parts()) {
+		if (part.shape == ScriptShape::loose && false == part.words.empty())
+			texts.push_back(wordsOf(script, part));
+	}
+	std::ranges::sort(texts);
+	// a piece may have such words as text too
+	auto const twice{std::ranges::unique(texts)};
+	texts.erase(twice.begin(), twice.end());
+	return texts;
+}
+
 } // namespace
 
 std::vector<std::string> const &Document::originalTexts() const {
@@ -1340,7 +1357,7 @@ std::vector<std::string> const &Document::originalTexts() const {
 		return *m_originalTexts;
 	std::vector<std::string> texts;
 	if (m_kind == FileKind::stored)
-		texts = textsOf(storedPieces(m_bytes, m_storedName), recordsOf(m_storedName));
+		texts = storedTexts(m_bytes, m_storedName);
 	else if (m_kind == FileKind::package) {
 		// of a package of texts those of the runs edited alone: the others would all have to be read for them
 		for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
@@ -1363,7 +1380,7 @@ bool Document::WasText(std::string_view const statement) const {
 std::vector<std::string> Document::NewTexts() const {
 	std::vector<std::string> texts;
 	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName))
-		texts = textsOf(storedPieces(*m_fileEdit, m_storedName), recordsOf(m_storedName));
+		texts = storedTexts(*m_fileEdit, m_storedName);
 	else if (m_kind == FileKind::package) {
 		for (auto const &[index, text] : m_runEdits)
 			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
@@ -1433,6 +1450,14 @@ std::vector<std::size_t> Document::RegionRuns(std::size_t const region) const {
 	return runs;
 }
 
+std::string Document::RegionReadOnly(std::size_t const region) const {
+	for (auto const run : RegionRuns(region)) {
+		if (auto reason{runReadOnly(run)}; false == reason.empty())
+			return reason;
+	}
+	return {};
+}
+
 std::vector<ScriptRun> Document::RegionScript(std::size_t const region) const {
 	std::vector<ScriptRun> runs;
 	auto const all{RegionRuns(region)};
@@ -1462,8 +1487,11 @@ std::string Document::EditRegionScript(std::size_t const region, std::vector<std
 		auto const now{NodeText(node)};
 		auto shown{now};
 		std::erase(shown, '\r');
-		if (shown == text)
+		if (shown == text) {
+			// what was refused of it before is taken back
+			m_refusedEdits.erase({node.type, node.index});
 			continue;
+		}
 		if (auto failure{Edit(node, WithLineEndsOf(now, text))}; false == failure.empty())
 			return failure;
 	}

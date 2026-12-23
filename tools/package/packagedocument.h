@@ -189,6 +189,8 @@ public:
 	// the runs of the region, by their places (Node::index)
 	std::vector<std::size_t> RegionRuns(std::size_t region) const;
 	std::string EditRegionScript(std::size_t region, std::vector<std::string> const &texts);
+	// why one of the runs of the region can't be edited, which its script can't be then either; empty where all can
+	std::string RegionReadOnly(std::size_t region) const;
 	// where the last word of the record is in the text of its run as the script has it, and the record which is at such a place
 	std::size_t ScriptPlace(std::size_t record) const;
 	std::optional<std::size_t> RecordAt(std::size_t run, std::size_t place) const;
