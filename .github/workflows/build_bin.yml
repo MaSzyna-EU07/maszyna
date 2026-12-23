@@ -201,7 +201,7 @@ jobs:
         shell: pwsh
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
-          & $pythonExe -m pip install --no-cache-dir Pillow
+          & $pythonExe -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
           & $pythonExe -c "from PIL import Image; print('Pillow:', Image.__version__)"
 
       - name: Show environment
@@ -1147,7 +1147,7 @@ jobs:
             "$PYTHON_HOME/lib/python${PYTHON_VERSION}/"
 
           "$PYTHON_HOME/bin/python" -m pip install --upgrade pip
-          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir Pillow
+          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
 
           "$PYTHON_HOME/bin/python" -c "from PIL import Image; print('Pillow:', Image.__version__)"
           
