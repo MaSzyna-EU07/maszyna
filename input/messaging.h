@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <span>
 #include <string>
+#include <string_view>
 #include "utilities/winheaders.h"
 
 class TDynamicObject;
@@ -43,12 +44,12 @@ void Navigate( std::string const &ClassName, UINT Msg, WPARAM wParam, LPARAM lPa
 // Message: the bytes of a DaneRozkaz as they came, possibly fewer than the whole of it
 void OnCommandGet( std::span<char const> Message );
 
-void WyslijEvent( const std::string &e, const std::string &d );
-void WyslijString( const std::string &t, int n );
-void WyslijWolny( const std::string &t );
+void WyslijEvent( std::string_view e, std::string_view d );
+void WyslijString( std::string_view t, int n );
+void WyslijWolny( std::string_view t );
 void WyslijNamiary( TDynamicObject const *Vehicle );
 void WyslijParam( int nr, int fl );
-void WyslijUszkodzenia( const std::string &t, char fl );
+void WyslijUszkodzenia( std::string_view t, char fl );
 void WyslijObsadzone(); // -> skladanie wielu pojazdow    
 
 } // multiplayer

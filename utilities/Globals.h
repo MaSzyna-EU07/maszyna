@@ -20,6 +20,9 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <ostream>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #ifdef WITH_UART
@@ -1168,23 +1171,23 @@ struct global_settings {
     float m_skyhuecorrection{ 0.5f };
 
 	// methods
-	void LoadIniFile( std::string asFileName );
+	void LoadIniFile( std::string const &asFileName );
 	void FinalizeConfig();
 	// the keys of eu07.ini. Source: where they come from, eu07.ini or a config block of a scenery, which doesn't change
 	// the settings only eu07.ini sets (utilities/inionlysettings.h)
 	void ConfigParse(cParser &parser, config_source Source = config_source::ini);
-	bool ConfigParseGeneral(cParser& Parser, const std::string& token);
-	bool ConfigParseAudio(cParser& Parser, const std::string& token);
-	bool ConfigParseAudioDevice(cParser& Parser, const std::string& token);
-	bool ConfigParseGraphics(cParser& Parser, const std::string& token);
-	bool ConfigParseInput(cParser& Parser, const std::string& token);
-	bool ConfigParseSimulation(cParser& Parser, const std::string& token);
-	bool ConfigParseUI(cParser& Parser, const std::string& token);
-	bool ConfigParsePython(cParser& Parser, const std::string& token);
+	bool ConfigParseGeneral(cParser& Parser, std::string_view token);
+	bool ConfigParseAudio(cParser& Parser, std::string_view token);
+	bool ConfigParseAudioDevice(cParser& Parser, std::string_view token);
+	bool ConfigParseGraphics(cParser& Parser, std::string_view token);
+	bool ConfigParseInput(cParser& Parser, std::string_view token);
+	bool ConfigParseSimulation(cParser& Parser, std::string_view token);
+	bool ConfigParseUI(cParser& Parser, std::string_view token);
+	bool ConfigParsePython(cParser& Parser, std::string_view token);
 	bool ConfigParseScriptScreens(cParser& Parser, std::string_view token);
-	bool ConfigParseNetwork(cParser& Parser, const std::string& token);
-	bool ConfigParseHardware(cParser& Parser, const std::string& token);
-	bool ConfigParseDebug(cParser& Parser, const std::string& token);
+	bool ConfigParseNetwork(cParser& Parser, std::string_view token);
+	bool ConfigParseHardware(cParser& Parser, std::string_view token);
+	bool ConfigParseDebug(cParser& Parser, std::string_view token);
 	bool ConfigParseTest(cParser& Parser, std::string_view Token);
 	bool ConfigParse_gfx( cParser &parser, std::string_view const Token );
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
@@ -1197,23 +1200,23 @@ struct global_settings {
         export_as_text( std::ostream &Output ) const;
     template <typename Type_>
     void
-        export_as_text( std::ostream &Output, std::string const Key, Type_ const &Value ) const;
+        export_as_text( std::ostream &Output, std::string_view const Key, Type_ const &Value ) const;
 };
 
 template <typename Type_>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, Type_ const &Value ) const {
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, Type_ const &Value ) const {
 
     Output << Key << " " << Value << "\n";
 }
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, std::string const &Value ) const;
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, std::string const &Value ) const;
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, bool const &Value ) const;
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, bool const &Value ) const;
 
 // the models of physics.collisions by their names in eu07.ini: new (the default, also for a name it doesn't know), old,
 // monitor

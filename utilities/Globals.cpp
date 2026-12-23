@@ -33,7 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string_view>
 
-void global_settings::LoadIniFile(std::string asFileName)
+void global_settings::LoadIniFile(std::string const &asFileName)
 {
 	// initialize season data in case the main config file doesn't
 	std::tm const tm = local_tm(std::time(nullptr));
@@ -344,7 +344,7 @@ glm::ivec2 global_settings::gfx_buffer_size(float const Scale) const
     return glm::max(glm::ivec2(glm::round(glm::vec2(fb_size) * scale)), glm::ivec2(1));
 }
 
-bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const token)
 {
     if (token == "sceneryfile")
     {
@@ -428,7 +428,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
     return false;
 }
 
-bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseAudio(cParser& Parser, std::string_view const token)
 {
     if (token == "soundenabled")
     {
@@ -521,7 +521,7 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
     return ConfigParseAudioDevice(Parser, token);
 }
 
-bool global_settings::ConfigParseAudioDevice(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseAudioDevice(cParser& Parser, std::string_view const token)
 {
     if (token == "sound.outputmode")
     {
@@ -580,7 +580,7 @@ bool global_settings::ConfigParseAudioDevice(cParser& Parser, const std::string&
     return false;
 }
 
-bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view const token)
 {
     if (token == "fieldofview")
     {
@@ -788,7 +788,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
     return false;
 }
 
-bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseInput(cParser& Parser, std::string_view const token)
 {
     if (token == "freefly")
     {
@@ -928,7 +928,7 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
     return false;
 }
 
-bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view const token)
 {
     // never matched, as the keys come lowercase (cParser::getTokens()), and left so on purpose: the value is in the eu07.ini of
     // players, and train_table::updateAsync() it would switch on isn't safe (the trains share the list of the sounds and the
@@ -1727,7 +1727,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     return false;
 }
 
-bool global_settings::ConfigParseUI(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseUI(cParser& Parser, std::string_view const token)
 {
     if (token == "uitextcolor")
     {
@@ -1841,7 +1841,7 @@ bool global_settings::ConfigParseScriptScreens(cParser& Parser, std::string_view
     return false;
 }
 
-bool global_settings::ConfigParsePython(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParsePython(cParser& Parser, std::string_view const token)
 {
     if (token == "python.enabled")
     {
@@ -1918,7 +1918,7 @@ bool global_settings::ConfigParsePython(cParser& Parser, const std::string& toke
     return false;
 }
 
-bool global_settings::ConfigParseNetwork(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseNetwork(cParser& Parser, std::string_view const token)
 {
     if (token == "network.server")
     {
@@ -1944,7 +1944,7 @@ bool global_settings::ConfigParseNetwork(cParser& Parser, const std::string& tok
     return false;
 }
 
-bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view const token)
 {
     if (token == "feedbackmode")
     {
@@ -2110,7 +2110,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
     return false;
 }
 
-bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const token)
 {
     if (token == "debugmode")
     {
@@ -4026,7 +4026,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, std::string const &Value ) const {
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, std::string const &Value ) const {
 
     if( Value.empty() ) { return; }
 
@@ -4038,7 +4038,7 @@ global_settings::export_as_text( std::ostream &Output, std::string const Key, st
     }
 }
 
-template <> void global_settings::export_as_text(std::ostream &Output, std::string const Key, bool const &Value) const
+template <> void global_settings::export_as_text(std::ostream &Output, std::string_view const Key, bool const &Value) const
 {
 
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";

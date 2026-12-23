@@ -46,7 +46,7 @@ namespace {
 
 // puts Text into the Room bytes at Destination with its terminating zero, cut to fit if it is longer; the length put
 std::size_t
-put_string( char *Destination, std::size_t const Room, std::string const &Text ) {
+put_string( char *Destination, std::size_t const Room, std::string_view const Text ) {
 
     auto const length { std::min( Text.size(), Room - 1 ) };
     std::memcpy( Destination, Text.data(), length );
@@ -270,7 +270,7 @@ OnCommandGet(std::span<char const> const Message)
 }
 
 void
-WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::string &d)
+WyslijEvent([[maybe_unused]] std::string_view const e, [[maybe_unused]] std::string_view const d)
 { // Ra: jeszcze do wyczyszczenia
 #ifdef _WIN32
     DaneRozkaz r;
@@ -286,12 +286,12 @@ WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::s
     cData.cbData = (DWORD)(12 + i + j); // 8+dwa liczniki i dwa zera kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + e + " sent" );
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, e ) );
 #endif
 }
 
 void
-WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char fl)
+WyslijUszkodzenia([[maybe_unused]] std::string_view const t, [[maybe_unused]] char fl)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
@@ -305,12 +305,12 @@ WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char f
 	cData.cbData = (DWORD)(11 + i); // 8+licznik i zero kończące
 	cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
+WyslijString([[maybe_unused]] std::string_view const t, [[maybe_unused]] int n)
 { // wysłanie informacji w postaci pojedynczego tekstu
 #ifdef _WIN32
     DaneRozkaz r;
@@ -323,12 +323,12 @@ WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
     cData.cbData = (DWORD)(10 + i); // 8+licznik i zero kończące
     cData.lpData = &r;
     Navigate( "TEU07SRK", WM_COPYDATA, (WPARAM)glfwGetWin32Window( Application.window() ), (LPARAM)&cData );
-	CommLog( Now() + " " + std::to_string(r.iComm) + " " + t + " sent");
+	CommLog( std::format( "{} {} {} sent", Now(), r.iComm, t ) );
 #endif
 }
 
 void
-WyslijWolny(const std::string &t)
+WyslijWolny(std::string_view const t)
 { // Ra: jeszcze do wyczyszczenia
     WyslijString(t, 4); // tor wolny
 }

@@ -154,7 +154,7 @@ class recorder_scope
 } // namespace
 
 // constructors
-cParser::cParser(std::string const &Stream, buffertype const Type, std::string Path, bool const Loadtraction, std::vector<std::string> Parameters, bool allowRandom)
+cParser::cParser(std::string const &Stream, buffertype const Type, std::string const &Path, bool const Loadtraction, std::vector<std::string> Parameters, bool allowRandom)
     : allowRandomIncludes(allowRandom), LoadTraction(Loadtraction), mPath(Path)
 {
 	// store to calculate sub-sequent includes from relative path
@@ -1185,7 +1185,7 @@ int cParser::getFullProgress() const
 		return progress;
 }
 
-std::size_t cParser::countTokens(std::string const &Stream, std::string Path)
+std::size_t cParser::countTokens(std::string const &Stream, std::string const &Path)
 {
 
 	return cParser(Stream, buffer_FILE, Path).count();
