@@ -188,7 +188,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "node 900 0 m model 1 2 3 none 3 endmodel\n"
+	                       "/$n Odd\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -201,7 +201,8 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("node model") == 1);
+	// words the loader passes over, which no type of records will take
+	CHECK(census.untyped.at("a word no statement begins with") == 2);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }

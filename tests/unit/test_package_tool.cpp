@@ -738,12 +738,13 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 	CHECK(census[".ctr"].records == 1);
 	CHECK(census.find(".txt") == census.end());
 
-	// a statement of no type of records yet: its words are left, and the exit code says so
-	write("maps/d.scm", "node -1 0 x model 0 0 0 0 m.t3d none endmodel\n");
+	// words the loader passes over on the line of a statement, which no type of records will take: they are left, and the exit code
+	// says so
+	write("maps/d.scm", "FirstInit /$n Odd\n");
 	census = package_tool::CountText(scratch.path);
-	CHECK(census[".scm"].words == 12);
-	CHECK(census[".scm"].left["node model"] == 1);
-	CHECK(package_tool::CensusText(census).ends_with("words left as text: 12\n"));
+	CHECK(census[".scm"].words == 2);
+	CHECK(census[".scm"].left["a word no statement begins with"] == 2);
+	CHECK(package_tool::CensusText(census).ends_with("words left as text: 2\n"));
 	CHECK(run({"census", path}) == 1);
 	CHECK(run({"census", path + "/missing"}) == 1);
 	CHECK(run({"census"}) == 2);
