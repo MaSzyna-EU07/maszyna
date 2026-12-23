@@ -238,7 +238,7 @@ void frog_command(std::istringstream &words)
 {
 	std::string name;
 	words >> name;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (switch_named(track, name))
 			frog_report(track);
 }
@@ -329,7 +329,7 @@ void beddump_command(std::istringstream &words)
 	words >> point.x >> point.z >> radius >> file;
 	std::ofstream output{file, std::ios_base::trunc};
 	auto triangles{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
 			continue;
@@ -376,10 +376,10 @@ int dump_track_rails(std::ofstream &output, TTrack const *track)
 	chunks += dump_chunks(output, track, track->Geometry2, track->eType == tt_Switch ? "rails2" : "bed", 's');
 	chunks += dump_chunks(output, track, track->GeometryCut1, "cut1", 't');
 	chunks += dump_chunks(output, track, track->GeometryCut2, "cut2", 't');
-	for (std::size_t i = 0; i < track->GeometryTreads.size(); ++i)
+	for (auto const &tread : track->GeometryTreads)
 	{
-		chunks += dump_chunks(output, track, track->GeometryTreads[i].geometry, "tread", 's');
-		chunks += dump_chunks(output, track, track->GeometryTreads[i].cuts, "treadcut", 't');
+		chunks += dump_chunks(output, track, tread.geometry, "tread", 's');
+		chunks += dump_chunks(output, track, tread.cuts, "treadcut", 't');
 	}
 	return chunks;
 }
@@ -492,7 +492,7 @@ void geomhash_command(std::istringstream &words)
 	std::uint64_t exacttotal{1469598103934665603ULL};
 	std::size_t vertices{0};
 	int tracks{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (false == rail_track_named(track, name))
 			continue;
@@ -888,7 +888,8 @@ space_rail make_space_rail(TTrack *Track, track_rails::rail_layout const &layout
 	each.path = path;
 	each.side = (right ? 1 : -1);
 	each.length = track_rails::path_segment(*Track, path).GetLength();
-	each.laidfrom = (Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1) ? track_rails::blade_length(*Track, path) : 0.0);
+	auto const bladed{Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1)};
+	each.laidfrom = (bladed ? track_rails::blade_length(*Track, path) : 0.0);
 	each.heel = heel;
 	each.size = Track->rail_dimensions();
 	each.line = &track_rails::rail_line(*Track, path, right, false);
@@ -899,8 +900,7 @@ space_rail make_space_rail(TTrack *Track, track_rails::rail_layout const &layout
 // the lines of the part from the nearer of its cuts
 space_lines lines_at(space_piece const &Part, double const S)
 {
-	auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))};
-	if (before)
+	if (auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))}; before)
 		return {&Part.before->starting.offsets, &Part.before->starting.extents, &Part.before->starting.inner};
 	if (Part.after != nullptr)
 		return {&Part.after->ending.offsets, &Part.after->ending.extents, &Part.after->ending.inner};
@@ -928,10 +928,8 @@ bool covers(space_rail const &Rail, double const D, double const L, double const
 // the parts near an obtuse crossing of either rail are designed to meet
 bool obtuse_near(space_piece const &Part, double const S)
 {
-	for (auto const *cut : {Part.before, Part.after})
-		if (cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3)
-			return true;
-	return false;
+	std::array const cuts{Part.before, Part.after};
+	return std::ranges::any_of(cuts, [S](auto const *cut) { return cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3; });
 }
 
 bool obtuse_at(space_rail const &Rail, double const D)
@@ -1042,8 +1040,7 @@ class space_beside
 			return;
 		if (distance < -1e8)
 			distance = track_rails::nearest_distance(*theirs.line, centre);
-		auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)};
-		if (distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
+		if (auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)}; distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
 			return;
 		if (theirs.track == ours.track && (theirs.side == ours.side && distance < theirs.heel + 0.1 || throwable(part)))
 			return;
@@ -1106,8 +1103,7 @@ class space_test
 
 	std::vector<space_rail> &rails_of(TTrack *Track)
 	{
-		auto found{rails.find(Track)};
-		if (found != rails.end())
+		if (auto const found{rails.find(Track)}; found != rails.end())
 			return found->second;
 		auto &result{rails[Track]};
 		auto const &layout{layouts.try_emplace(Track, Track->plan_rails(true)).first->second};
@@ -1311,7 +1307,7 @@ void railtime_command()
 	track_rails::forget();
 	auto const started{std::chrono::steady_clock::now()};
 	int tracks{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
 			continue;
@@ -1382,8 +1378,7 @@ void acute_report(TTrack const *track, track_rails::rail_crossing const &crossin
 	{
 		if (other.track != track || other.angle > track_rails::wide_angle || other.facing >= 0.0)
 			continue;
-		auto const there{crossing_point(crossing.track, other)};
-		if (glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
+		if (auto const there{crossing_point(crossing.track, other)}; glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
 			continue;
 		++partners;
 		noses += other.nose ? 1 : 0;
@@ -1400,7 +1395,7 @@ void crossings_command(std::istringstream &words)
 	auto const started{std::chrono::steady_clock::now()};
 	int tracks{0};
 	crossing_tally tally;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (false == rail_track_named(track, name))
 			continue;
@@ -1440,7 +1435,7 @@ void editor_mode::selftest_frogkey(std::istringstream &words)
 	}
 }
 
-editor_mode::selftest_result editor_mode::selftest_rails(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_rails(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "blade")

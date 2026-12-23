@@ -166,6 +166,9 @@ struct Type {
 	// the statements nest others or take any word past their head (the vehicles of a trainset, the parameters of an include, the text of
 	// a description): a word which begins a statement inside one doesn't mean its end word is missing (Make())
 	bool nestsStatements{false};
+	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
+	// (its checker reads the words so too)
+	bool wholeWords{false};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -307,6 +310,8 @@ std::string Make(Type const &type, std::string_view statement, std::string_view 
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
+// the first part of it: the fields alone, for a loader which makes its object of them
+std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 
@@ -342,6 +347,10 @@ enum class TextStart : std::uint8_t { part, file };
 // after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
 // file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
+// the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
+// their order): of a record from the start of its lead to past
+// the last word of its statement, so that an editor of the text finds its statements as the scan found them
+std::vector<Piece> RecordPieces(std::string_view text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view file = {});
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 

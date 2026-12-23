@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
+#include "tools/package/packageprefabview.h"
+#include "tools/package/packagerecordview.h"
 
 // the window of eu07-package, drawn with Dear ImGui over the whole viewport: the tree of the file on the left, the text of what is
 // selected in it on the right, with a search; the texts the document lets edit are edited there and saved with Ctrl+S. it draws only
@@ -53,6 +55,11 @@ public:
 	// the view of the events of a package in place of the tree and the text
 	void ShowEvents(bool show);
 	EventView &Events() { return m_eventView; }
+	// the view of the records of a package (the form of their fields), and of its prefabs, in place of the tree and the text
+	void ShowRecords(bool show);
+	RecordView &Records() { return m_recordView; }
+	void ShowPrefabs(bool show);
+	PrefabView &Prefabs() { return m_prefabView; }
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
@@ -105,10 +112,22 @@ private:
 	// where the panes end on the screen, above the status line
 	float m_panesBottom{0.f};
 
-	bool m_showEvents{false};
+	// what the window shows: the tree and the text, or a view of the package
+	enum class View { text, events, records, prefabs };
+	void showView(View view);
+	// another view asked for while a form isn't applied: the question whether to drop it
+	void requestView(View view);
+	void drawViewQuestion();
+	// the view whose edit isn't applied, empty if none is
+	std::string pendingView() const;
+	View m_view{View::text};
 	EventView m_eventView;
+	RecordView m_recordView;
+	PrefabView m_prefabView;
 
 	bool m_askClose{false};
+	std::optional<View> m_askedView;
+	bool m_askView{false};
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};

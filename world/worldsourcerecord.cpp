@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcescenario.h"
+#include "world/worldsourcesignal.h"
 #include "world/worldsourcetracks.h"
 #include "world/worldsourcescenery.h"
 #include "world/worldsourcecatenary.h"
@@ -278,6 +279,12 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 
 // the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
 // between them; of a type laying out its statements, as it lays them out
+// a word with ';' in it and nothing else the parser splits or reads otherwise (white space, a quote, a comment)
+bool splitAtSemicolonOnly(std::string_view const word) {
+	return word.find(';') != std::string_view::npos && word.find_first_of(" \t\r\n\"") == std::string_view::npos && word.find("//") == std::string_view::npos
+	       && word.find("/*") == std::string_view::npos;
+}
+
 std::string statementWords(Record const &record, std::span<std::uint32_t const> const lineEnds = {}) {
 	auto const *type{FindType(record.type)};
 	if (type != nullptr && type->LaidOut != nullptr)
@@ -295,7 +302,8 @@ std::string statementWords(Record const &record, std::span<std::uint32_t const> 
 				++breaks;
 			text.append(breaks > 0 ? breaks : 1, breaks > 0 ? '\n' : ' ');
 		}
-		text += Quoted(word);
+		// the ';' of a section split at the white space alone are the author's (Type::wholeWords): no quotes put around them
+		text += type->wholeWords && splitAtSemicolonOnly(word) ? word : Quoted(word);
 		++place;
 	}
 	return text;
@@ -953,8 +961,9 @@ bool lineEndBetween(std::string_view const text, std::size_t const from, std::si
 // the words the loader passes over that go into comments, each run of them on a line its first word, where "// " goes in
 class PieceScan {
 public:
-	PieceScan(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options)
-	    : m_text{text}, m_file{file}, m_pieces{pieces}, m_options{options} {}
+	PieceScan(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options,
+	          std::vector<std::pair<std::size_t, std::size_t>> *const places)
+	    : m_text{text}, m_file{file}, m_pieces{pieces}, m_options{options}, m_places{places} {}
 
 	void Run() {
 		Tokens tokens{m_text};
@@ -985,6 +994,8 @@ private:
 	std::string_view m_file;
 	std::vector<Piece> &m_pieces;
 	ScanOptions m_options;
+	// where each piece is in the text, where it is asked for (RecordPieces())
+	std::vector<std::pair<std::size_t, std::size_t>> *m_places;
 	std::size_t m_from{0};
 	std::size_t m_last{0};
 	// the places where "// " goes in, and the end of the last word of the run of words passed over that is open: its line may still
@@ -1011,10 +1022,15 @@ private:
 	void addText(std::size_t const begin, std::size_t const end) {
 		if (end <= begin)
 			return;
-		if (false == m_pieces.empty() && false == m_pieces.back().record.has_value() && false == m_pieces.back().instance.has_value())
+		if (false == m_pieces.empty() && false == m_pieces.back().record.has_value() && false == m_pieces.back().instance.has_value()) {
 			m_pieces.back().text += passage(begin, end);
-		else
-			m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+			if (m_places != nullptr)
+				m_places->back().second = end;
+			return;
+		}
+		m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+		if (m_places != nullptr)
+			m_places->emplace_back(begin, end);
 	}
 
 	// a word the loader passes over goes into a comment where it is the first on its line, or follows another such word there: true then
@@ -1101,14 +1117,18 @@ private:
 		noteDropped(std::move(notes), replaced.size());
 		addText(m_from, m_last);
 		m_pieces.push_back({{}, std::nullopt, std::move(record), std::move(lineEnds)});
+		if (m_places != nullptr)
+			m_places->emplace_back(m_last, found.end);
 		m_from = found.end;
 		m_last = found.end;
 	}
 };
 
 // the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {}) {
-	PieceScan{text, file, pieces, options}.Run();
+// Places: given, where each piece is in the text (RecordPieces())
+void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {},
+                  std::vector<std::pair<std::size_t, std::size_t>> *const places = nullptr) {
+	PieceScan{text, file, pieces, options, places}.Run();
 }
 
 } // namespace
@@ -1116,7 +1136,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 34> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 35> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1149,7 +1169,8 @@ std::span<Type const *const> Types() {
 	                                                &IncludeType(),
 	                                                &world_source_catenary::CatenaryType(),
 	                                                &world_source_catenary::CatenarySkinType(),
-	                                                &world_source_catenary::CatenaryFileType()};
+	                                                &world_source_catenary::CatenaryFileType(),
+	                                                &world_source_signal::SignalType()};
 	return types;
 }
 
@@ -1369,7 +1390,11 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): where the words split at ';' aren't those the game
 	// reads, those split at the white space alone are tried, taken where the game reads as many. a statement the game splits at ';'
 	// (an event's none; ev1; ev2;) keeps its words as they were
-	if (statement.find(';') != std::string_view::npos) {
+	if (type.wholeWords) {
+		written = writtenWords(statement, "\n\r\t ");
+		breaks = "\n\r\t ";
+	}
+	else if (statement.find(';') != std::string_view::npos) {
 		auto const tokens{readByGame(checker, std::string{statement}).tokens.size()};
 		if (auto whole{writtenWords(statement, "\n\r\t ")}; (written.odd || written.words.size() != tokens) && false == whole.odd && whole.words.size() == tokens) {
 			written = std::move(whole);
@@ -1447,6 +1472,10 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (replacedWords != nullptr)
 		replacedWords->insert(replacedWords->end(), replaced.begin(), replaced.end());
 	return {};
+}
+
+std::string CheckFields(Record const &record) {
+	return checkFields(record);
 }
 
 std::string Check(Record const &record) {
@@ -1544,6 +1573,18 @@ std::vector<Piece> RecordPieces(std::string_view const text, std::string_view co
 	recordPieces(text, file, pieces, {true, end == TextEnd::file, start == TextStart::file});
 	if (pieces.empty())
 		pieces.emplace_back();
+	return pieces;
+}
+
+std::vector<Piece> RecordPieces(std::string_view const text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view const file) {
+	std::vector<Piece> pieces;
+	places.clear();
+	// the text as it is, without the words passed over put into comments, so that the places are those of the text
+	recordPieces(text, file, pieces, {}, &places);
+	if (pieces.empty()) {
+		pieces.emplace_back();
+		places.emplace_back(0, 0);
+	}
 	return pieces;
 }
 

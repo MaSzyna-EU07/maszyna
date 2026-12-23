@@ -402,6 +402,10 @@ struct physics::Vehicle::snapshot_members
 		Visit("eangle", V.eAngleValue);
 		Visit("fuelrate", V.diesel.fuelConsumptionActual);
 		Visit("fuelused", V.diesel.fuelConsumedTotal);
+		for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+		{
+			Visit(std::format("wiperreducer{}", wiper + 1), P.wipers.reducerSettings[wiper]);
+		}
 	}
 
 	// switches, levers and what they've set going

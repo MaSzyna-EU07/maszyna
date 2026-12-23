@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <array>
@@ -26,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 ImU32 const kGestureLit{IM_COL32(90, 175, 255, 255)};
 
 // the mouse with the part used lit: LMB, RMB, MMB, wheel (with arrows), move (with arrows); the width it took
-inline float gesture_mouse(ImDrawList &List, ImVec2 const At, float const Height, std::string const &Part)
+inline float gesture_mouse(ImDrawList &List, ImVec2 const At, float const Height, std::string_view const Part)
 {
 	auto const width{std::round(Height * 0.68f)};
 	auto const line{ImGui::GetColorU32(ImGuiCol_Text)};
@@ -92,8 +93,9 @@ struct gesture_word
 		mouse,
 		key,
 		plus,
-		text
-	} what;
+		other
+	};
+	kind what;
 	std::string text;
 };
 
@@ -123,7 +125,7 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	std::string text;
 	auto const flush = [&]() {
 		if (false == text.empty())
-			words.emplace_back(gesture_word::kind::text, text);
+			words.emplace_back(gesture_word::kind::other, text);
 		text.clear();
 	};
 	std::istringstream stream{Keys};
@@ -131,11 +133,15 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	{
 		std::vector<std::string> parts;
 		std::size_t from{0};
-		for (std::size_t plus; (plus = word.find('+', from)) != std::string::npos && plus > from; from = plus + 1)
+		auto plus{word.find('+', from)};
+		while (plus != std::string::npos && plus > from)
+		{
 			parts.push_back(word.substr(from, plus - from));
+			from = plus + 1;
+			plus = word.find('+', from);
+		}
 		parts.push_back(word.substr(from));
-		bool const all{std::all_of(parts.begin(), parts.end(), [&](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })};
-		if (false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::text && false == key(parts[0]) && mouse(parts[0]).empty()))
+		if (bool const all{std::ranges::all_of(parts, [&mouse, &key](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == key(parts[0]) && mouse(parts[0]).empty()))
 		{
 			text += (text.empty() ? "" : " ") + word;
 			continue;
@@ -158,11 +164,12 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 // the mouse and the keys of a gesture only, its words left to the text beside it
 inline std::vector<gesture_word> gesture_picture(std::string const &Keys)
 {
+	using enum gesture_word::kind;
 	std::vector<gesture_word> words;
 	for (auto const &word : gesture_words(Keys))
-		if (word.what != gesture_word::kind::text && (word.what != gesture_word::kind::plus || (false == words.empty() && words.back().what != gesture_word::kind::plus)))
+		if (word.what != other && (word.what != plus || (false == words.empty() && words.back().what != plus)))
 			words.push_back(word);
-	while (false == words.empty() && words.back().what == gesture_word::kind::plus)
+	while (false == words.empty() && words.back().what == plus)
 		words.pop_back();
 	return words;
 }
@@ -177,6 +184,7 @@ inline bool gesture_keys_only(std::string const &Keys)
 // the gesture drawn in a row; the width it took
 inline float gesture_draw(ImDrawList &List, ImVec2 const At, float const Height, std::vector<gesture_word> const &Words, ImU32 const Text)
 {
+	using enum gesture_word::kind;
 	auto const gap{std::round(Height * 0.2f)};
 	float x{0.0f};
 	for (auto const &word : Words)
@@ -184,13 +192,13 @@ inline float gesture_draw(ImDrawList &List, ImVec2 const At, float const Height,
 		ImVec2 const place{At.x + x, At.y};
 		switch (word.what)
 		{
-		case gesture_word::kind::mouse: x += gesture_mouse(List, place, Height, word.text) + gap; break;
-		case gesture_word::kind::key: x += gesture_key(List, place, Height, word.text) + gap; break;
-		case gesture_word::kind::plus:
-		case gesture_word::kind::text:
+		case mouse: x += gesture_mouse(List, place, Height, word.text) + gap; break;
+		case key: x += gesture_key(List, place, Height, word.text) + gap; break;
+		case plus:
+		case other:
 		{
 			auto const size{ImGui::CalcTextSize(word.text.c_str())};
-			List.AddText(ImVec2(place.x, std::round(At.y + (Height - size.y) * 0.5f)), word.what == gesture_word::kind::plus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : Text, word.text.c_str());
+			List.AddText(ImVec2(place.x, std::round(At.y + (Height - size.y) * 0.5f)), word.what == plus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : Text, word.text.c_str());
 			x += size.x + gap;
 			break;
 		}
@@ -209,8 +217,15 @@ inline float gesture_width(float const Height, std::vector<gesture_word> const &
 		switch (word.what)
 		{
 		case gesture_word::kind::mouse:
-			x += std::round(Height * 0.68f) + (word.text == "wheel" ? arrow * 2.6f : word.text == "move" ? arrow * 0.8f + Height * 0.84f : 0.0f);
+		{
+			auto arrows{0.0f};
+			if (word.text == "wheel")
+				arrows = arrow * 2.6f;
+			else if (word.text == "move")
+				arrows = arrow * 0.8f + Height * 0.84f;
+			x += std::round(Height * 0.68f) + arrows;
 			break;
+		}
 		case gesture_word::kind::key: x += std::max(std::round(ImGui::CalcTextSize(word.text.c_str()).x + Height * 0.6f), Height); break;
 		default: x += ImGui::CalcTextSize(word.text.c_str()).x; break;
 		}
@@ -228,9 +243,9 @@ inline void gesture_rows(std::vector<std::pair<char const *, char const *>> cons
 	auto const pad{std::round(font * 0.6f)};
 	std::vector<std::vector<gesture_word>> pictures;
 	float column{0.0f};
-	for (auto const &row : Rows)
+	for (auto const &[gesture, meaning] : Rows)
 	{
-		pictures.push_back(gesture_picture(row.first));
+		pictures.push_back(gesture_picture(gesture));
 		column = std::max(column, gesture_width(size, pictures.back()));
 	}
 	for (std::size_t i = 0; i < Rows.size(); ++i)

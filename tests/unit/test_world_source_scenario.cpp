@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // the records of the statements of a scenario (world/worldsourcescenario.h): config, atmo, time, sky, FirstInit, lua, camera, the
@@ -100,6 +101,15 @@ TEST_CASE("each statement of a scenario becomes a record, which gives back a sta
 	static_cast<void>(made(LightType(), "light -5 5 2 0.43 endlight"));
 	static_cast<void>(made(DescriptionType(), "description a b c enddescription"));
 	static_cast<void>(made(DescriptionType(), "description the first node of the line, a group of trainsets enddescription"));
+	// the ';' of the author's prose stay where they are written
+	auto const prose{made(DescriptionType(), "description Take the train; then stop enddescription")};
+	REQUIRE(prose.values.at(0).items.size() == 5);
+	CHECK(std::get<std::string>(prose.values[0].items[2]) == "train;");
+	CHECK(world_source_record::Statement(prose) == "description Take the train; then stop enddescription");
+	static_cast<void>(made(LightType(), "light 1;2;3 endlight"));
+	static_cast<void>(made(TestType(), "test a ; b endtest"));
+	// the game ends the section at a part of a word between ';': no record
+	CHECK_FALSE(refused(DescriptionType(), "description a;enddescription b enddescription").empty());
 	static_cast<void>(made(TestType(), "test endtest"));
 	static_cast<void>(made(IncludeType(), "include tpl/pole.inc pole_1 10 \"two words\" end"));
 	static_cast<void>(made(IncludeType(), "include map/a.scm end"));
@@ -473,4 +483,13 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	world_source_binary::FieldWriter newer;
 	newer.U32(scenario_index::layoutVersion + 1);
 	CHECK_FALSE(scenario_index::Decode(world_source_binary::Pack(world_source_binary::index_type, {newer.Bytes()}), read).empty());
+}
+
+TEST_CASE("a vehicle of a trainset without its enddynamic, another statement after it on its line, stays text") {
+	// the game reads node -1 as the destination of the first and passes over the second up to its enddynamic: a record would keep the
+	// second only in a comment
+	auto const reason{refused(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 node -1 0 v2 dynamic a b c 0 nobody 3 0 enddynamic\nendtrainset")};
+	CHECK(reason.find("enddynamic is missing") != std::string::npos);
+	// a destination which is a word of its own still makes a record
+	static_cast<void>(made(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 to Krakow enddynamic\nendtrainset"));
 }
