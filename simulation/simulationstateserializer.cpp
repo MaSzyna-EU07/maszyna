@@ -1986,6 +1986,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	    std::pair<
 	        std::string,
 	        deserializefunction> > functionlist = {
+	            // a key added here is added to world_source_record's loaderReads() too (test_world_source_record.cpp reads this table)
 	            { "area",        &state_serializer::deserialize_area },
 	            { "isolated",    &state_serializer::deserialize_isolated },
 	            { "assignment",  &state_serializer::deserialize_assignment },

@@ -208,7 +208,7 @@ bool sameWords(std::vector<std::string> const &left, std::vector<std::string> co
 // would hide those statements in its fields or in a comment. not the words which are also options or names inside statements (scale,
 // isolated, terrain, rotate of an animation, lua, time and the like)
 bool beginsStatement(std::string const &word) {
-	static constexpr std::array<std::string_view, 10> words{"node", "event", "trainset", "endtrainset", "origin", "endorigin", "endscale", "group", "endgroup", "firstinit"};
+	static constexpr std::array<std::string_view, 11> words{"node", "event", "trainset", "endtrainset", "origin", "endorigin", "endscale", "group", "endgroup", "firstinit", "heightmap_terrain"};
 	return std::ranges::find(words, lowered(word)) != words.end();
 }
 
@@ -784,12 +784,13 @@ struct ScanOptions {
 };
 
 // a word the loader begins a statement with (the table of state_serializer::deserialize_statement() and the words it reads apart), or
-// which the parser reads itself (cond, include): the scan reads past only a word that is neither
+// which the parser reads itself (include), or the scan (cond, which the old builds read; this one has none): the scan reads past only a
+// word that is none of these. a key added to the loader's table is added here too: a test reads the table from its source
 bool loaderReads(std::string_view const keyword) {
-	static constexpr std::array<std::string_view, 32> words{"area",      "isolated",  "assignment", "atmo",      "camera",    "config",   "description", "event",
+	static constexpr std::array<std::string_view, 33> words{"area",      "isolated",  "assignment", "atmo",      "camera",    "config",   "description", "event",
 	                                                       "lua",       "firstinit", "group",      "endgroup",  "light",     "node",     "origin",      "endorigin",
 	                                                       "scale",     "endscale",  "rotate",     "sky",       "test",      "time",     "trainset",    "weather",
-	                                                       "terrain",   "editorterrain", "endtrainset", "reversed", "catenary", "skin", "cond", "include"};
+	                                                       "terrain",   "heightmap_terrain", "editorterrain", "endtrainset", "reversed", "catenary", "skin", "cond", "include"};
 	return std::ranges::find(words, keyword) != words.end() || keyword == "endcond";
 }
 
