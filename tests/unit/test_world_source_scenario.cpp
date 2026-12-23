@@ -474,3 +474,12 @@ TEST_CASE("the index of a scenario is a file of the binary form of fields, read 
 	newer.U32(scenario_index::layoutVersion + 1);
 	CHECK_FALSE(scenario_index::Decode(world_source_binary::Pack(world_source_binary::index_type, {newer.Bytes()}), read).empty());
 }
+
+TEST_CASE("a vehicle of a trainset without its enddynamic, another statement after it on its line, stays text") {
+	// the game reads node -1 as the destination of the first and passes over the second up to its enddynamic: a record would keep the
+	// second only in a comment
+	auto const reason{refused(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 node -1 0 v2 dynamic a b c 0 nobody 3 0 enddynamic\nendtrainset")};
+	CHECK(reason.find("enddynamic is missing") != std::string::npos);
+	// a destination which is a word of its own still makes a record
+	static_cast<void>(made(TrainsetType(), "trainset t tor 0 0\nnode -1 0 v1 dynamic a b c 0 headdriver 3 0 to Krakow enddynamic\nendtrainset"));
+}
