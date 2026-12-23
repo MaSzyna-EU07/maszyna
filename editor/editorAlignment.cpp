@@ -2371,7 +2371,7 @@ class LayoutMaker
 		if (Plan.lowered)
 			result.note += (result.note.empty() ? "" : "\n") + format(STR_C("The cant is lowered to %.0f mm, what the transition curves ramp"), std::abs(Plan.cant));
 		if (result.pieces.empty())
-			result.note = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
+			result.note = refusal(result.length, request.piece_length);
 		return result;
 	}
 
@@ -3297,6 +3297,13 @@ std::vector<segment_data> pieces_at(result const &Result, design const &Design, 
 	if (breaks.empty() || breaks.size() != Joints.size())
 		return pieces(Result, Design, Count);
 	return pieces(Result, Design, Count, breaks, std::vector<std::size_t>(breaks.size() + 1, 1), &Intervals);
+}
+
+std::string refusal(double const Length, double const PieceLength)
+{
+	if (PieceLength < usual_path && Length <= usual_path * static_cast<double>(most_pieces))
+		return format(STR_C("Paths of %.0f m are too short for a line of %.0f km, lay it with longer ones"), PieceLength, Length * 0.001);
+	return format(STR_C("The line of %.0f km is too long to be laid"), Length * 0.001);
 }
 
 std::size_t minimum_pieces(result const &Result, design const &Design)

@@ -291,10 +291,14 @@ trace_fit refit_radii(design const &Design, std::size_t const Vertex, std::vecto
 std::size_t minimum_pieces(result const &Result, design const &Design);
 // the most pieces a line is cut into. ends which meet nearly parallel make a line of thousands of kilometres
 std::size_t constexpr most_pieces{20000};
+// the longest path a line is cut into unless told otherwise
+double constexpr usual_path{100.0};
 // Breaks: ascending chainages at which pieces have to end. Counts: least number of the pieces between the consecutive breaks,
 // one more than the breaks; Intervals receives the number of the interval of each piece. Empty where it would take more than most_pieces
 std::vector<segment_data> pieces(result const &Result, design const &Design, std::size_t const Count, std::vector<double> const &Breaks = {}, std::vector<std::size_t> const &Counts = {},
                                  std::vector<std::size_t> *Intervals = nullptr);
+// why pieces() makes none of a line of this length: the paths asked for are too short for it, or it's too long whatever they are
+std::string refusal(double const Length, double const PieceLength = usual_path);
 // the points of the plan set square onto the line, the chainages of them in their order between From and To; empty where they
 // don't follow one another along it
 std::vector<double> breaks_at(result const &Result, std::vector<glm::dvec2> const &Points, double const From, double const To);
@@ -369,7 +373,7 @@ struct lay_request
 	lay_kind kind{lay_kind::arc_straight};
 	double radius{500.0}; // of the arc, but the arc through the target
 	double speed{100.0};
-	double piece_length{100.0};
+	double piece_length{usual_path};
 	limits norms;
 
 	bool operator==(lay_request const &) const = default;

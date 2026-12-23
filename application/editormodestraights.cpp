@@ -1166,11 +1166,11 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	auto pieces{alignment::pieces_at(m_route.result, m_route.design, m_route.chain.tracks.size(), editor_track::chain_joints(m_route.chain), intervals)};
 	if (pieces.empty())
 	{
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
 		editor_track::commit(tracks);
 		reshaped.undo_split();
-		state.status = refused(format(STR_C("The line of %.0f km is too long to be laid"), m_route.result.length * 0.001));
+		state.status = refused(alignment::refusal(m_route.result.length));
 		return;
 	}
 	editor_track::keep_heights(m_route.chain, pieces);

@@ -1340,11 +1340,6 @@ editor_track::easing ease_at(editor_track::snap_target const &Joint, alignment::
 	return result;
 }
 
-std::string line_too_long(double const Length)
-{
-	return format(STR_C("The line of %.0f km is too long to be laid"), Length * 0.001);
-}
-
 // the design with its ends where the transitions out of the curves of the adjoining tracks end
 alignment::design eased_ends(alignment::design const &design, alignment::result const &shape, editor_track::easing const &in, editor_track::easing const &out, editor_track::snap_target const &End)
 {
@@ -1405,7 +1400,7 @@ std::optional<std::vector<segment_data>> editor_mode::lay_between_eases(lay_line
 		auto const middle{alignment::pieces(easedshape, easeddesign, lay_piece_count(easedshape, easeddesign))};
 		if (middle.empty())
 		{
-			Error = line_too_long(Length);
+			Error = alignment::refusal(Length, m_lay.piece_length);
 			return std::nullopt;
 		}
 		pieces = editor_track::eased_pieces(in, middle, out);
@@ -1475,7 +1470,7 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 		pieces = alignment::pieces(shape, design, lay_piece_count(shape, design));
 		if (pieces.empty())
 		{
-			Error = line_too_long(Length);
+			Error = alignment::refusal(Length, m_lay.piece_length);
 			return {};
 		}
 		// a line lay_line begins at the end of the transition out of the curve of the free end keeps the transition before it

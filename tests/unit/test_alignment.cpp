@@ -1269,6 +1269,17 @@ TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is
 	CHECK(laid->length > 2e6);
 	CHECK(laid->pieces.empty());
 	CHECK(laid->note.find("too long") != std::string::npos);
+	// a line which only paths this short make too many of is told so, and is laid with longer ones
+	request.target.x = 2e5;
+	request.piece_length = 5.0;
+	auto const chopped{alignment::lay_on(request)};
+	REQUIRE(chopped.has_value());
+	CHECK(chopped->pieces.empty());
+	CHECK(chopped->note.find("too short") != std::string::npos);
+	request.piece_length = 100.0;
+	auto const whole{alignment::lay_on(request)};
+	REQUIRE(whole.has_value());
+	CHECK_FALSE(whole->pieces.empty());
 	// and nearer it's laid
 	request.target.x = 3000.0;
 	auto const closer{alignment::lay_on(request)};

@@ -1102,7 +1102,7 @@ bool editor_mode::route_relay_paths(editor_track::chain const &chain, route_rela
 		if (pieces.empty())
 		{
 			step.undo();
-			m_route.error = format(STR_C("The line of %.0f km is too long to be laid"), route.result.length * 0.001);
+			m_route.error = alignment::refusal(route.result.length);
 			return false;
 		}
 		editor_track::keep_heights(chain, pieces);
@@ -1423,7 +1423,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	auto const pieces{alignment::pieces(result, route.design, 0, cut.breaks, cut.counts, &intervals)};
 	if (pieces.empty())
 	{
-		route.error = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
+		route.error = alignment::refusal(result.length);
 		return false;
 	}
 	std::vector<std::vector<segment_data>> groups(parts.size());
