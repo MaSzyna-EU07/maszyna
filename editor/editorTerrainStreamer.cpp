@@ -606,7 +606,7 @@ void terrain_streamer::process(result &Result)
 			ErrorLog("Bad file: " + Result.error, logtype::file);
 			break;
 		}
-		if (m_chunks.count(Result.chunk) > 0 || m_removed.count(Result.chunk) > 0)
+		if (m_chunks.contains(Result.chunk) || m_removed.contains(Result.chunk))
 			break;
 		auto chunk{std::make_unique<editor_terrain>(std::move(Result.data))};
 		auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
@@ -1043,7 +1043,7 @@ void terrain_streamer::walk_chunks(std::vector<chunk_key> const &Centres, int co
 void terrain_streamer::ask_chunk(chunk_key const &Key, double const Distance)
 {
 	auto const &key{Key};
-	if (m_chunks.count(key) > 0 || m_loading.count(key) > 0 || m_removed.count(key) > 0)
+	if (m_chunks.contains(key) || m_loading.contains(key) || m_removed.contains(key))
 		return;
 	auto const packkey{heightmap::pack_of(key)};
 	auto &pack{m_packs[packkey]};
@@ -1479,7 +1479,7 @@ bool terrain_streamer::owns(gfx::geometry_handle const &Geometry) const
 {
 	if (Geometry.bank == 0 && Geometry.chunk == 0)
 		return false;
-	if (m_slotofgeometry.count(geometry_key(Geometry)) > 0)
+	if (m_slotofgeometry.contains(geometry_key(Geometry)))
 		return true;
 	for (auto const &water : m_watershapes)
 		if (water.geometry.bank == Geometry.bank && water.geometry.chunk == Geometry.chunk)
@@ -1527,9 +1527,9 @@ bool terrain_streamer::ground_coming(glm::dvec2 const &Low, glm::dvec2 const &Hi
 
 bool terrain_streamer::exists(chunk_key const &Key) const
 {
-	if (m_chunks.count(Key) > 0)
+	if (m_chunks.contains(Key))
 		return true;
-	if (m_removed.count(Key) > 0)
+	if (m_removed.contains(Key))
 		return false;
 	auto const pack{m_packs.find(heightmap::pack_of(Key))};
 	return pack != m_packs.end() && pack->second.status == pack_state::state::ready && pack->second.file->has(Key);
@@ -1581,7 +1581,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 {
 	if (auto const lookup{m_chunks.find(Key)}; lookup != m_chunks.end())
 		return lookup->second.get();
-	if (m_removed.count(Key) > 0)
+	if (m_removed.contains(Key))
 		return nullptr;
 	auto const packkey{heightmap::pack_of(Key)};
 	auto &pack{m_packs[packkey]};
@@ -1656,7 +1656,7 @@ bool terrain_streamer::add_chunk(int Cx, int Cz, float Spacing, float Height, st
 bool terrain_streamer::add_chunk(int Cx, int Cz, float Spacing, std::function<float(double X, double Z)> const &Height, std::uint16_t const Layer)
 {
 	chunk_key const key{Cx, Cz};
-	if (false == m_active || load_now(key) != nullptr || m_chunks.count(key) > 0)
+	if (false == m_active || load_now(key) != nullptr || m_chunks.contains(key))
 		return false;
 	if (false == in_region(glm::dvec2{chunk_centre(key).x, chunk_centre(key).z}))
 		return false;
@@ -1675,7 +1675,7 @@ bool terrain_streamer::add_chunk(std::shared_ptr<heightmap::chunk_data> Data)
 	if (Data == nullptr || false == Data->valid())
 		return false;
 	auto const key{Data->key};
-	if (false == m_active || load_now(key) != nullptr || m_chunks.count(key) > 0)
+	if (false == m_active || load_now(key) != nullptr || m_chunks.contains(key))
 		return false;
 	if (false == in_region(glm::dvec2{chunk_centre(key).x, chunk_centre(key).z}))
 		return false;
@@ -2840,7 +2840,7 @@ std::optional<std::string> terrain_streamer::kept_chunks(std::string const &Path
 		return error;
 	for (auto const &key : file.chunks())
 	{
-		if (m_removed.count(key) > 0 || m_chunks.count(key) > 0)
+		if (m_removed.contains(key) || m_chunks.contains(key))
 			continue;
 		auto data{file.read(key, &error)};
 		if (data == nullptr)

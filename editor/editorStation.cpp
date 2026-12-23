@@ -197,7 +197,7 @@ void join_long_links(area &Result, std::unordered_set<TTrack const *> &Known)
 	for (auto &line : exits)
 	{
 		if (false == line.ended)
-			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && Known.count(whole.reached) > 0)
+			if (auto const whole{follow(*line.from, line.path, line.atend, std::numeric_limits<double>::max())}; whole.reached != nullptr && Known.contains(whole.reached))
 			{
 				for (auto *track : whole.tracks)
 					if (Known.insert(track).second)
@@ -582,7 +582,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 			continue;
 		for (auto const &point : entry.schematic)
 		{
-			if (switches.count(entry.track) > 0)
+			if (switches.contains(entry.track))
 			{
 				result.from = std::min(result.from, point.x);
 				result.to = std::max(result.to, point.x);
@@ -611,18 +611,18 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	}
 	for (auto const &[along, at] : leaving)
 	{
-		if (axis.count(result.lines[along].front()) == 0 || false == result.second.empty())
+		if (false == axis.contains(result.lines[along].front()) || false == result.second.empty())
 			continue;
 		for (auto const &[aside, there] : leaving)
 		{
-			if (aside == along || axis.count(result.lines[aside].front()) > 0 || (at.x < result.from) != (there.x < result.from) || std::abs(there.y - at.y) < 3.0 || std::abs(there.y - at.y) > 7.0)
+			if (aside == along || axis.contains(result.lines[aside].front()) || (at.x < result.from) != (there.x < result.from) || std::abs(there.y - at.y) < 3.0 || std::abs(there.y - at.y) > 7.0)
 				continue;
 			// the run goes in from the end of the line at the station
 			auto &first{*result.lines[aside].front()};
 			auto const *start{neighbour(first, 0, false)};
-			auto const inwards{start != nullptr && switches.count(start) > 0 ? false : true};
+			auto const inwards{start == nullptr || false == switches.contains(start)};
 			for (auto *track : straight_run(first, end_of(first, 0, inwards), result.chainage.back() + 2.0 * Options.approach))
-				if (axis.count(track) == 0 && std::find(result.second.begin(), result.second.end(), track) == result.second.end())
+				if (false == axis.contains(track) && std::ranges::find(result.second, track) == result.second.end())
 					result.second.push_back(track);
 			break;
 		}
@@ -1005,7 +1005,7 @@ drawing generalize(layout const &Layout)
 			auto next{count};
 			auto entered{false};
 			for (auto const &[other, otherend] : met[current][exit])
-				if (seen.count(other) == 0)
+				if (false == seen.contains(other))
 					if (auto const straightness{glm::dot(leaving(other, otherend), away)}; straightness > best)
 					{
 						best = straightness;
@@ -1116,7 +1116,7 @@ unit unit_of(layout const &Layout, TTrack &Track, std::unordered_set<TTrack cons
 		entry.record = record->name;
 		if (record->kind != "switch")
 			for (auto const &name : record->parts)
-				if (auto *part{simulation::Paths.find(name)}; part != nullptr && Members.count(part) > 0 && Taken.insert(part).second)
+				if (auto *part{simulation::Paths.find(name)}; part != nullptr && Members.contains(part) && Taken.insert(part).second)
 					entry.parts.push_back(part);
 	}
 	if (Taken.insert(&Track).second)
@@ -1202,7 +1202,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 				result.emplace_back(nullptr, start);
 				continue;
 			}
-			if (through.count(line.tracks.front()) > 0)
+			if (through.contains(line.tracks.front()))
 				continue;
 			through.insert(line.tracks.begin(), line.tracks.end());
 			// the link as one line from the switch on, and where each of its tracks ends along it
@@ -1289,7 +1289,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 	std::vector<circuit> result;
 	for (auto *seed : tracks)
 	{
-		if (taken.count(seed) > 0)
+		if (taken.contains(seed))
 			continue;
 		taken.insert(seed);
 		circuit entry;
@@ -1303,7 +1303,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 				if (barrier(end_of(track, path, atend)))
 					continue;
 				auto *next{neighbour(track, path, atend)};
-				if (next != nullptr && members.count(next) > 0 && taken.insert(next).second)
+				if (next != nullptr && members.contains(next) && taken.insert(next).second)
 					entry.tracks.push_back(next);
 			}
 		}
@@ -1313,7 +1313,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 				entry.unit = static_cast<int>(found->second);
 				break;
 			}
-		if (entry.unit < 0 && std::any_of(entry.tracks.begin(), entry.tracks.end(), [&](TTrack const *Track) { return approach.count(Track) > 0; }))
+		if (entry.unit < 0 && std::ranges::any_of(entry.tracks, [&](TTrack const *Track) { return approach.contains(Track); }))
 			continue;
 		entry.from = std::numeric_limits<double>::max();
 		entry.to = std::numeric_limits<double>::lowest();
@@ -1321,7 +1321,7 @@ std::vector<circuit> circuits(layout const &Layout, std::vector<unit> const &Uni
 		std::unordered_set<TTrack const *> own(entry.tracks.begin(), entry.tracks.end());
 		for (auto const &path : Layout.paths)
 		{
-			if (own.count(path.track) == 0)
+			if (false == own.contains(path.track))
 				continue;
 			for (std::size_t i = 1; i < path.schematic.size(); ++i)
 			{
@@ -1391,7 +1391,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 						break;
 					if (Circuits[there->second].unit < 0)
 					{
-						if (plain.count(there->second) > 0)
+						if (plain.contains(there->second))
 							group[root(there->second)] = root(index);
 						break;
 					}
@@ -1859,7 +1859,7 @@ std::vector<line> lines_out(layout const &Layout, std::vector<signal> const &Sig
 				break;
 			auto const end{end_of(*track, 0, outward)};
 			auto *next{neighbour(*track, 0, outward)};
-			if (next == nullptr || false == rail(*next) || seen.count(next) > 0)
+			if (next == nullptr || false == rail(*next) || seen.contains(next))
 				break;
 			if (node(*next))
 			{
