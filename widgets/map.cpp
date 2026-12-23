@@ -661,7 +661,7 @@ void ui::map_panel::render_contents()
 	render_labels(transform, window_origin, surface_size);
 }
 
-void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_object> &obj)
+void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_object> const &obj)
 {
 	if (auto sem = std::dynamic_pointer_cast<map::semaphore>(obj))
 	{
@@ -685,7 +685,7 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	}
 }
 
-void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
+void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 {
 	ImGui::BeginTooltip();
 
@@ -730,7 +730,7 @@ ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_obje
 
 void ui::disambiguation_popup::render_content()
 {
-	for (auto &[distance, object] : m_list)
+	for (auto const &[distance, object] : m_list)
 	{
 		if (ImGui::Button(object->name.c_str()))
 		{
@@ -741,7 +741,7 @@ void ui::disambiguation_popup::render_content()
 	}
 }
 
-ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem) : popup(panel), m_sem(std::move(sem)) {}
+ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> sem) : popup(panel), m_sem(std::move(sem)) {}
 
 void ui::semaphore_window::render_content()
 {
@@ -804,7 +804,7 @@ void ui::semaphore_window::render_content()
 	}
 }
 
-ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> &&sw) : popup(panel), m_switch(std::move(sw)) {}
+ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> sw) : popup(panel), m_switch(std::move(sw)) {}
 
 void ui::launcher_window::render_content()
 {
@@ -831,7 +831,7 @@ void ui::launcher_window::render_content()
 	}
 }
 
-ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw) : popup(panel), m_switch(std::move(sw)) {}
+ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> sw) : popup(panel), m_switch(std::move(sw)) {}
 
 bool ui::track_switch_window::render()
 {
@@ -923,7 +923,7 @@ void ui::obstacle_insert_window::render_content()
 	}
 }
 
-ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_ptr<map::obstacle> &&obstacle)
+ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_ptr<map::obstacle> obstacle)
     : popup(panel), m_obstacle(std::move(obstacle)) { }
 
 void ui::obstacle_remove_window::render_content()
@@ -944,7 +944,7 @@ void ui::obstacle_remove_window::render_content()
 	}
 }
 
-ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> &&obstacle)
+ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> obstacle)
     : popup(panel), m_vehicle(std::move(obstacle)) { }
 
 void ui::vehicle_click_window::render_content()
