@@ -370,12 +370,22 @@ TController::Update( double const Timedelta ) {
     if( iEngineActive ) {
         control_tractive_and_braking_force();
     }
-    else if( engineless_braking::DriverBrakes( aiControlled, is_car(), mvControlling->SlippingWheels(), occupied->Vel ) ) {
-        // the brake pedal of a road vehicle works with the engine stalled, too
+    else if( engineless_braking::DriverBrakes( aiControlled, is_car() || drives_train(), mvControlling->SlippingWheels(), occupied->Vel ) ) {
+        // the brakes work with the engine stalled or the line breaker open, too
+        control_brake_pipe();
         control_braking_force();
     }
     handRoadDemand();
     SetTimeControllers();
+}
+
+// a train under way by its orders. one being prepared keeps to the shunting speed until its driver gets another, so a train
+// put into the scenery at speed would be braked for nothing; and the brake put on by the radio-stop is not to be let off
+bool TController::drives_train() const {
+
+    using enum DriverOrder;
+    return OrderCurrentGet().HasAny( changeDirection | connect | disconnect | shunt | looseShunt | obeyTrain | bank )
+        && false == occupied->RadioStopFlag();
 }
 
 //-----------koniec skanowania semaforow

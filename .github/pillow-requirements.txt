@@ -1,0 +1,5 @@
+# the Pillow that comes with the builds, the wheels of Windows x64 and Linux x64 for Python 3.14: a new version needs both hashes
+# (https://pypi.org/project/pillow/#files)
+pillow==13.0.0 \
+    --hash=sha256:f7cbb7a64e7ec664775195e4f81923bc8a93d9451b963f844e59118f63147a7a \
+    --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
