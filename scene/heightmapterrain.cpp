@@ -1091,11 +1091,11 @@ void readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
 
 } // namespace
 
-bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error)
+bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error)
 {
 	try
 	{
-		auto const document{YAML::LoadFile(Path)};
+		auto const document{YAML::LoadFile(Path.string())};
 		manifest result;
 		result.layers.clear();
 		if (auto const node{document["version"]})
@@ -1152,7 +1152,7 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 		if (auto const node{document["patches_file"]})
 		{
 			result.patches_file = patches_file_name(node.as<std::string>());
-			auto const folder{std::filesystem::path(Path).parent_path()};
+			auto const folder{Path.parent_path()};
 			load_patches((folder / result.patches_file).string(), result.patches);
 		}
 		if (auto const node{document["modifiers"]}; node && node.IsSequence())
@@ -1248,7 +1248,7 @@ void writePatch(YAML::Emitter &out, surface_patch const &patch)
 
 } // namespace
 
-bool save_manifest(std::string const &Path, manifest const &Manifest, std::string *Error)
+bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error)
 {
 	YAML::Emitter out;
 	out.SetDoublePrecision(12);
@@ -1297,7 +1297,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 	if (false == sidecar.empty())
 	{
 		out << YAML::Key << "patches_file" << YAML::Value << sidecar;
-		auto const folder{std::filesystem::path(Path).parent_path()};
+		auto const folder{Path.parent_path()};
 		if (false == save_patches((folder / sidecar).string(), Manifest.patches))
 		{
 			if (Error != nullptr)
@@ -1378,11 +1378,11 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 		return false;
 	}
 	std::error_code ec;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
+	std::filesystem::create_directories(Path.parent_path(), ec);
 	if (false == WriteFileWhole(Path, std::string{out.c_str()} + '\n'))
 	{
 		if (Error != nullptr)
-			*Error = "can't write " + Path;
+			*Error = "can't write " + Path.string();
 		return false;
 	}
 	return true;
@@ -1640,7 +1640,7 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 	return chunk;
 }
 
-bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error)
+bool write_pack(std::filesystem::path const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error)
 {
 	struct slice_record
 	{
@@ -1762,8 +1762,9 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 
 	// written next to the old file first, so a failed write doesn't take the old content with it
 	std::error_code ec;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
-	std::filesystem::path const temporary{Path + ".tmp"};
+	std::filesystem::create_directories(Path.parent_path(), ec);
+	std::filesystem::path temporary{Path};
+	temporary += ".tmp";
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		out.write(reinterpret_cast<char const *>(file.data()), file.size());
@@ -1783,7 +1784,7 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 		if (ec)
 		{
 			if (Error != nullptr)
-				*Error = "can't replace " + Path + ": " + ec.message();
+				*Error = "can't replace " + Path.string() + ": " + ec.message();
 			return false;
 		}
 	}

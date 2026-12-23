@@ -79,7 +79,7 @@ constexpr int marked_lines{200};
 
 } // namespace
 
-std::unique_ptr<std::istream> georeference::SceneryStream(std::string const &Name)
+std::unique_ptr<std::istream> georeference::SceneryStream(std::filesystem::path const &Name)
 {
 	if (auto file{std::make_unique<std::ifstream>(scenery_file(Name))}; file->is_open())
 		return file;

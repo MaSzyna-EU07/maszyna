@@ -985,7 +985,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape const Form, Box const &To)
 	return out;
 }
 
-bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Feature> const &Features, std::string &Error)
+bool WriteLayerFile(std::filesystem::path const &Path, Shape const Form, std::vector<Feature> const &Features, std::string &Error)
 {
 	Names kinds;
 	Names details;
@@ -1034,9 +1034,10 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	lead.u32(static_cast<std::uint32_t>(header.bytes().size()));
 
 	std::error_code ignored;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), ignored);
+	std::filesystem::create_directories(Path.parent_path(), ignored);
 	// written beside and renamed, so a file cut short by a crash is never taken for one of a layer
-	std::filesystem::path const partial{Path + ".part"};
+	std::filesystem::path partial{Path};
+	partial += ".part";
 	std::ofstream file{partial, std::ios::binary | std::ios::trunc};
 	file.write(lead.bytes().data(), static_cast<std::streamsize>(lead.bytes().size()));
 	file.write(header.bytes().data(), static_cast<std::streamsize>(header.bytes().size()));
@@ -1049,7 +1050,7 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	if (false == file.good() || failed)
 	{
 		std::filesystem::remove(partial, ignored);
-		Error = std::format("can't write {}", Path);
+		Error = std::format("can't write {}", Path.string());
 		return false;
 	}
 	return true;
