@@ -49,9 +49,9 @@ std::string drive_file(std::string Text)
 
 // the track the events of a drive find by the name: the game reads the names of the tracks lower case, the parameters of an include as
 // they're written
-TTrack *track_named(std::string const &Name)
+TTrack const *track_named(std::string const &Name)
 {
-	auto *track{simulation::Paths.find(Name)};
+	auto const *track{simulation::Paths.find(Name)};
 	return track != nullptr ? track : simulation::Paths.find(drive_file(Name));
 }
 
@@ -187,7 +187,7 @@ void leaveOtherNoseFiles(std::string const &file)
 	}
 }
 
-void writeNoseFile(std::string const &path, std::string const &content)
+void writeNoseFile(std::filesystem::path const &path, std::string const &content)
 {
 	std::string current;
 	{
@@ -734,7 +734,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, noseRange) << " t 0 " << name << "+ " << name << "- end\r\n";
 		++noses;
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
+	std::filesystem::path const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
 	if (auto const exists{std::filesystem::exists(path, error)}; noses == 0 && false == exists)
 		return false;

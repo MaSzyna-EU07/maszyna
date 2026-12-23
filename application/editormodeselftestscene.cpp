@@ -180,10 +180,10 @@ void lay_all_sleepers()
 			parts += instances.size();
 	}
 	auto slowest{0.0};
-	for (auto const &sectiontime : sectiontimes)
-		slowest = std::max(slowest, sectiontime.second);
+	for (auto const &[section, sectiontime] : sectiontimes)
+		slowest = std::max(slowest, sectiontime);
 	WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
-	    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
+	    (sectiontimes.empty() ? 0.0 : laytime / static_cast<double>(sectiontimes.size())), slowest));
 }
 
 // the layers of the scenery listed in the log
@@ -383,7 +383,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string con
 		auto const now{std::chrono::steady_clock::now()};
 		auto const frames{editor_selftest::frames() - lastframe};
 		auto const elapsed{std::chrono::duration<double, std::milli>(now - last).count()};
-		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / frames : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
+		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / static_cast<double>(frames) : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
 		WriteLog("SELFTEST perf " + label + " " + m_streamer.stats());
 		last = now;
 		lastframe = editor_selftest::frames();
@@ -457,7 +457,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const 
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [vehicle](int const End) {
 				auto const &endCoupler{vehicle->physics->Couplers[End]};
-				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
+				return endCoupler.Connected != nullptr ? std::format("{}/{}", endCoupler.Connected->Name, endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -596,7 +596,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const 
 		if (extent > 0.0f)
 			Global.EditorOrthoExtent = std::clamp(extent, 5.0f, 50000.0f);
 		if (false == ballast.empty())
-			Global.EditorOrthoTracks = ballast == "rails" ? 2 : ballast == "noballast" ? 1 : 0;
+		{
+			if (ballast == "rails")
+				Global.EditorOrthoTracks = 2;
+			else
+				Global.EditorOrthoTracks = ballast == "noballast" ? 1 : 0;
+		}
 		WriteLog(format("SELFTEST ortho extent %.0f tracks %d", Global.EditorOrthoExtent, Global.EditorOrthoTracks));
 		return selftest_result::handled;
 	}
@@ -670,8 +675,11 @@ editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string co
 			return handled;
 		auto const id{static_cast<editor_commands::command>(index)};
 		auto const toggles{editor_commands::toggles(id)};
+		char const *shown{"-"};
+		if (toggles)
+			shown = command_on(id) ? "1" : "0";
 		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
-		                toggles ? (command_on(id) ? "1" : "0") : "-"));
+		                shown));
 		return handled;
 	}
 	if (command == "docks")
@@ -706,12 +714,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &
 		// lights, parts or elements
 		std::string name;
 		words >> name;
-		using model_tool = eu07m_model_panel::tool;
-		auto tool{model_tool::lights};
+		using enum eu07m_model_panel::tool;
+		auto tool{lights};
 		if (name == "parts")
-			tool = model_tool::parts;
+			tool = parts;
 		else if (name == "elements")
-			tool = model_tool::elements;
+			tool = elements;
 		ui()->model_panel().choose_tool(tool);
 		WriteLog("SELFTEST modeltool " + name);
 		return selftest_result::handled;
@@ -754,7 +762,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		float brightness{1.f};
 		words >> brightness;
 		auto const set{ui()->model_panel().set_brightness(brightness)};
-		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
+		WriteLog(std::format("SELFTEST modelbrightness {:f}{}", brightness, set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
 		return selftest_result::handled;
 	}
 	if (command == "modelimport")
@@ -780,7 +788,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		int lit{0};
 		words >> name >> lit;
 		auto const done{ui()->model_panel().LampTestForTest(name, lit != 0)};
-		WriteLog("SELFTEST modellamptest " + name + " " + std::to_string(lit) + (done ? "" : ": no such part"));
+		WriteLog(std::format("SELFTEST modellamptest {} {}{}", name, lit, done ? "" : ": no such part"));
 		return selftest_result::handled;
 	}
 	if (command == "modelclick")
@@ -803,7 +811,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		int index{1};
 		words >> index;
 		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index) && (simulation::Train->Dynamic()->mdKabina != nullptr)};
-		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
+		WriteLog(std::format("SELFTEST modelcab {}{}", index, taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
 		return selftest_result::handled;
 	}
 	if (command == "modelcablight")
@@ -819,7 +827,10 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		{
 			train->ToggleCabLight(light);
 		}
-		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
+		char const *lightstate{": no train"};
+		if (train != nullptr)
+			lightstate = train->CabLightOn(light) ? ": on" : ": off";
+		WriteLog(std::format("SELFTEST modelcablight {} {}{}", on, which, lightstate));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -1351,7 +1362,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string c
 	if (command == "openscenerypopup")
 	{
 		m_openscenery_asked = true;
-		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
+		*std::format_to_n(m_openscenery_search, sizeof(m_openscenery_search) - 1, "zz_").out = '\0';
 		return selftest_result::handled;
 	}
 	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
@@ -1409,7 +1420,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string 
 		std::string tool{"none"};
 		if (state.repository.has_value())
 			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
-		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		WriteLog(std::format(R"(SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error "{}", status "{}")", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
 		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));

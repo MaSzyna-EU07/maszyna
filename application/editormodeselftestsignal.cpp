@@ -178,8 +178,8 @@ bool editor_mode::selftest_signal_spot(selftest_value_map &values, signal_templa
 	auto *track{simulation::Paths.find(values["track"])};
 	if (track == nullptr)
 		return false;
-	auto const path{values.count("path") ? std::stoi(values["path"]) : 0};
-	auto const at{values.count("at") ? std::stod(values["at"]) : 0.5};
+	auto const path{values.contains("path") ? std::stoi(values["path"]) : 0};
+	auto const at{values.contains("at") ? std::stod(values["at"]) : 0.5};
 	geometry::bezier const curve{track->m_paths[std::clamp(path, 0, static_cast<int>(track->m_paths.size()) - 1)]};
 	return signal_spot_at(*track, path, curve.point(at), curve.point(at), Facing, Side, Template, Spot);
 }
@@ -220,9 +220,9 @@ void editor_mode::selftest_signal_place(selftest_value_map &values)
 		return;
 	}
 	selftest_signal_choose(*item);
-	if (values.count("name"))
+	if (values.contains("name"))
 		*std::format_to_n(tool.name, sizeof(tool.name) - 1, "{}", values["name"]).out = '\0';
-	if (values.count("plate"))
+	if (values.contains("plate"))
 		*std::format_to_n(tool.plate, sizeof(tool.plate) - 1, "{}", values["plate"]).out = '\0';
 	// index=<digits>, m=1: of the drawn plate
 	tool.plate_index.fill('\0');
@@ -232,7 +232,7 @@ void editor_mode::selftest_signal_place(selftest_value_map &values)
 	auto const facing{signal_facing_of(values["facing"])};
 	// offset=<m>: from the axis, for this signal only
 	auto const kept{EditorSettings.signal_offset()};
-	if (values.count("offset"))
+	if (values.contains("offset"))
 		EditorSettings.signal_offset(std::stod(values["offset"]));
 	signal_spot spot;
 	auto const found{selftest_signal_spot(values, *signal_current(), facing, side, spot)};
@@ -259,13 +259,13 @@ void editor_mode::selftest_signal_move(selftest_value_map &values)
 		WriteLog("SELFTEST signalmove: no signal " + values["name"] + " or no track " + values["track"]);
 		return;
 	}
-	auto const path{std::clamp(values.count("path") ? std::stoi(values["path"]) : 0, 0, static_cast<int>(track->m_paths.size()) - 1)};
-	auto const at{values.count("at") ? std::stod(values["at"]) : 0.5};
+	auto const path{std::clamp(values.contains("path") ? std::stoi(values["path"]) : 0, 0, static_cast<int>(track->m_paths.size()) - 1)};
+	auto const at{values.contains("at") ? std::stod(values["at"]) : 0.5};
 	geometry::bezier const curve{track->m_paths[path]};
 	auto point{curve.point(at)};
 	auto const sided{values.contains("side")};
 	auto side{values["side"] == "left" ? -1 : 1};
-	if (values.count("off"))
+	if (values.contains("off"))
 	{
 		auto const tangent{glm::normalize(glm::dvec2{curve.first(at).x, curve.first(at).z})};
 		auto const off{std::stod(values["off"])};
@@ -335,7 +335,7 @@ void editor_mode::selftest_signal_indicator(std::string const &command, selftest
 	}
 	else
 	{
-		auto const index{values.count("index") ? std::stoul(values["index"]) : 0ul};
+		auto const index{values.contains("index") ? std::stoul(values["index"]) : 0UL};
 		done = index < standing->indicators.size() && signal_indicator_remove(standing->indicators[index].instance);
 	}
 	WriteLog("SELFTEST " + command + " " + values["name"] + (done ? ": " : ": failed, ") + m_signal.status);
@@ -348,8 +348,7 @@ void editor_mode::selftest_signal_indicators(std::string const &command, std::st
 	if (after == nullptr)
 		return;
 	signal_spot spot;
-	auto const *item{signal_template_of(after->include.file)};
-	if (signal_standing_spot(*after, spot) && item != nullptr)
+	if (auto const *item{signal_template_of(after->include.file)}; signal_standing_spot(*after, spot) && item != nullptr)
 		WriteLog(format("SELFTEST %s %s: %.3f m from the axis, zero %.3f m over the rail heads, raised %.3f m, ground %.3f m over the rail heads, at %.2f %.2f %.2f, the trains it faces run %.3f %.3f", command.c_str(), name.c_str(), geometry::plan_distance(after->include.location, spot.axis), after->include.location.y - spot.axis.y - 0.18, after->include.location.y - signal_default_height(*item, spot.axis, after->include.location), ground_at({after->include.location.x, spot.axis.y + 0.18, after->include.location.z}).y - spot.axis.y - 0.18, after->include.location.x, after->include.location.y, after->include.location.z, spot.travel.x, spot.travel.y));
 	for (auto const &mark : after->indicators)
 		WriteLog(format("SELFTEST %s %s indicator %s at %.3f m over the foot, %.3f m aside", command.c_str(), name.c_str(), mark.file.c_str(), mark.location.y - after->include.location.y, geometry::plan_distance(mark.location, after->include.location)));
@@ -370,8 +369,8 @@ void editor_mode::selftest_signal_across(std::string const &command, selftest_va
 	bool done{false};
 	if (command == "signalindicatorswap")
 		done = signal_indicators_swap(*standing, std::stoul(values["upper"]), std::stoul(values["lower"]));
-	else if (values.count("offset") > 0 || values.count("height") > 0)
-		done = signal_set_across(*standing, values.count("offset") ? std::optional<double>{std::stod(values["offset"])} : std::nullopt, values.count("height") ? std::optional<double>{std::stod(values["height"])} : std::nullopt);
+	else if (values.contains("offset") || values.contains("height"))
+		done = signal_set_across(*standing, values.contains("offset") ? std::optional<double>{std::stod(values["offset"])} : std::nullopt, values.contains("height") ? std::optional<double>{std::stod(values["height"])} : std::nullopt);
 	WriteLog("SELFTEST " + command + " " + name + (done ? ": " : ": failed, ") + m_signal.status);
 	signal_refresh(true);
 	selftest_signal_indicators(command, name);
@@ -381,7 +380,7 @@ void editor_mode::selftest_signal_across(std::string const &command, selftest_va
 bool editor_mode::selftest_signal_read_change(std::string_view const command, selftest_value_map &values, signal_standing const &standing)
 {
 	auto reads{standing.reads};
-	auto const index{values.count("index") ? static_cast<std::size_t>(std::stoul(values["index"])) : std::size_t{0}};
+	auto const index{values.contains("index") ? static_cast<std::size_t>(std::stoul(values["index"])) : std::size_t{0}};
 	if (index >= reads.size())
 		return false;
 	if (command == "signalreaddrop")
@@ -408,7 +407,7 @@ void editor_mode::selftest_signal_read(std::string const &command, selftest_valu
 	{
 		auto *track{simulation::Paths.find(values["track"])};
 		m_signal.picking_read = true;
-		done = track != nullptr && signal_read_pick(*track, values.count("path") ? std::stoi(values["path"]) : 0, values["add"] == "1");
+		done = track != nullptr && signal_read_pick(*track, values.contains("path") ? std::stoi(values["path"]) : 0, values["add"] == "1");
 	}
 	else if (command == "signalreaddefault")
 	{
@@ -441,7 +440,7 @@ void editor_mode::selftest_signal_gizmo(selftest_value_map &values)
 	m_include_gesture = false;
 	signal_gizmo_begin();
 	auto const shifted = [this, &values](std::size_t const Index, char const *Key) {
-		if (values.count(Key) != 0 && Index < m_include.values.size())
+		if (values.contains(Key) && Index < m_include.values.size())
 			m_include.values[Index] = editor_includes::number(std::strtod(m_include.values[Index].c_str(), nullptr) + std::stod(values[Key]));
 	};
 	shifted(1, "x");
@@ -485,7 +484,7 @@ std::string editor_mode::selftest_signal_reading(signal_standing const &standing
 	auto heading{glm::degrees(std::atan2(travel.x, travel.y))};
 	auto turn{std::fmod(standing.include.yaw - heading + 720.0, 360.0)};
 	auto const &list{editor_track::events(*standing.track, standing.list)};
-	auto const bound{std::any_of(list.begin(), list.end(), [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(standing.read); })};
+	auto const bound{std::ranges::any_of(list, [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(standing.read); })};
 	where = std::string{bound ? "bound, " : "unbound, "} + format("%s of %s, %.3f m from the axis, %s of the trains, %.3f m over the axis, model turned %.1f deg from the travel", editor_track::event_keyword(standing.list), standing.track->name().c_str(), glm::length(offset), cross > 0.0 ? "right" : "left",
 	               standing.include.location.y - axis.y, turn);
 	// the path it stands by, which on a switch past the frog isn't the one reading it

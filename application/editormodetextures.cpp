@@ -171,8 +171,7 @@ template <typename Browser> void list_textures(Browser &browser)
 		{
 			continue;
 		}
-		std::error_code status;
-		if (entry->is_directory(status))
+		if (std::error_code status; entry->is_directory(status))
 		{
 			browser.folders.push_back(name);
 			continue;
@@ -183,7 +182,7 @@ template <typename Browser> void list_textures(Browser &browser)
 		auto &item{items[stem]};
 		item.name = browser.folder + stem;
 		item.label = stem;
-		item.material |= material;
+		item.material = item.material || material;
 	}
 	for (auto &item : items)
 		browser.items.push_back(std::move(item.second));
@@ -203,7 +202,8 @@ std::string folder_above(std::string Folder)
 template <typename Browser> void folder_buttons(Browser &browser)
 {
 	auto const right{ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x};
-	for (std::size_t index = 0; index < browser.folders.size(); ++index)
+	auto const count{browser.folders.size()};
+	for (std::size_t index = 0; index < count; ++index)
 	{
 		auto const label{"[" + browser.folders[index] + "]"};
 		auto const width{ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f};
@@ -244,7 +244,7 @@ struct card_place
 };
 
 // a card of the browser past its button: the source of a drag, the image or its placeholder, the marks and the tooltip
-template <typename Item> void card_face(Item const &item, std::string const &Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
+template <typename Item> void card_face(Item const &item, std::string_view const Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
 {
 	auto const &style{ImGui::GetStyle()};
 	auto *drawlist{Place.drawlist};

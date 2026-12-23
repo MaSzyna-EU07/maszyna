@@ -133,7 +133,7 @@ void addRimEnds(std::vector<rim_end> &result, TTrack const *Table, TTrack *other
 std::vector<rim_end> rim_ends(TTrack const *Table, glm::dvec3 const &Centre, double const Rim)
 {
 	std::vector<rim_end> result;
-	for (auto *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
+	for (auto const *section : simulation::Region->sections(Centre, static_cast<float>(Rim + 10.0)))
 		for (auto const &cell : section->m_cells)
 			for (auto *other : cell.m_directories.paths)
 			{
@@ -439,8 +439,7 @@ bool rim_search::better(rim_way const &Candidate) const
 {
 	if (false == best.has_value())
 		return true;
-	auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; };
-	if (straight(Candidate) != straight(*best))
+	if (auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; }; straight(Candidate) != straight(*best))
 		return straight(Candidate);
 	return Candidate.radius > best->radius + 1e-6;
 }
@@ -1016,8 +1015,7 @@ void editor_mode::render_turntable_fit(int const Index)
 	else
 		ImGui::TextDisabled("  -  ");
 	ImGui::SameLine();
-	auto const name{name_of(*fit.end.track)};
-	if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
+	if (auto const name{name_of(*fit.end.track)}; ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
 		focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
 	if (ImGui::IsItemHovered())
 	{
@@ -1081,7 +1079,10 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 	{
 		auto const &kind{tool.templates[tool.kind]};
 		ImGui::TextDisabled("%s", kind.name.c_str());
-		ImGui::TextDisabled(kind.angles > 0 ? STR_C("(positions set by the tracks around, up to %d)") : STR_C("(%d positions fixed by the template)"), kind.angles > 0 ? kind.positions : static_cast<int>(kind.fixed.size()));
+		if (kind.angles > 0)
+			ImGui::TextDisabled(STR_C("(positions set by the tracks around, up to %d)"), kind.positions);
+		else
+			ImGui::TextDisabled(STR_C("(%d positions fixed by the template)"), static_cast<int>(kind.fixed.size()));
 	}
 	else
 		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
@@ -1128,7 +1129,7 @@ void editor_mode::render_turntable_templates()
 		                                   : format(STR_C("%.0f m, %d fixed positions"), kind.length, static_cast<int>(kind.fixed.size()))};
 		auto const line{ImGui::GetTextLineHeight()};
 		auto const at{ImGui::GetCursorScreenPos()};
-		if (ImGui::Selectable(("##turntable" + std::to_string(i)).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
+		if (ImGui::Selectable(std::format("##turntable{}", i).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
 			tool.chosen = i;
 		auto *list{ImGui::GetWindowDrawList()};
 		list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
@@ -1220,7 +1221,7 @@ void editor_mode::turntable_overlay::line_up(editor_track::snap_target const &En
 void editor_mode::turntable_overlay::draw_others() const
 {
 	auto const camera{glm::dvec3{Global.pCamera.Pos}};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Table || track->m_editorremoved || track->m_paths.empty() || track == tool.table)
 			continue;
@@ -1455,7 +1456,7 @@ void write_controls(std::ostringstream &Text, TTrack const &Table, std::vector<i
 }
 
 // writes the file unless it holds the content already
-void store_controls(std::string const &Path, std::string const &Content)
+void store_controls(std::filesystem::path const &Path, std::string const &Content)
 {
 	std::string current;
 	{
@@ -1553,10 +1554,9 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		++tables;
 		write_controls(text, *table, positions, centres);
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
+	std::filesystem::path const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (tables == 0 && false == exists)
+	if (auto const exists{std::filesystem::exists(path, error)}; tables == 0 && false == exists)
 		return false;
 	store_controls(path, std::string{kControlsHeader} + "\r\n" + text.str());
 	drop_other_controls(file);
