@@ -415,8 +415,31 @@ void PrefabView::drawList(Document const &document, float const bottom) {
 		}
 	}
 	ImGui::EndChild();
-	if (clicked.has_value())
+	if (clicked.has_value() && clicked != m_selected && Pending()) {
+		m_askedInstance = clicked;
+		ImGui::OpenPopup("Instance not applied");
+	}
+	else if (clicked.has_value())
 		selectInstance(document, *clicked);
+	drawSelectQuestion(document);
+}
+
+void PrefabView::drawSelectQuestion(Document const &document) {
+	if (false == ImGui::BeginPopupModal("Instance not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted("The values in the form are changed and not applied. Drop the changes and select the other instance?");
+	if (ImGui::Button("Drop them")) {
+		if (m_askedInstance.has_value() && *m_askedInstance < document.Prefabs().Instances().size())
+			selectInstance(document, *m_askedInstance);
+		m_askedInstance.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Keep editing")) {
+		m_askedInstance.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 void PrefabView::preview(TemplateInfo const &info) {

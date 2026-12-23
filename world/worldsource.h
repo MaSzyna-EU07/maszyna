@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "world/worldsourcerecord.h"
 
 // the source of the world format on the plane body (docs/world-format-eu07.md, sections 7 and 13): the map of a scenario in packages,
 // split into files by the regions of its logic, in the syntax of .scn. the scenario file stays as it is: its trainsets, its events and
@@ -45,6 +46,9 @@ struct run {
 	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
 	// that the editor reads the files of the map from the package and "Export to .scn" writes them anew (world/worldsourceeditor.h)
 	std::string layer;
+	// what its text is made of, for whoever has it so (an editor of the records themselves): written as they are, the text being theirs
+	// (world_source_record::Text()). none: made of the text as it is written
+	std::vector<world_source_record::Piece> pieces{};
 
 	friend bool operator==(run const &, run const &) = default;
 };
@@ -86,6 +90,11 @@ struct package {
 	// the form of its files: binary (version 5, world/worldsourcebinary.h), as written with world.binary.standalone, or the text of
 	// versions 3 and 4. read_header() and ReadPackage() set it, and write() writes the package in it
 	bool binary{false};
+	// a package of the binary form written in the newest version of its files (world_source_binary::NewestVersion()) whatever it was
+	// before and whatever it holds: each run as its pieces, its statements of the types of records as records and what is left of it as
+	// pieces of text. the files of the regions which aren't there in that version are written too, whichever regions are asked for, so
+	// that no mixture of versions stays behind. a save of an editor asks for it; a compile writes what its settings say
+	bool newest{false};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -223,7 +232,9 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 // file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
 std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
-// already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
+// already; counted into Counts. a terrain file (.txtf) where the writes make records (world_source_record::Making()) is written in
+// version 7, as its pieces, the statements of the types of records as records. returns the empty string on success, the reason of the
+// failure otherwise
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
 // (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"

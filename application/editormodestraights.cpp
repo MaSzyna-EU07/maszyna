@@ -1164,6 +1164,15 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	}
 	std::vector<std::size_t> intervals;
 	auto pieces{alignment::pieces_at(m_route.result, m_route.design, m_route.chain.tracks.size(), editor_track::chain_joints(m_route.chain), intervals)};
+	if (pieces.empty())
+	{
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
+		editor_track::commit(tracks);
+		reshaped.undo_split();
+		state.status = refused(alignment::refusal(m_route.result.length));
+		return;
+	}
 	editor_track::keep_heights(m_route.chain, pieces);
 	auto created{editor_track::relay(m_route.chain, pieces, &m_route.to, &intervals)};
 	editor_track::commit(tracks);

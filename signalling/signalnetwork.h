@@ -7,9 +7,10 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the signals of a scenery as objects of its logic: what each is, what is asked of it, and the aspect it shows, worked out
-// of the signal next on the route. a change of one goes on to the signals in its rear, the warning discs and the repeaters.
-// docs/signalling.md, step 2
+// the signals of a scenery as objects of its logic: what each is, what is asked of it, and the aspect it shows. a signal may
+// name another one, as the parameter of its template does; its aspect then follows what that one shows. there is no
+// interlocking here: the routes, the occupancy and what to ask of which signal belong to the scripts and events of the
+// scenery. docs/signalling.md, step 2
 
 #pragma once
 
@@ -29,7 +30,9 @@ struct SignalDefinition
 {
 	std::string name;
 	Head head;
-	std::string belongsTo; // of a warning disc or a repeater: the signal it tells of
+	// the signal the template names: of a main or a block signal the next one, of a warning disc or a repeater the one it tells
+	// of. empty: none, and the signal shows just what it is asked for
+	std::string refersTo;
 	double distance{500.0}; // [m] from a warning disc to what it warns of
 	AspectOverrides overrides;
 };
@@ -38,8 +41,6 @@ struct SignalDefinition
 struct SignalState
 {
 	SignalRequest asked;
-	std::string next; // the signal next on the route set, empty where it isn't known
-	bool occupied{false}; // vehicles in the block the signal protects: it shows the stop whatever is asked
 	std::optional<double> substituteUntil; // [s] of the simulation, when the substitute signal goes out on its own
 	Aspect shown; // no name: dark
 };
@@ -47,9 +48,8 @@ struct SignalState
 class SignalNetwork
 {
   public:
-	// of the edition of the signalling system in force on the day of the scenery. without Compose a signal asked for an aspect
-	// by its name shows it whatever the next signal shows
-	SignalNetwork(SignallingSystem const &System, bool Compose);
+	// of the edition of the signalling system in force on the day of the scenery
+	explicit SignalNetwork(SignallingSystem const &System);
 
 	// adds a signal, at stop; false where there is one of the name already
 	bool Add(SignalDefinition Definition);
@@ -57,9 +57,6 @@ class SignalNetwork
 	bool Ask(std::string_view Name, SignalRequest const &Request, double Now);
 	// the same by the event of a template (s10, sz1); true as well where its condition doesn't hold and nothing changes
 	bool AskByAlias(std::string_view Name, std::string_view Event, double Now);
-	// the signal next on the route set from the signal; empty: not known
-	void SetNext(std::string_view Name, std::string_view Next);
-	void SetOccupied(std::string_view Name, bool Occupied);
 	// puts out the substitute signals whose time has passed
 	void Update(double Now);
 
@@ -83,13 +80,11 @@ class SignalNetwork
 	Signal const *find(std::string_view Name) const;
 	std::optional<Aspect> aspectFor(Signal const &Of, SignalRequest const &Request) const;
 	AspectOverride const *overrideOf(Signal const &Of) const;
-	void link(std::string const &Name, std::string_view Next);
 	void refresh(std::string_view Name);
 
 	SignallingSystem const &m_system;
-	bool m_compose;
 	std::map<std::string, Signal, std::less<>> m_signals;
-	std::multimap<std::string, std::string, std::less<>> m_rear; // the signals which tell of a signal, by its name
+	std::multimap<std::string, std::string, std::less<>> m_rear; // the signals which refer to a signal, by its name
 	std::vector<std::string> m_changed;
 };
 

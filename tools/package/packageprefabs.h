@@ -63,7 +63,7 @@ TemplateInfo FindTemplate(std::filesystem::path const &sceneryFolder, std::strin
 // the text of the template with the values of the parameters in place of (pN); a parameter without a value stays (pN)
 std::string Expanded(world_source_prefab::Definition const &definition, std::vector<std::string> const &parameters);
 // the directive of the file and the parameters, as a run writes it; empty if a value can't be one word of it (white space, a ;, a
-// quote, a comment)
+// quote, a comment, end or include)
 std::string DirectiveText(std::string_view file, std::vector<std::string> const &parameters);
 
 // an edited definition stands for its template under a name of its own, which the instances pointed to it name: the template's file
