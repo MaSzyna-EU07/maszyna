@@ -1,5 +1,5 @@
 // the multiplayer server (network.server in eu07.ini) takes the commands of a client only once the client's hello was answered:
-// a peer which didn't say hello, was refused or said hello twice is dropped, and nothing it sends afterwards is taken
+// before that they are passed over. a peer refused or saying hello twice is dropped, and nothing it sends afterwards is taken
 
 #include "stdafx.h"
 #include "doctest.h"
@@ -8,6 +8,8 @@
 #include "network/network.h"
 #include "utilities/Globals.h"
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -76,20 +78,52 @@ TEST_CASE("network server: the commands of a client are taken once its hello was
 	CHECK(taken.at(0).size() == 1);
 }
 
-TEST_CASE("network server: a peer sending commands before its hello is dropped, and its commands aren't taken") {
+TEST_CASE("network server: the commands a peer sends before its hello aren't taken, and it may still say hello") {
 	ready_to_load const ready;
 	test_server server;
 	auto const peer{std::make_shared<test_connection>()};
 
 	server.receive(peer, commands());
-	CHECK(peer->state == network::connection::DEAD);
-	CHECK(server.pop_commands().empty());
-	// nor is it heard afterwards: no hello answered, no commands taken
-	server.receive(peer, hello());
-	server.receive(peer, commands());
-	CHECK(peer->state == network::connection::DEAD);
+	CHECK(peer->state == network::connection::AWAITING_HELLO);
 	CHECK(peer->sent.empty());
 	CHECK(server.pop_commands().empty());
+
+	server.receive(peer, hello());
+	CHECK(peer->accepted());
+	CHECK(server.pop_commands().empty());
+	server.receive(peer, commands());
+	CHECK(server.pop_commands().size() == 1);
+}
+
+TEST_CASE("network server: a command with a parameter which isn't a finite number isn't taken, the others are") {
+	ready_to_load const ready;
+	test_server server;
+	auto const peer{std::make_shared<test_connection>()};
+	server.receive(peer, hello());
+
+	auto message{commands()};
+	auto &sequence{message.commands[0]};
+	auto const good{sequence.front()};
+	for (auto const wrong : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+		auto bad{good};
+		bad.param1 = wrong;
+		sequence.push_back(bad);
+		bad = good;
+		bad.param2 = wrong;
+		sequence.push_back(bad);
+		bad = good;
+		bad.location.y = static_cast<float>(wrong);
+		sequence.push_back(bad);
+		// alone for its recipient
+		message.commands[7].push_back(bad);
+	}
+	sequence.push_back(good);
+
+	server.receive(peer, message);
+	CHECK(peer->accepted());
+	auto const taken{server.pop_commands()};
+	REQUIRE(taken.size() == 1);
+	CHECK(taken.at(0).size() == 2);
 }
 
 TEST_CASE("network server: a peer refused is heard no more") {

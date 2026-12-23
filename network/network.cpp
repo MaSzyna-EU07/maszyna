@@ -7,6 +7,9 @@
 #include "application/application.h"
 #include "utilities/Globals.h"
 
+#include <cmath>
+#include <format>
+
 std::uint32_t const EU07_NETWORK_VERSION = 2;
 
 namespace network {
@@ -19,6 +22,24 @@ backend_list_t& backend_list() {
 }
 
 }
+namespace {
+
+bool finite(command_data const &Command) {
+	return std::isfinite(Command.param1) && std::isfinite(Command.param2) && std::isfinite(Command.time_delta)
+	       && std::isfinite(Command.location.x) && std::isfinite(Command.location.y) && std::isfinite(Command.location.z);
+}
+
+// takes out the commands with a parameter which isn't a finite number, and the recipients left with none. returns their number
+std::size_t remove_not_finite(command_queue::commands_map &Commands) {
+	std::size_t removed{0};
+	for (auto &[recipient, sequence] : Commands)
+		removed += std::erase_if(sequence, [](command_data const &Command) { return false == finite(Command); });
+	std::erase_if(Commands, [](auto const &Entry) { return Entry.second.empty(); });
+	return removed;
+}
+
+} // namespace
+
 // connection
 
 void network::connection::disconnect() {
@@ -139,8 +160,13 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 		}
 		const auto& cmd = dynamic_cast<const client_hello&>(msg);
 
-		if (cmd.version != EU07_NETWORK_VERSION // wrong version
-		        || !Global.ready_to_load) { // not ready yet
+		if (cmd.version != EU07_NETWORK_VERSION) {
+			WriteLog(std::format("net: client refused, its game has version {} of the network protocol and this one {}: both need the same", cmd.version, EU07_NETWORK_VERSION), logtype::net);
+			conn->disconnect();
+			return;
+		}
+		if (!Global.ready_to_load) {
+			WriteLog("net: client refused, no scenery is chosen here yet: it will try again", logtype::net);
 			conn->disconnect();
 			return;
 		}
@@ -160,16 +186,18 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 		WriteLog("net: client accepted", logtype::net);
 	}
 	else if (msg.type == message::REQUEST_COMMAND) {
-		// only the commands of a client accepted (its hello answered): a peer which didn't say hello, or was refused, is dropped
-		if (false == conn->accepted()) {
-			WriteLog("net: client dropped, it sent commands before it was accepted", logtype::net);
-			conn->disconnect();
+		// only the commands of a client accepted (its hello answered). they are passed over before that rather than the peer
+		// dropped: a client of an older build sends them ahead of its hello when a key is pressed while it reconnects
+		if (false == conn->accepted())
 			return;
-		}
-		const auto& cmd = dynamic_cast<const request_command&>(msg);
+
+		auto commands{dynamic_cast<const request_command&>(msg).commands};
+		// refused here, before the frame goes out to the clients: no machine runs them
+		if (remove_not_finite(commands) > 0)
+			WriteLog("net: commands of a client passed over, with a parameter which isn't a finite number", logtype::net);
 
 		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
-		add_to_dequemap(client_commands_queue, cmd.commands);
+		add_to_dequemap(client_commands_queue, commands);
 	}
 }
 
@@ -242,7 +270,8 @@ std::tuple<double, double, command_queue::commands_map> network::client::get_nex
 
 void network::client::send_commands(command_queue::commands_map const &commands) const
 {
-	if (!conn || conn->state == connection::DEAD || commands.empty())
+	// not before the server's hello: sent while the socket still connects, they would go out ahead of the hello of this client
+	if (!conn || conn->state != connection::ACTIVE || commands.empty())
 		return;
 	// eh, maybe queue lost messages
 
