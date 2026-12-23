@@ -130,10 +130,7 @@ segment_data subpath(segment_data const &Path, double const From, double const T
 // true if there's a vehicle on any of the paths turning the traffic back at the loose ends of the road
 bool turning(road_node const &Road)
 {
-	for (auto const *turn : Road.turns())
-		if (turn != nullptr && false == turn->Dynamics.empty())
-			return true;
-	return false;
+	return std::ranges::any_of(Road.turns(), [](TTrack const *Turn) { return Turn != nullptr && false == Turn->Dynamics.empty(); });
 }
 
 std::vector<double> stations(road_node::state const &State);
@@ -324,7 +321,7 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 			Error = (next.empty() ? "Too close to the end of the road" : "Too close to a place where roads meet");
 			return false;
 		}
-		if (next.front() == &Road || std::find(Consumed.begin(), Consumed.end(), next.front()) != Consumed.end())
+		if (next.front() == &Road || std::ranges::find(Consumed, next.front()) != Consumed.end())
 		{
 			Error = "The road is too short for a junction";
 			return false;
@@ -775,7 +772,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 						add_unique(roads, road);
 		for (auto *road : roads)
 		{
-			if (std::find(affected.begin(), affected.end(), road) == affected.end())
+			if (std::ranges::find(affected, road) == affected.end())
 			{
 				retire(road->release_turns());
 				affected.emplace_back(road);
@@ -783,7 +780,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		}
 		for (auto *junction : junctions)
 		{
-			if (std::find(crossings.begin(), crossings.end(), junction) == crossings.end())
+			if (std::ranges::find(crossings, junction) == crossings.end())
 			{
 				retire(junction->release_links());
 				crossings.emplace_back(junction);
@@ -1937,7 +1934,7 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 				continue;
 			}
 			// the neighbour goes on record the way it was before the cut
-			if (std::none_of(Record.roads.begin(), Record.roads.end(), [other](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == other; }))
+			if (std::ranges::none_of(Record.roads, [other](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == other; }))
 				Record.roads.emplace_back(other, otherlayout);
 			Record.roads_created.emplace_back(rest);
 			// the part past the cut is the one at the end of the neighbour

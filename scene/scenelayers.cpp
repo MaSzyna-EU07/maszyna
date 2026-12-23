@@ -1042,7 +1042,7 @@ void node_layers::scan(layer_handle const Layer, std::string_view const content)
 			{
 				taken = (editor_line(*mark, text) ? *mark : nullptr);
 			}
-			else if (auto const before{std::find_if(movedmarks.begin(), movedmarks.end(), [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
+			else if (auto const before{std::ranges::find_if(movedmarks, [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
 			{
 				taken = (first_word(text) == before->word || text.starts_with(before->note) ? before->now : nullptr);
 				moved = true;

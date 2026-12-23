@@ -48,7 +48,7 @@ double heading_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().heading;
 	if (Station >= Track.back().station)
 		return Track.back().heading;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->heading + (next->heading - previous->heading) * (Station - previous->station) / span;
@@ -60,7 +60,7 @@ double cant_at(std::vector<track_point> const &Track, double const Station)
 		return Track.front().cant;
 	if (Station >= Track.back().station)
 		return Track.back().cant;
-	auto const next{std::lower_bound(Track.begin(), Track.end(), Station, [](track_point const &Point, double const Value) { return Point.station < Value; })};
+	auto const next{std::ranges::lower_bound(Track, Station, {}, &track_point::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	return previous->cant + (next->cant - previous->cant) * (Station - previous->station) / span;

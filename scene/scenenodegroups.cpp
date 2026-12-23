@@ -81,18 +81,18 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
         return false;
 
     auto names = multi->dump_children_names();
-    for (auto it = names.begin(); it != names.end(); it++) {
-        *it = it->substr(sw_name.size());
-        if (it->size() > 4)
+    for (auto &name : names) {
+        name = name.substr(sw_name.size());
+        if (name.size() > 4)
             continue;
 
-        int pos_a = it->find_last_of('a');
-        int pos_b = it->find_last_of('b');
-        int pos_c = it->find_last_of('c');
-        int pos_d = it->find_last_of('d');
+        auto const pos_a = static_cast<int>(name.find_last_of('a'));
+        auto const pos_b = static_cast<int>(name.find_last_of('b'));
+        auto const pos_c = static_cast<int>(name.find_last_of('c'));
+        auto const pos_d = static_cast<int>(name.find_last_of('d'));
 
-        int pos_0 = it->find_last_of('0');
-        int pos_1 = it->find_last_of('1');
+        auto const pos_0 = static_cast<int>(name.find_last_of('0'));
+        auto const pos_1 = static_cast<int>(name.find_last_of('1'));
 
         int pos;
 

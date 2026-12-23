@@ -234,19 +234,16 @@ basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex 
 bool
 basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const {
 
-    for( auto const *traction : m_directories.traction ) {
-        if( ( traction->DamageFlag & 128 ) != 0 ) {
+    return std::ranges::any_of( m_directories.traction, [ &Point, &Front, &Up, &Left, Halfwidth, Minheight, Maxheight ]( TTraction const *Traction ) {
+        if( ( Traction->DamageFlag & 128 ) != 0 ) {
             // a broken wire powers nothing
-            continue;
+            return false;
         }
         // the wire where the wind blows it to, as the pantographs meet it (update_traction()); where it hangs still without the wind
-        auto const contact { ai_wire::span_contact( traction->pPoint1, traction->vParametric, Point, Front, Up, Left, Halfwidth ) };
-        if( false == contact.within ) { continue; }
-        if( ai_wire::reaches( ai_wire::moved( contact, traction->sway_at( contact.parameter ), Up, Left, Halfwidth ), Minheight, Maxheight ) ) {
-            return true;
-        }
-    }
-    return false;
+        auto const contact { ai_wire::span_contact( Traction->pPoint1, Traction->vParametric, Point, Front, Up, Left, Halfwidth ) };
+        return contact.within
+            && ai_wire::reaches( ai_wire::moved( contact, Traction->sway_at( contact.parameter ), Up, Left, Halfwidth ), Minheight, Maxheight );
+    } );
 }
 
 // legacy method, updates sounds and polls event launchers within radius around specified point
@@ -594,9 +591,7 @@ basic_cell::erase( TTrack *Path ) {
         ( false == made.all ) && ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths ) ) {
         --made.paths;
     }
-    m_paths.erase(
-        std::remove( std::begin( m_paths ), std::end( m_paths ), Path ),
-        std::end( m_paths ) );
+    std::erase( m_paths, Path );
     if( tTrackAnim == Path ) {
         tTrackAnim = Path->SwitchExtension->pNextAnim;
         Path->SwitchExtension->pNextAnim = nullptr;
@@ -620,9 +615,7 @@ basic_cell::erase( TTrack *Path ) {
 void
 basic_cell::unregister_end( TTrack *Path ) {
 
-    m_directories.paths.erase(
-        std::remove( std::begin( m_directories.paths ), std::end( m_directories.paths ), Path ),
-        std::end( m_directories.paths ) );
+    std::erase( m_directories.paths, Path );
 }
 
 // removes provided model instance from the cell
@@ -635,12 +628,7 @@ basic_cell::erase( TAnimModel *Instance ) {
 
     if( alpha & flags & 0x2F2F002F ) {
         // instance has translucent pieces
-        m_instancetranslucent.erase(
-            std::remove_if(
-                std::begin( m_instancetranslucent ), std::end( m_instancetranslucent ),
-                [=]( TAnimModel *instance ) {
-                    return instance == Instance; } ),
-            std::end( m_instancetranslucent ) );
+        std::erase( m_instancetranslucent, Instance );
     }
     alpha ^= 0x0F0F000F; // odwrócenie flag tekstur, aby wyłapać nieprzezroczyste
     if( alpha & flags & 0x1F1F001F ) {
@@ -648,28 +636,17 @@ basic_cell::erase( TAnimModel *Instance ) {
         if( false == Instance->m_instanceable ) {
             ++m_instancechanges;
         }
-        m_instancesopaque.erase(
-            std::remove_if(
-                std::begin( m_instancesopaque ), std::end( m_instancesopaque ),
-                [=]( TAnimModel *instance ) {
-                    return instance == Instance; } ),
-            std::end( m_instancesopaque ) );
+        std::erase( m_instancesopaque, Instance );
         // also remove from the per-(pModel, skins) instance bucket if present.
         // NOTE: searched by pointer rather than by key: the instance may have lost its instanceable
         // status or changed its skins since it was inserted, which would leave a dangling pointer behind
         // only the records of the bucket it was in are made again
-        for( auto bucket = m_instancebuckets_opaque.begin(); bucket != m_instancebuckets_opaque.end(); ) {
-            auto &instances { bucket->second.instances };
-            if( std::erase( instances, Instance ) > 0 ) {
-                bucket->second.cache->records.clear();
+        std::erase_if( m_instancebuckets_opaque, [ Instance ]( instance_bucketdata_map::value_type &Entry ) {
+            auto &bucket { Entry.second };
+            if( std::erase( bucket.instances, Instance ) > 0 ) {
+                bucket.cache->records.clear();
             }
-            if( instances.empty() ) {
-                bucket = m_instancebuckets_opaque.erase( bucket );
-            }
-            else {
-                ++bucket;
-            }
-        }
+            return bucket.instances.empty(); } );
     }
     // NOTE: the bounding area of the cell isn't shrunk here, it only ever grows. too large an area costs some culling and nothing
     // else, as what's still in the cell stays inside it. it can't be worked out again from the nodes the cell holds: the shapes
@@ -681,36 +658,25 @@ basic_cell::erase( TAnimModel *Instance ) {
 void
 basic_cell::erase( TMemCell *Memorycell ) {
 
-    m_memorycells.erase(
-        std::remove_if(
-            std::begin( m_memorycells ), std::end( m_memorycells ),
-            [=]( TMemCell *memorycell ) {
-                return memorycell == Memorycell; } ),
-        std::end( m_memorycells ) );
+    std::erase( m_memorycells, Memorycell );
 }
 
 void
 basic_cell::erase( TTraction *Traction ) {
 
-    m_traction.erase(
-        std::remove( std::begin( m_traction ), std::end( m_traction ), Traction ),
-        std::end( m_traction ) );
+    std::erase( m_traction, Traction );
 }
 
 void
 basic_cell::unregister_end( TTraction *Traction ) {
 
-    m_directories.traction.erase(
-        std::remove( std::begin( m_directories.traction ), std::end( m_directories.traction ), Traction ),
-        std::end( m_directories.traction ) );
+    std::erase( m_directories.traction, Traction );
 }
 
 void
 basic_cell::erase( TEventLauncher *Launcher ) {
 
-    m_eventlaunchers.erase(
-        std::remove( std::begin( m_eventlaunchers ), std::end( m_eventlaunchers ), Launcher ),
-        std::end( m_eventlaunchers ) );
+    std::erase( m_eventlaunchers, Launcher );
 }
 
 void
@@ -725,11 +691,8 @@ basic_cell::register_end( TTrack *Path ) {
 
     m_directories.paths.emplace_back( Path );
     // eliminate potential duplicates
-    m_directories.paths.erase(
-        std::unique(
-            std::begin( m_directories.paths ),
-            std::end( m_directories.paths ) ),
-        std::end( m_directories.paths ) );
+    auto const duplicates { std::ranges::unique( m_directories.paths ) };
+    m_directories.paths.erase( duplicates.begin(), duplicates.end() );
 }
 
 // registers provided traction piece in the lookup directory of the cell
@@ -738,11 +701,8 @@ basic_cell::register_end( TTraction *Traction ) {
 
     m_directories.traction.emplace_back( Traction );
     // eliminate potential duplicates
-    m_directories.traction.erase(
-        std::unique(
-            std::begin( m_directories.traction ),
-            std::end( m_directories.traction ) ),
-        std::end( m_directories.traction ) );
+    auto const duplicates { std::ranges::unique( m_directories.traction ) };
+    m_directories.traction.erase( duplicates.begin(), duplicates.end() );
 }
 
 // find a vehicle located nearest to specified point, within specified radius, optionally ignoring vehicles without drivers. reurns: located vehicle and distance
@@ -1071,14 +1031,11 @@ basic_section::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm:
 
     auto const radius { EU07_CELLSIZE * 0.5 }; // the same area of interest the pantographs look for their wire in
 
-    for( auto const &cell : m_cells ) {
+    return std::ranges::any_of( m_cells, [ &Point, &Front, &Up, &Left, Halfwidth, Minheight, Maxheight, radius ]( basic_cell const &Cell ) {
         // we reject early cells which aren't within our area of interest
-        if( glm::length2( cell.area().center - Point ) < sq( cell.area().radius + radius )
-         && cell.wire_over( Point, Front, Up, Left, Halfwidth, Minheight, Maxheight ) ) {
-            return true;
-        }
-    }
-    return false;
+        return glm::length2( Cell.area().center - Point ) < sq( Cell.area().radius + radius )
+            && Cell.wire_over( Point, Front, Up, Left, Halfwidth, Minheight, Maxheight );
+    } );
 }
 
 // legacy method, polls event launchers within radius around specified point
@@ -2454,12 +2411,8 @@ basic_region::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, doubl
     // a list of its own, not the shared scratchpad of the region
     std::vector<basic_section *> sectionlist;
     sections( Point, EU07_CELLSIZE * 0.5, sectionlist );
-    for( auto const *section : sectionlist ) {
-        if( section->wire_over( Point, Front, up, left / leftlength, Halfwidth, Minheight, Maxheight ) ) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of( sectionlist, [ &Point, &Front, &up, &left, leftlength, Halfwidth, Minheight, Maxheight ]( basic_section const *Section ) {
+        return Section->wire_over( Point, Front, up, left / leftlength, Halfwidth, Minheight, Maxheight ); } );
 }
 
 namespace {

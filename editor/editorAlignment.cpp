@@ -243,7 +243,7 @@ double element_cant(element const &Element, double const Distance)
 
 element const &element_at(result const &Result, double const Chainage)
 {
-	auto const lookup = std::upper_bound(Result.elements.begin(), Result.elements.end(), Chainage, [](double const Value, element const &Element) { return Value < Element.chainage; });
+	auto const lookup = std::ranges::upper_bound(Result.elements, Chainage, {}, &element::chainage);
 	return lookup == Result.elements.begin() ? Result.elements.front() : *std::prev(lookup);
 }
 
@@ -255,8 +255,8 @@ double signed_cant(result const &Result, element const &Element, double const Di
 	if (cants.empty())
 		return Element.turn * element_cant(Element, Distance);
 	auto const chainage{Element.chainage + Distance};
-	auto const next{Before ? std::lower_bound(cants.begin(), cants.end(), chainage, [](glm::dvec2 const &Point, double const Value) { return Point.x < Value; })
-	                       : std::upper_bound(cants.begin(), cants.end(), chainage, [](double const Value, glm::dvec2 const &Point) { return Value < Point.x; })};
+	auto const next{Before ? std::ranges::lower_bound(cants, chainage, {}, &glm::dvec2::x)
+	                       : std::ranges::upper_bound(cants, chainage, {}, &glm::dvec2::x)};
 	if (next == cants.begin())
 		return cants.front().y;
 	if (next == cants.end())

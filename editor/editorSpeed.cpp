@@ -37,7 +37,7 @@ struct sample
 
 double value_at(std::vector<sample> const &Samples, double const Chainage, double sample::*Field)
 {
-	auto const next{std::lower_bound(Samples.begin(), Samples.end(), Chainage, [](sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const next{std::ranges::lower_bound(Samples, Chainage, {}, &sample::chainage)};
 	if (next == Samples.begin())
 		return (*next).*Field;
 	if (next == Samples.end())
