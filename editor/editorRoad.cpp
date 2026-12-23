@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace
 {
@@ -873,7 +874,7 @@ std::vector<road_node *> editor_road::create(std::vector<road_node::state> const
 		// the name is what the lanes are known by to the vehicles put on them, so each piece needs one of its own
 		do
 		{
-			data.name = "road_" + std::to_string(++counter);
+			data.name = std::format("road_{}", ++counter);
 		} while (simulation::Roads.find(data.name) != nullptr);
 		auto *road{new road_node(data)};
 		road->define(state);
@@ -969,7 +970,7 @@ std::vector<junction_node *> editor_road::create(std::vector<junction_node::stat
 		data.layer = scene::Layers.active(); // null_handle unless the scenery was opened for editing
 		do
 		{
-			data.name = "junction_" + std::to_string(++counter);
+			data.name = std::format("junction_{}", ++counter);
 		} while (simulation::Junctions.find(data.name) != nullptr);
 		auto *junction{new junction_node(data)};
 		junction->define(state);
@@ -1050,7 +1051,7 @@ std::vector<roadpoint_node *> editor_road::create(std::vector<roadpoint_node::st
 		// the vehicles of a spawn point are named after it, so each point needs a name of its own
 		do
 		{
-			data.name = data.type + "_" + std::to_string(++counter);
+			data.name = std::format("{}_{}", data.type, ++counter);
 		} while (simulation::Roadpoints.find(data.name) != nullptr);
 		auto *point{new roadpoint_node(data)};
 		point->define(state);

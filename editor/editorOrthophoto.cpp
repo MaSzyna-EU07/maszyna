@@ -117,9 +117,9 @@ std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Pn
 	std::string url = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/" + service +
 	                  "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&CRS=EPSG:2180&STYLES=&LAYERS=" + layer;
 	url += Png ? "&FORMAT=image/png&TRANSPARENT=TRUE" : "&FORMAT=image/jpeg";
-	url += "&WIDTH=" + std::to_string(Pixels) + "&HEIGHT=" + std::to_string(Pixels);
+	url += std::format("&WIDTH={0}&HEIGHT={0}", Pixels);
 	// WMS 1.3.0 uses the axis order of the CRS, which for EPSG:2180 is northing first
-	url += "&BBOX=" + std::to_string(minn) + "," + std::to_string(mine) + "," + std::to_string(minn + size) + "," + std::to_string(mine + size);
+	url += std::format("&BBOX={},{},{},{}", minn, mine, minn + size, mine + size);
 	if (Request.year)
 		url += "&TIME=" + time_parameter(Request.year);
 	return url;
@@ -156,7 +156,7 @@ fs::path cache_root()
 				count += ec ? 0 : 1;
 			}
 			auto const path{root.u8string()};
-			WriteLog("Editor orthophoto: " + std::to_string(count) + " products of the orthophoto moved to " + std::string(path.begin(), path.end()));
+			WriteLog(std::format("Editor orthophoto: {} products of the orthophoto moved to {}", count, std::string(path.begin(), path.end())));
 		}
 		// only what the editor kept there; the folder itself where nothing else is left in it
 		fs::remove_all(old / "geoportal", ec);
@@ -169,7 +169,7 @@ fs::path cache_root()
 fs::path cache_file(tile_request const &Request, bool Hires, std::string const &Suffix)
 {
 	std::string const product = std::string(Hires ? "hr_" : "sr_") + (Request.year ? std::to_string(Request.year) : std::string("latest"));
-	std::string const name = std::to_string(static_cast<int>(editor_orthophoto::tile_size)) + "_" + std::to_string(Request.iy) + "_" + std::to_string(Request.ix) + "_" + Suffix;
+	std::string const name = std::format("{}_{}_{}_{}", static_cast<int>(editor_orthophoto::tile_size), Request.iy, Request.ix, Suffix);
 	return cache_root() / product / name;
 }
 
@@ -311,7 +311,7 @@ bool is_blank(image const &Image)
 // a file of no content standing for a place the standard imagery came blank for twice: none there, not asked for again
 fs::path blank_file(tile_request const &Request)
 {
-	return cache_file(Request, false, std::to_string(standard_pixels) + ".blank");
+	return cache_file(Request, false, std::format("{}.blank", standard_pixels));
 }
 
 bool load_standard(http_client &Client, tile_request const &Request, image &Out, std::string &Error, stop_check const &Stop)
@@ -323,7 +323,7 @@ bool load_standard(http_client &Client, tile_request const &Request, image &Out,
 		return true;
 	}
 	std::vector<std::uint8_t> data;
-	auto const path{cache_file(Request, false, std::to_string(standard_pixels) + ".jpg")};
+	auto const path{cache_file(Request, false, std::format("{}.jpg", standard_pixels))};
 	for (int attempt = 0; attempt < 2; ++attempt)
 	{
 		if (!fetch(Client, wms_url(Request, false, standard_pixels, false), path, data, Error, Stop) || !decode(data, Out, Error))
@@ -341,7 +341,7 @@ bool load_standard(http_client &Client, tile_request const &Request, image &Out,
 bool prefetch_tile(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
 {
 	std::error_code ec;
-	if (false == fs::exists(cache_file(Request, false, std::to_string(standard_pixels) + ".jpg"), ec) && false == fs::exists(blank_file(Request), ec))
+	if (false == fs::exists(cache_file(Request, false, std::format("{}.jpg", standard_pixels)), ec) && false == fs::exists(blank_file(Request), ec))
 	{
 		image standard;
 		if (!load_standard(Client, Request, standard, Error, Stop))
@@ -359,7 +359,7 @@ bool prefetch_tile(http_client &Client, tile_request const &Request, std::string
 	if (covered == 0)
 		return true;
 	auto const png{covered < probe.rgba.size() / 4};
-	auto const path{cache_file(Request, true, std::to_string(hires_pixels) + (png ? ".png" : ".jpg"))};
+	auto const path{cache_file(Request, true, std::format("{}{}", hires_pixels, png ? ".png" : ".jpg"))};
 	return fs::exists(path, ec) || fetch(Client, wms_url(Request, true, hires_pixels, png), path, data, Error, Stop);
 }
 
@@ -487,9 +487,8 @@ bool load_service(http_client &Client, editor_orthophoto::config const &Source, 
 		url += '&';
 	// a style for each layer, the default one
 	auto const count{static_cast<std::size_t>(std::ranges::count(Source.layers, ',')) + 1};
-	url += "SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:2180&FORMAT=image/png&TRANSPARENT=TRUE&LAYERS=" + url_encoded(Source.layers) + "&STYLES=" + std::string(count - 1, ',') +
-	       "&WIDTH=" + std::to_string(Request.level) + "&HEIGHT=" + std::to_string(Request.level) + "&BBOX=" + std::to_string(east) + "," + std::to_string(north) + "," + std::to_string(east + size) + "," +
-	       std::to_string(north + size);
+	url += std::format("SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:2180&FORMAT=image/png&TRANSPARENT=TRUE&LAYERS={0}&STYLES={1}&WIDTH={2}&HEIGHT={2}&BBOX={3},{4},{5},{6}", url_encoded(Source.layers),
+	                   std::string(count - 1, ','), Request.level, east, north, east + size, north + size);
 	if (std::vector<std::uint8_t> data; !fetch(Client, url, {}, data, Error, Stop) || !decode(data, Out, Error))
 		return false;
 	for (std::size_t i = 3; i < Out.rgba.size(); i += 4)
@@ -686,7 +685,7 @@ int texture_slots{0};
 std::string slot_name(int Index)
 {
 	// script-style generated resource: no file behind it, the content is supplied through update_from_memory()
-	return "internal_src:editor_orthophoto_" + std::to_string(Index);
+	return std::format("internal_src:editor_orthophoto_{}", Index);
 }
 
 // clips a polygon in the XZ plane against Point[Axis] <= Limit (Below) or Point[Axis] >= Limit
