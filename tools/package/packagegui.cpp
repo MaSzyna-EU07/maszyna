@@ -506,10 +506,11 @@ void Window::drawCloseQuestion() {
 		return;
 	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
 	if (auto const pending{pendingView()}; false == pending.empty())
-		ImGui::TextColored(errorColour, "Also %s: Save leaves it out, apply it first; Don't save drops it.", pending.c_str());
+		ImGui::TextColored(errorColour, "Also %s: nothing is saved until it is applied or cancelled; Don't save drops it.", pending.c_str());
 	if (ImGui::Button("Save")) {
 		save();
-		answerQuestion(false == m_document.Dirty());
+		// a form not applied keeps the save from happening (save()): the window stays, with the form and the edits
+		answerQuestion(false == m_document.Dirty() && pendingView().empty());
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();

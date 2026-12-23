@@ -61,6 +61,9 @@ private:
 	void drawCheck(Document const &document);
 	void drawLinks(Document const &document);
 	void selectRecord(Document const &document, std::size_t record);
+	// another record, or a new one (newRecord), asked for: taken at once, or asked about while the form holds changes not applied
+	void requestRecord(Document const &document, std::size_t record);
+	void takeRecord(Document const &document, std::size_t record);
 	void drawSelectQuestion(Document const &document);
 	void edited();
 
@@ -83,7 +86,9 @@ private:
 	bool m_showStatement{false};
 	bool m_scrollToSelected{false};
 	// another record clicked while the form isn't applied: the question whether to drop it
+	static constexpr std::size_t newRecord{static_cast<std::size_t>(-1)};
 	std::optional<std::size_t> m_askedRecord;
+	bool m_askRecord{false};
 	bool m_checked{false};
 };
 

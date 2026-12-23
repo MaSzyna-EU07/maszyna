@@ -496,7 +496,7 @@ void RecordView::drawList(Document const &document, float const bottom) {
 	InputText("##filter", m_filter, ImGuiInputTextFlags_None);
 	ImGui::SameLine();
 	if (ImGui::Button("New record"))
-		BeginNew();
+		requestRecord(document, newRecord);
 	m_shown = document.Records().Filter(m_type, m_filter);
 	if (std::string cp1250; Utf8ToCp1250(m_filter, cp1250) && cp1250 != m_filter) {
 		auto const more{document.Records().Filter(m_type, cp1250)};
@@ -528,24 +528,38 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		}
 	}
 	ImGui::EndChild();
-	if (clicked.has_value() && clicked != m_selected) {
-		if (Pending()) {
-			m_askedRecord = clicked;
-			ImGui::OpenPopup("Record not applied");
-		}
-		else
-			selectRecord(document, *clicked);
-	}
+	if (clicked.has_value() && clicked != m_selected)
+		requestRecord(document, *clicked);
 	drawSelectQuestion(document);
 }
 
+void RecordView::requestRecord(Document const &document, std::size_t const record) {
+	if (false == Pending()) {
+		takeRecord(document, record);
+		return;
+	}
+	m_askedRecord = record;
+	m_askRecord = true;
+}
+
+void RecordView::takeRecord(Document const &document, std::size_t const record) {
+	if (record == newRecord)
+		BeginNew();
+	else if (record < document.Records().Records().size())
+		selectRecord(document, record);
+}
+
 void RecordView::drawSelectQuestion(Document const &document) {
+	if (m_askRecord) {
+		ImGui::OpenPopup("Record not applied");
+		m_askRecord = false;
+	}
 	if (false == ImGui::BeginPopupModal("Record not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
-	ImGui::TextUnformatted("The record in the form is changed and not applied. Drop the changes and select the other record?");
+	ImGui::TextUnformatted("The record in the form is changed and not applied. Drop the changes and take the other record?");
 	if (ImGui::Button("Drop them")) {
-		if (m_askedRecord.has_value() && *m_askedRecord < document.Records().Records().size())
-			selectRecord(document, *m_askedRecord);
+		if (m_askedRecord.has_value())
+			takeRecord(document, *m_askedRecord);
 		m_askedRecord.reset();
 		ImGui::CloseCurrentPopup();
 	}
@@ -697,7 +711,7 @@ void RecordView::drawLinks(Document const &document) {
 		ImGui::BulletText("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
 	ImGui::EndChild();
 	if (clicked.has_value()) {
-		selectRecord(document, *clicked);
+		requestRecord(document, *clicked);
 		m_scrollToSelected = true;
 	}
 }

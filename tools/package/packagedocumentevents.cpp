@@ -78,6 +78,38 @@ bool separating(char const letter) {
 	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
 }
 
+// where the deletion of the record from Begin to End begins: past the whole comments which start on the line of the statement before
+// it (endevent // about a), which stay there, and the line end after them; never past the start of its own statement, nor into a
+// comment it doesn't take whole
+std::size_t deletionBegin(std::string_view const text, std::size_t const begin, std::size_t const end) {
+	auto const lineStart{text.substr(0, begin).rfind('\n')};
+	auto const from{lineStart == std::string_view::npos ? 0 : lineStart + 1};
+	if (text.substr(from, begin - from).find_first_not_of(" \t\r") == std::string_view::npos)
+		return begin;
+	auto kept{begin};
+	auto at{begin};
+	while (at < end) {
+		if (blank(text[at]) || text[at] == '\r') {
+			++at;
+			continue;
+		}
+		if (text[at] == '\n')
+			return at + 1;
+		auto close{std::string_view::npos};
+		if (auto const rest{text.substr(at, end - at)}; rest.starts_with("//"))
+			close = std::min(text.find('\n', at), end);
+		else if (rest.starts_with("/*")) {
+			if (auto const closing{text.find("*/", at + 2)}; closing != std::string_view::npos && closing + 2 <= end)
+				close = closing + 2;
+		}
+		if (close == std::string_view::npos)
+			return kept;
+		kept = close;
+		at = close;
+	}
+	return kept;
+}
+
 // bytes which end a word written right before them: a separator or a comment
 bool apart(std::string_view const bytes) {
 	return separating(bytes.front()) || bytes.starts_with("//") || bytes.starts_with("/*");
@@ -389,14 +421,7 @@ std::string Document::DeleteRecord(std::size_t const record) {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	auto text{runText(entry.source)};
-	// what stands on the line of the statement before it (endevent // about a) stays there: the lead goes from the next line on
-	auto first{entry.begin};
-	if (auto const lineEnd{std::string_view{text}.substr(0, entry.end).find('\n', entry.begin)}; lineEnd != std::string_view::npos) {
-		auto const ahead{std::string_view{text}.substr(entry.begin, lineEnd - entry.begin)};
-		if (ahead.find_first_not_of(" \t\r") != std::string_view::npos)
-			first = lineEnd + 1;
-	}
-	auto const [begin, end]{lineOf(text, first, entry.end)};
+	auto const [begin, end]{lineOf(text, deletionBegin(text, entry.begin, entry.end), entry.end)};
 	text.erase(begin, end - begin);
 	setRun(entry.source, std::move(text));
 	return {};
@@ -425,7 +450,7 @@ std::string Document::EditInstance(std::size_t const instance, std::vector<std::
 	}
 	auto const directive{DirectiveText(entry.file, values)};
 	if (directive.empty())
-		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, or none)";
+		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, end, include, or none)";
 	auto text{runText(entry.source)};
 	text.replace(entry.begin, entry.end - entry.begin, directive);
 	setRun(entry.source, std::move(text));

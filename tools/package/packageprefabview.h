@@ -44,6 +44,7 @@ private:
 	void drawParameters(TemplateInfo const &info);
 	void drawPreview(TemplateInfo const &info, float bottom);
 	void selectInstance(Document const &document, std::size_t instance);
+	void drawSelectQuestion(Document const &document);
 	void preview(TemplateInfo const &info);
 
 	std::string m_filter;
@@ -58,6 +59,8 @@ private:
 	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
+	// another instance clicked while the form isn't applied: the question whether to drop it
+	std::optional<std::size_t> m_askedInstance;
 };
 
 } // namespace package_tool

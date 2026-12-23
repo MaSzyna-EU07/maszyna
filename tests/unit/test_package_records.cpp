@@ -227,7 +227,7 @@ TEST_CASE("records edited, added and deleted change the bytes of their statement
 	CHECK(read.runs[0].text
 	      == "// the logic\n"
 	         "event ev_open multiple 0 none ev_set ev_log ev_elsewhere endevent\n"
-	         "event ev_set updatevalues 3 cell_a text 1 2 endevent  \n"
+	         "event ev_set updatevalues 3 cell_a text 1 2 endevent\n"
 	         "event ev_copy copyvalues 0 cell_a cell_b endevent\n");
 	CHECK(read.runs[1].text == regionRun + "node -1 0 cell_c memcell 10 0 20 text 1 2 none endmemcell\n");
 }
@@ -402,6 +402,37 @@ TEST_CASE("the lead of a record goes into its run only as white space and closed
 	         "event ev_copy copyvalues 0 cell_a cell_b endevent\n");
 }
 
+TEST_CASE("a record deleted takes no part of a comment or of a statement on the line of the statement before it") {
+	RecordsScratch folder{"deleted"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	// an event over several lines which starts on the line of the event before it
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "// the logic\n"
+	                       "event ev_open multiple 0 none ev_set ev_log endevent\n"
+	                       "event ev_set updatevalues 1.5 cell_a text 1 2 endevent\n"
+	                       "event ev_log logvalues 0 cell_a endevent event ev_copy copyvalues\n0 cell_a cell_b\nendevent\n";
+	REQUIRE(world_source::write(path.string(), package).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	// a comment over two lines glued to the end word before it, which the form leaves glued (apart())
+	auto log{document.ShownRecord(recordNamed(document, "ev_log"))};
+	log.lead = "/* section\nheading */\n";
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_log"), log, warnings) == "");
+	REQUIRE(document.DeleteRecord(recordNamed(document, "ev_copy")) == "");
+	REQUIRE(document.DeleteRecord(recordNamed(document, "ev_log")) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text
+	      == "// the logic\n"
+	         "event ev_open multiple 0 none ev_set ev_log endevent\n"
+	         "event ev_set updatevalues 1.5 cell_a text 1 2 endevent/* section\nheading */\n");
+}
+
 TEST_CASE("a comment glued to the end word of a record or of an include stays with the statement after it") {
 	RecordsScratch folder{"glued"};
 	auto const scenery{folder.path / "scenery"};
@@ -455,6 +486,7 @@ TEST_CASE("a directive refuses a value with a comment anywhere in it or the word
 	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"a//b"}).empty());
 	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"a/*b"}).empty());
 	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"End"}).empty());
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"Include"}).empty());
 	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"ending"}) == "include tpl/cell.inc ending end");
 	world_source_prefab::Definition definition;
 	REQUIRE(world_source_prefab::MakeDefinition("node -1 0 (p100000) memcell 0 0 0 x 1 2 none endmemcell\n", nullptr, definition).empty());

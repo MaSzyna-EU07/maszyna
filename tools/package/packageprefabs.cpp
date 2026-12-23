@@ -174,10 +174,12 @@ std::string Expanded(world_source_prefab::Definition const &definition, std::vec
 }
 
 std::string DirectiveText(std::string_view const file, std::vector<std::string> const &parameters) {
-	// a word the parser reads as one: no break, quote or comment anywhere in it, and not the end of the directive
+	// a word the parser reads as one: no break, quote or comment anywhere in it, and not the end of the directive nor another directive
+	// (the parser expands an include among the parameters)
 	if (auto const plain{[](std::string_view const word) {
+		    auto const lowered{world_source_record::Lowered(word)};
 		    return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && word.find("//") == std::string_view::npos &&
-		           word.find("/*") == std::string_view::npos && world_source_record::Lowered(word) != "end";
+		           word.find("/*") == std::string_view::npos && lowered != "end" && lowered != "include";
 	    }};
 	    false == plain(file) || false == std::ranges::all_of(parameters, plain))
 		return {};
