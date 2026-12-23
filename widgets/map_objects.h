@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "simulation/simulation.h"
 #include "world/Event.h"
 #include "scene/scene.h"
@@ -58,7 +60,7 @@ struct launcher : public map_object
 struct track_switch : public map_object
 {
     std::array<basic_event*, 4> action = { nullptr };
-    std::array<char[4], 4> preview;
+    std::array<std::array<char, 4>, 4> preview;
     std::array<TTrack*, 4> track = { nullptr };
 
     gfx::basic_vertex vertex() override {

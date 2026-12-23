@@ -380,7 +380,7 @@ public:
         std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
         // columns of rotation and scale of the instance; their w: the light state of a lit instance (gfx.instancedlights), and the
         // rails of the dust of a part of the catenary, 1 when known and their height above the origin of the instance
-        glm::vec4 rotationscale[ 3 ] {};
+        std::array<glm::vec4, 3> rotationscale {};
     };
     static_assert( sizeof( instance_record ) == 80, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
