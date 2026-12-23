@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cmath>
 //---------------------------------------------------------------------------
 
@@ -201,7 +202,7 @@ struct float8
 class float4x4
 { // macierz transformacji pojedynczej precyzji
 public:
-    float e[16];
+    std::array<float, 16> e;
 
 	void deserialize_float32(std::istream&);
 	void deserialize_float64(std::istream&);
@@ -218,7 +219,7 @@ public:
     }
     const float * readArray(void) const
     {
-        return e;
+        return e.data();
     }
     void Identity()
     {
@@ -255,7 +256,7 @@ public:
     void Quaternion(float4 const *q);
     inline float3 *TranslationGet()
     {
-        return (float3 *)(e + 12);
+        return (float3 *)(e.data() + 12);
     }
 };
 

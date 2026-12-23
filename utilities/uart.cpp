@@ -16,7 +16,7 @@
 #include <format>
 #include <span>
 
-const char* const uart_baudrates_list[] = {
+const std::array<const char*, 15> uart_baudrates_list = {
     "300",
     "1200",
     "2400",

@@ -686,7 +686,7 @@ debug_panel::render() {
                 avlports.push_back(port.c_str());
             }
             ImGui::Combo("Port", &UartStatus.selected_port_index, avlports.data(), static_cast<int>(avlports.size()));
-            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list, static_cast<int>(uart_baudrates_list_num));
+            ImGui::Combo("Baud", &UartStatus.selected_baud_index, uart_baudrates_list.data(), static_cast<int>(uart_baudrates_list_num));
             ImGui::Checkbox("Enabled", &UartStatus.enabled);
         }
 #endif

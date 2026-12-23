@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
 #include "physics/weatherphysics.h"
+#include <array>
 #include <atomic>
 #include <map>
 #include <optional>
@@ -76,7 +77,7 @@ struct global_settings {
 	int trainThreads{0};
     double fLuminance{ 1.0 }; // jasność światła do automatycznego zapalania // TODO: Why double?
     double fTimeAngleDeg{ 0.0 }; // godzina w postaci kąta
-    float fClockAngleDeg[ 6 ]; // kąty obrotu cylindrów dla zegara cyfrowego
+    std::array<float, 6> fClockAngleDeg; // kąty obrotu cylindrów dla zegara cyfrowego
     std::string LastGLError;
     float ZoomFactor{ 1.f }; // determines current camera zoom level. TODO: move it to the renderer
     bool CabWindowOpen{ false }; // controls sound attenuation between cab and outside
@@ -506,27 +507,20 @@ struct global_settings {
     double fBrakeStep { 1.0 }; // krok zmiany hamulca innych niż FV4a dla klawiszy [Num3] i [Num9]
     double brake_speed { 3.0 }; // prędkość przesuwu hamulca dla FV4a
     // parametry kalibracyjne wejść z pulpitu
-    double fCalibrateIn[ 6 ][ 6 ] = {
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 },
-        { 0, 0, 0, 0, 0, 0 } };
+    std::array<std::array<double, 6>, 6> fCalibrateIn {};
     // parametry kalibracyjne wyjść dla pulpitu
-    double fCalibrateOut[ 7 ][ 6 ] = {
+    std::array<std::array<double, 6>, 7> fCalibrateOut { {
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
         { 0, 1, 0, 0, 0, 0 },
-        { 0, 1, 0, 0, 0, 0 } };
+        { 0, 1, 0, 0, 0, 0 } } };
     // wartości maksymalne wyjść dla pulpitu
-    double fCalibrateOutMax[ 7 ] = {
-        0, 0, 0, 0, 0, 0, 0 };
+    std::array<double, 7> fCalibrateOutMax {};
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
-    int iPoKeysPWM[ 7 ] = { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
+    std::array<int, 7> iPoKeysPWM { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
     uart_input::conf_t uart_conf;
     std::map<std::string, bool *> uartfeatures_map = {

@@ -139,7 +139,7 @@ void ui::scenerywizard_panel::pick(glm::dvec2 const &Point)
 	m_status.clear();
 	m_map.pick(Point);
 	auto const degrees{editor_geo::to_degrees(Point)};
-	*std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
+	*std::format_to_n(m_place.data(), m_place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 	// picked on the map of the whole country: the map goes to the place, to see the range around it and to put the centre exactly
 	if (first)
 		show_range();
@@ -237,8 +237,8 @@ void ui::scenerywizard_panel::render_form()
 
 	ImGui::SeparatorText(STR_C("1. Name"));
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename, sizeof(m_filename), ImGuiInputTextFlags_CharsNoBlank);
-	std::string name{m_filename};
+	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename.data(), m_filename.size(), ImGuiInputTextFlags_CharsNoBlank);
+	std::string name{m_filename.data()};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
@@ -252,7 +252,7 @@ void ui::scenerywizard_panel::render_form()
 	else
 		ImGui::TextDisabled("%s", path.c_str());
 	ImGui::SetNextItemWidth(-1.f);
-	ImGui::InputTextWithHint("##title", STR_C("title, written in the file"), m_title, sizeof(m_title));
+	ImGui::InputTextWithHint("##title", STR_C("title, written in the file"), m_title.data(), m_title.size());
 
 	if (m_realistic)
 	{
@@ -284,10 +284,10 @@ void ui::scenerywizard_panel::render_place()
 	ImGui::SeparatorText(STR_C("2. Where the scenery lies"));
 	wrapped_disabled(STR("Click its centre on the map, or type the place and press Enter"));
 	ImGui::SetNextItemWidth(-1.f);
-	if (ImGui::InputTextWithHint("##place", STR_C("e.g. 52.2297, 21.0122"), m_place, sizeof(m_place), ImGuiInputTextFlags_EnterReturnsTrue))
+	if (ImGui::InputTextWithHint("##place", STR_C("e.g. 52.2297, 21.0122"), m_place.data(), m_place.size(), ImGuiInputTextFlags_EnterReturnsTrue))
 	{
 		glm::dvec2 typed;
-		if (editor_geo::parse_place(m_place, typed))
+		if (editor_geo::parse_place(m_place.data(), typed))
 			centre_on(typed);
 		else
 			m_status = STR("Not a place in Poland: two numbers, degrees or the X and Y of PUWG 1992");
@@ -384,7 +384,7 @@ void ui::scenerywizard_panel::go_to_town(editor_places::place const &Place)
 	}
 	centre_on(*point);
 	auto const degrees{editor_geo::to_degrees(*point)};
-	auto const typed{std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
+	auto const typed{std::format_to_n(m_place.data(), m_place.size() - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y)};
 	*typed.out = '\0';
 	// the name stays in the field, the list goes away until the next search
 	auto const named{std::format_to_n(m_town.data(), m_town.size() - 1, "{}", Place.name)};
@@ -482,7 +482,7 @@ void ui::scenerywizard_panel::render_range()
 
 bool ui::scenerywizard_panel::create_scenery()
 {
-	std::string name{m_filename};
+	std::string name{m_filename.data()};
 	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
 	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
@@ -508,7 +508,7 @@ bool ui::scenerywizard_panel::create_scenery()
 	else
 		reference = "fictional";
 	if (m_title[0] != '\0')
-		output << "// " << m_title << "\r\n";
+		output << "// " << m_title.data() << "\r\n";
 	output << "// created in the editor " << date << "\r\n\r\n";
 	output << "atmo 0.423 0.702 1.0 25000 25000 0.70 0.80 0.9 0 endatmo\r\n";
 	output << "time 12:00 5:00 20:00 endtime\r\n\r\n";
