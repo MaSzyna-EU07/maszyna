@@ -254,6 +254,11 @@ void cParser::ReadStoredFiles(stored_file_reader const Reader)
 	storedFiles() = Reader;
 }
 
+bool cParser::ReadsStored()
+{
+	return storedFiles().load() != nullptr;
+}
+
 bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
 {
 	auto const stored{storedFiles().load()};

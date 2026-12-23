@@ -10354,6 +10354,50 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
     catenary_scene_load( filename, Offset );
 }
 
+namespace {
+
+// the words of the text as the parser of the file of the catenary reads them
+void textWords( cParser &Parser, std::vector<std::string> &Words ) {
+
+    auto token { Parser.getToken<std::string>( false ) };
+    while( false == token.empty() ) {
+        Words.emplace_back( token );
+        token = Parser.getToken<std::string>( false );
+    }
+}
+
+// the words of a file of the catenary which isn't on the disk, from its stored file of version 7 with the entries as records: the words
+// of the records as they are, the texts between them read by the parser, as it reads the text the parser of the file is given of the
+// stored file otherwise (cParser::ReadStoredFiles()). where the files are meant to be gone (world.binary.standalone): elsewhere the
+// parser reads it, telling in the log that the file isn't there; not in the editor, whose store of the maps notes the files read from
+// their stored files for its export. false where it isn't read so
+bool storedWords( std::string const &File, std::vector<std::string> &Words ) {
+
+    auto const name { Global.asCurrentSceneryPath + File };
+    std::error_code error;
+    if( false == Global.world_binary_standalone || true == Global.editor_session || false == cParser::ReadsStored() || load_cache::file( name ) != nullptr
+     || std::filesystem::exists( FileOnDisk( name ), error ) ) {
+        return false;
+    }
+    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, name ) };
+    std::string packed;
+    std::vector<world_source::StoredPiece> pieces;
+    if( stored.empty() || false == world_source::ReadBytes( FileOnDisk( stored ), packed ) || false == world_source::StoredFilePieces( packed, pieces ).empty() ) {
+        return false;
+    }
+    for( auto const &piece : pieces ) {
+        if( true == piece.record ) {
+            Words.insert( Words.end(), piece.words.begin(), piece.words.end() );
+            continue;
+        }
+        cParser parser( piece.text, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction );
+        textWords( parser, Words );
+    }
+    return true;
+}
+
+} // namespace
+
 void
 catenary_scene_load( std::string const &filename, double const *Offset ) {
 
@@ -10361,13 +10405,10 @@ catenary_scene_load( std::string const &filename, double const *Offset ) {
     keepPlacement();
 
     std::vector<std::string> tokens;
-    {
+    if( false == storedWords( filename, tokens ) ) {
+        tokens.clear();
         cParser parser( filename, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
-        auto token { parser.getToken<std::string>( false ) };
-        while( false == token.empty() ) {
-            tokens.emplace_back( token );
-            token = parser.getToken<std::string>( false );
-        }
+        textWords( parser, tokens );
     }
     if( tokens.empty() ) {
         ErrorLog( "Bad scenario: catenary file \"" + filename + "\" is missing or empty" );

@@ -1624,14 +1624,14 @@ std::vector<world_source_record::Piece> stored_records(std::string_view const na
 	return pieces;
 }
 
-// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
-// record_lines_piece with its line ends), made again of its fields as a load reads them (read_statement_record())
-std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
-	content.clear();
+// the pieces of a stored file of version 7, each a text (0) or a record (world_source_record::record_piece, or record_lines_piece with
+// its line ends) as a load reads it (read_statement_record()), to Text (std::string_view) and Statement (a record and its line ends) in
+// their order
+template <typename Text_, typename Statement_> std::string stored_pieces(world_source_binary::FieldReader &reader, Text_ const &Text, Statement_ const &Statement) {
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
 		auto const kind{reader.U8()};
 		if (kind == 0) {
-			content += reader.Text();
+			Text(reader.Text());
 			continue;
 		}
 		world_source_record::Record record;
@@ -1646,9 +1646,17 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		}
 		if (false == world_source_record::LineEndsFit(lineEnds))
 			return "the line ends of a record aren't in their order";
-		content += world_source_record::Statement(record, lineEnds);
+		Statement(record, lineEnds);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text of the pieces of a stored file of version 7, its records made again into their statements
+std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
+	content.clear();
+	return stored_pieces(
+	    reader, [&content](std::string_view const text) { content += text; },
+	    [&content](world_source_record::Record const &record, std::vector<std::uint32_t> const &lineEnds) { content += world_source_record::Statement(record, lineEnds); });
 }
 
 // a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement
@@ -1720,6 +1728,23 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
+}
+
+std::string StoredFilePieces(std::string_view const packed, std::vector<StoredPiece> &pieces) {
+	pieces.clear();
+	std::string fields;
+	std::uint32_t version{0};
+	if (auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)}; false == failure.empty())
+		return failure;
+	if (version < world_source_binary::record_version)
+		return "it holds no records";
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	return stored_pieces(
+	    reader, [&pieces](std::string_view const text) { pieces.push_back({std::string{text}, {}, false}); },
+	    [&pieces](world_source_record::Record const &record, std::vector<std::uint32_t> const &) {
+		    pieces.push_back({{}, world_source_record::FindType(record.type)->Words(record), true});
+	    });
 }
 
 void LogNewerVersion(std::string_view const what, std::string_view const name, std::optional<std::uint32_t> const was, std::uint32_t const type) {
