@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <iterator>
-#include <fstream>
 #include <regex>
 #include <optional>
 #include <ranges>
@@ -39,6 +38,7 @@ extern char **environ;
 
 #include "application/application.h"
 #include "editor/editorGeoreference.hpp"
+#include "environment/georeference.h"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorForeign.hpp"
@@ -52,6 +52,7 @@ extern char **environ;
 #include "editor/editorSwitchStore.hpp"
 #include "editor/sceneryJournal.hpp"
 #include "world/catenary_scene.h"
+#include "world/worldsourceeditor.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIcons.hpp"
 #include "utilities/translation.h"
@@ -665,8 +666,13 @@ editor_mode::editor_mode() {
 	ui()->set_bend_options([this]() { render_bend(); });
 	ui()->set_file_actions([this]() { save(); }, [this]() { export_scenery(); });
 	ui()->set_drive_action([this]() { drive_nearest_vehicle(); });
+	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
+	ui()->OnModelChange([this](TAnimModel &Model, std::string const &Name) {
+		push_snapshot(&Model, EditorSnapshot::Action::Properties);
+		m_history.back().node_name = Name;
+	});
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
 	ui()->set_model_focus([this](glm::dvec3 const &Point, double const Radius) { focus_sphere(Point, Radius); });
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
@@ -1167,6 +1173,12 @@ bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
     if (snap.action == Lamps)
     {
         swapLamps(snap);
+        return true;
+    }
+
+    if (snap.action == Properties)
+    {
+        swapProperties(snap);
         return true;
     }
 
@@ -4260,7 +4272,18 @@ bool editor_mode::save()
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
-    if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+    // a scenario stored only loads from its packages and its stored scenario as saved, with no caches: nothing to compile
+    if (false == result.success || Global.SceneryFile.empty()
+        || world_source::StoredOnly(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &path) { return FileOnDisk(path); }))
+    {
+        return result.success;
+    }
+    if (false == result.packages.empty())
+    {
+        // the packages saved into hold the maps alone: the compiler makes the caches from them
+        sourceCompile.Start(Global.SceneryFile);
+    }
+    else if (Global.world_source)
     {
         // the caches patched from the edits of the save; the compiler makes them anew when the patch doesn't make them all
         auto const direct{editor_direct_cache::Run(result, sourceCompile.Running())};
@@ -4567,6 +4590,24 @@ void editor_mode::export_scenery()
 
     for (auto const layer : hiddenlayers)
         scene::Layers.visible(layer, false);
+}
+
+bool editor_mode::exportScn()
+{
+    auto const *maps{dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store())};
+    if (maps == nullptr || Global.SceneryFile.empty())
+        return false;
+    std::size_t files{0};
+    std::filesystem::path const target{"export"};
+    if (auto const failure{maps->Export(Global.SceneryFile, target / Global.asCurrentSceneryPath, files)}; false == failure.empty())
+    {
+        WriteLog(std::format("Editor: export to .scn failed: {}", failure), logtype::generic);
+        ui()->set_status(format(STR_C("Export to .scn failed: %s"), failure.c_str()), true);
+        return false;
+    }
+    WriteLog(std::format(R"(Editor: exported to .scn, {} files into "{}")", files, (target / Global.asCurrentSceneryPath).generic_string()), logtype::generic);
+    ui()->set_status(format(STR_C("Exported to .scn: %zu files in the folder %s"), files, (target / Global.asCurrentSceneryPath).generic_string().c_str()));
+    return true;
 }
 
 void editor_mode::terrain_brush_sync(bool const Store)
@@ -5068,27 +5109,28 @@ void editor_mode::read_georeference()
     m_georeference = false;
     m_georeference_line.clear();
     // the scenery file first, then the files it includes near its top: a scenery made of an include (the IRT one) keeps its
-    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name
-    std::vector<std::filesystem::path> files{FileOnDisk(Global.asCurrentSceneryPath + Global.SceneryFile)};
+    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name; a scenario
+    // stored only is read from its stored scenario (georeference::SceneryStream())
+    std::vector files{Global.SceneryFile};
     for (std::size_t index = 0; index < files.size() && false == m_georeference; ++index)
         read_georeference(files, index);
 }
 
 // looks for the origin in the first lines of a file of the scenery; the files the scenery file itself includes are added
 // to the ones to look in (one level down only)
-void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, std::size_t const Index)
+void editor_mode::read_georeference(std::vector<std::string> &Files, std::size_t const Index)
 {
-    std::ifstream stream(Files[Index]);
+    auto const stream{georeference::SceneryStream(Files[Index])};
     georeference::IncludeScanner includes;
     std::string line;
-    for (int count = 0; count < 200 && std::getline(stream, line); ++count)
+    for (int count = 0; count < 200 && std::getline(*stream, line); ++count)
     {
         auto const name{includes.Take(line)};
         auto const mark = line.find("//$g");
         if (mark == std::string::npos)
         {
             if (Index == 0 && Files.size() < 8 && false == name.empty())
-                Files.emplace_back(FileOnDisk(Global.asCurrentSceneryPath + name));
+                Files.emplace_back(name);
             continue;
         }
         auto const origin{georeference_origin(line.substr(mark + 4))};
@@ -5100,7 +5142,7 @@ void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, s
             m_georeference_line.pop_back();
         // a line out of an included file names it, as the panels show it
         if (Index > 0)
-            m_georeference_line += " (" + Files[Index].filename().string() + ")";
+            m_georeference_line += " (" + std::filesystem::path{Files[Index]}.filename().string() + ")";
         m_georeference = true;
         return;
     }
@@ -5405,7 +5447,9 @@ void editor_mode::render_wms_adding()
         adding.info.reset();
         adding.ticked.clear();
         adding.service = url;
-        adding.reading = std::async(std::launch::async, [url, closing = &adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); });
+        std::packaged_task<editor_orthophoto::service_info()> reading{[url, closing = &adding.closing]() { return editor_orthophoto::describe(url, [closing]() { return closing->load(); }); }};
+        adding.reading = reading.get_future();
+        adding.worker = std::jthread{std::move(reading)};
     }
     if (adding.reading.valid())
     {
@@ -7109,6 +7153,32 @@ void editor_mode::swapLamps(EditorSnapshot &Snapshot)
 	model->LightsAtOnce();
 	Snapshot.lamps = current;
 	model->mark_dirty();
+}
+
+void editor_mode::swapProperties(EditorSnapshot &Snapshot)
+{
+	auto *const model{dynamic_cast<TAnimModel *>(find_node_by_any(Snapshot.node_ptr, Snapshot.uuid.to_string(), Snapshot.node_name))};
+	if (model == nullptr)
+	{
+		return;
+	}
+	auto const name{model->name()};
+	auto const position{model->location()};
+	auto const rotation{model->Angles()};
+	auto const scale{model->Scale()};
+	if (name != Snapshot.node_name)
+	{
+		simulation::State.rename_model(model, Snapshot.node_name);
+	}
+	scene::basic_editor::place(model, Snapshot.position);
+	model->Angles(Snapshot.rotation);
+	scene::basic_editor::scale(model, Snapshot.scale);
+	Snapshot.node_name = name;
+	Snapshot.position = position;
+	Snapshot.rotation = rotation;
+	Snapshot.scale = scale;
+	m_node = model;
+	ui()->set_node(m_node);
 }
 
 editor_mode::work_area editor_mode::current_work_area() const
@@ -9967,6 +10037,7 @@ char const *editor_mode::history_tag(EditorSnapshot::Action const Action)
     case Terrain: return "TER";
     case Kilometrage: return "KM";
     case Fill: return "FILL";
+    case Properties: return "PROP";
     default: return "OTH";
     }
 }
@@ -10075,13 +10146,10 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
     static std::regex const trainset{R"((^|\n)[ \t]*trainset[ \t])", std::regex::icase};
     for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
     {
-        auto const &layer{scene::Layers.layer(static_cast<scene::layer_handle>(handle))};
-        if (layer.created)
+        if (scene::Layers.layer(static_cast<scene::layer_handle>(handle)).created)
             continue;
-        // the file as it's named on the disk, as node_layers::path() reads it
-        std::ifstream input{FileOnDisk(Global.asCurrentSceneryPath + layer.name), std::ios_base::binary};
-        std::string const content{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        if (std::regex_search(content, trainset))
+        // the file as node_layers reads it: from the disk, or from the package of the world source which holds it
+        if (std::string content; scene::Layers.Read(static_cast<scene::layer_handle>(handle), content) && std::regex_search(content, trainset))
             return;
     }
     if (std::error_code error; false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))

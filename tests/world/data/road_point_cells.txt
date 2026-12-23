@@ -1,0 +1,57 @@
+named "none": crossing at 0 0 0, open, 0 rails, cell none, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: none:stop2, velocity -1 at -6 0 1.75
+  on street1:0: none:stop1, velocity -1 at 6 0 -1.75
+named "": crossing at 0 0 0, open, 0 rails, cell none, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: :stop2, velocity -1 at -6 0 1.75
+  on street1:0: :stop1, velocity -1 at 6 0 -1.75
+named "gate": crossing at 0 0 0, open, 0 rails, cell gate:block, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: gate:stop2, velocity -1 at -6 0 1.75
+  on street1:0: gate:stop1, velocity -1 at 6 0 -1.75
+  held on: street0:1 street1:0
+  closed from:
+the first time: crossing at 0 0 0, open, 3 rails, cell gate:block, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: crossing:stop2, velocity -1 at -6 0 1.75
+  on street1:0: crossing:stop1, velocity -1 at 6 0 -1.75
+  held on: street0:1 street1:0
+  closed from: rails-north rails-across rails-south
+once more: crossing at 0 0 0, open, 3 rails, cell gate:block, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: crossing:stop2, velocity -1 at -6 0 1.75
+  on street1:0: crossing:stop1, velocity -1 at 6 0 -1.75
+  held on: street0:1 street1:0
+  closed from: rails-north rails-across rails-south
+closed
+  cell gate:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "gate:block", stops: 2
+  cell gate:block told 0 1 by 4
+  on street0:1: crossing:stop2, velocity 0 at -6 0 1.75
+  on street1:0: crossing:stop1, velocity 0 at 6 0 -1.75
+tied while closed: crossing at 0 0 0, closed, 3 rails, cell gate:block, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: crossing:stop2, velocity 0 at -6 0 1.75
+  on street1:0: crossing:stop1, velocity 0 at 6 0 -1.75
+let go: true
+without its cell: crossing at 0 0 0, closed, 3 rails, cell none, lanes:
+  stop on street1:0 at 6 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -6 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 6.5 0.02 -3.35 to -6 0.02 0.15
+  on street0:1: crossing:stop2, velocity 0 at -6 0 1.75
+  on street1:0: crossing:stop1, velocity 0 at 6 0 -1.75
+without its road: crossing at 0 0 0, closed, 3 rails, cell none, lanes:
+removed: crossing at 0 0 0, closed, 0 rails, cell none, lanes:

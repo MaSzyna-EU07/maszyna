@@ -582,6 +582,7 @@ class DatedIe1 final : public SignallingSystem
 	std::string_view Id() const override { return "pl.ie1"; }
 	std::chrono::year_month_day ValidFrom() const override { return from; }
 	std::optional<std::chrono::year_month_day> ValidTo() const override { return to; }
+	bool CanShow(std::string_view, Head const &) const override { return false; }
 	Indication Interpret(Aspect const &, Head const &) const override { return {}; }
 	std::optional<Aspect> Compose(Intent const &, std::optional<Indication> const &, Head const &) const override { return std::nullopt; }
 	Aspect Repeat(Indication const &, Head const &) const override { return {}; }

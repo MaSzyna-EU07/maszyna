@@ -34,7 +34,8 @@ void blade(gfx::GlassInsects &Glasses, gl::scene_ubs &Scene, int const Cab, floa
 	Scene.time = Time;
 	std::vector const positions{Position};
 	std::vector<bool> const directions{false};
-	Glasses.Blades(Scene, positions, directions, Cab, 0.f);
+	// the one blade of the vehicle in channel R, from either cab
+	Glasses.Blades(Scene, positions, directions, Cab, {0, -1, -1, -1}, 0.f);
 }
 
 } // namespace

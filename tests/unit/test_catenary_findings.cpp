@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -355,7 +356,7 @@ namespace {
 // a folder of data files in the build folder, removed when the test is through with it
 class DataFolder {
   public:
-	explicit DataFolder(std::string const &Name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / Name) {
+	explicit DataFolder(std::string const &Name) : path(test::scratch_path(Name)) {
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
 		std::filesystem::create_directories(path);

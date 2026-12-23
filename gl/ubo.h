@@ -352,17 +352,17 @@ namespace gl
     }
 
     // the blades of the vehicle the camera is in, for the glasses of this frame (wiper_blade), in the channels of the masks: the
-    // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, the other way round from its rear cab (Reversed).
+    // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, in the channels Channels gives.
     // Last: their places in the frame before, kept for the next one. a channel with no blade gets none: not wiped, no moments
-    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, glm::vec2 const Bugs)
+    // Channels: the wiper each channel of the masks follows, -1 none (TDynamicObject::WiperMaskChannels())
+    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, std::array<int, 4> const &Channels, float const Rain, glm::vec2 const Bugs)
     {
-        auto const count{Positions.size()};
+        auto const count{static_cast<int>(Positions.size())};
         for (std::size_t blade = 0; blade < Last.size(); ++blade)
         {
             auto const wiper{static_cast<glm::length_t>(blade)};
-            if (blade < count)
+            if (auto const index{Channels[blade]}; index >= 0 && index < count && static_cast<std::size_t>(index) < Directions.size())
             {
-                auto const index{Reversed ? count - 1 - blade : blade};
                 Last[blade] = wiper_blade(Scene, wiper, Positions[index], Directions[index], Last[blade], Rain, Bugs);
                 continue;
             }

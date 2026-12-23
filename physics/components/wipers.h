@@ -81,12 +81,24 @@ class Wipers
 		WiperControl control{WiperControl::common}; // Control=Common|Single
 		double minPressure{0.0}; // MinPress: of the main reservoir a pneumatic wiper works above [bar]
 		double manualStrokeTime{1.0}; // ManualTime: of one stroke of a pneumatic wiper moved by its handle [s]
+		// CabWipers: how many wipers each cab of a vehicle with a cab at each end has at its glass, the first ones at the front
+		// cab, the next ones at the rear one; 0 (or all of them: one cab) not given. with it the channels of the masks of the
+		// glasses follow the wipers of the cab the crew is in, counted alike in both cabs, so the two cabs (one model) take one
+		// mask (MaskChannelWiper())
+		int cabWipers{0};
 	};
 	Config config;
 
 	// the arms of the model, as many as it animates
 	void Fit(int count);
 	int Count() const { return static_cast<int>(arms.size()); }
+	// the wiper a channel of the masks of the glasses follows (0 R .. 3 A), -1 none, of the count wipers of the vehicle, the
+	// masks read in the cab (1 the front one, -1 the rear one, 0 none). by default the wipers counted from the end of that cab:
+	// in the front cab the first one first, in the rear cab the last one first. with cabWipers (CabWipers, fewer than count)
+	// only the wipers of that cab: the first cabWipers of them in the front cab, the next ones in the rear one, in their order
+	static int MaskChannelWiper(int channel, int count, int cab, int cabWipers);
+	// CabWipers given for a vehicle of count wipers: the masks follow the wipers of a cab
+	static bool MaskByCab(int count, int cabWipers) { return cabWipers > 0 && cabWipers < count; }
 	// of the given wiper: 0 parked .. 1 at the far end, and whether it goes back
 	double const &Position(int wiper) const;
 	bool IsReturning(int wiper) const { return wiper >= 0 && wiper < Count() && arms[wiper].returning; }
@@ -110,6 +122,10 @@ class Wipers
 	// the handle on the drive of a pneumatic wiper held: it strokes out and back while held, and ends the stroke it is on
 	// when let go. only a pneumatic wiper whose air doesn't drive it now moves by hand
 	void HoldHandle(int wiper, bool state) { handleHeld[wiper] = state; }
+	// the handle dragged with the mouse (drag: of its wiperNdrive: in the .mmd) towards the given position, 0 parked .. 1 at
+	// the far end: the wiper follows it no faster than a stroke in ManualTime, and stays where the handle is let go (nullopt).
+	// as the handle held, it moves only a pneumatic wiper whose air doesn't drive it now
+	void DragHandle(int wiper, std::optional<double> position) { handleDrag[wiper] = position; }
 
 	// the step of the arms, by dt [s]; returns what each did
 	std::vector<WiperMotion> const &Update(WiperSupply const &supply, double dt);
@@ -146,6 +162,7 @@ class Wipers
 	bool isActive(int wiper, WiperSupply const &supply) const;
 	WiperMotion stepDriven(Arm &arm, int wiper, bool active, double dt) const;
 	void stepByHand(Arm &arm, bool held, double dt) const;
+	void stepDragged(Arm &arm, double target, double dt) const;
 
 	std::vector<Arm> arms;
 	std::vector<WiperMotion> motions;
@@ -153,6 +170,7 @@ class Wipers
 	std::array<int, controlCount> selectors{};
 	std::array<bool, controlCount> cutOff{};
 	std::array<bool, controlCount> handleHeld{};
+	std::array<std::optional<double>, controlCount> handleDrag{};
 };
 
 } // namespace physics

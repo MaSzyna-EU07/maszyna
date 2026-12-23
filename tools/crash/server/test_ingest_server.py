@@ -212,10 +212,11 @@ class ServerTest(unittest.TestCase):
     def test_a_short_id_stays_with_the_first_report_naming_it(self) -> None:
         first = str(uuid.uuid4())
         second = str(uuid.uuid4())
-        self.assertEqual(self.request("PUT", f"/v1/reports/{first}", package(first))[0], 201)
+        body = package(first)  # built once: the zip entries carry the time they were written
+        self.assertEqual(self.request("PUT", f"/v1/reports/{first}", body)[0], 201)
         self.assertEqual(self.request("PUT", f"/v1/reports/{second}", package(second))[0], 201)
         status, data = self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)
-        self.assertEqual((status, data), (200, package(first)))
+        self.assertEqual((status, data), (200, body))
         # the retention of the second report leaves the short id of the first
         note = next(path for path in (self.root / "reports").rglob("*.json") if path.stem == second)
         data = json.loads(note.read_text())

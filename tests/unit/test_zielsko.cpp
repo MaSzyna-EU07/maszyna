@@ -5,6 +5,7 @@
 #include "editor/editorZielsko.hpp"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <array>
@@ -184,8 +185,9 @@ TEST_CASE("zielsko: the trees of a deflated sheet of a package are read, and a b
 
 TEST_CASE("zielsko: the file of a county keeps its sheets and trees")
 {
-	auto const folder{std::filesystem::current_path() / "eu07_unit_zielsko"};
-	auto const path{(folder / "0219.drz").string()};
+	test::scratch_folder const scratch{"zielsko"};
+	// the cache makes its folder
+	auto const path{scratch.path("cache/0219.drz")};
 	zielsko::county_cache cache;
 	cache.complete = true;
 	cache.sheets = {"N-34-123-A-a-1-1-1", "N-34-123-A-a-1-1-2"};
@@ -207,6 +209,4 @@ TEST_CASE("zielsko: the file of a county keeps its sheets and trees")
 		bad.write(reinterpret_cast<char const *>(head.data()), sizeof(head));
 	}
 	CHECK_FALSE(zielsko::read_cache(path, read));
-	std::error_code error;
-	std::filesystem::remove_all(folder, error);
 }
