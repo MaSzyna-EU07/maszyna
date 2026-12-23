@@ -60,7 +60,7 @@ struct Placement {
 	}
 };
 
-void readUntil(cParser &Input, std::string const &Endmark) {
+void readUntil(cParser &Input, std::string_view const Endmark) {
 	auto token{Input.getToken<std::string>()};
 	while (!token.empty() && token != Endmark)
 		token = Input.getToken<std::string>();
@@ -93,7 +93,7 @@ std::uint64_t readNode(cParser &Input, Placement const &Place) {
 	return region;
 }
 
-void readDirective(cParser &Input, std::string const &Keyword, Placement &Place) {
+void readDirective(cParser &Input, std::string_view const Keyword, Placement &Place) {
 	if (Keyword == "endorigin") {
 		Place.offsets.pop();
 		return;
@@ -103,7 +103,8 @@ void readDirective(cParser &Input, std::string const &Keyword, Placement &Place)
 		std::array<double, 3> offset{};
 		Input >> offset[0] >> offset[1] >> offset[2];
 		auto const top{Place.offset()};
-		Place.offsets.push({offset[0] + top[0], offset[1] + top[1], offset[2] + top[2]});
+		std::array const origin{offset[0] + top[0], offset[1] + top[1], offset[2] + top[2]};
+		Place.offsets.push(origin);
 	}
 	else
 		Input >> Place.rotation[0] >> Place.rotation[1] >> Place.rotation[2];
@@ -120,7 +121,8 @@ Recorded record(test::scratch_folder const &Folder) {
 		Placement place;
 		auto position{recorder.position()};
 		auto state{recorder.last_state()};
-		for (auto keyword{input.getToken<std::string>()}; !keyword.empty(); keyword = input.getToken<std::string>()) {
+		auto keyword{input.getToken<std::string>()};
+		while (!keyword.empty()) {
 			world_logic_cache::statement item;
 			item.offset = position;
 			item.start = state;
@@ -134,6 +136,7 @@ Recorded record(test::scratch_folder const &Folder) {
 			result.table.statements.push_back(item);
 			position = recorder.position();
 			state = recorder.last_state();
+			keyword = input.getToken<std::string>();
 		}
 	}
 	result.files = recorder.files();
@@ -187,10 +190,10 @@ std::string readFile(std::string const &Name) {
 }
 
 // the span of the one place the text has the old text at, replaced by the new one
-world_logic_patch::Edit change(std::string const &Text, std::string const &Old, std::string const &New, world_logic_patch::EditKind const Kind) {
+world_logic_patch::Edit change(std::string_view const Text, std::string_view const Old, std::string_view const New, world_logic_patch::EditKind const Kind) {
 	auto const begin{Text.find(Old)};
-	REQUIRE(begin != std::string::npos);
-	REQUIRE(Text.find(Old, begin + 1) == std::string::npos);
+	REQUIRE(begin != std::string_view::npos);
+	REQUIRE(Text.find(Old, begin + 1) == std::string_view::npos);
 	world_logic_patch::Edit edit;
 	edit.begin = static_cast<std::int64_t>(begin);
 	edit.end = static_cast<std::int64_t>(begin + Old.size());
@@ -337,7 +340,7 @@ TEST_CASE("the segments an edit patches are those which hold the edited file") {
 
 TEST_CASE("the edits the patch leaves to the compiler by their kinds") {
 	using enum world_logic_patch::EditKind;
-	auto const refusal{[](world_logic_patch::EditKind const Kind, std::int64_t const Begin, std::int64_t const End, std::string const &Text) {
+	auto const refusal{[](world_logic_patch::EditKind const Kind, std::int64_t const Begin, std::int64_t const End, std::string_view const Text) {
 		world_logic_patch::Edit edit;
 		edit.begin = Begin;
 		edit.end = End;

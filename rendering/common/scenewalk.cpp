@@ -448,7 +448,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkSceneView())
 		{
 			renderFarTerrain(*Region, section_range);
 		}
@@ -1385,7 +1385,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	auto const &planes { m_renderpass.pass_camera.frustum().planes() };
 	auto const &center { cache.recordcenter };
 	auto const radius { slack * cache.recordradius + margin };
-	for( auto const *plane : planes ) {
+	for( auto const &plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
 	}
 	for( auto const &side : m_renderpass.pass_camera.frustum().sides() ) {
@@ -2379,6 +2379,21 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	return true;
 }
 
+void scene_walk::Render_vr_models(std::vector<TModel3d *> const &Models)
+{
+	::glPushMatrix();
+	glm::dmat4 camera;
+	Global.pCamera.SetMatrix(camera);
+	camera = glm::dmat3(camera);
+	::glMultMatrixd(glm::value_ptr(glm::inverse(camera)));
+	material_data data;
+	for (auto *model : Models)
+	{
+		Render(model, &data, 0.f);
+	}
+	::glPopMatrix();
+}
+
 bool scene_walk::Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle)
 {
 	::glPushMatrix();
@@ -3334,11 +3349,11 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
 	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
 	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
-	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.across = (swayaxis != glm::dvec3{0.0});
 	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
 	icestate.target_height = Global.gfx_buffer_size().y;
 	auto const wireice{gfx::wire_ice_plan(icestate)};
-	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[1] = glm::vec4(gfx::WireSwayParam(swayaxis, Traction->sway()), wireice.thickness);
 	model_ubs.param[2] = wireice.kinds_mm;
 
 	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.

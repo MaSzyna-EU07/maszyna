@@ -120,6 +120,60 @@ void log_derailment(std::string const &Name, DerailReason const Reason)
 
 } // namespace
 
+namespace
+{
+
+// the force of a hit by the legacy rule, and the models it is taken in
+struct LegacyHit
+{
+	double force; // [N]
+	bool physical; // the physical model of the couplers
+	bool roads; // two road vehicles on a lane, physics.collisions.road
+};
+
+// the damage of a hit by the legacy rule: the coupler smashed by chance, the vehicles derailed by the difference of their
+// velocities weighed by their masses, or the road vehicles made wrecks
+void legacyHitDamage(physics::Vehicle &Vehicle, VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd, LegacyHit const &Hit)
+{
+	auto const &thiscoupler{Vehicle.Couplers[End]};
+	// the physical model breaks the coupling and crushes the buffers by the force of the hit (coupler_stop_hit())
+	if (false == Hit.physical && -thiscoupler.Dist >= thiscoupler.DmaxB && FuzzyLogic(std::abs(Hit.force), 5.0 * (thiscoupler.FmaxC + 1.0), p_coupldmg))
+	{
+		// small chance to smash the coupler if it's hit with excessive force
+		Vehicle.damage_coupler(End);
+	}
+
+	// HACK: limit excessive speed derailment checks to vehicles which aren't part of the same consist
+	auto const outsideconsist{thiscoupler.CouplingFlag == Coupling::none || true == Other.DamageFlag.HasAll(VehicleDamage::derailed)};
+	auto const velocitydifference{outsideconsist ? Vehicle.CollisionVelocity(End, Other, OtherEnd) : 0.0};
+
+	if (velocitydifference > physics::Vehicle::SafeCollisionVelocity)
+	{
+		// HACK: crude estimation for potential derail, will take place with velocity difference > 15 km/h adjusted for vehicle mass ratio
+		if (false == Vehicle.DamageFlag.HasAll(VehicleDamage::derailed) || false == Other.DamageFlag.HasAll(VehicleDamage::derailed))
+		{
+			WriteLog("Bad driving: " + Vehicle.Name + " and " + Other.Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
+		}
+		if (Hit.roads)
+		{
+			auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Vehicle.Name, Other.Name, velocitydifference)};
+			Vehicle.WreckOnRoad(why);
+			Other.WreckOnRoad(why);
+		}
+
+		if (false == Hit.roads && velocitydifference > physics::Vehicle::SafeCollisionVelocity * (Vehicle.TotalMass() / Other.TotalMass()))
+		{
+			Vehicle.Derail(COLLISION);
+		}
+		if (false == Hit.roads && velocitydifference > physics::Vehicle::SafeCollisionVelocity * (Other.TotalMass() / Vehicle.TotalMass()))
+		{
+			Other.Derail(COLLISION);
+		}
+	}
+}
+
+} // namespace
+
 // *************************************************************************************************
 // Q: 20160716
 // Wykrywanie kolizji
@@ -192,40 +246,7 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the new model crushes the ends and derails the vehicles by the crush, see crush_hit()
 	if (Global.crash_damage && false == crushing)
 	{
-		// the physical model breaks the coupling and crushes the buffers by the force of the hit (coupler_stop_hit())
-		if (false == physical && -thiscoupler.Dist >= thiscoupler.DmaxB && FuzzyLogic(std::abs(CCF), 5.0 * (thiscoupler.FmaxC + 1.0), p_coupldmg))
-		{
-			// small chance to smash the coupler if it's hit with excessive force
-			damage_coupler(End);
-		}
-
-		// HACK: limit excessive speed derailment checks to vehicles which aren't part of the same consist
-		auto const outsideconsist{thiscoupler.CouplingFlag == Coupling::none || true == othervehicle->DamageFlag.HasAll(VehicleDamage::derailed)};
-		auto const velocitydifference{outsideconsist ? CollisionVelocity(End, *othervehicle, otherend) : 0.0};
-
-		if (velocitydifference > SafeCollisionVelocity)
-		{
-			// HACK: crude estimation for potential derail, will take place with velocity difference > 15 km/h adjusted for vehicle mass ratio
-			if (false == DamageFlag.HasAll(VehicleDamage::derailed) || false == othervehicle->DamageFlag.HasAll(VehicleDamage::derailed))
-			{
-				WriteLog("Bad driving: " + Name + " and " + othervehicle->Name + " collided with velocity " + to_string(velocitydifference, 0) + " km/h");
-			}
-			if (roads)
-			{
-				auto const why{std::format("{} and {} on a lane at {:.0f} km/h", Name, othervehicle->Name, velocitydifference)};
-				WreckOnRoad(why);
-				othervehicle->WreckOnRoad(why);
-			}
-
-			if (false == roads && velocitydifference > SafeCollisionVelocity * (totalMass / othervehicle->totalMass))
-			{
-				Derail(COLLISION);
-			}
-			if (false == roads && velocitydifference > SafeCollisionVelocity * (othervehicle->totalMass / totalMass))
-			{
-				othervehicle->Derail(COLLISION);
-			}
-		}
+		legacyHitDamage(*this, End, *othervehicle, otherend, {CCF, physical, roads});
 	}
 
 	// adjust velocity and acceleration of affected vehicles. the physical model changes the velocities alone: the
@@ -394,15 +415,16 @@ char const *end_name(VehicleEnd const End)
 
 char const *kind_name(collision::vehicle_kind const Kind)
 {
+	using enum collision::vehicle_kind;
 	switch (Kind)
 	{
-	case collision::vehicle_kind::locomotive:
+	case locomotive:
 		return "locomotive";
-	case collision::vehicle_kind::coach:
+	case coach:
 		return "coach";
-	case collision::vehicle_kind::crash_zone:
+	case crash_zone:
 		return "crash zone";
-	case collision::vehicle_kind::wagon:
+	case wagon:
 	default:
 		return "wagon";
 	}

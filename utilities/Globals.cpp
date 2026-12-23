@@ -327,33 +327,13 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
-    if (token == "sound.railsinging.volume")
+    // the tuning of the singing is no longer set here, but in the code: the values of these are read past
+    if (constexpr std::array<std::string_view, 5> retiredRailSinging{
+            "sound.railsinging.volume", "sound.railsinging.range", "sound.railsinging.full", "sound.railsinging.decay",
+            "sound.railsinging.nearboost"};
+        std::ranges::find(retiredRailSinging, token) != retiredRailSinging.end())
     {
-        ParseOneClamped(Parser, RailSingingVolume, 0.0, 2.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.range")
-    {
-        ParseOneClamped(Parser, RailSingingRange, 100.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.full")
-    {
-        ParseOneClamped(Parser, RailSingingFull, 0.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.decay")
-    {
-        ParseOneClamped(Parser, RailSingingDecay, 0.0, 0.2);
-        return true;
-    }
-
-    if (token == "sound.railsinging.nearboost")
-    {
-        ParseOneClamped(Parser, RailSingingNearBoost, 0.0, 20.0);
+        Parser.getTokens();
         return true;
     }
 
@@ -856,6 +836,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.roadsimple")
+    {
+        ParseOne(Parser, physics_roadsimple);
+        return true;
+    }
+
     if (token == "physics.parallelupdate")
     {
         ParseOne(Parser, physics_parallelupdate);
@@ -1225,6 +1211,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.source")
     {
         ParseOne(Parser, world_source, 1, false);
+        return true;
+    }
+    if (token == "world.source.read")
+    {
+        ParseOne(Parser, world_source_read, 1, false);
         return true;
     }
     if (token == "world.regions")
@@ -1814,7 +1805,8 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
 
     if (token == "vr.backend")
     {
-        ParseOne(Parser, vr_backend, 1);
+        // of the time there was openvr: there's only openxr to choose now
+        Parser.getTokens();
         return true;
     }
 
@@ -2513,6 +2505,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_grass_light;
     }
+    else if (Token == "gfx.grass.shade")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_shade;
+    }
     else if (Token == "gfx.grass.distance")
     {
         Parser.getTokens(1);
@@ -2890,6 +2887,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.cabprobe.sun" ) { readvalue( gfx_cabprobe_sun, 0.f, 4.f ); }
     else if( Token == "gfx.interior.bounce" ) { readvalue( gfx_interior_bounce, 0.f, 1.f ); }
     else if( Token == "gfx.water.realistic" ) { readswitch( gfx_water_realistic ); }
+    else if( Token == "gfx.water.fog" ) { readswitch( gfx_water_fog ); }
     else if( Token == "gfx.skyvisibility" ) {
         // no/low/medium/high, or the number of the level
         Parser.getTokens( 1 );
@@ -3235,7 +3233,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << projection.pe.x << " " << projection.pe.y << " " << projection.pe.z << "\n";
     }
     export_as_text( Output, "vr.enabled", vr );
-    export_as_text( Output, "vr.backend", vr_backend );
     // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
     // coordinates after the switch, off as well
     Output
@@ -3253,11 +3250,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
     export_as_text( Output, "sound.railsinging", RailSinging );
-    export_as_text( Output, "sound.railsinging.volume", RailSingingVolume );
-    export_as_text( Output, "sound.railsinging.range", RailSingingRange );
-    export_as_text( Output, "sound.railsinging.full", RailSingingFull );
-    export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
-    export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
@@ -3289,6 +3281,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.roadsimple", physics_roadsimple );
     export_as_text( Output, "physics.parallelupdate", physics_parallelupdate );
     export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
@@ -3448,6 +3441,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.terrain.prefabs", world_terrain_prefabs );
     export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
+    export_as_text( Output, "world.source.read", world_source_read );
     export_as_text( Output, "world.chunks", world_chunks );
     export_as_text( Output, "world.regions", world_regions );
     export_as_text( Output, "world.regions.release", world_regions_release );
@@ -3657,6 +3651,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.ground", grassGround );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
+    export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3756,6 +3751,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.cabprobe.sun", gfx_cabprobe_sun );
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
+    export_as_text( Output, "gfx.water.fog", gfx_water_fog );
     export_as_text( Output, "gfx.skyvisibility", std::string{ gfx_skyvisibility == 3 ? "high" : gfx_skyvisibility == 2 ? "medium" : gfx_skyvisibility == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {

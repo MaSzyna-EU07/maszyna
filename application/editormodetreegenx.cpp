@@ -417,6 +417,14 @@ std::size_t trimTo(Candidates &Result, std::size_t const Limit)
 	return over;
 }
 
+// the trees to sieve: a copy of the ones kept from before, or the ones read afresh taken over
+std::vector<zielsko::tree> takenTrees(bool const Reuse, std::vector<zielsko::tree> const &Kept, std::vector<zielsko::tree> &Fresh)
+{
+	if (Reuse)
+		return Kept;
+	return std::move(Fresh);
+}
+
 } // namespace
 
 editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, double const North0, std::uint64_t const Tracks) const
@@ -491,11 +499,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates(st
 	auto const low{kept.low};
 	auto const outside{kept.outside};
 	auto const too_far{kept.tooFar};
-	std::vector<zielsko::tree> data;
-	if (reuse)
-		data = kept.trees;
-	else
-		data = std::move(fresh.trees);
+	auto data{takenTrees(reuse, kept.trees, fresh.trees)};
 	m_treegenx_sieve.clear();
 	auto const read{data.size() + low + outside + too_far};
 	if (read == 0)
@@ -568,7 +572,7 @@ void editor_mode::treegenx_count()
 		m_treegenx_status += "\n" + m_treegenx_sieve;
 }
 
-std::string editor_mode::treegenx_next_name()
+std::string editor_mode::treegenx_next_name() const
 {
 	std::size_t number{0};
 	for (auto const *model : simulation::Instances.sequence())
@@ -780,8 +784,10 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 	trees::random draw{static_cast<std::uint64_t>(seed_of(glm::dvec2{At.x, At.z}) ^ (m_treegenx_dabs * 0x9e3779b9U)), 0x64616273ULL};
 	// spread over the circle, no two nearer than 1.2 m
 	std::vector<glm::dvec2> spots;
-	for (int attempt = 0; attempt < count * 20 && static_cast<int>(spots.size()) < count; ++attempt)
+	int attempt{0};
+	while (attempt < count * 20 && static_cast<int>(spots.size()) < count)
 	{
+		++attempt;
 		auto const angle{draw.unit() * 2.0f * std::numbers::pi_v<float>};
 		auto const distance{radius * std::sqrt(static_cast<double>(draw.unit()))};
 		glm::dvec2 const spot{At.x + distance * static_cast<double>(trees::cosine(angle)), At.z + distance * static_cast<double>(trees::sine(angle))};
@@ -789,7 +795,7 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 			continue;
 		spots.push_back(spot);
 	}
-	auto const species_list{species_ids()};
+	auto const &species_list{species_ids()};
 	EditorSnapshot step;
 	step.action = EditorSnapshot::Action::Array;
 	auto number{number_of(treegenx_next_name())};

@@ -29,6 +29,10 @@ public:
     // to any position between its ends (MaSzyna-EU07/maszyna#62)
     void
         bind_universal( int const Index, universal_drag::direction const Drag, float const Position );
+    // binds the slider to a control which the mouse drags in the Drag direction from its Position to any position between its
+    // ends, posting Command with the position (the handles on the drives of the wipers, the knobs of their reducers)
+    void
+        BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position );
     void
         release();
     // returns whether the value changed
@@ -86,8 +90,8 @@ public:
     user_command
         command() const;
     // returns pair of bindings associated with specified cab control
-    std::pair<user_command, user_command>
-        bindings( std::string const &Control ) const;
+    static std::pair<user_command, user_command>
+        bindings( std::string const &Control );
 
 private:
 // types
@@ -106,7 +110,7 @@ private:
     using buttonbindings_map = std::unordered_map<std::string, button_bindings, transparent_string_hash, std::equal_to<>>;
 
 // methods
-    void
+    static buttonbindings_map const &
         default_bindings();
     // potentially replaces supplied command with a more relevant one
     user_command
@@ -119,9 +123,8 @@ private:
         toggle_universal( int const Index ) const;
 
 // members
-    command_relay m_relay;
+    [[no_unique_address]] command_relay m_relay;
     mouse_slider m_slider; // virtual control, when active translates intercepted mouse position to a value
-    buttonbindings_map m_buttonbindings;
     wheel_bindings m_wheelbindings { user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease }; // commands bound to the scroll wheel
 #ifdef __APPLE__
     double scrollGathered { 0.0 }; // the scrolling of one direction not yet turned into a command (input::ScrollStep())

@@ -242,11 +242,12 @@ std::string const &nameOf(split_blocks const &Blocks, std::size_t const Index) {
 
 // whether the segment of the scenario holds statements of the included files, as a run of them too small to be shared: what makes it
 // shared once it is larger
-bool includedRun(std::string_view const Tape, std::string const &Scenario) {
+bool includedRun(std::string_view const Tape, std::string_view const Scenario) {
+	using enum parser_tape::entry_kind;
 	parser_tape::reader input{Tape};
-	while (input.next_kind() != parser_tape::entry_kind::token && input.next_kind() != parser_tape::entry_kind::end)
+	while (input.next_kind() != token && input.next_kind() != end)
 		input.pop();
-	if (input.next_kind() != parser_tape::entry_kind::token)
+	if (input.next_kind() != token)
 		return false;
 	input.pop();
 	auto const &name{input.file_name(input.current().file)};
@@ -375,7 +376,7 @@ std::string CachePatch::prepare() {
 		item.file = file.file;
 		item.before = file.before;
 		for (auto const &edit : file.edits)
-			item.edits.push_back({edit.begin, edit.end, edit.text});
+			item.edits.emplace_back(edit.begin, edit.end, edit.text);
 	}
 	if (auto const failure{world_tape_patch::PrepareEdits(edits, request.sceneryFolder, request.loadTraction, prepared)}; !failure.empty())
 		return failure;
@@ -410,8 +411,7 @@ std::string CachePatch::wholeIncludes() const {
 }
 
 void CachePatch::patchOne(PatchedPart &Part) const {
-	auto const &listed{blocks.segments[Part.segment]};
-	if (listed.shared == 0)
+	if (auto const &listed{blocks.segments[Part.segment]}; listed.shared == 0)
 		Part.before = blocks.inline_tapes.substr(inlineOffsets[Part.segment], static_cast<std::size_t>(listed.size));
 	else if (auto const failure{world_logic_cache::read_shared_segment(segmentFolder, request.engine, listed.shared, listed.size, Part.before)}; !failure.empty()) {
 		Part.failure = failure;
@@ -611,7 +611,7 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 	for (std::size_t index = 0; index < request.files.size(); ++index) {
 		auto const &file{request.files[index]};
 		auto const stamp{world_logic_cache::stamp_files({file.file}).front()};
-		if (stamp.size != file.after.size() || stamp.content != world_logic_cache::fnv1a(file.after))
+		if (false == world_logic_cache::stamp_of(stamp, file.after))
 			return std::format(R"(the file "{}" isn't the text the save wrote)", file.file);
 		stamps[indices[index]] = stamp;
 	}
@@ -622,14 +622,15 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 } // namespace
 
 std::string KindRefusal(std::vector<FileEdits> const &Files) {
+	using enum world_logic_patch::EditKind;
 	for (auto const &file : Files) {
 		for (auto const &edit : file.edits) {
 			auto const replaced{edit.begin < edit.end && !edit.text.empty()};
-			if (edit.kind == EditKind::other)
+			if (edit.kind == other)
 				return std::format(R"("{}": text added or a shape)", file.file);
-			if (edit.kind == EditKind::node && !replaced)
+			if (edit.kind == node && !replaced)
 				return std::format(R"("{}": a node added or removed)", file.file);
-			if (edit.kind == EditKind::include && !replaced)
+			if (edit.kind == include && !replaced)
 				return std::format(R"("{}": an include added or removed)", file.file);
 		}
 	}
@@ -644,7 +645,7 @@ std::string CheckBaseline(split_blocks const &Blocks, Request const &Request, st
 		if (found == Blocks.files.end())
 			return std::format(R"(the file "{}" isn't among the files of the cache)", file.file);
 		auto const index{static_cast<std::size_t>(found - Blocks.files.begin())};
-		if (auto const &stamp{Blocks.stamps[index]}; stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
+		if (false == world_logic_cache::stamp_of(Blocks.stamps[index], file.before))
 			return std::format(R"(the cache wasn't made of the text of "{}" the save started from)", file.file);
 		Indices.push_back(index);
 		written[index] = true;

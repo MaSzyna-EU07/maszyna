@@ -94,7 +94,7 @@ public:
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::string title;
         if( auto const colon { line.find( ':' ) }; colon != std::string::npos ) {
-            title = trimmed( line.substr( colon + 1 ) );
+            title = trimmed( std::string_view( line ).substr( colon + 1 ) );
             line.erase( colon );
         }
         std::istringstream stream { line };

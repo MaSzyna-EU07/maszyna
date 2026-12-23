@@ -40,5 +40,5 @@ class DiagnosticChannel
 	// what each tool holds down (a key, a button, a command), by its connection: what is held, and the line that lets it go
 	std::map<std::uint64_t, std::map<std::string, std::string>> held;
 	scripted_input input{false};
-	command_relay relay;
+	[[no_unique_address]] command_relay relay;
 };

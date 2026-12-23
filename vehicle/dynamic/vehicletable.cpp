@@ -204,7 +204,8 @@ kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
         resistance += physics.FrictionForce();
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
-        gravity -= physics.TotalMass() * ::g * vehicle->VectorFront().y * way;
+        // against the vertical at the vehicle: -front.y on the plane, as always; on a curved body the y of the world isn't up
+        gravity += physics.TotalMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
         braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
@@ -474,14 +475,10 @@ std::uint32_t frame_draw_seed( std::uint64_t const Frame, std::uint32_t const Ph
     return own_draw_seed( Frame, Phase );
 }
 
-// the part of the seed of a vehicle's engine which is its own: of its name, the same whatever else the scenery has. made once,
-// the hash of the names of all the vehicles in each frame took a fiftieth of it
+// the part of the seed of a vehicle's engine which is its own: of its name, the same whatever else the scenery has
 std::uint32_t vehicle_draw_key( TDynamicObject const &Vehicle ) {
 
-    if( false == Vehicle.m_drawkey.has_value() ) {
-        Vehicle.m_drawkey = own_draw_key( Vehicle.name() );
-    }
-    return *Vehicle.m_drawkey;
+    return Vehicle.draw_key();
 }
 
 // the time of the step of the vehicle at Index in vehicle_table::update(): the ones going by one step take it with the time of all

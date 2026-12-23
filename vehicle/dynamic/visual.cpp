@@ -450,8 +450,9 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
+		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
 		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_upper) 
-            && !HeadlightsAoff)
+            && !HeadlightsAoff && !(HighBeamLights && m_highbeam11.Active()))
         {
             if( DimHeadlights ) {
                 m_headlamp11.TurnxOnWithOnAsFallback();
@@ -483,8 +484,9 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
+		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
 		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_upper) 
-            && !HeadlightsBoff)
+            && !HeadlightsBoff && !(HighBeamLights && m_highbeam21.Active()))
         {
             if( DimHeadlights ) {
                 m_headlamp21.TurnxOnWithOnAsFallback();
@@ -547,31 +549,22 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btnOn = true;
         }
 
-        // logika dlugich
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_left) 
-            && !HeadlightsAoff && HighBeamLights)
-			m_highbeam13.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam13.TurnOff();
-
-        if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_right) 
-            && !HeadlightsAoff && HighBeamLights)
-			m_highbeam12.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam12.TurnOff();
-
-        // i to samo od dupy strony
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_left) 
-            && !HeadlightsBoff && HighBeamLights)
-			m_highbeam23.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam23.TurnOff();
-
-        if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_right) 
-            && !HeadlightsBoff && HighBeamLights)
-			m_highbeam22.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam22.TurnOff();
+        // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
+        auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+            auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
+            if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
+                Lamp.TurnOnDimmed( DimHeadlights );
+                btnOn = true;
+            }
+            else {
+                Lamp.TurnOff();
+            } } };
+        sethighbeam( m_highbeam11, VehicleEnd::front, light::headlight_upper );
+        sethighbeam( m_highbeam12, VehicleEnd::front, light::headlight_right );
+        sethighbeam( m_highbeam13, VehicleEnd::front, light::headlight_left );
+        sethighbeam( m_highbeam21, VehicleEnd::rear, light::headlight_upper );
+        sethighbeam( m_highbeam22, VehicleEnd::rear, light::headlight_right );
+        sethighbeam( m_highbeam23, VehicleEnd::rear, light::headlight_left );
     }
     // the parts the editor holds, over what the vehicle has set
     if( apply_held_parts() ) {
@@ -625,6 +618,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
             simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
     }
+    // a load lying on more than one wagon, bent along the row
+    updateContinuousLoad();
     // the parts the editor shows moving, over what the vehicle has set
     editorPoses.Apply();
 }
@@ -799,6 +794,7 @@ std::array<TDynamicObject::held_part_entry, TDynamicObject::held_part_total> con
         { "headlamp11", &TDynamicObject::m_headlamp11 },
         { "headlamp12", &TDynamicObject::m_headlamp12 },
         { "headlamp13", &TDynamicObject::m_headlamp13 },
+        { "highbeam11", &TDynamicObject::m_highbeam11 },
         { "highbeam12", &TDynamicObject::m_highbeam12 },
         { "highbeam13", &TDynamicObject::m_highbeam13 },
         { "headsignal12", &TDynamicObject::m_headsignal12 },
@@ -806,6 +802,7 @@ std::array<TDynamicObject::held_part_entry, TDynamicObject::held_part_total> con
         { "headlamp21", &TDynamicObject::m_headlamp21 },
         { "headlamp22", &TDynamicObject::m_headlamp22 },
         { "headlamp23", &TDynamicObject::m_headlamp23 },
+        { "highbeam21", &TDynamicObject::m_highbeam21 },
         { "highbeam22", &TDynamicObject::m_highbeam22 },
         { "highbeam23", &TDynamicObject::m_highbeam23 },
         { "headsignal22", &TDynamicObject::m_headsignal22 },

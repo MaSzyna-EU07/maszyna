@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionPower.h"
 #include "world/catenary_span.h"
 #include "world/catenary_power_scene.h"
+#include "world/worldimport.h"
 
 // część należy do pliku sieci, nie do pliku scenerii, w którym akurat jest dyrektywa: bez warstwy zapis scenerii
 // w edytorze jej nie przepisuje (inaczej każda część wysięgnika trafiłaby do scenerii jako zwykły model)
@@ -54,7 +55,9 @@ void
 catenary_part_place( TAnimModel *Model, glm::dvec3 const &Location, glm::dvec3 const &Angles ) {
 
     if( Model == nullptr ) { return; }
-    Model->location( Location );
+    // world.planet: the place in the scenery put onto the body, the angles about its axes there (catenary_scene.cpp keeps the placement)
+    Model->location( world_geometry::scenery_point( Location ) );
+    if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) { Model->basis( placement->frame( Location ) ); }
     Model->Angles( glm::vec3 { Angles } );
     ++scene::node_state_version;
 }
@@ -79,7 +82,7 @@ catenary_part_creak( int const Slot, glm::dvec3 const &Where, float const Gain )
     if( loaded < 0 || Slot < 0 || Slot >= static_cast<int>( creaks.size() ) ) { return; }
     auto &creak { creaks[ static_cast<std::size_t>( Slot ) ] };
     if( creak.is_playing() ) { return; }
-    creak.offset( glm::vec3 { Where } );
+    creak.offset( glm::vec3 { world_geometry::scenery_point( Where ) } );
     creak.gain( std::clamp( Gain, 0.2f, 1.0f ) );
     creak.play();
 }
@@ -114,8 +117,9 @@ refresh_around( std::vector<TTraction *> const &Neighbours, TTraction const *Cha
 // przęsła krzyżujące się ze zmienianym nad rozjazdem: ich bryły od nowa, bo ogranicznik 33-0561 rysuje dolne z dwóch
 static void
 refresh_crossings( TTraction const &Span ) {
-    if( CatenaryCrossingCandidates == nullptr ) { return; }
-    for( auto *other : CatenaryCrossingCandidates( Span ) ) {
+    auto const candidates { catenary_crossing_hook() };
+    if( candidates == nullptr ) { return; }
+    for( auto *other : candidates( Span ) ) {
         if( other != nullptr && other != &Span ) { catenary_span_refresh( *other ); }
     }
 }

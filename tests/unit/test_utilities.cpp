@@ -731,12 +731,12 @@ TEST_CASE("utilities: a file is told to be there, and looked for among names and
 	auto const [foundfile, foundextension]{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
 	CHECK(foundfile == base + "tex");
 	CHECK(foundextension == ".png");
-	auto const other{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
-	CHECK(other.first == base + "other");
-	CHECK(other.second == ".dds");
-	auto const none{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(none.first.empty());
-	CHECK(none.second.empty());
+	auto const [otherFile, otherExtension]{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
+	CHECK(otherFile == base + "other");
+	CHECK(otherExtension == ".dds");
+	auto const [noFile, noExtension]{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(noFile.empty());
+	CHECK(noExtension.empty());
 }
 
 TEST_CASE("utilities: a file is found by its name in another case") {
@@ -773,11 +773,11 @@ TEST_CASE("utilities: a file is found in folders named in another case, the way 
 	CHECK(FileOnDisk(folder.path("scenery/nowhere/rozklady/os91121.txt")) == folder.path("scenery/nowhere/rozklady/os91121.txt"));
 
 	// among names and extensions: found in any case, given back as named, the name being the key of the banks
-	auto const texture{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
-	REQUIRE_FALSE(texture.first.empty());
-	CHECK(texture.first == folder.path("textures/tabl/l101-2m"));
-	CHECK(texture.second == ".bmp");
-	CHECK(std::filesystem::exists(FileOnDisk(texture.first + texture.second)));
+	auto const [textureFile, textureExtension]{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
+	REQUIRE_FALSE(textureFile.empty());
+	CHECK(textureFile == folder.path("textures/tabl/l101-2m"));
+	CHECK(textureExtension == ".bmp");
+	CHECK(std::filesystem::exists(FileOnDisk(textureFile + textureExtension)));
 
 	// a file written after the folder was gone through is found as well
 	CHECK(FileCased(folder.path("textures/tabl/l7-2m.bmp")).empty());
@@ -1009,9 +1009,8 @@ TEST_CASE("utilities: the folders of the XDG base directory spec, as Linux finds
 
 TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HOME has no MaSzyna folder") {
 	using path = std::filesystem::path;
-	// in the working folder, as the other tests do: a fixed name in the shared temp folder could be taken over by another user
-	auto const home{std::filesystem::current_path() / "eu07_unit_xdg_config_home"};
-	std::filesystem::remove_all(home);
+	test::scratch_folder const scratch{"xdg_config_home"};
+	auto const &home{scratch.root()};
 	auto const homename{home.string()};
 	// an absolute posix path which doesn't exist, on every system the tests run on
 	char const *const xdg{"/eu07_test_xdg_config_nowhere"};
@@ -1040,7 +1039,6 @@ TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HO
 		CHECK(xdg_config_folder(configname.c_str(), homename.c_str()) == config / "MaSzyna");
 	}
 #endif
-	std::filesystem::remove_all(home);
 }
 
 // numbers -------------------------------------------------------------------------------------------------------------

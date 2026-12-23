@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/ainotching.h"
 
 auto const EU07_AI_ACCELERATION = 0.05;
 auto const EU07_AI_NOACCELERATION = -0.05;
@@ -484,6 +485,8 @@ private:
     void adjust_desired_speed_for_current_speed();
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
+    // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
+    void handRoadDemand();
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
@@ -493,6 +496,7 @@ private:
     void control_field_shunting();
     void control_relays();
     void control_motor_connectors();
+    void control_motor_current();
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
@@ -503,10 +507,12 @@ private:
         return ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain) ) && !IsAtPassengerStop ?
             fMinProximityDist + 3.5 :
             0.5 * fMinProximityDist; }
+    // distance to a stop within which the train brakes to a stand, Vel is the present speed in the direction of travel
+    double final_approach_range( double const Vel ) const;
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
+    void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
     void remove_train_brake_hints();
@@ -517,6 +523,8 @@ private:
 public:
     // the AI drives, or a human does
     bool AIControllFlag() const { return aiControlled; }
+    // physics.roadsimple: the driver of a road vehicle drives it, its engine running, and handed it what it asks for
+    bool DrivesRoadVehicle() const { return roadDemandHanded && iEngineActive && aiControlled && drivingFlags.primary; }
     // what the overhead line of the track under a vehicle of the consist asks for (TDynamicObject::OverheadTrack()), by the
     // bit of that vehicle: below zero the usual running, above it running without current with the pantographs down, zero
     // running without current with them up
@@ -564,6 +572,7 @@ private:
     BrakingShortfall brakingShortfall;
     uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
     SandedStart sandedStart;
+    ai_notching::ammeter motorAmmeter; // the current of the motor groups against the setting of their overcurrent relays
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose
@@ -909,6 +918,7 @@ private:
     int iVehicles = 0; // ilość pojazdów w składzie
     int ControlledEnginesCount{ 0 }; // number of powered vehicles under driver's control
     bool iEngineActive{ false }; // ABu: Czy silnik byl juz zalaczony
+    bool roadDemandHanded{ false }; // physics.roadsimple: handRoadDemand() made at least once with the engine running
     bool IsPassengerTrain{ false };
     bool IsCargoTrain{ false };
     bool IsHeavyCargoTrain{ false };

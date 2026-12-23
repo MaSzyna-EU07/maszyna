@@ -49,9 +49,9 @@ std::string drive_file(std::string Text)
 
 // the track the events of a drive find by the name: the game reads the names of the tracks lower case, the parameters of an include as
 // they're written
-TTrack *track_named(std::string const &Name)
+TTrack const *track_named(std::string const &Name)
 {
-	auto *track{simulation::Paths.find(Name)};
+	auto const *track{simulation::Paths.find(Name)};
 	return track != nullptr ? track : simulation::Paths.find(drive_file(Name));
 }
 
@@ -158,11 +158,13 @@ void collectDrive(Families &Drives, Entry const &entry)
 
 bool noseIncluded(bool included, std::string const &file)
 {
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	std::size_t handle{1};
+	while (handle <= scene::Layers.size() && false == included)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+		++handle;
 	}
 	return included;
 }
@@ -185,7 +187,7 @@ void leaveOtherNoseFiles(std::string const &file)
 	}
 }
 
-void writeNoseFile(std::string const &path, std::string const &content)
+void writeNoseFile(std::filesystem::path const &path, std::string const &content)
 {
 	std::string current;
 	{
@@ -244,7 +246,7 @@ void editor_mode::switch_drive_captured(TTrack const &Track)
 	m_drive_buffer.emplace_back(instance, scene::Layers.directive(instance));
 }
 
-void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
+void editor_mode::switch_drives_committed(std::span<TTrack *const> const Tracks)
 {
 	if (m_infra_suspended)
 		return;
@@ -365,7 +367,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), switch_drive{standing, family, index})};
+			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
 			if (false == fresh && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
@@ -523,7 +525,7 @@ bool editor_mode::flip_switch_drive(TTrack &Switch)
 	return replace_switch_drive(Switch, -1, true);
 }
 
-bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool const Flip)
+bool editor_mode::replace_switch_drive(TTrack const &Switch, int const Family, bool const Flip)
 {
 	auto &tool{m_switch};
 	auto const present{find_switch_drive(Switch)};
@@ -575,7 +577,7 @@ bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool co
 	return true;
 }
 
-std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches)
+std::string editor_mode::undescribed_drive(std::span<TTrack *const> const Switches)
 {
 	// the drives described for the editor read first: before they are, every drive would pass for one not described
 	scan_switch_drives(true);
@@ -593,7 +595,7 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 	return {};
 }
 
-void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
+void editor_mode::drives_deleted(std::span<TTrack *const> const Switches)
 {
 	if (m_history.empty())
 		return;
@@ -631,9 +633,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	std::map<std::string, bool, std::less<>> beds;
 	for (auto const &standing : standing_templates([](std::string const &) { return true; }))
 	{
-		auto const &name{standing.values[0]};
 		// named by a single switch, it's this switch's alone; a switch named <name>a beside it may be another single one
-		if (named(name))
+		if (auto const &name{standing.values[0]}; named(name))
 		{
 			if (stands(name))
 				continue;
@@ -733,7 +734,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, noseRange) << " t 0 " << name << "+ " << name << "- end\r\n";
 		++noses;
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
+	std::filesystem::path const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
 	if (auto const exists{std::filesystem::exists(path, error)}; noses == 0 && false == exists)
 		return false;

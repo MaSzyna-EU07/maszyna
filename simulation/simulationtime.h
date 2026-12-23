@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "utilities/winheaders.h"
@@ -82,7 +83,7 @@ private:
     SYSTEMTIME m_time;
     double m_milliseconds{ 0.0 };
     int m_yearday;
-    char m_monthdaycounts[ 2 ][ 13 ];
+    std::array<std::array<char, 13>, 2> m_monthdaycounts;
     double m_timezonebias{ 0.0 };
 };
 

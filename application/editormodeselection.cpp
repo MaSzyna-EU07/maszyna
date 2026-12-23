@@ -263,7 +263,7 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 void editor_mode::group_selection()
 {
 	auto nodes{selection_with_groups()};
-	nodes.erase(std::ranges::remove_if(nodes, [](scene::basic_node *Node) { return as_model(Node) == nullptr; }).begin(), nodes.end());
+	std::erase_if(nodes, [](scene::basic_node *Node) { return as_model(Node) == nullptr; });
 	if (nodes.size() < 2)
 	{
 		ui()->set_status(STR("Select two models or more to group them: Shift+LMB adds one to the selection"), true);

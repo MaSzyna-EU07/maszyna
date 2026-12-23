@@ -153,6 +153,10 @@ private:
     void factor_island( std::size_t Island );
     void substitute( std::size_t Island, std::vector<double> &Values ) const;
     void solve_island( std::size_t Island );
+    // pobór i rekuperacja w węzłach wyspy (numeracja rozkładu)
+    void islandLoads( std::size_t Island, std::vector<double> &Load, std::vector<double> &Regen ) const;
+    // napięcia węzłów wyspy (numeracja rozkładu) przy części Scale rekuperacji
+    void islandLinear( std::size_t Island, std::vector<double> const &Load, std::vector<double> const &Regen, double Scale, std::vector<double> &X );
 
     std::vector<branch> m_branches;
     std::vector<source> m_sources;
@@ -161,6 +165,10 @@ private:
     bool open( std::size_t Branch ) const;
     // wyłączniki odpływów po kroku: prądy, wyzwolenia, próby linii i ponowne załączenia; true - zmienił się układ
     bool update_breakers( double Dt );
+    // próba linii: sieć za otwartym wyłącznikiem zwarta z szynami
+    bool lineShorted( std::size_t Breaker ) const;
+    // wyłącznik otwarty po kroku (ponowne załączenie); true - zmienił się układ
+    bool updateOpenBreaker( std::size_t Breaker );
     std::vector<double> m_voltage;
     // wyspy: węzły i zasilacze każdej, gałęzie przyłączone do węzła
     bool m_islandsvalid { false };

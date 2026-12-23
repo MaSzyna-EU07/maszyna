@@ -125,6 +125,23 @@ class sweep_node : public scene::basic_node
 		glm::dmat4 transform{1.0};
 	};
 	std::vector<item> items() const;
+	// a point of the curve as it's laid out along it, the structure gauge there with it
+	struct sample
+	{
+		double station;
+		glm::dvec3 position;
+		glm::dvec3 tangent;
+		double roll; // degrees
+		std::array<double, 2> widening;
+		std::array<double, 2> cant;
+	};
+	// a switch whose point lies on the curve: the point, how far along the curve it is and the way the curve goes there
+	struct switch_place
+	{
+		glm::dvec3 point;
+		double station;
+		glm::dvec3 along;
+	};
 	// height of the head of the rail on the side of the offset over the points of the track, less the height of the rail
 	static double rail_head(double const Roll, double const Lateral);
 	// puts the copies in the scene as shapes of their own, which can be taken back
@@ -150,21 +167,15 @@ class sweep_node : public scene::basic_node
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
-	struct sample
-	{
-		double station;
-		glm::dvec3 position;
-		glm::dvec3 tangent;
-		double roll; // degrees
-		std::array<double, 2> widening;
-		std::array<double, 2> cant;
-	};
-	static void sample_piece(segment_data const &Piece, std::vector<sample> &Samples, double &Station);
-	static void gauge_along(std::vector<sample> &Samples);
 	void beside_switches(std::vector<sample> &Samples);
+	// widens the gauge of the samples near the switch to clear what runs along the chain
+	void clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const;
 	state m_state;
+	// the points of the samples: in the local axes at the first point of the curve on a curved body (world.planet, the view of
+	// rebuild_samples()), of the world on the plane
 	std::vector<sample> m_samples;
 	std::vector<double> m_distances;
+	glm::dvec3 m_vieworigin{0.0}; // the origin of that view: the first point of the curve, in the world
 	mutable bool m_boundsvalid{false}; // NOSONAR: the editor reads the bounds on the UI thread only
 	mutable bool m_boundsfound{false}; // NOSONAR: the editor reads the bounds on the UI thread only
 	mutable bool m_edgefar{false}; // NOSONAR: the editor reads the bounds on the UI thread only

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -147,6 +148,26 @@ void draw_arrow(screen_projection const &Projection, ImDrawList *List, glm::dvec
 	Projection.line(List, tip, tip - along * (Length * 0.3) - across * (Length * 0.15), Colour, 3.0f);
 }
 
+// the self-test's account of the axis of the line: the points it's anchored on, the stretches of track apart from it, the axis itself
+void log_axis(std::string const &Line, std::vector<kilometrage::mark> const &Marks)
+{
+	auto const *axis{kilometrage::axis_of(Line)};
+	if (axis == nullptr)
+	{
+		WriteLog("SELFTEST kmlist line " + Line + ": no axis");
+		return;
+	}
+	std::string list;
+	for (auto const &anchor : axis->anchors)
+		list += format(" %s@%.0f/%.1f", mark_text(Marks[anchor.mark]).c_str(), anchor.chainage, anchor.gap);
+	for (auto const &side : axis->sides)
+		WriteLog(format("SELFTEST kmlist apart: %.1f m of track by %.1f m of axis (%.1f..%.1f), km %s..%s", side.length, side.to - side.from, side.from, side.to, kilometrage::text(kilometrage::km_on(*axis, side, 0.0)).c_str(),
+		                kilometrage::text(kilometrage::km_on(*axis, side, side.length)).c_str()));
+	WriteLog(format("SELFTEST kmlist line %s: axis %.0f m %s growth %d, %zu astray, %zu blocked, km %s..%s:", Line.c_str(), axis->length(), axis->between ? "between" : "along", axis->growth, axis->astray.size(), axis->blocked.size(), kilometrage::text(kilometrage::km_on(*axis, 0.0)).c_str(),
+	                kilometrage::text(kilometrage::km_on(*axis, axis->length())).c_str()) +
+	         list);
+}
+
 } // namespace
 
 void km_tool::refresh()
@@ -191,9 +212,8 @@ void km_tool::update()
 {
 	if (false == m_open)
 		return;
-	auto const &marks{kilometrage::marks()};
 	// after an undo the point edited may be gone
-	if (m_edited >= 0 && (m_edited >= static_cast<int>(marks.size()) || false == m_pick.has_value() || plan_distance(marks[m_edited].point, m_pick->point) > 0.5))
+	if (auto const &marks{kilometrage::marks()}; m_edited >= 0 && (m_edited >= static_cast<int>(marks.size()) || false == m_pick.has_value() || plan_distance(marks[m_edited].point, m_pick->point) > 0.5))
 		m_edited = -1;
 	if (false == m_drawn_once || kilometrage::revision() != m_revision)
 		refresh();
@@ -530,18 +550,18 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 	for (auto const &run : kept)
 		(run_sign(run) > 0 ? rising : falling) += run.size();
 	Growth = rising >= falling ? 1 : -1;
-	kept.erase(std::ranges::remove_if(kept, [&](std::vector<post> const &Run) {
+	std::erase_if(kept, [&Growth, &Stray](std::vector<post> const &Run) {
 		if (run_sign(Run) == Growth)
 			return false;
 		Stray += Run.size();
 		return true;
-	}).begin(), kept.end());
+	});
 	return kept;
 }
 
 // the points of the km at both ends of each run, with the jumps between the runs. Misplaced says whether a jump lies where Id-1 wants none
 template <typename Misplaced_>
-std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string const &Line, std::vector<editor_track::route_sample> const &Samples,
+std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string_view const Line, std::vector<editor_track::route_sample> const &Samples,
                                          Misplaced_ const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
 {
 	auto const mark_at = [&](double const Chainage, double const Km, std::optional<double> const Beyond) {
@@ -815,8 +835,7 @@ void km_tool::render_point_fields()
 		ImGui::EndTable();
 	}
 	auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
-	auto const fixed{axis != nullptr && axis->anchors.size() > 1 && std::abs(axis->anchors.back().before - axis->anchors.front().before) > 1e-6};
-	if (false == fixed)
+	if (auto const fixed{axis != nullptr && axis->anchors.size() > 1 && std::abs(axis->anchors.back().before - axis->anchors.front().before) > 1e-6}; false == fixed)
 	{
 		int way{m_against ? 1 : 0};
 		if (segmented("##kmway", way, {{0, STR_C("Rise this way"), "The km rise the way the arrow at the point shows"}, {1, STR_C("Rise the other way"), "The km rise against the arrow"}}))
@@ -951,9 +970,12 @@ void km_tool::draw_overlay_marks(overlay_view const &View) const
 			continue;
 		auto astray{true};
 		for (auto const &entry : m_drawn)
-			if (entry.line == mark.line)
-				if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
-					astray = std::ranges::find(axis->astray, index) != axis->astray.end();
+		{
+			if (entry.line != mark.line)
+				continue;
+			if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
+				astray = std::ranges::find(axis->astray, index) != axis->astray.end();
+		}
 		auto colour{kMark};
 		if (astray)
 			colour = kAstray;
@@ -1015,42 +1037,85 @@ void km_tool::draw_overlay() const
 	}
 }
 
+void km_tool::selftest_pick(std::istringstream &Words)
+{
+	// kmpick track=<name> [at=<0..1>]: a click on the track
+	auto const values{selftest_values(Words)};
+	auto const found{values.find("track")};
+	auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
+	if (track == nullptr)
+	{
+		WriteLog("SELFTEST kmpick: no such track");
+		return;
+	}
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const path{values.contains("path") ? std::atoi(values.at("path").c_str()) : 0};
+	pick(*track, path > 0 && path < static_cast<int>(track->m_paths.size()) ? geometry::bezier{track->m_paths[path]}.point(at) : editor_track::point_at(*track, at));
+	auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
+	WriteLog(format("SELFTEST kmpick %s: line %s km %s jump %d against %d edited %d at %.1f %.1f path %d along %d via %d", track->name().c_str(), m_line.c_str(), kilometrage::text(m_km).c_str(), m_jump ? 1 : 0, m_against ? 1 : 0, m_edited, m_pick->point.x, m_pick->point.z,
+	                m_pick->path, axis != nullptr && axis->runs_along(m_pick->track, m_pick->path) ? 1 : 0, via_here()));
+}
+
+void km_tool::selftest_set(std::istringstream &Words)
+{
+	// kmset line=<number> km=<km> [beyond=<km>] [against=1]: the fields set and the point put
+	auto const values{selftest_values(Words)};
+	if (auto const line{values.find("line")}; line != values.end())
+		m_line = line->second;
+	if (auto const km{values.find("km")}; km != values.end())
+		km_of(km->second.c_str(), m_km);
+	m_jump = values.contains("beyond");
+	if (m_jump)
+		km_of(values.at("beyond").c_str(), m_beyond);
+	if (auto const against{values.find("against")}; against != values.end())
+		m_against = against->second == "1";
+	put();
+	WriteLog("SELFTEST kmset: " + m_status);
+}
+
+void km_tool::selftest_list()
+{
+	refresh();
+	for (auto const &entry : m_drawn)
+	{
+		std::string list;
+		for (std::size_t i = 0; i < entry.ticks.size() && entry.points.size() < 2000; ++i)
+			list += format(" %d@%.0f,%.0f", entry.ticks[i].hectometres, entry.ticks[i].at.x, entry.ticks[i].at.z);
+		WriteLog(format("SELFTEST kmlist ticks %s: %zu points, %zu ticks", entry.line.c_str(), entry.points.size(), entry.ticks.size()) + list);
+	}
+	auto const &marks{kilometrage::marks()};
+	WriteLog(format("SELFTEST kmlist: %zu points", marks.size()));
+	for (auto const &line : kilometrage::lines())
+		log_axis(line, marks);
+}
+
+void km_tool::selftest_at(std::istringstream &Words) const
+{
+	// kmat track=<name> [at=<0..1>]: the km of the lines there
+	auto const values{selftest_values(Words)};
+	auto const found{values.find("track")};
+	auto const *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
+	if (track == nullptr)
+	{
+		WriteLog("SELFTEST kmat: no such track");
+		return;
+	}
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto text{readout(editor_track::point_at(*track, at))};
+	std::ranges::replace(text, '\n', ';');
+	WriteLog(format("SELFTEST kmat %s %.2f: ", track->name().c_str(), at) + (text.empty() ? std::string{"-"} : text));
+}
+
 editor_selftest_result km_tool::selftest(std::string const &Command, std::istringstream &Words)
 {
 	if (Command == "kmpick")
 	{
-		// kmpick track=<name> [at=<0..1>]: a click on the track
-		auto const values{selftest_values(Words)};
-		auto const found{values.find("track")};
-		auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
-		if (track == nullptr)
-		{
-			WriteLog("SELFTEST kmpick: no such track");
-			return editor_selftest_result::handled;
-		}
-		auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
-		auto const path{values.count("path") ? std::atoi(values.at("path").c_str()) : 0};
-		pick(*track, path > 0 && path < static_cast<int>(track->m_paths.size()) ? geometry::bezier{track->m_paths[path]}.point(at) : editor_track::point_at(*track, at));
-		auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
-		WriteLog(format("SELFTEST kmpick %s: line %s km %s jump %d against %d edited %d at %.1f %.1f path %d along %d via %d", track->name().c_str(), m_line.c_str(), kilometrage::text(m_km).c_str(), m_jump ? 1 : 0, m_against ? 1 : 0, m_edited, m_pick->point.x, m_pick->point.z,
-		                m_pick->path, axis != nullptr && axis->runs_along(m_pick->track, m_pick->path) ? 1 : 0, via_here()));
+		selftest_pick(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "kmset")
 	{
-		// kmset line=<number> km=<km> [beyond=<km>] [against=1]: the fields set and the point put
-		auto const values{selftest_values(Words)};
-		if (auto const line{values.find("line")}; line != values.end())
-			m_line = line->second;
-		if (auto const km{values.find("km")}; km != values.end())
-			km_of(km->second.c_str(), m_km);
-		m_jump = values.contains("beyond");
-		if (m_jump)
-			km_of(values.at("beyond").c_str(), m_beyond);
-		if (auto const against{values.find("against")}; against != values.end())
-			m_against = against->second == "1";
-		put();
-		WriteLog("SELFTEST kmset: " + m_status);
+		selftest_set(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "kmvia")
@@ -1059,7 +1124,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 		auto const values{selftest_values(Words)};
 		if (auto const line{values.find("line")}; line != values.end())
 			m_line = line->second;
-		if (values.count("remove") > 0)
+		if (values.contains("remove"))
 			drop_via();
 		else
 			lead_along();
@@ -1093,58 +1158,19 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 	{
 		// kmshow mark=<index>: the point of the km picked, the camera over it
 		auto const values{selftest_values(Words)};
-		auto const index{values.count("mark") ? std::atoi(values.at("mark").c_str()) : 0};
+		auto const index{values.contains("mark") ? std::atoi(values.at("mark").c_str()) : 0};
 		show(static_cast<std::size_t>(std::max(index, 0)));
 		WriteLog(format("SELFTEST kmshow %d: line %s km %s edited %d", index, m_line.c_str(), kilometrage::text(m_km).c_str(), m_edited));
 		return editor_selftest_result::handled;
 	}
 	if (Command == "kmlist")
 	{
-		refresh();
-		for (auto const &entry : m_drawn)
-		{
-			std::string list;
-			for (std::size_t i = 0; i < entry.ticks.size() && entry.points.size() < 2000; ++i)
-				list += format(" %d@%.0f,%.0f", entry.ticks[i].hectometres, entry.ticks[i].at.x, entry.ticks[i].at.z);
-			WriteLog(format("SELFTEST kmlist ticks %s: %zu points, %zu ticks", entry.line.c_str(), entry.points.size(), entry.ticks.size()) + list);
-		}
-		auto const &marks{kilometrage::marks()};
-		WriteLog(format("SELFTEST kmlist: %zu points", marks.size()));
-		for (auto const &line : kilometrage::lines())
-		{
-			auto const *axis{kilometrage::axis_of(line)};
-			if (axis == nullptr)
-			{
-				WriteLog("SELFTEST kmlist line " + line + ": no axis");
-				continue;
-			}
-			std::string list;
-			for (auto const &anchor : axis->anchors)
-				list += format(" %s@%.0f/%.1f", mark_text(marks[anchor.mark]).c_str(), anchor.chainage, anchor.gap);
-			for (auto const &side : axis->sides)
-				WriteLog(format("SELFTEST kmlist apart: %.1f m of track by %.1f m of axis (%.1f..%.1f), km %s..%s", side.length, side.to - side.from, side.from, side.to, kilometrage::text(kilometrage::km_on(*axis, side, 0.0)).c_str(),
-				                kilometrage::text(kilometrage::km_on(*axis, side, side.length)).c_str()));
-			WriteLog(format("SELFTEST kmlist line %s: axis %.0f m %s growth %d, %zu astray, %zu blocked, km %s..%s:", line.c_str(), axis->length(), axis->between ? "between" : "along", axis->growth, axis->astray.size(), axis->blocked.size(), kilometrage::text(kilometrage::km_on(*axis, 0.0)).c_str(),
-			                kilometrage::text(kilometrage::km_on(*axis, axis->length())).c_str()) +
-			         list);
-		}
+		selftest_list();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "kmat")
 	{
-		// kmat track=<name> [at=<0..1>]: the km of the lines there
-		auto const values{selftest_values(Words)};
-		auto const found{values.find("track")};
-		auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
-		if (track == nullptr)
-		{
-			WriteLog("SELFTEST kmat: no such track");
-			return editor_selftest_result::handled;
-		}
-		auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
-		auto text{readout(editor_track::point_at(*track, at))};
-		std::ranges::replace(text, '\n', ';');
-		WriteLog(format("SELFTEST kmat %s %.2f: ", track->name().c_str(), at) + (text.empty() ? std::string{"-"} : text));
+		selftest_at(Words);
 		return editor_selftest_result::handled;
 	}
 	return editor_selftest_result::unhandled;

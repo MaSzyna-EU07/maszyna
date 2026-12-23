@@ -186,8 +186,8 @@ keyboard_input::recall_bindings( std::string_view const path ) {
     }
 	key_names nametokeymap;
 
-	for (const std::pair<int, std::string> &key : keytonamemap) {
-		nametokeymap.try_emplace(key.second, key.first);
+	for (auto const &[keycode, keyname] : keytonamemap) {
+		nametokeymap.try_emplace(keyname, keycode);
 	}
 
     // NOTE: to simplify things we expect one entry per line, and whole entry in one line
@@ -283,10 +283,10 @@ void keyboard_input::dump_bindings() const
 		return;
 	}
 
-	for (const std::pair<user_command, std::tuple<int, std::string>> &binding : m_bindingsetups) {
-		stream << simulation::Commands_descriptions[static_cast<std::size_t>(binding.first)].name << ' ';
+	for (auto const &[boundcommand, setup] : m_bindingsetups) {
+		stream << simulation::Commands_descriptions[static_cast<std::size_t>(boundcommand)].name << ' ';
 
-		int keycode = std::get<int>(binding.second);
+		int keycode = std::get<int>(setup);
 		if (auto it = keytonamemap.find(keycode & 0xFFFF); it != keytonamemap.end()) {
 			if (keycode & keymodifier::control)
 				stream << "ctrl ";
@@ -298,7 +298,7 @@ void keyboard_input::dump_bindings() const
 			stream << "none";
 		}
 
-        if (std::string description = std::get<std::string>(binding.second); description.size() > 0)
+        if (std::string description = std::get<std::string>(setup); description.size() > 0)
             stream << " // " << description;
         stream << "\r\n";
 	}

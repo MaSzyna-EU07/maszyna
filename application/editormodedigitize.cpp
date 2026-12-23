@@ -243,7 +243,7 @@ std::vector<std::pair<int, switch_size>> plainSwitchSizes(std::vector<editor_tra
 
 } // namespace
 
-void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+void editor_mode::digitize_switches(digitize_report &Report, bool const Write) const
 {
 	auto const templates{editor_track::standard_switch_templates()};
 	auto const sizes{plainSwitchSizes(templates)};
@@ -354,7 +354,7 @@ struct crossover_outcome
 };
 
 // the crossover of two switches judged and, when writing, kept
-crossover_outcome crossover_record(bool const Write, TTrack *const First, crossover_insert const &Found, double const Spacing)
+crossover_outcome crossover_record(bool const Write, TTrack const *const First, crossover_insert const &Found, double const Spacing)
 {
 	auto const *second{Found.second};
 	auto const &insert{Found.tracks};
@@ -394,7 +394,7 @@ crossover_outcome crossover_record(bool const Write, TTrack *const First, crosso
 
 } // namespace
 
-void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
+void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write) const
 {
 	std::set<std::pair<TTrack const *, TTrack const *>> seen;
 	for (auto *first : simulation::Paths.sequence())

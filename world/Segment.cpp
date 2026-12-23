@@ -23,16 +23,21 @@ http://mozilla.org/MPL/2.0/.
 void
 segment_data::deserialize( cParser &Input, glm::dvec3 const &Offset ) {
 
-    points[ segment_data::point::start ] = LoadPoint( Input ) + Offset;
-    Input.getTokens();
-    Input >> rolls[ 0 ];
-    points[ segment_data::point::control1 ] = LoadPoint( Input );
-    points[ segment_data::point::control2 ] = LoadPoint( Input );
-    points[ segment_data::point::end ] = LoadPoint( Input ) + Offset;
-    Input.getTokens( 2 );
-    Input
-        >> rolls[ 1 ]
-        >> radius;
+    track_reading::Path path;
+    track_reading::ReadPath( Input, path );
+    place( path, Offset );
+}
+
+void
+segment_data::place( track_reading::Path const &Path, glm::dvec3 const &Offset ) {
+
+    points[ segment_data::point::start ] = Path.start + Offset;
+    rolls[ 0 ] = Path.roll1;
+    points[ segment_data::point::control1 ] = Path.control1;
+    points[ segment_data::point::control2 ] = Path.control2;
+    points[ segment_data::point::end ] = Path.end + Offset;
+    rolls[ 1 ] = Path.roll2;
+    radius = Path.radius;
     if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
         // world.planet: the ends go onto the body, and the control vectors turn with the axes of the scenery at their ends
         if( ( points[ segment_data::point::control1 ] == glm::dvec3( 0.0 ) ) && ( points[ segment_data::point::control2 ] == glm::dvec3( 0.0 ) ) ) {
@@ -505,8 +510,9 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         auto const tangent = GetFirstDerivative( t );
         // pochylenie krzywej (w pionie)
         rotation.y = static_cast<float>(std::atan( tangent.y ));
-        // kierunek krzywej w planie
-        rotation.z = static_cast<float>(-std::atan2( tangent.x, tangent.z ));
+        // kierunek krzywej w planie; on a curved body outside a view in the plan of the scenery, not in x and z of the world
+        auto const level { world_geometry::view_gate::open() && world_geometry::curved_here() ? world_geometry::plan_vector( tangent ) : tangent };
+        rotation.z = static_cast<float>(-std::atan2( level.x, level.z ));
     }
     else {
         // wyliczenie dla odcinka prostego jest prostsze
@@ -520,6 +526,11 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
             // in a view the slope and the direction of the straight as it sees it
             auto const chord { world_geometry::view_vector( Point2 - Point1 ) };
             rotation.y = static_cast<float>( std::atan2( chord.y, std::hypot( chord.x, chord.z ) ) );
+            rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
+        }
+        else if( world_geometry::view_gate::open() ) {
+            // on a curved body the direction in the plan of the scenery, not in x and z of the world
+            auto const chord { world_geometry::plan_vector( Point2 - Point1 ) };
             rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
         }
     }

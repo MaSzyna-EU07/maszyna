@@ -7,7 +7,11 @@ The folders of the data (models, sounds, ...) become junctions to the game data,
 take no space. Whatever a run may write into goes into real folders of its own:
 
 - scenery: its root files are copied (without the .sbt caches, which the run neither reads nor writes), the subfolders
-  named by -CopyScenery are copied, the rest are junctions; an editor self-test saves only into the copied ones;
+  named by -CopyScenery are copied, the rest are junctions; an editor self-test saves only into the copied ones. Its
+  cache folders logic, source and shapes are never junctions: they are real folders of the run, empty unless named by
+  -CopyScenery. The game writes the shared segments of its logic caches, the packages of world.source and the shared
+  shape caches there, and removes the segments no cache of the folder names any more, so through a junction a run of
+  another build would rewrite the caches of the data and delete those the data's own build wrote;
 - textures, terrain, dynamic: the same, with -CopyTextures, -CopyTerrain and -CopyDynamic. The editor saves a
   heightmap terrain into terrain\<name>, and tests\scenarios\run.py writes its vehicle variants into
   dynamic\<vehicle dir>, so those are to be copied for such a test;
@@ -21,7 +25,9 @@ take no space. Whatever a run may write into goes into real folders of its own:
   at them), so the player's own %APPDATA%\MaSzyna\eu07.ini is never read and nothing is written into the player's
   profile;
 - eu07.base.ini: the eu07.ini of the data with the settings that keep a run from writing through the junctions
-  (convertmodels 0, file.binary.terrain no) and the lines of -IniLines after it.
+  (convertmodels 0, file.binary.terrain no), a window that draws nothing (fullscreen no, gfxrenderer null: a run takes
+  neither the user's screen nor the mouse, whose moves would turn the camera the black box records) and the lines of
+  -IniLines after it, which win; a run that is to draw (a measurement, a screenshot) names its renderer there.
 
 python64 (the Python of the game, which the build puts next to the binary) is a junction to the one in -Binaries;
 without it the Python screens don't start. .testgame records where the data is, for the check of Start-TestGame.ps1.
@@ -35,7 +41,7 @@ volumes only: the test folder can't be on FAT or exFAT, and the data can't be on
 .EXAMPLE
 .\New-TestGame.ps1 -Data C:\games\pctga -Destination C:\games\test-foliage -Shaders C:\src\maszyna\shaders `
     -CopyScenery linia053_wrzosy -CopyTextures l61_plants -Binaries C:\src\maszyna\build\bin\RelWithDebInfo `
-    -IniLines 'vsync no', 'fullscreen no'
+    -IniLines 'vsync no', 'gfxrenderer full'
 #>
 param(
     [Parameter(Mandatory = $true)] [string] $Data,
@@ -79,11 +85,11 @@ function ConvertTo-CopyPath([string] $Name, [string] $Path) {
 
 # folders filled the way scenery is, with the subfolders to copy and the root files to leave out
 $split = [ordered]@{
-    'scenery'  = @{ Copied = $CopyScenery; Excluded = @('*.sbt') }
-    'textures' = @{ Copied = $CopyTextures; Excluded = @() }
-    'terrain'  = @{ Copied = $CopyTerrain; Excluded = @() }
-    'dynamic'  = @{ Copied = $CopyDynamic; Excluded = @() }
-    'scripts'  = @{ Copied = @('kilometry'); Excluded = @() }
+    'scenery'  = @{ Copied = $CopyScenery; Excluded = @('*.sbt'); Own = @('logic', 'source', 'shapes') }
+    'textures' = @{ Copied = $CopyTextures; Excluded = @(); Own = @() }
+    'terrain'  = @{ Copied = $CopyTerrain; Excluded = @(); Own = @() }
+    'dynamic'  = @{ Copied = $CopyDynamic; Excluded = @(); Own = @() }
+    'scripts'  = @{ Copied = @('kilometry'); Excluded = @(); Own = @() }
 }
 foreach ($name in $split.Keys) {
     $split[$name].Copied = @(foreach ($copy in $split[$name].Copied) { ConvertTo-CopyPath $name $copy })
@@ -92,8 +98,8 @@ foreach ($name in $split.Keys) {
 $skip = @('shaders', 'logs', 'screenshots', 'crashdumps', 'physicslog', 'python64', '.svn')
 
 # a real folder: its files copied (but the excluded ones), the subfolders named in $Copied copied whole, the ones on the
-# way to a named subfolder made the same way, the other subfolders junctions
-function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied, [string[]] $Excluded) {
+# way to a named subfolder made the same way, those named in $Own made empty, the other subfolders junctions
+function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied, [string[]] $Excluded, [string[]] $Own = @()) {
     New-Item -ItemType Directory $Target | Out-Null
     if (-not (Test-Path -LiteralPath $Source)) { return }
     foreach ($file in Get-ChildItem -LiteralPath $Source -File -Force) {
@@ -109,6 +115,7 @@ function New-SplitFolder([string] $Source, [string] $Target, [string[]] $Copied,
             })
         if ($Copied -contains $folder.Name) { Copy-Item -LiteralPath $folder.FullName $path -Recurse }
         elseif ($within.Count -gt 0) { New-SplitFolder $folder.FullName $path $within @() }
+        elseif ($Own -contains $folder.Name) { New-Item -ItemType Directory $path | Out-Null }
         else { New-Item -ItemType Junction -Path $path -Target $folder.FullName | Out-Null }
     }
 }
@@ -127,7 +134,7 @@ try {
 
     foreach ($name in $split.Keys) {
         $source = Join-Path $Data $name
-        New-SplitFolder $source (Join-Path $Destination $name) $split[$name].Copied $split[$name].Excluded
+        New-SplitFolder $source (Join-Path $Destination $name) $split[$name].Copied $split[$name].Excluded $split[$name].Own
         foreach ($copy in $split[$name].Copied) {
             if (-not (Test-Path -LiteralPath (Join-Path $source $copy))) { Write-Warning "$name\$copy isn't in the data, nothing copied" }
         }
@@ -156,6 +163,7 @@ try {
     # later keys win, so the safety settings and the lines of the test come after the shipped ones
     $ini = [System.IO.File]::ReadAllText((Join-Path $Data 'eu07.ini'))
     $ini += "`r`n// test game: nothing written through the junctions into the data`r`nconvertmodels 0`r`nfile.binary.terrain no`r`n"
+    $ini += "// test game: a window that draws nothing, unless -IniLines names a renderer`r`nfullscreen no`r`ngfxrenderer null`r`n"
     foreach ($line in $IniLines) { $ini += "$line`r`n" }
     [System.IO.File]::WriteAllText((Join-Path $Destination 'eu07.base.ini'), $ini)
 }

@@ -64,8 +64,9 @@ void readPantographsAndCompressors(physics::Vehicle const &vehicle, int const un
 {
 	if (vehicle.EnginePowerSource.SourceType == TPowerSource::CurrentCollector && unitNo <= 8)
 	{
-		pantographs[unitNo - 1][VehicleEnd::front] = pantographs[unitNo - 1][VehicleEnd::front] || vehicle.pantographs[VehicleEnd::front].is_active;
-		pantographs[unitNo - 1][VehicleEnd::rear] = pantographs[unitNo - 1][VehicleEnd::rear] || vehicle.pantographs[VehicleEnd::rear].is_active;
+		using enum VehicleEnd;
+		pantographs[unitNo - 1][front] = pantographs[unitNo - 1][front] || vehicle.pantographs[front].is_active;
+		pantographs[unitNo - 1][rear] = pantographs[unitNo - 1][rear] || vehicle.pantographs[rear].is_active;
 	}
 	// TBD, TODO: clean up compressor data arrangement?
 	if (unitNo <= 8)
@@ -159,11 +160,12 @@ void updateIgnitionKey(TTrain &train, float const mainRelayTimer)
 // the lamps of the line breaker
 void updateLineBreakerLamps(TTrain &train, linebreaker::state const state)
 {
+	using enum linebreaker::state;
 	auto const *controlled{train.Controlled()};
-	train.btLampkaWylSzybki.Turn(state == linebreaker::state::closing || controlled->lineBreaker.IsClosed());
-	train.btLampkaWylSzybkiOff.Turn(state != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
-	train.btLampkaMainBreakerReady.Turn(controlled->lineBreaker.IsInitialised() && state != linebreaker::state::closing && !controlled->lineBreaker.IsClosed());
-	train.btLampkaMainBreakerBlinkingIfReady.Turn(state == linebreaker::state::closing || controlled->lineBreaker.IsClosed() || controlled->lineBreaker.RemainingInitTime() < 0.0 && simulation::Time.data().wMilliseconds > 500);
+	train.btLampkaWylSzybki.Turn(state == closing || controlled->lineBreaker.IsClosed());
+	train.btLampkaWylSzybkiOff.Turn(state != closing && !controlled->lineBreaker.IsClosed());
+	train.btLampkaMainBreakerReady.Turn(controlled->lineBreaker.IsInitialised() && state != closing && !controlled->lineBreaker.IsClosed());
+	train.btLampkaMainBreakerBlinkingIfReady.Turn(state == closing || controlled->lineBreaker.IsClosed() || controlled->lineBreaker.RemainingInitTime() < 0.0 && simulation::Time.data().wMilliseconds > 500);
 }
 
 // the lamps of the field shunts
@@ -439,6 +441,7 @@ bool TTrain::Update(double const Deltatime)
 	updateSecondUnitLamps(lowvoltagepower);
 	updateMasterControllers(lowvoltagepower);
 	updateBrakeControllers();
+	turnWiperReducers(Deltatime);
 	updateCabSwitches(lowvoltagepower);
 	updateHeatingAndInstrumentLights();
 	updateButtons();
@@ -481,17 +484,18 @@ bool TTrain::Update(double const Deltatime)
 // keeps the state of the line breaker in step with the vehicle and with the buttons that close and open it
 void TTrain::updateLineBreakerState(double const Deltatime)
 {
+	using enum linebreaker::state;
 	// line breaker:
-	if (m_linebreakerstate == linebreaker::state::open && true == controlled->lineBreaker.IsClosed())
+	if (m_linebreakerstate == open && true == controlled->lineBreaker.IsClosed())
 	{
 		// crude way to sync state of the linebreaker with ai-issued commands
-		m_linebreakerstate = linebreaker::state::closed;
+		m_linebreakerstate = closed;
 	}
-	if (m_linebreakerstate == linebreaker::state::closed && false == (controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested))
+	if (m_linebreakerstate == closed && false == (controlled->lineBreaker.IsClosed() || controlled->diesel.startupRequested))
 	{
 		// crude way to catch cases where the main was knocked out
 		// because the state of the line breaker isn't changed to match, we need to do it here manually
-		m_linebreakerstate = linebreaker::state::open;
+		m_linebreakerstate = open;
 	}
 	if (vehicle_cab::is_hold_coil_lever(ggMainOffButton) && hold_coil_lever::cuts_off(ggMainOffButton.GetDesiredValue()))
 	{
@@ -501,10 +505,10 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 			// put the lever back on to match, like the line breaker state above
 			ggMainOffButton.UpdateValue(0.0);
 		}
-		else if (m_linebreakerstate == linebreaker::state::closing)
+		else if (m_linebreakerstate == closing)
 		{
 			// the hold coil was cut off while the closing button was held, the line breaker won't close on its release
-			m_linebreakerstate = linebreaker::state::open;
+			m_linebreakerstate = open;
 		}
 	}
 
@@ -528,18 +532,18 @@ void TTrain::updateLineBreakerState(double const Deltatime)
 		// if the button disconnecting the line breaker is down prevent the timer from accumulating
 		fMainRelayTimer = 0.0f;
 	}
-	if (m_linebreakerstate == linebreaker::state::open && fMainRelayTimer > controlled->InitialCtrlDelay())
+	if (m_linebreakerstate == open && fMainRelayTimer > controlled->InitialCtrlDelay())
 	{
 		// wlaczanie WSa z opoznieniem
 		// mark the line breaker as ready to close; for electric series vehicles with impulse switch the setup is completed on button release
-		m_linebreakerstate = linebreaker::state::closing;
+		m_linebreakerstate = closing;
 	}
 	// for diesels and/or vehicles with toggle switch setup we complete the engine start here
 	// TODO: make it a test for main_on_bt of type push_delayed instead
-	if (m_linebreakerstate == linebreaker::state::closing && (ggMainOnButton.SubModel == nullptr || controlled->EngineType != TEngineType::ElectricSeriesMotor))
+	if (m_linebreakerstate == closing && (ggMainOnButton.SubModel == nullptr || controlled->EngineType != TEngineType::ElectricSeriesMotor))
 	{
 		// try to finalize state change of the line breaker, set the state based on the outcome
-		m_linebreakerstate = controlled->MainSwitch(true, controlled->MainSwitchRange()) ? linebreaker::state::closed : linebreaker::state::open;
+		m_linebreakerstate = controlled->MainSwitch(true, controlled->MainSwitchRange()) ? closed : open;
 	}
 }
 
@@ -584,16 +588,18 @@ void TTrain::updateDoorAndDirectionStates()
 	// helper variables
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		m_doors = DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorsOpen()[VehicleSide::left];
-		m_doorpermits = DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::right] || DynamicObject->Mechanik->ConsistDoorPermits()[VehicleSide::left];
-		m_doorspermitleft = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit &&
+		using enum VehicleEnd;
+		using enum VehicleSide;
+		m_doors = DynamicObject->Mechanik->ConsistDoorsOpen()[right] || DynamicObject->Mechanik->ConsistDoorsOpen()[left];
+		m_doorpermits = DynamicObject->Mechanik->ConsistDoorPermits()[right] || DynamicObject->Mechanik->ConsistDoorPermits()[left];
+		m_doorspermitleft = occupied->Doors.instances[cab_to_end() == front ? left : right].open_permit &&
 		                    (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking() < 1 ||
-		                     occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right] ||
-		                     (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]));
-		m_doorspermitright = occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit &&
+		                     occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == front ? left : right] ||
+		                     (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == front ? left : right]));
+		m_doorspermitright = occupied->Doors.instances[cab_to_end() == front ? right : left].open_permit &&
 		                     (simulation::Time.data().wSecond % 2 < 1 || occupied->DoorsPermitLightBlinking() < 1 ||
-		                      occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left] ||
-		                      (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]));
+		                      occupied->DoorsPermitLightBlinking() < 2 && DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == front ? right : left] ||
+		                      (occupied->DoorsPermitLightBlinking() < 3 && DynamicObject->Mechanik->ConsistDoorsOnlyOpen()[cab_to_end() == front ? right : left]));
 	}
 	m_dirforward = controlled->DirActive > 0;
 	m_dirneutral = controlled->DirActive == 0;
@@ -1173,8 +1179,9 @@ void TTrain::updateTrainLamps()
 	// NBMX wrzesien 2003 - drzwi oraz sygnał odjazdu
 	if (DynamicObject->Mechanik != nullptr)
 	{
-		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]);
-		btLampkaDoorRight.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]);
+		using enum VehicleSide;
+		btLampkaDoorLeft.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? left : right]);
+		btLampkaDoorRight.Turn(DynamicObject->Mechanik->ConsistDoorsOpen()[cab_to_end() == VehicleEnd::front ? right : left]);
 	}
 	if (DynamicObject->Mechanik != nullptr)
 	{
@@ -1489,6 +1496,24 @@ void TTrain::updateWiperGauges()
 		wiperCutOffGauges[wiper].Update();
 		wiperDriveGauges[wiper].UpdateValue(static_cast<float>(wipers.Position(wiper)));
 		wiperDriveGauges[wiper].Update();
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperReducerGauges[wiper].UpdateValue(static_cast<float>(wipers.ReducerSetting(wiper)));
+		wiperReducerGauges[wiper].Update();
+	}
+}
+
+// the knobs of the reducers of the wipers held: from closed to fully open in three seconds
+void TTrain::turnWiperReducers(double const dt)
+{
+	auto &wipers{occupied->wipers};
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		if (wiperReducerChanges[wiper] != 0)
+		{
+			wipers.SetReducer(wiper, wipers.ReducerSetting(wiper) + wiperReducerChanges[wiper] * dt / 3.0);
+		}
 	}
 }
 

@@ -124,9 +124,11 @@ float snow_plastered(vec3 worldnormal, vec2 stable, float height)
 }
 
 // how much snow covers a point of a surface, 0..1, and what kind: Exposure how much the snow there is blown off (-1) or in (1),
-// Tracked 1 over a track or a road. World: relative to the camera of the pass, Worldnormal: the normal of the surface, world axes
-float snow_coverage(vec3 world, vec3 worldnormal, out float depth, out float exposure, out float tracked)
+// Tracked 1 over a track or a road. Local: relative to the camera of the pass, Worldnormal: the normal of the surface, both in the
+// local axes of the body at the camera (gl::scene_ubs::world_frame, the world axes on the plane); the maps are read in their own axes
+float snow_coverage(vec3 local, vec3 worldnormal, out float depth, out float exposure, out float tracked)
 {
+	vec3 world = mat3(sky_occlusion_frame) * (transpose(mat3(world_frame)) * local);
 	depth = snow_ground.x;
 	exposure = 0.0;
 	tracked = 0.0;

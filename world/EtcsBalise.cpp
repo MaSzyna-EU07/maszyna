@@ -246,11 +246,12 @@ void readCrossingDisc(std::string const &Value, EtcsBaliseContent &Content)
 
 EtcsBaliseShunting shuntingNamed(std::string_view const Name)
 {
+	using enum EtcsBaliseShunting;
 	if (Name == "signal")
-		return EtcsBaliseShunting::signal;
+		return signal;
 	if (Name == "stop")
-		return EtcsBaliseShunting::stop;
-	return EtcsBaliseShunting::none;
+		return stop;
+	return none;
 }
 
 void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseContent &Content)

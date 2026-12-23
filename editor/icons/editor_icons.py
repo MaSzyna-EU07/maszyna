@@ -1163,6 +1163,15 @@ def save_version(d):
     line(d, [(46, 46), (53, 49)], W - 12)
 
 
+def repository(d):
+    # a graph of commits: the line of the versions with a branch joining it, the files of the scenery in a repository
+    line(d, [(18, 14), (18, 50)], W - 8)
+    line(d, [(46, 18), (46, 26), (18, 42)], W - 8)
+    circle(d, 18, 12, 8)
+    circle(d, 18, 52, 8)
+    circle(d, 46, 16, 8)
+
+
 COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode, save, undo, redo, copy, paste,
                  delete_selection, group, ungroup, fly_to, drop_to_ground, docks, ride, download_first, screenshot,
                  new_scenery, open_scenery, tutorial, settings, history, weather, layers, scene, node_bank, model_sets,
@@ -1171,7 +1180,7 @@ COMMAND_ICONS = [help, log, quit, leave_editor, minimap, export_dump, debug_mode
                  find_track, tape_measure, throw_switch, split, take_properties, paste_properties, ride_way, no_gizmo,
                  chain_continue, cantilever_swap, span_step, road_profile, road_split,
                  track_presets, terrain_paint, terrain_level, terrain_water, terrain_fill, terrain_fields, terrain_restore, wireframe,
-                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version]
+                 work_power, power_low, power_medium, power_high, power_pole, power_wire, save_version, repository]
 ICONS += COMMAND_ICONS
 
 

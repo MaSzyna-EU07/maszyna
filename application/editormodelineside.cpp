@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorHectometrePosts.hpp"
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorTrackTrace.hpp"
@@ -354,12 +355,12 @@ struct output_layer_search
 	scene::layer_handle by_copy()
 	{
 		auto const part{"_" + ToLower(Part)};
-		return included([this, &part](std::string const &Name, std::string const &Given) {
+		return included([this, &part](std::string_view const Name, std::string const &Given) {
 			if (false == Name.ends_with(".scm"))
 				return false;
 			auto base{Name.substr(0, Name.size() - 4)};
 			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-				base.pop_back();
+				base.remove_suffix(1);
 			return base.size() > part.size() && base.ends_with(part) && headed(Given);
 		});
 	}
@@ -441,7 +442,7 @@ std::size_t editor_mode::place_templates(std::vector<template_item> const &Items
 		else
 		{
 			auto const name{item.values.find("name")};
-			std::vector<std::string> values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
+			std::vector values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
 			values.insert(values.end(), item.rest.begin(), item.rest.end());
 			directive = editor_includes::compose_directive(item.file, values);
 		}
@@ -745,6 +746,60 @@ void hekto_tool::hekto_remove_duplicates()
 	tool.dirty = true;
 }
 
+bool hekto_tool::hekto_nearer_other_track(glm::dvec3 const &Point, double const Distance) const
+{
+	auto const &tool{m_hekto};
+	// a few centimetres are left to the two ways of measuring the distance
+	auto const *track{kilometrage::track_near(Point, Distance - 0.05)};
+	if (track == nullptr || std::ranges::find(tool.route.spans, track, &editor_track::route_span::track) != tool.route.spans.end())
+		return false;
+	// the kilometrage set for the line knows its second track too
+	auto const *axis{tool.line_set.empty() ? nullptr : kilometrage::axis_of(tool.line_set)};
+	return axis == nullptr || std::ranges::find(axis->paths, track, &std::pair<TTrack const *, int>::first) == axis->paths.end();
+}
+
+void hekto_tool::hekto_remove()
+{
+	auto &tool{m_hekto};
+	hekto_update();
+	if (tool.samples.size() < 2)
+		return;
+	auto const length{tool.samples.back().chainage};
+	std::vector<scene::instance_handle> instances;
+	std::vector<hectometre_posts::StandingPost> standing;
+	for (auto &include : m_templates.standing_templates([](std::string_view const File) { return hectometre_posts::IsPostFile(File); }))
+	{
+		hectometre_posts::StandingPost post;
+		if (false == hectometres_of(include.values, post.number))
+			continue;
+		double distance;
+		auto const chainage{project(tool.samples, include.location, distance)};
+		if (distance > std::max(kLineCorridor, tool.offset + 1.0))
+			continue;
+		post.file = std::move(include.file);
+		post.at = plan_of(include.location);
+		post.besideLine = distance <= kLineCorridor && chainage > 0.0 && chainage < length;
+		post.nearerOtherTrack = hekto_nearer_other_track(include.location, distance);
+		standing.push_back(std::move(post));
+		instances.push_back(include.instance);
+	}
+	std::vector<hectometre_posts::Place> places;
+	for (auto const &post : tool.posts)
+		places.emplace_back(hectometre_posts::Place{post.hectometres, plan_of(post.position)});
+	std::vector<scene::instance_handle> chosen;
+	for (auto const index : hectometre_posts::PostsOfLine(standing, places))
+		chosen.push_back(instances[index]);
+	if (chosen.empty())
+	{
+		tool.status = STR("No hectometre posts of this line to remove");
+		return;
+	}
+	auto const removed{m_templates.remove_templates(chosen)};
+	tool.status = removed > 0 ? format(STR_P("%zu hectometre post removed, Ctrl+Z brings it back", "%zu hectometre posts removed, Ctrl+Z brings them back", static_cast<long long>(removed)), removed) : STR("The hectometre posts can't be removed: their layer is locked or its file can't be written");
+	WriteLog("Editor: " + tool.status, logtype::generic);
+	tool.dirty = true;
+}
+
 void hekto_tool::hekto_place()
 {
 	auto &tool{m_hekto};
@@ -846,6 +901,14 @@ void hekto_tool::render_hekto_report()
 			hekto_remove_duplicates();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Posts with a number another post nearer to its place already has"));
+	}
+	if (false == tool.found.empty())
+	{
+		if (ImGui::Button(STR_C("Remove the posts of this line")))
+			hekto_remove();
+		item_tooltip("Removes the hectometre posts along this line, as far each way as they are checked: those standing where this tool puts "
+		             "them with the settings above, and the others with no other track nearer to them, also those not placed with this tool. "
+		             "The posts of other lines stay. One step of undo");
 	}
 	render_hekto_wrong(wrong, duplicates);
 	if (false == tool.status.empty())
@@ -1411,6 +1474,11 @@ editor_selftest_result hekto_tool::selftest(std::string const &Command, std::ist
 		if (values["place"] == "1")
 		{
 			hekto_place();
+			WriteLog("SELFTEST hekto: " + tool.status);
+		}
+		if (values["remove"] == "1")
+		{
+			hekto_remove();
 			WriteLog("SELFTEST hekto: " + tool.status);
 		}
 		return editor_selftest_result::handled;

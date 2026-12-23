@@ -9,11 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/geometrystreamer.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
+#include "rendering/common/vrview.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
@@ -182,6 +184,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	gl::glsl_common_setup();
 	m_windscreenwater.set_host({[this](material_handle const Material) { return &m_materials.material(Material); }});
+	m_wipermasks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
 
 	if (true == Global.ScaleSpecularValues)
 	{
@@ -382,8 +385,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	default_viewport.draw_range = 1.0f;
 
     if (Global.vr) {
-        vr = vr_interface_factory::get_instance()->create(Global.vr_backend);
-        crashreport_add_info("vr_backend", Global.vr_backend);
+        vr = vr_interface_factory::get_instance()->create("openxr");
+        crashreport_add_info("vr_backend", "openxr");
+        if (vr && (false == vr->StartOpenGL()))
+            vr.reset();
+        if (vr)
+            m_vrwindow_shader = make_shader("quad.vert", "vrwindow.frag");
     }
 
     if (vr) {
@@ -1704,7 +1711,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			{
 				// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
 				// vehicle (V is along the front of the vehicle)
-				glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
+				glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
 				if (TDynamicObject const *owner = Global.pCamera.m_owner)
 					air -= owner->VectorFront() * owner->Speed();
 				scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
@@ -1747,10 +1754,19 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 				// w: the cells of the rain worked out in this frame (set again once they are, below), the glasses read them only then
 				scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), m_windscreenwater.rain_cells_valid() ? 1.f : 0.f};
 			}
+			// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
+			// driver (worked out again when the driver moves in the cab)
+			if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
+			{
+				// the water of the glasses bakes the masks the materials read now
+				m_windscreenwater.masks_changed();
+			}
 			if (owner != nullptr)
 			{
 				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-				m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab()), static_cast<float>(m_wiperrain));
+				// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
+				auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
+				m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
 			}
 			else
 			{
@@ -1897,7 +1913,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		Timer::subsystem.gfx_color.start();
 
-        if (vr && (vp.proj_type == viewport_config::vr_left || vp.proj_type == viewport_config::vr_right)) {
+        if (headsetRuns() && vp.eye()) {
             glDebug("vr hiddenarea");
             TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
 
@@ -1953,25 +1969,30 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
         gpupart("clouds, fog volume");
         {
             auto const fogtarget{ Global.gfx_skippipeline ? target_size : glm::ivec2{ vp.width, vp.height } };
-            if( vp.main ) {
+            if( vp.ownWeather() ) {
                 if( Global.gfx_shadowmap_enabled )
                     setup_shadow_bind_map();
                 m_weather.render_view(
                     OpenGLMatrices.data( GL_PROJECTION ), glm::mat4{ m_colorpass.pass_camera.modelview() }, m_colorpass.pass_camera.position(), fogtarget,
                     ( m_cablamplit && Global.gfx_lights_clustered && vp.clusters->valid() ) ? m_cablamps : 0 );
             }
-            m_weather.setup_pass( vp.main, fogtarget );
+            m_weather.setup_pass( vp.ownWeather(), fogtarget );
         }
 
 		glDebug("render environment");
 		gpupart("sky");
 
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		if (vp.eye())
+			scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+		else
+			scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		scene_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		scene_ubo->update(scene_ubs);
 
         if( Global.gfx_shadowmap_enabled )
             setup_shadow_bind_map();
@@ -2273,9 +2294,9 @@ if (!Global.gfx_skippipeline)
 
             if (vr) {
                 if (vp.proj_type == viewport_config::vr_left)
-                    vr->submit(vr_interface::eye_left, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_left, *vp.backbuffer_fb);
                 if (vp.proj_type == viewport_config::vr_right)
-                    vr->submit(vr_interface::eye_right, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_right, *vp.backbuffer_fb);
             }
 
             if (vp.custom_backbuffer && vp.real_window) {
@@ -2284,7 +2305,15 @@ if (!Global.gfx_skippipeline)
                 glViewport(0, 0, target_size.x, target_size.y);
 
                 vp.backbuffer_tex->bind(0);
-                m_copy_shader->bind();
+                if (headsetRuns() && m_vrwindow_shader && (vp.proj_type == viewport_config::vr_left) && (target_size.y > 0)) {
+                    // the view of the window in the eye, not the whole of it stretched
+                    auto const view{vr->WindowView(static_cast<float>(target_size.x) / static_cast<float>(target_size.y))};
+                    glProgramUniformMatrix3fv(*m_vrwindow_shader, 0, 1, GL_FALSE, glm::value_ptr(view));
+                    m_vrwindow_shader->bind();
+                }
+                else {
+                    m_copy_shader->bind();
+                }
                 m_empty_vao->bind();
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -2691,7 +2720,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
     {
-        if (Viewport.proj_type == viewport_config::normal && Viewport.main) {
+        if ((Viewport.proj_type == viewport_config::normal && Viewport.main) || (Viewport.eye() && (false == headsetRuns()))) {
             // TODO: update window sizes also for extra viewports
             float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 
@@ -2705,7 +2734,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
             Viewport.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
         }
 
-        if (vr && (Viewport.proj_type == viewport_config::vr_left || Viewport.proj_type == viewport_config::vr_right)) {
+        if (headsetRuns() && Viewport.eye()) {
             Viewport.projection = vr->get_proj_config(Viewport.proj_type == viewport_config::vr_left ? vr_interface::eye_left : vr_interface::eye_right);
             Global.pCamera.Angle.x = 0.0;
             Global.pCamera.Angle.z = 0.0;
@@ -2840,22 +2869,11 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		if (EditorModeFlag && Viewport.main && Mode == rendermode::pickscenery)
 			zfar = editor_track_view_range(zfar, true);
 
-        if (vr) {
-            glm::mat4 transform = vr->get_pick_transform();
-            camera.position() += glm::vec3(transform[3]) * glm::mat3(viewmatrix);
-            viewmatrix = glm::dmat4(glm::inverse(glm::mat3(transform))) * viewmatrix;
-
-            znear = 0.01f;
-            zfar = 10.0f;
-            float const fovy = glm::radians(3.0f);
-
-            glm::vec2 screen_h = glm::vec2(1000.0f, 1000.0f) / 2.0f;
-            float const dist = screen_h.y / glm::tan(fovy / 2.0f);
-
-            proj.pa = glm::vec3(-screen_h.x, -screen_h.y, -dist);
-            proj.pb = glm::vec3( screen_h.x, -screen_h.y, -dist);
-            proj.pc = glm::vec3(-screen_h.x,  screen_h.y, -dist);
-            proj.pe = glm::vec3(0.0f, 0.0f, 0.0f);
+        if (headsetRuns()) {
+            auto const pick{gfx::VrPickView(vr->get_pick_transform(), camera.position(), viewmatrix)};
+            znear = pick.znear;
+            zfar = pick.zfar;
+            proj = pick.projection;
         }
 
         camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
@@ -2889,7 +2907,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	}
 	}
 	camera.modelview() = viewmatrix;
-	camera.update_frustum(frustumtest_proj);
+	camera.update_frustum(frustumtest_proj, viewmatrix);
 	camera.set_frustum_sides(castersides);
 }
 
@@ -2990,7 +3008,8 @@ void opengl46_renderer::setup_shadow_bind_map()
 
 void opengl46_renderer::setup_tree_wind() {
 
-    auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
+    // the wind of the simulation is in the local axes of the body, the trees sway in the world's (tree_sway.glsl)
+    auto const wind { Global.treegenx_wind ? glm::vec3{ world_geometry::from_local( Global.pCamera.Pos, glm::dvec3{ simulation::Environment.wind() } ) } : glm::vec3{ 0.f } };
     // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
     // session a float no longer tells the frames apart, and the leaves would flutter in steps
     scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
@@ -3262,9 +3281,9 @@ bool opengl46_renderer::Render(world_environment const *Environment)
   	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in
 	// the other views and in the faces of the environment map
 	{
-		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
+		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->ownWeather()};
 		m_empty_vao->bind();
-		m_weather.draw_sky(OpenGLMatrices.data(GL_PROJECTION), modelview, mainViewNow);
+		m_weather.draw_sky(scene_ubs.projection, modelview, mainViewNow);
 	}
 
 	gl::program::unbind();
@@ -5838,7 +5857,8 @@ void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
 	{
 		m_textures.bind(4, atlas);
 	}
-	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// in the local axes of the body at the camera, as the places are given (InsectPlaces::Gather())
+	auto const view{gfx::LocalAxesView(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)}, m_renderpass.pass_camera.position())};
 	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
 	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsectPlaces(view, modelview, places, insects));
 }
@@ -5857,7 +5877,10 @@ void opengl46_renderer::Render_snow(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	model_ubs.cab_interior = 0.f;
-	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	glm::mat4 view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// the surface is laid out in the axes of the maps, which a curved body turns from the world's
+	if (world_geometry::current_body().curved())
+		view *= glm::mat4{glm::mat3{glm::transpose(m_skyocclusion.map_frame())}};
 	// the projection of the scene block, the one the surface is drawn with: the blocks out of the view are left out
 	auto const triangles{m_snow.render(view, scene_ubs.projection, [this](glm::mat4 const &Modelview) {
 		model_ubs.set_modelview(Modelview);
@@ -5931,16 +5954,7 @@ void opengl46_renderer::Render_vr_models()
 
     glDebug("Render_vr_models");
 
-    ::glPushMatrix();
-    glm::dmat4 tmpmat;
-    Global.pCamera.SetMatrix(tmpmat);
-    tmpmat = glm::dmat3(tmpmat);
-    glMultMatrixd(glm::value_ptr(glm::inverse(tmpmat)));
-    std::vector<TModel3d*> list = vr->get_render_models();
-    material_data data;
-    for (TModel3d *mdl : list)
-        Render(mdl, &data, 0.0);
-    ::glPopMatrix();
+    scene_walk::Render_vr_models(vr->get_render_models());
 }
 
 void opengl46_renderer::Render_precipitation()
@@ -5960,10 +5974,14 @@ void opengl46_renderer::Render_precipitation()
 	}
 
 	::glPushMatrix();
+	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
+	// world taken into them
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		::glMultMatrixd(glm::value_ptr(glm::dmat4{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos))}));
 	// tilt the precipitation cone against the velocity vector for crude motion blur
 	// include current wind vector while at it
 	if (auto const velocity {
-			simulation::Environment.m_precipitation.m_cameramove * -1.0
+			world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.m_precipitation.m_cameramove * -1.0)
 			+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
 		glm::length2(velocity) > 0.0)
 	{
@@ -5979,7 +5997,7 @@ void opengl46_renderer::Render_precipitation()
 		auto const roll{0.5 * glm::degrees(simulation::Train->Dynamic()->Roll())};
 		if (roll != 0.0)
 		{
-			auto const forward{simulation::Train->Dynamic()->VectorFront()};
+			auto const forward{world_geometry::to_local(Global.pCamera.Pos, simulation::Train->Dynamic()->VectorFront())};
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}
@@ -6181,7 +6199,7 @@ void opengl46_renderer::Update_Pick_Control()
 			glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
 
-            if (vr)
+            if (headsetRuns())
                 pickbufferpos = glm::ivec2(EU07_PICKBUFFERSIZE / 2 + 1, EU07_PICKBUFFERSIZE / 2 + 1);
 			pickbufferpos = glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(EU07_PICKBUFFERSIZE - 1, EU07_PICKBUFFERSIZE - 1));
 
@@ -7367,11 +7385,7 @@ void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Ve
 	m_renderpass.draw_range = slot.range;
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
-	camera.position() = slot.position;
-	camera.modelview() = glm::mat4{glm::translate(glm::dmat4{1.0}, -slot.position)};
-	auto const reach{slot.range};
-	camera.projection() = glm::ortho(-reach, reach, -reach, reach, -reach, reach);
-	camera.update_frustum();
+	camera.SetLampView(slot.position, slot.range);
 	OpenGLMatrices.mode(GL_MODELVIEW);
 	OpenGLMatrices.load_matrix(glm::mat4{1.f});
 
@@ -7419,7 +7433,8 @@ void opengl46_renderer::Headlight_Projector(light_array::light_record const &Lig
 	Fieldofview = glm::radians(cone);
 	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
 	glm::dmat4 viewmatrix{1.0};
-	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, glm::dvec3{0.f, 1.f, 0.f});
+	// the roll of the map by the vertical of the body there: the y of the world is nearly along the beam on a curved body
+	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, world_geometry::from_local(Position, glm::dvec3{0.0, 1.0, 0.0}));
 	Rotation = glm::mat3{glm::mat4{viewmatrix}};
 }
 
@@ -7489,11 +7504,8 @@ void opengl46_renderer::Render_headlight_shadow(std::size_t const Slot, light_ar
 	m_renderpass.draw_range = reach;
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
-	camera.position() = projector;
-	camera.modelview() = glm::mat4{glm::dmat4{glm::dmat3{rotation}} * glm::translate(glm::dmat4{1.0}, -projector)};
-	camera.projection() = projection;
 	// the projection goes on to the infinity, what the shadows are cast by ends at their reach
-	camera.update_frustum(glm::perspective(fieldofview, 1.f, nearplane, reach));
+	camera.SetProjectorView(projector, rotation, projection, glm::perspective(fieldofview, 1.f, nearplane, reach));
 	setup_matrices();
 	auto const colorprojection{scene_ubs.projection};
 	auto const colorinvview{scene_ubs.inv_view};

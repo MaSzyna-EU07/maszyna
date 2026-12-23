@@ -53,13 +53,14 @@ http://mozilla.org/MPL/2.0/.
 
 editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	for (auto const group : {&editor_mode::selftest_scene, &editor_mode::selftest_sleepers, &editor_mode::selftest_sweep, &editor_mode::selftest_track, &editor_mode::selftest_switch, &editor_mode::selftest_rails, &editor_mode::selftest_join, &editor_mode::selftest_signal, &editor_mode::selftest_terrain, &editor_mode::selftest_props, &editor_mode::selftest_monkey})
-		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)
+		if (auto const result{(this->*group)(command, words)}; result != unhandled)
 			return result;
 	for (auto *tool : m_tools)
-		if (auto const result{tool->selftest(command, words)}; result != selftest_result::unhandled)
+		if (auto const result{tool->selftest(command, words)}; result != unhandled)
 			return result;
-	return selftest_result::unhandled;
+	return unhandled;
 }
 
 // the script is a text file, one action a line:
@@ -79,6 +80,10 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   switchtimbers <model|none>           the model of the timbers set on all the switches and crossings, as the buttons of the switch tool do it
 //   frogkey name [on|off]                sets or clears the frogs key of a switch (one undo step); logs the key, whether it is written, the frog and the crossings
 //   geomhash [name]                      logs the number of vertices and a hash of the drawn geometry of each rail track (rails, trackbed, cut faces), to compare builds; exact: the bits of every value, userdata and tread materials too
+//   catconvert <file> [scenery|-] [prefix] the old catenary of the scenario file (- or none: the loaded one) turned into the entries of the new one (world/catenary_conversion.h): the entries and the problems written into the file, the counts logged
+//   catreview                            the Conversion page of the catenary: the scenery analysed, waited for
+//   catreviewgroup <n> / catreviewitem <n> the n-th kind of doubt (from 1), the n-th place of it selected and flown to, logged with its entry
+//   catreviewset keep|card <c> <e>|pole <name>|clear  the choice for the selected place, analysed again, the place logged
 //   sweep <key>=<value>...               model, params (separated by commas), lateral, height, side (origin, near, far,
 //                                        centre), top (origin, bottom, top, edge), mode (bend, repeat), step,
 //                                        length (original, all, or metres), from, to, widen (0, 1), face (0, 1), tilt (0, 1)

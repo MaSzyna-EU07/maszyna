@@ -1,0 +1,459 @@
+run 1: prepared: 3 vehicles, 3 waiting, spawn at 130.774868 0 -1.828114, open, 0 rails, cell none, lanes: street2:0
+  made spawn:1: cars missing-skin missing on street2:0 at 21.725121 with headdriver at 79.35848999023438 km/h, train "", 4 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "spawn" couldn't be made
+  made spawn:2: cars star-skin star on street2:0 at 21.725121 with headdriver at 79.35848999023438 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [star]
+  spawn:2 put on street2:0
+  spawn:2 taken off street2:0
+  made spawn:3: cars smoky-skin smoky on street2:0 at 21.725121 with headdriver at 79.35848999023438 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:3, [smoky]
+  spawn:3 put on street2:0
+  exhaust of spawn:3 at 0.5 3 1
+  fan of spawn:3 at 0 3.5 0
+  spawn:3 taken off street2:0
+  made spawn:4: cars driverless-skin driverless on street2:0 at 21.725121 with headdriver at 79.35848999023438 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:4, [driverless]
+  spawn:4 put on street2:0
+  spawn:4 taken off street2:0
+  made spawn:5: cars broken-skin broken on street2:0 at 21.725121 with headdriver at 79.35848999023438 km/h, train "", 3 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:5, [broken]
+  spawn:5 put on street2:0
+  error: Bad road point: vehicle "cars/broken" of spawn "spawn" couldn't be made
+  spawn:5 taken off street2:0
+1.060674 s: 3 waiting,  -none -none -none
+2.201734 s: 3 waiting,  -none -none -none
+0.350275 s: 3 waiting,  -none -none -none
+0.219984 s: 3 waiting,  -none -none -none
+1.421862 s: 3 waiting,  -none -none -none
+1.503726 s: 2 waiting,  +street2:0 -none -none
+  spawn:2 placed on street2:0 at 21.225121
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 79.35848999023438 0
+2.610209 s: 2 waiting,  +street2:1 -none -none
+  cell crossing:block told 0 0 by 2
+1.882117 s: 2 waiting,  +street2:1 -none -none
+2.478657 s: 2 waiting,  +street2:1 -none -none
+1.839281 s: 2 waiting,  +street2:1 -none -none
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+1.686832 s: 2 waiting,  +street0:1 -none -none
+  cell crossing:block told 0 0 by 2
+  log: Level crossing "crossing" opened by the trains, stops: 2
+  cell crossing:block told 0 0 by 4
+1.376217 s: 2 waiting, some to take off, -street0:1 -none -none
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+2.411035 s: 2 waiting,  +street2:0 -none -none
+  spawn:2 placed on street2:0 at 21.225121
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 79.35848999023438 0
+0.826517 s: 2 waiting,  +street2:0 -none -none
+1.508288 s: 2 waiting,  +street2:0 -none -none
+0.881101 s: 3 waiting,  -none -none -none
+0.994392 s: 3 waiting,  -none -none -none
+2.923501 s: 2 waiting,  -none +street2:0 -none
+  spawn:3 placed on street2:0 at 21.225121
+  spawn:3 put on street2:0
+  driver of spawn:3 told Timetable: 79.35848999023438 0
+0.304615 s: 2 waiting, some to take off, -none -street2:1 -none
+  log: Road traffic: vehicle "spawn:3" taken off the road, it was going backwards
+2.644464 s: 3 waiting,  -none -none -none
+0.211795 s: 3 waiting,  -none -none -none
+0.926498 s: 3 waiting,  -none -none -none
+0.821132 s: 3 waiting,  -none -none -none
+2.795316 s: 3 waiting,  -none -none -none
+0.426748 s: 3 waiting,  -none -none -none
+1.300825 s: 2 waiting,  -none -none +street2:0
+  spawn:4 placed on street2:0 at 21.225121
+  spawn:4 put on street2:0
+2.685899 s: 2 waiting,  -none -none +street2:0
+0.402428 s: 2 waiting,  -none -none +street2:0
+2.986411 s: 2 waiting,  -none -none +street2:0
+2.299771 s: 2 waiting,  -none -none +street2:1
+0.961703 s: 2 waiting,  -none -none +street2:1
+2.96317 s: 1 waiting,  +street2:0 -none +street0:1
+  spawn:2 placed on street2:0 at 21.225121
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 79.35848999023438 0
+1.088036 s: 1 waiting,  +street0:1 -none +street0:1
+  cell crossing:block told 0 0 by 2
+1.80449 s: 1 waiting, some to take off, -street0:1 -none +street2:0
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+0.927214 s: 2 waiting,  -none -none +street2:0
+2.331021 s: 2 waiting,  -none -none +street2:0
+0.304072 s: 2 waiting,  -none -none +street2:0
+2.113786 s: 1 waiting,  +street2:0 -none +street2:0
+  spawn:2 placed on street2:0 at 21.225121
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 79.35848999023438 0
+0.715294 s: 1 waiting,  +street2:0 -none +street2:0
+0.239588 s: 1 waiting,  +street2:0 -none +street2:1
+0.488161 s: 1 waiting, some to take off, +street0:1 -none -street2:1
+  log: Road traffic: vehicle "spawn:4" taken off the road, it was going backwards
+0.634581 s: 2 waiting,  +street0:1 -none -none
+1.444758 s: 2 waiting,  +street0:1 -none -none
+1.992705 s: 1 waiting,  +street0:1 -none +street2:0
+  spawn:4 placed on street2:0 at 21.225121
+  spawn:4 put on street2:0
+2.094266 s: 1 waiting,  +street2:1 -none +street2:0
+1.557695 s: 1 waiting,  +street1:0 -none +street0:0
+0.834121 s: 1 waiting,  +street1:0 -none +street0:0
+2.815218 s: 1 waiting,  +street1:0 -none +street0:0
+2.431631 s: 1 waiting,  +street1:0 -none +street0:0
+2.119015 s: 0 waiting,  +street1:0 +street2:0 +street2:0
+  spawn:3 placed on street2:0 at 21.225121
+  spawn:3 put on street2:0
+  driver of spawn:3 told Timetable: 79.35848999023438 0
+1.373873 s: 0 waiting, some to take off, +street1:0 +street1:0 -street2:0
+  log: Road traffic: vehicle "spawn:4" taken off the road, it was going backwards
+0.64157 s: 1 waiting,  +street2:1 +street1:0 -none
+2.918997 s: 1 waiting,  +street2:1 +street1:0 -none
+1.169085 s: 0 waiting,  +street2:1 +street0:0 +street2:0
+  spawn:4 placed on street2:0 at 21.225121
+  spawn:4 put on street2:0
+2.174778 s: 0 waiting, some to take off, +street2:1 +street0:0 -street2:0
+  log: Road traffic: vehicle "spawn:4" taken off the road, it was going backwards
+2.515652 s: 1 waiting,  +street2:1 +street0:0 -none
+2.180146 s: 1 waiting,  +street2:1 +street0:0 -none
+0.43354 s: 1 waiting,  +street2:1 +street0:0 -none
+0.388683 s: 1 waiting,  +street2:1 +street0:0 -none
+1.868484 s: 1 waiting,  +street2:1 +street2:1 -none
+run 2: prepared: 3 vehicles, 3 waiting, spawn at 132.595422 0 1.302401, open, 0 rails, cell none, lanes: street2:1
+  made spawn:1: cars missing-skin missing on street2:1 at 85.095444 with headdriver at 22.057504653930664 km/h, train "", 4 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "spawn" couldn't be made
+  made spawn:2: cars star-skin star on street2:1 at 85.095444 with headdriver at 22.057504653930664 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [star]
+  spawn:2 put on street2:1
+  spawn:2 taken off street2:1
+  made spawn:3: cars smoky-skin smoky on street2:1 at 85.095444 with headdriver at 22.057504653930664 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:3, [smoky]
+  spawn:3 put on street2:1
+  exhaust of spawn:3 at 0.5 3 1
+  fan of spawn:3 at 0 3.5 0
+  spawn:3 taken off street2:1
+  made spawn:4: cars driverless-skin driverless on street2:1 at 85.095444 with headdriver at 22.057504653930664 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:4, [driverless]
+  spawn:4 put on street2:1
+  spawn:4 taken off street2:1
+  made spawn:5: cars broken-skin broken on street2:1 at 85.095444 with headdriver at 22.057504653930664 km/h, train "", 3 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:5, [broken]
+  spawn:5 put on street2:1
+  error: Bad road point: vehicle "cars/broken" of spawn "spawn" couldn't be made
+  spawn:5 taken off street2:1
+2.781199 s: 2 waiting,  -none -none +street2:1
+  spawn:4 placed on street2:1 at 84.595444
+  spawn:4 put on street2:1
+0.77573 s: 2 waiting,  -none -none +street2:1
+0.730389 s: 2 waiting,  -none -none +street2:1
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+0.742044 s: 2 waiting,  -none -none +street0:0
+  cell crossing:block told 1 0 by 2
+2.706013 s: 1 waiting,  +street2:1 -none +street0:0
+  spawn:2 placed on street2:1 at 84.595444
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 22.057504653930664 0
+1.791771 s: 2 waiting,  -none -none +street0:1
+2.80095 s: 1 waiting,  -none +street2:1 +street0:1
+  spawn:3 placed on street2:1 at 84.595444
+  spawn:3 put on street2:1
+  driver of spawn:3 told Timetable: 22.057504653930664 0
+2.017057 s: 1 waiting,  -none +street1:0 +street2:0
+2.811257 s: 0 waiting,  +street2:1 +street1:0 +street2:0
+  spawn:2 placed on street2:1 at 84.595444
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 22.057504653930664 0
+0.173323 s: 0 waiting,  +street2:1 +street1:0 +street0:1
+0.935554 s: 0 waiting,  +street0:1 +street2:1 +street0:1
+2.126679 s: 0 waiting,  +street1:1 +street2:1 +street0:1
+0.642606 s: 0 waiting, some to take off, +street1:1 -street2:1 +street0:1
+  log: Road traffic: vehicle "spawn:3" taken off the road, it was going backwards
+2.062009 s: 0 waiting,  +street1:1 +street2:1 +street0:1
+  spawn:3 placed on street2:1 at 84.595444
+  spawn:3 put on street2:1
+  driver of spawn:3 told Timetable: 22.057504653930664 0
+0.743334 s: 0 waiting,  +street2:0 +street0:1 +street0:1
+0.608882 s: 0 waiting,  +street2:0 +street2:1 +street0:1
+2.789284 s: 0 waiting,  +street2:0 +street2:1 +street0:1
+1.402583 s: 0 waiting,  +street2:0 +street2:1 +street1:1
+2.382853 s: 0 waiting,  +street2:0 +street2:1 +street1:1
+2.263031 s: 0 waiting,  +street2:0 +street0:0 +street1:1
+1.40615 s: 0 waiting,  +street1:0 +street0:0 +street1:1
+2.087619 s: 0 waiting,  +street2:0 +street1:0 +street1:0
+1.877544 s: 0 waiting,  +street1:1 +street1:0 +street2:0
+0.990613 s: 0 waiting,  +street1:1 +street1:0 +street2:0
+0.818557 s: 0 waiting,  +street1:1 +street1:0 +street2:0
+  cell crossing:block told -1 0 by 2
+  log: Level crossing "crossing" opened by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 0 by 4
+2.052025 s: 0 waiting,  +street2:0 +street1:0 +street2:0
+2.469394 s: 0 waiting,  +street2:0 +street1:0 +street2:0
+0.638415 s: 0 waiting,  +street2:0 +street0:1 +street2:0
+0.554748 s: 0 waiting,  +street2:0 +street0:1 +street2:0
+0.879065 s: 0 waiting,  +street0:0 +street0:1 +street2:0
+2.408036 s: 0 waiting,  +street2:1 +street2:0 +street2:0
+2.879082 s: 0 waiting,  +street2:1 +street2:0 +street2:0
+0.563839 s: 0 waiting,  +street2:1 +street2:0 +street2:0
+0.379063 s: 0 waiting,  +street2:1 +street1:0 +street2:0
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+2.091244 s: 0 waiting,  +street2:1 +street1:0 +street0:0
+2.281304 s: 0 waiting,  +street2:1 +street1:0 +street0:0
+2.969536 s: 0 waiting, some to take off, +street2:1 -street1:0 +street0:0
+  log: Road traffic: vehicle "spawn:3" taken off the road, it stood still for too long
+1.00391 s: 0 waiting,  +street2:1 +street2:1 +street0:0
+  spawn:3 placed on street2:1 at 84.595444
+  spawn:3 put on street2:1
+  driver of spawn:3 told Timetable: 22.057504653930664 0
+0.68797 s: 0 waiting,  +street2:1 +street0:0 +street0:0
+1.163682 s: 0 waiting,  +street2:1 +street0:0 +street2:0
+2.438034 s: 0 waiting,  +street0:0 +street0:0 +street2:0
+0.420588 s: 0 waiting,  +street0:0 +street0:0 +street2:0
+0.198411 s: 0 waiting,  +street0:0 +street0:0 +street2:0
+2.11882 s: 0 waiting,  +street0:0 +street0:0 +street2:0
+0.152362 s: 0 waiting,  +street2:0 +street0:0 +street2:0
+2.116204 s: 0 waiting,  +street2:0 +street0:0 +street2:0
+2.412273 s: 0 waiting,  +street0:1 +street0:0 +street1:1
+2.579611 s: 0 waiting,  +street0:1 +street0:0 +street2:1
+1.193752 s: 0 waiting,  +street0:1 +street0:0 +street2:1
+2.832314 s: 0 waiting,  +street1:1 +street0:0 +street2:1
+1.353817 s: 0 waiting,  +street0:1 +street0:0 +street2:1
+1.44193 s: 0 waiting,  +street0:1 +street0:0 +street2:1
+1.548662 s: 1 waiting,  -none +street0:0 +street2:1
+  spawn:4 placed on street2:1 at 84.595444
+  spawn:4 put on street2:1
+1.266762 s: 1 waiting,  -none +street0:0 +street2:1
+0.140258 s: 2 waiting,  -none -none +street2:1
+1.623252 s: 1 waiting,  -none +street2:1 +street2:0
+  spawn:3 placed on street2:1 at 84.595444
+  spawn:3 put on street2:1
+  driver of spawn:3 told Timetable: 22.057504653930664 0
+2.49144 s: 1 waiting,  -none +street2:1 +street1:1
+2.644113 s: 1 waiting,  -none +street2:1 +street1:1
+1.848941 s: 1 waiting, some to take off, -none -street2:1 +street1:0
+  log: Road traffic: vehicle "spawn:3" taken off the road, it was going backwards
+2.251852 s: 1 waiting,  +street2:1 -none +street1:0
+  spawn:2 placed on street2:1 at 84.595444
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 22.057504653930664 0
+run 3: prepared: 1 vehicles, 1 waiting, spawn at 134.415977 0 -1.567084, open, 0 rails, cell none, lanes: street2:0
+  made spawn:1: cars missing-skin missing on street2:0 at 18.08404 with headdriver at 50.35498809814453 km/h, train "", 4 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "spawn" couldn't be made
+  made spawn:2: cars star-skin star on street2:0 at 18.08404 with headdriver at 50.35498809814453 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [star]
+  spawn:2 put on street2:0
+  spawn:2 taken off street2:0
+1.601726 s: 0 waiting,  +street2:0
+  spawn:2 placed on street2:0 at 17.58404
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 50.35498809814453 0
+0.487735 s: 0 waiting,  +street2:0
+2.111921 s: 0 waiting,  +street2:0
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+2.29262 s: 0 waiting,  +street2:0
+2.444454 s: 0 waiting,  +street2:0
+1.847465 s: 0 waiting,  +street0:1
+0.367553 s: 0 waiting,  +street0:1
+2.423699 s: 0 waiting,  +street0:1
+  cell crossing:block told -1 0 by 2
+  log: Level crossing "crossing" opened by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 0 by 4
+1.247422 s: 0 waiting,  +street0:1
+0.88711 s: 0 waiting,  +street0:1
+1.424673 s: 0 waiting, some to take off, -street0:1
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+1.377107 s: 0 waiting,  +street2:0
+  spawn:2 placed on street2:0 at 17.58404
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 50.35498809814453 0
+1.374772 s: 0 waiting,  +street2:0
+1.289182 s: 0 waiting, some to take off, -street2:0
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+1.169389 s: 1 waiting,  -none
+2.304443 s: 1 waiting,  -none
+1.116725 s: 1 waiting,  -none
+0.690453 s: 1 waiting,  -none
+1.488655 s: 0 waiting,  +street2:0
+  spawn:2 placed on street2:0 at 17.58404
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 50.35498809814453 0
+2.136948 s: 0 waiting,  +street1:0
+1.47004 s: 0 waiting,  +street0:0
+0.771644 s: 0 waiting,  +street0:0
+1.874189 s: 0 waiting,  +street0:1
+1.681983 s: 0 waiting,  +street0:1
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+1.358176 s: 0 waiting,  +street0:1
+2.533058 s: 0 waiting,  +street0:1
+2.618393 s: 0 waiting,  +street0:1
+2.659205 s: 0 waiting,  +street2:0
+2.516867 s: 0 waiting,  +street0:1
+0.716576 s: 0 waiting,  +street2:0
+2.373268 s: 0 waiting,  +street2:0
+1.160907 s: 0 waiting,  +street1:1
+0.964203 s: 0 waiting,  +street1:1
+1.110719 s: 0 waiting,  +street1:1
+0.764753 s: 0 waiting,  +street1:1
+2.599169 s: 0 waiting,  +street1:1
+0.636005 s: 0 waiting,  +street1:1
+1.130381 s: 0 waiting,  +street1:1
+0.447457 s: 0 waiting,  +street0:0
+1.136051 s: 0 waiting,  +street0:0
+2.258031 s: 0 waiting,  +street0:0
+1.564762 s: 0 waiting,  +street0:0
+1.133276 s: 0 waiting,  +street0:1
+2.187199 s: 0 waiting,  +street0:1
+1.743202 s: 0 waiting,  +street0:1
+0.473641 s: 0 waiting,  +street0:1
+1.761675 s: 0 waiting,  +street0:1
+0.575416 s: 0 waiting,  +street1:0
+2.127155 s: 0 waiting,  +street1:0
+2.634337 s: 0 waiting,  +street1:1
+0.455348 s: 0 waiting,  +street1:1
+0.799397 s: 0 waiting, some to take off, -street2:0
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+1.165387 s: 0 waiting,  +street2:0
+  spawn:2 placed on street2:0 at 17.58404
+  spawn:2 put on street2:0
+  driver of spawn:2 told Timetable: 50.35498809814453 0
+0.665977 s: 0 waiting,  +street2:0
+0.505999 s: 0 waiting,  +street2:0
+2.129327 s: 0 waiting,  +street1:0
+1.504738 s: 0 waiting,  +street1:1
+2.654069 s: 0 waiting,  +street1:1
+0.528088 s: 0 waiting,  +street1:1
+2.906255 s: 0 waiting,  +street1:1
+run 4: prepared: 3 vehicles, 3 waiting, spawn at 136.236531 0 1.563424, open, 0 rails, cell none, lanes: street2:1
+  made spawn:1: cars star-skin star on street2:1 at 88.736525 with headdriver at 78.65240478515625 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:1, [star]
+  spawn:1 put on street2:1
+  spawn:1 taken off street2:1
+  made spawn:2: cars smoky-skin smoky on street2:1 at 88.736525 with headdriver at 78.65240478515625 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [smoky]
+  spawn:2 put on street2:1
+  exhaust of spawn:2 at 0.5 3 1
+  fan of spawn:2 at 0 3.5 0
+  spawn:2 taken off street2:1
+  made spawn:3: cars driverless-skin driverless on street2:1 at 88.736525 with headdriver at 78.65240478515625 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:3, [driverless]
+  spawn:3 put on street2:1
+  spawn:3 taken off street2:1
+0.42225 s: 3 waiting,  -none -none -none
+0.858017 s: 3 waiting,  -none -none -none
+  cell crossing:block told 1 0 by 2
+  log: Level crossing "crossing" closed by memory cell "crossing:block", stops: 2
+  cell crossing:block told 0 1 by 4
+2.261944 s: 3 waiting,  -none -none -none
+1.364199 s: 3 waiting,  -none -none -none
+1.186224 s: 2 waiting,  -none -none +street2:1
+  spawn:3 placed on street2:1 at 88.236525
+  spawn:3 put on street2:1
+1.152787 s: 2 waiting,  -none -none +street2:1
+  cell crossing:block told 0 0 by 2
+  log: Level crossing "crossing" opened by the trains, stops: 2
+  cell crossing:block told 0 0 by 4
+0.430509 s: 2 waiting,  -none -none +street1:0
+2.253583 s: 2 waiting,  -none -none +street1:0
+1.644779 s: 2 waiting,  -none -none +street1:0
+1.438732 s: 1 waiting,  -none +street2:1 +street2:0
+  spawn:2 placed on street2:1 at 88.236525
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 78.65240478515625 0
+1.605623 s: 1 waiting,  -none +street2:1 +street2:0
+1.403369 s: 1 waiting,  -none +street2:1 +street2:0
+0.477602 s: 1 waiting,  -none +street0:1 +street1:1
+1.528539 s: 0 waiting,  +street2:1 +street2:0 +street1:1
+  spawn:1 placed on street2:1 at 88.236525
+  spawn:1 put on street2:1
+  driver of spawn:1 told Timetable: 78.65240478515625 0
+1.653914 s: 0 waiting,  +street2:1 +street2:0 +street1:1
+1.751301 s: 0 waiting,  +street2:0 +street2:1 +street1:1
+0.616051 s: 0 waiting,  +street2:0 +street2:1 +street1:1
+2.599242 s: 0 waiting, some to take off, -street2:0 +street2:1 +street0:0
+  log: Road traffic: vehicle "spawn:1" taken off the road, it was going backwards
+2.464296 s: 0 waiting,  +street2:1 +street2:1 +street0:0
+  spawn:1 placed on street2:1 at 88.236525
+  spawn:1 put on street2:1
+  driver of spawn:1 told Timetable: 78.65240478515625 0
+2.28106 s: 0 waiting,  +street2:1 +street2:1 +street0:0
+2.219076 s: 0 waiting,  +street2:1 +street1:1 +street2:1
+2.733389 s: 1 waiting,  +street2:1 -none +street0:1
+  cell crossing:block told 0 0 by 2
+1.51488 s: 1 waiting,  +street2:1 -none +street0:1
+1.613317 s: 2 waiting,  +street2:1 -none -none
+1.700847 s: 2 waiting,  +street2:1 -none -none
+2.659657 s: 2 waiting,  +street2:1 -none -none
+  spawn:1 placed on street2:1 at 88.236525
+  spawn:1 put on street2:1
+  driver of spawn:1 told Timetable: 78.65240478515625 0
+0.779862 s: 2 waiting,  +street0:1 -none -none
+1.069795 s: 2 waiting,  +street2:0 -none -none
+2.430825 s: 2 waiting,  +street1:1 -none -none
+2.322237 s: 1 waiting,  +street1:1 +street2:1 -none
+  spawn:2 placed on street2:1 at 88.236525
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 78.65240478515625 0
+0.752565 s: 1 waiting,  +street1:1 +street2:1 -none
+0.686399 s: 2 waiting,  -none +street2:1 -none
+1.489502 s: 2 waiting,  -none +street2:1 -none
+0.795203 s: 2 waiting,  -none +street2:1 -none
+2.486876 s: 2 waiting,  -none +street2:1 -none
+1.268491 s: 2 waiting,  -none +street2:1 -none
+0.235113 s: 2 waiting,  -none +street2:1 -none
+1.32076 s: 2 waiting,  -none +street2:1 -none
+2.581119 s: 2 waiting,  -none +street2:1 -none
+0.410847 s: 2 waiting,  -none +street2:1 -none
+1.550924 s: 2 waiting,  -none +street2:1 -none
+  spawn:2 placed on street2:1 at 88.236525
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 78.65240478515625 0
+2.303747 s: 2 waiting,  -none +street2:1 -none
+0.370137 s: 2 waiting,  -none +street2:1 -none
+0.500866 s: 2 waiting,  -none +street1:0 -none
+1.400339 s: 2 waiting, some to take off, -none -street1:0 -none
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+0.637792 s: 3 waiting,  -none -none -none
+2.198495 s: 3 waiting,  -none -none -none
+2.307415 s: 2 waiting,  -none +street2:1 -none
+  spawn:2 placed on street2:1 at 88.236525
+  spawn:2 put on street2:1
+  driver of spawn:2 told Timetable: 78.65240478515625 0
+2.637205 s: 2 waiting,  -none +street2:1 -none
+1.446892 s: 1 waiting,  -none +street1:1 +street2:1
+  spawn:3 placed on street2:1 at 88.236525
+  spawn:3 put on street2:1
+1.069168 s: 1 waiting, some to take off, -none +street1:1 -street2:1
+  log: Road traffic: vehicle "spawn:3" taken off the road, it was going backwards
+2.744383 s: 2 waiting,  -none +street1:1 -none
+0.380931 s: 2 waiting,  -none +street1:1 -none
+2.138009 s: 2 waiting,  -none +street1:1 -none
+1.58057 s: 2 waiting,  -none +street1:1 -none
+0.932622 s: 1 waiting, some to take off, +street2:1 -street1:1 -none
+  log: Road traffic: vehicle "spawn:2" taken off the road, it was going backwards
+  spawn:1 placed on street2:1 at 88.236525
+  spawn:1 put on street2:1
+  driver of spawn:1 told Timetable: 78.65240478515625 0
+0.45232 s: 2 waiting,  +street2:1 -none -none
+1.790422 s: 1 waiting,  +street2:1 -none +street2:1
+  spawn:3 placed on street2:1 at 88.236525
+  spawn:3 put on street2:1
+2.2847 s: 1 waiting,  +street0:1 -none +street2:1
+0.392299 s: 1 waiting,  +street2:0 -none +street2:1

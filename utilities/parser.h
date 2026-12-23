@@ -85,6 +85,14 @@ class cParser //: public std::stringstream
     // files where the load takes the binary terrain file in their place
     static void ReadAhead( bool Ahead );
     static bool ReadingAhead();
+    // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
+    // false if it has none; the name as the parser names the file, its folder and its name
+    using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
+    static void ReadStoredFiles( stored_file_reader Reader );
+    // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
+    // there's no reader or it has none. the name as the parser names the file
+    static bool ReadStored( std::string const &Name, std::string &Bytes );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -174,6 +182,12 @@ class cParser //: public std::stringstream
 	// moves past specified amount of the text returned by remainingText(): Lines is the number of line breaks in it,
 	// Tokenlength the length of the token it ends with
 	void skipText(std::size_t Count, std::size_t Lines, std::size_t Tokenlength);
+	// remainingText() for a reader which only passes over the text up to an end mark (skipTextUnrecorded()): while a tape is recorded
+	// too, when it leaves such text out (skipUnrecorded)
+	std::string_view remainingTextToSkip(std::vector<std::string const *> *Parameters) const;
+	// skipText() past the text of remainingTextToSkip() up to the end mark Endmark: a tape being recorded gets only the end mark, as
+	// from SkipUntil()
+	void skipTextUnrecorded(std::size_t Count, std::size_t Lines, std::string_view Endmark);
 	// converts text holding a plain number without involving a stream. returns: true on success, false if the text needs regular treatment
 	template <typename Type_>
 	static bool parseNumber( std::string_view Token, Type_ &Output );
@@ -211,6 +225,9 @@ class cParser //: public std::stringstream
 	bool expandIncludes = true;
 	bool allowRandomIncludes = false;
     bool skipComments = true;
+	// the tape being recorded gets only the end mark of the text a reader passes over (remainingTextToSkip()): for a test run without
+	// the assets, whose tape no load with the assets replays (world_logic_cache::load_settings::noAssets)
+	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
   private:
@@ -277,6 +294,12 @@ class cParser //: public std::stringstream
     bool hasChar();
     bool getChar( char &Char );
     void updateCharClasses( char const *Break );
+    // the parts of readTokenFromStream(), for the class of the next character of the text; there has to be one. inline, as every
+    // token goes through them: defined and used in parser.cpp only
+    inline void appendPlainRun( std::string &token, bool toLower );
+    // true if the token ends with the character
+    inline bool readSpecialChar( std::string &token, bool toLower, bool &separated );
+    inline void skipSeparators();
     // members:
     bool m_autoclear { true }; // unretrieved tokens are discarded when another read command is issued (legacy behaviour)
     bool LoadTraction { true }; // load traction?
@@ -337,9 +360,7 @@ cParser::parseNumber( std::string_view const Token, Type_ &Output ) {
 
     using type = std::remove_cv_t<Type_>;
     if constexpr(
-#ifdef __cpp_lib_to_chars
         std::is_floating_point_v<type> ||
-#endif
         ( std::is_integral_v<type>
        && false == std::is_same_v<type, bool>
        && false == std::is_same_v<type, char>

@@ -425,7 +425,9 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower); the governor divides
 	// the load by the efficiency of the generator, which the compressor isn't behind
 	load += dieselCompressorLoad() * dieselGovernor.config.generatorEfficiency;
-	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0) : 1.0};
+	auto rackLimit{1.0};
+	if (dieselGovernor.HasFillSteps())
+		rackLimit = std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0);
 	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack
 	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);
@@ -772,7 +774,17 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
 		    .wheelsets = nAxles,
 		});
+		if (dieselMainCircuit->HasOwnDynamicBrake() && DEDynamicBrake.source == diesel_electric_dynamic_brake::control::none)
+		{
+			// nothing sets the effort of the brake of the circuit, so it would never come on
+			WriteLog("RheostaticBrake: needs EDBrake of Engine: to set its effort, the vehicle has no dynamic brake without it");
+		}
 	}
+}
+
+bool physics::Vehicle::DieselCircuitBrakes() const
+{
+	return DieselCircuitInCharge() && dieselMainCircuit->HasOwnDynamicBrake();
 }
 
 bool physics::Vehicle::DieselCircuitInCharge() const
@@ -818,6 +830,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .brakeDemand = DEDynamicBrake.level,
 	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
 	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
 	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
@@ -880,6 +893,22 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
+	if (circuit.HasOwnDynamicBrake())
+	{
+		dieselCircuitOwnDynamicBrake(circuit, force);
+	}
+}
+
+// the motors of the circuit brake by themselves: the force of the dynamic brake is theirs. braking they work against the
+// turning whichever way the reverser is set, so the force along the reverser has either sign
+void physics::Vehicle::dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double const force)
+{
+	DEDynamicBrake.force = circuit.IsOwnDynamicBrakeOn() ? std::abs(force) : 0.0;
+	brakes.electrodynamic.on = DEDynamicBrake.force > 0.0;
+	if (DEDynamicBrake.blending)
+	{
+		brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
+	}
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;
@@ -1046,6 +1075,11 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 	else
 	{
 		brake.level = 0.0;
+	}
+	if (DieselCircuitBrakes())
+	{
+		// the force comes from the motors of the main circuit, with its step
+		return;
 	}
 	brake.force = brake.level * dieselelectric_dynamic_brake_limit();
 	brakes.electrodynamic.on = brake.force > 0.0;

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <array>
 #include <cmath>
@@ -24,7 +25,7 @@ namespace {
 // a folder of data files in the build folder, removed when the test is through with it
 class TypeFolder {
   public:
-	explicit TypeFolder(std::string const &name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name) {
+	explicit TypeFolder(std::string const &name) : path(test::scratch_path(name)) {
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
 		std::filesystem::create_directories(path);
@@ -149,8 +150,10 @@ std::string dumpTypes() {
 		auto const *definition{registry.find(symbol)};
 		text += std::format("== {}\n{}", symbol, definition != nullptr ? dumpType(*definition) : "  none\n");
 		for (auto error : errors) {
-			for (auto at{error.find(folder.directory())}; at != std::string::npos; at = error.find(folder.directory())) {
+			auto at{error.find(folder.directory())};
+			while (at != std::string::npos) {
 				error.replace(at, folder.directory().size(), "<folder>");
+				at = error.find(folder.directory());
 			}
 			text += "  error " + error + "\n";
 		}

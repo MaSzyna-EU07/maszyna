@@ -20,7 +20,12 @@ std::string dump(outline const &Outline) {
 	std::string out;
 	auto const indices{heightmap::triangulate(Outline)};
 	for (std::size_t i = 0; i < indices.size(); ++i)
-		out += std::format("{}{}", i > 0 ? (i % 3 == 0 ? "," : " ") : "", indices[i]);
+	{
+		char const *separator{""};
+		if (i > 0)
+			separator = (i % 3 == 0) ? "," : " ";
+		out += std::format("{}{}", separator, indices[i]);
+	}
 	return out;
 }
 

@@ -6,6 +6,7 @@
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -80,6 +81,15 @@ void motiontelemetry::update()
 	glm::dvec3 pos = t->Dynamic()->GetPosition();
 	glm::dvec3 vel = (pos - last_pos) / dt;
 	glm::dvec3 acc = (vel - last_vel) / dt;
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+	{
+		// on a curved body (world.planet) the motion is told in the local axes at the vehicle, y up there, as the world has it on the plane
+		auto const frame{world_geometry::local_frame(body, pos)};
+		frontvector = frame * frontvector;
+		up = frame * up;
+		leftvector = frame * leftvector;
+		acc = frame * acc;
+	}
 
 	glm::dvec3 local_acc;
 

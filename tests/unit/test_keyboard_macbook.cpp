@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "input/driverkeyboardinput.h"
 #include "logcapture.h"
 
@@ -97,7 +98,7 @@ std::string named(user_command const command)
 // a folder in the build folder, removed when the test is through with it, also when it stops early
 struct ScratchFolder
 {
-	explicit ScratchFolder(std::string_view const name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name)
+	explicit ScratchFolder(std::string_view const name) : path(test::scratch_path(name))
 	{
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
@@ -208,11 +209,11 @@ TEST_CASE("keyboard bindings: saved and read back, they are the same, entries wi
 	REQUIRE(saved.loaded);
 	// every other entry without a description, the first one among them
 	bool clear{true};
-	for (auto &binding : saved.bindings())
+	for (auto &[command, setup] : saved.bindings())
 	{
 		if (clear)
 		{
-			std::get<std::string>(binding.second).clear();
+			std::get<std::string>(setup).clear();
 		}
 		clear = !clear;
 	}

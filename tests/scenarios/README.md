@@ -566,6 +566,10 @@ stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alon
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
 by #409). They stop after 145 m and 141 m.
+`et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
+91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
+for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
+cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the
@@ -710,6 +714,14 @@ with no overhead wire, 400 m off the line of td.scn (every track of td.scn is un
 an ET21 and its AI driver on it. The pantographs go up and find no wire, so the locomotive can't
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
+
+`eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
+track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
+and `node ... chain` entries, not `traction` nodes), with no power source of the chain's name, so that the chain is at its
+nominal voltage. An EU07 with an AI driver stands on it, shunting, and a shunting signal (ShuntVelocity 20) lets it go: the
+log has to show the catenary linked, the pantographs must find the wire, and the locomotive has to take power and start.
+`eu07_td_catenary_entries_planet` is the same with `world.planet yes`, where the catenary was once left out and the locomotive
+waited for the voltage for good.
 
 The `eu07_td_off_track_*` cases run with `physics.derailment new`, where a derailed vehicle leaves the track and
 moves on the ground by itself (`vehicle/derailmotion.h`); they check what the black box records of it with

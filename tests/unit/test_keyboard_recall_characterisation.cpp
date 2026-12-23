@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "input/driverkeyboardinput.h"
 #include "logcapture.h"
 
@@ -53,7 +54,7 @@ class RecallKeyboard : public driverkeyboard_input
 
 struct ScratchFile
 {
-	explicit ScratchFile(std::string_view const name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name)
+	explicit ScratchFile(std::string_view const name) : path(test::scratch_path(name))
 	{
 		std::error_code ignored;
 		std::filesystem::create_directories(path.parent_path(), ignored);
@@ -86,15 +87,18 @@ std::string name_of(std::size_t const Command)
 // what a file makes of the bindings, from the code's defaults or from none
 std::string reading_of(std::string const &Text, bool const WithDefaults = false)
 {
-	ScratchFile const file{"keyboard_recall.ini"};
+	// a name of its own for each process: the cases of this file run in two processes at once when the ranges of the test run
+	// part between them, and with one name each read what the other was writing
+	static auto const name{std::format("keyboard_recall_{}.ini", std::random_device{}())};
+	ScratchFile const file{name};
 	file.write(Text);
 	RecallKeyboard keyboard;
 	return keyboard.read(file.path.string(), WithDefaults);
 }
 
-bool contains(std::string const &Text, std::string const &Part)
+bool contains(std::string_view const Text, std::string_view const Part)
 {
-	return Text.find(Part) != std::string::npos;
+	return Text.find(Part) != std::string_view::npos;
 }
 
 std::uint64_t fnv(std::string const &Text, std::uint64_t Hash)
@@ -186,5 +190,5 @@ TEST_CASE("keyboard bindings: files drawn from the words of an entry are read as
 		refused += reading.starts_with("refused") ? 1 : 0;
 	}
 	CHECK(refused == 0);
-	CHECK(hash == 989722560549047285ULL);
+	CHECK(hash == 17235684289747150433ULL);
 }

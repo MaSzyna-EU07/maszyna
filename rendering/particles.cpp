@@ -399,15 +399,16 @@ smoke_source::initialize( smoke_particle &Particle ) const {
     Particle.position = location();
 
     if( m_snowwake ) {
-        // born anywhere along the vehicle, beside its wheels, and thrown out across it to either side
-        auto const along { span() };
+        // born anywhere along the vehicle, beside its wheels, and thrown out across it to either side. the velocity is in the local
+        // axes of the body (smoke_source::update()), the span of the vehicle in the world's: worked out in the local ones
+        auto const along { glm::vec3{ world_geometry::to_local( Particle.position, glm::dvec3{ span() } ) } };
         auto const length { glm::length( glm::vec2{ along.x, along.z } ) };
         if( length > 1e-3f ) {
             auto const side { LocalRandom( 0.0, 1.0 ) < 0.5 ? -1.f : 1.f };
             auto const across { glm::vec3{ -along.z, 0.f, along.x } * ( side / length ) };
             auto const speed { glm::length( glm::vec2{ Particle.velocity.x, Particle.velocity.z } ) };
             Particle.velocity = glm::vec3{ across.x * speed, Particle.velocity.y, across.z * speed };
-            Particle.position += glm::dvec3{ along * static_cast<float>( LocalRandom( -0.5, 0.5 ) ) + across * static_cast<float>( LocalRandom( 0.7, 1.3 ) ) };
+            Particle.position += world_geometry::from_local( Particle.position, glm::dvec3{ along * static_cast<float>( LocalRandom( -0.5, 0.5 ) ) + across * static_cast<float>( LocalRandom( 0.7, 1.3 ) ) } );
         }
     }
 
@@ -417,7 +418,8 @@ smoke_source::initialize( smoke_particle &Particle ) const {
         launch_scales( velocityscale, opacityscale );
         Particle.opacity *= opacityscale;
         Particle.velocity *= velocityscale;
-        Particle.velocity += m_carried;
+        // the way the vehicle went is in the world's axes
+        Particle.velocity += glm::vec3{ world_geometry::to_local( Particle.position, glm::dvec3{ m_carried } ) };
     }
 }
 
@@ -761,7 +763,7 @@ particle_manager::update() {
     }
     // the haze of the snow the vehicles stirred above: its time goes on, it drifts with the wind at the ground and settles
     auto const wind { simulation::Environment.wind() };
-    m_snowhaze.Update( timedelta, snow_wake::GroundWind{ wind.x, wind.z } );
+    m_snowhaze.Update( timedelta, snow_wake::GroundWind{ world_geometry::from_local( Global.pCamera.Pos, glm::dvec3{ wind.x, 0.0, wind.z } ) } );
 }
 
 void

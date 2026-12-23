@@ -65,7 +65,7 @@ private:
 	perfgraph_panel m_perfgraphpanel;
     bool m_paused { false };
 
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 	ui::vehiclelist_panel m_vehiclelist { ui::vehiclelist_panel(*this) };
 	ui::map_panel m_mappanel;
 	ui::time_panel m_timepanel;

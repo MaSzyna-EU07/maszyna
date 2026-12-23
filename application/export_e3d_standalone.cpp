@@ -7,7 +7,7 @@
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
 
-int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic)
+int export_e3d_standalone(std::string const &in, std::string const &out, int flags, bool dynamic)
 {
     Global.iConvertModels = flags;
     Global.iWriteLogEnabled = 2;

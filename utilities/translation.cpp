@@ -223,8 +223,8 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 	else if (c == '"')
 		out += '"';
 	else if (c == 'x') {
-		char n1 = static_cast<char>(stream.get() - 48);
-		char n2 = static_cast<char>(stream.get() - 48);
+		auto n1 = static_cast<char>(stream.get() - 48);
+		auto n2 = static_cast<char>(stream.get() - 48);
 		if (n1 > 9)
 			n1 -= 7;
 		if (n1 > 16)
@@ -475,6 +475,10 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "wiper4_sw:", STRN("wiper switch") },
 	    { "wiper4cutoff_sw:", STRN("wiper cut-off valve") },
 	    { "wiper4drive:", STRN("wiper drive handle") },
+	    { "wiper1reducer:", STRN("wiper air reducer") },
+	    { "wiper2reducer:", STRN("wiper air reducer") },
+	    { "wiper3reducer:", STRN("wiper air reducer") },
+	    { "wiper4reducer:", STRN("wiper air reducer") },
 	};
 
 	auto const it = cabcontrols_labels.find( Label );

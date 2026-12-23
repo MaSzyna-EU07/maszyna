@@ -565,7 +565,8 @@ void TDynamicObject::place_off_track() {
     vFront = world_geometry::plan_world_vector( pose.front );
     vLeft = world_geometry::plan_world_vector( pose.left );
     vUp = world_geometry::plan_world_vector( pose.up );
-    modelRot.z = static_cast<float>( std::atan2( -vFront.x, vFront.z ) );
+    // the heading in the plan, as place_by_axles() takes it
+    modelRot.z = static_cast<float>( std::atan2( -pose.front.x, pose.front.z ) );
     mMatrix = glm::inverse( BasisChange( vLeft, vUp, vFront ) );
     auto const half { 0.5 * physics->Dim.L * vFront };
     vCoulpler[ VehicleEnd::front ] = vPosition + half;

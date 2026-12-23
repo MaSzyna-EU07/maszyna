@@ -250,7 +250,8 @@ struct subsystem_stopwatches {
             unsigned int switching { 0 }; // LastSwitchingTime below 5 s
             unsigned int multipleunit { 0 }; // EZT, DMU
             unsigned int neighbour { 0 }; // a neighbour moving or accelerating
-        } awake;
+        };
+        awake_reasons awake;
     };
     vehicle_counts vehicles; // of the frame under way
     switching_counter switching;

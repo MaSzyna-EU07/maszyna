@@ -99,7 +99,8 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	switch (Id)
 	{
 	case save_version:
-		// a version needs the files the scenery was loaded from, as a save does
+	case repository:
+		// a version needs the files the scenery was loaded from, as a save does, and so does a commit
 		return false == scene::Layers.empty();
 	case save:
 		// save() itself tells a scenery not opened with -edit how to open it so
@@ -299,6 +300,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case save_version:
 		m_saveversion.asked = true;
 		return true;
+	case repository:
+		repositoryWindow.asked = true;
+		return true;
 	case export_dump:
 		export_scenery();
 		return true;
@@ -443,7 +447,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	{
 		// the selected track, or the one under the cursor when there are more of them
 		auto const tracks{selected_tracks()};
-		auto *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
+		auto const *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
 		if (from == nullptr)
 		{
 			ui()->set_status(STR_C("Select one track, or point at one, to take its properties"), true);

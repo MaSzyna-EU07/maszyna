@@ -271,24 +271,25 @@ TEST_CASE("timetable: the entry whose flags hold at the stop and on the way") {
 }
 
 TEST_CASE("timetable: the AI opens the doors from the cab as the vehicle and the timetable say") {
+	using enum control_t;
 	test::vehicle unit{test::definition::load("wagon")};
 	auto const central{flags(yes, unset, unset, unset)};
 	auto const notcentral{flags(no, unset, unset, unset)};
 
-	unit->Doors.open_control = control_t::driver;
+	unit->Doors.open_control = driver;
 	CHECK(timetable::opens_doors(unit.physics(), {}));
 	CHECK(timetable::opens_doors(unit.physics(), notcentral)); // the driver's doors open only from the cab
-	unit->Doors.open_control = control_t::conductor;
+	unit->Doors.open_control = conductor;
 	CHECK(timetable::opens_doors(unit.physics(), {}));
 	// doors of mixed control are left to the passengers, unless the timetable has the driver open them all
-	unit->Doors.open_control = control_t::mixed;
+	unit->Doors.open_control = mixed;
 	CHECK_FALSE(timetable::opens_doors(unit.physics(), {}));
 	CHECK_FALSE(timetable::opens_doors(unit.physics(), notcentral));
 	CHECK(timetable::opens_doors(unit.physics(), central));
 	// the passengers' own doors and the automatic ones can't be opened from the cab
-	unit->Doors.open_control = control_t::passenger;
+	unit->Doors.open_control = passenger;
 	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
-	unit->Doors.open_control = control_t::autonomous;
+	unit->Doors.open_control = autonomous;
 	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
 }
 

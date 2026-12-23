@@ -13,6 +13,7 @@
 #include "environment/weather.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
+#include "world/worldgeometry.h"
 
 // characterisation of parse_metar and of the text of a weather section (world_weather::apply_text, parse_section in
 // environment/weather.cpp): texts drawn from the groups of a report and the entries of a section, the good ones and the ones which are
@@ -227,4 +228,39 @@ TEST_CASE( "weather: the weather section of a scenery gives the height of the gr
     // a number which isn't one leaves the ground as it was
     CHECK( ground_of( "elevation high endweather" ) == nothing );
     CHECK( ground_of( "elevation endweather" ) == nothing );
+}
+
+// on a curved body the y of the world isn't a height: the ground is the height above the body, of the elevation of the scenery taken
+// at its zero, or of the camera less 3 m; on the plane y, as it was
+TEST_CASE( "weather: the ground on a curved body is a height above it" ) {
+    auto const earth { world_geometry::body::earth() };
+    world_geometry::set_current_body( earth );
+    auto const zero { world_geometry::to_cartesian( earth, { 0.9075712110370514, 0.3316125578789226, 150.0 } ) };
+    world_geometry::set_plan_anchor( zero );
+    {
+        world_weather weather;
+        cParser input { std::string { "elevation 12.5 endweather" }, cParser::buffer_TEXT };
+        weather.deserialize( input );
+        weather.init();
+        CHECK( weather.ground() == doctest::Approx( 162.5f ) );
+    }
+    {
+        world_weather weather;
+        cParser input { std::string { "endweather" }, cParser::buffer_TEXT };
+        weather.deserialize( input );
+        weather.init();
+        // 2 km east of the zero, 40 m above the body: the y of the world is millions of metres
+        auto const camera { zero + 2000.0 * world_geometry::from_local( zero, glm::dvec3 { -1.0, 0.0, 0.0 } ) };
+        auto const above { camera + ( 40.0 - world_geometry::height_above_body( camera ) ) * earth.up( camera ) };
+        weather.update( 0.0, above );
+        CHECK( weather.ground() == doctest::Approx( 37.f ).epsilon( 1e-4 ) );
+    }
+    world_geometry::clear_plan_anchor();
+    world_geometry::set_current_body( world_geometry::body::plane() );
+    world_weather weather;
+    cParser input { std::string { "endweather" }, cParser::buffer_TEXT };
+    weather.deserialize( input );
+    weather.init();
+    weather.update( 0.0, glm::dvec3 { 5.0, 123.25, -7.0 } );
+    CHECK( weather.ground() == 120.25f );
 }

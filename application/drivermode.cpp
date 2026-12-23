@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/signals.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
@@ -40,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/sparrows.h"
 #include "world/ravens.h"
 #include "world/TrackPoint.h"
+#include "world/worldgeometry.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
@@ -450,6 +452,8 @@ void driver_mode::enter()
 	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
 	crashdump::SetPhase(crashdump::Phase::firstFrame);
 	crashdump::SetVehicle(Global.local_start_vehicle);
+	// no position of the cursor is known yet: the first one isn't taken for a move
+	m_cursorcentred = false;
 
 	TDynamicObject const *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
@@ -569,6 +573,8 @@ void driver_mode::on_cursor_pos(double const Horizontal, double const Vertical)
 	// give the ui first shot at the input processing...
 	if (true == m_userinterface->on_cursor_pos(Horizontal, Vertical))
 	{
+		// the cursor moves on from where it is, not from (0, 0)
+		m_cursorcentred = false;
 		return;
 	}
 
@@ -576,6 +582,13 @@ void driver_mode::on_cursor_pos(double const Horizontal, double const Vertical)
 	{
 		// in regular view mode keep cursor on screen
 		Application.set_cursor_pos(0, 0);
+		// a position is the move from (0, 0), where the cursor is put back after each one; the first position isn't a move, the
+		// cursor was wherever it was before
+		if (false == m_cursorcentred)
+		{
+			m_cursorcentred = true;
+			return;
+		}
 	}
 	// give the potential event recipient a shot at it, in the virtual z order
 	m_input.mouse.move(Horizontal, Vertical);
@@ -622,7 +635,6 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::State.update_regions(deltatime);
 
 	// fixed step, simulation time based updates
-	//  m_primaryupdateaccumulator += dt; // unused for the time being
 	m_secondaryupdateaccumulator += deltatime;
 	int updatecount = 1;
 	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
@@ -732,6 +744,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
+	simulation::Signals.Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();
@@ -1354,16 +1367,18 @@ void driver_mode::DistantView(bool const Near)
 
 	auto const cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
 	auto const left = vehicle->VectorLeft() * (double)cab;
+	// up along the vertical of the body at the vehicle: y on the plane
+	auto const up{world_geometry::current_body().up(vehicle->GetPosition())};
 
 	if (true == Near)
 	{
 
-		Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z);
+		Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), up);
 	}
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->physics->CabOccupied() * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = cameraviews::driveby_eye(vehicle->GetPosition(), vehicle->VectorFront() * (double)vehicle->physics->CabOccupied(), left, up);
 	}
 
 	Camera.m_owner = nullptr;

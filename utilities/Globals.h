@@ -100,6 +100,8 @@ struct global_settings {
 	std::string SceneryFile;
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
+    // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
+    std::string model_view;
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -190,6 +192,12 @@ struct global_settings {
     // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
     // includes are read from their files, as always
     bool world_source{ false };
+    // world.source.read: without world.source, a scenario one of whose include directives opens a file with a package of the source it can
+    // read (scenery/source/, world_source::IncludesPackages()) is read as with world.source: its maps from the packages which stand for
+    // its text and are current, or whose map files aren't there (stage E3, as with world.binary.standalone), and a file it reads as a file
+    // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
+    // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
+    bool world_source_read{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -272,6 +280,9 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // road vehicles the AI drives with nobody in them go by a light model instead of the forces of the train model, see
+    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible(). off by default
+    bool physics_roadsimple{ false };
     bool physics_parallelupdate{ false }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
     // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
@@ -467,12 +478,7 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
-    double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
-    double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
-    double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
-    double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
@@ -768,6 +774,10 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
     // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
     bool gfx_grass_light = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as the ground under them (gfx.grass.light off) are shaded by the sward, the
+    // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
+    // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
+    bool gfx_grass_shade = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -845,8 +855,8 @@ struct global_settings {
     // (vulkan) the passes leave checkpoints where the gpu has them (VK_NV_device_diagnostic_checkpoints): the report of a lost device
     // in the log tells the pass the gpu got to
     bool gfx_vulkan_checkpoints { true };
+    // a vr headset, through openxr: on for one run with the argument -vr
     bool vr = false;
-    std::string vr_backend;
 
     float gfx_distance_factor_max { 3.f };
     float gfx_shadow_angle_min { -0.2f };
@@ -964,6 +974,9 @@ struct global_settings {
     // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
+    // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
+    // (gfx::water_surroundings), which don't draw the fog yet; no: no map
+    bool gfx_water_fog { false };
     // the occlusion of the sky and of the sun by the scenery around the camera (opengl 4.6 and vulkan, gfx::sky_occlusion, the track T):
     // tunnels, the ground under bridges and roofs, cuttings and the foot of slopes are dark by their geometry, worked out in the
     // background from the scenery seen from above. 0 off (nothing is occluded), 1 low (256 m around the camera, texels of 1 m),
@@ -971,11 +984,11 @@ struct global_settings {
     // the volumetric fog
     int gfx_skyvisibility { 2 };
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
-    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 renderer.
+    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on
     int gfx_snow { 0 };
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
-    // (environment/railsurface.h); in the opengl 4.6 renderer. off by default, as gfx_snow
+    // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser

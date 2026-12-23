@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "application/application.h"
+#include "scripting/pythonimage.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/datanumber.h"
@@ -145,6 +146,85 @@ int command_parameter(std::string const &Command, std::size_t const First, std::
 
 } // namespace
 
+namespace
+{
+// readies the target for an image of the size. its mutex is held by the caller
+void resize_image(python_rt &Target, int const Width, int const Height)
+{
+	Target.image.resize(static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u);
+	Target.width = Width;
+	Target.height = Height;
+	Target.components = GL_RGBA;
+	Target.format = GL_SRGB8_ALPHA8;
+	Target.timestamp = std::chrono::high_resolution_clock::now();
+}
+
+// the image from the memory of Pillow into the target. false when it can't be read so: an older Pillow, an image of other pixels
+// than RGB and RGBA, or a large one (over 16 MB), which Pillow keeps in pieces
+bool copy_image(PyObject *Image, python_rt &Target, int const Width, int const Height)
+{
+	auto *mode{PyObject_GetAttrString(Image, "mode")};
+	auto const *modename{mode != nullptr ? PyUnicode_AsUTF8(mode) : nullptr};
+	std::string const pixelmode{modename != nullptr ? modename : ""};
+	Py_XDECREF(mode);
+
+	PyObject *shown{nullptr}; // (schema, array), which hold the memory of the image
+	std::uint8_t const *pixels{nullptr};
+	if (pixelmode == "RGB" || pixelmode == "RGBA")
+		shown = PyObject_CallMethod(Image, "__arrow_c_array__", nullptr);
+	if (shown != nullptr && PyTuple_Check(shown) && PyTuple_Size(shown) == 2)
+	{
+		auto const *schema{static_cast<python_image::ArrowSchema const *>(PyCapsule_GetPointer(PyTuple_GetItem(shown, 0), "arrow_schema"))};
+		auto const *array{schema != nullptr ? static_cast<python_image::ArrowArray const *>(PyCapsule_GetPointer(PyTuple_GetItem(shown, 1), "arrow_array")) : nullptr};
+		if (array != nullptr)
+			pixels = python_image::FindPixels(*schema, *array, Width, Height);
+	}
+	// not an error of the screen: its image goes the other way
+	PyErr_Clear();
+
+	if (pixels != nullptr)
+	{
+		// the lock may be held by the drawing thread for a whole upload: waited for without the gil
+		Py_BEGIN_ALLOW_THREADS
+		{
+			std::scoped_lock guard(Target.mutex);
+			resize_image(Target, Width, Height);
+			python_image::CopyFlipped(pixels, Width, Height, pixelmode == "RGB", Target.image);
+		}
+		Py_END_ALLOW_THREADS
+	}
+	Py_XDECREF(shown);
+	return pixels != nullptr;
+}
+
+// the bytes of an image, already turned, into the target
+void copy_bytes(PyObject *Bytes, python_rt &Target, int const Width, int const Height)
+{
+	auto const expected{static_cast<std::size_t>(Width) * static_cast<std::size_t>(Height) * 4u};
+	Py_ssize_t size = 0;
+	char *data = nullptr;
+	if (PyBytes_AsStringAndSize(Bytes, &data, &size) != 0 || data == nullptr)
+	{
+		ErrorLog("Python screen renderer: output is not a valid byte buffer");
+		return;
+	}
+	if (size < static_cast<Py_ssize_t>(expected))
+	{
+		ErrorLog(std::format("Python screen renderer: output buffer too small ({} bytes, expected {})", size, expected));
+		return;
+	}
+	// the lock may be held by the drawing thread for a whole upload: waited for without the gil. the bytes stay
+	// valid without it, the object is immutable and held by its reference in the caller
+	Py_BEGIN_ALLOW_THREADS
+	{
+		std::scoped_lock guard(Target.mutex);
+		resize_image(Target, Width, Height);
+		std::memcpy(Target.image.data(), data, expected);
+	}
+	Py_END_ALLOW_THREADS
+}
+} // namespace
+
 void render_task::run()
 {
 
@@ -231,8 +311,9 @@ void render_task::run()
 	}
 	m_input = nullptr;
 
-	// call the renderer
-	auto *output{PyObject_CallMethod(m_renderer, "render", "O", input)};
+	// call the renderer. the current abstractscreenrenderer gives the image itself, an older one, or a screen with a render() of its
+	// own, the bytes
+	auto *output{PyObject_CallMethod(m_renderer, PyObject_HasAttrString(m_renderer, "render_image") != 0 ? "render_image" : "render", "O", input)};
 	Py_DECREF(input);
 
 	if (output != nullptr)
@@ -245,46 +326,17 @@ void render_task::run()
 			const auto screenWidth = static_cast<int>(PyLong_AsLong(outputWidth));
 			const auto screenHeight = static_cast<int>(PyLong_AsLong(outputHeight));
 
-			const bool useRgb = false;
-
-			const int glFormat = useRgb ? GL_SRGB8 : GL_SRGB8_ALPHA8;
-			const int glComponents = useRgb ? GL_RGB : GL_RGBA;
-			const size_t bytesPerPixel = useRgb ? 3u : 4u;
-			const size_t expectedBytes = static_cast<size_t>(screenWidth) * static_cast<size_t>(screenHeight) * bytesPerPixel;
-
-			Py_ssize_t pythonBufferBytes = 0;
-			char *pythonBufferPtr = nullptr;
-
-			const bool bufferExtracted = PyBytes_AsStringAndSize(output, &pythonBufferPtr, &pythonBufferBytes) == 0 && pythonBufferPtr != nullptr;
-
-			if (!bufferExtracted)
+			if (PyBytes_Check(output))
 			{
-				ErrorLog("Python screen renderer: output is not a valid byte buffer");
+				copy_bytes(output, *m_target, screenWidth, screenHeight);
 			}
-			else if (pythonBufferBytes < static_cast<Py_ssize_t>(expectedBytes))
+			else if (false == copy_image(output, *m_target, screenWidth, screenHeight))
 			{
-				ErrorLog(std::format("Python screen renderer: output buffer too small ({} bytes, expected {})", pythonBufferBytes, expectedBytes));
-			}
-			else
-			{
-				// the lock may be held by the drawing thread for a whole upload: waited for without the gil. the bytes stay
-				// valid without it, the object is immutable and held by its reference here
-				Py_BEGIN_ALLOW_THREADS
+				if (auto *bytes{PyObject_CallMethod(m_renderer, "image_bytes", "O", output)}; bytes != nullptr)
 				{
-					std::scoped_lock guard(m_target->mutex);
-
-					if (m_target->image.size() != expectedBytes)
-						m_target->image.resize(expectedBytes);
-
-					std::memcpy(m_target->image.data(), pythonBufferPtr, expectedBytes);
-
-					m_target->width = screenWidth;
-					m_target->height = screenHeight;
-					m_target->components = glComponents;
-					m_target->format = glFormat;
-					m_target->timestamp = std::chrono::high_resolution_clock::now();
+					copy_bytes(bytes, *m_target, screenWidth, screenHeight);
+					Py_DECREF(bytes);
 				}
-				Py_END_ALLOW_THREADS
 			}
 		}
 

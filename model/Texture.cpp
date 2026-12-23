@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 #include "model/Texture.h"
 
 #include "application/application.h"
@@ -24,10 +25,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
+#include "model/tga.h"
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
 #include "stb/stb_image.h"
-#include "dds-ktx/dds-ktx.h"
 #include "utilities/winheaders.h"
 
 #include <bit>
@@ -507,7 +508,6 @@ bool bptc_supported() {
 // format again on the next upload
 GLint readback_format( GLint const Internalformat ) {
     switch( Internalformat ) {
-        case GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC:    { return GL_COMPRESSED_RGBA8_ETC2_EAC; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:       { return GL_COMPRESSED_RGB_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; }
@@ -525,8 +525,6 @@ std::atomic<bool> opengl_texture::m_unitcachestale { false };
 
 std::unordered_map<GLint, int> texture_source::precompressed_formats =
 {
-    { GL_COMPRESSED_RGBA8_ETC2_EAC, 16 },
-    { GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 8 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 16 },
@@ -559,12 +557,6 @@ std::unordered_map<GLint, GLint> opengl_texture::drivercompressed_formats =
 std::unordered_map<GLint, std::unordered_map<GLint, GLint>> opengl_texture::mapping =
 {
     // image have,                         material wants, gl internalformat
-    { GL_COMPRESSED_RGBA8_ETC2_EAC    , { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_SRGB,       GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_RGBA,       GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RGB,        GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RG,         GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RED,        GL_COMPRESSED_RGBA8_ETC2_EAC } } },
     { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_SRGB,       GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_RGBA,       GL_COMPRESSED_RGBA_S3TC_DXT1_EXT },
@@ -700,7 +692,6 @@ texture_source::load() {
              if( type == ".dds" ) { load_DDS(); }
         else if( type == ".tga" ) { describe_TGA(); }
         else if( type == ".png" ) { load_STBI(); }
-        else if( type == ".ktx" ) { load_KTX(); }
         else if( type == ".ktx2" ) { load_KTX2(); }
 		else if( type == ".bmp" ) { load_STBI(); }
 		else if( type == ".jpg" ) { load_STBI(); }
@@ -713,13 +704,14 @@ texture_source::load() {
     if( ( data_state == resource_state::good )
      || ( ( data_state == resource_state::loading ) && ( request != nullptr ) ) ) {
 
-        // verify texture size
+        // verify texture size. the textures the engine makes itself are only stubs here, their size is no fault of the data
+        auto const enginemade { type == "internalsrc:" };
         if( clamp_power_of_two(data_width) != data_width || clamp_power_of_two(data_height) != data_height ) {
-            if( name != "logo" ) {
+            if( name != "logo" && false == enginemade ) {
                 WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't powers of 2", logtype::texture );
             }
         }
-        if( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) {
+        if( false == enginemade && ( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) ) {
             WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't multiples of 4", logtype::texture );
         }
 
@@ -1189,66 +1181,6 @@ texture_source::load_DDS() {
     }
 }
 
-void
-texture_source::load_KTX() {
-    std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
-    file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-
-    std::vector<char> filecontent;
-    filecontent.resize(filesize);
-    file.read(filecontent.data(), filecontent.size());
-
-    ddsktx_texture_info info;
-    if (!ddsktx_parse(&info, filecontent.data(), filecontent.size(), nullptr)) {
-        ErrorLog("Bad texture: KTX parsing failed", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    if (info.format != DDSKTX_FORMAT_ETC2A) {
-        ErrorLog("Bad texture: currently unsupported KTX type", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_format = GL_COMPRESSED_RGBA8_ETC2_EAC;
-    data_components = GL_RGBA;
-    data_mapcount = info.num_mips;
-
-    bool started = false;
-
-    for (int level = 0; level < info.num_mips; level++) {
-        ddsktx_sub_data sub_data;
-        ddsktx_get_sub(&info, &sub_data, filecontent.data(), filecontent.size(), 0, 0, level);
-
-        if (!started) {
-            data_width = sub_data.width;
-            data_height = sub_data.height;
-
-            if( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
-                data_mapcount--;
-                continue;
-            }
-
-            started = true;
-        }
-
-        size_t data_offset = data.size();
-        data.resize(data.size() + sub_data.size_bytes);
-        memcpy(data.data() + data_offset, sub_data.buff, sub_data.size_bytes);
-    }
-
-    if (!data_mapcount) {
-        // there's a chance we've discarded the provided mipmap(s) as too large
-        WriteLog( "Texture \"" + name + "\" has no mipmaps which can fit currently set texture pixelcount limits." );
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_state = resource_state::good;
-}
-
 // a khronos texture 2.0 file: the levels within maxtexturesize, unpacked (zstd) and with the bottom row first. the material
 // decides between srgb and linear colour, as it does for the dds files
 void
@@ -1372,18 +1304,13 @@ texture_source::describe_TGA() {
         return;
     }
     std::ifstream file( path, std::ios::binary );
-    std::array<unsigned char, 18> header {};
-    file.read( reinterpret_cast<char *>( header.data() ), header.size() );
-    int const bytesperpixel { header[ 16 ] / 8 };
-    unsigned int width = header[ 13 ] * 256 + header[ 12 ];
-    unsigned int height = header[ 15 ] * 256 + header[ 14 ];
-    if( ( false == file.good() )
-     || ( width == 0 ) || ( height == 0 )
-     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 )
-     || ( header[ 2 ] != 2 && header[ 2 ] != 10 ) ) {
+    auto const header { tga::ReadHeader( file ) };
+    if( false == header.has_value() ) {
         data_state = resource_state::failed;
         return;
     }
+    auto width { header->width };
+    auto height { header->height };
     // the size downsize() leaves, and the textures load_TGA() turns down
     auto const limit { static_cast<unsigned int>( max_size() ) };
     if( false == contains( traits, 'r' ) ) {
@@ -1400,7 +1327,7 @@ texture_source::describe_TGA() {
     data_height = height;
     data_mapcount = 1;
     data_format = GL_BGRA;
-    data_components = ( bytesperpixel == 4 ? GL_RGBA : GL_RGB );
+    data_components = ( header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB );
 
     request = std::make_shared<texture_request>();
     request->tga.decoded = true;
@@ -1416,127 +1343,17 @@ texture_source::describe_TGA() {
 void
 texture_source::load_TGA( std::string const &Path ) {
 
-    std::ifstream file( Path, std::ios::binary ); file.unsetf( std::ios::skipws );
-
-    // Read the header of the TGA, compare it with the known headers for compressed and uncompressed TGAs
-    unsigned char tgaheader[ 18 ] {}; // a file shorter than the header leaves it empty: no size
-    file.read( (char *)tgaheader, sizeof( unsigned char ) * 18 );
-
-    while( tgaheader[ 0 ] > 0 ) {
-        --tgaheader[ 0 ];
-
-        unsigned char temp;
-        file.read( (char *)&temp, sizeof( unsigned char ) );
-    }
-
-    data_width = tgaheader[ 13 ] * 256 + tgaheader[ 12 ];
-    data_height = tgaheader[ 15 ] * 256 + tgaheader[ 14 ];
-    int const bytesperpixel = tgaheader[ 16 ] / 8;
-
-    // check whether width, height an BitsPerPixel are valid
-    if( data_width <= 0
-     || data_height <= 0
-     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 ) ) {
-
+    std::ifstream file( Path, std::ios::binary );
+    auto const header { tga::ReadHeader( file ) };
+    if( false == header.has_value() ) {
         data_state = resource_state::failed;
         return;
     }
+    data_width = header->width;
+    data_height = header->height;
+    tga::ReadTexels( file, *header, data );
 
-    // allocate the data buffer. 65535 by 65535 pixels don't fit an int
-    std::size_t const pixelcount = std::size_t( data_width ) * data_height;
-    std::size_t const datasize = pixelcount * 4;
-	data.resize(datasize);
-
-    // call the appropriate loader-routine
-    if( tgaheader[ 2 ] == 2 ) {
-        // uncompressed TGA
-        if( bytesperpixel == 4 ) {
-            // read the data directly
-            file.read( reinterpret_cast<char*>( &data[0] ), datasize );
-        }
-        else {
-            // rgb or greyscale image, expand to bgra
-            unsigned char buffer[ 4 ] = { 255, 255, 255, 255 }; // alpha channel will be white
-
-            auto *datapointer = (unsigned int*)&data[0];
-            auto *bufferpointer = (unsigned int*)&buffer[ 0 ];
-
-            for( std::size_t i = 0; i < pixelcount; ++i ) {
-
-                file.read( (char *)&buffer[ 0 ], sizeof( unsigned char ) * bytesperpixel );
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy all four values in one operation
-                *datapointer = *bufferpointer;
-                ++datapointer;
-            }
-        }
-    }
-    else if( tgaheader[ 2 ] == 10 ) {
-        // compressed TGA. a packet is cut at the end of the image, and the reading stops at the end of the file: a run past
-        // either (a file damaged or cut short) would write past the image
-        std::size_t currentpixel = 0;
-
-        unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
-
-        auto *datapointer = (unsigned int *)&data[0];
-        auto *bufferpointer = (unsigned int *)&buffer[ 0 ];
-
-        do {
-            unsigned char chunkheader = 0;
-
-            file.read( (char *)&chunkheader, sizeof( unsigned char ) );
-
-            if( (chunkheader & 0x80 ) == 0 ) {
-                // if the high bit is not set, it means it is the number of RAW color packets, plus 1
-                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
-
-                    file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                    if( bytesperpixel == 1 ) {
-                        // expand greyscale data
-                        buffer[ 1 ] = buffer[ 0 ];
-                        buffer[ 2 ] = buffer[ 0 ];
-                    }
-                    // copy all four values in one operation
-                    *datapointer = *bufferpointer;
-
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-            else {
-                // rle chunk, the color supplied afterwards is reapeated header + 1 times (not including the highest bit)
-                chunkheader &= ~0x80;
-                // read the current color
-                file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy the color into the image data as many times as dictated
-                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
-
-                    *datapointer = *bufferpointer;
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-
-        } while( ( currentpixel < pixelcount ) && file );
-    }
-    else {
-        // unrecognized TGA sub-type
-        data_state = resource_state::failed;
-        return;
-    }
-
-    if( ( tgaheader[ 17 ] & 0x20 ) != 0 ) {
+    if( header->topFirst ) {
         // normally origin is bottom-left
         // if byte 17 bit 5 is set, it is top-left and needs flip
         flip_vertical();
@@ -1557,7 +1374,7 @@ texture_source::load_TGA( std::string const &Path ) {
     data_mapcount = 1;
     data_format = GL_BGRA;
     data_components =
-        bytesperpixel == 4 ? GL_RGBA : GL_RGB;
+        header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB;
     data_state = resource_state::good;
 
     return;
@@ -2441,10 +2258,13 @@ texture_bank::info() const {
 texture_handle
 texture_bank::find_in_databank( std::string const &Texturename ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Texturename,
         Texturename,
         paths::textures + Texturename };
+    // of a model opened by itself (eu07 -model), its own data first
+    auto const own { model_view::OwnPaths( Texturename ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_texturemappings.find( filename ) };
@@ -2459,6 +2279,11 @@ texture_bank::find_in_databank( std::string const &Texturename ) const {
 // checks whether specified file exists.
 std::pair<std::string, std::string>
 texture_bank::find_on_disk( std::string const &Texturename ) {
+
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
+        return own;
+    }
 
     std::vector<std::string> const filenames {
         Global.asCurrentTexturePath + Texturename,
@@ -2476,7 +2301,7 @@ texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // if the first attempt fails, try entire extension list
     // NOTE: slightly wasteful as it means preferred extension is tested twice, but, eh
-    return FileExists(filenames, {".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex"});
+    return FileExists(filenames, {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex"});
 }
 
 //---------------------------------------------------------------------------

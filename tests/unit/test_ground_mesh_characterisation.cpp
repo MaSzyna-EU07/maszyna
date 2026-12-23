@@ -45,7 +45,8 @@ std::vector<triangle> scatter(unsigned const Seed, int const Count, float const 
 		auto const z1{uniform(random, -Size, Size)};
 		auto const x2{uniform(random, -Size, Size)};
 		auto const z2{uniform(random, -Size, Size)};
-		result.push_back({base, base + glm::vec3{x1, 1.f, z1}, base + glm::vec3{x2, 2.f, z2}});
+		triangle const corners{base, base + glm::vec3{x1, 1.f, z1}, base + glm::vec3{x2, 2.f, z2}};
+		result.push_back(corners);
 	}
 	return result;
 }
@@ -73,8 +74,7 @@ std::vector<std::size_t> brute(std::vector<triangle> const &Triangles, glm::dvec
 	std::vector<std::size_t> result;
 	for (std::size_t i = 0; i < Triangles.size(); ++i)
 	{
-		auto const &entry{Triangles[i]};
-		if (std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
+		if (auto const &entry{Triangles[i]}; std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
 		    std::min({entry[0].z, entry[1].z, entry[2].z}) > high.y)
 			continue;
 		result.push_back(i);
@@ -111,7 +111,7 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 	for (std::size_t m = 0; m < meshes.size(); ++m)
 	{
 		auto const triangles{scatter(meshes[m].first, meshes[m].second, extents[m], sizes[m])};
-		glm::dvec3 const origin{1000.0 * (m + 1), 3.0, -500.0 * m};
+		glm::dvec3 const origin{1000.0 * static_cast<double>(m + 1), 3.0, -500.0 * static_cast<double>(m)};
 		ground_mesh mesh;
 		mesh.assign(triangles, origin);
 		CHECK(mesh.size() == triangles.size());
@@ -181,7 +181,10 @@ TEST_CASE("ground mesh: a triangle spanning many cells is reported once, and one
 	// a long thin triangle across the mesh, and small ones around it
 	std::vector<triangle> triangles{{glm::vec3{0.f, 0.f, 0.f}, glm::vec3{500.f, 0.f, 1.f}, glm::vec3{500.f, 0.f, 0.f}}};
 	for (int i = 0; i < 20; ++i)
-		triangles.push_back({glm::vec3{i * 25.f, 0.f, 10.f}, glm::vec3{i * 25.f + 2.f, 0.f, 10.f}, glm::vec3{i * 25.f, 0.f, 12.f}});
+	{
+		triangle const beside{glm::vec3{i * 25.f, 0.f, 10.f}, glm::vec3{i * 25.f + 2.f, 0.f, 10.f}, glm::vec3{i * 25.f, 0.f, 12.f}};
+		triangles.push_back(beside);
+	}
 	ground_mesh mesh;
 	mesh.assign(triangles, glm::dvec3{0.0});
 	CHECK(ask(mesh, {0.0, 0.0}, {500.0, 20.0}).size() == 21);

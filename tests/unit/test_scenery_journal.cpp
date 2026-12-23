@@ -1,13 +1,16 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "editor/sceneryJournal.hpp"
 #include "utilities/utilities.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -18,7 +21,7 @@ namespace fs = std::filesystem;
 // a scenery folder of its own in the build folder, removed when the test ends
 struct ScratchFolder
 {
-	fs::path path{fs::path{EU07_UNIT_TESTS_SCRATCH} / "scenery_journal_test"};
+	fs::path path{test::scratch_path("scenery_journal")};
 	ScratchFolder()
 	{
 		std::error_code error;
@@ -55,7 +58,7 @@ void save(fs::path const &folder, std::vector<std::pair<std::string, std::string
 		if (fs::exists(folder / name))
 			before = read(folder / name);
 		write(folder / name, text);
-		saved.push_back({name, before});
+		saved.emplace_back(name, before);
 	}
 	scenery_journal::NoteSaved(folder / "test.scn", saved);
 }
@@ -411,4 +414,78 @@ TEST_CASE("scenery journal: a description which can't be read is told apart from
 	CHECK(scenery_journal::ReadNotes(scenario) == std::string{});
 	fs::create_directories(scenery_journal::NotesFile(scenario));
 	CHECK_FALSE(scenery_journal::ReadNotes(scenario).has_value());
+}
+
+TEST_CASE("scenery journal: the files a save writes by itself are found by their content before and after it")
+{
+	ScratchFolder folder;
+	write(folder.path / "a.ctn", "a original");
+	write(folder.path / "c.scm", "c original");
+	auto const before{scenery_journal::Take(folder.path, std::vector<std::string>{"a.ctn", "inc/b.scm", "c.scm", "d.scm"})};
+	write(folder.path / "a.ctn", "a changed");
+	write(folder.path / "inc/b.scm", "b made");
+	// c.scm written with the same content, d.scm not made at all
+	write(folder.path / "c.scm", "c original");
+
+	auto const written{scenery_journal::Written(folder.path, before)};
+	REQUIRE(written.size() == 2);
+	CHECK(written[0].name == "a.ctn");
+	CHECK(written[0].before == std::optional<std::string>{"a original"});
+	CHECK(written[1].name == "inc/b.scm");
+	CHECK_FALSE(written[1].before.has_value());
+
+	// what they are goes to the journal as the files of a plain save do
+	scenery_journal::NoteSaved(folder.path / "test.scn", written);
+	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.ctn", "inc/b.scm"});
+}
+
+#ifdef _WIN32
+TEST_CASE("scenery journal: the list of the files waiting for a version, held a moment by another program, still gets the names of a save")
+{
+	ScratchFolder folder;
+	save(folder.path, {{"a.scm", "a"}});
+	auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
+	// read by another program as a virus scanner does, which lets others read and write it but not replace it
+	auto const held{CreateFileW(list.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+	REQUIRE(held != INVALID_HANDLE_VALUE);
+	std::jthread const release{[held] {
+		std::this_thread::sleep_for(std::chrono::milliseconds{200});
+		CloseHandle(held);
+	}};
+	save(folder.path, {{"b.scm", "b"}});
+	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+}
+
+TEST_CASE("scenery journal: the list of the files waiting for a version, held a moment so that it can't be read, keeps the names it has")
+{
+	ScratchFolder folder;
+	save(folder.path, {{"a.scm", "a"}});
+	auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
+	auto const held{CreateFileW(list.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
+	REQUIRE(held != INVALID_HANDLE_VALUE);
+	std::jthread const release{[held] {
+		std::this_thread::sleep_for(std::chrono::milliseconds{200});
+		CloseHandle(held);
+	}};
+	save(folder.path, {{"b.scm", "b"}});
+	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.scm", "b.scm"});
+}
+#endif
+
+TEST_CASE("scenery journal: a list of the files waiting for a version which can't be read is neither written anew nor taken as empty")
+{
+	ScratchFolder folder;
+	save(folder.path, {{"a.scm", "a"}});
+	// a folder in the place of the list: there, but not a file which could be read
+	auto const list{scenery_journal::HistoryFolder(folder.path / "test.scn") / "waiting.txt"};
+	fs::remove(list);
+	fs::create_directories(list);
+	write(list / "held", "held");
+	save(folder.path, {{"b.scm", "b"}});
+	CHECK(fs::is_directory(list));
+	std::string error;
+	CHECK(scenery_journal::Record(folder.path / "test.scn", folder.path, "v", {}, error) == 0);
+	CHECK_FALSE(error.empty());
+	CHECK(fs::is_directory(list));
+	CHECK(scenery_journal::Entries(folder.path / "test.scn").empty());
 }

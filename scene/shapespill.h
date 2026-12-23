@@ -199,9 +199,7 @@ struct MergeKey {
     // (basic_section::insert())
     static MergeKey OfSection( shape_node::shapenode_data const &Shape );
     // whether the shapes of the keys may be merged; never with a value that isn't a number
-    friend bool operator==( MergeKey const &Left, MergeKey const &Right ) {
-        return Left.rangeMin == Right.rangeMin && Left.rangeMax == Right.rangeMax && Left.material == Right.material && Left.lighting == Right.lighting
-            && Left.terrainFile == Right.terrainFile && Left.terrain == Right.terrain; }
+    friend bool operator==( MergeKey const &Left, MergeKey const &Right ) = default;
 };
 
 // the shapes of a list of a cell, for the shapes coming to it to be merged into the first of them they may be merged into, as

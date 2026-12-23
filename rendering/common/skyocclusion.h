@@ -133,6 +133,13 @@ class sky_occlusion
 	{
 		return m_layout.tile * static_cast<float>(m_layout.tiles);
 	}
+	// a point of the world in the map space, which the maps and the snow of the maps are laid out in: the point itself on the plane;
+	// on a curved body the local axes of the body at an anchor near the camera, the frame of which turns the world into them
+	glm::dvec3 to_map(glm::dvec3 const &World) const;
+	glm::dmat3 const &map_frame() const
+	{
+		return m_frame;
+	}
 	// grows with every upload to the maps (a tile worked out or emptied, the snow on the tracks): what is worked out of them is
 	// worked out again only when it changed
 	std::uint32_t revision() const
@@ -239,11 +246,23 @@ class sky_occlusion
 
 	void start(int const Level);
 	void stop();
+	// the parts of update(), in their order: the maps as the settings ask for them, laid out about the camera for the region (false: no
+	// maps); what the thread worked out; the tiles of the square around the camera (whether any went to another slot); the key light
+	// (whether it moved enough); the scenery of the tiles gathered; the state of the thread
+	bool settings_changed(int const Level) const;
+	bool prepare(scene::basic_region const *Region, glm::dvec3 const &Camera);
+	void take_results();
+	bool move_square();
+	bool follow_keylight(glm::vec3 const &Keylight);
+	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs);
+	void check_signatures(scene::basic_region *Region);
+	void give_work(std::vector<raster_job> &Jobs, bool const Reassigned, bool const Keylightmoved);
+	// the slots to gather, the nearest first with the squares of their distances in tiles, and the number of the empty ones
+	std::vector<std::pair<int, int>> wanted_slots(int &Empty) const;
 	// the map space: whether the maps are to be laid out about a new anchor (the body changed, or the camera went far from the
 	// anchor on a curved body), the anchor set at the camera, a point and a direction of the world in the map space
 	bool anchor_moved(glm::dvec3 const &Camera) const;
 	void set_anchor(glm::dvec3 const &Camera);
-	glm::dvec3 to_map(glm::dvec3 const &World) const;
 	glm::dvec3 to_map_direction(glm::dvec3 const &World) const;
 	glm::dvec3 from_map(glm::dvec3 const &Map) const;
 	// the world space to the map space, for the places of the models
@@ -298,6 +317,8 @@ class sky_occlusion
 	void gather_triangle(gather_bounds const &Bounds, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal, std::vector<triangle> &Triangles) const;
 	bool tile_overlaps(scene::bounding_area const &Area, double const Radius, gather_bounds const &Bounds) const;
 	void gather_model(TModel3d *Model, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
+	// the triangles of one submodel over the tile, without its children
+	static void gather_part(TSubModel const &Part, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
 	// SquareDistance: the level of detail taken is the one drawn this far away (squared metres), 0 the nearest
 	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float SquareDistance = 0.f);
 	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
@@ -308,6 +329,9 @@ class sky_occlusion
 	void stamp_tracks(raster_job const &Job);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
+	// the signature with the shapes over the tile, and with what a cell holds, mixed in
+	std::uint64_t shapes_signature(std::uint64_t Hash, std::vector<scene::shape_node> &Shapes, gather_bounds const &Bounds) const;
+	std::uint64_t contents_signature(std::uint64_t Hash, scene::basic_cell &Cell, gather_bounds const &Bounds);
 	// the part of the signature made of the opaque instances of a cell: their places and whether they're shown
 	std::uint64_t instances_signature(scene::basic_cell const &Cell);
 	// the values of a tile nothing is known of yet, in the textures and in the copy of the cpu
@@ -316,7 +340,18 @@ class sky_occlusion
 
 	// the thread
 	void work();
+	// the parts of work(), called with the lock held, which they let go of while they work: the maps of the tiles which left emptied,
+	// the scenery of the next job laid out, the occlusion of the dirty tile nearest to the camera (nearest_dirty(), -1: none)
+	bool work_waits() const;
+	void empty_left_tiles();
+	void lay_out_job(std::unique_lock<std::mutex> &Lock);
+	void work_out_nearest(std::unique_lock<std::mutex> &Lock);
+	int nearest_dirty() const;
 	void rasterize(raster_job const &Job);
+	// the maps of the tile of a job emptied and the mask of the tunnels over it, then a triangle over the texels of the tile
+	void clear_raster(raster_job const &Job);
+	void rasterize_triangle(int const Slot, triangle const &Triangle);
+	float tunnel_weight(raster_job const &Job, glm::vec2 const &Middle) const;
 	void filter(int const Slot);
 	void occlude(int const Slot, tile_result &Result);
 	bool worker_slot_valid(glm::ivec2 const &Tile) const;

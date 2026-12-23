@@ -125,6 +125,17 @@ int run_closed(grid_case Case, fingerprint &Print) {
 	return cases;
 }
 
+// the overcurrent settings and the slip voltages of one set of groups
+int run_settings(int const Groups, bool const ByBogie, fingerprint &Print) {
+	int cases{0};
+	for (auto const overcurrent : {0.0, 1500.0}) {
+		for (auto const slip : {0.0, 20.0}) {
+			cases += run_closed(grid_case{Groups, ByBogie, overcurrent, slip, 0U, 0, 0.0, false}, Print);
+		}
+	}
+	return cases;
+}
+
 } // namespace
 
 TEST_CASE("series motor groups: the step of groups with the fields behind the armatures over a grid") {
@@ -132,11 +143,7 @@ TEST_CASE("series motor groups: the step of groups with the fields behind the ar
 	int cases{0};
 	for (auto const groups : {2, 3}) {
 		for (auto const byBogie : {false, true}) {
-			for (auto const overcurrent : {0.0, 1500.0}) {
-				for (auto const slip : {0.0, 20.0}) {
-					cases += run_closed(grid_case{groups, byBogie, overcurrent, slip, 0U, 0, 0.0, false}, print);
-				}
-			}
+			cases += run_settings(groups, byBogie, print);
 		}
 	}
 	CHECK(cases == 1728);

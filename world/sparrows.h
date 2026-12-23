@@ -79,6 +79,13 @@ class SparrowFlocks
 	};
 	struct Flock
 	{
+		// std::deque moves without noexcept: say it here, so a std::vector of flocks moves them rather than copies
+		Flock() = default;
+		Flock(Flock const &) = default;
+		Flock &operator=(Flock const &) = default;
+		Flock(Flock &&) noexcept = default;
+		Flock &operator=(Flock &&) noexcept = default;
+		~Flock() = default;
 		FlockKind kind{FlockKind::flushed};
 		glm::dvec3 origin{0.0}; // the place on the track it's about (the plan)
 		glm::dvec3 across{1.0, 0.0, 0.0}; // level, of length 1: towards the side of the track the flock keeps to (goes to)

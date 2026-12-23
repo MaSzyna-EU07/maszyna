@@ -18,6 +18,12 @@ class TButton {
 public:
 // methods
     TButton() = default;
+    // sound_source declares its destructor, so it has no move of its own and is copied: say the move can't throw
+    TButton( TButton const & ) = default;
+    TButton &operator=( TButton const & ) = default;
+    TButton( TButton && ) noexcept = default;
+    TButton &operator=( TButton && ) noexcept = default;
+    ~TButton() = default;
     void Clear(int const i = -1);
     inline
     void FeedbackBitSet( int const i ) {

@@ -153,9 +153,10 @@ TEST_CASE("power line fit: the fit is guessed along the longer side, from the en
 
 TEST_CASE("power line fit: each axis lays the model along the arm, its spigot on the end of the arm")
 {
+	using enum powerline::FitAxis;
 	glm::dvec4 const ahead{0.0, 0.0, 0.0, 1.0};
-	for (auto const &[axis, direction] : {std::pair{powerline::FitAxis::plus_x, glm::dvec3{1.0, 0.0, 0.0}}, std::pair{powerline::FitAxis::minus_x, glm::dvec3{-1.0, 0.0, 0.0}},
-	                                      std::pair{powerline::FitAxis::plus_y, glm::dvec3{0.0, 1.0, 0.0}}, std::pair{powerline::FitAxis::minus_y, glm::dvec3{0.0, -1.0, 0.0}}})
+	for (auto const &[axis, direction] : {std::pair{plus_x, glm::dvec3{1.0, 0.0, 0.0}}, std::pair{minus_x, glm::dvec3{-1.0, 0.0, 0.0}},
+	                                      std::pair{plus_y, glm::dvec3{0.0, 1.0, 0.0}}, std::pair{minus_y, glm::dvec3{0.0, -1.0, 0.0}}})
 	{
 		powerline::LampFit const fit{.axis = axis, .spigot = {0.1, 0.2, 0.3}};
 		auto const transform{powerline::FitTransform(fit)};
