@@ -28,6 +28,7 @@ http:
 #include "utilities/Logs.h"
 #include "utilities/asciiname.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -3313,7 +3314,7 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		double middle;
 		double half;
 	};
-	slipping const slips[] = {
+	auto const slips{std::to_array<slipping>({
 		{"Rkp", "60E1-190-1:9", 190.0, 0.0, 16.615},
 		{"Rkp", "49E1-190-1:9", 190.0, 0.0, 16.615},
 		{"Rkp", "49E1-190-1:6,6", 190.0, -1.0, 17.396},
@@ -3332,7 +3333,7 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		{"Rkpd", "S42-230-1:9,51", 230.0, 0.0, 18.642},
 		{"Rkpd", "S42-230-1:9,51 Ia", 230.0, 0.0, 18.342},
 		{"Rkpd", "S42-265-1:10", 265.0, 0.0, 19.192},
-	};
+	})};
 	auto const ratio_of = [](std::string_view const Name) {
 		auto const at{Name.find("1:")};
 		std::string number{Name.substr(at + 2)};
@@ -3359,7 +3360,7 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		char const *name;
 		double half;
 	};
-	crossing const crossings[] = {
+	auto const crossings{std::to_array<crossing>({
 		{"60E1-1:9", 16.615},
 		{"60E1-1:4,444", 10.907},
 		{"49E1-1:2,9008", 6.904},
@@ -3380,7 +3381,7 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		{"S42-1:7", 12.932},
 		{"S42-1:9", 17.591},
 		{"S42-1:10", 19.192},
-	};
+	})};
 	for (auto const &entry : crossings)
 	{
 		switch_template plain;
