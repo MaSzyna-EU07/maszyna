@@ -1486,19 +1486,26 @@ TEST_CASE("the maps asked about are those of the definition edited, and the olde
 	CHECK(uses[0].package.filename() == "one.0a0b0c0d.eu07");
 	CHECK(uses[0].uses == 2);
 	CHECK(uses[0].others == 0);
-	CHECK(uses[0].older);
+	CHECK_FALSE(uses[0].older);
 	// another definition of the name
 	uses = package_tool::FindPackageUses(scenery, "tpl/cell.inc", name + 1);
 	REQUIRE(uses.size() == 2);
 	CHECK(uses[0].uses == 0);
 	CHECK(uses[0].others == 2);
-	package_tool::Document document;
-	REQUIRE(document.Open(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07") == "");
-	REQUIRE(document.SaveNewest() == "");
+	// a map with a region of an older version among its files, which a save writes in the newest one
+	world_source::package package;
+	package.file = "scenery/old.scm";
+	package.stands_for = "include old.scm end\n";
+	package.runs.emplace_back(0x0123456789abcdefULL, "event old multiple 0 none endevent\n", false, package.file);
+	package.binary = true;
+	auto const old{scenery / "source" / "old.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(old.string(), package).empty());
+	fs::copy_file(scenery / "source" / "one.0a0b0c0d.eu07" / "logic" / "package.eu07", old / "logic" / "package.eu07");
 	uses = package_tool::FindPackageUses(scenery, "tpl/cell.inc", name);
-	REQUIRE(uses.size() == 2);
-	CHECK_FALSE(uses[0].older);
-	CHECK(uses[1].older);
+	REQUIRE(uses.size() == 3);
+	CHECK(uses[0].package == old);
+	CHECK(uses[0].older);
+	CHECK_FALSE(uses[1].older);
 	world_source_prefab::Forget();
 }
 

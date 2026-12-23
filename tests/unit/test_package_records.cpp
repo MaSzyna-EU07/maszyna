@@ -1189,7 +1189,7 @@ TEST_CASE("the very template named is opened and pointed away, not one whose nam
 	auto const &instances{document.Prefabs().Instances()};
 	REQUIRE(instances.size() == 3);
 	CHECK(instances[0].file == "a/cell.inc");
-	CHECK(instances[1].file.starts_with("cell~"));
+	CHECK(instances[1].file == "cell-2.inc");
 	CHECK(instances[1].parameters == std::vector<std::string>{"y"});
 	CHECK(instances[2].file == instances[1].file);
 	CHECK(instances[2].parameters == std::vector<std::string>{"z"});
