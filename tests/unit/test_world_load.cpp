@@ -5,10 +5,11 @@
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
-#include "world/worldsourcetracks.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <span>
 #include <string>
@@ -146,4 +147,23 @@ TEST_CASE("a number read as a float is the float the parser reads of its word, a
 
 TEST_CASE("a word is lowered as the parser lowers it: its ascii letters alone") {
 	CHECK(world_load::Lower("Tree_\xd3" "Ak.T3D") == "tree_\xd3" "ak.t3d");
+}
+
+TEST_CASE("a package is read into the statements of its runs, each where the text of its region file has it") {
+	test::scratch_folder const folder{"world_load_package"};
+	test::written_region(folder, "origin 1 2 3\nnode -1 0 none model 0 0 0 0 a.t3d none endmodel\n// a note\nendorigin\n");
+	world_load::PackageLoad load{folder.path("package")};
+	REQUIRE(load.Failure().empty());
+	REQUIRE(load.Regions().size() == 1);
+	auto const &region{*load.Regions().front()};
+	REQUIRE(region.runs.size() == 1);
+	auto const &statements{region.runs.front().statements};
+	REQUIRE(statements.size() >= 3);
+	// the mark of the run on line 1, its text from line 2 on
+	CHECK(statements.front()->Where().line == 2);
+	CHECK(statements.front()->Where().file == "map/a.scm");
+	CHECK(statements.back()->Where().line == 5);
+	// with no reader (the unit tests have none), each record goes the text way
+	CHECK(std::ranges::all_of(statements, [](auto const &statement) { return statement->Text(); }));
+	CHECK(statements.front()->Where().Text() == std::format(R"(file "map/a.scm" in "{}/{}" (line 2))", folder.path("package"), region.file));
 }

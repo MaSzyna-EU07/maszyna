@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldload.h"
+#include "model/modelwords.h"
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -149,6 +150,16 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
+	// a model instance of the values of a record (world/worldloadreaders.cpp), made and inserted as deserialize_node() makes and
+	// inserts one of the words: its node (the ranges and the name, lower case, none as empty), where it is and its turn about the
+	// vertical, before the placement, and what follows them. Place: where it is defined, for the log
+	struct model_record {
+		scene::node_data node;
+		glm::dvec3 location { 0.0 };
+		float angle { 0.f };
+		model_words::record_values values;
+	};
+	void MakeModel( model_record Model, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
 	// the placement of what follows, of the values of an origin, an endorigin, a scale, an endscale and a rotate, as the text way reads
 	// them (deserialize_origin() and the rest). Place: where the statement is, for the log
 	void LoadOrigin( glm::dvec3 const &Offset, scene::scratch_data &Scratchpad );
@@ -307,7 +318,8 @@ private:
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
 	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
-	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// Place: where it is defined, for the log
+	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
 	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
