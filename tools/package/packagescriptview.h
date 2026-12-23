@@ -61,6 +61,7 @@ public:
 	void Draw(std::string const &kind, std::string const &name, bool readOnly, Area const &area);
 	// whether the text was changed since this was asked last
 	bool TakeChanged() { return std::exchange(m_changed, false); }
+	bool Changed() const { return m_changed; }
 	// the place shown and selected
 	void GoTo(std::size_t begin, std::size_t end);
 	// the problem of the number in the list, from 0, gone to; and its proposal taken

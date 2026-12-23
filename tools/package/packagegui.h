@@ -49,9 +49,17 @@ public:
 	// whether the window may close now: with edits not saved it asks first, and says so later through CloseConfirmed()
 	bool RequestClose();
 	bool CloseConfirmed() const { return m_closeConfirmed; }
+	// everything typed and not saved, applied or not, written as text into a new file beside the document (<file>.unsaved.txt), or into the
+	// folder of temporary files where it can't be written there; its path, none where there is nothing or no place for it. for the
+	// program ending on an exception: it throws nothing
+	std::optional<std::filesystem::path> Rescue() const;
+	// writes the package as text files, as the menu does
+	void Export() { exportText(); }
 
 	Document const &CurrentDocument() const { return m_document; }
 	bool HasDocument() const { return m_opened; }
+	// whether anything is typed or changed and not saved, taken by the document or not
+	bool Changed() const;
 	std::string const &Status() const { return m_status; }
 	bool StatusIsError() const { return m_statusError; }
 	// selects the node of the tree (an index into Document::Nodes())
@@ -158,12 +166,17 @@ private:
 	std::optional<std::size_t> regionOf(std::size_t node) const;
 	// the document given what is written in the script; empty, or why it can't take it
 	std::string takeScript();
+	// takeScript(), with why not in the status: what is typed isn't left until the document has it
+	bool scriptDone();
 	// what is to be put right before a save
 	void drawErrorsQuestion();
 	// after a save of an edited template: where it is to be used
 	void askWhereUsed();
 	void drawUsesQuestion();
 	void saveNewest();
+	// whether the text edited may be left: not while the document can't take it, which the status then says
+	bool editorDone();
+	std::string unsavedText() const;
 	void exportText();
 	void savedAnew();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
@@ -221,6 +234,8 @@ private:
 	ScriptView m_scriptView;
 	// when the script was changed last, until the document has it
 	std::optional<std::chrono::steady_clock::time_point> m_scriptChanged;
+	// why the document can't take what is in the script now, empty where it can or hasn't been asked
+	std::string m_scriptRefusal;
 	// the region of a map the script shows (its place in Document::Regions()), and the texts of its fragments when it was shown
 	std::optional<std::size_t> m_scriptRegion;
 	std::string m_scriptName;

@@ -1264,6 +1264,10 @@ bool RecordView::Pending() const {
 	return (m_adding || m_selected.has_value()) && (m_scriptChanged.has_value() || false == m_scriptFailure.empty() || m_edited != m_original);
 }
 
+std::string RecordView::Unsaved() const {
+	return Pending() ? world_source_record::Statement(m_edited) : std::string{};
+}
+
 void RecordView::BeginNew() {
 	auto const types{world_source_record::Types()};
 	auto const *type{world_source_record::FindType(m_type)};

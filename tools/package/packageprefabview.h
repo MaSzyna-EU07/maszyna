@@ -48,9 +48,11 @@ public:
 	std::optional<std::size_t> Selected() const { return m_selected; }
 	// whether the template shown is edited and not saved as a new one
 	bool TemplateEdited() const;
+	// the values of the instance and the template edited, not applied nor saved, empty for none
+	std::string Unsaved(Document const &document) const;
 	std::optional<ViewStatus> Apply(Document &document);
 
-	// the definitions in place of the instances, and the template whose definition is shown (the first whose name holds the text)
+	// the definitions in place of the instances, and the template whose definition is shown (the one of the name, else the first whose name holds the text)
 	void ShowDefinitions(bool show) { m_definitions = show; }
 	void SelectTemplate(Document const &document, std::string_view file);
 	// the body of the definition shown, as edited, and the record of it selected
@@ -78,6 +80,7 @@ private:
 	void drawPreview(Area const &area);
 	void drawPreviewText(Area const &area);
 	void selectInstance(Document const &document, std::size_t instance);
+	void resetInstance();
 	std::optional<ViewStatus> answerLeave(Document &document);
 	void preview(TemplateInfo const &info);
 
@@ -103,6 +106,8 @@ private:
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
 
+	// the definition of the very template of the name shown, of the document; none for an empty name
+	void openTemplate(std::string file, Document const *document);
 	void drawTemplates(Document const &document, Area const &area);
 	std::optional<ViewStatus> drawDefinition(Document const &document, Area const &area);
 	std::optional<ViewStatus> drawDefinitionButtons(Document const &document);

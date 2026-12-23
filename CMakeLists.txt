@@ -367,6 +367,7 @@ set(SOURCES
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
+"simulation/signals.cpp"
 "simulation/regionrelease.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
@@ -595,6 +596,7 @@ set(SOURCES
 "rendering/common/grassfield.cpp"
 "rendering/common/gpuparticles.cpp"
 "rendering/common/windscreenwater.cpp"
+"rendering/common/wiperrubber.cpp"
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/fieldinsects.cpp"
@@ -1143,6 +1145,8 @@ set(CORE_SOURCES
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
+# the image of a Python screen, read from the memory of Pillow
+"scripting/pythonimage.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
@@ -1236,6 +1240,8 @@ set(CORE_SOURCES
 "world/catenary_suspension.cpp"
 # and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
 "world/worldsourcescenery.cpp"
+# and the signals, whose loader reads them with the same fields
+"world/worldsourcesignal.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew

@@ -15,8 +15,10 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cfloat>
 #include <cmath>
+#include <exception>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <sstream>
 #include <utility>
 
@@ -26,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagecommands.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagetexts.h"
+#include "utilities/utilities.h"
 
 namespace package_tool {
 
@@ -263,7 +266,7 @@ void Window::Open(std::filesystem::path const &path) {
 }
 
 void Window::requestView(View const view) {
-	if (view == m_view)
+	if (view == m_view || false == editorDone())
 		return;
 	if (pendingView().empty())
 		showView(view);
@@ -330,6 +333,7 @@ std::optional<std::size_t> Window::regionOf(std::size_t const node) const {
 
 void Window::loadScript() {
 	m_scriptChanged.reset();
+	m_scriptRefusal.clear();
 	readNames();
 	m_scriptRegion = holdsEvents(m_document) ? regionOf(m_selected) : std::nullopt;
 	if (m_scriptRegion.has_value()) {
@@ -470,12 +474,17 @@ void Window::showInScript(std::size_t const record) {
 
 std::string Window::takeScript() {
 	// a change of this very frame, which drawing the script would see
-	if (m_scriptView.TakeChanged())
+	if (m_scriptView.TakeChanged()) {
 		m_scriptChanged = std::chrono::steady_clock::now();
-	if (false == m_scriptChanged.has_value())
-		return {};
-	m_scriptChanged.reset();
-	return m_scriptRegion.has_value() ? m_document.EditRegionScript(*m_scriptRegion, m_scriptView.WrittenRuns()) : m_document.EditScript(m_scriptView.Written());
+		m_scriptRefusal.clear();
+	}
+	// one refused stays a change, and isn't tried again until something else is typed
+	if (false == m_scriptChanged.has_value() || false == m_scriptRefusal.empty())
+		return m_scriptRefusal;
+	m_scriptRefusal = m_scriptRegion.has_value() ? m_document.EditRegionScript(*m_scriptRegion, m_scriptView.WrittenRuns()) : m_document.EditScript(m_scriptView.Written());
+	if (m_scriptRefusal.empty())
+		m_scriptChanged.reset();
+	return m_scriptRefusal;
 }
 
 void Window::drawScript(Area const &area) {
@@ -485,9 +494,10 @@ void Window::drawScript(Area const &area) {
 		auto const before{m_selected};
 		drawTree(tree);
 		if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
-			if (auto const failure{takeScript()}; false == failure.empty())
-				setStatus(std::format("This change can't be taken: {}", failure), true);
-			loadScript();
+			if (scriptDone())
+				loadScript();
+			else
+				Select(before);
 		}
 		if (false == m_scriptRegion.has_value()) {
 			drawTextPane(pane);
@@ -517,12 +527,16 @@ void Window::drawScript(Area const &area) {
 	followScript();
 	if (m_openLine > 0)
 		m_scriptView.GoToLine(std::exchange(m_openLine, 0));
-	m_scriptView.Draw(Text(kind), m_scriptName, false == m_document.ReadOnly().empty(), script);
+	// a fragment the document can't take an edit of makes the whole script one to read, and says why
+	auto const readOnly{m_scriptRegion.has_value() ? m_document.RegionReadOnly(*m_scriptRegion) : std::string{}};
+	m_scriptView.Draw(readOnly.empty() ? std::string{Text(kind)} : std::format("{}. {}", Text(kind), Message(std::format("Only to read: {}", readOnly))), m_scriptName, false == m_document.ReadOnly().empty() || false == readOnly.empty(), script);
 	auto const now{std::chrono::steady_clock::now()};
-	if (m_scriptView.TakeChanged())
+	if (m_scriptView.TakeChanged()) {
 		m_scriptChanged = now;
+		m_scriptRefusal.clear();
+	}
 	// a long text is taken in a pause of the typing
-	if (m_scriptChanged.has_value() && now - *m_scriptChanged > std::chrono::milliseconds{400}) {
+	if (m_scriptChanged.has_value() && m_scriptRefusal.empty() && now - *m_scriptChanged > std::chrono::milliseconds{400}) {
 		if (auto const failure{takeScript()}; false == failure.empty())
 			setStatus(std::format("This change can't be taken: {}", failure), true);
 		else
@@ -746,9 +760,9 @@ void Window::drawTextFileNote(Area const &area) {
 }
 
 void Window::showView(View const view) {
-	if (auto const failure{takeScript()}; false == failure.empty())
-		setStatus(std::format("This change can't be taken: {}", failure), true);
 	auto const other{m_view != view};
+	if (other && false == scriptDone())
+		return;
 	// the object chosen stays chosen between its form and its script
 	std::optional<std::size_t> record;
 	if (other && m_view == View::records && view == View::script)
@@ -801,7 +815,70 @@ std::string Window::pendingView() const {
 		return "the values of the prefab aren't applied";
 	if (m_prefabView.TemplateEdited())
 		return "the changes of the template aren't saved as a new one";
+	if (m_profileView.Pending())
+		return "the numbers of the profile can't be taken";
+	if (false == m_scriptRefusal.empty())
+		return "the text typed in the script can't be taken";
 	return {};
+}
+
+bool Window::Changed() const {
+	return m_document.Dirty() || m_scriptChanged.has_value() || m_scriptView.Changed() || false == pendingView().empty();
+}
+
+bool Window::scriptDone() {
+	auto const failure{takeScript()};
+	if (false == failure.empty())
+		setStatus(std::format("The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes.", failure), true);
+	return failure.empty();
+}
+
+bool Window::editorDone() {
+	if (m_view == View::script)
+		return scriptDone();
+	if (false == m_editing || m_document.RefusedEdit().empty())
+		return true;
+	setStatus(std::format("The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes.", m_document.RefusedEdit()), true);
+	return false;
+}
+
+std::string Window::unsavedText() const {
+	auto text{m_document.UnsavedText()};
+	auto const add{[&text](char const *const what, std::string const &typed) {
+		if (false == typed.empty())
+			text += std::format("// {}\n{}\n", Text(what), typed);
+	}};
+	// what the document has had no word of yet
+	if (m_editing && false == m_document.RefusedEdit().empty())
+		add("the text typed", m_editBuffer);
+	// without a word of the script: the window may be ending on an exception of its own
+	if (m_scriptChanged.has_value() || m_scriptView.Changed())
+		add("the script", m_scriptView.Written());
+	add("the event", m_eventView.Unsaved(m_document));
+	add("the object", m_recordView.Unsaved());
+	add("the prefab", m_prefabView.Unsaved(m_document));
+	add("the profile", m_profileView.Unsaved());
+	return text;
+}
+
+std::optional<std::filesystem::path> Window::Rescue() const {
+	try {
+		auto const text{unsavedText()};
+		if (text.empty())
+			return std::nullopt;
+		// beside the file, or beside the folder of a package, which holds nothing but its own files
+		auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")};
+		if (WriteFileWhole(beside, text))
+			return beside;
+		auto const kept{FreePath(std::filesystem::temp_directory_path() / m_document.Path().filename(), ".unsaved.txt")};
+		if (WriteFileWhole(kept, text))
+			return kept;
+	}
+	catch (std::exception const &error) {
+		// the program is ending already: nothing is left to do but say so
+		std::cerr << "eu07-package: " << error.what() << "\n";
+	}
+	return std::nullopt;
 }
 
 std::string Window::saveBlocked() const {
@@ -947,23 +1024,8 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (auto const failure{takeScript()}; false == failure.empty()) {
-		setStatus(std::format("This change can't be taken: {}", failure), true);
-		return;
-	}
-	if (auto const pending{pendingView()}; false == pending.empty()) {
-		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
-		return;
-	}
-	if (false == m_document.Dirty())
-		return;
-	m_toPutRight = m_document.NewTexts();
-	if (false == m_toPutRight.empty()) {
-		m_askErrors = true;
-		setStatus(std::format("Not saved yet: entries to put right: {}", m_toPutRight.size()), true);
-		return;
-	}
-	saveNewest();
+	if (Changed())
+		saveNewest();
 }
 
 void Window::SaveNewest(bool const accepted) {
@@ -972,8 +1034,25 @@ void Window::SaveNewest(bool const accepted) {
 }
 
 void Window::saveNewest() {
+	auto const accepted{std::exchange(m_formatAccepted, false)};
+	if (false == scriptDone())
+		return;
+	// the save ends the forms: what isn't applied in one would be gone
+	if (auto const pending{pendingView()}; false == pending.empty()) {
+		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
+		return;
+	}
+	if (m_document.Dirty())
+		m_toPutRight = m_document.NewTexts();
+	else
+		m_toPutRight.clear();
+	if (false == m_toPutRight.empty()) {
+		m_askErrors = true;
+		setStatus(std::format("Not saved yet: entries to put right: {}", m_toPutRight.size()), true);
+		return;
+	}
 	// the version changes: what it means is told first. an edited definition is a file of its own, and the one before stays
-	if (m_document.Kind() != FileKind::prefab && m_document.Outdated() && false == std::exchange(m_formatAccepted, false)) {
+	if (m_document.Kind() != FileKind::prefab && m_document.Outdated() && false == accepted) {
 		m_askFormat = true;
 		return;
 	}
@@ -988,8 +1067,11 @@ void Window::saveNewest() {
 }
 
 void Window::exportText() {
-	auto out{m_document.Folder()};
-	out += ".scm";
+	if (false == takeScript().empty() || m_document.Dirty() || false == pendingView().empty()) {
+		setStatus("Not exported: the export takes the package from the disk, so save your changes or drop them first.", true);
+		return;
+	}
+	auto const out{ExportFolder(m_document.Folder())};
 	if (auto const failure{UnpackPackage(m_document.Folder(), out)}; false == failure.empty())
 		setStatus(std::format("Not exported: {}", failure), true);
 	else
@@ -1074,8 +1156,9 @@ void Window::Draw() {
 		refreshText();
 	// so are the headings and the names in a script
 	if (polish != PolishShown() && m_opened) {
-		static_cast<void>(takeScript());
-		loadScript();
+		// a text not taken stays, its headings in the language before
+		if (takeScript().empty())
+			loadScript();
 	}
 	drawMenu();
 	auto const *const viewport{ImGui::GetMainViewport()};
@@ -1173,7 +1256,7 @@ bool Window::profileShown() const {
 void Window::drawMenu() {
 	if (false == ImGui::BeginMainMenuBar())
 		return;
-	auto const *const blocked{m_document.Dirty() ? nullptr : nothingChanged};
+	auto const *const blocked{Changed() ? nullptr : nothingChanged};
 	auto const unsavable{saveBlocked()};
 	if (ImGui::BeginMenu(Text("File"))) {
 		if (ImGui::MenuItem(Text("Save"), "Ctrl+S", false, unsavable.empty()))
@@ -1187,8 +1270,8 @@ void Window::drawMenu() {
 		auto const package{m_opened && m_document.Kind() == FileKind::package};
 		if (ImGui::MenuItem(Text("Export as .scm"), nullptr, false, package))
 			exportText();
-		Describe("Export as .scm", "Writes the package as text files into a folder beside it, whose name ends with .scm. The package itself stays as it is.", package ? nullptr : "Only a package can be exported.");
-		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, m_document.Dirty()))
+		Describe("Export as .scm", "Writes the package as text files into the folder exported/ of the scenery. The package itself stays as it is, and the game doesn't read the exported files.", package ? nullptr : "Only a package can be exported.");
+		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, Changed()))
 			revert();
 		Describe("Undo all changes", revertDescription, blocked);
 		ImGui::EndMenu();
@@ -1293,7 +1376,7 @@ void Window::drawCapsuleViews(float const height) {
 }
 
 void Window::drawCapsuleActions(float const height) {
-	auto const dirty{m_document.Dirty()};
+	auto const dirty{Changed()};
 	auto const accent{views()[static_cast<std::size_t>(m_view)].accent.On(m_look.Dark())};
 	auto const unsavable{saveBlocked()};
 	auto const ready{unsavable.empty()};
@@ -1369,6 +1452,8 @@ void Window::drawTree(Area const &area) {
 		refreshVisible();
 		return;
 	}
+	if (false == editorDone())
+		return;
 	Select(clicked);
 	m_scrollTreeToSelected = false;
 }
@@ -1385,11 +1470,11 @@ void Window::drawTextPane(Area const &area) {
 	HeadingWithButtons(kind, Message(node.label), {}, labels, [this, &labels, &readOnly]() {
 		ImGui::BeginDisabled(false == readOnly.empty());
 		if (MainButton(labels.front(), readOnly.empty())) {
-			if (m_editing) {
+			if (m_editing && editorDone()) {
 				m_editing = false;
 				refreshText();
 			}
-			else
+			else if (false == m_editing)
 				BeginEdit();
 		}
 		ImGui::EndDisabled();
@@ -1445,7 +1530,7 @@ void Window::drawSearch() {
 	if (PlainButton("Search everywhere"))
 		everywhere = true;
 	Describe("Search everywhere", "Goes to the next part of the file which has the word. Pressed again, it goes on to the one after.");
-	if (everywhere && false == SearchEverywhere())
+	if (everywhere && editorDone() && false == SearchEverywhere())
 		setStatus(std::format("There is no \"{}\" anywhere in this file.", m_query), true);
 }
 

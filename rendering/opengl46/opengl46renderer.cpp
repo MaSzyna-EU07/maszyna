@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/geometrystreamer.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/memoryreport.h"
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
@@ -182,6 +183,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 
 	gl::glsl_common_setup();
 	m_windscreenwater.set_host({[this](material_handle const Material) { return &m_materials.material(Material); }});
+	m_wipermasks.SetHost([this](std::size_t const Material) { return &m_materials.material(static_cast<material_handle>(Material)); });
 
 	if (true == Global.ScaleSpecularValues)
 	{
@@ -1746,6 +1748,13 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 					m_glasswet = 0.0;
 				// w: the cells of the rain worked out in this frame (set again once they are, below), the glasses read them only then
 				scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), m_windscreenwater.rain_cells_valid() ? 1.f : 0.f};
+			}
+			// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
+			// driver (worked out again when the driver moves in the cab)
+			if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
+			{
+				// the water of the glasses bakes the masks the materials read now
+				m_windscreenwater.masks_changed();
 			}
 			if (owner != nullptr)
 			{

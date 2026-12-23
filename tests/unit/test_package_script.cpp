@@ -9,8 +9,10 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iostream>
 #include <iterator>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -383,6 +385,13 @@ TEST_CASE("a stored file edited as a script keeps records, and no new text goes 
 		CHECK((false == piece.record.has_value() || std::ranges::find(now, piece) != now.end()));
 	CHECK(std::ranges::count_if(now, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 5);
 
+	// a keyword mistyped makes a comment of the statement in the pieces: it is told as well, where it wasn't there before
+	for (std::string const wrong : {"evnet x multiple 0 none b endevent", "x"}) {
+		CAPTURE(wrong);
+		REQUIRE(document.EditScript(edited + wrong + "\n") == "");
+		CHECK(document.NewTexts() == std::vector<std::string>{wrong});
+		CHECK(document.Save() != "");
+	}
 	// an include stays the text the format has for it in a stored file
 	REQUIRE(document.EditScript(edited + "include tpl/a.inc 1 2 end\n") == "");
 	CHECK(document.NewTexts().empty());
@@ -571,6 +580,18 @@ TEST_CASE("the checker of the command line names each fault with its file, line 
 	world_source::write_counts counts;
 	REQUIRE(world_source::StoreFile(stored.string(), "bad.ctr", "// one\n\nevent a multiple 0 none b\n c endevent\nevent a multipel 0 none b endevent\n", counts, world_source::StoredRecords::made) == "");
 	CHECK(package_tool::CheckScripts(stored).text.find("bad.ctr.eu07:5:9: error:") != std::string::npos);
+	// a file which can't be read isn't one without errors
+	auto bytes{bytesOf(stored)};
+	writeBytes(folder.path / "source" / "files" / "cut.ctr.eu07", std::string_view{bytes}.substr(0, bytes.size() / 2));
+	writeBytes(folder.path / "none.eu07", "no file of the binary form");
+	for (auto const *const name : {"source/files/cut.ctr.eu07", "none.eu07"}) {
+		CAPTURE(name);
+		std::ostringstream out;
+		std::ostringstream errors;
+		CHECK(package_tool::RunCommand({"check", (folder.path / name).string()}, {}, out, errors) == 1);
+		CHECK(out.str().find("can't be read") != std::string::npos);
+	}
+	CHECK(package_tool::RunCommand({"check", (folder.path / "good.ctr").string()}, {}, std::cout, std::cerr) == 0);
 }
 
 namespace {
@@ -1149,4 +1170,145 @@ TEST_CASE("an object is changed as a script in place of its form") {
 	REQUIRE(changed != records.end());
 	CHECK(world_source_record::Statement(changed->record).find("event one_c multiple 7") != std::string::npos);
 	world_source_prefab::Forget();
+}
+
+TEST_CASE("the whole text taken away leaves no problem over the empty one") {
+	ScriptScratch const folder{"emptied"};
+	auto const path{folder.path / "events.ctr.eu07"};
+	storeEvents(path, "event a multiple 0 none b endevent\nevent b multiple 0 none a\nevent c multipel 0 none a endevent\n");
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path);
+	typed.Frames();
+	REQUIRE(window.TextScript().CheckAll() > 0);
+	typed.Frames();
+	REQUIRE_FALSE(window.TextScript().Problems().empty());
+	window.TextScript().GoTo(0, 0);
+	typed.Frames();
+	typed.Key(ImGuiKey_A, {ImGuiMod_Ctrl});
+	typed.Key(ImGuiKey_Delete);
+	CHECK(window.TextScript().Current().Text().empty());
+	typed.Frames(60);
+	CHECK(window.TextScript().Problems().empty());
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	CHECK_FALSE(window.TextScript().Current().Text().empty());
+}
+
+namespace {
+
+// a package of two regions, the runs given in the first, the second with one event
+fs::path writeRegions(fs::path const &folder, std::string const &first) {
+	world_source_checks::Register();
+	world_source::package package;
+	package.file = "map/map.scm";
+	package.stands_for = "include map/map.scm end\n";
+	package.runs.emplace_back(0, first, false, "scenery/map/map.scm");
+	package.runs.emplace_back(0x0123456789abcdefULL, "event other multiple 0 none a endevent\n", false, "scenery/map/map.scm");
+	auto const path{folder / "source" / "map" / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+	return path;
+}
+
+} // namespace
+
+TEST_CASE("a text of a run the document can't take stays in the window, and a character taken back lets the package be saved") {
+	ScriptScratch const folder{"refused"};
+	// of Windows-1250, by its comment
+	auto const path{writeRegions(folder.path, "// \xB9\nevent a multiple 0 none b endevent\n")};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path / "package.eu07");
+	window.ShowScript();
+	typed.Frames(60);
+	auto &script{window.TextScript()};
+	auto const before{std::string{script.Current().Text()}};
+	script.GoTo(before.size(), before.size());
+	typed.Frames();
+	typed.Type("\xCE\xA9"); // omega, which the encoding hasn't
+	auto const with{std::string{script.Current().Text()}};
+	REQUIRE(with != before);
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	CHECK(window.StatusIsError());
+	CHECK(window.Changed());
+	CHECK_FALSE(window.RequestClose());
+	typed.Frames();
+	typed.Key(ImGuiKey_Escape);
+	// another region of the tree isn't shown over it
+	window.Select(window.FindNode("0123456789abcdef"));
+	typed.Frames(10);
+	CHECK(std::string{script.Current().Text()} == with);
+	// taken back: nothing is changed, and another edit is saved
+	script.GoTo(0, 0);
+	typed.Frames();
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	REQUIRE(std::string{script.Current().Text()} == before);
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	CHECK_FALSE(window.Changed());
+	script.GoTo(before.size(), before.size());
+	typed.Frames();
+	typed.Type("event c multiple 0 none a endevent\n");
+	window.SaveNewest(true);
+	CHECK_FALSE(window.StatusIsError());
+	CHECK_FALSE(window.Changed());
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text.find("event c multiple 0 none a endevent") != std::string::npos);
+}
+
+TEST_CASE("a change of a run taken back takes back its refusal too") {
+	ScriptScratch const folder{"refusal"};
+	auto const path{writeRegions(folder.path, "// \xB9\nevent a multiple 0 none b endevent\n")};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto texts{std::vector<std::string>{}};
+	for (auto const &run : document.RegionScript(0))
+		texts.push_back(run.text);
+	auto const before{texts};
+	texts[0] += "\xCE\xA9";
+	CHECK(document.EditRegionScript(0, texts) != "");
+	CHECK(document.Dirty());
+	CHECK(document.EditRegionScript(0, before) == "");
+	CHECK_FALSE(document.Dirty());
+	CHECK(document.Save() == "");
+}
+
+TEST_CASE("a script of a fragment which can't be edited is only to read, and says why") {
+	ScriptScratch const folder{"toolarge"};
+	std::string large{"event a multiple 0 none b endevent\n"};
+	large.append((16u << 20) + 1, ' ');
+	large += '\n';
+	auto const path{writeRegions(folder.path, large)};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	CHECK(document.RegionReadOnly(0).find("too large") != std::string::npos);
+	CHECK(document.RegionReadOnly(1) == "");
+}
+
+TEST_CASE("a folded list right ahead of another one is taken away whole") {
+	std::string const triangle{"node -1 0 none triangles grass 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end\n1 0 1 0 1 0 1 1 endtri\n"};
+	ScriptScratch const folder{"folds"};
+	auto const path{writeRegions(folder.path, triangle + triangle + triangle + "event a multiple 0 none b endevent\n" + triangle + triangle + triangle)};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path / "package.eu07");
+	window.ShowScript();
+	typed.Frames(10);
+	auto &script{window.TextScript()};
+	auto const text{std::string{script.Current().Text()}};
+	auto const event{text.find("event a")};
+	REQUIRE(event != std::string::npos);
+	auto const fold{text.rfind("/*\x01", event)};
+	auto const next{text.find("/*\x01", event)};
+	REQUIRE(fold != std::string::npos);
+	REQUIRE(next != std::string::npos);
+	// the event first, so that the two lists stand one after another; then the first of them
+	script.GoTo(event, next);
+	typed.Frames();
+	typed.Key(ImGuiKey_Delete);
+	auto const two{std::string{script.Current().Text()}};
+	REQUIRE(two.size() == text.size() - (next - event));
+	script.GoTo(fold, event);
+	typed.Frames();
+	typed.Key(ImGuiKey_Delete);
+	CHECK(std::string{script.Current().Text()} == two.substr(0, fold) + two.substr(event));
 }

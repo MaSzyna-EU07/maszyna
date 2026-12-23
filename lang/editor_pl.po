@@ -33248,4 +33248,76 @@ msgctxt "eu07-package"
 msgid "worn"
 msgstr "zużyty"
 
+msgctxt "eu07-package"
+msgid "a line of more than five numbers: each point needs a line of its own"
+msgstr "w jednym wierszu jest więcej niż pięć liczb: każdy punkt musi mieć własny wiersz"
+
+msgctxt "eu07-package"
+msgid "Not exported: the export takes the package from the disk, so save your changes or drop them first."
+msgstr "Nie wyeksportowano: eksport bierze pakiet z dysku, więc najpierw zapisz zmiany albo je cofnij."
+
+msgctxt "eu07-package"
+msgid "The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes."
+msgstr "Tego tekstu nie da się przyjąć: {}. Najpierw go popraw albo porzuć przez Cofnij zmiany."
+
+msgctxt "eu07-package"
+msgid "Writes the package as text files into the folder exported/ of the scenery. The package itself stays as it is, and the game doesn't read the exported files."
+msgstr "Zapisuje pakiet jako pliki tekstowe w folderze exported/ scenerii. Sam pakiet zostaje, jaki był, a wyeksportowanych plików gra nie czyta."
+
+msgctxt "eu07-package"
+msgid "the event"
+msgstr "event"
+
+msgctxt "eu07-package"
+msgid "the object"
+msgstr "obiekt"
+
+msgctxt "eu07-package"
+msgid "the prefab"
+msgstr "prefab"
+
+msgctxt "eu07-package"
+msgid "the profile"
+msgstr "profil"
+
+msgctxt "eu07-package"
+msgid "the text typed"
+msgstr "wpisany tekst"
+
+msgctxt "eu07-package"
+msgid "the numbers of the profile can't be taken"
+msgstr "liczb profilu nie da się przyjąć"
+
+msgctxt "eu07-package"
+msgid "(p{}) is past the {} parameters a definition has at most"
+msgstr "(p{}) wykracza poza {} parametrów, bo tyle może mieć szablon"
+
+msgctxt "eu07-package"
+msgid "the game would read its statements otherwise than the records here (a value holding a word which ends the statement, or a comment)"
+msgstr "gra odczytałaby te wpisy inaczej niż tutaj (wartość zawiera słowo kończące wpis albo komentarz)"
+
+msgctxt "eu07-package"
+msgid "the value for none of (p{}) has to be one word (no white space, ;, quote or comment, not end nor include)"
+msgstr "wartość domyślna (p{}) musi być jednym słowem (bez odstępów, średnika, cudzysłowu i komentarza, i nie end ani include)"
+
+msgctxt "eu07-package"
+msgid "The template was changed after it was saved. Save it again, or undo the changes, first."
+msgstr "Szablon zmieniono już po zapisaniu. Najpierw zapisz go ponownie albo cofnij zmiany."
+
+msgctxt "eu07-package"
+msgid "The program has to close: {}"
+msgstr "Program musi się zamknąć: {}"
+
+msgctxt "eu07-package"
+msgid "What you haven't saved is kept as text in the file {}"
+msgstr "To, czego nie zapisano, jest jako tekst w pliku {}"
+
+msgctxt "eu07-package"
+msgid "the script"
+msgstr "skrypt"
+
+msgctxt "eu07-package"
+msgid "the text typed in the script can't be taken"
+msgstr "tekstu wpisanego w skrypcie nie da się przyjąć"
+
 # eu07-package: end

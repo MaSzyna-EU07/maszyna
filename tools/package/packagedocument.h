@@ -109,6 +109,8 @@ bool IsUtf8(std::string_view bytes);
 // whether the bytes of a data file are its text in UTF-8, by the game's rule (data_text_to_utf8()): valid UTF-8 without a letter of
 // U+0180 to U+07FF, which two capitals of Windows-1250 in a row (D3 AF, "ÓŻ") make and the texts of the data files don't have
 bool IsDataUtf8(std::string_view bytes);
+// the path with the suffix after its name, or with a number before it (-2, -3...) where a file of that name is there
+std::filesystem::path FreePath(std::filesystem::path const &base, std::string_view suffix);
 std::string Cp1250ToUtf8(std::string_view bytes);
 // false if the text has a character Windows-1250 hasn't
 bool Utf8ToCp1250(std::string_view text, std::string &bytes);
@@ -201,6 +203,8 @@ public:
 	// the runs of the region, by their places (Node::index)
 	std::vector<std::size_t> RegionRuns(std::size_t region) const;
 	std::string EditRegionScript(std::size_t region, std::vector<std::string> const &texts);
+	// why one of the runs of the region can't be edited, which its script can't be then either; empty where all can
+	std::string RegionReadOnly(std::size_t region) const;
 	// where the last word of the record is in the text of its run as the script has it, and the record which is at such a place
 	std::size_t ScriptPlace(std::size_t record) const;
 	std::optional<std::size_t> RecordAt(std::size_t run, std::size_t place) const;
@@ -243,6 +247,8 @@ public:
 	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
 	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdits.empty(); }
 	bool Edited(Node const &node) const;
+	// the texts edited and not saved, each run with its name ahead of it, in UTF-8
+	std::string UnsavedText() const;
 	// why an edit isn't taken, which a save waits for; empty where all are
 	std::string RefusedEdit() const { return m_refusedEdits.empty() ? std::string{} : m_refusedEdits.begin()->second; }
 	void Revert();
@@ -251,7 +257,9 @@ public:
 	// Write(). refuses while an edit isn't taken, when the file changed on the disk since it was opened, and an edit of a run the
 	// text form couldn't hold (a line of the mark of the runs, the last line end taken away). the first copy of each file replaced in
 	// the session is kept (a package's beside its folder, as <folder>.backup/<file>.bak, so that no backup is taken for a package;
-	// another file's as <file>.bak), and the files are put back when the write fails. returns the empty string on success, the reason why nothing was written otherwise
+	// another file's as <file>.bak), those of a save which changes the version apart, where no later save writes over them
+	// (<folder>.format<version>.backup, <file>.format<version>.bak), and the files are put back when the write fails. returns the empty
+	// string on success, the reason why nothing was written otherwise
 	std::string Save();
 	// the package written whole in the newest version without an edit; nothing for one which is in it
 	std::string SaveNewest();
@@ -308,6 +316,11 @@ public:
 	// (or the one of its author; VariantFile() where none is given), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
 	// string on success, the reason why nothing changed otherwise
 	std::string RepointInstance(std::size_t instance, std::uint64_t definition, std::string_view name = {});
+	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
+	// changes where one of them can't be
+	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition, std::string_view name = {});
+	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
+	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 
@@ -338,6 +351,7 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
+	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
@@ -353,13 +367,19 @@ private:
 	std::string runEditRefusal(std::size_t run) const;
 	// the run edited to the text (the edit dropped when it is the original)
 	void setRun(std::size_t run, std::string text);
-	// of a package which keeps records: the pieces of the run as edited, set, and the bytes from begin to end of its text replaced in the
-	// piece they are of. the empty string on success, the reason why not otherwise
+	// of a package which keeps records: the pieces of the run as edited, set, and the changes of its text, in their order, made in the
+	// pieces they are of, all in one pass. the empty string on success, the reason why not otherwise
 	std::vector<world_source_record::Piece> const &runPieces(std::size_t run) const;
 	void setPieces(std::size_t run, std::vector<world_source_record::Piece> pieces);
-	std::string replaceInPieces(std::size_t run, std::size_t begin, std::size_t end, std::string_view bytes);
+	struct RunChange {
+		std::size_t begin{0};
+		std::size_t end{0};
+		std::string bytes;
+	};
+	std::string replaceInPieces(std::size_t run, std::vector<RunChange> const &changes);
 	// the text from begin to end of the run replaced, in its pieces where it has them
 	std::string replaceInRun(std::size_t run, std::size_t begin, std::size_t end, std::string_view bytes);
+	std::string replaceInRun(std::size_t run, std::vector<RunChange> const &changes);
 	// the record put into the pieces of the run where a new one goes; its place among them
 	std::size_t insertRecord(std::size_t run, world_source_record::Record record);
 	// a line end ahead of the record where it would run into the piece before the place, or into a comment ending it

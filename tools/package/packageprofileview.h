@@ -47,6 +47,10 @@ public:
 	bool TextAsked() { return std::exchange(m_textAsked, false); }
 	// chooses the point, from 1
 	void Select(std::size_t point);
+	// whether the numbers in the table are changed so that the document can't take them
+	bool Pending() const { return false == m_refusal.empty(); }
+	// those numbers as text, a point in a line, empty for none
+	std::string Unsaved() const;
 	void Reset();
 
 private:

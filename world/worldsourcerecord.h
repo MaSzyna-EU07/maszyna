@@ -317,6 +317,8 @@ std::string CheckField(Field const &field, Value const &value);
 // and gives the needed ones a value
 enum class MemberUse : std::uint8_t { unused, optional, needed };
 MemberUse UseOf(Field const &group, Group const &values, std::size_t member);
+// the first part of it: the fields alone, for a loader which makes its object of them
+std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 

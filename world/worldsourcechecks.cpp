@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
+#include "world/worldsourcesignal.h"
 
 namespace world_source_checks {
 
@@ -494,6 +495,15 @@ bool readCatenaryFile(cParser &parser) {
 	return false;
 }
 
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
+}
+
 } // namespace
 
 void Register() {
@@ -532,6 +542,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);
 	world_source_record::SetChecker(world_source_catenary::catenary_file_tag, &readCatenaryFile);
+	world_source_record::SetChecker(world_source_signal::signal_tag, &readSignal);
 }
 
 } // namespace world_source_checks

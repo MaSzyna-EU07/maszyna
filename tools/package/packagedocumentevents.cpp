@@ -14,7 +14,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <map>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <utility>
 
 #include "utilities/utilities.h"
@@ -177,34 +181,44 @@ void Document::setPieces(std::size_t const run, std::vector<world_source_record:
 	m_originalTexts.reset();
 }
 
-std::string Document::replaceInPieces(std::size_t const run, std::size_t const begin, std::size_t const end, std::string_view const bytes) {
-	auto pieces{runPieces(run)};
+std::string Document::replaceInPieces(std::size_t const run, std::vector<RunChange> const &changes) {
+	std::vector<world_source_record::Piece> result;
 	std::size_t offset{0};
-	for (auto piece{pieces.begin()}; piece != pieces.end(); ++piece) {
-		auto const size{TextSize(*piece)};
-		if (begin >= offset + size && size > 0) {
-			offset += size;
-			continue;
+	auto next{changes.begin()};
+	for (auto const &piece : runPieces(run)) {
+		auto const size{TextSize(piece)};
+		auto const first{next};
+		while (next != changes.end() && next->begin >= offset && (next->begin < offset + size || size == 0) && next->end <= offset + size)
+			++next;
+		if (first == next)
+			result.push_back(piece);
+		else {
+			// the piece as its text with the edits in it, made into pieces again: a record of a record, an instance of a directive
+			auto text{world_source_record::Text({piece})};
+			for (auto const &change : std::ranges::subrange{first, next} | std::views::reverse)
+				text.replace(change.begin - offset, change.end - change.begin, change.bytes);
+			auto made{piecesOf(text)};
+			std::ranges::move(made, std::back_inserter(result));
 		}
-		if (end > offset + size)
-			break;
-		// the piece as its text with the edit in it, made into pieces again: a record of a record, an instance of a directive
-		auto text{world_source_record::Text({*piece})};
-		text.replace(begin - offset, end - begin, bytes);
-		auto made{piecesOf(text)};
-		auto const place{pieces.erase(piece)};
-		pieces.insert(place, std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
-		setPieces(run, std::move(pieces));
-		return {};
+		offset += size;
 	}
-	return "the text isn't of one object of the package";
+	if (next != changes.end())
+		return "the text isn't of one object of the package";
+	setPieces(run, std::move(result));
+	return {};
 }
 
 std::string Document::replaceInRun(std::size_t const run, std::size_t const begin, std::size_t const end, std::string_view const bytes) {
+	return replaceInRun(run, {{begin, end, std::string{bytes}}});
+}
+
+std::string Document::replaceInRun(std::size_t const run, std::vector<RunChange> const &changes) {
 	if (HoldsRecords())
-		return replaceInPieces(run, begin, end, bytes);
+		return replaceInPieces(run, changes);
 	auto text{runText(run)};
-	text.replace(begin, end - begin, bytes);
+	// from the last one, so that the places of the others stay
+	for (auto const &change : changes | std::views::reverse)
+		text.replace(change.begin, change.end - change.begin, change.bytes);
 	setRun(run, std::move(text));
 	return {};
 }
@@ -344,7 +358,7 @@ std::string Document::DeleteEvent(std::size_t const event) {
 		auto const record{std::ranges::find_if(records, [&entry](RecordEntry const &each) { return each.source == entry.source && each.begin <= entry.statement.begin && entry.statement.end <= each.end; })};
 		if (record != records.end())
 			return DeleteRecord(static_cast<std::size_t>(record - records.begin()));
-		return replaceInPieces(entry.source, entry.statement.begin, entry.statement.end, {});
+		return replaceInRun(entry.source, entry.statement.begin, entry.statement.end, {});
 	}
 	auto text{runText(entry.source)};
 	auto const [begin, end]{lineOf(text, entry.statement.begin, entry.statement.end)};
@@ -564,18 +578,35 @@ PrefabIndex const &Document::Prefabs() const {
 }
 
 std::string Document::RepointInstance(std::size_t const instance, std::uint64_t const definition, std::string_view const name) {
-	auto const entry{Prefabs().Instances()[instance]};
+	return RepointInstances({instance}, definition, name);
+}
+
+std::string Document::RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t const definition, std::string_view const name) {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	if (m_kind != FileKind::package || m_packageFile.version < world_source_binary::prefab_version)
 		return std::format("a package of version {} keeps its templates as their files: an instance names a definition of its own in a package of version {} or newer", m_packageFile.version, world_source_binary::prefab_version);
-	auto const file{name.empty() ? VariantFile(entry.file, definition) : std::string{name}};
-	auto const directive{DirectiveText(file, entry.parameters)};
-	if (directive.empty())
-		return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
-	world_source_prefab::Note(file, definition);
-	m_repointed.emplace_back(file, definition);
-	return replaceInRun(entry.source, entry.begin, entry.end, directive);
+	std::map<std::size_t, std::vector<RunChange>> changes;
+	std::set<std::string, std::less<>> files;
+	for (auto const instance : instances) {
+		auto const &entry{Prefabs().Instances()[instance]};
+		auto const file{name.empty() ? VariantFile(entry.file, definition) : std::string{name}};
+		auto directive{DirectiveText(file, entry.parameters)};
+		if (directive.empty())
+			return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
+		files.insert(file);
+		changes[entry.source].emplace_back(entry.begin, entry.end, std::move(directive));
+	}
+	for (auto const &file : files) {
+		world_source_prefab::Note(file, definition);
+		m_repointed.emplace_back(file, definition);
+	}
+	for (auto &[run, ofRun] : changes) {
+		std::ranges::sort(ofRun, {}, &RunChange::begin);
+		if (auto failure{replaceInRun(run, ofRun)}; false == failure.empty())
+			return failure;
+	}
+	return {};
 }
 
 std::string Document::EditInstance(std::size_t const instance, std::vector<std::string> const &parameters) {

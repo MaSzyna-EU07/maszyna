@@ -1788,7 +1788,7 @@ byte as before. `world/worldsourceprefab.h`.
   store is made into records once (`MakeBody()`): its statements of the types of records as records, each `(pN)` a slot of the
   field it stands in (a parameter, or a text of words and parameters, `ev_(p1)_a`), the rest of it text with its `(pN)` as written,
   and a statement whose slot can't be a value of its field (a parameter in a number written with other digits) text too. Its
-  parameters are those it declares, or, for a definition made of an old template, `1` to the highest `(pN)`, unnamed, each of the
+  parameters are those it declares, or, for a definition made of an old template, `1` to the highest `(pN)` up to 999, unnamed, each of the
   type the fields it fills have (a number, a text, the name of a track, a model, a texture, an event, a memory cell, a sound, any
   other name; `any` where they disagree). With `world.prefab.records` (on by default) each instance is put together of the records
   with its values (`Instantiate()`), not by the parser putting its values into the text of the template; a value missing is `none`,
@@ -2157,6 +2157,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash (made at load as records, declared in `ESPF` of version 7, edited in eu07-package: "Definitions as records" above) | the definitions (`ESPF`) hold the text of the template and its declarations | feat/world-source-prefab-editor |
 | 7 | the stored files: every file read as a file (the maps, the templates, the catenary, the `.txtf` terrain) as records, with the line ends inside their statements; the definitions of the templates through step 6 | the stored files (`ESFL`) | feat/world-source-stored-file-records |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
+| - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
 
 **The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
 of files of their own:
@@ -2179,6 +2180,12 @@ of files of their own:
 - **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
   the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
   left out.
+- **Templates of tracks, spans and power sources.** As a definition of a prefab is read into records, the sentinel of a parameter
+  (`SlotOfWord()`) is a slot of a track, a span or a power source wherever their field takes one: a name, a texture, a real or an
+  integer, and a number of a path written as a text of parts (`-(p4)`). Where the record holds a choice or a flag (the environment,
+  `vis` of a track, visible of a span, the end of `rope2`, the mode of a power source), or among the words the game passes over, the
+  statement stays text with the reason. Of the templates of pctga with parameters, 10 tracks (none holding a parameter itself)
+  and 5 power sources become records, and no span is in them.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
@@ -2391,7 +2398,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   without a letter of U+0180 to U+07FF, which two capitals of Windows-1250 in a row make ("ÓŻ" is `D3 AF`). The files are written through a file beside them renamed over them. The first copy
   of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
   so that a repository keeping the folders whole doesn't take them along, each as `<file>.bak`, so that the editor doesn't take the
-  backup for a package), the others beside them (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  backup for a package), the others beside them (`.bak`). A save which changes the version keeps the files as they were in names of
+  their own (`<folder>.format<version>.backup`, `<file>.format<version>.bak`), which no later save writes over. And when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
   (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
   it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
   `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or

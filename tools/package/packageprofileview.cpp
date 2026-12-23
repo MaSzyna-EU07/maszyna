@@ -222,6 +222,16 @@ Area ProfileView::DrawOverText(std::string_view const text, Area const &area) {
 	return rest;
 }
 
+std::string ProfileView::Unsaved() const {
+	std::string text;
+	if (false == Pending() || false == m_record.has_value())
+		return text;
+	auto const &numbers{m_record->values.front().numbers};
+	for (std::size_t number = 0; number < numbers.size(); ++number)
+		text += std::format("{}{}", numbers[number], number % numbersOfPoint + 1 == numbersOfPoint ? "\n" : " ");
+	return text;
+}
+
 std::optional<ViewStatus> ProfileView::take(Document &document, Node const &node) {
 	std::vector<Point> points;
 	m_table.fault = faultyPoint(m_record->values.front().numbers);

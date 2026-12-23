@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <system_error>
 #include <unordered_map>
@@ -41,6 +42,16 @@ namespace {
 
 // the points of the text of a profile of the rails, as the game reads it: the empty string on success, the reason why the text isn't a
 // profile otherwise
+bool hasLongLine(std::string_view const text) {
+	return std::ranges::any_of(text | std::views::split('\n'), [](auto const &line) {
+		cParser words{std::string{line.begin(), line.end()}, cParser::buffer_TEXT};
+		auto count{0};
+		while (count <= 5 && false == words.getToken<std::string>(true, rail_profile::text_breaks).empty())
+			++count;
+		return count > 5;
+	});
+}
+
 std::string profilePoints(std::string_view const text, std::vector<rail_profile::Point> &points) {
 	cParser words{std::string{text}, cParser::buffer_TEXT};
 	std::size_t count{0};
@@ -51,6 +62,9 @@ std::string profilePoints(std::string_view const text, std::vector<rail_profile:
 	}
 	if (count % 5 != 0)
 		return "a point of fewer than five numbers: x, y, the normal x and y, and the coordinate of the texture";
+	// the table of the window reads a point of each line
+	if (hasLongLine(text))
+		return "a line of more than five numbers: each point needs a line of its own";
 	cParser input{std::string{text}, cParser::buffer_TEXT};
 	points = rail_profile::ReadText(input);
 	if (points.size() < 2)
@@ -290,6 +304,11 @@ fs::path withBak(fs::path path) {
 	return path;
 }
 
+// what follows the name of the files a save in another version replaces, before the suffix of the backups: the version they are of
+std::string versionTag(int const version) {
+	return std::format(".format{}", version);
+}
+
 // whether the text has a byte past ASCII
 bool hasNonAscii(std::string_view const text) {
 	return std::ranges::any_of(text, [](char const byte) { return static_cast<unsigned char>(byte) >= 0x80; });
@@ -441,6 +460,17 @@ bool IsUtf8(std::string_view const bytes) {
 		place += length;
 	}
 	return true;
+}
+
+fs::path FreePath(fs::path const &base, std::string_view const suffix) {
+	std::error_code error;
+	auto path{base};
+	path += suffix;
+	for (auto number = 2; fs::exists(path, error); ++number) {
+		path = base;
+		path += std::format("-{}{}", number, suffix);
+	}
+	return path;
 }
 
 bool IsDataUtf8(std::string_view const bytes) {
@@ -1132,6 +1162,19 @@ std::string Document::changedOnDisk() const {
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
 }
 
+fs::path Document::fileBackup() const {
+	return Outdated() ? FreePath(m_path, std::format("{}.bak", versionTag(FormatVersion()))) : withBak(m_path);
+}
+
+std::string Document::UnsavedText() const {
+	std::string text;
+	for (auto const &[run, bytes] : m_runEdits)
+		text += std::format("// {}\n{}\n", RunLabel(run), IsDataUtf8(bytes) ? bytes : Cp1250ToUtf8(bytes));
+	if (m_fileEdit.has_value())
+		text += IsDataUtf8(*m_fileEdit) ? *m_fileEdit : Cp1250ToUtf8(*m_fileEdit);
+	return text;
+}
+
 std::string Document::backUpOnce(fs::path const &file, fs::path const &backup, std::optional<std::string> const &bytes) {
 	if (m_backedUp.contains(file) || false == bytes.has_value())
 		return {};
@@ -1189,8 +1232,12 @@ std::string Document::savePackage() {
 		if (older || whole || regions.contains({entry.surroundings, entry.region}))
 			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
 	}
+	// a package of an older version goes into a folder of its own, which no later save writes over: older builds read that one alone
 	auto backups{m_folder};
-	backups += backupSuffix;
+	if (whole)
+		backups = FreePath(m_folder, std::format("{}{}", versionTag(FormatVersion()), backupSuffix));
+	else
+		backups += backupSuffix;
 	for (auto const &[file, bytes] : replaced) {
 		// the files of the package are there: one which can't be read now couldn't be put back
 		if (false == bytes.has_value())
@@ -1230,7 +1277,7 @@ std::string Document::restoredAfter(std::string const &failure, std::vector<std:
 }
 
 std::string Document::saveStored() {
-	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
 	// the statements as records whatever version the file was of; a template as it was, with its parameters as text
 	auto const statements{HoldsStatements(m_storedName) && false == world_source_record::Lowered(m_storedName).ends_with(".inc")};
@@ -1339,6 +1386,23 @@ std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, s
 	return pieces;
 }
 
+// the statements which stay text in a stored file: those of its pieces, and the words which begin none (a keyword mistyped), which the
+// pieces have as a comment (world_source_record::RecordPieces()) and the game would read no more
+std::vector<std::string> storedTexts(std::string const &bytes, std::string const &name) {
+	auto texts{textsOf(storedPieces(bytes, name), recordsOf(name))};
+	Script script;
+	script.SetText(bytes);
+	for (auto const &part : script.Parts()) {
+		if (part.shape == ScriptShape::loose && false == part.words.empty())
+			texts.push_back(wordsOf(script, part));
+	}
+	std::ranges::sort(texts);
+	// a piece may have such words as text too
+	auto const twice{std::ranges::unique(texts)};
+	texts.erase(twice.begin(), twice.end());
+	return texts;
+}
+
 } // namespace
 
 std::vector<std::string> NewTextsOf(std::vector<world_source_record::Piece> const &before, std::vector<world_source_record::Piece> const &now) {
@@ -1352,7 +1416,7 @@ std::vector<std::string> const &Document::originalTexts() const {
 		return *m_originalTexts;
 	std::vector<std::string> texts;
 	if (m_kind == FileKind::stored)
-		texts = textsOf(storedPieces(m_bytes, m_storedName), recordsOf(m_storedName));
+		texts = storedTexts(m_bytes, m_storedName);
 	else if (m_kind == FileKind::prefab)
 		texts = textsOf(m_definitionPieces, RecordsOf::map);
 	else if (m_kind == FileKind::package) {
@@ -1377,7 +1441,7 @@ bool Document::WasText(std::string_view const statement) const {
 std::vector<std::string> Document::NewTexts() const {
 	std::vector<std::string> texts;
 	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName))
-		texts = textsOf(storedPieces(*m_fileEdit, m_storedName), recordsOf(m_storedName));
+		texts = storedTexts(*m_fileEdit, m_storedName);
 	else if (m_kind == FileKind::package) {
 		for (auto const &[index, text] : m_runEdits)
 			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
@@ -1449,6 +1513,14 @@ std::vector<std::size_t> Document::RegionRuns(std::size_t const region) const {
 	return runs;
 }
 
+std::string Document::RegionReadOnly(std::size_t const region) const {
+	for (auto const run : RegionRuns(region)) {
+		if (auto reason{runReadOnly(run)}; false == reason.empty())
+			return reason;
+	}
+	return {};
+}
+
 std::vector<ScriptRun> Document::RegionScript(std::size_t const region) const {
 	std::vector<ScriptRun> runs;
 	auto const all{RegionRuns(region)};
@@ -1478,8 +1550,11 @@ std::string Document::EditRegionScript(std::size_t const region, std::vector<std
 		auto const now{NodeText(node)};
 		auto shown{now};
 		std::erase(shown, '\r');
-		if (shown == text)
+		if (shown == text) {
+			// what was refused of it before is taken back
+			m_refusedEdits.erase({node.type, node.index});
 			continue;
+		}
 		if (auto failure{Edit(node, WithLineEndsOf(now, text))}; false == failure.empty())
 			return failure;
 	}
@@ -1599,7 +1674,7 @@ std::string Document::saveIndex() {
 	scenario_index::Index index;
 	if (auto const failure{scenario_index::Parse(*m_fileEdit, index)}; false == failure.empty())
 		return std::format("the index wouldn't read back: {}", failure);
-	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
 	if (auto const failure{scenario_index::Write(m_path, index)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
@@ -1610,7 +1685,7 @@ std::string Document::saveRailProfile() {
 	std::vector<rail_profile::Point> points;
 	if (auto const failure{profilePoints(*m_fileEdit, points)}; false == failure.empty())
 		return failure;
-	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+	if (auto const failure{backUpOnce(m_path, fileBackup(), m_fileBytes)}; false == failure.empty())
 		return failure;
 	world_source::write_counts counts;
 	if (auto const failure{world_source::StorePacked(native(m_path), rail_profile::Pack(points), counts)}; false == failure.empty())

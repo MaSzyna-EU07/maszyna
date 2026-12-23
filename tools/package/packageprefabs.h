@@ -96,7 +96,8 @@ std::string TemplateFile(std::string_view title);
 // one the text no longer has goes, unless its author gave it a name or a value. the reason why no definition can be made of it otherwise
 std::string BodyOfText(std::string text, std::vector<world_source_prefab::Declaration> const &declared, world_source_prefab_records::Body &body);
 // the definition of the edited body written into the store of the prefabs of the folder of the sceneries, unless it is there; its name.
-// the reason why it can't be written otherwise
+// the reason why it can't be written otherwise: a record which isn't as its form has it or which the game would read otherwise, a value
+// for none which is no word of a directive
 std::string StoreDefinition(std::filesystem::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name);
 
 // the names the packages and the stored scenarios of a folder of sceneries use templates by, in small letters, each with its definitions

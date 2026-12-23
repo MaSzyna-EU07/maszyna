@@ -27,6 +27,9 @@ namespace package_tool {
 // success, the reason otherwise. the folder Out is a new or an empty one, as the writer takes away what else it finds in logic/ and
 // surroundings/ there; with Force, one which isn't empty is first copied to <Out>.bak
 std::string UnpackPackage(std::filesystem::path const &package, std::filesystem::path const &out, bool force = false);
+// where the window exports a package: in the folder exported/ of the scenery, by its place in source/, as a second package in source/
+// would be taken for one of the scenery (world_source_patch::ScenarioPackages()); beside a package which is in no scenery
+std::filesystem::path ExportFolder(std::filesystem::path const &package);
 // writes the package of the text form in the folder Text in the binary form (version 5) into the folder Out; a package unpacked
 // comes back to the same bytes. returns the empty string on success, the reason otherwise
 std::string PackPackage(std::filesystem::path const &text, std::filesystem::path const &out, bool force = false);
@@ -40,6 +43,8 @@ std::string UnregisterAssociation();
 // script of the window is (Script): a line of each, <file>:<line>:<column>: error|warning|note: <message>. the number of the errors
 struct ScriptReport {
 	std::size_t files{0};
+	// those which couldn't be read, not among the files checked
+	std::size_t unreadable{0};
 	std::size_t errors{0};
 	std::size_t warnings{0};
 	std::size_t notes{0};
