@@ -1075,7 +1075,7 @@ struct reshaped_straight
 			chainpaths.push_back(spans[i].track);
 		auto tracks{editor_track::straight_affected({tail})};
 		for (auto *track : chainpaths)
-			if (std::find(tracks.begin(), tracks.end(), track) == tracks.end())
+			if (std::ranges::find(tracks, track) == tracks.end())
 				tracks.push_back(track);
 		return tracks;
 	}

@@ -105,7 +105,7 @@ editor_track::straight editor_mode::straight_near(glm::dvec3 const &Point, std::
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 			{
-				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::find(Exclude.begin(), Exclude.end(), track) != Exclude.end() || false == editor_track::is_straight(*track, m_straights.tolerance))
+				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::ranges::find(Exclude, track) != Exclude.end() || false == editor_track::is_straight(*track, m_straights.tolerance))
 					continue;
 				auto const &path{track->m_paths.front()};
 				auto const a{plan_of(path.points[segment_data::point::start])};
@@ -244,7 +244,7 @@ bool editor_mode::beside_curve(scene::basic_section const &section, glm::dvec3 c
 	auto const &tool{m_switch};
 	for (auto const &cell : section.m_cells)
 		for (auto *track : cell.m_paths)
-			if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::find(tool.frame_tracks.begin(), tool.frame_tracks.end(), track) == tool.frame_tracks.end() &&
+			if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::ranges::find(tool.frame_tracks, track) == tool.frame_tracks.end() &&
 			    plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, mouse)), mouse) < kOntoTrack)
 				return true;
 	return false;

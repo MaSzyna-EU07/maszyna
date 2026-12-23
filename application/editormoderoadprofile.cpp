@@ -973,7 +973,7 @@ template <typename View, typename Sample> void forget_gone_road(View &view, Samp
 template <typename View> void select_nodes_at(View &view, std::vector<glm::dvec3> const &Points)
 {
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
-		view.selected[i] = std::any_of(Points.begin(), Points.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
+		view.selected[i] = std::ranges::any_of(Points, [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
 }
 
 // points selected in the view: the nodes of the graph with them; a point of another road: the window goes to it
@@ -981,7 +981,7 @@ template <typename View, typename Sample> void sync_road_points(View &view, std:
 {
 	view.synced = Points;
 	select_nodes_at(view, Points);
-	if (Points.empty() || std::any_of(view.selected.begin(), view.selected.end(), [](char const Selected) { return Selected != 0; }))
+	if (Points.empty() || std::ranges::any_of(view.selected, [](char const Selected) { return Selected != 0; }))
 		return;
 	auto const ends{editor_road::ends_at(Points.front())};
 	if (false == ends.empty() && ends.front().road != view.road)

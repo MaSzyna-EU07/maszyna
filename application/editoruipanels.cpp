@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_scene.h"
 #include "imgui/imgui_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cfloat>
 #include <cstring>
@@ -1925,8 +1926,8 @@ std::string layer_content(scene::basic_layer const &Layer)
 bool same_scenery_file(std::string const &A, std::string const &B)
 {
 	auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
-	std::transform(a.begin(), a.end(), a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-	std::transform(b.begin(), b.end(), b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+	std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+	std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 	return a == b;
 }
 
@@ -2008,7 +2009,7 @@ void itemproperties_panel::render_include()
 	for (std::size_t idx = 0; idx < include.values.size(); ++idx)
 	{
 		auto const id{static_cast<int>(idx + 1)};
-		auto const lookup{std::find_if(std::begin(include.info.parameters), std::end(include.info.parameters), [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		auto const lookup{std::ranges::find_if(include.info.parameters, [id](include_parameter const &Parameter) { return Parameter.id == id; })};
 		auto const described{lookup != std::end(include.info.parameters)};
 		auto const role{described ? lookup->role : std::string{"free"}};
 		// the label from the description, or what the description tells about the parameter
@@ -2569,7 +2570,7 @@ void includes_panel::render_list()
 		{
 			auto const &entry{entries[idx]};
 			m_described += (entry.described ? 1 : 0);
-			if ((m_describedonly && false == entry.described) || (m_usedonly && false == used.empty() && used.count(entry.file) == 0))
+			if ((m_describedonly && false == entry.described) || (m_usedonly && false == used.empty() && false == used.contains(entry.file)))
 			{
 				continue;
 			}
@@ -2807,7 +2808,7 @@ void memcells_panel::render_body()
 void memcells_panel::render_list()
 {
 	// the cells are never taken away, only added, so a change of the count is a change of the set
-	if (auto const &cells{simulation::Memory.sequence()}; m_sorted.size() != static_cast<std::size_t>(std::count_if(cells.begin(), cells.end(), [](TMemCell const *Cell) { return Cell != nullptr; })))
+	if (auto const &cells{simulation::Memory.sequence()}; m_sorted.size() != static_cast<std::size_t>(std::ranges::count_if(cells, [](TMemCell const *Cell) { return Cell != nullptr; })))
 	{
 		m_sorted.clear();
 		for (auto *cell : cells)
@@ -2817,7 +2818,7 @@ void memcells_panel::render_list()
 				m_sorted.emplace_back(cell);
 			}
 		}
-		std::stable_sort(m_sorted.begin(), m_sorted.end(), [](TMemCell const *Left, TMemCell const *Right) { return Left->name() < Right->name(); });
+		std::ranges::stable_sort(m_sorted, [](TMemCell const *Left, TMemCell const *Right) { return Left->name() < Right->name(); });
 		m_listedtime = -1.0;
 	}
 	ImGui::SetNextItemWidth(260.0f);
@@ -2835,7 +2836,7 @@ void memcells_panel::render_list()
 	}
 
 	std::string filter{m_filter};
-	std::transform(filter.begin(), filter.end(), filter.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(filter, filter.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const now{ImGui::GetTime()};
 	if (auto const searchtext{m_searchtext && false == filter.empty()}; filter != m_listedfilter || m_listedtime < 0.0 || (searchtext && now - m_listedtime > 0.5))
 	{
@@ -2848,7 +2849,7 @@ void memcells_panel::render_list()
 				return true;
 			}
 			std::string text{Text};
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
+			std::ranges::transform(text, text.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
 			return text.find(filter) != std::string::npos;
 		};
 		for (auto *cell : m_sorted)

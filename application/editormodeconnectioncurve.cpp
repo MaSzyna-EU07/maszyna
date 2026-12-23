@@ -120,7 +120,7 @@ void cutAtPoint(glm::dvec3 const &point, std::vector<TTrack *> &Candidates, std:
 			continue;
 		if (t > 0.002 && t < 0.998)
 		{
-			if (std::find(Created.begin(), Created.end(), candidate) == Created.end() && std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == candidate; }))
+			if (std::ranges::find(Created, candidate) == Created.end() && std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == candidate; }))
 				States.emplace_back(candidate, editor_track::capture(*candidate));
 			if (auto *second{editor_track::split_path(*candidate, t)})
 			{
@@ -170,7 +170,7 @@ bool joinedAtBothEnds(TTrack *part)
 	for (auto const which : {segment_data::point::start, segment_data::point::end})
 	{
 		auto const joined{editor_track::connected_points(*part, part->m_paths.front().points[which])};
-		if (std::none_of(joined.begin(), joined.end(), [&](auto const &Entry) { return Entry.first != part && Entry.first != nullptr && false == Entry.first->m_editorremoved; }))
+		if (std::ranges::none_of(joined, [&](auto const &Entry) { return Entry.first != part && Entry.first != nullptr && false == Entry.first->m_editorremoved; }))
 			return false;
 	}
 	return true;
@@ -340,7 +340,7 @@ void editor_mode::cut_curve(std::vector<TTrack *> &Candidates, std::vector<curve
 			editor_track::retire(*candidate);
 			// a piece split off in this step goes as if it had never been made: kept among the ones made and the ones taken out
 			// too, an undo would retire it and then bring it back
-			if (auto const made{std::find(Created.begin(), Created.end(), candidate)}; made != Created.end())
+			if (auto const made{std::ranges::find(Created, candidate)}; made != Created.end())
 				Created.erase(made);
 			else
 				Removed.push_back(candidate);
@@ -385,7 +385,7 @@ void editor_mode::insert_curved_connection()
 	auto best{kOtherReach};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || std::find(pressedtracks.begin(), pressedtracks.end(), track) != pressedtracks.end())
+		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || std::ranges::find(pressedtracks, track) != pressedtracks.end())
 			continue;
 		auto const distance{plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, tool.mouse)), tool.mouse)};
 		if (distance < best)
@@ -1032,7 +1032,7 @@ double crossover_change_along(std::vector<editor_track::route_sample> const &Sam
 // the track is one of the spans of the route
 bool route_has_track(editor_track::route const &Route, TTrack const *const Track)
 {
-	return std::any_of(Route.spans.begin(), Route.spans.end(), [&](auto const &Span) { return Span.track == Track; });
+	return std::ranges::any_of(Route.spans, [&](auto const &Span) { return Span.track == Track; });
 }
 
 // the design of the other line changed by as much, with a point at each break
@@ -1084,7 +1084,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		// on the same grade line it goes with the route anyway, grade_line_follow sees to it; what a fit to the terrain leaves as it is stays
 		if ((m_profile.whole_grade_line && false == m_profile.fitting && on_route_grade_line(*other)) || (m_profile.fitting && m_nmt_state.stayed.contains(other)))
 			continue;
-		if (route_has_track(changedroute, other) || std::find(done.begin(), done.end(), other) != done.end())
+		if (route_has_track(changedroute, other) || std::ranges::find(done, other) != done.end())
 			continue;
 		done.push_back(other);
 		auto route{editor_track::run_route(*other, 3000.0)};
