@@ -3192,3 +3192,37 @@ TEST_CASE("the repository of a scenery tracks the stored scenario and the index 
 	folder.write("$main.scn", original);
 	CHECK(world_source_editor::StoredScenarioFiles(folder.path(), "$main.scn", &as_named).empty());
 }
+
+TEST_CASE("a stored file of version 8 holds the directives of templates as instance records, and a template the records of its body with slots") {
+	test::scratch_folder const folder{"world_source_stored_file_8"};
+	world_source_checks::Register();
+	folder.write("tr/mast.inc", "node 300 0 (p1) model 0 0 0 Mast.dds 1 endmodel\n");
+	std::string const map{"// the masts\ninclude tr/mast.inc M1 end\nnode 900 0 After model 1 2 3 none 3 endmodel\n"};
+	auto const stored{folder.path("source/files/map.ctr.eu07")};
+	world_source::write_counts counts;
+	{
+		prefabs_made const made{folder.path()};
+		REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
+	}
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == std::optional{world_source_binary::prefab_record_version});
+	// read back: the directive byte for byte, and the template noted, so that the parser reads it from its definition
+	world_source_prefab::Forget();
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == map);
+	CHECK(world_source_prefab::Noted("tr/mast.inc").has_value());
+	world_source_prefab::Forget();
+	// without the definitions made: version 7, the directive a record of its words
+	REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == std::optional{world_source_binary::record_version});
+
+	// a template: its memory cell with the parameters in its place a record with slots, which the text keeps as (pN)
+	std::string const cell{"node -1 0 (p1)_sem_mem memcell (p2) (p3) (p4) SetVelocity 0.0 0.0 none endmemcell\n"};
+	auto const kept{folder.path("source/files/ss5.inc.eu07")};
+	REQUIRE(world_source::StoreFile(kept, "ss5.inc", cell, counts, world_source::StoredRecords::made).empty());
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{kept}, world_source_binary::file_type) == std::optional{world_source_binary::prefab_record_version});
+	REQUIRE(world_source::ReadStoredFile(kept, back));
+	CHECK(back == "node -1 0 (p1)_sem_mem memcell (p2) (p3) (p4) SetVelocity 0 0 none endmemcell\n");
+	static_cast<void>(world_source_record::TakeCensus());
+	static_cast<void>(world_source_prefab::TakeCensus());
+}

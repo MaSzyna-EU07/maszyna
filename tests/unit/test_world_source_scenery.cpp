@@ -340,7 +340,7 @@ TEST_CASE("a stored file saved by the scenery editor is in the newest version wh
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
-TEST_CASE("a statement of a template whose parameter the game would read as another word stays text in its stored file") {
+TEST_CASE("a statement of a template whose parameter the game would read as another word is no record of its words, and its stored file keeps the parameters") {
 	test::scratch_folder const folder{"world_source_scenery_stored_template"};
 	world_source_checks::Register();
 	// as ss5zpcpby.inc: the place of the memory cell is the parameters, which the include puts in; a name holding one is a record
@@ -355,7 +355,8 @@ TEST_CASE("a statement of a template whose parameter the game would read as anot
 	REQUIRE(world_source::StoreFile(stored, "ss5.inc", memcell + named, counts, world_source::StoredRecords::made).empty());
 	std::string back;
 	REQUIRE(world_source::ReadStoredFile(stored, back));
-	CHECK(back.starts_with(memcell));
+	// of version 8, the parameters slots of its record (test_world_source.cpp)
+	CHECK(back.find("memcell (p2) (p3) (p4) SetVelocity") != std::string::npos);
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
