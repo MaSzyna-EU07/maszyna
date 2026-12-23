@@ -175,20 +175,6 @@ void itemproperties_panel::update(scene::basic_node *Node)
 		text_lines.emplace_back(textline, Global.UITextColor);
 		return;
 	}
-	/*
-	    if( ( m_itemproperties != nullptr )
-	     && ( m_itemproperties->node != nullptr ) )  {
-	        // fetch node data; skip properties which were changed until they're retrieved by the observer
-	        auto const *node { m_itemproperties->node };
-
-	        if( m_itemproperties->name.second == false ) {
-	            m_itemproperties->name.first = ( node->name().empty() ? "(none)" : node->name() );
-	        }
-	        if( m_itemproperties->location.second == false ) {
-	            m_itemproperties->location.first = node->location();
-	        }
-	    }
-	*/
 	textline = format(STR_C("Name: %s"), (node->name().empty() ? std::string{STR_C("(no name)")} : data_name_to_utf8(node->name())).c_str()) + "\n" + format(STR_C("Type: %s"), node->node_type.c_str());
 	text_lines.emplace_back(textline, Global.UITextColor);
 	textline = format(STR_C("Location: %.2f, %.2f, %.2f (distance %.1f m)"), node->location().x, node->location().y, node->location().z,
@@ -1399,13 +1385,10 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 			item_tooltip("Where each model is picked from at random: one of the model sets (Model sets... in the node bank) or a whole node bank group");
 		return false;
 	}
-	if (Manuallabel != nullptr)
+	if (Manuallabel != nullptr && ImGui::Selectable(Manuallabel, Ref.kind == model_set_ref::source::manual))
 	{
-		if (ImGui::Selectable(Manuallabel, Ref.kind == model_set_ref::source::manual))
-		{
-			Ref = model_set_ref{};
-			changed = true;
-		}
+		Ref = model_set_ref{};
+		changed = true;
 	}
 	ImGui::TextDisabled("%s", STR_C("User sets"));
 	auto const &sets{EditorModelSets.sets()};
@@ -1457,10 +1440,9 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 	{
 		List.push_back(dropped);
 	}
-	if (ImGui::Button(STR_C("Add selected")))
+	if (ImGui::Button(STR_C("Add selected")) && node_selected())
 	{
-		if (node_selected())
-			List.push_back(*m_selectedtemplate);
+		List.push_back(*m_selectedtemplate);
 	}
 	if (ImGui::IsItemHovered())
 	{
@@ -1706,10 +1688,9 @@ void nodebank_panel::render_sets_window()
 		}
 
 		auto const setid{edited->id};
-		if (ImGui::Button(STR_C("Add selected")))
+		if (ImGui::Button(STR_C("Add selected")) && node_selected())
 		{
-			if (node_selected())
-				EditorModelSets.add(setid, {*m_selectedtemplate});
+			EditorModelSets.add(setid, {*m_selectedtemplate});
 		}
 		if (ImGui::IsItemHovered())
 		{
@@ -1841,10 +1822,6 @@ void functions_panel::update(scene::basic_node const *Node)
 	m_grouplines.clear();
 
 	std::string textline;
-
-	// scenario inspector
-	auto const *node{Node};
-	auto const &camera{Global.pCamera};
 }
 
 void functions_panel::render()
