@@ -2165,7 +2165,7 @@ std::size_t editor_mode::apply_track_preset(int const Id, std::vector<TTrack *> 
 	auto const *preset{EditorTrackPresets.find(Id)};
 	if (preset == nullptr || Tracks.empty())
 		return 0;
-	auto const name{preset->name};
+	auto const &name{preset->name};
 	auto const changed{apply_track_values(preset->values, groups_of(*preset), Tracks, "Applied a track preset")};
 	if (false == changed.has_value())
 	{

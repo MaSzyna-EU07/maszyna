@@ -1027,11 +1027,11 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 	if (auto const angle{std::atan2(std::abs(cross(axis, tangent)), glm::dot(axis, tangent))}; angle < 1e-4)
 		return false;
 
-	auto const ground{tool.mouse};
+	auto const &ground{tool.mouse};
 	TTrack *target{nullptr};
 	// laying straights the end goes on as a straight, unless it's let go on the track
 	double best{m_track_layout == track_layout::straight ? 1.5 : 8.0};
-	auto const sections{simulation::Region->sections(ground, 40.f)};
+	auto const &sections{simulation::Region->sections(ground, 40.f)};
 	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)

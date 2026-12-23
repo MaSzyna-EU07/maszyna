@@ -1834,7 +1834,7 @@ void editor_mode::signal_indicators_follow(signal_standing const &Standing, glm:
 		auto composed{editor_includes::compose_directive(own, placed)};
 		if (composed == directive)
 			continue;
-		set_include_directive(mark.instance, std::move(composed));
+		set_include_directive(mark.instance, composed);
 		Directives.emplace_back(mark.instance, std::move(directive));
 	}
 }

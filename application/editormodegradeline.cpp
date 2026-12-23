@@ -340,7 +340,7 @@ void ramp_in(std::map<plan_key, std::vector<joined>> const &ways, std::set<plan_
 std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sample> const &Before)
 {
 	auto const &state{m_profile};
-	auto const after{state.samples};
+	auto const &after{state.samples};
 	if (false == state.whole_grade_line || Before.size() < 2 || after.size() < 2)
 		return 0;
 	auto const beside{grade_line_beside()};
