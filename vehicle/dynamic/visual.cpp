@@ -611,12 +611,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // driver cabs visibility
     for( int cabidx = 0; cabidx < LowPolyIntCabs.size(); ++cabidx ) {
         if( LowPolyIntCabs[ cabidx ] == nullptr ) { continue; }
-        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr ? true : // there's no hi-fi cab
-            bDisplayCab == false ? true : // we're in external view
-            simulation::Train == nullptr ? true : // not a player-driven vehicle, implies external view
-            simulation::Train->Dynamic() != this ? true : // not a player-driven vehicle, implies external view
-            JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
-            simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
+        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr // there's no hi-fi cab
+         || bDisplayCab == false // we're in external view
+         || simulation::Train == nullptr // not a player-driven vehicle, implies external view
+         || simulation::Train->Dynamic() != this // not a player-driven vehicle, implies external view
+         // internal view: all cabs sharing the model are hidden, otherwise hide occupied cab and show others
+         || ( false == JointCabs && simulation::Train->iCabn != cabidx );
     }
     // a load lying on more than one wagon, bent along the row
     updateContinuousLoad();

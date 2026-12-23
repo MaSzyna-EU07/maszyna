@@ -144,6 +144,17 @@ std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
     return samples;
 }
 
+// what the volume and the pitch of the motor blowers in the .mmd are divided by
+float motor_blower_divisor( physics::Vehicle const &Vehicle, bool const Hasbookends ) {
+
+    auto const speed { Vehicle.MotorBlowers[ VehicleEnd::front ].speed };
+    if( speed > 0 ) {
+        return static_cast<float>( speed * Vehicle.nmax * 60 + Vehicle.Power * 3 );
+    }
+    // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
+    return Hasbookends ? 1.f : speed * -1;
+}
+
 } // namespace
 
 void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string const &ReplacableSkin ) {
@@ -1098,9 +1109,8 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                     m_powertrainsounds.engine.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.engine.owner( this );
 
-                    auto const amplitudedivisor = static_cast<float>( physics->EngineType == TEngineType::DieselEngine   ? 1 :
-					                                                 physics->EngineType == TEngineType::DieselElectric ? 1 :
-					                                                                                                              physics->nmax * 60 + physics->Power * 3 );
+                    auto const isdiesel { physics->EngineType == TEngineType::DieselEngine || physics->EngineType == TEngineType::DieselElectric };
+                    auto const amplitudedivisor = static_cast<float>( isdiesel ? 1 : physics->nmax * 60 + physics->Power * 3 );
                     m_powertrainsounds.engine.m_amplitudefactor /= amplitudedivisor;
 
 				} else if (token == "fakeengine:") {
@@ -1222,10 +1232,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     blowertemplate.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     blowertemplate.owner( this );
 
-                    auto const amplitudedivisor { static_cast<float>(
-                        physics->MotorBlowers[ VehicleEnd::front ].speed > 0 ? physics->MotorBlowers[ VehicleEnd::front ].speed * physics->nmax * 60 + physics->Power * 3 :
-                        blowertemplate.has_bookends() ? 1 : // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments
-                        physics->MotorBlowers[ VehicleEnd::front ].speed * -1 ) };
+                    auto const amplitudedivisor { motor_blower_divisor( *physics, blowertemplate.has_bookends() ) };
                     blowertemplate.m_amplitudefactor /= amplitudedivisor;
                     blowertemplate.m_frequencyfactor /= amplitudedivisor;
 

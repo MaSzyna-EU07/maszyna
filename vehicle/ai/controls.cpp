@@ -538,7 +538,8 @@ bool TController::IncSpeed()
 			// if it generates enough traction force
 			// to build up speed to 30/40 km/h for passenger/cargo train (10 km/h less if going uphill)
 			auto const sufficienttractionforce{std::abs(mvControlling->Ft()) * ControlledEnginesCount > (IsHeavyCargoTrain ? 75 : 50) * 1000.0};
-			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : IsCargoTrain ? 0.06 : 0.09)};
+			auto const lightertrainacceleration{IsCargoTrain ? 0.06 : 0.09};
+			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : lightertrainacceleration)};
 			auto const seriesmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1};
 			auto const parallelmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1};
 			auto const minvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MinV : 0.0)};
@@ -549,11 +550,10 @@ bool TController::IncSpeed()
 			                            occupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
 			// when not in series mode use the first available parallel mode configuration until 50/60 km/h for passenger/cargo train
 			// (if there's only one parallel mode configuration it'll be used regardless of current speed)
+			auto const usefirstparallelmode{true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0)};
+			auto const isparallelmodereached{usefirstparallelmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1 : mvControlling->MainCtrlPos() == mvControlling->MainCtrlPosNo};
 			auto const usefieldshunting = mvControlling->lineContactors.IsClosed() && mvControlling->RList[mvControlling->MainCtrlPos()].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
-			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1 :
-			                               true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
-			                                               mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1 :
-			                                               mvControlling->MainCtrlPos() == mvControlling->MainCtrlPosNo);
+			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1 : isparallelmodereached);
 
 			// if needed enable high threshold for overload relay...
 			if (mvControlling->TrainType() != train_type::et42)
@@ -1254,7 +1254,8 @@ void TController::SetTimeControllers()
 			}
 		}
 
-		auto const DesiredPos{(AccDesired > AbsAccS + 0.05 ? PosInc : AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep)};
+		auto const PosNoInc{AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep};
+		auto const DesiredPos{AccDesired > AbsAccS + 0.05 ? PosInc : PosNoInc};
 
 		while (mvControlling->MainCtrlPos() > DesiredPos && mvControlling->DecMainCtrl(1))
 		{

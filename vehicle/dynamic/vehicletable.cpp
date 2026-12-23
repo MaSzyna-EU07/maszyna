@@ -488,6 +488,15 @@ double step_time( std::vector<std::uint8_t> const &Coarse, std::size_t const Ind
     return ( ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ) ) ? Totaltime : Deltatime;
 }
 
+// what keeps the steps of vehicle_table::update() in one thread, for the debug panel; empty when nothing does
+std::string single_thread_reason( bool const Network, std::size_t const Threads ) {
+
+    if( false == Global.performance_multithreading ) { return "performance.multithreading off"; }
+    if( Network ) { return "network session"; }
+    if( Threads <= 1 ) { return "too little work"; }
+    return {};
+}
+
 // the loops over all the vehicles of the table on the threads of worker_pool go by parts of VEHICLES_PER_PART vehicles, with a thread
 // for each VEHICLES_PER_THREAD vehicles, up to all the cores: with fewer, waking the threads takes longer than the work
 std::size_t constexpr VEHICLES_PER_PART { 16 };
@@ -1074,13 +1083,8 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         network ?
             1 :
             worker_pool::worth( work, STEPS_PER_THREAD ) ) };
-    // what keeps them in one thread, for the debug panel
     counts.capacity = static_cast<unsigned int>( worker_pool::capacity() );
-    counts.singlethread = (
-        false == Global.performance_multithreading ? std::string{ "performance.multithreading off" } :
-        network ? std::string{ "network session" } :
-        threads <= 1 ? std::string{ "too little work" } :
-        std::string{} );
+    counts.singlethread = single_thread_reason( network, threads );
     counts.threads = 1;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
     auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };

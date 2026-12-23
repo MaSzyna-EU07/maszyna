@@ -652,12 +652,11 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
      && false == m_bogiesounds.empty()
 #endif
      && ( // compound test whether the vehicle belongs to user-driven consist (as these don't emit outer noise in cab view)
-            FreeFlyModeFlag ? true : // in external view all vehicles emit outer noise
-            simulation::Train == nullptr ? true : // no player train, e.g. it went through a portal and the view isn't switched yet
-            ctOwner == nullptr ? true : // standalone vehicle, can't be part of user-driven train
-            ctOwner != simulation::Train->Dynamic()->ctOwner ? true : // confirmed isn't a part of the user-driven train
-            Global.CabWindowOpen ? true : // sticking head out we get to hear outer noise
-            false ) ) {
+            FreeFlyModeFlag // in external view all vehicles emit outer noise
+         || simulation::Train == nullptr // no player train, e.g. it went through a portal and the view isn't switched yet
+         || ctOwner == nullptr // standalone vehicle, can't be part of user-driven train
+         || ctOwner != simulation::Train->Dynamic()->ctOwner // confirmed isn't a part of the user-driven train
+         || Global.CabWindowOpen ) ) { // sticking head out we get to hear outer noise
 #ifdef EU07_SOUND_BOGIESOUNDS
         auto const &bogiesound { m_bogiesounds.front() };
 #else

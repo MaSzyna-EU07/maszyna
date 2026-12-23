@@ -503,11 +503,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             // szerszych w odległości
             // 1.5m
             auto const lanefreespace = 0.5 * Track->fTrackWidth - physics->Dim.W;
+            auto const narrowoffset { lanefreespace > 0.1 ?
+                -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
+                -0.5 * physics->Dim.W  - 0.075 }; // too narrow, just keep some minimal clearance
             physics->SetOffsetTrackH(lanefreespace > 1.5 ?
                 -0.5 * physics->Dim.W - 0.75 : // wide road, keep near centre with safe margin
-                lanefreespace > 0.1 ?
-                    -0.25 * Track->fTrackWidth : // narrow fit, stay on the middle
-                    -0.5 * physics->Dim.W  - 0.075); // too narrow, just keep some minimal clearance
+                narrowoffset);
         }
         else // jak stoi, to kołem na poboczu i pobieramy szerokość razem z
             // poboczem, ale nie z

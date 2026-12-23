@@ -896,10 +896,20 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 
 		auto const calculatephysics{vehicleisactive || movingvehicleahead || movingvehiclebehind};
 
-		switch_physics(calculatephysics, Vel > 0.0001                     ? wake_cause::speed :
-		                                 accelerating()                   ? wake_cause::acceleration :
-		                                 vehicleisactive                  ? wake_cause::rest :
-		                                                                    wake_cause::neighbour);
+		auto cause{neighbour};
+		if (Vel > 0.0001)
+		{
+			cause = speed;
+		}
+		else if (accelerating())
+		{
+			cause = acceleration;
+		}
+		else if (vehicleisactive)
+		{
+			cause = rest;
+		}
+		switch_physics(calculatephysics, cause);
 	}
 
 	if (false == physicActivation)

@@ -190,7 +190,12 @@ void TController::AutoRewident()
 
     if( OrderCurrentGet() & ( DriverOrder::shunt | DriverOrder::looseShunt ) ) {
         // for uniform behaviour and compatibility with older scenarios set default acceleration table values for shunting
-        fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
+        if( is_emu() ) {
+            fAccThreshold = -0.55;
+        }
+        else {
+            fAccThreshold = is_dmu() ? -0.45 : -0.2;
+        }
         // HACK: emu with induction motors need to start their braking a bit sooner than the ones with series motors
         if( is_emu()
          && mvControlling->EngineType == TEngineType::ElectricInductionMotor ) {
@@ -231,7 +236,7 @@ void TController::AutoRewident()
         IsCargoTrain = is_train() && (occupied->brakes.delaySetting & bdelay_G) != 0;
         IsHeavyCargoTrain = true == IsCargoTrain && fBrake_a0[1] > 0.4 && iVehicles - ControlledEnginesCount > 0 && fMass / iVehicles > 50000;
 
-        BrakingInitialLevel = IsHeavyCargoTrain ? 1.25 : IsCargoTrain ? 1.25 : 1.00;
+        BrakingInitialLevel = IsHeavyCargoTrain || IsCargoTrain ? 1.25 : 1.00;
 
         BrakingLevelIncrease = 0.25;
 
@@ -463,11 +468,11 @@ bool TController::CheckVehicles(DriverOrders user)
                         frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::heating ) :
                         true ) };
                 auto const isheatingneeded {
-                    (is_emu() || is_dmu() ? true :
-                    false == OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank) ? false :
-                    false == isheatingcouplingactive ? false :
-                    ispassengertrain ? hasheaters :
-                    false) };
+                    is_emu() || is_dmu()
+                 || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
+                   && isheatingcouplingactive
+                   && ispassengertrain
+                   && hasheaters ) };
                 if( mvControlling->trainHeating.IsAllowed() != isheatingneeded ) {
                     cue_action(
                         isheatingneeded ?

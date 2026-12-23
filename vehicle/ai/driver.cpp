@@ -159,10 +159,13 @@ std::pair<int, double> TController::next_speed_limit() const {
         return { nextspeedlimit, nextspeedlimitdistance };
     }
     // nie przekraczać rozkladowej
-    auto const schedulespeedlimit { (
-        OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) && TrainParams.TTVmax > 0.0 ? static_cast<int>( TrainParams.TTVmax ) :
-        false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ? static_cast<int>( fShuntVelocity ) :
-            -1 ) };
+    auto schedulespeedlimit { -1 };
+    if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
+        schedulespeedlimit = static_cast<int>( fShuntVelocity );
+    }
+    else if( TrainParams.TTVmax > 0.0 ) {
+        schedulespeedlimit = static_cast<int>( TrainParams.TTVmax );
+    }
     // first take note of any speed change which should occur after passing potential current speed limit
     if( VelLimitLastDist.second > 0 ) {
         nextspeedlimit = min_speed( schedulespeedlimit, static_cast<int>( VelLimitLastDist.first ) );

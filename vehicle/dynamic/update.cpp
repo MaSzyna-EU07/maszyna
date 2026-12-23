@@ -235,9 +235,9 @@ bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStag
 
     // compartment lights
     // if the vehicle has a controller, we base the light state on state of the controller otherwise we check the vehicle itself
-    if( ctOwner != nullptr  ? SectionLightsActive != physics->CompartmentLights.is_active :
-	    Mechanik != nullptr ? SectionLightsActive != physics->CompartmentLights.is_active :
-	                          SectionLightsActive ) { // without controller switch the lights off
+    if( ctOwner != nullptr || Mechanik != nullptr ?
+            SectionLightsActive != physics->CompartmentLights.is_active :
+            SectionLightsActive ) { // without controller switch the lights off
         toggle_lights();
     }
 
@@ -708,9 +708,9 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                 if( dRailLength > 0.0 ) {
                     auto axleindex { 0 };
                     auto const directioninconsist { (
-                        ctOwner == nullptr ?
+                        ctOwner == nullptr || ctOwner->Vehicle()->DirectionGet() == DirectionGet() ?
                             1 :
-                            ctOwner->Vehicle()->DirectionGet() == DirectionGet() ? 1 : -1 ) };
+                            -1 ) };
                     for( auto &axle : m_axlesounds ) {
                         if( axle_passed_joint( axle, dDOMoveLen, directioninconsist )
                          && physics->Vel > 0.1 ) {
