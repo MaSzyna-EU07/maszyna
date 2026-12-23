@@ -1356,14 +1356,14 @@ writeRailProfiles() {
 }
 
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
-// scenario file; those of the catenary and the terrain files (.txtf) with their statements as records, where the writes make them. a
-// file that isn't there keeps the stored file it has
+// scenario file; each with its statements as records, where the writes make them (the files of the maps, the templates, the catenary
+// and the terrain files alike). a file that isn't there keeps the stored file it has
 void
 writeStoredFiles( std::vector<std::string> const &files ) {
 
     world_source::write_counts counts;
     std::size_t absent { 0 };
-    auto const catenaries { catenary_scene_files() };
+    auto const records { world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none };
     for( auto const &file : files ) {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
         if( true == stored.empty() ) { continue; }
@@ -1373,11 +1373,6 @@ writeStoredFiles( std::vector<std::string> const &files ) {
             continue;
         }
         auto const name { file.substr( Global.asCurrentSceneryPath.size() ) };
-        auto const terrain { name.size() > 5 && world_source_record::Lowered( name.substr( name.size() - 5 ) ) == ".txtf" };
-        auto records { world_source::StoredRecords::none };
-        if( world_source_record::Making() && ( terrain || std::ranges::find( catenaries, name ) != catenaries.end() ) ) {
-            records = world_source::StoredRecords::made;
-        }
         if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), name, bytes, counts, records ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}", failure ) );
         }
@@ -1407,7 +1402,7 @@ writeStoredScenario( deserializer_state const &Loading, std::vector<world_source
     }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
     world_source::write_counts counts;
-    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: {}", failure ) );
         return;
     }

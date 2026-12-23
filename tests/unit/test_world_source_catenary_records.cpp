@@ -446,7 +446,8 @@ TEST_CASE("a file of the catenary is made of records, its stored file of version
 	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts, world_source::StoredRecords::made).empty());
 	std::string read;
 	REQUIRE(world_source::ReadStoredFile(stored, read));
-	CHECK(read == again);
+	// the stored file has its line ends as "\n"
+	CHECK(read == world_source::LfLineEnds(again));
 	std::string packed;
 	REQUIRE(world_source::ReadBytes(stored, packed));
 	std::string fields;
@@ -458,7 +459,7 @@ TEST_CASE("a file of the catenary is made of records, its stored file of version
 	auto records{world_source::StoredRecords::none};
 	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes, &records).empty());
 	CHECK(name == "tr/siec.txt");
-	CHECK(bytes == again);
+	CHECK(bytes == world_source::LfLineEnds(again));
 	CHECK(records == world_source::StoredRecords::made);
 	// stored again: the same bytes, kept
 	world_source::write_counts kept;

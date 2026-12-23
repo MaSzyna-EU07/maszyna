@@ -287,7 +287,7 @@ TEST_CASE("a record of a profile of the rails in a stored scenario is refused to
 	world_source::write_counts counts;
 	auto const stored{folder.path("source/files/main.scn.eu07")};
 	world_source_record::MakeRecords(true);
-	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts)};
+	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts, world_source::StoredRecords::made)};
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
 	REQUIRE(written.empty());

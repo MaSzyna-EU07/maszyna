@@ -205,6 +205,9 @@ std::string putBytes(std::filesystem::path const &path, std::optional<std::strin
 		std::filesystem::remove(path, error);
 	}
 	else {
+		// its folder too, where a write took it away
+		std::error_code made;
+		std::filesystem::create_directories(path.parent_path(), made);
 		auto temporary{path};
 		temporary += ".tmp";
 		if (WriteFileWhole(temporary, *bytes))
@@ -215,6 +218,53 @@ std::string putBytes(std::filesystem::path const &path, std::optional<std::strin
 	if (error)
 		return std::format(R"("{}": {})", path.generic_string(), error.message());
 	return {};
+}
+
+using FileBytes = std::vector<std::pair<std::filesystem::path, std::optional<std::string>>>;
+
+// whether a save writes the package at the folder whole, into the newest version: its package file (of the version Was, none where it
+// can't be read) or a file of a region the save doesn't change (Changed) is of an older version
+bool olderPackage(std::filesystem::path const &folder, world_source::package const &package, std::optional<std::uint32_t> const was,
+                  std::set<std::pair<bool, std::uint64_t>> const &changed) {
+	if (false == was.has_value() || *was < world_source_binary::NewestVersion(world_source_binary::package_type))
+		return true;
+	return std::ranges::any_of(package.runs, [&folder, &changed](world_source::run const &run) {
+		if (changed.contains({run.surroundings, run.region}))
+			return false;
+		auto const name{run.surroundings ? world_source::surroundings_file_name(run.region, true) : world_source::region_file_name(run.region, true)};
+		auto const version{world_source_binary::FileHeaderVersion(folder / name, world_source_binary::region_type)};
+		return false == version.has_value() || *version < world_source_binary::NewestVersion(world_source_binary::region_type);
+	});
+}
+
+// the files of the folder (its package file is there already), their bytes into Files
+void snapshotFolder(std::filesystem::path const &folder, FileBytes &files) {
+	auto const packageFile{files.front().first.lexically_normal()};
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator entry{folder, error}; false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error)) {
+		if (std::error_code kind; entry->is_regular_file(kind) && entry->path().lexically_normal() != packageFile)
+			files.emplace_back(entry->path(), readBytes(entry->path()));
+	}
+}
+
+// removes the files of the folder which the snapshot (Files) doesn't hold: those a write made. returns the failures, each followed by
+// "; "
+std::string removeMade(std::filesystem::path const &folder, FileBytes const &files) {
+	std::set<std::filesystem::path> held;
+	for (auto const &file : files)
+		held.insert(file.first.lexically_normal());
+	std::vector<std::filesystem::path> made;
+	std::error_code error;
+	for (std::filesystem::recursive_directory_iterator entry{folder, error}; false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error)) {
+		if (std::error_code kind; entry->is_regular_file(kind) && false == held.contains(entry->path().lexically_normal()))
+			made.push_back(entry->path());
+	}
+	std::string failures;
+	for (auto const &path : made) {
+		if (auto const failure{putBytes(path, std::nullopt)}; false == failure.empty())
+			failures += failure + "; ";
+	}
+	return failures;
 }
 
 // the texts of the runs of the group as the editor saved them (texts) with the rotation the file leaves (tailOf()) taken out of the last
@@ -479,9 +529,23 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	// the bytes of the files the write replaces, and a copy of the package file as the editor found it, beside it
 	Snapshot snapshot{place, m_packages[place].package, {}};
 	snapshot.files.emplace_back(root / packageFile, readBytes(root / packageFile));
-	for (auto const &[surroundings, region] : changed) {
-		std::filesystem::path const name{surroundings ? world_source::surroundings_file_name(region, package.binary) : world_source::region_file_name(region, package.binary)};
-		snapshot.files.emplace_back(root / name, readBytes(root / name));
+	// written whole in the newest version, whatever eu07.ini says, where it was of an older one (a region file of one included): then
+	// every file of it can change, the files of the text form go
+	std::optional<std::uint32_t> was;
+	if (world_source::PackageFile found; snapshot.files.front().second.has_value() && world_source::ReadPackageFile(*snapshot.files.front().second, found).empty())
+		was = static_cast<std::uint32_t>(found.version);
+	auto const whole{olderPackage(root, package, was, changed)};
+	package.binary = true;
+	package.newest = true;
+	if (whole) {
+		snapshot.whole = root;
+		snapshotFolder(root, snapshot.files);
+	}
+	else {
+		for (auto const &[surroundings, region] : changed) {
+			std::filesystem::path const name{surroundings ? world_source::surroundings_file_name(region, true) : world_source::region_file_name(region, true)};
+			snapshot.files.emplace_back(root / name, readBytes(root / name));
+		}
 	}
 	if (false == m_backedUp.contains(place)) {
 		if (auto const &bytes{snapshot.files.front().second}; false == bytes.has_value() || false == WriteFileWhole(backupName(root), *bytes))
@@ -495,6 +559,7 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	snapshots.push_back(std::move(snapshot));
 	if (auto const failure{world_source::write(folder, package, nullptr, &changed)}; false == failure.empty())
 		return std::format(R"(the package "{}" can't be written: {})", folder, failure);
+	world_source::LogNewerVersion("package", folder, was, world_source_binary::package_type);
 	m_packages[place].package = std::move(package);
 	return {};
 }
@@ -560,9 +625,11 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 	}
 	snapshots.push_back(std::move(snapshot));
 	world_source::write_counts counts;
-	// binary as it was read, whatever eu07.ini says: its statements as records
-	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts, world_source::StoredRecords::always)}; false == failure.empty())
+	// binary as it was read, whatever eu07.ini says: its statements as records, in the newest version
+	auto const was{world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::scenario_type)};
+	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts, world_source::StoredRecords::newest)}; false == failure.empty())
 		return failure;
+	world_source::LogNewerVersion("stored scenario", m_scenario, was, world_source_binary::scenario_type);
 	if (false == world_source::ReadStoredFile(stored, storedAs))
 		return std::format(R"(the stored scenario of "{}" can't be read back)", m_scenario);
 	if (indexed) {
@@ -574,7 +641,10 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 
 std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 	std::string failures;
-	for (auto &[place, package, files] : snapshots) {
+	for (auto &[place, package, files, whole] : snapshots) {
+		// the files a write of a package whole made, which weren't there before
+		if (false == whole.empty())
+			failures += removeMade(whole, files);
 		// the package file last, over the files of its regions as they were
 		for (auto file{files.rbegin()}; file != files.rend(); ++file) {
 			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())

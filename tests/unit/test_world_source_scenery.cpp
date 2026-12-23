@@ -193,6 +193,15 @@ TEST_CASE("the sounds, the event launchers, the isolated circuits and the terrai
 	static_cast<void>(record_of(IsolatedType(), "isolated iso_2 endisolated"));
 	static_cast<void>(record_of(TerrainType(), "terrain calkowo_v2/v2_woda.txtf endterrain"));
 	static_cast<void>(record_of(TerrainType(), "terrain a.txtf b.btf endterrain"));
+	// an area names its circuits; the heightmap terrain its name, or none
+	auto const area{record_of(world_source_scenery::AreaType(), "area Iso_Main iso_a iso_b endarea")};
+	CHECK(world_source_record::References(area).size() == 3);
+	static_cast<void>(record_of(world_source_scenery::AreaType(), "area iso_main endarea"));
+	CHECK_FALSE(reason_of(world_source_scenery::AreaType(), "area endarea").empty());
+	static_cast<void>(record_of(world_source_scenery::HeightmapTerrainType(), "heightmap_terrain Calkowo endheightmap_terrain"));
+	static_cast<void>(record_of(world_source_scenery::HeightmapTerrainType(), "heightmap_terrain endheightmap_terrain"));
+	// the game ends it only at the end word as written, in its case
+	CHECK_FALSE(reason_of(world_source_scenery::HeightmapTerrainType(), "heightmap_terrain a ENDHEIGHTMAP_TERRAIN").empty());
 }
 
 TEST_CASE("the placement of what follows becomes records of its every form") {
@@ -234,7 +243,7 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	auto const stored{folder.path("stored/a.txtf.eu07")};
 	REQUIRE(world_source::StoreFile(stored, "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
 	auto const plain{folder.path("stored/a.inc.eu07")};
-	REQUIRE(world_source::StoreFile(plain, "a.inc", terrain, counts).empty());
+	REQUIRE(world_source::StoreFile(plain, "a.inc", "// no statement of a type of records\r\nreversed\r\n", counts).empty());
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
 	std::string packed;
@@ -257,7 +266,91 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version).empty());
 	CHECK(version == world_source_binary::first_version);
 	REQUIRE(world_source::ReadStoredFile(plain, text));
-	CHECK(text == terrain);
+	CHECK(text == "// no statement of a type of records\r\nreversed\r\n");
+}
+
+TEST_CASE("any file of statements is stored as records with the line ends inside its statements, and the editor's saves keep them") {
+	test::scratch_folder const folder{"world_source_scenery_stored_files"};
+	// a map of the catenary as the checkout has it: its line ends "\r\n", a model over two lines, an include its file ends
+	std::string const map{"// poles\r\nnode 500 0 P1 model 1 2 3 0\r\n  pole.t3d none endmodel\r\nnode 900 0 none lines 0 0 0 1\r\n1 2 3\r\n4 5 6\r\nendline\r\ninclude tpl/pole.inc 7 8"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	auto const stored{folder.path("stored/map.ctr.eu07")};
+	// the writes make no records, the save of the editor does
+	REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts).empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::string name;
+	std::string bytes;
+	auto records{world_source::StoredRecords::made};
+	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes, &records).empty());
+	CHECK(records == world_source::StoredRecords::none);
+	CHECK(bytes == map);
+	REQUIRE(world_source::StoreFile(stored, "map.ctr", map, counts, world_source::StoredRecords::made).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes, &records).empty());
+	CHECK(records == world_source::StoredRecords::made);
+	// the same words on the same lines, the line ends "\n", and the include with its end word
+	CHECK(bytes == "// poles\nnode 500 0 P1 model 1 2 3 0\npole.t3d none endmodel\nnode 900 0 none lines 0 0 0 1\n1 2 3\n4 5 6\nendline\ninclude tpl/pole.inc 7 8 end");
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::record_version);
+	// the text the stored file gives stores again as it is
+	std::string again;
+	REQUIRE(world_source::StoreFile(folder.path("stored/again.ctr.eu07"), "map.ctr", bytes, counts, world_source::StoredRecords::made).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(world_source::ReadBytes(folder.path("stored/again.ctr.eu07"), again));
+	CHECK(again == packed);
+}
+
+TEST_CASE("a stored file saved by the scenery editor is in the newest version whatever it holds, its bytes kept where it holds no records") {
+	test::scratch_folder const folder{"world_source_scenery_stored_newest"};
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	// of the catenary, no statement in it: its bytes as they are, its line ends "\r\n" included
+	std::string const catenary{"[pole]\r\nheight 7.5\r\n"};
+	auto const stored{folder.path("stored/a.ctn.eu07")};
+	REQUIRE(world_source::StoreFile(stored, "a.ctn", catenary, counts).empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	CHECK(world_source_binary::HeaderVersion(packed, world_source_binary::file_type) == std::optional{world_source_binary::first_version});
+	REQUIRE(world_source::StoreFile(stored, "a.ctn", catenary, counts, world_source::StoredRecords::newest).empty());
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	CHECK(world_source_binary::HeaderVersion(packed, world_source_binary::file_type) == std::optional{world_source_binary::NewestVersion(world_source_binary::file_type)});
+	CHECK(world_source_binary::FileHeaderVersion(std::filesystem::path{stored}, world_source_binary::file_type) == world_source_binary::HeaderVersion(packed, world_source_binary::file_type));
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == catenary);
+	// of statements: its records
+	REQUIRE(world_source::StoreFile(stored, "a.scm", "FirstInit\n", counts, world_source::StoredRecords::newest).empty());
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	CHECK(world_source_binary::HeaderVersion(packed, world_source_binary::file_type) == std::optional{world_source_binary::NewestVersion(world_source_binary::file_type)});
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back == "FirstInit\n");
+	// a file of another kind has no version of this one
+	CHECK_FALSE(world_source_binary::HeaderVersion(packed, world_source_binary::region_type).has_value());
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("a statement of a template whose parameter the game would read as another word stays text in its stored file") {
+	test::scratch_folder const folder{"world_source_scenery_stored_template"};
+	world_source_checks::Register();
+	// as ss5zpcpby.inc: the place of the memory cell is the parameters, which the include puts in; a name holding one is a record
+	std::string const memcell{"node -1 0 (p1)_sem_mem memcell (p2) (p3) (p4) SetVelocity 0.0 0.0 none endmemcell\n"};
+	std::string const named{"node -1 0 (p1)_mem memcell 1 2 3 SetVelocity 0 0 none endmemcell\n"};
+	auto const pieces{world_source_record::RecordPieces(memcell + named)};
+	REQUIRE(false == pieces.empty());
+	CHECK_FALSE(pieces.front().record.has_value());
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 1);
+	world_source::write_counts counts;
+	auto const stored{folder.path("stored/ss5.inc.eu07")};
+	REQUIRE(world_source::StoreFile(stored, "ss5.inc", memcell + named, counts, world_source::StoredRecords::made).empty());
+	std::string back;
+	REQUIRE(world_source::ReadStoredFile(stored, back));
+	CHECK(back.starts_with(memcell));
+	static_cast<void>(world_source_record::TakeCensus());
 }
 
 TEST_CASE("numbers written with an exponent become records where the game reads them as reals") {

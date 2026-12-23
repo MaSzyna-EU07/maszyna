@@ -253,6 +253,10 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 	}};
 	if (anyHolds("\r\n"))
 		return "a word left out of its record, or read as another, holds a line end, which would end the comment that names it";
+	// a parameter of a template (an .inc read with its parameters) is read only once the include puts its value in
+	auto const parameter{[](std::string_view const word) { return lowered(word).find("(p") != std::string::npos; }};
+	if (std::ranges::any_of(passed, parameter) || std::ranges::any_of(replaced, parameter, &std::pair<std::string, std::string>::first))
+		return "a word left out of its record, or read as another, is a parameter of a template, which the game reads as the include puts it in";
 	auto const ends{[](std::string_view const word) { return word.find("*/") != std::string_view::npos; }};
 	if (linesKept && (std::ranges::any_of(passed, ends) || std::ranges::any_of(replaced, ends, &std::pair<std::string, std::string>::first)))
 		return "a word left out of its record, or read as another, holds */, which would end the comment of its line that names it";
@@ -1111,7 +1115,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 31> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 33> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1124,6 +1128,8 @@ std::span<Type const *const> Types() {
 	                                                &LauncherType(),
 	                                                &IsolatedType(),
 	                                                &TerrainType(),
+	                                                &AreaType(),
+	                                                &HeightmapTerrainType(),
 	                                                &PlacementType(),
 	                                                &ConfigType(),
 	                                                &AtmoType(),

@@ -258,7 +258,6 @@ TextCensus CountText(fs::path const &folder) {
 }
 
 std::string CensusText(TextCensus const &census) {
-	constexpr std::size_t shown{8};
 	std::string text{"kind\tfiles\trecords\twords left as text\tfiles whose lines differ\n"};
 	std::size_t words{0};
 	for (auto const &[kind, counts] : census) {
@@ -267,7 +266,7 @@ std::string CensusText(TextCensus const &census) {
 		for (auto const &[statement, count] : counts.left)
 			left.emplace_back(count, statement);
 		std::ranges::sort(left, std::ranges::greater{});
-		for (auto const &[count, statement] : left | std::views::take(shown))
+		for (auto const &[count, statement] : left)
 			text += std::format("\t{}\t{}\n", count, statement);
 		words += counts.words;
 	}
