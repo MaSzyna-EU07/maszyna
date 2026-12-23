@@ -469,15 +469,26 @@ bool physics::Vehicle::fieldShuntButtonCloses() const
 	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
 }
 
-bool physics::Vehicle::FieldShuntButtonWanted() const
+physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep() const
 {
-	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed())
+	using enum FieldShuntButton::Step;
+	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed() ||
+	    shuntRelay.IsBlocked() || MPTRelay[0].Iup <= 0.0 || std::abs(Vel) < MPTRelay[0].Iup)
 	{
-		return false;
+		return none;
 	}
-	// the AI goes back to the button only from the last position, once it can't notch further
-	return mainCtrlPos == MainCtrlPosNo && MainCtrlPosNo > fieldShuntButton.config.lastPosition && false == shuntRelay.IsBlocked() && MPTRelay[0].Iup > 0.0 &&
-	       std::abs(Vel) >= MPTRelay[0].Iup;
+	if (mainCtrlPos > fieldShuntButton.config.lastPosition)
+	{
+		// back to the button only from the last position, once he can't notch further
+		return mainCtrlPos == MainCtrlPosNo ? notchBack : none;
+	}
+	if (mainCtrlPos < fieldShuntButton.config.firstPosition)
+	{
+		return none;
+	}
+	// with the engine still at the revolutions of a higher position the generator gives more than the position's voltage,
+	// and the motors shunted then would take the current the relay picks up at
+	return 60.0 * enrot <= DElist[mainCtrlPos].RPM + DieselGenerator::raiseSpeedBand ? press : wait;
 }
 
 bool physics::Vehicle::IsScndCtrlLockedByMainCtrl() const

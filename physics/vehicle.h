@@ -790,9 +790,10 @@ class Vehicle
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
 	// the driver's button of the field shunting, ShuntButtonFirst and ShuntButtonLast (physics/components/fieldshuntbutton.h)
 	FieldShuntButton const &ShuntButton() const { return fieldShuntButton; }
-	// whether the AI, notching up, would shunt the field with the button now: the field full, the speed at the one of the
-	// first row of MotorParamTable (Iup), the current relay released, the master controller on its last position
-	bool FieldShuntButtonWanted() const;
+	// what a driver notching up does about the button next, the field full at the speed of the first row of MotorParamTable
+	// (Iup) with the current relay released: from the last position of the master controller back to the button's, there
+	// the button once the engine is down to the revolutions of the position, and nothing else
+	FieldShuntButton::Step FieldShuntButtonStep() const;
 	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
 	DieselGenerator const &Generator() const { return dieselGenerator; }
 	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff

@@ -35,7 +35,7 @@ BuffCoupl. CType=Screw AllowedFlag=35
 // sprzeg srubowy, czolownica przystosowana do sprzegu centralnego (A, K 111); sztywnosci i sily zderzakow - brak w zrodlach:
 // zostaja z dotychczasowego pliku gry
 
-Cntrl. BrakeSystem=Pneumatic BCPN=6 BrakeDelays=GP BrakeHandle=FV4a LocBrakeHandle=FD1 LocalBrake=PneumaticBrake ASB=Manual MCPN=11 SCPN=1 AutoRelay=No CoupledCtrl=No ManualBrake=Yes ConverterStart=Automatic
+Cntrl. BrakeSystem=Pneumatic BCPN=6 BrakeDelays=GP BrakeHandle=FV4a LocBrakeHandle=FD1 LocalBrake=PneumaticBrake ASB=Manual MCPN=11 SCPN=1 AutoRelay=No CoupledCtrl=No ManualBrake=Yes OilStart=Mixed WaterStart=Battery ConverterStart=Automatic
 -1 0.70 -1 15 Pneumatic
  0 0.50 -1 9 Pneumatic
  1 0.45 -1 9 Pneumatic
@@ -48,12 +48,17 @@ Cntrl. BrakeSystem=Pneumatic BCPN=6 BrakeDelays=GP BrakeHandle=FV4a LocBrakeHand
 // nagle; MCPN 11 (A); SCPN 1 - jeden stopien bocznikowania 28,5 % (A); AutoRelay=No - bocznikowanie przyciskiem PBL/PBP
 // maszynisty (ShuntButtonFirst/Last, PB przez ShuntCurrentBlock/Release - linia Engine:); pozycja H nastawnika = hamulec
 // dodatkowy - brak odpowiednika w MaSzynie
+// OilStart=Mixed, WaterStart=Battery - jak w dotychczasowych plikach gry (nie ze zrodel): pompa oleju z przelacznika albo
+// sama przy rozruchu, pompa wody pracuje od zalaczenia baterii - kabina nie ma jej przelacznika, a bez tych kluczy obie
+// pompy bylyby reczne i podgrzewacz wody zalaczony bez pompy ulegalby uszkodzeniu
 
-Security: AwareSystem=Passive AwareDelay=6.5 AwareMinSpeed=0 SoundSignalDelay=0 EmergencyBrakeDelay=0 AwareOffInShuntMode=Yes RadioStop=Yes
+Security: AwareSystem=Passive AwareDelay=6.5 AwareMinSpeed=0 SoundSignalDelay=0 EmergencyBrakeDelay=0 MaxHoldTime=100000 AwareOffInShuntMode=Yes RadioStop=Yes
 // czuwak BIERNY WNC-5 (A, K 10, 128; S 35-36): przycisk/pedal trzymany; puszczony dluzej niz 5-8 s przy nawrotniku w P lub T ->
 // zawor czuwaka ZC wypuszcza PG (hamowanie nagle), PBC odpada -> bieg jalowy (SecurityEngineIdle) i zdjecie wzbudzenia
 // (SecurityExcitationOff); bez sygnalu ostrzegawczego. W 0 nawrotnika ZC i PBC zasilane przez K11-K12 - czuwak zbedny,
 // w zakresie manewrowym (PJM) takze (AwareOffInShuntMode). RadioStop - wyposazenie dodane pozniej (radiotelefon), nie z ksiazki.
+// MaxHoldTime=100000 tylko dla starszego exe: nie zna ono Passive (czuwaka wtedy nie ma), ale liczy przycisk trzymany dluzej
+// niz MaxHoldTime (domyslnie 1,5 s) i przy zerowych opoznieniach hamowaloby nagle; czuwak bierny tego klucza nie czyta
 // Lokomotywy z dorobionym czuwakiem aktywnym (CA): AwareSystem=Active AwareDelay=60 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5
 
 Engine: EngineType=DieselElectric Trans=17:75 TransEff=0.97 Volt=800 WindingRes=0.0522 nmax=36.67 Ftmax=228052 Flat=0 Vhyp=11.0 Vadd=1.36 Cr=1.284 RelayType=0 ShuntMode=1 ShuntCurrentBlock=272 ShuntCurrentRelease=180 ShuntButtonFirst=6 ShuntButtonLast=7 GenExcitationTime=0 GenFieldTime=0.45 LoadRegulatorTime=10 FuelSFC=224 FuelIdle=9.7 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=3.0 GovernorTi=1.2 RackTime=0.12 GeneratorEff=0.92 AuxiliaryPower=13.0 AuxiliaryCubicPower=29.3 CompressorShaftPower=26.1 CompressorIdleShare=0 TurboTime=0 BoostRatio=1.0 CrankingRpm=127 CrankingTime=1.0 SmokeDelay=3.5 SecurityExcitationOff=Yes SecurityEngineIdle=Yes PoweredAxlesEmergency=2 AIM=1.0 WaterCoolingTemperature=80 WaterCoolingOffTemperature=70 WaterMaxTemperature=85 WaterMinTemperature=35 OilMinTemperature=25 OilMaxTemperature=90 WaterCoolingFanSpeed=1.0 NominalCoolingPower=588 HeaterMinTemperature=56 HeaterMaxTemperature=60 OilMinPressure=0.147 OilMaxPressure=0.6

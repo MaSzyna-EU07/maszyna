@@ -33,6 +33,15 @@ class FieldShuntButton
 	};
 	Config config;
 
+	// what a driver notching up does about the button next (physics::Vehicle::FieldShuntButtonStep())
+	enum class Step
+	{
+		none, // nothing: he notches up
+		notchBack, // the master controller back to the button's last position
+		wait, // on a position of the button, until the engine is down to its revolutions
+		press, // the button
+	};
+
 	// whether the vehicle has the button
 	bool Enabled() const { return config.firstPosition > 0 && config.lastPosition >= config.firstPosition; }
 	// whether the definition names a button it can't have: a position of 0 or less, or the last under the first

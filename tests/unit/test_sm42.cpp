@@ -16,6 +16,7 @@
 #include "physics/components/fieldshuntbutton.h"
 #include "simulation/simulationsnapshot.h"
 #include "simulation/simulationsnapshotmover.h"
+#include "vehicle/handover.h"
 
 // the SM42 (Fablok 6D) of dynamic/pkp/sm42_v1 as this branch proposes it for the SVN: docs/sm42_v1/sm42.fiz itself, read
 // by the parser of the game, against its physics model (S. Bolewski, E. Kowalczyk, "Lokomotywy spalinowe serii SM42", the
@@ -145,7 +146,7 @@ TEST_CASE("sm42_v1: the button shunts the field on positions 6 and 7 only, and t
 	// on 11 the button does nothing: its circuit goes through the contacts G13-G14 of positions 6 and 7
 	CHECK_FALSE(loco->IncScndCtrl(1));
 	CHECK(loco->ScndCtrlPos() == 0);
-	CHECK(loco->FieldShuntButtonWanted());
+	CHECK(loco->FieldShuntButtonStep() == physics::FieldShuntButton::Step::notchBack);
 	for (int i = 0; i < 10 && loco->MainCtrlPos() > 7; ++i) {
 		loco->DecMainCtrl(1);
 	}
@@ -153,7 +154,7 @@ TEST_CASE("sm42_v1: the button shunts the field on positions 6 and 7 only, and t
 	hold(driven, 40.0, 1.0);
 	REQUIRE(loco->IncScndCtrl(1));
 	CHECK(loco->ScndCtrlPos() == 1);
-	CHECK_FALSE(loco->FieldShuntButtonWanted());
+	CHECK(loco->FieldShuntButtonStep() == physics::FieldShuntButton::Step::none);
 	test::NotchUpHeld(driven, 11, 40.0);
 	hold(driven, 40.0, 60.0);
 	auto const shunted{loco->Ft() / 1000.0};
@@ -187,6 +188,107 @@ TEST_CASE("sm42_v1: the current relay PB takes the field back to full and keeps 
 	// over 180 A the relay stays picked up: the button can't shunt
 	CHECK_FALSE(loco->IncScndCtrl(1));
 	CHECK(loco->ScndCtrlPos() == 0);
+}
+
+// the review of #1157: from 11 at the speed of the shunting the engine still turns at 1000 rpm when the controller is back on
+// 7 (712 rpm), the generator gives 40 % over the voltage of the position, and the button pressed in that very step takes
+// the motors over the 272 A of PB. the steps of FieldShuntButtonStep() wait for the engine first
+TEST_CASE("sm42_v1: from 11 at 33 km/h the button pressed at once trips PB, pressed by the driver's steps it doesn't") {
+	using enum physics::FieldShuntButton::Step;
+	for (double const step : {0.01, 0.05, 0.2}) {
+		for (bool const atOnce : {true, false}) {
+			CAPTURE(step);
+			CAPTURE(atOnce);
+			vehicle loco{definition::source(sm42_fiz), 33.0, "sm42", 1};
+			auto const driven{test::driving(loco)};
+			make_ready(driven);
+			hold(driven, 33.0, 20.0);
+			test::NotchUpHeld(driven, 11, 33.0);
+			hold(driven, 33.0, 40.0);
+			auto tripped{false};
+			auto most{0.0};
+			auto const run{[&loco, &driven, &tripped, &most, step](double const Seconds) {
+				for (int i = 0; i < static_cast<int>(std::lround(Seconds / step)); ++i) {
+					loco->SetSpeedForTest(33.0);
+					driven.run(step, test::heldTrack);
+					tripped = tripped || loco->ShuntRelay().IsBlocked();
+					most = std::max(most, loco->Im / 4.0);
+				}
+			}};
+			REQUIRE(loco->FieldShuntButtonStep() == notchBack);
+			while (loco->MainCtrlPos() > 7 && loco->DecMainCtrl(1)) {
+				// all work is done in the condition loop
+			}
+			REQUIRE(loco->MainCtrlPos() == 7);
+			// the engine at 1000 rpm: not yet
+			CHECK(loco->FieldShuntButtonStep() == wait);
+			if (atOnce) {
+				REQUIRE(loco->IncScndCtrl(1));
+				run(2.0);
+				// PB picked up and put the full field back; with it the current is under the 180 A it drops out at
+				CHECK(loco->ScndCtrlPos() == 0);
+				continue;
+			}
+			auto waited{0.0};
+			while (loco->FieldShuntButtonStep() == wait && waited < 20.0) {
+				run(step);
+				waited += step;
+			}
+			MESSAGE("step ", step, " s: the button after ", waited, " s at ", 60.0 * loco->enrot, " rpm");
+			REQUIRE(loco->FieldShuntButtonStep() == press);
+			CHECK(60.0 * loco->enrot <= 712.0 + physics::DieselGenerator::raiseSpeedBand);
+			REQUIRE(loco->IncScndCtrl(1));
+			CHECK(loco->FieldShuntButtonStep() == none);
+			run(5.0);
+			// back up to 11, a position a second, and on
+			for (int i = 0; i < 4; ++i) {
+				loco->IncMainCtrl(1);
+				run(1.0);
+			}
+			run(60.0);
+			MESSAGE("step ", step, " s: up to ", most, " A a motor, ", loco->Im / 4.0, " A and ", loco->Ft() / 1000.0, " kN on 11 shunted");
+			CHECK_FALSE(tripped);
+			CHECK(most < 272.0);
+			CHECK(loco->MainCtrlPos() == 11);
+			CHECK(loco->ScndCtrlPos() == 1);
+		}
+	}
+}
+
+TEST_CASE("sm42_v1: the driver's steps of the button, by the position and the speed") {
+	using enum physics::FieldShuntButton::Step;
+	vehicle loco{definition::source(sm42_fiz), 40.0, "sm42", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	hold(driven, 40.0, 20.0);
+	// notching up through 6 at the speed of the shunting: the engine under the revolutions of the position, the button at once
+	test::NotchUpHeld(driven, 5, 40.0);
+	CHECK(loco->FieldShuntButtonStep() == none);
+	loco->IncMainCtrl(1);
+	CHECK(loco->FieldShuntButtonStep() == press);
+	// between the button's positions and the last one he notches on
+	test::NotchUpHeld(driven, 9, 40.0);
+	CHECK(loco->FieldShuntButtonStep() == none);
+	test::NotchUpHeld(driven, 11, 40.0);
+	CHECK(loco->FieldShuntButtonStep() == notchBack);
+	// under the speed of the shunting, nothing
+	hold(driven, 30.0, 5.0);
+	CHECK(loco->FieldShuntButtonStep() == none);
+	hold(driven, 40.0, 5.0);
+	CHECK(loco->FieldShuntButtonStep() == notchBack);
+}
+
+TEST_CASE("sm42_v1: handed over by the AI, the passive vigilance device is let go") {
+	vehicle loco{definition::source(sm42_fiz), 0.0, "sm42", 1};
+	auto &security{loco->SecuritySystem};
+	// as TController::control_security_system() holds it
+	security.acknowledge_press();
+	REQUIRE(security.is_pressed());
+	handover::release_ai_controls(loco.physics(), loco.physics());
+	CHECK_FALSE(security.is_pressed());
+	// not held by the AI, nothing to let go
+	handover::release_ai_controls(loco.physics(), loco.physics());
+	CHECK_FALSE(security.is_pressed());
 }
 
 TEST_CASE("sm42_v1: the passive vigilance device let go brakes after 6.5 s, the engine idling and the excitation off") {
@@ -328,6 +430,21 @@ TEST_CASE("sm42_v1: what the new keys need is told in the log") {
 		test::log_capture log;
 		vehicle loco{definition::source(test::FizChanged(folder, sm42_fiz, "relays.fiz", {{"AutoRelay=No", "AutoRelay=Yes"}})), 0.0, "sm42", 1};
 		CHECK(test::Logged(log, "with AutoRelay=No only"));
+		CHECK_FALSE(loco->ShuntButton().Enabled());
+	}
+	{
+		// the button with the master controller setting the shunting
+		test::log_capture log;
+		vehicle loco{definition::source(test::FizChanged(folder, sm42_fiz, "coupled.fiz", {{"CoupledCtrl=No", "CoupledCtrl=Yes"}})), 0.0, "sm42", 1};
+		CHECK(test::Logged(log, "ShuntButtonFirst: with CoupledCtrl=Yes"));
+		CHECK_FALSE(loco->ShuntButton().Enabled());
+	}
+	{
+		// a share of the field which isn't one
+		test::log_capture log;
+		vehicle loco{definition::source(test::FizChanged(folder, sm42_fiz, "share.fiz", {{"FieldShare1=0.285", "FieldShare1=1.5"}})), 0.0, "sm42", 1};
+		CHECK(test::Logged(log, "DEMotor: FieldShare1=1.5"));
+		CHECK(loco->Generator().FieldShare(1) == doctest::Approx(1.0));
 	}
 	{
 		// a motor without its resistance: the balance takes MotorParamTable
@@ -396,4 +513,3 @@ TEST_CASE("sm42 generator: the shunted table where the position has one, its own
 	in.shunted = true;
 	CHECK(generator.Update(in).voltage == doctest::Approx(150.0));
 }
-

@@ -1682,6 +1682,14 @@ void physics::Vehicle::completeFieldShuntButton()
 	{
 		// the relays set the shunting: the driver's button has no part then
 		WriteLog("ShuntButtonFirst: the button of the shunting is the driver's, with AutoRelay=No only; the relays shunt the field");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (CoupledCtrl)
+	{
+		WriteLog("ShuntButtonFirst: with CoupledCtrl=Yes the master controller sets the shunting, the vehicle has no button of the shunting");
+		fieldShuntButton.config = {};
+		return;
 	}
 	if (scndCtrlPosNo <= 0)
 	{

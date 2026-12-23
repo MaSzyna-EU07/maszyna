@@ -1390,9 +1390,14 @@ void physics::Vehicle::LoadFIZ_DEMotor(std::string const &line)
 	for (int stage = 1; stage <= 4; ++stage)
 	{
 		auto share{0.0};
-		extract_value(share, std::format("FieldShare{}", stage), line, "");
+		auto const key{std::format("FieldShare{}", stage)};
+		auto const given{extract_value(share, key, line, "")};
 		if (share <= 0.0 || share > 1.0)
 		{
+			if (given)
+			{
+				WriteLog(std::format("DEMotor: {}={} isn't a share of the current over 0 and up to 1, the field has no stage from it on", key, share));
+			}
 			break;
 		}
 		config.fieldShares.emplace_back(share);

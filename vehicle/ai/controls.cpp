@@ -134,6 +134,28 @@ bool trainBrakeActs( physics::Vehicle const &Vehicle, double const Working )
             Working );
 }
 
+// the field shunted by the driver's button (ShuntButtonFirst), as the SM42's: the controller back to the last position the
+// button works on, the button pressed at a later reaction, once the engine is down to the revolutions of that position
+// (pressed at once, the motors would take the current its relay picks up at), and notched up again from there. returns
+// whether the step was the button's
+bool shuntByButton(physics::Vehicle &Controlling) {
+	using enum physics::FieldShuntButton::Step;
+	switch (Controlling.FieldShuntButtonStep()) {
+	case notchBack:
+		while (Controlling.MainCtrlPos() > Controlling.ShuntButton().config.lastPosition && Controlling.DecMainCtrl(1)) {
+			// all work is done in the condition loop
+		}
+		return true;
+	case wait:
+		return true;
+	case press:
+		Controlling.IncScndCtrl(1);
+		return true;
+	default:
+		return false;
+	}
+}
+
 } // namespace
 
 // whether the AI brakes the consist as a light engine, with the independent brake of the occupied vehicle, rather than with
@@ -658,13 +680,8 @@ bool TController::IncSpeed()
         // nor further up once the current of the motor groups is near the setting of their overcurrent relays (ai_notching)
         if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press) &&
             motorAmmeter.advice() == ai_notching::step::up) {
-			if (mvControlling->FieldShuntButtonWanted()) {
-				// the field shunted by the driver's button (ShuntButtonFirst), as the SM42's: the controller back to the
-				// last position the button works on, the button pressed, and notched up again from there
-				while (mvControlling->MainCtrlPos() > mvControlling->ShuntButton().config.lastPosition && mvControlling->DecMainCtrl(1)) {
-					// all work is done in the condition loop
-				}
-				OK = mvControlling->IncScndCtrl(1);
+			if (shuntByButton(*mvControlling)) {
+				OK = true;
 				break;
 			}
 			// youBy polecił dodać 2012-09-08 v367

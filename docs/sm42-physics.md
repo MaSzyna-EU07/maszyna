@@ -17,7 +17,7 @@ same kind of traction motor, so it is driven by those parts. What the SM42 has t
 - **the engine idling while the security system brakes** (`SecurityEngineIdle`).
 
 Every part is switched on by new, optional keys and sections of the `.fiz`. Without them a vehicle is read and runs exactly as
-before: the whole unit-test suite, the golden traces of every vehicle included, passes unchanged (3536/3536).
+before: the whole unit-test suite, the golden traces of every vehicle included, passes unchanged.
 
 The data for the game's own SM42 (`dynamic/pkp/sm42_v1` in the SVN) is [`docs/sm42_v1/sm42.fiz`](sm42_v1/sm42.fiz). The unit
 test `tests/unit/test_sm42.cpp` reads that very file through the parser of the game.
@@ -55,6 +55,7 @@ All optional. Without them the code does what it did before.
   in this balance. The reader of the keys is the one of `TractionMotor:` (`physics::fiz::ReadSeriesMotor()`), so the two
   read alike. Without a curve or a `Resistance` the log says so and the balance keeps `MotorParamTable`; without `DEGenUI:`
   the log says the motor isn't read for anything; with fewer shares than `SCPN` stages, the further stages keep the last.
+  A share of 0 or less, or over 1, is named in the log and ends the stages.
 - `DEGenUIShunt:` ... `END-DGUS`: rows as those of `DEGenUI:`, the characteristic of the generator with the field of the
   motors shunted (`ScndCtrlPos` over 0). A position without rows keeps its own table; running on part of the motors the
   table of `DEGenUIEmergency:` goes first (there is no shunting then anyway). The field of the generator goes from one table
@@ -64,11 +65,14 @@ All optional. Without them the code does what it did before.
   `ShuntCurrentBlock`/`ShuntCurrentRelease` is released, and not running on part of the motors. Closed, the contactors hold
   on any position. With `ShuntCurrentBlock`, the relay picks up at that current of a motor and takes the field back to full;
   it drops out at `ShuntCurrentRelease`. A last position under the first, a position of 0, the keys with `AutoRelay` other
-  than `No`, or a vehicle without `SCPN`: the log says so (the malformed pair leaves no button).
+  than `No` or with `CoupledCtrl=Yes`: the log says so and the vehicle has no button, it shunts as without the keys. A
+  vehicle without `SCPN`: the log says the button closes nothing.
 - `Security:` `AwareSystem=Passive`: a device held pressed. Let go with the reverser out of neutral, it counts whatever the
   speed, and over `AwareDelay` it alarms; `SoundSignalDelay` and `EmergencyBrakeDelay` follow as for the active one (the
   SM42's: 0 and 0, it brakes at once). In neutral it resets, an alarm included, as the SM42's is fed past the button
-  there. Pressed again it acknowledges an alarm. `MaxHoldTime` doesn't apply: it is meant to be held.
+  there. Pressed again it acknowledges an alarm. `MaxHoldTime` doesn't apply: it is meant to be held. In the cab the press
+  is taken with the reverser in neutral as well (an active device takes it only with a direction set), so a driver who
+  holds the button and then sets the reverser isn't braked.
 - `Engine:` `SecurityEngineIdle=Yes`: while the security system brakes, the engine is held at the revolutions of position 0
   (`dieselEngineHeldIdle()`), as the relay PBC of the SM42 cuts the solenoids of its governor. `SecurityExcitationOff=Yes`
   of #711 takes the excitation as before.
@@ -81,17 +85,24 @@ All optional. Without them the code does what it did before.
   `RelayType=3` (it is written for any vehicle with `ShuntCurrentBlock`).
 - The AI:
   - with `AwareSystem=Passive` it holds the vigilance device pressed all the time it drives
-    (`TController::control_security_system`), and `SecuritySystemReset()` doesn't let it go;
+    (`TController::control_security_system`), and `SecuritySystemReset()` doesn't let it go. Only the AI: with a person
+    driving the controller gives its hints but doesn't touch the device, and when a person takes the vehicle over the AI's
+    hold is let go (`handover::release_ai_controls()`), so he has `AwareDelay` to press it;
   - with the button of the shunting, once on the last position at the speed of `Iup` of the first row of
     `MotorParamTable` (the SM42: the book's 33 km/h) with the current relay released, it takes the controller back to the
-    button's last position, presses it and notches up again (`Vehicle::FieldShuntButtonWanted()`). Nothing else reads that
-    column with `AutoRelay=No`.
+    button's last position, waits there until the engine is down to the revolutions of that position (within 20 rpm; the
+    SM42's takes about 4 s from 1000 to 712 rpm), presses the button and notches up again
+    (`Vehicle::FieldShuntButtonStep()`). Pressed at once, with the engine still at the revolutions of the last position,
+    the generator gives 40 % over the voltage of position 7 and the motors take about 300 A: the relay PB (272 A) would put
+    the full field back. On a position of the button at that speed anyway, it presses the button before notching on.
+    Nothing else reads that column with `AutoRelay=No`.
 
 ## The SM42 against its model and its sources
 
 The unit-test rig: the parser of the game, `physics::Vehicle`, steps of 0.01 s, the speed held as on a roller rig, all the
 auxiliaries of the engine driven (as in the book's test of p. 321). "Present" is `dynamic/pkp/sm42_v1/6d1.fiz` of the game
-data (`tests/unit/data/fiz/sm42_v1/6d1.json`) driven the same way; it doesn't shunt (its relays stay at the full field).
+data (`tests/unit/data/fiz/sm42_v1/6d1.json`) driven the same way, with its full field: the button of its shunting isn't
+pressed.
 
 | | present `.fiz` | this PR | the model | the sources |
 |---|---|---|---|---|
@@ -113,16 +124,22 @@ The force on 11 is within 2.5 % of the model from 5 to 80 km/h with the full fie
 
 - **The shunting is the driver's.** At about 33 km/h on 11 (the book, p. 19; L 67) the controller goes back to 6 or 7, the
   button (the second controller, `scndctrl:` of the cab, `zbijacz04`) is pressed and the controller goes back to 11; the
-  lamp LS2 (`i-scnd1:`) lights. On 8 to 11 the button does nothing. The present file shunts by itself, or rather doesn't:
-  its relays never leave the full field, so it pulls more than this one at 40 km/h with the full field (42.7 kN against
-  27.8), and less than the book's characteristic with the shunting there was meant to give.
+  lamp LS2 (`i-scnd1:`) lights. On 8 to 11 the button does nothing. The present file has the same button (`AutoRelay=No`,
+  `SCPN=1`) and no relays: there the driver shunts on any position, with no relay PB to take the field back. Pressed right
+  after the controller comes back from 11, with the engine still running down, the button trips PB (about 300 A a motor
+  at 33 km/h, at steps of 0.01 s); from half a second later it doesn't (260 A).
 - **Shunted too early, the relay PB takes the field back.** On 7 at 10 km/h the motors take 208 A; shunted they would take
   310 A, and PB picks up at 272 A and puts the full field back within a step. Until the current falls under 180 A the
   button can't shunt again.
-- **Up to 30 km/h it pulls 3 to 18 % more than the present file**, the standing current about the same (1859 against
-  1837 A); over 30 km/h with the full field less, and shunted 20 to 25 % less than the present full field: the present file
-  has more power at speed than the engine of the book gives (588 kW, 478 kW at the terminals of the generator with its own
-  needs).
+- **Up to 12.5 km/h it pulls more than the present file** (18 % at 5 km/h, 6 % at 10.2, 3 % at 12.5), the standing current
+  about the same (1859 against 1837 A); from 20 km/h less (4 % at 20 km/h, 10 % at 30), and shunted 19 to 22 % less than
+  the present full field at 40 to 60 km/h: the present file has more power at speed than the engine of the book gives
+  (588 kW, 478 kW at the terminals of the generator with its own needs).
+- **It brakes harder.** The force on the blocks at the full cylinder pressure is about 589 kN, against about 373 kN of the
+  present `6d.fiz` and `6d1.fiz` (58 % more) and about 578 kN of `6da.fiz` and the files including it, whose `MaxBP` is
+  6.2 bar (about the same): eight 9" cylinders at 3.92 bar with the rigging of 5.23 and the efficiency 0.965 (`BCN`, `BCR`,
+  `MaxBP`, `BCM`, `BRE`, less the springs `BCS`), where the present files have four at 4.0 or 6.2 bar with 6.68 and 0.85.
+  The stopping distances and the AI's braking with it aren't measured yet (see the tests).
 - **The vigilance device is held, not acknowledged.** Let go with the reverser in P or T, after 6.5 s the brake pipe is
   vented at once, the engine goes to idling and the excitation off; pressed again it lets the brake be released. In neutral,
   and in the shunt mode (`AwareOffInShuntMode`, #275), it isn't needed. On the keyboard this is the vigilance key held down
@@ -151,6 +168,11 @@ The force on 11 is within 2.5 % of the model from 5 to 80 km/h with the full fie
 - **The shunting contactors** go out here when the line contactors open (the controller at 0, the reverser to neutral);
   on the locomotive from nr 853 they hold as long as the relay PPR is fed. A driver notching up from 0 again finds the
   field full; on the locomotive he would find it shunted.
+- **In multiple** the relay PB of each locomotive sets only its own stage of shunting. When that of one picks up, the
+  other stays shunted until a controller is moved next: the stage of the leading one then goes to both, so a field PB took
+  back in the leading one goes to full in the other too, and a locomotive whose own PB picked up gets the shunting of the
+  leading one back at that notch, on any position, where on the locomotive its contactors would stay open until the button
+  on 6 or 7. The stage goes between the vehicles as it did before this branch; the button and PB aren't in that path.
 - **`MotorParamTable`** stays for a build without `DEMotor:` and for the shunt mode (`ShuntMode`, the PJM range), whose force
   is the older way of the vehicle, as with the SM31 and the ST43.
 
@@ -166,12 +188,24 @@ The force on 11 is within 2.5 % of the model from 5 to 80 km/h with the full fie
 ## The `.fiz` and the `.mmd` for the SVN
 
 `dynamic/pkp/sm42_v1` takes `docs/sm42_v1/sm42.fiz` for `6d.fiz`, `6d1.fiz`, `6da.fiz` and the other files of the SM42 which
-include or copy it, once a build with this branch is out; an older build reads it without errors but ignores the new keys
-and sections and drives it by `WWList`, `Ftmax`, `Vhyp`, `Vadd`, `Cr` and `MotorParamTable`. From the present files keep:
+include or copy it, **once a build with this branch is out, not before**. An older build reads the file without errors,
+ignores the new keys and sections and drives it by `WWList`, `Ftmax`, `Vhyp`, `Vadd`, `Cr` and `MotorParamTable`, but it
+doesn't know `AwareSystem=Passive`: the SM42 has no vigilance device there. (It would also count the button held over
+`MaxHoldTime`, 1.5 s by default, and with the file's delays of 0 vent the brake pipe at once; the file has
+`MaxHoldTime=100000` for that build only, the passive device doesn't read it.) From the present files keep:
 
 - the line `BuffCoupl.` with its stiffnesses and forces (`kB`, `DmaxB`, `FmaxB`, `kC`, `DmaxC`, `FmaxC`, `beta`): no source of
   this work gives them, and the new file has only `CType=Screw AllowedFlag=35`;
+- the mass of the files which give another: `6d.fiz.inc` takes `M` as its first parameter, 72000 kg in `6da.fiz` and the
+  five files including it, where the new file has the 74000 kg of the book for all;
 - the lists of the lights, the `TurboPos:` of the sound and any line the new file doesn't have.
+
+Don't keep the second parameter of `6d.fiz.inc`, `MaxBP` (6.2 bar in `6da.fiz`): with the eight cylinders of the new file
+it would give about 967 kN on the blocks. The 3.92 bar of the new file is for all.
+
+`OilStart=Mixed WaterStart=Battery` of the present files are in the new one as they were (they aren't from the sources):
+without them both pumps would be manual, the cab has no switch of the water pump, and the water heater switched on with
+that pump off is damaged for good.
 
 The `.mmd` files (`6d.mmd`, `6d1.mmd`, `6da.mmd`, `6da2.mmd.inc` and the ones including them) need **no change** to work:
 
@@ -186,10 +220,15 @@ Optional: a lamp of PB, and a sound for the shunting contactors, have no entries
 
 ## Tests
 
-`tests/unit/test_sm42.cpp`, 13 cases on `docs/sm42_v1/sm42.fiz` read by the parser of the game: the file and every part of
+`tests/unit/test_sm42.cpp`, 16 cases on `docs/sm42_v1/sm42.fiz` read by the parser of the game: the file and every part of
 it; the force and the current on 11 at 10.2, 12.5, 20 and 30 km/h against the model and the books; the short circuit
 standing; the button on 6 and 7 only and the field shunted up to 11; the relay PB taking the field back and holding the
-button off; the passive device braking 6.5 s after it is let go with the engine idling and the excitation off, and needing
-no hand in neutral; two motors; the steps of 0.05 and 0.1 s against 0.01 s; a snapshot with the generator on its shunted
-table; what the new keys need told in the log; the button and the tables of the generator by themselves.
-Built with GCC 13 on Linux, the whole suite 3536/3536.
+button off; from 11 at 33 km/h the button pressed at once tripping PB and pressed by the driver's steps not (steps of
+0.01, 0.05 and 0.2 s; up to 262 A a motor back on 11); those steps by the position and the speed; the AI's hold of the
+passive device let go at a handover; the passive device braking 6.5 s after it is let go with the engine idling and the
+excitation off, and needing no hand in neutral; two motors; the steps of 0.05 and 0.1 s against 0.01 s; a snapshot with
+the generator on its shunted table; what the new keys need told in the log; the button and the tables of the generator by
+themselves. The controller of the AI and the commands of the cab aren't in the unit tests: that the AI alone holds the
+device, and that the cab takes the press in neutral, is read in the code, not run.
+The first commit built with GCC 13 on Linux, the whole suite 3536/3536 before its last rename; with the changes of the
+review, the game and the whole suite with MSVC 19.52 on Windows, 3555/3555.
