@@ -69,8 +69,8 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 		m_original.push_back(document.ShownName(value));
 	m_values = m_original;
 	// as many values as the template has parameters
-	if (auto const &info{document.Prefabs().Template(entry.file)}; info.definition.has_value() && m_values.size() < info.definition->parameters)
-		m_values.resize(info.definition->parameters);
+	if (auto const &info{document.Prefabs().Template(entry.file)}; info.definition.has_value() && m_values.size() < info.parameters.size())
+		m_values.resize(info.parameters.size());
 }
 
 void PrefabView::Select(Document const &document, std::string_view const file) {
@@ -181,10 +181,12 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 	}
 	auto const &entry{document.Prefabs().Instances()[*m_selected]};
 	auto const &info{document.Prefabs().Template(entry.file)};
-	std::optional<ViewStatus> status;
 	ImGui::BeginDisabled(false == Pending());
-	if (ImGui::Button("Apply"))
-		status = Apply(document);
+	if (ImGui::Button("Apply")) {
+		ImGui::EndDisabled();
+		// the run changed: the index of the prefabs, which entry and info are of, is made anew
+		return Apply(document);
+	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel"))
 		m_values = m_original;
@@ -204,7 +206,7 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 		preview(info);
 		drawPreview(info, bottom);
 	}
-	return status;
+	return std::nullopt;
 }
 
 void PrefabView::drawParameters(TemplateInfo const &info) {

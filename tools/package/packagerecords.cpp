@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packagerecords.h"
+#include "tools/package/packageevents.h"
 
 #include <algorithm>
 #include <charconv>
@@ -110,7 +111,7 @@ std::optional<std::size_t> statementEnd(std::string_view const text, std::size_t
 		for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true)) {
 			// a word cut by the end of the window is read again with a larger one
 			if (token == last && (part.size() == text.size() - begin || static_cast<std::size_t>(parser.TokenEnd()) < part.size()))
-				return begin + static_cast<std::size_t>(parser.TokenEnd());
+				return begin + WordEnd(part, static_cast<std::size_t>(parser.TokenBegin()), static_cast<std::size_t>(parser.TokenEnd()));
 		}
 		if (part.size() == text.size() - begin)
 			return std::nullopt;

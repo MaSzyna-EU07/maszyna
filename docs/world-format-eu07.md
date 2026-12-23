@@ -2062,7 +2062,9 @@ it reads and writes exactly what the game does. It is built with the game on Win
   directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
   form of the parameters of its template, each with its value and where the template uses it (the lines with
   its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
-  only, with the text it expands to; applied, the directive is written again with the values, one space between its words.
+  only, with the text it expands to; applied, the directive is written again with the values, one space between its words. A
+  value with a break, a quote or a comment anywhere in it, or the word `end`, is refused. A template which includes another one
+  gets no definition when it is made from its file (no maker of the nested ones is given), only from the store of the prefabs.
 - **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
   (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
   them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
@@ -2070,15 +2072,21 @@ it reads and writes exactly what the game does. It is built with the game on Win
   so a new type needs nothing of the tool: the form of the record (the type's forms, changed keeping the fields of the same name),
   each field by its kind (a text, a name, a number with its unit, range and help, an integer, a flag, a choice of its words), the
   optional ones with a box for being there, the lists with buttons to add and take away, the groups as nodes, a list of vertices
-  as a table of a row a vertex and a column a number, and in each field which may hold one the slot of a prefab: a parameter
-  (`(pN)`) or a text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
+  as a table of a row a vertex and a column a number, and a slot of a prefab the record holds: a parameter (`(pN)`) or a text of
+  words and parameters (`ev_(p1)_a`), shown and edited but not offered in a record of a package, which no instance gives values
+  (offered in a record of a template). The lead (the comments ahead of the statement) is a box of its own; it takes white space
+  and closed comments only, a `//` comment given its line end.
   The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
   by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
   another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their
-  words. Its statement (`Statement()`) is shown, read only. Applied, the statement of the fields replaces the bytes of the record
-  alone in its run (its lead and statement, found again in the text by the end word of its statement), a new one goes into the last
-  run of the logic ahead of the lines closing its transformation, a deleted one takes its line with it; each is an edit of its
-  run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
+  words. Its statement (`Statement()`) is shown, read only. Applied, the statement is read back as the load reads it
+  (`RecordPieces()`): one record of its type and nothing around it but white space and comments, or it isn't taken (a value with an
+  end word or `include` in it). It replaces the bytes of the record alone in its run (its lead and statement, found again in the
+  text by the end word of its statement, a comment glued to the end word left to what follows), apart from the statement before it
+  by a line end where its lead is empty; a new one goes into the last run of the logic ahead of the lines closing its
+  transformation; a deleted one takes its line and the comments ahead of it, but not what stands on the line of the statement
+  before it. Another record selected, another view or another file while the form isn't applied asks first. Each is an edit of
+  its run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
   wrote it made them: the templates by the definitions its records named, the statements of the types of records where the
   package has records.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a

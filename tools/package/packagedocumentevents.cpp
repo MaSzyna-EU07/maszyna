@@ -74,6 +74,47 @@ std::size_t insertionPoint(std::string_view const text) {
 	return end;
 }
 
+bool separating(char const letter) {
+	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
+}
+
+// the lead of a record as it goes into the run: white space and closed comments only, a comment to the end of the line given its line
+// end, so that the statement after it isn't commented out. returns the empty string, or why it can't go in
+std::string checkedLead(std::string_view const lead, std::string &fixed) {
+	fixed.clear();
+	std::size_t place{0};
+	while (place < lead.size()) {
+		auto const rest{lead.substr(place)};
+		if (separating(rest.front())) {
+			fixed += rest.front();
+			++place;
+			continue;
+		}
+		if (rest.starts_with("//")) {
+			auto const lineEnd{rest.find('\n')};
+			fixed += rest.substr(0, lineEnd == std::string_view::npos ? rest.size() : lineEnd + 1);
+			if (lineEnd == std::string_view::npos)
+				fixed += '\n';
+			place += lineEnd == std::string_view::npos ? rest.size() : lineEnd + 1;
+			continue;
+		}
+		if (false == rest.starts_with("/*"))
+			return "the comments ahead of the statement hold text which isn't a comment (start it with //)";
+		auto const close{rest.find("*/", 2)};
+		if (close == std::string_view::npos)
+			return "a comment ahead of the statement opened with /* isn't closed with */";
+		fixed += rest.substr(0, close + 2);
+		place += close + 2;
+	}
+	return {};
+}
+
+// whether the text is white space and closed comments alone
+bool onlyComments(std::string_view const text) {
+	std::string ignored;
+	return checkedLead(text, ignored).empty() && false == EndsInLineComment(text);
+}
+
 } // namespace
 
 std::vector<EventSource> Document::runSources() const {
@@ -270,10 +311,22 @@ std::vector<EventCaller> Document::OtherCallers(std::size_t const record) const 
 	return callers;
 }
 
-std::string Document::checkedRecord(std::size_t const run, world_source_record::Record const &record, std::string &bytes, std::vector<std::string> &warnings) const {
-	if (auto const failure{world_source_record::Check(record)}; false == failure.empty())
+std::string Document::checkedRecord(std::size_t const run, world_source_record::Record const &edited, std::string &bytes, std::vector<std::string> &warnings) const {
+	if (auto const failure{world_source_record::Check(edited)}; false == failure.empty())
 		return std::format("the record isn't as its form has it: {}", failure);
-	if (auto const failure{editedBytes(originalRun(run), world_source_record::Statement(record), bytes)}; false == failure.empty())
+	auto record{edited};
+	if (auto const failure{checkedLead(edited.lead, record.lead)}; false == failure.empty())
+		return failure;
+	// the statement read back as the load reads it: one record of the type, nothing but white space and comments around it (a value
+	// holding an end word or an include would make more of it)
+	auto const statement{world_source_record::Statement(record)};
+	auto const pieces{world_source_record::RecordPieces(statement)};
+	auto const records{std::ranges::count_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+	auto const found{std::ranges::find_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+	if (records != 1 || found->record->type != record.type ||
+	    false == std::ranges::all_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value() || onlyComments(piece.text); }))
+		return "the statement of the record reads otherwise in the run (a value holding a word which ends the statement, or a comment)";
+	if (auto const failure{editedBytes(originalRun(run), statement, bytes)}; false == failure.empty())
 		return failure;
 	if (world_source::HoldsRunMark(bytes))
 		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
@@ -291,6 +344,9 @@ std::string Document::EditRecord(std::size_t const record, world_source_record::
 	auto text{runText(entry.source)};
 	if (auto const after{std::string_view{text}.substr(entry.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
 		bytes += '\n';
+	// the statement apart from the one before it, where its lead was empty or was taken away
+	if (entry.begin > 0 && false == separating(text[entry.begin - 1]) && (bytes.empty() || false == separating(bytes.front())))
+		bytes.insert(0, "\n");
 	text.replace(entry.begin, entry.end - entry.begin, bytes);
 	setRun(entry.source, std::move(text));
 	return {};
@@ -327,7 +383,14 @@ std::string Document::DeleteRecord(std::size_t const record) {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	auto text{runText(entry.source)};
-	auto const [begin, end]{lineOf(text, entry.begin, entry.end)};
+	// what stands on the line of the statement before it (endevent // about a) stays there: the lead goes from the next line on
+	auto first{entry.begin};
+	if (auto const lineEnd{std::string_view{text}.substr(0, entry.end).find('\n', entry.begin)}; lineEnd != std::string_view::npos) {
+		auto const ahead{std::string_view{text}.substr(entry.begin, lineEnd - entry.begin)};
+		if (ahead.find_first_not_of(" \t\r") != std::string_view::npos)
+			first = lineEnd + 1;
+	}
+	auto const [begin, end]{lineOf(text, first, entry.end)};
 	text.erase(begin, end - begin);
 	setRun(entry.source, std::move(text));
 	return {};

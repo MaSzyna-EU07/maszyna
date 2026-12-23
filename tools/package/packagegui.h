@@ -72,6 +72,9 @@ private:
 	void drawEditor();
 	void drawStatus() const;
 	void drawCloseQuestion();
+	// another view asked for while a form isn't applied: the question whether to drop it
+	void requestView(View view);
+	void drawViewQuestion();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
 	void answerQuestion(bool goOn);
 	void shortcuts();
@@ -119,6 +122,8 @@ private:
 	PrefabView m_prefabView;
 
 	bool m_askClose{false};
+	std::optional<View> m_askedView;
+	bool m_askView{false};
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};
