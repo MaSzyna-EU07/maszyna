@@ -149,64 +149,49 @@ jobs:
             cp /tmp/trusted-sonar-project.properties "$GITHUB_WORKSPACE/sonar-project.properties"
           fi
 
-      # The scanner runs git in the workspace (changed lines, blame), and the .git folder came with the archive. A
-      # git config can make git run programs (core.fsmonitor, core.hooksPath, filter drivers, diff.external,
-      # include.path...), so every config of the repository and of its submodules is rebuilt with only the keys
-      # that say where things are, and the hooks, worktree configs, attribute files and alternates are removed.
-      # git reads the old files as data here (`--file` doesn't follow includes) and runs outside the workspace.
-      - name: Rebuild the git configuration of the analysis input
+      # The scanner runs git in the workspace (changed lines, blame), and the .git folder came with the archive. Its
+      # files decide what git does and where it reads its settings from, so the repository is a new one, made here:
+      # of the old folder it takes the history alone (objects, refs, the index), which is data. The submodules are not
+      # analysed, so no other .git, folder or file, stays in the workspace.
+      - name: Rebuild the git folder of the analysis input
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          gitdir="$GITHUB_WORKSPACE/.git"
-          if [ ! -d "$gitdir" ] || [ -L "$gitdir" ]; then
+          old="$(mktemp -d)/git"
+          if [ ! -d "$GITHUB_WORKSPACE/.git" ]; then
             echo "::error::the analysis input has no .git folder"
             exit 1
           fi
-          rm -rf "$gitdir/hooks"
-          find "$gitdir" \( -name config.worktree -o -path '*/info/attributes' -o -path '*/objects/info/alternates' \) \
-            -type f -delete
-          # the config of the repository and those of its submodules (.git/modules/<path>/config); a file named
-          # config elsewhere (a branch called config under refs/) isn't one
-          find "$gitdir" -name config -type f -print0 | while IFS= read -r -d '' config; do
-            where="${config#"$gitdir"/}"
-            case "$where" in
-              config) worktree=false ;;
-              modules/*/refs/*|modules/*/logs/*|modules/*/objects/*) continue ;;
-              modules/*/config) worktree=true ;;
-              *) continue ;;
-            esac
-            kept="$(mktemp)"
-            git -C /tmp config --file "$config" --null --list > /tmp/git-config-entries
-            while IFS= read -r -d '' entry; do
-              key="${entry%%$'\n'*}"
-              value="${entry#*$'\n'}"
-              [ "$key" != "$entry" ] || value=true
-              case "$key" in
-                core.worktree)
-                  # where the working tree of a submodule is; the repository's own is the workspace
-                  if [ "$worktree" = true ]; then
-                    git -C /tmp config --file "$kept" --add "$key" "$value"
-                  else
-                    echo "dropped from .git/$where: $key"
-                  fi
-                  ;;
-                core.repositoryformatversion|core.filemode|core.bare|core.logallrefupdates|core.ignorecase \
-                  |core.symlinks|extensions.objectformat \
-                  |remote.*.url|remote.*.fetch|branch.*.remote|branch.*.merge|submodule.*.url|submodule.*.active)
-                  git -C /tmp config --file "$kept" --add "$key" "$value"
-                  ;;
-                *) echo "dropped from .git/$where: $key" ;;
-              esac
-            done < /tmp/git-config-entries
-            mv "$kept" "$config"
-            chmod 644 "$config"
+          mv "$GITHUB_WORKSPACE/.git" "$old"
+          find "$GITHUB_WORKSPACE" -iname .git -prune -exec rm -rf {} +
+          git -C /tmp init --quiet --template= "$GITHUB_WORKSPACE"
+          new="$GITHUB_WORKSPACE/.git"
+          for name in objects refs; do
+            rm -rf "${new:?}/$name"
+            mv "$old/$name" "$new/$name"
           done
+          for name in HEAD packed-refs index shallow; do
+            if [ -f "$old/$name" ]; then
+              mv -f "$old/$name" "$new/$name"
+            fi
+          done
+          # alternates name object folders elsewhere
+          rm -rf "$new/objects/info"
+          mkdir "$new/objects/info"
+          rm -rf "$old"
+          # unpacked without the executable bits, which are no change of the sources
+          git -C "$GITHUB_WORKSPACE" config core.filemode false
+          git -C "$GITHUB_WORKSPACE" config remote.origin.url "$URL"
+          git -C "$GITHUB_WORKSPACE" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+          git -C "$GITHUB_WORKSPACE" log -1 --format='%H %s'
 
       # The scanner runs the compiler of each compile command to learn its predefined macros and include paths,
       # so the commands of the archive are rewritten before it reads them: the compiler is always the one of the
       # runner (/usr/bin/cc for C, /usr/bin/c++ otherwise, the ones the Build workflow uses), and of the options
-      # only those that set the language, the standard, macros, include folders and code generation are kept.
-      # Options that load or run other programs (-B, -wrapper, -fplugin, -specs, -Wp/-Wa/-Wl, @files) go.
+      # only those that set the language, the standard, macros, include folders, the instruction set and warnings are
+      # kept, and the -f ones named here. A new -f option the analysis needs is added to the list; those left out are
+      # printed.
       - name: Rewrite the compile commands with the system compiler
         run: |
           set -euo pipefail
@@ -215,11 +200,14 @@ jobs:
 
           database = sys.argv[1]
           with_value = {"-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-D", "-U", "-x"}
-          exact = {"-w", "-pthread", "-pedantic", "-ansi", "-nostdinc", "-nostdinc++"}
-          prefixes = ("-I", "-isystem", "-iquote", "-idirafter", "-D", "-U", "-std=", "-O", "-g", "-f", "-m", "-W", "-x")
-          # programs loaded or run, options passed on to other programs, and files written somewhere
-          refused = ("-fplugin", "-Wa,", "-Wl,", "-Wp,", "-fdump", "-fprofile", "-fopt-info", "-fcallgraph-info",
-                     "-fstack-usage", "-fauto-profile", "-fsave-optimization-record", "-fcreate-profile")
+          exact = {"-w", "-pthread", "-pedantic", "-ansi", "-nostdinc", "-nostdinc++",
+                   "-fPIC", "-fPIE", "-fpic", "-fpie", "-fvisibility=hidden", "-fvisibility-inlines-hidden",
+                   "-ffp-contract=off", "-ffp-contract=on", "-ffp-contract=fast", "-fno-inline-functions-called-once",
+                   "-fexceptions", "-fno-exceptions", "-frtti", "-fno-rtti", "-fsigned-char", "-funsigned-char",
+                   "-fno-strict-aliasing", "-fopenmp"}
+          prefixes = ("-I", "-isystem", "-iquote", "-idirafter", "-D", "-U", "-std=", "-O", "-m", "-W", "-x")
+          # -W with a comma passes options on to the assembler, the linker or the preprocessor
+          refused = ("-Wa,", "-Wl,", "-Wp,")
 
           def allowed(argument):
               if argument in exact:
@@ -232,7 +220,7 @@ jobs:
               commands = json.load(file)
           if not isinstance(commands, list):
               sys.exit("the compilation database is not a list")
-          rewritten = []
+          rewritten, dropped = [], set()
           for command in commands:
               directory, source = command["directory"], command["file"]
               if not isinstance(directory, str) or not isinstance(source, str):
@@ -246,12 +234,16 @@ jobs:
                           kept += [argument, value]
                   elif allowed(argument):
                       kept.append(argument)
+                  elif argument.startswith("-"):
+                      dropped.add(argument)
               compiler = "/usr/bin/cc" if source.endswith(".c") else "/usr/bin/c++"
               rewritten.append({"directory": directory, "file": source,
                                 "arguments": [compiler] + kept + ["-c", source]})
           with open(database, "w", encoding="utf-8") as file:
               json.dump(rewritten, file)
-          print(f"{len(rewritten)} compile commands rewritten")
+          print(f"{len(rewritten)} compile commands rewritten, options left out:")
+          for argument in sorted(dropped)[:50]:
+              print("-", ascii(argument))
           PY
 
       - name: Resolve and verify PR metadata
