@@ -628,7 +628,7 @@ void editor_mode::advance_switch_name()
 		name = std::format("{}{}", name.substr(0, digits), std::stoi(name.substr(digits)) + 1);
 	else
 		name.clear();
-	std::snprintf(m_switch.name, sizeof(m_switch.name), "%s", name.c_str());
+	*std::format_to_n(m_switch.name, std::ssize(m_switch.name) - 1, "{}", name).out = '\0';
 }
 
 std::string editor_mode::switch_name_for_new() const

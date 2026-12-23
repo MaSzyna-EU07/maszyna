@@ -544,7 +544,7 @@ void plate_suggestions(char *Plate, std::size_t const Size)
 		if (shown % 6 != 0)
 			ImGui::SameLine();
 		if (ImGui::SmallButton(plate.c_str()))
-			std::snprintf(Plate, Size, "%s", plate.c_str());
+			*std::format_to_n(Plate, static_cast<std::ptrdiff_t>(Size) - 1, "{}", plate).out = '\0';
 		item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
 		if (++shown >= 18)
 			break;
@@ -645,7 +645,7 @@ bool editor_mode::signal_scan(bool const Wait)
 	if (false == EditorIncludes.scanned() || tool.revision == EditorIncludes.revision())
 		return false;
 	tool.revision = EditorIncludes.revision();
-	std::string chosen[kKindCount];
+	std::array<std::string, kKindCount> chosen;
 	for (int i = 0; i < kKindCount; ++i)
 		if (tool.chosen[i] >= 0 && tool.chosen[i] < static_cast<int>(tool.templates.size()))
 			chosen[i] = tool.templates[tool.chosen[i]].file;
@@ -2168,7 +2168,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 			shift = signal_off_gauge(instance, *scene::Layers.instance(instance).file, values, Spot.position - scene::Layers.instance(instance).context.offset, hit);
 		signal_gauge_note(tool.status, shift, hit, Template.mount == "gantry");
 	}
-	std::snprintf(tool.name, sizeof(tool.name), "%s", signal_next_name(name).c_str());
+	*std::format_to_n(tool.name, std::ssize(tool.name) - 1, "{}", signal_next_name(name)).out = '\0';
 	signal_refresh(true);
 	signal_select(instance);
 	first_step_done(first_step::signal);

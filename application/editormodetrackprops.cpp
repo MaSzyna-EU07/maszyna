@@ -211,6 +211,12 @@ std::pair<std::string, std::string> two_lines(std::string const &Text, float con
 	return {Text.substr(0, split), rest};
 }
 
+// the text put into the buffer of a field, cut to what fits
+void put_text(std::span<char> const Buffer, std::string_view const Text)
+{
+	*std::format_to_n(Buffer.data(), std::ssize(Buffer) - 1, "{}", Text).out = '\0';
+}
+
 // the width of each of Count buttons in a row across the panel
 float button_width(int const Count)
 {
@@ -256,9 +262,9 @@ enum group : int
 	group_count
 };
 
-char const *const kGroupLabels[group_count] = {"Speed", "Environment", "Overhead line", "Track circuits", "Rails", "Trackbed", "Shape of the trackbed", "Sleepers", "Ride and sound", "Frog and check rails", "Sleeper placement", "Texture blending"};
+std::array<char const *, group_count> const kGroupLabels{"Speed", "Environment", "Overhead line", "Track circuits", "Rails", "Trackbed", "Shape of the trackbed", "Sleepers", "Ride and sound", "Frog and check rails", "Sleeper placement", "Texture blending"};
 // the groups as the presets keep them in their file, by names which don't change with the order of the groups
-char const *const kGroupKeys[group_count] = {"speed", "environment", "overhead", "circuits", "rails", "trackbed", "bedshape", "sleepers", "ride", "frogs", "sleeperplacement", "blending"};
+std::array<char const *, group_count> const kGroupKeys{"speed", "environment", "overhead", "circuits", "rails", "trackbed", "bedshape", "sleepers", "ride", "frogs", "sleeperplacement", "blending"};
 
 struct track_property
 {
@@ -633,12 +639,12 @@ void add_blending(std::vector<track_property> &list)
 		track_blend::kind kind;
 		int end;
 	};
-	blend_field const fields[] = {
-	    {"blendballast1", "Ballast blending at p1 (m)", "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
-	    {"blendballast2", "Ballast blending at p2 (m)", "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
-	    {"blendballast3", "Ballast blending at p4 (m)", "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
-	    {"blendrails1", "Rails blending at p1 (m)", "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
-	    {"blendrails2", "Rails blending at p2 (m)", "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
+	std::array const fields{
+	    blend_field{"blendballast1", "Ballast blending at p1 (m)", "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
+	    blend_field{"blendballast2", "Ballast blending at p2 (m)", "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
+	    blend_field{"blendballast3", "Ballast blending at p4 (m)", "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
+	    blend_field{"blendrails1", "Rails blending at p1 (m)", "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
+	    blend_field{"blendrails2", "Rails blending at p2 (m)", "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
 	for (auto const &blend : fields)
 	{
 		auto &property{add(list, blend.key, field::slider, section::look, group::blending, blend.label, blend.tooltip)};
@@ -829,9 +835,9 @@ void add_timber_pack(std::vector<track_property> &list)
 void add_sleeper_placement(std::vector<track_property> &list)
 {
 	add_float(list, "sleeperspacing", section::look_sleepers, group::sleeper_placement, "Sleeper spacing (m)", "Distance between the sleepers along the track", &TTrack::m_sleeper_frequency, 3, 0.1f, true);
-	char const *const offsets[][3] = {{"sleeperside", "Sleeper shift sideways (m)", "Shift of each model sideways, to the right of the track"},
-	                                  {"sleeperalong", "Sleeper shift along (m)", "Shift of each model along the track"},
-	                                  {"sleeperup", "Sleeper shift up (m)", "Shift of each model up"}};
+	std::array const offsets{std::array{"sleeperside", "Sleeper shift sideways (m)", "Shift of each model sideways, to the right of the track"},
+	                         std::array{"sleeperalong", "Sleeper shift along (m)", "Shift of each model along the track"},
+	                         std::array{"sleeperup", "Sleeper shift up (m)", "Shift of each model up"}};
 	for (int axis = 0; axis < 3; ++axis)
 	{
 		auto &property{add(list, offsets[axis][0], field::number, section::look_sleepers, group::sleeper_placement, offsets[axis][1], offsets[axis][2])};
@@ -1662,7 +1668,7 @@ bool editor_mode::texture_field(char const *Label, float const Width, char *Buff
 	std::string value{Buffer};
 	if (false == texture_field(Label, Width, value, Offer))
 		return false;
-	std::snprintf(Buffer, Size, "%s", value.c_str());
+	put_text({Buffer, Size}, value);
 	return true;
 }
 
@@ -1766,7 +1772,7 @@ void editor_mode::render_property_text(std::vector<TTrack *> const &Tracks, std:
 	auto const editing{edit.property == static_cast<int>(Index)};
 	std::array<char, 256> shown{};
 	if (values.size() == 1)
-		std::snprintf(shown.data(), shown.size(), "%s", values.front().first == "none" ? "" : values.front().first.c_str());
+		put_text(shown, values.front().first == "none" ? std::string_view{} : std::string_view{values.front().first});
 	auto *buffer{editing ? edit.text.data() : shown.data()};
 	auto const hint{value_hint(property, values)};
 	// a number clicked is typed anew, the digits wouldn't add up to what's meant going after the old ones
@@ -1779,7 +1785,7 @@ void editor_mode::render_property_text(std::vector<TTrack *> const &Tracks, std:
 		edit.property = static_cast<int>(Index);
 		edit.tracks = Tracks;
 		edit.initial = text;
-		std::snprintf(edit.text.data(), edit.text.size(), "%s", text.c_str());
+		put_text(edit.text, text);
 	}
 	if (edit.property == static_cast<int>(Index))
 		edit.frame = ImGui::GetFrameCount();
@@ -1814,10 +1820,10 @@ void editor_mode::render_property_slider(std::vector<TTrack *> const &Tracks, st
 		edit.property = static_cast<int>(Index);
 		edit.tracks = Tracks;
 		edit.initial = decimal(shown, 2);
-		std::snprintf(edit.text.data(), edit.text.size(), "%s", edit.initial.c_str());
+		put_text(edit.text, edit.initial);
 	}
 	if (changed && edit.property == static_cast<int>(Index))
-		std::snprintf(edit.text.data(), edit.text.size(), "%s", decimal(std::max(0.f, value), 2).c_str());
+		put_text(edit.text, decimal(std::max(0.f, value), 2));
 	if (edit.property == static_cast<int>(Index))
 		edit.frame = ImGui::GetFrameCount();
 	row_tooltip(property, values, m_track_values.applies[Index], Tracks.size());
@@ -2226,7 +2232,7 @@ void editor_mode::render_preset_name(editor_track_preset const *&selected)
 	auto const id{selected->id};
 	if (panel.nameid != id)
 	{
-		std::snprintf(panel.name, sizeof(panel.name), "%s", selected->name.c_str());
+		put_text(panel.name, selected->name);
 		panel.nameid = id;
 	}
 	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);

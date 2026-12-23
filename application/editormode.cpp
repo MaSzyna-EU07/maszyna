@@ -2553,7 +2553,7 @@ bool editor_mode::render_chosen_water()
     // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
     if (m_water_material_of != m_water_selected)
     {
-        std::snprintf(m_water_selected_material, sizeof(m_water_selected_material), "%s", water[m_water_selected].material.c_str());
+        *std::format_to_n(m_water_selected_material, std::ssize(m_water_selected_material) - 1, "{}", water[m_water_selected].material).out = '\0';
         m_water_selected_size = water[m_water_selected].size;
         m_water_material_of = m_water_selected;
     }
@@ -4765,11 +4765,11 @@ void editor_mode::render_grass_kind_edit()
         changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
         active |= ImGui::IsItemActive();
     };
-    char name[64];
-    std::snprintf(name, sizeof(name), "%s", kind.name.c_str());
+    std::array<char, 64> name;
+    *std::format_to_n(name.data(), std::ssize(name) - 1, "{}", kind.name).out = '\0';
     ImGui::SetNextItemWidth(160.0f);
-    if (ImGui::InputText(STR_C("Name##grass"), name, sizeof(name)))
-        kind.name = name;
+    if (ImGui::InputText(STR_C("Name##grass"), name.data(), name.size()))
+        kind.name = name.data();
     field(false);
     item_tooltip("The name of the chosen kind, as the lists show it");
     ImGui::SetNextItemWidth(200.0f);
@@ -5685,19 +5685,19 @@ bool editor_mode::restart_editor(std::string const &Scenery)
     CloseHandle(process.hProcess);
 #else
     unsetenv("EU07_EDITOR_SELFTEST");
-    char path[4096];
-    auto const size{readlink("/proc/self/exe", path, sizeof(path) - 1)};
+    std::array<char, 4096> path;
+    auto const size{readlink("/proc/self/exe", path.data(), path.size() - 1)};
     if (size <= 0)
         return false;
     path[size] = '\0';
-    char edit[]{"-edit"};
+    std::string edit{"-edit"};
     std::string scenery{Scenery};
-    char *arguments[]{path, edit, scenery.empty() ? nullptr : scenery.data(), nullptr};
+    std::array<char *, 4> const arguments{path.data(), edit.data(), scenery.empty() ? nullptr : scenery.data(), nullptr};
     posix_spawnattr_t attributes;
     posix_spawnattr_init(&attributes);
     posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID);
     pid_t child;
-    auto const result{posix_spawn(&child, path, nullptr, &attributes, arguments, environ)};
+    auto const result{posix_spawn(&child, path.data(), nullptr, &attributes, arguments.data(), environ)};
     posix_spawnattr_destroy(&attributes);
     if (result != 0)
         return false;
@@ -6440,7 +6440,7 @@ bool editor_mode::render_fill_area_row(fill_store::area const &area, fill_list_c
     ImGui::TableNextColumn();
     // the name, changed in place and kept with the area once the field is left
     std::array<char, 96> name{};
-    std::snprintf(name.data(), name.size(), "%s", area.label.c_str());
+    *std::format_to_n(name.data(), std::ssize(name) - 1, "{}", area.label).out = '\0';
     ImGui::SetNextItemWidth(-1.0f);
     ImGui::InputText("##name", name.data(), name.size());
     item_tooltip("The name of the area, kept once the field is left");
@@ -7271,14 +7271,14 @@ void editor_mode::render_workspaces()
 		// the key of the field of work, from the table of the commands
 		editor_commands::command key;
 	};
-	area const areas[] = {
-	    {STR_C("Surroundings"), work_area::surroundings, editor_icons::icon::work_surroundings, STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank"), editor_commands::command::area_surroundings},
-	    {STR_C("Tracks"), work_area::tracks, editor_icons::icon::work_tracks, STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line"), editor_commands::command::area_tracks},
-	    {STR_C("Roads"), work_area::roads, editor_icons::icon::work_roads, STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes"), editor_commands::command::area_roads},
-	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto"), editor_commands::command::area_terrain},
-	    {STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains"), editor_commands::command::area_catenary},
-	    {STR_C("Models"), work_area::models, editor_icons::icon::work_models, STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), editor_commands::command::area_models},
-	    {STR_C("Power lines"), work_area::power, editor_icons::icon::work_power, STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors"), editor_commands::command::area_power},
+	std::array const areas{
+	    area{STR_C("Surroundings"), work_area::surroundings, editor_icons::icon::work_surroundings, STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank"), editor_commands::command::area_surroundings},
+	    area{STR_C("Tracks"), work_area::tracks, editor_icons::icon::work_tracks, STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line"), editor_commands::command::area_tracks},
+	    area{STR_C("Roads"), work_area::roads, editor_icons::icon::work_roads, STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes"), editor_commands::command::area_roads},
+	    area{STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto"), editor_commands::command::area_terrain},
+	    area{STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains"), editor_commands::command::area_catenary},
+	    area{STR_C("Models"), work_area::models, editor_icons::icon::work_models, STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), editor_commands::command::area_models},
+	    area{STR_C("Power lines"), work_area::power, editor_icons::icon::work_power, STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors"), editor_commands::command::area_power},
 	};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
@@ -8298,13 +8298,13 @@ void editor_mode::render_shortcuts_window()
 	ImGui::SetNextWindowBgAlpha(0.97f);
 	if (ImGui::Begin((std::string(STR_C("Keyboard shortcuts")) + "###shortcuts").c_str(), &m_shortcuts_open, ImGuiWindowFlags_NoCollapse))
 	{
-		static char filter[64]{};
+		static std::array<char, 64> filter{};
 		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.6f);
-		ImGui::InputTextWithHint("##shortcutfilter", STR_C("Find: a key or what it does"), filter, sizeof(filter));
+		ImGui::InputTextWithHint("##shortcutfilter", STR_C("Find: a key or what it does"), filter.data(), filter.size());
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Tutorial")))
 			m_first_steps_open = true;
-		auto const wanted{editor_shortcuts::lower(filter)};
+		auto const wanted{editor_shortcuts::lower(filter.data())};
 		editor_shortcuts::draw_commands(wanted);
 		ImGui::SeparatorText(STR_C("The mouse and the keys inside the tools"));
 		editor_shortcuts::draw(wanted);
@@ -8468,18 +8468,18 @@ bool editor_mode::render_tool_gizmo()
 void editor_mode::apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
 {
     auto *model = dynamic_cast<TAnimModel *>(&node);
-    float newtranslation[3];
-    float newrotation[3];
-    float newscale[3];
-    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
+    std::array<float, 3> newtranslation;
+    std::array<float, 3> newrotation;
+    std::array<float, 3> newscale;
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation.data(), newrotation.data(), newscale.data());
 
     if (operation == ImGuizmo::ROTATE && model)
     {
         // the turn of this frame, small, so its angles decompose with no ambiguity
-        float deltatranslation[3];
-        float deltarotation[3];
-        float deltascale[3];
-        ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(delta), deltatranslation, deltarotation, deltascale);
+        std::array<float, 3> deltatranslation;
+        std::array<float, 3> deltarotation;
+        std::array<float, 3> deltascale;
+        ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(delta), deltatranslation.data(), deltarotation.data(), deltascale.data());
         auto const wrapped = [](float Angle) { return Angle - 360.0f * std::floor((Angle + 180.0f) / 360.0f); };
         glm::vec3 const turned{wrapped(deltarotation[0]), wrapped(deltarotation[1]), wrapped(deltarotation[2])};
         m_editor.rotate(model, turned, 0.0f);
@@ -8509,11 +8509,11 @@ void editor_mode::render_node_gizmo(glm::mat4 const &view, glm::mat4 const &proj
     glm::vec3 const scalevec = model ? model->Scale() : glm::vec3(1.0f);
 
     // build the gizmo model matrix from the node's current translation + rotation + scale
-    float const translation[3] = {relativepos.x, relativepos.y, relativepos.z};
-    float const rotation[3] = {angles.x, angles.y, angles.z};
-    float const scale[3] = {scalevec.x, scalevec.y, scalevec.z};
+    std::array const translation{relativepos.x, relativepos.y, relativepos.z};
+    std::array const rotation{angles.x, angles.y, angles.z};
+    std::array const scale{scalevec.x, scalevec.y, scalevec.z};
     glm::mat4 matrix(1.0f);
-    ImGuizmo::RecomposeMatrixFromComponents(translation, rotation, scale, glm::value_ptr(matrix));
+    ImGuizmo::RecomposeMatrixFromComponents(translation.data(), rotation.data(), scale.data(), glm::value_ptr(matrix));
 
     // map the editor's transform mode onto ImGuizmo; fall back to translate for non-models
     ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
@@ -8635,10 +8635,10 @@ void editor_mode::write_include_axes(include_axes const &Axes, glm::mat4 const &
     auto const translating = (m_gizmo_op == gizmo_operation::translate);
     // the parameters are relative to the origin in effect at the directive
     auto const &offset = scene::Layers.instance(m_instance).context.offset;
-    float newtranslation[3];
-    float newrotation[3];
-    float newscale[3];
-    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
+    std::array<float, 3> newtranslation;
+    std::array<float, 3> newrotation;
+    std::array<float, 3> newscale;
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation.data(), newrotation.data(), newscale.data());
     if (translating)
     {
         glm::dvec3 const newlocation = Camerapos + glm::dvec3{newtranslation[0], newtranslation[1], newtranslation[2]} - offset;
@@ -8690,11 +8690,11 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     // the parameters are relative to the origin in effect at the directive
     auto const &offset = scene::Layers.instance(m_instance).context.offset;
     auto const relativepos = glm::vec3(offset + glm::dvec3{axes.location[0], axes.location[1], axes.location[2]} - Camerapos);
-    float const translation[3] = {relativepos.x, relativepos.y, relativepos.z};
+    std::array const translation{relativepos.x, relativepos.y, relativepos.z};
     std::array<float, 3> const rotationangles{static_cast<float>(axes.angles[0]), static_cast<float>(axes.angles[1]), static_cast<float>(axes.angles[2])};
-    float const scale[3] = {1.0f, 1.0f, 1.0f};
+    std::array const scale{1.0f, 1.0f, 1.0f};
     glm::mat4 matrix(1.0f);
-    ImGuizmo::RecomposeMatrixFromComponents(translation, rotationangles.data(), scale, glm::value_ptr(matrix));
+    ImGuizmo::RecomposeMatrixFromComponents(translation.data(), rotationangles.data(), scale.data(), glm::value_ptr(matrix));
 
     // moving along the axes of the include would need all three of them
     ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || axes.positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
@@ -10061,12 +10061,12 @@ void editor_mode::render_change_history(){
     for (int i = 0; i < (int)m_history.size(); ++i)
     {
         auto const &s = m_history[i];
-        char buf[256];
-        std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i, history_tag(s.action),
-                        s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),
-                        s.position.x, s.position.y, s.position.z);
+        std::array<char, 256> buf;
+        *std::format_to_n(buf.data(), std::ssize(buf) - 1, "{:3}: {} {} pos=({:.1f},{:.1f},{:.1f})", i, history_tag(s.action),
+                          s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),
+                          s.position.x, s.position.y, s.position.z).out = '\0';
 
-        if (ImGui::Selectable(buf, m_selected_history_idx == i))
+        if (ImGui::Selectable(buf.data(), m_selected_history_idx == i))
             m_selected_history_idx = i;
     }
     ImGui::EndChild();
