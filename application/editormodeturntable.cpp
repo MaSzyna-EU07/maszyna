@@ -288,7 +288,7 @@ bool editor_mode::scan_turntables(bool const Wait)
 std::string editor_mode::turntable_name_for_new() const
 {
 	if (m_turntable.name[0] != '\0')
-		return ToLower(m_turntable.name);
+		return ToLower(m_turntable.name.data());
 	for (int i = 1;; ++i)
 	{
 		auto const name{std::format("obr{}", i)};
@@ -1152,7 +1152,7 @@ void editor_mode::render_turntable_new(TTrack const *Selected)
 		field_row("Name##turntablename");
 		// the name of the bridge track: plain ASCII as every name the editor gives (editor_track::name_valid)
 		bool dropped{false};
-		ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+		ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name.data(), tool.name.size(), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
 		item_tooltip("Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2...");
 		if (dropped)
 			tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));

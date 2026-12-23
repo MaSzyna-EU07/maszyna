@@ -1596,11 +1596,11 @@ void editor_ui::render_scene()
 			scene_rebuild();
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter, IM_ARRAYSIZE(m_scenefilter));
+		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter.data(), m_scenefilter.size());
 		ImGui::TextDisabled(STR_C("%zu models"), m_sceneentries.size());
 		if (ImGui::BeginChild("##scenelist", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
 		{
-			std::string const filter{m_scenefilter};
+			std::string const filter{m_scenefilter.data()};
 			if (false == filter.empty())
 			{
 				// a flat list of what matches the filter

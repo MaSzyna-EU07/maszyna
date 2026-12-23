@@ -771,7 +771,7 @@ bool editor_mode::signal_spot_at(TTrack &Track, int const Path, glm::dvec3 const
 
 std::string editor_mode::signal_intent_label(signal_template const &Template, signal_spot const &Spot) const
 {
-	auto const name{m_signal.name[0] != '\0' ? std::string{m_signal.name} : std::string{"?"}};
+	auto const name{m_signal.name[0] != '\0' ? std::string{m_signal.name.data()} : std::string{"?"}};
 	auto const right{glm::dot(right_of(Spot.travel), plan_of(Spot.position) - plan_of(Spot.axis)) >= 0.0};
 	auto const where{right ? STR(" on the right of the trains") : STR(" on the left of the trains")};
 	auto variant{signal_variant(Template, Spot)};
@@ -2098,7 +2098,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	// a copy: the refresh below may scan the templates again, and the one given may be in the old list
 	auto const Template{Chosen};
 	auto &tool{m_signal};
-	std::string name{tool.name};
+	std::string name{tool.name.data()};
 	if (name.empty() || name.find_first_of(" \t\";") != std::string::npos)
 	{
 		tool.status = refused(STR_C("Give the signal a name without spaces first"));
@@ -2129,9 +2129,9 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	item.described = true;
 	item.values["name"] = name;
 	if (Template.plate)
-		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
+		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate.data()} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
 	if (Template.linked)
-		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked} : std::string{"none"};
+		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked.data()} : std::string{"none"};
 	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		tool.status = refused(STR_C("The signal couldn't be placed: ") + error);
@@ -2173,7 +2173,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 			shift = signal_off_gauge(instance, *scene::Layers.instance(instance).file, values, Spot.position - scene::Layers.instance(instance).context.offset, hit);
 		signal_gauge_note(tool.status, shift, hit, Template.mount == "gantry");
 	}
-	*std::format_to_n(tool.name, std::ssize(tool.name) - 1, "{}", signal_next_name(name)).out = '\0';
+	*std::format_to_n(tool.name.data(), std::ssize(tool.name) - 1, "{}", signal_next_name(name)).out = '\0';
 	signal_refresh(true);
 	signal_select(instance);
 	first_step_done(first_step::signal);
@@ -3386,7 +3386,7 @@ std::string editor_mode::signal_read_told(signal_template const &Current) const
 	auto const &tool{m_signal};
 	if (Current.read.empty())
 		return Current.kind == "warning" || Current.kind == "repeater" ? STR_C("The train doesn't read it: it repeats what the signal ahead of it shows") : STR_C("The train doesn't read it");
-	return format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(Current.read, {tool.name[0] != '\0' ? std::string{tool.name} : std::string{"?"}}).c_str());
+	return format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(Current.read, {tool.name[0] != '\0' ? std::string{tool.name.data()} : std::string{"?"}}).c_str());
 }
 
 void editor_mode::render_signal_variants(signal_template const &Current, std::string_view const Key)
@@ -3472,9 +3472,9 @@ void editor_mode::render_signal_palette()
 {
 	auto &tool{m_signal};
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter, sizeof(tool.filter));
+	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter.data(), tool.filter.size());
 	item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
-	auto const filter{ToLower(tool.filter)};
+	auto const filter{ToLower(tool.filter.data())};
 	auto const *current{signal_current()};
 	std::vector<std::vector<int>> groups;
 	std::vector<std::string> keys;
@@ -3885,7 +3885,7 @@ void editor_mode::render_signal_ui()
 	if (begin_fields("##signalnames", 0.3f))
 	{
 		field_row("Name");
-		ImGui::InputText("##signalname", tool.name, sizeof(tool.name));
+		ImGui::InputText("##signalname", tool.name.data(), tool.name.size());
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Name of the next signal; it counts up after each one placed. Its events and memory cell are named after it"));
 		ImGui::EndTable();
@@ -3919,27 +3919,27 @@ void editor_mode::render_signal_own_settings(signal_template const *Armed)
 		if (Armed->linked)
 		{
 			field_row("Linked signal");
-			ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
+			ImGui::InputText("##linked", tool.linked.data(), tool.linked.size());
 			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
 		}
 		ImGui::EndTable();
 	}
 	if (missing)
-		plate_suggestions(tool.plate, sizeof(tool.plate));
+		plate_suggestions(tool.plate.data(), tool.plate.size());
 }
 
 bool editor_mode::render_signal_plate_fields()
 {
 	auto &tool{m_signal};
-	auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
-	auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
+	auto const plate{signal_plate(tool.name.data(), set_plate_style(tool.plate_index.data(), tool.plate_m))};
+	auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name.data(), tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
 	field_row("Plate");
-	ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
+	ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate.data(), tool.plate.size());
 	auto const typing{ImGui::IsItemActive()};
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
 	auto const &plates{plate_textures()};
-	auto const typed{ToLower(tool.plate)};
+	auto const typed{ToLower(tool.plate.data())};
 	auto const exists{typed.empty() || std::ranges::binary_search(plates, typed)};
 	if (false == exists)
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));

@@ -2409,11 +2409,11 @@ void editor_mode::render_terrain_materials_panel()
     render_terrain_material_rows();
     if (false == layers.empty())
         render_terrain_material_fields();
-    texture_field(STR_C("Material"), 160.0f, m_terrain_material, IM_ARRAYSIZE(m_terrain_material), terrain_texture_offer(nullptr));
+    texture_field(STR_C("Material"), 160.0f, m_terrain_material.data(), m_terrain_material.size(), terrain_texture_offer(nullptr));
     item_tooltip("A texture or a material to add to the palette: chosen from the list, or dragged from the texture browser");
     ImGui::SameLine();
     if (ImGui::Button(STR_C("Add to the palette")) && m_terrain_material[0] != '\0')
-        m_terrain_layer = m_streamer.layer(m_terrain_material, m_terrain_material_size);
+        m_terrain_layer = m_streamer.layer(m_terrain_material.data(), m_terrain_material_size);
     item_tooltip("Puts the material beside it in the palette and chooses it; one the palette has already is only chosen");
     ImGui::TextDisabled("%s", STR_C("A chunk holds up to 8 materials"));
 }
@@ -2524,7 +2524,7 @@ void editor_mode::render_terrain_water_panel()
     if (ImGui::DragFloat(STR_C("Level (m)"), &m_water_level, 0.01f, -1000.0f, 5000.0f, "%.2f"))
         m_water_level_edited = true;
     item_tooltip("Height of the surface of the new water in metres, as the heights of the scenery go; the lowest point of the shore clicked, unless changed here");
-    texture_field(STR_C("Material##water"), 160.0f, m_water_material, IM_ARRAYSIZE(m_water_material), terrain_texture_offer(STR_C("The default water material")));
+    texture_field(STR_C("Material##water"), 160.0f, m_water_material.data(), m_water_material.size(), terrain_texture_offer(STR_C("The default water material")));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(STR_C("The default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
     ImGui::BeginDisabled(m_water_points.size() < 3);
@@ -2534,7 +2534,7 @@ void editor_mode::render_terrain_water_panel()
         heightmap::water_body body;
         body.name = format("water %zu", water.size() + 1);
         body.level = m_water_level;
-        body.material = m_water_material;
+        body.material = m_water_material.data();
         for (auto const &point : m_water_points)
             body.outline.emplace_back(point.x, point.z);
         water.push_back(std::move(body));
@@ -2575,12 +2575,12 @@ bool editor_mode::render_chosen_water()
     // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
     if (m_water_material_of != m_water_selected)
     {
-        *std::format_to_n(m_water_selected_material, std::ssize(m_water_selected_material) - 1, "{}", water[m_water_selected].material).out = '\0';
+        *std::format_to_n(m_water_selected_material.data(), std::ssize(m_water_selected_material) - 1, "{}", water[m_water_selected].material).out = '\0';
         m_water_selected_size = water[m_water_selected].size;
         m_water_material_of = m_water_selected;
     }
     bool retexture = false;
-    retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material, IM_ARRAYSIZE(m_water_selected_material), terrain_texture_offer(STR_C("The default water material")));
+    retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material.data(), m_water_selected_material.size(), terrain_texture_offer(STR_C("The default water material")));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
     ImGui::SetNextItemWidth(120.0f);
@@ -2592,7 +2592,7 @@ bool editor_mode::render_chosen_water()
     if (retexture)
     {
         auto changed{water};
-        changed[m_water_selected].material = m_water_selected_material;
+        changed[m_water_selected].material = m_water_selected_material.data();
         changed[m_water_selected].size = m_water_selected_size;
         m_streamer.water(std::move(changed));
     }

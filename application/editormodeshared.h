@@ -14,12 +14,14 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <format>
 #include <functional>
 #include <initializer_list>
 #include <string>
 #include <vector>
 #include <array>
 
+#include "editor/editorFormat.hpp"
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
 
@@ -119,7 +121,7 @@ template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &He
 // the families of the track tools, each with its colour: building the track, equipping it, checking it
 inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 {
-	static ImVec4 const colours[]{{0.30f, 0.60f, 0.95f, 1.0f}, {0.95f, 0.66f, 0.22f, 1.0f}, {0.25f, 0.80f, 0.66f, 1.0f}};
+	static std::array const colours{ImVec4{0.30f, 0.60f, 0.95f, 1.0f}, ImVec4{0.95f, 0.66f, 0.22f, 1.0f}, ImVec4{0.25f, 0.80f, 0.66f, 1.0f}};
 	auto colour{colours[std::clamp(Family, 0, 2)]};
 	colour.w = Alpha;
 	return ImGui::ColorConvertFloat4ToU32(colour);
@@ -141,10 +143,9 @@ inline void step_heading(int const Number, char const *Text)
 	auto const radius{std::round(height * 0.6f)};
 	ImVec2 const centre{at.x + radius, at.y + radius};
 	draw->AddCircleFilled(centre, radius, ImGui::GetColorU32(ImGuiCol_CheckMark), 20);
-	char digit[8];
-	std::snprintf(digit, sizeof(digit), "%d", Number);
-	auto const size{ImGui::CalcTextSize(digit)};
-	draw->AddText(ImVec2(std::round(centre.x - size.x * 0.5f), std::round(centre.y - size.y * 0.5f)), IM_COL32(16, 18, 22, 255), digit);
+	auto const digit{std::format("{}", Number)};
+	auto const size{ImGui::CalcTextSize(digit.c_str())};
+	draw->AddText(ImVec2(std::round(centre.x - size.x * 0.5f), std::round(centre.y - size.y * 0.5f)), IM_COL32(16, 18, 22, 255), digit.c_str());
 	ImGui::Dummy(ImVec2(radius * 2.0f, radius * 2.0f));
 	ImGui::SameLine(0.0f, radius * 0.6f);
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + radius - height * 0.5f);
@@ -240,9 +241,8 @@ inline bool value_chips(char const *Id, double &Value, std::initializer_list<dou
 	bool first{true};
 	for (auto const value : Values)
 	{
-		char text[32];
-		std::snprintf(text, sizeof(text), Format, value);
-		auto const width{ImGui::CalcTextSize(text).x + ImGui::GetStyle().FramePadding.x * 2.0f};
+		auto const text{format(Format, value)};
+		auto const width{ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f};
 		if (false == first)
 		{
 			ImGui::SameLine(0.0f, gap);
@@ -253,7 +253,7 @@ inline bool value_chips(char const *Id, double &Value, std::initializer_list<dou
 		auto const chosen{std::abs(Value - value) < 1e-6};
 		ImGui::PushStyleColor(ImGuiCol_Button, chosen ? family_colour(0, 0.8f) : ImGui::GetColorU32(ImGuiCol_FrameBg));
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(chosen ? ImGuiCol_Text : ImGuiCol_TextDisabled));
-		if (ImGui::Button(text))
+		if (ImGui::Button(text.c_str()))
 		{
 			Value = value;
 			changed = true;

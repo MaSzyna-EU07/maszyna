@@ -620,7 +620,7 @@ void editor_mode::advance_switch_name()
 		m_switch.keep_names.erase(m_switch.keep_names.begin());
 		return;
 	}
-	std::string name{m_switch.name};
+	std::string name{m_switch.name.data()};
 	auto digits{name.size()};
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(name[digits - 1])))
 		--digits;
@@ -628,7 +628,7 @@ void editor_mode::advance_switch_name()
 		name = std::format("{}{}", name.substr(0, digits), std::stoi(name.substr(digits)) + 1);
 	else
 		name.clear();
-	*std::format_to_n(m_switch.name, std::ssize(m_switch.name) - 1, "{}", name).out = '\0';
+	*std::format_to_n(m_switch.name.data(), std::ssize(m_switch.name) - 1, "{}", name).out = '\0';
 }
 
 std::string editor_mode::switch_name_for_new() const
@@ -636,7 +636,7 @@ std::string editor_mode::switch_name_for_new() const
 	if (false == m_switch.keep_names.empty() && simulation::Paths.find(m_switch.keep_names.front()) == nullptr)
 		return m_switch.keep_names.front();
 	if (m_switch.name[0] != '\0')
-		return m_switch.name;
+		return m_switch.name.data();
 	for (int i = 1;; ++i)
 	{
 		auto const name{std::format("z{}", i)};

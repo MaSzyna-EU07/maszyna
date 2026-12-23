@@ -468,9 +468,9 @@ void itemproperties_panel::render_name_editor()
 			m_nameissue.clear();
 		}
 		m_namednode = m_node;
-		*std::format_to_n(m_namebuffer, sizeof(m_namebuffer) - 1, "{}", picked->name()).out = '\0';
+		*std::format_to_n(m_namebuffer.data(), m_namebuffer.size() - 1, "{}", picked->name()).out = '\0';
 	}
-	auto const entered{ImGui::InputTextWithHint(STR_C("name"), STR_C("(none)"), m_namebuffer, IM_ARRAYSIZE(m_namebuffer), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputTextWithHint(STR_C("name"), STR_C("(none)"), m_namebuffer.data(), m_namebuffer.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	m_nameactive = ImGui::IsItemActive();
 	if (ImGui::IsItemHovered())
 	{
@@ -479,7 +479,7 @@ void itemproperties_panel::render_name_editor()
 	if (entered || ImGui::IsItemDeactivatedAfterEdit())
 	{
 		// names are lower case, like everything else the scenery parser hands over
-		std::string name{m_namebuffer};
+		std::string name{m_namebuffer.data()};
 		for (auto &character : name)
 		{
 			if (character >= 'A' && character <= 'Z')
@@ -801,7 +801,7 @@ nodebank_panel::nodebank_panel(std::string const &Name, bool const Isopen) : ui_
 	size_min = {100, 50};
 	size_max = {1000, 1000};
 
-	memset(m_nodesearch, 0, sizeof(m_nodesearch));
+	m_nodesearch.fill('\0');
 
 	std::ifstream file;
 	file.open("nodebank.txt", std::ios_base::in | std::ios_base::binary);
@@ -1218,7 +1218,7 @@ void nodebank_panel::render()
 		// properties are in the inspector: what's left here is the node bank itself
 		ImGui::Separator();
 		ImGui::PushItemWidth(-1);
-		ImGui::InputTextWithHint(STR_C("Search"), STR_C("Search node bank"), m_nodesearch, IM_ARRAYSIZE(m_nodesearch));
+		ImGui::InputTextWithHint(STR_C("Search"), STR_C("Search node bank"), m_nodesearch.data(), m_nodesearch.size());
 		item_tooltip("Shows the templates of all the groups whose names contain this text; clicking a group on the left ends the search");
 		// the list takes the rest of the window, but keeps a usable height when the sections above are expanded (the window scrolls then)
 		auto const listheight{std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f)};
@@ -1243,7 +1243,7 @@ void nodebank_panel::render()
 			int matches{0};
 		};
 		std::string const ungrouped{STR_C("(ungrouped)")};
-		auto const searchfilter{std::string(m_nodesearch)};
+		auto const searchfilter{std::string(m_nodesearch.data())};
 		std::vector<category> categories;
 		for (auto const &entry : m_nodebank)
 		{
@@ -1646,17 +1646,17 @@ void nodebank_panel::render_sets_window()
 		if (m_setsnameid != edited->id)
 		{
 			// selection changed, load its name into the edit buffer
-			*std::format_to_n(m_setsname, sizeof(m_setsname) - 1, "{}", edited->name).out = '\0';
+			*std::format_to_n(m_setsname.data(), m_setsname.size() - 1, "{}", edited->name).out = '\0';
 			m_setsnameid = edited->id;
 		}
 		ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
-		auto const entered{ImGui::InputText("##setname", m_setsname, IM_ARRAYSIZE(m_setsname), ImGuiInputTextFlags_EnterReturnsTrue)};
+		auto const entered{ImGui::InputText("##setname", m_setsname.data(), m_setsname.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 		item_tooltip("The name of the chosen set; Enter or Rename applies it");
 		ImGui::PopItemWidth();
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Rename")) || entered)
 		{
-			EditorModelSets.rename(edited->id, m_setsname);
+			EditorModelSets.rename(edited->id, m_setsname.data());
 			m_setsnameid = 0; // reload, the name could have been adjusted to stay unique
 		}
 		item_tooltip("Gives the set the name typed beside; if another set has that name, it is changed to stay unique");
@@ -2331,7 +2331,7 @@ void layers_panel::render_popups()
 	if (ImGui::BeginPopupModal(STR_C("New layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		ImGui::TextUnformatted(STR_C("File of the new layer, in the scenery directory:"));
-		ImGui::InputTextWithHint("##name", STR_C("name.scm"), m_newname, IM_ARRAYSIZE(m_newname));
+		ImGui::InputTextWithHint("##name", STR_C("name.scm"), m_newname.data(), m_newname.size());
 		if (ImGui::BeginCombo(STR_C("Included by"), layer_name(m_newparent).c_str()))
 		{
 			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
@@ -2354,7 +2354,7 @@ void layers_panel::render_popups()
 		}
 		if (ImGui::Button(STR_C("Create")))
 		{
-			auto const created{scene::Layers.create(m_newname, m_newparent, m_popuperror)};
+			auto const created{scene::Layers.create(m_newname.data(), m_newparent, m_popuperror)};
 			if (created != null_handle)
 			{
 				m_selected = created;
@@ -2514,7 +2514,7 @@ void includes_panel::render_list()
 	auto const &entries{EditorIncludes.entries()};
 
 	ImGui::PushItemWidth(ImGui::GetFontSize() * 12.0f);
-	auto changed{ImGui::InputTextWithHint("##filter", STR_C("Search templates"), m_filter, IM_ARRAYSIZE(m_filter))};
+	auto changed{ImGui::InputTextWithHint("##filter", STR_C("Search templates"), m_filter.data(), m_filter.size())};
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
 	changed |= ImGui::Checkbox(STR_C("Described"), &m_describedonly);
@@ -2543,7 +2543,7 @@ void includes_panel::render_list()
 		m_listrevision = EditorIncludes.revision();
 		m_listed.clear();
 		m_described = 0;
-		std::string const filter{m_filter};
+		std::string const filter{m_filter.data()};
 		auto const &used{scene::Layers.templates()};
 		for (std::size_t idx = 0; idx < entries.size(); ++idx)
 		{
@@ -2801,7 +2801,7 @@ void memcells_panel::render_list()
 		m_listedtime = -1.0;
 	}
 	ImGui::SetNextItemWidth(260.0f);
-	ImGui::InputTextWithHint("##filter", STR_C("Search"), m_filter, sizeof(m_filter));
+	ImGui::InputTextWithHint("##filter", STR_C("Search"), m_filter.data(), m_filter.size());
 	ImGui::SameLine();
 	ImGui::Checkbox(STR_C("In the texts too"), &m_searchtext);
 	ImGui::SameLine();
@@ -2814,7 +2814,7 @@ void memcells_panel::render_list()
 		ImGui::SetTooltip("%s", STR_C("Writes the content of all memory cells to the log"));
 	}
 
-	std::string filter{m_filter};
+	std::string filter{m_filter.data()};
 	std::ranges::transform(filter, filter.begin(), [](unsigned char Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const now{ImGui::GetTime()};
 	if (auto const searchtext{m_searchtext && false == filter.empty()}; filter != m_listedfilter || m_listedtime < 0.0 || (searchtext && now - m_listedtime > 0.5))
@@ -2900,8 +2900,8 @@ void memcells_panel::select(TMemCell *Cell)
 		return;
 	}
 	auto const &text{Cell->Text()};
-	auto const length{std::min(text.size(), sizeof(m_text) - 1)};
-	std::memcpy(m_text, text.data(), length);
+	auto const length{std::min(text.size(), m_text.size() - 1)};
+	std::memcpy(m_text.data(), text.data(), length);
 	m_text[length] = 0;
 	m_value1 = Cell->Value1();
 	m_value2 = Cell->Value2();
@@ -2930,7 +2930,7 @@ void memcells_panel::render_cell()
 	ImGui::Checkbox("##settext", &m_settext);
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(260.0f);
-	ImGui::InputText(STR_C("Text"), m_text, sizeof(m_text));
+	ImGui::InputText(STR_C("Text"), m_text.data(), m_text.size());
 	ImGui::Checkbox("##setvalue1", &m_setvalue1);
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(160.0f);
@@ -2944,7 +2944,7 @@ void memcells_panel::render_cell()
 	{
 		auto const mask{(m_settext ? basic_event::flags::text : 0) | (m_setvalue1 ? basic_event::flags::value1 : 0) | (m_setvalue2 ? basic_event::flags::value2 : 0) |
 		                (m_add ? basic_event::flags::mode_add : 0)};
-		cell->UpdateValues(m_text, m_value1, m_value2, mask);
+		cell->UpdateValues(m_text.data(), m_value1, m_value2, mask);
 		WriteLog(std::format(R"(Memory cell "{}" set by hand to: {} {:f} {:f})", cell->name(), cell->Text(), cell->Value1(), cell->Value2()));
 	}
 	ImGui::EndDisabled();

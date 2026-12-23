@@ -763,7 +763,7 @@ bool editor_mode::render_spawn_set(roadpoint_node::state &State)
 	}
 	if (State.vehicles.empty())
 		ImGui::TextColored(kFaultColor, "%s", STR_C("No vehicles, so nothing appears here"));
-	ImGui::InputTextMultiline("##vehicles", tool.vehicles, sizeof(tool.vehicles), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f));
+	ImGui::InputTextMultiline("##vehicles", tool.vehicles.data(), tool.vehicles.size(), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f));
 	item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
 	             "  <offset> <driver> <velocity> <load> enddynamic\n"
 	             "or <folder> <skin> <type>, one vehicle a line.\n"
@@ -772,7 +772,7 @@ bool editor_mode::render_spawn_set(roadpoint_node::state &State)
 	item_tooltip("Reads the vehicles out of the text above, adds them to the set and empties the text");
 	if (adding)
 	{
-		auto const parsed{roadpoint_node::parse_vehicles(tool.vehicles)};
+		auto const parsed{roadpoint_node::parse_vehicles(tool.vehicles.data())};
 		if (parsed.empty())
 		{
 			tool.status = STR_C("No vehicle found in the text");

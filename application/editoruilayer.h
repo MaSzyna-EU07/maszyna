@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIslands.hpp"
 #include "editor/editorCommands.hpp"
 
+#include <array>
 #include <string>
 #include <unordered_map>
 
@@ -412,7 +413,7 @@ class editor_ui : public ui_layer
 	};
 	std::vector<scene_entry> m_sceneentries;
 	std::size_t m_scenesize{static_cast<std::size_t>(-1)};
-	char m_scenefilter[64]{};
+	std::array<char, 64> m_scenefilter{};
 	std::string m_scenefilterused;
 	std::vector<std::size_t> m_scenematches;
 	static glm::vec2 m_viewmin;

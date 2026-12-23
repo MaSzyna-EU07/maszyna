@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorScatter.hpp"
 #include "utilities/transparenthash.h"
 
+#include <array>
 #include <functional>
 
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
@@ -73,7 +74,7 @@ class itemproperties_panel : public ui_panel
 	// members
 	scene::basic_node *m_node{nullptr}; // scene node bound to the panel
 	scene::basic_node *m_namednode{nullptr}; // scene node whose name is held by the edit buffer
-	char m_namebuffer[128]{}; // name of the node, as shown and typed in
+	std::array<char, 128> m_namebuffer{}; // name of the node, as shown and typed in
 	bool m_nameactive{false}; // the name is being typed in
 	std::string m_nameissue; // why the name typed in wasn't taken
 	bool editTold{false}; // the drag or the typing going on in a field of the transform has been told of
@@ -213,7 +214,7 @@ class nodebank_panel : public ui_panel
 	std::function<void()> m_standin;
 	std::string m_standintitle;
 	std::vector<std::pair<std::string, std::shared_ptr<std::string>>> m_nodebank;
-	char m_nodesearch[128];
+	std::array<char, 128> m_nodesearch;
 	std::shared_ptr<std::string> m_selectedtemplate;
 	// previews of the models: image of each node definition, by its address, and the images read so far
 	std::unordered_map<std::string const *, std::string> m_previewpaths;
@@ -229,7 +230,7 @@ class nodebank_panel : public ui_panel
 	int m_setsselected{0}; // id of the user set being edited
 	int m_setsentry{-1}; // selected template of the edited set
 	int m_setsnameid{0}; // id of the set whose name is held in the edit buffer
-	char m_setsname[128]{};
+	std::array<char, 128> m_setsname{};
 	model_set_ref m_setsgroup{model_set_ref::source::nodebank, 0}; // node bank group to append to the edited set
 };
 
@@ -261,7 +262,7 @@ class layers_panel : public ui_panel
 	void report(std::string const &Status, bool const Error = false);
 	// members
 	scene::layer_handle m_selected{null_handle}; // layer the buttons act on
-	char m_newname[128]{}; // file name of the layer being created
+	std::array<char, 128> m_newname{}; // file name of the layer being created
 	scene::layer_handle m_newparent{null_handle}; // layer which is going to include it
 	scene::layer_handle m_mergetarget{null_handle};
 	std::string m_popuperror;
@@ -284,7 +285,7 @@ class includes_panel : public ui_panel
 	void render_description();
 	// members
 	// template list
-	char m_filter[128]{};
+	std::array<char, 128> m_filter{};
 	bool m_describedonly{false};
 	bool m_usedonly{false};
 	std::vector<std::size_t> m_listed; // entries of the template bank matching the filter
@@ -323,14 +324,14 @@ class memcells_panel : public ui_panel
 	void render_cell();
 	void select(TMemCell *Cell);
 	// members
-	char m_filter[128]{};
+	std::array<char, 128> m_filter{};
 	bool m_searchtext{true}; // the filter is looked for in the texts of the cells as well as in their names
 	std::vector<TMemCell *> m_sorted; // all cells, in the order of their names
 	std::vector<TMemCell *> m_listed; // the ones matching the filter
 	std::string m_listedfilter; // filter the list was made for
 	double m_listedtime{-1.0}; // when it was made; the texts change, so it's made again now and then
 	TMemCell *m_selected{nullptr};
-	char m_text[256]{}; // what's going to be put in the selected cell
+	std::array<char, 256> m_text{}; // what's going to be put in the selected cell
 	double m_value1{0.0};
 	double m_value2{0.0};
 	bool m_settext{true};

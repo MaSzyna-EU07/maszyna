@@ -2242,13 +2242,13 @@ void editor_mode::render_preset_name(editor_track_preset const *&selected)
 		panel.nameid = id;
 	}
 	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
-	auto const entered{ImGui::InputText("##presetname", panel.name, IM_ARRAYSIZE(panel.name), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputText("##presetname", panel.name.data(), panel.name.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	item_tooltip("The name of the preset; Enter or Rename gives it to the preset");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Rename")) || entered)
 	{
-		EditorTrackPresets.rename(id, panel.name);
+		EditorTrackPresets.rename(id, panel.name.data());
 		panel.nameid = 0; // reload, the name could have been adjusted to stay unique
 		selected = EditorTrackPresets.find(id);
 	}

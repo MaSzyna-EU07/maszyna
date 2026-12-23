@@ -1113,7 +1113,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::string> folders; // under the current one
 		std::vector<item> items;
 		bool listed{false};
-		char filter[64]{};
+		std::array<char, 64> filter{};
 		float size{96.f}; // of the images, pixels
 		std::string selected;
 		struct thumbnail
@@ -1233,7 +1233,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	heightmap::grass_def m_grass_edit;    // the chosen kind of grass while it's edited
 	int m_grass_edit_of{-1};              // the kind in m_grass_edit, -1: none
 	bool m_grass_edit_active{false};      // a field of the chosen kind is being dragged
-	char m_terrain_material[128]{"grass"}; // material added to the palette
+	std::array<char, 128> m_terrain_material{"grass"}; // material added to the palette
 	float m_terrain_material_size{0.0f};   // metres its textures repeat at, 0: given by the material
 	float m_terrain_layer_size{0.0f};      // repeat of the chosen palette entry, while it's dragged
 	bool m_terrain_layer_size_dragged{false};
@@ -1242,9 +1242,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<glm::dvec3> m_water_points; // outline of a body of water being drawn
 	float m_water_level{0.0f};
 	bool m_water_level_edited{false}; // the level was given by hand, the points clicked don't change it
-	char m_water_material[128]{""};
+	std::array<char, 128> m_water_material{""};
 	int m_water_selected{-1};
-	char m_water_selected_material[128]{""}; // material of the chosen water, while it's edited
+	std::array<char, 128> m_water_selected_material{""}; // material of the chosen water, while it's edited
 	int m_water_material_of{-1}; // the water whose material is in the field above
 	float m_water_selected_size{0.0f}; // metres its texture repeats at, 0: given by the material
 	std::set<heightmap::chunk_key> m_terrain_selection; // chunks chosen with the spacing tool
@@ -1280,7 +1280,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool resort{true};
 		int sortcolumn{0};
 		bool descending{false};
-		char filter[64]{};
+		std::array<char, 64> filter{};
 		std::optional<heightmap::chunk_key> chosen; // outlined in the view
 	} m_chunklist;
 
@@ -1318,7 +1318,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool nose_controls(std::vector<std::string> &Rootstatements);
 	void starter_trainset(std::vector<std::string> &Trailing);
 	std::optional<std::pair<glm::dvec3, glm::vec3>> m_saved_camera;
-	char m_openscenery_search[64]{};
+	std::array<char, 64> m_openscenery_search{};
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
@@ -2125,7 +2125,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_track::straight current;
 		std::vector<editor_track::straight> neighbours;
 		std::vector<double> spacings{3.5, 4.0, 4.5, 4.75, 5.0, 5.5, 6.0};
-		char filter[32]{};
+		std::array<char, 32> filter{};
 		int handle{-1};
 		bool dragging{false};
 		editor_track::straight drag_line;
@@ -2248,7 +2248,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		glm::dvec3 mouse{0.0};
 		editor_track::straight line;
 		std::string status;
-		char name[64]{};
+		std::array<char, 64> name{};
 		struct drive_family
 		{
 			std::string name;
@@ -2293,7 +2293,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double connection_radius{0.0};
 		double connection_gap{6.0};
 		bool connection_together{false};
-		char connection_spacings[64]{"4.75;4.75;5.0"};
+		std::array<char, 64> connection_spacings{"4.75;4.75;5.0"};
 		double connection_stub{25.0};
 		// the connection a switch dragged makes, as where it's let go tells it, in connection then: let go on the other track a
 		// crossover, across the tracks between them a ladder; by a crossover there already turned the other way a double crossover
@@ -2437,7 +2437,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<turntable_template> templates;
 		int revision{-1}; // of the include bank the templates were read from
 		int chosen{-1};
-		char name[64]{};
+		std::array<char, 64> name{};
 		bool placing{false};
 		glm::dvec3 centre{0.0};
 		double yaw{0.0};
@@ -3233,7 +3233,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// paths found by their names
 	struct track_search
 	{
-		char text[64]{};
+		std::array<char, 64> text{};
 		std::string searched;
 		std::vector<TTrack *> found;
 		std::size_t total{0};
@@ -3476,7 +3476,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		int selected{0}; // id of the preset chosen in the inspector
 		int nameid{0}; // the preset whose name is in the field
-		char name[128]{};
+		std::array<char, 128> name{};
 	};
 	track_presets_panel m_track_presets;
 	std::vector<std::vector<TTrack *>> m_track_similar;
@@ -3651,12 +3651,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int kind{0};
 		std::array<int, 8> chosen{-1, -1, -1, -1, -1, -1, -1, -1};
 		bool armed{false}; // a click by a track places the chosen template
-		char filter[64]{};
-		char name[64]{"A"};
-		char plate[64]{};
+		std::array<char, 64> filter{};
+		std::array<char, 64> name{"A"};
+		std::array<char, 64> plate{};
 		std::array<char, 3> plate_index{}; // the speed index of the drawn plate, "4" or "12" for 1/2
 		bool plate_m{false}; // the drawn plate gets the "m" of a signal giving shunting signals too
-		char linked[64]{"none"};
+		std::array<char, 64> linked{"none"};
 		float height{0.0f};
 		bool placing{false};
 		signal_spot press;
@@ -4363,9 +4363,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		bool open{false};
 		bool expand{false};
-		char model[256]{};
-		char skin[128]{"none"};
-		char search[64]{};
+		std::array<char, 256> model{};
+		std::array<char, 128> skin{"none"};
+		std::array<char, 64> search{};
 		std::vector<std::string> models;
 		bool scanned{false};
 		int revision{-1}; // of the include bank the templates were taken from
@@ -5073,7 +5073,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float bankgrade{1.5f}; // metres a bank led to the ground runs for each metre it drops
 		// level crossings and traffic points
 		int placekind{0}; // what the place tool puts down: 0: level crossing, 1: spawn point, 2: removal point, 3: pedestrian crossing
-		roadpoint_node::state placing[4]; // what the next point of each kind is going to be like
+		std::array<roadpoint_node::state, 4> placing; // what the next point of each kind is going to be like
 		float stopmargin{5.f}; // distance from the outermost track of a new crossing to the places the vehicles stop at
 		roadpoint_node::state target; // the point a click of the place tool would make at the moment
 		bool hastarget{false};
@@ -5081,7 +5081,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string targetnote; // what's worth knowing about that point, or why there's none
 		glm::dvec3 aimed{0.0}; // where the cursor was when the target was worked out, and for what kind of point
 		int aimedkind{-1};
-		char vehicles[4096]{}; // vehicles to add to the set of a spawn point, written the way they're put in a scenery
+		std::array<char, 4096> vehicles{}; // vehicles to add to the set of a spawn point, written the way they're put in a scenery
 		road_plan plan; // what a click would make at the moment, worked out once a frame for display
 		glm::dvec3 hover{0.0}; // point of a road or a junction under the cursor a road can be led out of
 		bool hashover{false};

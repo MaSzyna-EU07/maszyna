@@ -221,9 +221,9 @@ void editor_mode::selftest_signal_place(selftest_value_map &values)
 	}
 	selftest_signal_choose(*item);
 	if (values.contains("name"))
-		*std::format_to_n(tool.name, sizeof(tool.name) - 1, "{}", values["name"]).out = '\0';
+		*std::format_to_n(tool.name.data(), tool.name.size() - 1, "{}", values["name"]).out = '\0';
 	if (values.contains("plate"))
-		*std::format_to_n(tool.plate, sizeof(tool.plate) - 1, "{}", values["plate"]).out = '\0';
+		*std::format_to_n(tool.plate.data(), tool.plate.size() - 1, "{}", values["plate"]).out = '\0';
 	// index=<digits>, m=1: of the drawn plate
 	tool.plate_index.fill('\0');
 	std::ranges::copy(std::string_view{values["index"]}.substr(0, tool.plate_index.size() - 1), tool.plate_index.begin());

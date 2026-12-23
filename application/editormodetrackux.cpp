@@ -1891,9 +1891,9 @@ void editor_mode::render_track_search()
 		search.focus = false;
 	}
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##findtrack", ui::with_key(STR_C("Find a track by its name"), editor_commands::command::find_track), search.text, sizeof(search.text));
+	ImGui::InputTextWithHint("##findtrack", ui::with_key(STR_C("Find a track by its name"), editor_commands::command::find_track), search.text.data(), search.text.size());
 	ui::command_tooltip(editor_commands::command::find_track);
-	std::string const text{ToLower(search.text)};
+	std::string const text{ToLower(search.text.data())};
 	if (text.empty())
 	{
 		search.searched.clear();

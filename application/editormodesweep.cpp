@@ -368,7 +368,7 @@ double editor_mode::sweep_station(glm::dvec3 const &Point, double &Lateral) cons
 void editor_mode::sweep_measure()
 {
 	auto &tool{m_sweep};
-	std::string const model{tool.model};
+	std::string const model{tool.model.data()};
 	if (model == tool.measured)
 		return;
 	tool.measured = model;
@@ -403,8 +403,8 @@ sweep_node::state editor_mode::sweep_definition() const
 {
 	auto const &tool{m_sweep};
 	auto state{tool.settings};
-	state.model = tool.model;
-	state.skin = tool.skin[0] != '\0' ? tool.skin : "none";
+	state.model = tool.model.data();
+	state.skin = tool.skin[0] != '\0' ? tool.skin.data() : "none";
 	state.pieces = tool.curve;
 	state.height = tool.settings.height + kRailTop;
 	if (tool.length_mode == 0 && tool.model_length > 0.0)
@@ -458,7 +458,7 @@ void editor_mode::sweep_create()
 	g_redo.clear();
 	tool.edited = sweep;
 	m_bend.edited = sweep;
-	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, sweep->end() - sweep->start());
+	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model.data(), sweep->end() - sweep->start());
 	if (scene::Layers.active() == null_handle)
 		tool.status += "\n" + std::string{STR_C("The scenery isn't opened for editing, it won't be saved")};
 	WriteLog("Editor: " + tool.status, logtype::generic);
@@ -634,7 +634,7 @@ void editor_mode::sweep_release()
 	tool.edited->mark_dirty();
 	if (auto const *track{selected_track()})
 		sweeps_captured(*track);
-	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, tool.edited->end() - tool.edited->start());
+	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model.data(), tool.edited->end() - tool.edited->start());
 }
 
 void editor_mode::sweeps_captured(TTrack const &Track)
@@ -778,7 +778,7 @@ std::string parameter_name(int const Id, include_parameter const &Parameter)
 void editor_mode::render_sweep_models()
 {
 	auto &tool{m_sweep};
-	std::string const text{ToLower(tool.search)};
+	std::string const text{ToLower(tool.search.data())};
 	if (false == text.empty())
 	{
 		ImGui::BeginChild("##sweepmodels", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 7.0f + 6.0f), true);
@@ -789,8 +789,8 @@ void editor_mode::render_sweep_models()
 				continue;
 			if (++listed > kSweepModelList)
 				break;
-			if (ImGui::Selectable(model.c_str(), model == tool.model))
-				*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", model).out = '\0';
+			if (ImGui::Selectable(model.c_str(), model == tool.model.data()))
+				*std::format_to_n(tool.model.data(), tool.model.size() - 1, "{}", model).out = '\0';
 			item_tooltip("Click: this model is laid along the track");
 		}
 		ImGui::EndChild();
@@ -897,7 +897,7 @@ void editor_mode::render_sweep_platform()
 {
 	auto const &tool{m_sweep};
 	auto &settings{m_sweep.settings};
-	if (false == platform_model(tool.model) && false == settings.platform)
+	if (false == platform_model(tool.model.data()) && false == settings.platform)
 		return;
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextDisabled("%s", STR_C("Platform height:"));
@@ -907,7 +907,7 @@ void editor_mode::render_sweep_platform()
 		ImGui::SameLine();
 		if (ImGui::Button(format("%.2f m##platform", height).c_str()))
 		{
-			platform_edge(settings, tool.model, 0.0);
+			platform_edge(settings, tool.model.data(), 0.0);
 			settings.height = height;
 			settings.face = true;
 		}
@@ -942,7 +942,7 @@ void editor_mode::render_sweep_place()
 	if (false == begin_fields("##sweepplace", 0.4f))
 		return;
 	field_row("Texture (skin)");
-	ImGui::InputText("##sweepskin", tool.skin, sizeof(tool.skin), ImGuiInputTextFlags_EnterReturnsTrue);
+	ImGui::InputText("##sweepskin", tool.skin.data(), tool.skin.size(), ImGuiInputTextFlags_EnterReturnsTrue);
 	item_tooltip("The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it");
 	auto const split = [] { return std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.4f); };
 	field_row("Sideways (m, + right)");
@@ -997,7 +997,7 @@ void editor_mode::render_sweep_flags()
 	                             "Stands on the plane of the rail heads carried on to its edge: lower on the inner side of a canted curve,\n"
 	                             "higher on the outer one; on the inner side also set back by the cant times the height of the edge / 1.5"}});
 	if (settings.platform && false == platform)
-		platform_edge(settings, tool.model, 0.0);
+		platform_edge(settings, tool.model.data(), 0.0);
 }
 
 // how much of the track is taken
@@ -1059,14 +1059,14 @@ void editor_mode::render_sweep_ui()
 	ImGui::PopTextWrapPos();
 
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model, sizeof(tool.model));
+	ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model.data(), tool.model.size());
 	item_tooltip("The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)");
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search, sizeof(tool.search));
+	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search.data(), tool.search.size());
 	item_tooltip("A part of the name of a model: the models which have it are listed below, a click on one takes it");
 	render_sweep_models();
 	// a template takes its parameters, the ones which place it are zeros: it's laid out in its own space
-	std::string const model{tool.model};
+	std::string const model{tool.model.data()};
 	if (bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"}; istemplate && model != tool.parameters_for)
 		sweep_template_load(model);
 	else if (false == istemplate && false == tool.parameters.empty())

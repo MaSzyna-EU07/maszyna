@@ -1362,7 +1362,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string c
 	if (command == "openscenerypopup")
 	{
 		m_openscenery_asked = true;
-		*std::format_to_n(m_openscenery_search, sizeof(m_openscenery_search) - 1, "zz_").out = '\0';
+		*std::format_to_n(m_openscenery_search.data(), m_openscenery_search.size() - 1, "zz_").out = '\0';
 		return selftest_result::handled;
 	}
 	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it

@@ -626,7 +626,7 @@ void editor_mode::selftest_connection_options(std::istringstream &words, switch_
 		{
 			std::string value;
 			words >> value;
-			*std::format_to_n(tool.connection_spacings, sizeof(tool.connection_spacings) - 1, "{}", value).out = '\0';
+			*std::format_to_n(tool.connection_spacings.data(), tool.connection_spacings.size() - 1, "{}", value).out = '\0';
 		}
 	}
 }

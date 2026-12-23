@@ -228,7 +228,7 @@ template <typename Browser> void folder_buttons(Browser &browser)
 template <typename Browser> auto shown_items(Browser const &browser)
 {
 	std::vector<typename Browser::item const *> shown;
-	auto const filter{lowercase(browser.filter)};
+	auto const filter{lowercase(browser.filter.data())};
 	for (auto const &item : browser.items)
 		if (filter.empty() || lowercase(item.label).find(filter) != std::string::npos)
 			shown.push_back(&item);
@@ -309,7 +309,7 @@ void editor_mode::render_texture_browser()
 	ImGui::SameLine();
 	ImGui::TextUnformatted((std::string{paths::textures} + browser.folder).c_str());
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x * 0.5f));
-	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter, IM_ARRAYSIZE(browser.filter));
+	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter.data(), browser.filter.size());
 	item_tooltip("Shows only the textures and materials whose names hold this text, in any case");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x));
@@ -362,7 +362,7 @@ void editor_mode::render_texture_browser()
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			{
 				browser.selected = item.name;
-				*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
+				*std::format_to_n(m_terrain_material.data(), static_cast<std::ptrdiff_t>(m_terrain_material.size()) - 1, "{}", item.name).out = '\0';
 			}
 			if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
 				m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);
