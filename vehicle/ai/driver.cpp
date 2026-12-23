@@ -372,6 +372,7 @@ TController::Update( double const Timedelta ) {
     }
     else if( engineless_braking::DriverBrakes( aiControlled, is_car() || drives_train(), mvControlling->SlippingWheels(), occupied->Vel ) ) {
         // the brakes work with the engine stalled or the line breaker open, too
+        control_brake_pipe();
         control_braking_force();
     }
     handRoadDemand();
