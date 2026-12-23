@@ -1008,7 +1008,7 @@ bool QuotedInside(std::string_view const word) {
 	for (auto const letter : word) {
 		if (letter == '"')
 			inside = !inside;
-		// a separator, or the start of a comment (// or /*), outside the quotes would split the word, or put a comment into the middle of
+		// a separator, or the start of a comment (two slashes, or a slash and an asterisk), outside the quotes would split the word, or put a comment into the middle of
 		// its statement
 		else if (false == inside && (separator(letter) || (previous == '/' && (letter == '/' || letter == '*'))))
 			return false;

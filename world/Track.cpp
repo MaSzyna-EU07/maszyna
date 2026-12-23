@@ -174,9 +174,7 @@ TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
                       std::make_shared<TSegment>(owner) :
                       nullptr; // z punktu 3 do 2              2       2            1       1
 }
-TSwitchExtension::~TSwitchExtension()
-{ // nie ma nic do usuwania
-}
+TSwitchExtension::~TSwitchExtension() = default;
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :
                                 asName( n ),   pNext( i )
 {
@@ -1494,7 +1492,7 @@ glm::vec3 TTrack::get_nearest_point(const glm::dvec3 &point) const
 
 		for (size_t i = 0; i < 2; i++) {
 			glm::dvec3 p = SwitchExtension->Segments[i]->get_nearest_point(point);
-			float dist2 = static_cast<float>( glm::distance2(p, point) );
+			auto dist2 = static_cast<float>( glm::distance2(p, point) );
 			if  (dist2 < min) {
 				nearest = p;
 				min = dist2;

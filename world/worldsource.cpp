@@ -1093,7 +1093,7 @@ bool holds(std::filesystem::path const &Path, file_parts const &Parts) {
 	for (auto part : Parts) {
 		while (false == part.empty()) {
 			piece.resize(std::min<std::size_t>(part.size(), std::size_t{1} << 20));
-			if (false == static_cast<bool>(file.read(piece.data(), static_cast<std::streamsize>(piece.size()))) || part.substr(0, piece.size()) != piece)
+			if (false == static_cast<bool>(file.read(piece.data(), static_cast<std::streamsize>(piece.size()))) || false == part.starts_with(piece))
 				return false;
 			part.remove_prefix(piece.size());
 		}
@@ -1922,7 +1922,7 @@ std::string regionRuns(std::string_view const text, std::map<std::size_t, marked
 			layer.remove_suffix(1);
 		layer = layer.starts_with(' ') ? layer.substr(1) : std::string_view{};
 		auto const next{next_mark(lineend)};
-		if (auto const runend{next == std::string_view::npos ? text.size() : next}; false == runs.try_emplace(index, marked_run{text.substr(lineend + 1, runend - lineend - 1), layer}).second)
+		if (auto const runend{next == std::string_view::npos ? text.size() : next}; false == runs.try_emplace(index, text.substr(lineend + 1, runend - lineend - 1), layer).second)
 			return std::format("the run {} is in the package twice", index);
 		mark = next;
 	}
@@ -2150,14 +2150,14 @@ std::string joinRuns(std::map<std::size_t, marked_run> const &runs, std::string 
 
 // the texts of the files of the package folder, read on threads of their own: hundreds of them after an edit, whose opening takes
 // longer than reading their bytes. returns the empty string on success, the reason of the failure otherwise
-std::string readFiles(std::string const &folder, std::vector<std::string> const &names, std::vector<std::string> &texts) {
+std::string readFiles(std::filesystem::path const &folder, std::vector<std::string> const &names, std::vector<std::string> &texts) {
 	texts.assign(names.size(), {});
 	// not a std::vector<bool>, whose elements the threads couldn't write at once
 	std::vector<char> read(names.size(), 0);
 	auto const threads{std::max<std::size_t>(1, std::min(worker_pool::capacity(), names.size()))};
 	auto const readSlice{[&folder, &names, &texts, &read, threads](std::size_t const first) {
 		for (auto file{first}; file < names.size(); file += threads)
-			read[file] = read_file(std::filesystem::path{folder} / names[file], texts[file]) ? 1 : 0;
+			read[file] = read_file(folder / names[file], texts[file]) ? 1 : 0;
 	}};
 	{
 		std::vector<std::jthread> workers;

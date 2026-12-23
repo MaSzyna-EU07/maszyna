@@ -324,11 +324,11 @@ std::string eventConsistent(Record const &record) {
 	return {};
 }
 
-void conditionWords(Value const &conditions, std::vector<std::string> &words) {
-	if (false == conditions.present)
+void conditionWords(Value const &tested, std::vector<std::string> &words) {
+	if (false == tested.present)
 		return;
 	words.emplace_back("condition");
-	for (auto const &group : conditions.groups) {
+	for (auto const &group : tested.groups) {
 		auto const test{static_cast<Test>(std::get<std::int64_t>(group[0].items.front()))};
 		words.emplace_back(test_words[static_cast<std::size_t>(test)]);
 		auto const either{[&words](Value const &value) { words.push_back(value.present ? world_source_record::Word(value.items.front()) : std::string{"*"}); }};

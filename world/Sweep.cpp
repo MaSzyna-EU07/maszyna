@@ -318,7 +318,7 @@ void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_dat
 {
 	for (auto *submodel = Submodel; submodel != nullptr; submodel = submodel->Next)
 	{
-		if (std::find(Lit.begin(), Lit.end(), submodel) != Lit.end())
+		if (std::ranges::find(Lit, submodel) != Lit.end())
 			continue;
 		auto transform{Transform};
 		if ((submodel->iFlags & 0xC000) != 0 && submodel->GetMatrix() != nullptr)

@@ -75,7 +75,7 @@ blackbox::driver driver_of(TDynamicObject const &Vehicle) {
 // the switches of the user's train: those of its own vehicle, and those of the one with the motors it drives
 std::uint32_t devices_of(physics::Vehicle const &Occupied, physics::Vehicle const &Controlling) {
 	namespace device = blackbox::cab_devices;
-	auto const on{[](bool const State, std::uint32_t const Bit) { return State ? Bit : 0u; }};
+	auto const on{[](bool const Active, std::uint32_t const Bit) { return Active ? Bit : 0u; }};
 	return on(Occupied.lowVoltage.IsBatteryOn() || Controlling.lowVoltage.IsBatteryOn(), device::battery) | on(Controlling.lineBreaker.IsClosed(), device::main_breaker) |
 	       on(Controlling.pantographs[VehicleEnd::front].is_active, device::pantograph_front) | on(Controlling.pantographs[VehicleEnd::rear].is_active, device::pantograph_rear) |
 	       on(Controlling.converter.IsRunning(), device::converter) | on(Controlling.air.compressor.IsRunning(), device::compressor) | on(Controlling.lineContactors.IsClosed(), device::line_contactors) |

@@ -418,12 +418,13 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 	if (nesting() >= nesting_limit)
 		return "templates nested too deep";
 	++nesting();
-	struct leave {
-		leave() = default;
-		leave(leave const &) = delete;
-		leave &operator=(leave const &) = delete;
-		~leave() { --nesting(); }
-	} const left;
+	struct Leave {
+		Leave() = default;
+		Leave(Leave const &) = delete;
+		Leave &operator=(Leave const &) = delete;
+		~Leave() { --nesting(); }
+	};
+	Leave const left;
 	Definition made;
 	for (auto place{bytes.find("(p")}; place != std::string::npos; place = bytes.find("(p", place + 2)) {
 		auto const close{bytes.find(')', place)};

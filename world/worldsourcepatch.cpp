@@ -46,7 +46,7 @@ bool separator(char const character) {
 }
 
 // the tokens of the text, comments left out ("//" up to the end of its line). false for a text with a comment the parser reads
-// otherwise ("/*"), which isn't patched
+// otherwise (one of the block kind), which isn't patched
 bool words(std::string_view const text, std::vector<std::string_view> &result) {
 	std::size_t at{0};
 	while (at < text.size()) {
@@ -88,7 +88,7 @@ bool isKeyword(std::string_view const word, std::string_view const name) {
 }
 
 // the words of the text ahead of the place, comments left out, a line at a time back from it until there are at least as many as asked
-// for or the text begins. false where a comment of the parser's other kind (/*) is in the way
+// for or the text begins. false where a comment of the parser's other kind, a block, is in the way
 bool wordsAhead(std::string_view const text, std::size_t const place, std::size_t const count, std::vector<std::string_view> &result) {
 	// the byte order mark isn't a word, as the parser leaves it out of the first token
 	std::size_t const first{text.starts_with("\xEF\xBB\xBF") ? 3u : 0u};

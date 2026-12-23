@@ -657,7 +657,7 @@ std::string file_name(std::string const &Sceneryfolder, std::string const &Scena
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
 	for (auto const byte : Bytes) {
 		Hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(byte));
-		Hash *= 0x0000'0100'0000'01B3ull;
+		Hash *= 0x0000'0100'0000'01B3ULL;
 	}
 	return Hash;
 }

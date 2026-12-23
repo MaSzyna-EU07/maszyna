@@ -229,9 +229,9 @@ void TSegment::InitTFromSInterpolateData()
     // pre-compute Hermite slopes dt/du = fStep / |B'(t)| for FastGetTFromS
     // (dt/ds = 1/|B'(t)|, scaled by fStep to the interval coordinate u)
     for( int i = 0; i <= iSegCount; ++i ) {
-        // compute ds/dt derivative = |B'(t)|
+        // the length of the curve gained per unit of the parameter t
         double const speed = glm::length( GetFirstDerivative( fTs[ i ].t ) );
-        // compute dt/du derivative = fStep / (ds/dt)
+        // the parameter t gained per unit of the interval coordinate u
         fTs[ i ].slope = speed > 0.0 ? fStep / speed : 0.0;
     }
     // clamp slopes to keep t(s) monotone (PCHIP / Fritsch-Carlson condition)

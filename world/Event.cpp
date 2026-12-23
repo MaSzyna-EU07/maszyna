@@ -1193,7 +1193,7 @@ logvalues_event::run_() {
 // export_as_text() subclass details
 void
 logvalues_event::export_as_text_( std::ostream &Output ) const {
-
+    // the event has nothing of its own to write
 }
 
 

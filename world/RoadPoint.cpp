@@ -928,7 +928,7 @@ void roadpoint_node::bind_queue()
 			{
 				break;
 			}
-			if (std::find(m_queue.begin(), m_queue.end(), lane) == m_queue.end())
+			if (std::ranges::find(m_queue, lane) == m_queue.end())
 			{
 				m_queue.emplace_back(lane);
 			}
@@ -953,7 +953,7 @@ void roadpoint_node::unbind()
 	{
 		auto &events{m_stops[idx].track->m_events2};
 		auto const *ownEvent{m_events[idx]};
-		events.erase(std::ranges::remove_if(events, [ownEvent](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == ownEvent; }).begin(), events.end());
+		std::erase_if(events, [ownEvent](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == ownEvent; });
 	}
 	// a driver who has one of the orders in sight keeps it; it's not to hold anyone anymore
 	for (auto *heldEvent : m_events)

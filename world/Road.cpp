@@ -2079,7 +2079,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			}
 			loft(surface, axis, {corner(anchor_middle, -0.5), corner(anchor_right, -0.5)}, 0.0, length, finer(step), texturelength, road, roughstep);
 		}
-		if (road.textureangle)
+		if (road.textureangle.has_value())
 		{
 			flatten_texture(surface, first, tile, texturelength, *road.textureangle);
 		}
@@ -2941,16 +2941,15 @@ std::vector<glm::dvec3> junction_node::state::outline(std::vector<std::vector<gl
 		auto const halfwidth{0.5 * arm_width(order[idx])};
 		auto const nexthalfwidth{0.5 * arm_width(order[(idx + 1) % order.size()])};
 		// the end of the arm, then the corner leading to the next one
-		auto const right{arm.position - flat(left_of(arm.direction), arm.position) * halfwidth};
 		auto const left{arm.position + flat(left_of(arm.direction), arm.position) * halfwidth};
 		auto const nextright{next.position - flat(left_of(next.direction), next.position) * nexthalfwidth};
-		points.emplace_back(right);
+		points.emplace_back(arm.position - flat(left_of(arm.direction), arm.position) * halfwidth);
 		points.emplace_back(left);
 		// the corner is bent towards the point where the edges of both roads would meet, if there's a reasonable one
 		auto control{0.5 * (left + nextright)};
 		if (auto const cross{arm.direction.x * next.direction.y - arm.direction.y * next.direction.x}; std::abs(cross) > 0.05)
 		{
-			// left - arm.direction * t == nextright - next.direction * s
+			// both edges carry on past the ends of their arms (against the directions of the arms, so with a minus), by t and by s, to the point where they meet
 			auto const delta{world_geometry::plan_xz(nextright) - world_geometry::plan_xz(left)};
 			auto const t{-(delta.x * next.direction.y - delta.y * next.direction.x) / cross};
 			auto const s{-(delta.x * arm.direction.y - delta.y * arm.direction.x) / cross};
@@ -3401,7 +3400,7 @@ void junction_node::create_links()
 		std::vector<exit_data> exits;
 		for (std::size_t other = 0; other < arms.size(); ++other)
 		{
-			if (other == arm || std::all_of(lanes[other].outgoing.begin(), lanes[other].outgoing.end(), [](TTrack const *Track) { return Track == nullptr; }))
+			if (other == arm || std::ranges::all_of(lanes[other].outgoing, [](TTrack const *Track) { return Track == nullptr; }))
 			{
 				continue;
 			}
@@ -4187,7 +4186,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		{
 			strip(surface, along(&edges::left), along(&edges::right), 0, whole);
 		}
-		if (m_state.textureangle)
+		if (m_state.textureangle.has_value())
 		{
 			flatten_texture(surface, first, tile, m_state.texturelength, *m_state.textureangle);
 		}
@@ -4396,7 +4395,7 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			vertices.emplace_back(vertex(current, facing));
 			vertices.emplace_back(vertex(next, facing));
 		}
-		if (m_state.textureangle)
+		if (m_state.textureangle.has_value())
 		{
 			// laid over the world the way the roads joined to it are, so the image goes on across the junction without a seam
 			flatten_texture(vertices, 0, tile, m_state.texturelength, *m_state.textureangle);
@@ -4693,7 +4692,7 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	Output.precision(precision);
 	Output << "surface " << m_state.surface << ' ' << "texlength " << m_state.texturelength << ' ' << "markings "
 	       << marking_word(m_state.markings) << ' ';
-	if (m_state.textureangle)
+	if (m_state.textureangle.has_value())
 	{
 		Output << "texangle " << *m_state.textureangle << ' ';
 	}
@@ -4883,7 +4882,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
-	if (road.textureangle)
+	if (road.textureangle.has_value())
 	{
 		Output << "texangle " << *road.textureangle << ' ';
 	}
