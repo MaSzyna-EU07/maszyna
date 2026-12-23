@@ -3384,7 +3384,7 @@ bool srk_tool::station_tracks(std::vector<station::numbered> &Tracks, std::unord
 	auto const stem{stem_of_open()};
 	if (false == m_layout.has_value() || stem.empty())
 		return false;
-	std::map<std::string, std::map<std::string, std::vector<TTrack *>>, std::less<>> numbers;
+	std::map<std::string, std::map<std::string, std::vector<TTrack *>, std::less<>>, std::less<>> numbers;
 	for (auto const &path : m_layout->paths)
 	{
 		if (path.track->m_editorremoved || path.track->Isolated.empty() || Inside.contains(path.track))

@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <tuple>
@@ -196,7 +197,7 @@ std::string road_key(road_node const &Road)
 }
 
 // the modifiers the roads shape the terrain with: each road's own, and the parts of it (" #n")
-std::vector<std::string> modifiers_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<std::string> modifiers_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<std::string> names;
 	for (auto const *road : Pieces)
@@ -604,7 +605,7 @@ void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state
 	}
 }
 
-std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
+std::vector<track_crossing> crossings_of(std::span<road_node *const> const Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<track_crossing> result;
 	for (auto const *road : Pieces)
@@ -662,7 +663,7 @@ structure_names names_of(road_node const &Road)
 
 // the piece of a road its structures are named by: the same whichever piece of it is shown in the profile window, as they're
 // built for the whole road (the review of #721)
-road_node const &namedPiece(std::vector<road_node *> const &pieces, road_node const &shown)
+road_node const &namedPiece(std::span<road_node *const> const pieces, road_node const &shown)
 {
 	road_node const *named{&shown};
 	auto key{road_key(shown)};

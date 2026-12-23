@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <string>
 
 // the name of the template in the language of the editor: the words of the catalogue translated, the kind of a slip or
@@ -190,9 +191,9 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 		char const *label;
 		char const *tooltip;
 	};
-	choice const choices[] = {{switch_kind::single, "Switch", "A switch in a straight or a curve"},
-	                          {switch_kind::slip, "Slip switch", "Rkp or Rkpd dragged out on one straight with its crossing track, at a crossing of two straights at its skos, or bent into a curve of a side track"},
-	                          {switch_kind::crossing, "Crossing", "A crossing of two straights"}};
+	std::array const choices{choice{switch_kind::single, "Switch", "A switch in a straight or a curve"},
+	                         choice{switch_kind::slip, "Slip switch", "Rkp or Rkpd dragged out on one straight with its crossing track, at a crossing of two straights at its skos, or bent into a curve of a side track"},
+	                         choice{switch_kind::crossing, "Crossing", "A crossing of two straights"}};
 	auto const gap{std::round(ImGui::GetFontSize() * 0.4f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
 	int shown{0};
@@ -204,7 +205,7 @@ void editor_mode::render_switch_kinds(switch_kind const kind)
 			ImGui::SameLine(0.0f, gap);
 		else if (shown > 0)
 			ImGui::Dummy(ImVec2(0.0f, gap * 0.25f));
-		if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices), kind == entry.kind, width) && kind != entry.kind)
+		if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices.data()), kind == entry.kind, width) && kind != entry.kind)
 			choose_switch_kind(entry.kind);
 		item_tooltip(entry.tooltip);
 		++shown;
@@ -381,7 +382,7 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 		if (other != nullptr && same(*other))
 			tracks.push_back(other);
 	ImGui::TextUnformatted(format(STR_C("Tracks with the rails %s and no profile: %d"), editor_track::material_name(material).c_str(), static_cast<int>(tracks.size())).c_str());
-	static std::pair<char const *, char const *> const profiles[] = {{"S60 (60E1)", "s60"}, {"S49 (49E1)", "s49"}, {"S42", "s42"}};
+	static std::array<std::pair<char const *, char const *>, 3> const profiles{{{"S60 (60E1)", "s60"}, {"S49 (49E1)", "s49"}, {"S42", "s42"}}};
 	for (auto const &[label, name] : profiles)
 	{
 		if (&label != &profiles[0].first)
