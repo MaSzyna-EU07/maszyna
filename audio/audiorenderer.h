@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 
 // Dodaj brakujące includy
+#include <iterator>
 #include <list>
 #include <stack>
 #include <cstdint>
@@ -85,7 +86,7 @@ struct openal_source {
 
     openal_source() = default;
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     openal_source &bind( sound_source *Controller, uint32_sequence Sounds, Iterator_ First, Iterator_ Last );
 
     void play();
@@ -128,7 +129,7 @@ public:
 
     bool init();
 
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void insert( Iterator_ First, Iterator_ Last, sound_source *Controller, uint32_sequence Sounds ) {
         m_sources.emplace_back( fetch_source().bind( Controller, Sounds, First, Last ) );
     }

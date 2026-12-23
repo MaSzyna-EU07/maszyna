@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
 
+#include <iterator>
 #include <string_view>
 
 float const EU07_SOUND_GLOBALRANGE { -1.f };
@@ -284,7 +285,7 @@ private:
         update_soundproofing();
     void
         insert( sound_handle const Sound );
-    template <class Iterator_>
+    template <std::forward_iterator Iterator_>
     void
         insert( Iterator_ First, Iterator_ Last ) {
             // the renderer queues only the sounds which have an AL buffer. one without (its file failed to decode in the
