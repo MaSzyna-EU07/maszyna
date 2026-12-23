@@ -124,6 +124,9 @@ option(WITH_OPENVR "Compile with OpenVR" OFF)
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
+# wss:// of the multiplayer client outside Windows (Windows has WinHTTP): OpenSSL is linked only on request, as the game
+# then needs the system's libssl and libcrypto to start, and the packages don't bundle them
+option(WITH_MULTIPLAYER_OPENSSL "Link OpenSSL for wss:// in the multiplayer client on Linux and macOS; the game then needs the system's libssl and libcrypto" OFF)
 # link-time optimization of the Release build, on by default with MSVC (/GL, /LTCG): MSVC doesn't inline the small getters
 # and the brake valves' virtuals across files without it; the link of the game takes some 3.5 minutes longer
 if(MSVC)
@@ -1558,10 +1561,19 @@ endif()
 if (WIN32)
 	target_link_libraries(eu07_settings INTERFACE winhttp)
 else()
-	find_package(OpenSSL QUIET)
-	if (OPENSSL_FOUND)
+	# OpenSSL for wss:// of the multiplayer client, only with WITH_MULTIPLAYER_OPENSSL: linked, it would keep the game from
+	# starting on a system without that version of libssl and libcrypto, which the package leaves out
+	# (CMake_modules/bundle_runtime_libs.cmake)
+	if (WITH_MULTIPLAYER_OPENSSL)
+		find_package(OpenSSL QUIET)
+	endif()
+	if (WITH_MULTIPLAYER_OPENSSL AND OPENSSL_FOUND)
 		target_link_libraries(eu07_settings INTERFACE OpenSSL::SSL OpenSSL::Crypto)
 		target_compile_definitions(eu07_settings INTERFACE EU07_WITH_OPENSSL)
+	elseif (WITH_MULTIPLAYER_OPENSSL)
+		message(STATUS "OpenSSL not found: the multiplayer client of this build connects to ws:// servers only, not wss://")
+	else()
+		message(STATUS "WITH_MULTIPLAYER_OPENSSL is off: the multiplayer client of this build connects to ws:// servers only, not wss://")
 	endif()
 	find_package(CURL QUIET)
 	if (CURL_FOUND)

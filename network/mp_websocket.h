@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #pragma once
 
 #include <atomic>
@@ -45,6 +54,9 @@ public:
 	std::vector<ws_event> poll_events();
 
 	bool is_connected() const noexcept { return m_connected.load(std::memory_order_relaxed); }
+	// whether this build can connect to wss:// (Windows: WinHTTP; elsewhere: OpenSSL, CMake option WITH_MULTIPLAYER_OPENSSL).
+	// without it connect() with use_tls refuses at once, with a disconnected event of code 1015
+	static bool TlsSupported() noexcept;
 
 private:
 	struct impl;

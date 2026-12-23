@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #include "stdafx.h"
 #include "network/mp_websocket.h"
 
@@ -20,10 +29,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <format>
+#include <optional>
 #include <random>
 #include <span>
+#include <string_view>
 
 namespace network
 {
@@ -134,7 +147,7 @@ std::array<uint8_t, 20> sha1_digest(std::string_view input)
 
 std::string base64_encode(std::span<uint8_t const> data)
 {
-	static constexpr char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	static constexpr std::string_view table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 	std::string out;
 	out.reserve(((data.size() + 2) / 3) * 4);
 	for (size_t i = 0; i < data.size(); i += 3)
@@ -288,22 +301,47 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	asio::ip::tcp::resolver resolver{io};
 	asio::ip::tcp::socket socket{io};
 #if defined(EU07_WITH_OPENSSL)
-	asio::ssl::context ssl_ctx{asio::ssl::context::tlsv12_client};
+	asio::ssl::context ssl_ctx{asio::ssl::context::tls_client};
 	std::unique_ptr<asio::ssl::stream<asio::ip::tcp::socket &>> tls_stream;
 #endif
-	bool use_tls{false};
+	// set before the network thread starts and never changed, so both threads read it without a lock
+	bool use_tls;
 	std::atomic<bool> &connected_flag;
 	std::atomic<bool> closing{false};
 
 #ifdef _WIN32
-	std::mutex winhttp_handle_mutex;
-	HINTERNET winhttp_session{nullptr};
-	HINTERNET winhttp_connect{nullptr};
-	HINTERNET winhttp_request{nullptr};
-	HINTERNET winhttp_ws{nullptr};
-	std::mutex winhttp_write_mutex;
-	std::condition_variable winhttp_write_cv;
-	std::deque<std::string> winhttp_write_queue;
+	// wss:// on Windows: WinHTTP in its asynchronous mode. Every WinHTTP call is made on the network thread, which then waits
+	// on winHttpCv for what it started; the callback of WinHTTP, on threads of its own, only queues the completions. The
+	// main thread only sets `closing` (under winHttpMutex, so the waiting thread can't miss it) and queues messages to
+	// send; the network thread then closes the handles itself. In the asynchronous mode closing a handle is how what is
+	// pending on it is cancelled (WinHttpCloseHandle), so a server that is gone holds nothing up. Each handle that carries
+	// this impl as its context gets WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING as its last callback; the network thread waits
+	// for all of them before it ends, so no callback can come once the impl is gone.
+	struct WinHttpCompletion
+	{
+		DWORD status{0};
+		DWORD bytes{0};
+		WINHTTP_WEB_SOCKET_BUFFER_TYPE type{WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE};
+		DWORD error{0};
+	};
+
+	// guards the members up to winHttpWriteQueue, and the waits on `closing`
+	std::mutex winHttpMutex;
+	std::condition_variable winHttpCv;
+	std::deque<WinHttpCompletion> winHttpCompletions;
+	int winHttpAttached{0};
+	std::deque<std::string> winHttpWriteQueue;
+	// the network thread's own; the buffers stay valid until the handles are closed
+	HINTERNET winHttpSession{nullptr};
+	HINTERNET winHttpConnect{nullptr};
+	HINTERNET winHttpRequest{nullptr};
+	HINTERNET winHttpSocket{nullptr};
+	std::vector<uint8_t> winHttpChunk;
+	DWORD winHttpChunkBytes{0};
+	WINHTTP_WEB_SOCKET_BUFFER_TYPE winHttpChunkType{WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE};
+	std::string winHttpMessage;
+	std::string winHttpSending;
+	bool winHttpSendPending{false};
 #endif
 
 	std::mutex events_mutex;
@@ -330,7 +368,13 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	bool cur_masked{false};
 	uint64_t cur_len{0};
 
-	explicit impl(std::atomic<bool> &flag) : connected_flag(flag) {}
+	impl(std::atomic<bool> &flag, bool tls) : use_tls(tls), connected_flag(flag)
+	{
+#if defined(EU07_WITH_OPENSSL)
+		// TLS 1.3 where the server has it, never below 1.2
+		SSL_CTX_set_min_proto_version(ssl_ctx.native_handle(), TLS1_2_VERSION);
+#endif
+	}
 
 	void push_event(ws_event ev)
 	{
@@ -344,48 +388,6 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
 		socket.close(ec);
 	}
-
-#ifdef _WIN32
-	void abort_winhttp()
-	{
-		std::scoped_lock lock(winhttp_handle_mutex);
-		if (winhttp_ws != nullptr)
-		{
-			WinHttpWebSocketShutdown(winhttp_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-		}
-		if (winhttp_request != nullptr)
-		{
-			WinHttpCloseHandle(winhttp_request);
-			winhttp_request = nullptr;
-		}
-		winhttp_write_cv.notify_all();
-	}
-
-	void close_winhttp_handles()
-	{
-		std::scoped_lock lock(winhttp_handle_mutex);
-		if (winhttp_ws != nullptr)
-		{
-			WinHttpCloseHandle(winhttp_ws);
-			winhttp_ws = nullptr;
-		}
-		if (winhttp_request != nullptr)
-		{
-			WinHttpCloseHandle(winhttp_request);
-			winhttp_request = nullptr;
-		}
-		if (winhttp_connect != nullptr)
-		{
-			WinHttpCloseHandle(winhttp_connect);
-			winhttp_connect = nullptr;
-		}
-		if (winhttp_session != nullptr)
-		{
-			WinHttpCloseHandle(winhttp_session);
-			winhttp_session = nullptr;
-		}
-	}
-#endif
 
 	void fail_and_close(uint16_t code, std::string reason)
 	{
@@ -462,19 +464,12 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		asio::async_read_until(socket, handshake_buf, "\r\n\r\n", std::forward<Callback>(cb));
 	}
 
-	void start_connect(std::string const &host, uint16_t port, bool tls)
+	void start_connect(std::string const &host, uint16_t port)
 	{
-		use_tls = tls;
 #ifdef _WIN32
 		if (use_tls)
 		{
-			run_winhttp_wss(host, port);
-			return;
-		}
-#elif !defined(EU07_WITH_OPENSSL)
-		if (use_tls)
-		{
-			fail_and_close(1006, "TLS (wss://) requires OpenSSL support in this build");
+			runWinHttp(host, port);
 			return;
 		}
 #endif
@@ -493,40 +488,153 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 					self->fail_and_close(1006, conn_ec ? conn_ec.message() : "Connect cancelled");
 					return;
 				}
-				asio::error_code nodelay_ec;
-				self->socket.set_option(asio::ip::tcp::no_delay(true), nodelay_ec);
-#if defined(EU07_WITH_OPENSSL)
-				if (self->use_tls)
-				{
-					asio::error_code ssl_ec;
-					self->ssl_ctx.set_default_verify_paths(ssl_ec);
-					if (ssl_ec)
-					{
-						self->fail_and_close(1006, ssl_ec.message());
-						return;
-					}
-					self->tls_stream = std::make_unique<asio::ssl::stream<asio::ip::tcp::socket &>>(self->socket, self->ssl_ctx);
-					self->tls_stream->set_verify_mode(asio::ssl::verify_peer);
-					self->tls_stream->set_verify_callback(asio::ssl::host_name_verification(host));
-					SSL_set_tlsext_host_name(self->tls_stream->native_handle(), host.c_str());
-					self->tls_stream->async_handshake(asio::ssl::stream_base::client, [self, host, port](asio::error_code const &hs_ec) {
-						if (hs_ec || self->closing.load())
-						{
-							self->fail_and_close(1006, hs_ec ? hs_ec.message() : "TLS handshake failed");
-							return;
-						}
-						self->send_handshake(host, port);
-					});
-					return;
-				}
-#endif
-				self->send_handshake(host, port);
+				self->onTcpConnected(host, port);
 			});
 		});
 	}
 
+	void onTcpConnected(std::string const &host, uint16_t port)
+	{
+		asio::error_code nodelay_ec;
+		socket.set_option(asio::ip::tcp::no_delay(true), nodelay_ec);
+#if defined(EU07_WITH_OPENSSL)
+		if (use_tls)
+		{
+			startTlsHandshake(host, port);
+			return;
+		}
+#endif
+		send_handshake(host, port);
+	}
+
+#if defined(EU07_WITH_OPENSSL)
+	void startTlsHandshake(std::string const &host, uint16_t port)
+	{
+		asio::error_code ssl_ec;
+		ssl_ctx.set_default_verify_paths(ssl_ec);
+		if (ssl_ec)
+		{
+			fail_and_close(1006, ssl_ec.message());
+			return;
+		}
+		tls_stream = std::make_unique<asio::ssl::stream<asio::ip::tcp::socket &>>(socket, ssl_ctx);
+		tls_stream->set_verify_mode(asio::ssl::verify_peer);
+		tls_stream->set_verify_callback(asio::ssl::host_name_verification(host));
+		SSL_set_tlsext_host_name(tls_stream->native_handle(), host.c_str());
+		auto self = shared_from_this();
+		tls_stream->async_handshake(asio::ssl::stream_base::client, [self, host, port](asio::error_code const &hs_ec) {
+			if (hs_ec || self->closing.load())
+			{
+				self->fail_and_close(1006, hs_ec ? hs_ec.message() : "TLS handshake failed");
+				return;
+			}
+			self->send_handshake(host, port);
+		});
+	}
+#endif
+
 #ifdef _WIN32
-	void run_winhttp_wss(std::string const &host, uint16_t port)
+	static constexpr DWORD winHttpNotifications =
+	    WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES | WINHTTP_CALLBACK_STATUS_SHUTDOWN_COMPLETE;
+
+	static void CALLBACK WinHttpCallback(HINTERNET, DWORD_PTR context, DWORD status, LPVOID info, DWORD infoLength)
+	{
+		// the handles without this impl as their context (the session, the connection, a request before its context is
+		// set) have nothing to report
+		if (context != 0)
+		{
+			reinterpret_cast<impl *>(context)->onWinHttpStatus(status, info, infoLength);
+		}
+	}
+
+	void onWinHttpStatus(DWORD status, void const *info, DWORD infoLength)
+	{
+		WinHttpCompletion done{status};
+		bool const socketStatus{status == WINHTTP_CALLBACK_STATUS_READ_COMPLETE || status == WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE};
+		if (socketStatus && info != nullptr && infoLength >= sizeof(WINHTTP_WEB_SOCKET_STATUS))
+		{
+			WINHTTP_WEB_SOCKET_STATUS socketResult{};
+			std::memcpy(&socketResult, info, sizeof(socketResult));
+			done.bytes = socketResult.dwBytesTransferred;
+			done.type = socketResult.eBufferType;
+		}
+		else if (status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR && info != nullptr && infoLength >= sizeof(WINHTTP_ASYNC_RESULT))
+		{
+			// for the WebSocket handle this is a WINHTTP_WEB_SOCKET_ASYNC_RESULT, which starts with the same struct
+			WINHTTP_ASYNC_RESULT result{};
+			std::memcpy(&result, info, sizeof(result));
+			done.error = result.dwError;
+		}
+		// notified under the lock: once the last handle is closed the network thread may end and the impl go, so nothing
+		// of it may be touched after the lock is released
+		std::scoped_lock lock(winHttpMutex);
+		if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
+		{
+			--winHttpAttached;
+		}
+		else
+		{
+			winHttpCompletions.push_back(done);
+		}
+		winHttpCv.notify_all();
+	}
+
+	// makes the callback report the handle's completions to this impl, and counts the handle until it closes
+	bool attachWinHttp(HINTERNET handle)
+	{
+		auto context = reinterpret_cast<DWORD_PTR>(this);
+		if (WinHttpSetStatusCallback(handle, &impl::WinHttpCallback, winHttpNotifications, 0) == WINHTTP_INVALID_STATUS_CALLBACK ||
+		    !WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)))
+		{
+			return false;
+		}
+		std::scoped_lock lock(winHttpMutex);
+		++winHttpAttached;
+		return true;
+	}
+
+	static void closeWinHttpHandle(HINTERNET &handle)
+	{
+		if (handle != nullptr)
+		{
+			WinHttpCloseHandle(handle);
+			handle = nullptr;
+		}
+	}
+
+	// the next completion; none once the client is closing
+	std::optional<WinHttpCompletion> nextWinHttpCompletion()
+	{
+		std::unique_lock lock(winHttpMutex);
+		winHttpCv.wait(lock, [this]() { return closing.load() || !winHttpCompletions.empty(); });
+		if (closing.load())
+		{
+			return std::nullopt;
+		}
+		auto const done = winHttpCompletions.front();
+		winHttpCompletions.pop_front();
+		return done;
+	}
+
+	// waits for the completion `expected` of a step of the opening handshake; false when it failed or the client is closing
+	bool waitWinHttpStep(DWORD expected)
+	{
+		while (auto const done = nextWinHttpCompletion())
+		{
+			if (done->status == expected)
+			{
+				return true;
+			}
+			if (done->status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR)
+			{
+				fail_and_close(1006, std::format("TLS WebSocket request failed (WinHTTP error {})", done->error));
+				return false;
+			}
+		}
+		return false;
+	}
+
+	bool openWinHttp(std::string const &host, uint16_t port)
 	{
 		int const wlen = MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), nullptr, 0);
 		std::wstring whost(static_cast<size_t>(std::max(0, wlen)), L'\0');
@@ -534,139 +642,209 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		{
 			MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), whost.data(), wlen);
 		}
+		winHttpSession = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+		if (winHttpSession != nullptr)
 		{
-			std::scoped_lock lock(winhttp_handle_mutex);
-			winhttp_session = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-			if (winhttp_session != nullptr)
-			{
-				WinHttpSetTimeouts(winhttp_session, 5000, 5000, 5000, 30000);
-				winhttp_connect = WinHttpConnect(winhttp_session, whost.c_str(), port, 0);
-			}
-			if (winhttp_connect != nullptr)
-			{
-				winhttp_request = WinHttpOpenRequest(winhttp_connect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-			}
+			WinHttpSetTimeouts(winHttpSession, 5000, 5000, 5000, 30000);
+			winHttpConnect = WinHttpConnect(winHttpSession, whost.c_str(), port, 0);
 		}
-		if (!winhttp_session || !winhttp_connect || !winhttp_request)
+		if (winHttpConnect != nullptr)
 		{
-			close_winhttp_handles();
+			winHttpRequest = WinHttpOpenRequest(winHttpConnect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+		}
+		if (winHttpRequest == nullptr || !attachWinHttp(winHttpRequest))
+		{
 			fail_and_close(1006, "WinHTTP initialization failed");
-			return;
+			return false;
 		}
-		if (!WinHttpSetOption(winhttp_request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
-		    !WinHttpSendRequest(winhttp_request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-		    !WinHttpReceiveResponse(winhttp_request, nullptr))
+		return true;
+	}
+
+	// the HTTP request, its answer and the upgrade to a WebSocket, each waited for on this thread
+	bool upgradeWinHttp()
+	{
+		auto const context = reinterpret_cast<DWORD_PTR>(this);
+		if (!WinHttpSetOption(winHttpRequest, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
+		    !WinHttpSendRequest(winHttpRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, context))
 		{
-			close_winhttp_handles();
 			fail_and_close(1006, "TLS WebSocket request failed");
-			return;
+			return false;
 		}
+		if (!waitWinHttpStep(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE))
 		{
-			std::scoped_lock lock(winhttp_handle_mutex);
-			if (winhttp_request != nullptr)
-			{
-				winhttp_ws = WinHttpWebSocketCompleteUpgrade(winhttp_request, 0);
-				WinHttpCloseHandle(winhttp_request);
-				winhttp_request = nullptr;
-			}
+			return false;
 		}
-		if (!winhttp_ws)
+		if (!WinHttpReceiveResponse(winHttpRequest, nullptr))
 		{
-			close_winhttp_handles();
+			fail_and_close(1006, "TLS WebSocket request failed");
+			return false;
+		}
+		if (!waitWinHttpStep(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE))
+		{
+			return false;
+		}
+		winHttpSocket = WinHttpWebSocketCompleteUpgrade(winHttpRequest, context);
+		if (winHttpSocket == nullptr || !attachWinHttp(winHttpSocket))
+		{
 			fail_and_close(1002, "WebSocket upgrade failed");
+			return false;
+		}
+		closeWinHttpHandle(winHttpRequest);
+		return true;
+	}
+
+	bool receiveWinHttp()
+	{
+		if (WinHttpWebSocketReceive(winHttpSocket, winHttpChunk.data(), static_cast<DWORD>(winHttpChunk.size()), &winHttpChunkBytes, &winHttpChunkType) == NO_ERROR)
+		{
+			return true;
+		}
+		fail_and_close(1006, "WebSocket closed");
+		return false;
+	}
+
+	// a piece of a message, or the closing frame of the server, has come; false when the connection ends with it
+	bool onWinHttpRead(WinHttpCompletion const &done)
+	{
+		if (done.type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
+		{
+			USHORT status = 1000;
+			DWORD reasonLength = 0;
+			std::array<char, WINHTTP_WEB_SOCKET_MAX_CLOSE_REASON_LENGTH> reason{};
+			WinHttpWebSocketQueryCloseStatus(winHttpSocket, &status, reason.data(), static_cast<DWORD>(reason.size()), &reasonLength);
+			fail_and_close(status, std::string(reason.data(), reasonLength));
+			return false;
+		}
+		if (winHttpMessage.size() + done.bytes > MAX_WS_MESSAGE_SIZE)
+		{
+			fail_and_close(1009, "Message too large");
+			return false;
+		}
+		winHttpMessage.append(reinterpret_cast<char const *>(winHttpChunk.data()), done.bytes);
+		if (done.type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
+		{
+			push_event(ws_event{ws_event::kind_t::message, std::move(winHttpMessage), 0});
+			winHttpMessage.clear();
+		}
+		else if (done.type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE)
+		{
+			winHttpMessage.clear();
+		}
+		return receiveWinHttp();
+	}
+
+	// false when the connection ends with it
+	bool onWinHttpCompletion(WinHttpCompletion const &done)
+	{
+		switch (done.status)
+		{
+		case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
+			return onWinHttpRead(done);
+		case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
+			winHttpSendPending = false;
+			return true;
+		case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
+			fail_and_close(1006, std::format("WebSocket closed (WinHTTP error {})", done.error));
+			return false;
+		default:
+			return true;
+		}
+	}
+
+	bool sendWinHttp()
+	{
+		if (WinHttpWebSocketSend(winHttpSocket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, winHttpSending.data(), static_cast<DWORD>(winHttpSending.size())) != NO_ERROR)
+		{
+			fail_and_close(1006, "WebSocket closed");
+			return false;
+		}
+		winHttpSendPending = true;
+		return true;
+	}
+
+	// one receive is always pending, and at most one send (WinHTTP allows no more); returns when the connection ends or
+	// the client is closing
+	void runWinHttpOpen()
+	{
+		if (!receiveWinHttp())
+		{
 			return;
 		}
-
-		connected_flag.store(true, std::memory_order_relaxed);
-		push_event(ws_event{ws_event::kind_t::connected, {}, 0});
-
-		auto self = shared_from_this();
-		std::jthread writer([self]() {
-			while (!self->closing.load())
+		while (true)
+		{
+			std::optional<WinHttpCompletion> done;
 			{
-				std::string msg;
+				std::unique_lock lock(winHttpMutex);
+				winHttpCv.wait(lock, [this]() {
+					return closing.load() || !winHttpCompletions.empty() || (!winHttpSendPending && !winHttpWriteQueue.empty());
+				});
+				if (closing.load())
 				{
-					std::unique_lock lock(self->winhttp_write_mutex);
-					self->winhttp_write_cv.wait(lock, [self]() {
-						return self->closing.load() || !self->winhttp_write_queue.empty();
-					});
-					if (self->closing.load())
-					{
-						break;
-					}
-					msg = std::move(self->winhttp_write_queue.front());
-					self->winhttp_write_queue.pop_front();
+					return;
 				}
-				HINTERNET ws = nullptr;
+				if (!winHttpCompletions.empty())
 				{
-					std::scoped_lock lock(self->winhttp_handle_mutex);
-					ws = self->winhttp_ws;
+					done = winHttpCompletions.front();
+					winHttpCompletions.pop_front();
 				}
-				if (ws == nullptr)
+				else
 				{
-					break;
-				}
-				DWORD const send_err = WinHttpWebSocketSend(
-				    ws,
-				    WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-				    msg.data(),
-				    static_cast<DWORD>(msg.size()));
-				if (send_err != NO_ERROR)
-				{
-					self->abort_winhttp();
-					break;
+					winHttpSending = std::move(winHttpWriteQueue.front());
+					winHttpWriteQueue.pop_front();
 				}
 			}
+			if (!(done ? onWinHttpCompletion(*done) : sendWinHttp()))
+			{
+				return;
+			}
+		}
+	}
+
+	// the closing frame for the server, when no send is pending (WinHTTP refuses it then). ERROR_IO_PENDING means it is
+	// still being sent: that is waited for at most a second, so that a server that is gone doesn't hold up disconnect()
+	void shutdownWinHttp()
+	{
+		if (winHttpSocket == nullptr || winHttpSendPending)
+		{
+			return;
+		}
+		if (WinHttpWebSocketShutdown(winHttpSocket, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0) != ERROR_IO_PENDING)
+		{
+			return;
+		}
+		std::unique_lock lock(winHttpMutex);
+		winHttpCv.wait_for(lock, std::chrono::seconds(1), [this]() {
+			return std::ranges::any_of(winHttpCompletions, [](WinHttpCompletion const &done) {
+				return done.status == WINHTTP_CALLBACK_STATUS_SHUTDOWN_COMPLETE || done.status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR;
+			});
 		});
+	}
 
-		std::vector<uint8_t> chunk(65536);
-		std::string msg_buf;
-		while (!closing.load())
+	// closing the WebSocket and the request cancels whatever is pending on them; their HANDLE_CLOSING is waited for, after
+	// which no callback refers to this impl. The connection and the session have no context and nothing pending
+	void closeWinHttp()
+	{
+		closeWinHttpHandle(winHttpSocket);
+		closeWinHttpHandle(winHttpRequest);
 		{
-			DWORD bytes_read = 0;
-			WINHTTP_WEB_SOCKET_BUFFER_TYPE buf_type{};
-			DWORD const err = WinHttpWebSocketReceive(winhttp_ws, chunk.data(), static_cast<DWORD>(chunk.size()), &bytes_read, &buf_type);
-			if (err != NO_ERROR)
-			{
-				break;
-			}
-			if (buf_type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
-			{
-				USHORT status = 1000;
-				DWORD reason_len = 0;
-				std::array<char, 256> reason_buf{};
-				WinHttpWebSocketQueryCloseStatus(winhttp_ws, &status, reason_buf.data(), static_cast<DWORD>(reason_buf.size()), &reason_len);
-				closing.store(true);
-				winhttp_write_cv.notify_all();
-				connected_flag.store(false, std::memory_order_relaxed);
-				push_event(ws_event{ws_event::kind_t::disconnected, std::string(reason_buf.data(), reason_len), status});
-				goto cleanup_winhttp;
-			}
-			if (msg_buf.size() + bytes_read > MAX_WS_MESSAGE_SIZE)
-			{
-				break;
-			}
-			msg_buf.append(reinterpret_cast<char const *>(chunk.data()), bytes_read);
-			if (buf_type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
-			{
-				push_event(ws_event{ws_event::kind_t::message, std::move(msg_buf), 0});
-				msg_buf.clear();
-			}
-			else if (buf_type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE)
-			{
-				msg_buf.clear();
-			}
+			std::unique_lock lock(winHttpMutex);
+			winHttpCv.wait(lock, [this]() { return winHttpAttached <= 0; });
 		}
+		closeWinHttpHandle(winHttpConnect);
+		closeWinHttpHandle(winHttpSession);
+	}
 
-		if (!closing.exchange(true))
+	void runWinHttp(std::string const &host, uint16_t port)
+	{
+		winHttpChunk.resize(65536);
+		if (openWinHttp(host, port) && upgradeWinHttp())
 		{
-			connected_flag.store(false, std::memory_order_relaxed);
-			push_event(ws_event{ws_event::kind_t::disconnected, "WebSocket closed", 1006});
+			connected_flag.store(true, std::memory_order_relaxed);
+			push_event(ws_event{ws_event::kind_t::connected, {}, 0});
+			runWinHttpOpen();
+			shutdownWinHttp();
 		}
-cleanup_winhttp:
-		winhttp_write_cv.notify_all();
-		writer.join();
-		close_winhttp_handles();
+		closeWinHttp();
 	}
 #endif
 
@@ -924,10 +1102,18 @@ void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 {
 	disconnect();
 	m_connected.store(false, std::memory_order_relaxed);
-	m_impl = std::make_shared<impl>(m_connected);
+	m_impl = std::make_shared<impl>(m_connected, use_tls);
+	if (use_tls && !TlsSupported())
+	{
+		m_impl->push_event(ws_event{
+		    ws_event::kind_t::disconnected,
+		    "wss:// isn't available in this build (built without WITH_MULTIPLAYER_OPENSSL); use a ws:// server",
+		    1015});
+		return;
+	}
 	auto impl_ptr = m_impl;
-	m_thread = std::jthread([impl_ptr, host = std::move(host), port, use_tls]() {
-		impl_ptr->start_connect(host, port, use_tls);
+	m_thread = std::jthread([impl_ptr, host = std::move(host), port]() {
+		impl_ptr->start_connect(host, port);
 		impl_ptr->io.run();
 	});
 }
@@ -936,14 +1122,18 @@ void mp_websocket::disconnect()
 {
 	if (m_impl)
 	{
-		m_impl->closing.store(true);
-		m_connected.store(false, std::memory_order_relaxed);
 #ifdef _WIN32
-		if (m_impl->use_tls)
 		{
-			m_impl->abort_winhttp();
+			// under the mutex the WinHTTP thread waits with, so that it can't miss the wake-up; that thread then closes
+			// the connection itself
+			std::scoped_lock lock(m_impl->winHttpMutex);
+			m_impl->closing.store(true);
 		}
+		m_impl->winHttpCv.notify_all();
+#else
+		m_impl->closing.store(true);
 #endif
+		m_connected.store(false, std::memory_order_relaxed);
 		asio::post(m_impl->io, [impl_ptr = m_impl]() {
 			impl_ptr->close_transport();
 			impl_ptr->io.stop();
@@ -965,13 +1155,22 @@ void mp_websocket::send_text(std::string text)
 #ifdef _WIN32
 	if (m_impl->use_tls)
 	{
-		std::scoped_lock lock(m_impl->winhttp_write_mutex);
-		m_impl->winhttp_write_queue.push_back(std::move(text));
-		m_impl->winhttp_write_cv.notify_one();
+		std::scoped_lock lock(m_impl->winHttpMutex);
+		m_impl->winHttpWriteQueue.push_back(std::move(text));
+		m_impl->winHttpCv.notify_all();
 		return;
 	}
 #endif
 	m_impl->enqueue_frame(build_ws_frame(0x1, text));
+}
+
+bool mp_websocket::TlsSupported() noexcept
+{
+#if defined(_WIN32) || defined(EU07_WITH_OPENSSL)
+	return true;
+#else
+	return false;
+#endif
 }
 
 std::vector<ws_event> mp_websocket::poll_events()
