@@ -64,7 +64,8 @@ class sound_source {
 
 public:
 // constructors
-    sound_source( sound_placement const Placement = sound_placement::general, float const Range = 50.f );
+    sound_source() : sound_source( sound_placement::general ) {}
+    explicit sound_source( sound_placement const Placement, float const Range = 50.f );
 
 // destructor
     ~sound_source();
@@ -172,11 +173,11 @@ private:
     class play_counter {
     public:
         play_counter() = default;
-        play_counter( play_counter const & ) {}
-        play_counter &operator=( play_counter const & ) { return *this; }
+        play_counter( play_counter const & ) noexcept {}
+        play_counter &operator=( play_counter const & ) noexcept { return *this; }
         play_counter &operator=( int const Value ) { m_value = Value; return *this; }
         play_counter &operator+=( int const Value ) { m_value += Value; return *this; }
-        operator int() const { return m_value; }
+        int value() const { return m_value; }
     private:
         int m_value { 0 };
     };

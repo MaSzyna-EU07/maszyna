@@ -24,7 +24,7 @@ class float3
     float Length() const;
     float LengthSquared() const;
 
-	operator glm::vec3() const
+	explicit operator glm::vec3() const
 	{
 		return glm::vec3(x, y, z);
 	}

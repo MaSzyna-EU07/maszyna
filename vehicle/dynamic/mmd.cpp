@@ -1079,7 +1079,7 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         axle_sounds axle {
                             0,
                             std::atof( token.c_str() ) * -1.0, // for axle locations negative value means ahead of centre but vehicle faces +Z in 'its' space
-                            { sound_placement::external, static_cast<float>( dSDist ) } };
+                            sound_source { sound_placement::external, static_cast<float>( dSDist ) } };
                         axle.clatter.deserialize( parser, sound_type::single );
                         axle.clatter.owner( this );
                         axle.clatter.offset( { 0, 0, axle.offset } );

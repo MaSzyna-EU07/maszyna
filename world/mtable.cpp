@@ -43,7 +43,7 @@ std::string TTrainParameters::NextStop() const
 sound_source
 TTrainParameters::next_stop_sound() const {
     if( StationIndex > StationCount ) {
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
     }
     for( auto stationidx { StationIndex }; stationidx < StationCount + 1; ++stationidx ) {
         auto &station{ TimeTable[ stationidx ] };
@@ -54,7 +54,7 @@ TTrainParameters::next_stop_sound() const {
         return station.name_sound;
     }
     // shouldn't normally get here, unless the timetable is malformed
-    return { sound_placement::engine };
+    return sound_source { sound_placement::engine };
 }
 
 sound_source
@@ -100,7 +100,7 @@ sound_source TTrainParameters::current_stop_sound() const {
     if( StationIndex <= StationCount )
         return TimeTable[ StationIndex ].name_sound;
     else
-        return { sound_placement::engine };
+        return sound_source { sound_placement::engine };
 }
 
 timetable::service_flags const &TTrainParameters::stop_flags() const {
