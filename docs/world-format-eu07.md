@@ -2401,19 +2401,25 @@ it reads and writes exactly what the game does. It is built with the game on Win
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
-- **The script** (the view Script): the statements of a file as the text its author writes in, whatever the file keeps them as: a
-  file of statements (`.scn`, `.scm`, `.ctr`, `.inc`) as text or stored as records, the regions of a package, a stored scenario and
-  a definition of a prefab (these two only to read). The heading says which it is: what is written in the script of a file of
-  records becomes records with the save, a statement which can't be one stays text in the file, and one which wasn't touched keeps
-  its record.
+- **The script** (the view Script): the statements of a file as the text its author writes in, though the file keeps them as records:
+  a stored file of statements, the regions of a package, a stored scenario and a definition of a prefab (these two only to read). The
+  tool edits files of the binary form alone:
+  - *A text file* (`.scn`, `.scm`, `.ctr`, `.inc`) is shown and checked, and can't be changed. "Convert to .eu07" writes a `.ctr` or
+    a `.scm` into a new stored file beside it (`<file>.eu07`, named inside as the scenarios include it) and opens that; the text
+    stays as it is. The game reads a stored file only from `source/files/` and where the text isn't there. A scenario and a template
+    are converted by the game with their scenery.
+  - *No new text goes into a file.* A save waits while a statement which was typed or changed can't be made a record
+    (`Document::NewTexts()`), and lists what is to be put right; what was written stays in the window. A statement which was text in
+    the file already (a fault of the data the conversion kept) doesn't hold it up, keeps its bytes and is listed as such. Text stay,
+    for want of records of them, an include in a stored file and a statement with a parameter in a stored template.
   - *The checks* (`tools/package/packagescript.h`) go on as the text is typed: an edit reads again only the statements it touches,
     and each is read by the game's own reading (`world_source_record::Make()`), so a new type of records needs nothing of the
     checker. Where the game would read on past a missing end word, the script takes the next statement for one of its own and tells
     what is missing. A fault is underlined, marked beside the number of its line and listed below, with a proposal where it is
     clear, taken with a click, or with all those of its kind. An error is what the game doesn't read, a warning what it reads as
     something else or passes over, a note what does no harm (not listed at first): a word like `none` past the values, a broken
-    Polish letter in a comment, the word a record had before the conversion, which its comment keeps. A save with errors asks first.
-  - *What is shown* of a map (`tools/package/packagescriptshown.h`): the mark of a run (`//$x`) as a heading, the lists of triangles
+    Polish letter in a comment, the word a record had before the conversion, which its comment keeps.
+  - *What is shown* of a map (`tools/package/packagescriptshown.h`): the mark of a run (`//$x`) as a heading ("from the layer v2_tory, part 28"), the lists of triangles
     and lines folded to one line until they are clicked, a track and a span of the catenary with each point on a line of its own
     and what it is beside it. That is only shown: the text kept is given back from it, untouched statements to the byte. The numbers
     of the lines are those of the text the file stands for (`eu07-package cat`), which the log of the game and the starters count;

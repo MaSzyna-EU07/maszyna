@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagescript.h"
 
 #include <algorithm>
 #include <array>
@@ -530,8 +531,7 @@ std::string Document::open(fs::path const &path) {
 		return {};
 	}
 	m_kind = FileKind::text;
-	if (false == HoldsStatements(PathText(path.filename())))
-		m_readOnly = "not a file of the source of the world format this tool writes";
+	m_readOnly = "a text file, which can only be viewed";
 	return {};
 }
 
@@ -594,7 +594,9 @@ std::string Document::openBinary(std::string const &bytes) {
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
-		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, m_storedRecords)}; false == failure.empty() || false == readBytes(copy, written)
+		// one which keeps records is of the newest version though it may hold none (a file whose every statement has a fault)
+		auto const records{m_storedRecords == world_source::StoredRecords::made ? world_source::StoredRecords::newest : m_storedRecords};
+		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, records)}; false == failure.empty() || false == readBytes(copy, written)
 		    || false == sameContent(bytes, written, world_source_binary::file_type))
 			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
@@ -914,6 +916,7 @@ void Document::Revert() {
 	m_prefabs.reset();
 	m_fileEdit.reset();
 	m_refusedEdits.clear();
+	m_originalTexts.reset();
 }
 
 std::string Document::checkRunEdits() const {
@@ -1065,6 +1068,9 @@ std::string Document::Save() {
 std::string Document::saveChanges() {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
+	// no statement goes into a file of the binary form as text
+	if (auto const texts{NewTexts()}; false == texts.empty())
+		return std::format("{} entries are to be put right first, as they can't be saved as objects: {}", texts.size(), texts.front());
 	if (auto const failure{changedOnDisk()}; false == failure.empty())
 		return failure;
 	// the notes of the objects a package of an earlier version is made into: those of its opening, or of this write
@@ -1140,8 +1146,6 @@ std::string Document::saveFile() {
 		return saveIndex();
 	case railProfile:
 		return saveRailProfile();
-	case text:
-		return saveText();
 	default:
 		return "this file isn't written by this tool";
 	}
@@ -1218,18 +1222,140 @@ std::string Document::restoredAfter(std::string const &failure, std::vector<std:
 std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
 		return failure;
+	// the statements as records whatever version the file was of; a template as it was, with its parameters as text
+	auto const statements{HoldsStatements(m_storedName) && false == world_source_record::Lowered(m_storedName).ends_with(".inc")};
+	auto const records{statements ? world_source::StoredRecords::newest : m_storedRecords};
 	world_source::write_counts counts;
-	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
+	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, records)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
 }
 
-std::string Document::saveText() {
-	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
-		return failure;
-	if (false == WriteFileWhole(m_path, *m_fileEdit))
-		return restoredAfter(std::format("\"{}\" can't be written", PathText(m_path)), {{m_path, m_fileBytes}});
-	return {};
+namespace {
+
+// the words of the statement with one space between them, as a statement moved or laid out anew is still the same
+std::string wordsOf(Script const &script, ScriptPart const &part) {
+	std::string words;
+	for (std::size_t word = 0; word < part.words.size(); ++word)
+		words += std::format("{}{}", word == 0 ? "" : " ", script.Word(part, word));
+	return words;
+}
+
+// what a file has records of: a map of everything; a stored file has none of an include, which stays a text there, and a stored
+// template none of a statement with a parameter, which only the definitions of the prefabs have
+enum class RecordsOf { map, storedFile, storedTemplate };
+
+bool staysText(Script const &script, ScriptPart const &part, RecordsOf const records) {
+	if (records == RecordsOf::map || part.shape != ScriptShape::whole)
+		return false;
+	if (world_source_record::Lowered(script.Word(part, 0)) == "include")
+		return true;
+	return records == RecordsOf::storedTemplate && std::string_view{script.Text()}.substr(part.begin, part.end - part.begin).find("(p") != std::string_view::npos;
+}
+
+// the statements which are text among the pieces though there are records of such, sorted
+std::vector<std::string> textsOf(std::vector<world_source_record::Piece> const &pieces, RecordsOf const records) {
+	std::vector<std::string> texts;
+	for (auto const &piece : pieces) {
+		if (piece.record.has_value() || piece.instance.has_value() || false == GameReads(piece.text))
+			continue;
+		Script script;
+		script.SetText(piece.text);
+		for (auto const &part : script.Parts()) {
+			if (false == part.words.empty() && false == staysText(script, part, records))
+				texts.push_back(wordsOf(script, part));
+		}
+	}
+	std::ranges::sort(texts);
+	return texts;
+}
+
+bool isTemplate(std::string_view const name) {
+	return world_source_record::Lowered(name).ends_with(".inc");
+}
+
+RecordsOf recordsOf(std::string_view const storedName) {
+	return isTemplate(storedName) ? RecordsOf::storedTemplate : RecordsOf::storedFile;
+}
+
+std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, std::string const &name) {
+	auto text{bytes};
+	std::erase(text, '\r');
+	auto pieces{world_source_record::RecordPieces(text, name, world_source_record::TextEnd::file)};
+	static_cast<void>(world_source_record::TakeCensus());
+	return pieces;
+}
+
+} // namespace
+
+std::vector<std::string> const &Document::originalTexts() const {
+	if (m_originalTexts.has_value())
+		return *m_originalTexts;
+	std::vector<std::string> texts;
+	if (m_kind == FileKind::stored)
+		texts = textsOf(storedPieces(m_bytes, m_storedName), recordsOf(m_storedName));
+	else if (m_kind == FileKind::package) {
+		// of a package of texts those of the runs edited alone: the others would all have to be read for them
+		for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+			auto const &run{m_package.runs[index]};
+			if (run.pieces.empty() && false == m_runEdits.contains(index))
+				continue;
+			std::ranges::move(textsOf(run.pieces.empty() ? piecesOf(run.text, run.layer) : run.pieces, RecordsOf::map), std::back_inserter(texts));
+		}
+		std::ranges::sort(texts);
+	}
+	return m_originalTexts.emplace(std::move(texts));
+}
+
+bool Document::WasText(std::string_view const statement) const {
+	Script script;
+	script.SetText(std::string{statement});
+	return false == script.Parts().empty() && std::ranges::binary_search(originalTexts(), wordsOf(script, script.Parts().front()));
+}
+
+std::vector<std::string> Document::NewTexts() const {
+	std::vector<std::string> texts;
+	if (m_kind == FileKind::stored && m_fileEdit.has_value() && HoldsStatements(m_storedName))
+		texts = textsOf(storedPieces(*m_fileEdit, m_storedName), recordsOf(m_storedName));
+	else if (m_kind == FileKind::package) {
+		for (auto const &[index, text] : m_runEdits)
+			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
+		std::ranges::sort(texts);
+	}
+	std::vector<std::string> added;
+	std::ranges::set_difference(texts, originalTexts(), std::back_inserter(added));
+	return added;
+}
+
+std::string ConversionRefusal(fs::path const &file) {
+	auto const extension{world_source_record::Lowered(PathText(file.extension()))};
+	if (extension == ".scn")
+		return "A scenario is converted by the game, with all of its scenery.";
+	if (extension == ".inc")
+		return "A template is converted by the game, with the scenery which uses it.";
+	return extension == ".ctr" || extension == ".scm" ? std::string{} : std::string{"Only the files of a scenery can be converted."};
+}
+
+std::string ConvertTextFile(fs::path const &file, fs::path &stored) {
+	if (auto refusal{ConversionRefusal(file)}; false == refusal.empty())
+		return refusal;
+	std::string bytes;
+	if (false == readBytes(file, bytes))
+		return std::format("\"{}\" can't be read", PathText(file));
+	stored = file;
+	stored += ".eu07";
+	if (std::error_code error; fs::exists(stored, error))
+		return std::format("\"{}\" is there already", PathText(stored.filename()));
+	// its name in the folder of the sceneries, by which the scenarios include it
+	auto name{PathText(file.filename())};
+	for (auto folder{file.parent_path()}; folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
+		if (world_source_record::Lowered(PathText(folder.filename())) == "scenery") {
+			name = PathText(file.lexically_relative(folder));
+			break;
+		}
+	}
+	world_source::write_counts counts;
+	return world_source::StoreFile(native(stored), name, bytes, counts, world_source::StoredRecords::newest);
 }
 
 std::vector<std::size_t> Document::RegionRuns(std::size_t const region) const {
@@ -1252,8 +1378,10 @@ std::vector<ScriptRun> Document::RegionScript(std::size_t const region) const {
 		auto text{NodeText(node)};
 		std::erase(text, '\r');
 		auto const layer{m_kind == FileKind::region ? m_regionFile.runs[node.index].layer : m_package.runs[node.index].layer};
-		auto const file{layer.substr(layer.find_last_of('/') + 1)};
-		runs.emplace_back(layer.empty() ? std::format("the scenario, part {}", node.index) : std::format("from the file {}, part {}", shown(file), node.index), std::move(text));
+		// the layer goes by the name of the map file it was read from, without its extension
+		auto file{layer.substr(layer.find_last_of('/') + 1)};
+		file.resize(std::min(file.rfind('.'), file.size()));
+		runs.emplace_back(layer.empty() ? std::format("the scenario, part {}", node.index) : std::format("from the layer {}, part {}", shown(file), node.index), std::move(text));
 	}
 	return runs;
 }

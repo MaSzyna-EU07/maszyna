@@ -12,9 +12,11 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "tools/package/packagescript.h"
@@ -62,6 +64,8 @@ public:
 	void Fix(std::size_t problem);
 	// the proposals of all the problems of the kind of this one taken, undone in one step
 	void FixAlike(std::size_t problem);
+	// whether a statement was in the file as it is before it was edited, so that its faults don't hold a save up
+	void SetWasThere(std::function<bool(std::string_view)> wasThere) { m_wasThere = std::move(wasThere); }
 	// everything checked at once; how many statements the game doesn't read as they are written
 	std::size_t CheckAll();
 	std::vector<ScriptProblem> const &Problems() const { return m_problems; }
@@ -122,11 +126,17 @@ private:
 	// the place to have at the top
 	std::optional<std::size_t> m_top;
 	bool m_reload{false};
+	// another text: the input begins with it anew, whatever it was doing with the one before
+	bool m_anew{false};
 
 	std::vector<Edit> m_undo;
 	std::vector<Edit> m_redo;
 
 	std::vector<ScriptProblem> m_problems;
+	std::function<bool(std::string_view)> m_wasThere;
+	// the problems which were in the file already, by their numbers, sorted
+	std::vector<std::size_t> m_old;
+	bool m_readOnly{false};
 	std::uint64_t m_problemsOf{0};
 	std::size_t m_errors{0};
 	std::size_t m_warnings{0};

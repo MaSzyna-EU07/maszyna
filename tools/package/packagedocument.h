@@ -118,6 +118,13 @@ std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
+// why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
+// scenery they are of
+std::string ConversionRefusal(std::filesystem::path const &file);
+// the text file stored as the game's converter stores it, its statements as records, in a new file beside it (<file>.eu07); the text
+// stays. the reason why not otherwise
+std::string ConvertTextFile(std::filesystem::path const &file, std::filesystem::path &stored);
+
 class Document {
 public:
 	// opens the file (or the folder of a package). returns the empty string on success, the reason why it can't be opened otherwise
@@ -167,6 +174,11 @@ public:
 	// its text in UTF-8 with line ends of "\n"; and the text edited, the lines which were there with the line ends they had
 	std::string ScriptText() const;
 	std::string EditScript(std::string_view text);
+	// the statements a save would write as text though they weren't text in the file: typed or changed, and no record can be made of them.
+	// each with one space between its words. a save waits for them; those which were text before stay as they are
+	std::vector<std::string> NewTexts() const;
+	// whether the statement of the script was text in the file as it was opened, and so doesn't hold a save up
+	bool WasText(std::string_view statement) const;
 	// the runs of the region (its place in Regions()) with a heading of each, as the script of a map shows them; and their texts edited
 	std::vector<ScriptRun> RegionScript(std::size_t region) const;
 	// the runs of the region, by their places (Node::index)
@@ -287,6 +299,7 @@ private:
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	std::vector<std::string> const &originalTexts() const;
 	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
@@ -302,7 +315,6 @@ private:
 	std::string saveFile();
 	std::string savePackage();
 	std::string saveStored();
-	std::string saveText();
 	std::string saveIndex();
 	std::string saveRailProfile();
 	std::string describePackage() const;
@@ -375,6 +387,8 @@ private:
 	std::string m_bytes;
 	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
 	// the edited text
+	// the statements which are text in the file as it was opened, sorted; read when they are asked for
+	mutable std::optional<std::vector<std::string>> m_originalTexts;
 	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against

@@ -85,6 +85,9 @@ public:
 	// of a map: the region of the file whose name holds the text
 	void ShowScriptOf(std::string_view region);
 	ScriptView &TextScript() { return m_scriptView; }
+	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
+	// makes a stored file of the text file open and opens it
+	void ConvertOpened();
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
@@ -124,6 +127,9 @@ private:
 	void drawSaveNotes();
 	bool viewShown(View view) const;
 	void drawScript(Area const &area);
+	// of a text file: that it can only be viewed, and its conversion
+	void drawTextFileNote(Area const &area);
+	void showStatement(std::string const &words);
 	// the script made of the document anew
 	void loadScript();
 	// the record the script's cursor is at; and the script brought to the record
@@ -133,7 +139,7 @@ private:
 	std::optional<std::size_t> regionOf(std::size_t node) const;
 	// the document given what is written in the script; empty, or why it can't take it
 	std::string takeScript();
-	// the question ahead of a save of a script with errors
+	// what is to be put right before a save
 	void drawErrorsQuestion();
 	void saveNewest();
 	void exportText();
@@ -197,7 +203,8 @@ private:
 	std::optional<std::size_t> m_scriptRegion;
 	std::string m_scriptName;
 	bool m_askErrors{false};
-	bool m_errorsAccepted{false};
+	// the statements a save waits for (Document::NewTexts()), as they were when it was asked for last
+	std::vector<std::string> m_toPutRight;
 
 	bool m_askClose{false};
 	// a save of a package of an older version asks first; answered, it goes on

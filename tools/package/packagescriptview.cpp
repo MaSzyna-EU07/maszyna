@@ -287,6 +287,7 @@ void ScriptView::setShown(std::string text) {
 	m_keptMark = false;
 	m_linesOf = 0;
 	refreshProblems();
+	m_anew = true;
 }
 
 std::size_t ScriptView::CheckAll() {
@@ -328,7 +329,7 @@ void ScriptView::FixAlike(std::size_t const problem) {
 
 // the proposals taken from the last one in the text on, so that the places of the others stay
 void ScriptView::take(std::vector<ScriptFix> const &fixes) {
-	if (fixes.empty())
+	if (fixes.empty() || m_readOnly)
 		return;
 	Edit edit{{}, m_cursor, {}};
 	for (auto const &[begin, end, text] : fixes | std::views::reverse) {
@@ -556,6 +557,14 @@ void ScriptView::refreshProblems() {
 	m_errors = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::error, &ScriptProblem::severity));
 	m_warnings = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::warning, &ScriptProblem::severity));
 	m_notes = m_problems.size() - m_errors - m_warnings;
+	m_old.clear();
+	for (std::size_t problem = 0; m_wasThere && problem < m_problems.size(); ++problem) {
+		if (m_problems[problem].severity != Severity::error)
+			continue;
+		auto const &part{m_script.Parts()[m_script.PartAt(m_problems[problem].begin)]};
+		if (false == part.words.empty() && m_wasThere(std::string_view{m_script.Text()}.substr(part.begin, part.end - part.begin)))
+			m_old.push_back(problem);
+	}
 	if (m_problem.has_value() && *m_problem >= m_problems.size())
 		m_problem.reset();
 }
@@ -588,6 +597,7 @@ void ScriptView::keys(bool const readOnly) {
 }
 
 void ScriptView::Draw(std::string const &kind, std::string const &name, bool const readOnly, Area const &area) {
+	m_readOnly = readOnly;
 	auto const paused{std::chrono::steady_clock::now() - m_typed > pauseOfTyping};
 	m_checking = false == (paused && m_script.Check(m_script.Parts().empty() ? 0 : std::min(m_cursor, m_script.Text().size()), checksOfFrame));
 	refreshProblems();
@@ -647,6 +657,16 @@ void ScriptView::drawText(bool const readOnly) {
 	auto const bar{Scaled(12.f)};
 	ImGui::SetCursorScreenPos({corner.x + numbers, corner.y});
 	auto const id{ImGui::GetID("##script")};
+	if (std::exchange(m_anew, false)) {
+		// what imgui keeps of the text before would go on: into the new one as typed, or as nothing where the one before was only to read
+		auto &context{*ImGui::GetCurrentContext()};
+		if (ImGui::GetActiveID() == id)
+			ImGui::ClearActiveID();
+		if (context.InputTextState.ID == id)
+			context.InputTextState.ID = 0;
+		if (context.InputTextDeactivatedState.ID == id)
+			context.InputTextDeactivatedState.ID = 0;
+	}
 	auto *const state{ImGui::GetInputTextState(id)};
 	if (std::exchange(m_reload, false) && state != nullptr && ImGui::GetActiveID() == id)
 		state->ReloadUserBufAndKeepSelection();
@@ -850,19 +870,23 @@ void ScriptView::drawProblems(Area const &area) {
 		counts += std::string{"  "} + Text("(still checking)");
 	// those like the one chosen, which one click puts right with it
 	std::size_t alike{0};
-	if (m_problem.has_value() && m_problems[*m_problem].fix.has_value()) {
+	if (false == m_readOnly && m_problem.has_value() && m_problems[*m_problem].fix.has_value()) {
 		auto const kind{KindOf(m_problems[*m_problem])};
 		alike = static_cast<std::size_t>(std::ranges::count_if(m_problems, [&kind](ScriptProblem const &problem) { return problem.fix.has_value() && KindOf(problem) == kind; }));
 	}
 	constexpr std::array<char const *, 1> labels{"Put all alike right"};
 	auto fixAlike{false};
-	HeadingWithButtons(Text("Problems"), counts, {}, labels, [&labels, &fixAlike, alike]() {
+	auto const buttons{[&labels, &fixAlike, alike]() {
 		ImGui::BeginDisabled(alike < 2);
 		if (MainButton(labels.front(), alike > 1))
 			fixAlike = true;
 		ImGui::EndDisabled();
 		Describe(labels.front(), "Takes the proposals of all the problems of the same kind as the one chosen. One undo takes them back.", alike > 1 ? nullptr : "Choose a problem of which there are several with a proposal.");
-	});
+	}};
+	if (m_readOnly)
+		Heading(Text("Problems"), counts);
+	else
+		HeadingWithButtons(Text("Problems"), counts, {}, labels, buttons);
 	if (m_problems.size() > 1 || m_notes > 0) {
 		Tick("Errors", m_showErrors);
 		ImGui::SameLine();
@@ -888,18 +912,20 @@ void ScriptView::drawProblems(Area const &area) {
 	DrawRows(m_listed.size(), scrollTo, [this, &clicked, &fixed](std::size_t const row) {
 		auto const index{m_listed[row]};
 		auto const &problem{m_problems[index]};
-		Row shown{.text = std::format("{}   {}", FileLineOf(problem.begin), Message(problem.message)), .colour = severityColour(problem.severity)};
-		if (problem.fix.has_value()) {
+		auto const old{std::ranges::binary_search(m_old, index)};
+		Row shown{.text = std::format("{}   {}{}", FileLineOf(problem.begin), Message(problem.message), old ? std::format("  ({})", Text("was in the file already")) : std::string{}), .colour = severityColour(problem.severity)};
+		auto const fixable{problem.fix.has_value() && false == m_readOnly};
+		if (fixable) {
 			shown.detail = fixText(m_script, *problem.fix);
 			shown.detailColour = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab);
 		}
 		auto const corner{ImGui::GetCursorScreenPos()};
 		auto const width{ImGui::GetContentRegionAvail().x};
-		if (problem.fix.has_value())
+		if (fixable)
 			ImGui::SetNextItemAllowOverlap();
 		if (SelectableRow(static_cast<int>(index), shown, m_problem == index))
 			clicked = index;
-		if (false == problem.fix.has_value())
+		if (false == fixable)
 			return;
 		// the proposal at the right end of the row, one click for this problem alone
 		auto const after{ImGui::GetCursorScreenPos()};

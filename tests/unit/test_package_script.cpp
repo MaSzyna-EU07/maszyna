@@ -276,41 +276,45 @@ TEST_CASE("the lines of a text which weren't touched keep their line ends") {
 	CHECK(package_tool::WithLineEndsOf("\r\n\none\n\n\r\ntwo\r\n\n", "\n\nother\n\n\ntwo\n\n") == "\r\n\nother\n\n\r\ntwo\r\n\n");
 }
 
-TEST_CASE("a file of events on the disk is edited as a script and saved as the text it was") {
+TEST_CASE("a text file is only viewed, and converted into a new file beside it") {
 	ScriptScratch const folder{"text"};
-	auto const path{folder.path / "events.ctr"};
-	// Windows-1250, with a line end of its own on one line
-	std::string const before{"// \xb3" "adunek\r\nevent a multiple 0 none b endevent\r\nevent  b  multiple 1.50 none c endevent // as written\nevent c multiple 0 none a endevent\r\n"};
+	auto const path{folder.path / "scenery" / "map" / "events.ctr"};
+	// Windows-1250, a line end of its own on one line, and an entry the game doesn't read
+	std::string const before{"// \xb3" "adunek\r\nevent a multiple 0 none b endevent\r\nevent  b  nosuch 1.50 none c endevent // as written\nevent c multiple 0 none a endevent\r\n"};
 	writeBytes(path, before);
 	package_tool::Document document;
 	REQUIRE(document.Open(path) == "");
 	CHECK(document.HoldsScript());
 	CHECK_FALSE(document.ScriptIsStored());
-	CHECK(document.ReadOnly() == "");
-	auto text{document.ScriptText()};
-	CHECK(text.starts_with("// \xC5\x82" "adunek\n"));
-	CHECK(document.EditScript(text) == "");
-	CHECK_FALSE(document.Dirty());
-	text.insert(text.find("event c"), "event new multiple 0 none a endevent\n");
-	REQUIRE(document.EditScript(text) == "");
-	CHECK(document.Dirty());
-	REQUIRE(document.Save() == "");
-	auto expected{before};
-	expected.insert(expected.find("event c"), "event new multiple 0 none a endevent\r\n");
-	CHECK(bytesOf(path) == expected);
-	CHECK(bytesOf(folder.path / "events.ctr.bak") == before);
-	// a text which isn't one of statements stays only to read
-	writeBytes(folder.path / "notes.txt", "event a\n");
-	package_tool::Document notes;
-	REQUIRE(notes.Open(folder.path / "notes.txt") == "");
-	CHECK_FALSE(notes.HoldsScript());
-	CHECK(notes.ReadOnly() != "");
+	CHECK(document.ReadOnly() != "");
+	CHECK(document.EditScript("event a multiple 0 none c endevent\n") != "");
+	CHECK(document.ScriptText().starts_with("// \xC5\x82" "adunek\n"));
+
+	fs::path stored;
+	REQUIRE(package_tool::ConvertTextFile(path, stored) == "");
+	CHECK(stored == folder.path / "scenery" / "map" / "events.ctr.eu07");
+	CHECK(bytesOf(path) == before);
+	package_tool::Document converted;
+	REQUIRE(converted.Open(stored) == "");
+	CHECK(converted.ReadOnly() == "");
+	CHECK(converted.ScriptIsStored());
+	// its name is the one the scenarios include it by, and its text the same but for the spelling the records have
+	CHECK(converted.Nodes().back().label == "map/events.ctr");
+	CHECK(converted.ScriptText() == "// \xC5\x82" "adunek\nevent a multiple 0 none b endevent\nevent  b  nosuch 1.50 none c endevent // as written\nevent c multiple 0 none a endevent\n");
+	// not twice, and not the files the game converts with their scenery
+	CHECK(package_tool::ConvertTextFile(path, stored) != "");
+	writeBytes(folder.path / "scenery" / "one.scn", "include map/events.ctr end\n");
+	writeBytes(folder.path / "scenery" / "tpl.inc", "rotate 0 0 0\n");
+	CHECK(package_tool::ConvertTextFile(folder.path / "scenery" / "one.scn", stored) != "");
+	CHECK(package_tool::ConvertTextFile(folder.path / "scenery" / "tpl.inc", stored) != "");
+	CHECK_FALSE(fs::exists(folder.path / "scenery" / "one.scn.eu07"));
 }
 
-TEST_CASE("a stored file of events is edited as a script: it keeps records, and what can't be one stays text") {
+TEST_CASE("a stored file edited as a script keeps records, and no new text goes into it") {
 	ScriptScratch const folder{"stored"};
 	world_source_checks::Register();
-	std::string const text{"// the events\nevent a multiple 0 none b endevent\nevent b multiple 1.5 none c endevent // of b\n\nnode -1 0 cell memcell 0 0 0 t 1 2 none endmemcell\n"};
+	// one entry which was text before: a fault of the data, which the conversion kept as it was
+	std::string const text{"// the events\nevent a multiple 0 none b endevent\nevent old nosuch 0 none c endevent\nevent b multiple 1.5 none c endevent // of b\n\nnode -1 0 cell memcell 0 0 0 t 1 2 none endmemcell\n"};
 	auto const path{folder.path / "source" / "files" / "map" / "events.ctr.eu07"};
 	world_source::write_counts counts;
 	fs::create_directories(path.parent_path());
@@ -321,29 +325,50 @@ TEST_CASE("a stored file of events is edited as a script: it keeps records, and 
 	CHECK(document.HoldsScript());
 	CHECK(document.ScriptIsStored());
 	CHECK(document.ScriptText() == text);
-	// nothing changed: nothing to save
 	REQUIRE(document.EditScript(text) == "");
 	CHECK_FALSE(document.Dirty());
-	// a statement added, and one the game doesn't read
+
+	// a new entry the game doesn't read holds the save up, and nothing is written; one which was there doesn't
 	auto edited{text};
 	edited.insert(edited.find("event b"), "event new multiple 0 none a endevent\nevent broken nosuch 0 none a endevent\n");
 	REQUIRE(document.EditScript(edited) == "");
+	CHECK(document.NewTexts() == std::vector<std::string>{"event broken nosuch 0 none a endevent"});
+	CHECK(document.WasText("event old nosuch 0 none c endevent"));
+	CHECK_FALSE(document.WasText("event broken nosuch 0 none a endevent"));
+	auto const bytes{bytesOf(path)};
+	CHECK(document.Save() != "");
+	CHECK(bytesOf(path) == bytes);
+	CHECK(document.Dirty());
+	CHECK(document.ScriptText() == edited);
+	// so does a change of the one which was text, to another which is
+	auto changed{text};
+	changed.replace(changed.find("nosuch"), 6, "nosuch2");
+	REQUIRE(document.EditScript(changed) == "");
+	CHECK(document.NewTexts().size() == 1);
+
+	// put right it is saved; the entries which weren't touched are the pieces they were
+	edited.replace(edited.find("broken nosuch"), 13, "broken multiple");
+	REQUIRE(document.EditScript(edited) == "");
+	CHECK(document.NewTexts().empty());
 	REQUIRE(document.Save() == "");
 	CHECK(document.ScriptText() == edited);
 	std::string name;
-	std::string bytes;
+	std::string saved;
 	auto records{world_source::StoredRecords::none};
-	REQUIRE(world_source::UnpackStoredFile(bytesOf(path), name, bytes, &records) == "");
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(path), name, saved, &records) == "");
 	CHECK(records == world_source::StoredRecords::made);
-	CHECK(bytes == edited);
-	// the statements which weren't touched are the records they were
+	CHECK(saved == edited);
 	using enum world_source_record::TextEnd;
 	auto const before{world_source_record::RecordPieces(text, "map/events.ctr", file, world_source_record::TextStart::file)};
 	auto const now{world_source_record::RecordPieces(edited, "map/events.ctr", file, world_source_record::TextStart::file)};
 	static_cast<void>(world_source_record::TakeCensus());
 	for (auto const &piece : before)
 		CHECK((false == piece.record.has_value() || std::ranges::find(now, piece) != now.end()));
-	CHECK(std::ranges::count_if(now, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 4);
+	CHECK(std::ranges::count_if(now, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 5);
+
+	// an include stays the text the format has for it in a stored file
+	REQUIRE(document.EditScript(edited + "include tpl/a.inc 1 2 end\n") == "");
+	CHECK(document.NewTexts().empty());
 }
 
 TEST_CASE("a map is shown with its long lists folded and its tracks point by point, and given back as it was") {
@@ -585,12 +610,24 @@ struct TypedWindow {
 
 } // namespace
 
+namespace {
+
+// a stored file of the text, as the game's converter writes it
+void storeEvents(fs::path const &path, std::string_view const text) {
+	world_source_checks::Register();
+	fs::create_directories(path.parent_path());
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreFile(path.string(), "events.ctr", text, counts, world_source::StoredRecords::made) == "");
+}
+
+} // namespace
+
 TEST_CASE("the script is typed in, copied, undone, put right by its proposals and saved") {
 	ScriptScratch const folder{"typed"};
-	auto const path{folder.path / "events.ctr"};
-	std::string const before{"event a multiple 0 none b endevent\r\nevent b multipel 0 none a endevent\r\nevent c multipel 0 none a endevent\r\n"};
-	std::string const shown{"event a multiple 0 none b endevent\nevent b multipel 0 none a endevent\nevent c multipel 0 none a endevent\n"};
-	writeBytes(path, before);
+	auto const path{folder.path / "events.ctr.eu07"};
+	std::string const shown{"event a multiple 0 none b endevent\nevent b multipel 0 none a endevent\nevent c multiple 0 none a endevent\n"};
+	storeEvents(path, shown);
+	auto const before{bytesOf(path)};
 	TypedWindow typed;
 	auto &window{typed.window};
 	window.Open(path);
@@ -637,35 +674,40 @@ TEST_CASE("the script is typed in, copied, undone, put right by its proposals an
 	typed.Key(ImGuiKey_Y, {ImGuiMod_Ctrl});
 	CHECK(script.Written() == written);
 
-	// both faults of a kind put right at once, and taken back at once
+	// two faults of a kind put right at once, and taken back at once: one which was in the file, one typed now
+	script.GoTo(shown.size(), shown.size());
+	typed.Frames();
+	typed.Type("event e multipel 0 none a endevent\n");
+	auto const faulty{script.Written()};
 	CHECK(script.CheckAll() == 2);
 	script.FixAlike(0);
 	typed.Frames();
-	auto right{written};
+	auto right{faulty};
 	for (auto place{right.find("multipel")}; place != std::string::npos; place = right.find("multipel"))
 		right.replace(place, 8, "multiple");
 	CHECK(script.Written() == right);
 	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
-	CHECK(script.Written() == written);
+	CHECK(script.Written() == faulty);
 
-	// a save with errors asks first; put right, it saves, with the line ends of the file
+	// a save waits for the one typed alone, and tells it
 	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
 	CHECK(bytesOf(path) == before);
-	auto *const question{ImGui::FindWindowByName("The script has errors###errors")};
+	CHECK(window.ToPutRight() == std::vector<std::string>{"event e multipel 0 none a endevent"});
+	auto *const question{ImGui::FindWindowByName("Not saved yet###errors")};
 	REQUIRE(question != nullptr);
 	CHECK(question->Active);
-	ImGui::ActivateItemByID(question->GetID("###Cancel"));
+	ImGui::ActivateItemByID(question->GetID("###Show the first one"));
 	typed.Frames();
+	CHECK_FALSE(question->Active);
+	CHECK(script.Current().LineOf(script.Cursor()) == script.Current().LineOf(faulty.find("event e")));
 	script.CheckAll();
 	script.FixAlike(0);
 	typed.Frames();
 	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
-	auto const saved{bytesOf(path)};
-	// the letters in Windows-1250, as the files of the sceneries have them
-	std::string bytes;
-	REQUIRE(package_tool::Utf8ToCp1250(right, bytes));
-	CHECK(saved == package_tool::WithLineEndsOf(before, bytes));
-	CHECK(saved.find("ad\xBF" "a\r\n") != std::string::npos);
+	CHECK_FALSE(window.StatusIsError());
+	package_tool::Document saved;
+	REQUIRE(saved.Open(path) == "");
+	CHECK(saved.ScriptText() == right);
 	CHECK(window.RequestClose());
 }
 
@@ -706,18 +748,48 @@ TEST_CASE("the object chosen stays chosen between its form and the script") {
 	}
 }
 
-TEST_CASE("the question about errors stays open when a proposal was taken just before the save") {
-	ScriptScratch const folder{"question"};
+TEST_CASE("a text file opened in the window can't be changed, and is converted with its button") {
+	ScriptScratch const folder{"viewed"};
 	auto const path{folder.path / "events.ctr"};
-	writeBytes(path, "event a multipel 0 none b endevent\nevent b nosuch 0 none a endevent\n");
+	std::string const text{"event a multipel 0 none b endevent\n"};
+	writeBytes(path, text);
 	TypedWindow typed;
 	auto &window{typed.window};
 	window.Open(path);
 	REQUIRE(window.HasDocument());
 	typed.Frames();
 	auto &script{window.TextScript()};
-	CHECK(script.CheckAll() == 2);
+	REQUIRE(script.CheckAll() == 1);
+	script.GoToProblem(0);
+	typed.Frames();
 	script.Fix(0);
+	typed.Type("x");
+	typed.Key(ImGuiKey_Period, {ImGuiMod_Ctrl});
+	CHECK(script.Written() == text);
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	CHECK(bytesOf(path) == text);
+	window.ConvertOpened();
+	typed.Frames();
+	CHECK(window.CurrentDocument().Path() == folder.path / "events.ctr.eu07");
+	CHECK(window.CurrentDocument().ReadOnly() == "");
+	CHECK(bytesOf(path) == text);
+}
+
+TEST_CASE("the question about what is to be put right stays open when a proposal was taken just before the save") {
+	ScriptScratch const folder{"question"};
+	auto const path{folder.path / "events.ctr.eu07"};
+	storeEvents(path, "event a multipel 0 none b endevent\n");
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path);
+	REQUIRE(window.HasDocument());
+	typed.Frames();
+	auto &script{window.TextScript()};
+	script.GoTo(0, 0);
+	typed.Frames();
+	typed.Type("event b nosuch 0 none a endevent\n");
+	CHECK(script.CheckAll() == 2);
+	script.Fix(1);
 	auto &io{ImGui::GetIO()};
 	io.AddKeyEvent(ImGuiMod_Ctrl, true);
 	io.AddKeyEvent(ImGuiKey_S, true);
@@ -725,7 +797,7 @@ TEST_CASE("the question about errors stays open when a proposal was taken just b
 	io.AddKeyEvent(ImGuiKey_S, false);
 	io.AddKeyEvent(ImGuiMod_Ctrl, false);
 	typed.Frames(12);
-	auto const *const question{ImGui::FindWindowByName("The script has errors###errors")};
+	auto const *const question{ImGui::FindWindowByName("Not saved yet###errors")};
 	REQUIRE(question != nullptr);
 	CHECK(question->Active);
 }

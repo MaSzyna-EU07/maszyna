@@ -28873,6 +28873,82 @@ msgctxt "eu07-package"
 msgid "Names the parameter \"{}\", as where it stands in the template says."
 msgstr "Nadaje parametrowi nazwę „{}”, bo na to wskazuje jego miejsce w szablonie."
 
+msgctxt "eu07-package"
+msgid "a text file, which can only be viewed"
+msgstr "plik tekstowy, który można tylko oglądać"
+
+msgctxt "eu07-package"
+msgid "a text file: only to view"
+msgstr "plik tekstowy: tylko podgląd"
+
+msgctxt "eu07-package"
+msgid "A text file: only to view."
+msgstr "Plik tekstowy: tylko podgląd."
+
+msgctxt "eu07-package"
+msgid "Editing is for files of objects (.eu07)."
+msgstr "Edytować można pliki z obiektami (.eu07)."
+
+msgctxt "eu07-package"
+msgid "Convert to .eu07"
+msgstr "Przekonwertuj do .eu07"
+
+msgctxt "eu07-package"
+msgid "Writes a new file with the objects beside this one, and opens it. The text file stays as it is."
+msgstr "Zapisuje obok nowy plik z obiektami i go otwiera. Plik tekstowy zostaje, jaki był."
+
+msgctxt "eu07-package"
+msgid "Converted into a new file beside the text, which stays as it was."
+msgstr "Przekonwertowano do nowego pliku obok tekstowego, który został, jaki był."
+
+msgctxt "eu07-package"
+msgid "Not converted: {}"
+msgstr "Nie przekonwertowano: {}"
+
+msgctxt "eu07-package"
+msgid "\"{}\" is there already"
+msgstr "„{}” już tam jest"
+
+msgctxt "eu07-package"
+msgid "A scenario is converted by the game, with all of its scenery."
+msgstr "Scenariusz konwertuje gra, razem z całą scenerią."
+
+msgctxt "eu07-package"
+msgid "A template is converted by the game, with the scenery which uses it."
+msgstr "Szablon konwertuje gra, razem ze scenerią, która go używa."
+
+msgctxt "eu07-package"
+msgid "Only the files of a scenery can be converted."
+msgstr "Przekonwertować można tylko pliki scenerii."
+
+msgctxt "eu07-package"
+msgid "Not saved yet"
+msgstr "Jeszcze nie zapisano"
+
+msgctxt "eu07-package"
+msgid "Not saved yet: entries to put right: {}"
+msgstr "Jeszcze nie zapisano: wpisy do poprawienia: {}"
+
+msgctxt "eu07-package"
+msgid "Entries to put right before the file can be saved: {}"
+msgstr "Wpisy do poprawienia, żeby zapisać plik: {}"
+
+msgctxt "eu07-package"
+msgid "The file keeps objects, and the game can't make one of these. What you wrote stays here in the window."
+msgstr "Plik przechowuje obiekty, a z tych wpisów gra nie zrobi obiektu. To, co piszesz, zostaje tu w oknie."
+
+msgctxt "eu07-package"
+msgid "{} entries are to be put right first, as they can't be saved as objects: {}"
+msgstr "najpierw trzeba poprawić wpisy ({}), bo nie da się ich zapisać jako obiekty: {}"
+
+msgctxt "eu07-package"
+msgid "from the layer {}, part {}"
+msgstr "z warstwy {}, fragment {}"
+
+msgctxt "eu07-package"
+msgid "was in the file already"
+msgstr "było już w pliku"
+
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
 

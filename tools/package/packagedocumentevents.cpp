@@ -174,6 +174,7 @@ void Document::setPieces(std::size_t const run, std::vector<world_source_record:
 	// a record may change with its text the same (a number of another spelling reads the same): an edit all the same
 	if (m_pieceEdits.contains(run))
 		m_runEdits.try_emplace(run, m_package.runs[run].text);
+	m_originalTexts.reset();
 }
 
 std::string Document::replaceInPieces(std::size_t const run, std::size_t const begin, std::size_t const end, std::string_view const bytes) {
@@ -257,6 +258,7 @@ void Document::setRun(std::size_t const run, std::string text) {
 		m_runEdits.erase(run);
 	else
 		m_runEdits[run] = std::move(text);
+	m_originalTexts.reset();
 	m_events.reset();
 	m_records.reset();
 	m_prefabs.reset();
