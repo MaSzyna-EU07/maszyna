@@ -188,6 +188,7 @@ struct surroundings_stream {
     std::optional<glm::dvec3> camera; // where the camera was at the last update
     std::size_t madecount { 0 }; // instances made, of the tiles made now
     std::size_t keptcount { 0 }; // instances of the surroundings which stay
+    std::size_t keptstatements { 0 }; // statements of the tiles made once, which stay: they make more than the models of the tiles
     std::size_t reads { 0 }; // files of the tiles read
     std::size_t startreads { 0 }; // of these, before the first frame
     // when the log last told of the files read, and how many were read then
@@ -377,6 +378,7 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
         Tile.kinds[ Tile.counted ] = kind_once;
         Tile.kept.insert( Tile.kept.end(), made.models.begin(), made.models.end() );
         Stream.keptcount += made.models.size();
+        ++Stream.keptstatements;
         return;
     }
     Tile.kinds[ Tile.counted ] = kind_each;
@@ -526,8 +528,8 @@ void update_stream( chunk_state &Chunks ) {
         stream.logged = now;
         stream.loggedreads = stream.reads;
         WriteLog( std::format(
-            "World tiles: {} files of the tiles of the surroundings read since the first frame; {} tiles made now, {} model instances",
-            stream.reads - stream.startreads, std::ranges::count( stream.loaded, true ), stream.madecount + stream.keptcount ) );
+            "World tiles: {} files of the tiles of the surroundings read since the first frame; {} tiles made now, {} model instances in them; {} statements made once and kept, with {} model instances",
+            stream.reads - stream.startreads, std::ranges::count( stream.loaded, true ), stream.madecount, stream.keptstatements, stream.keptcount ) );
     }
 }
 
@@ -632,8 +634,8 @@ void finish_surroundings( state_serializer &Serializer ) {
     make_ring( chunks, *stream.camera );
     stream.startreads = stream.reads;
     WriteLog( std::format(
-        "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances, in {} ms",
-        stream.startreads, stream.tiles.size(), stream.madecount + stream.keptcount,
+        "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms",
+        stream.startreads, stream.tiles.size(), stream.madecount, stream.keptstatements, stream.keptcount,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
 }
 
@@ -693,6 +695,7 @@ void clear_chunks() {
     stream.camera.reset();
     stream.madecount = 0;
     stream.keptcount = 0;
+    stream.keptstatements = 0;
     stream.reads = 0;
     stream.startreads = 0;
     stream.logged = {};
