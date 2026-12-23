@@ -346,6 +346,13 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	CHECK(notes.kept.contains("event launcher: its end missing: the game takes the next word for it"));
 	CHECK(std::ranges::any_of(notes.notes, [](std::string const &note) { return note.find("in \"a.scm\" stays text") != std::string::npos; }));
 
+	// a word left out or read as another which holds a line end (a quoted word over two lines, or a carriage return alone) would end
+	// its comment, and what follows it would be read as statements: text
+	std::string const breaksOut{"a word left out of its record, or read as another, holds a line end, which would end the comment that names it"};
+	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none \"a\nnode -1 0 x\" ev_a end") == breaksOut);
+	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none \"a\rnode\" ev_a end") == breaksOut);
+	CHECK(reason_of(ModelType(), "node -1 0 none model 0 0 0 0 a.t3d none \"sem\nnode\" endmodel") == breaksOut);
+
 	// the words read as others are counted and named in the census, as the dropped ones
 	world_source_record::MakeRecords(true);
 	static_cast<void>(world_source_record::RecordPieces("node -1 0 p1ev eventlauncher 1 1 1 10 none ev_x ev_x end\n", "b.scm"));

@@ -2087,7 +2087,8 @@ written in a comment ahead of the record and in the log (`przeszkadzajka1 (read 
 same, is noted so where the record writes a number or `end` in its place (a word read as a number, the value held, or as the end
 word), with nothing more for a type to do; not a word the record writes in another form of its own (`a,b` as `a|b` in a list of
 events), and never `*`, `none` or an empty word,
-the usual way to write nothing where a number goes, nor a number in another form (`5.08626e-006`). The states of `lights`,
+the usual way to write nothing where a number goes, nor a number in another form (`5.08626e-006`). A statement whose word left out
+or read as another holds a line end (a quoted word over two lines) stays text, as the word would end its comment. The states of `lights`,
 which the model reads with `std::stof()`, only where a number starts the word (one without keeps the light's state: text). A word
 among the options of a model which the game passes over (`none`, `sem/slupy` after the skin) is left out and written in a comment
 ahead of the record (`Make()`), but not a number or `(pN)`, which may stand for a parameter of a template (`notransition` given as

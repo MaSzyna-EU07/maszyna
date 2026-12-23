@@ -216,15 +216,15 @@ std::string quotedWord(std::string_view const word) {
 }
 
 // the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
-// word between two vertices as end): "<word> (read as <word>)" each, Written the words as written, Read and Made the tokens of the
-// statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
+// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
+// tokens of the statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
 // template, as a sentinel, is written as (pN) by its record, which reads to the same once it is put in
 // * and none, and an empty word, are the usual way to write nothing where a number goes, not a mistake: not noted. only a word read
 // as a number, or as the end word, is: a word the record writes in another form of its own (a list of events with commas, written
 // with |) reads to the same and is no mistake
-std::string readAsOthers(std::vector<std::string> const &read, std::vector<std::string> const &made, std::vector<std::string> const &written,
-                         std::vector<std::pair<std::string, std::string>> *replaced) {
-	std::string text;
+std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::string> const &read, std::vector<std::string> const &made,
+                                                              std::vector<std::string> const &written) {
+	std::vector<std::pair<std::string, std::string>> replaced;
 	for (std::size_t place = 0; place < read.size(); ++place) {
 		double number{0.};
 		auto const word{lowered(written[place])};
@@ -232,11 +232,29 @@ std::string readAsOthers(std::vector<std::string> const &read, std::vector<std::
 		if (false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
 		    || SlotOfWord(written[place]).has_value())
 			continue;
-		text += std::format("{}{} (read as {})", text.empty() ? "" : ", ", written[place], made[place]);
-		if (replaced != nullptr)
-			replaced->emplace_back(written[place], made[place]);
+		replaced.emplace_back(written[place], made[place]);
 	}
-	return text;
+	return replaced;
+}
+
+// the comments ahead of a statement of the words the game passes over and of those it reads as others, so that the author still sees
+// them. false where a word holds a line end (a quoted word over two lines), which would end its comment: what follows it would be
+// read as statements
+bool noteWords(std::vector<std::string> const &passed, std::vector<std::pair<std::string, std::string>> const &replaced, std::string &lead) {
+	auto const breaksOut{[](std::string_view const word) { return word.find_first_of("\r\n") != std::string_view::npos; }};
+	if (std::ranges::any_of(passed, breaksOut) || std::ranges::any_of(replaced, breaksOut, &std::pair<std::string, std::string>::first))
+		return false;
+	std::string dropped;
+	for (auto const &word : passed)
+		dropped += std::format("{}{}", dropped.empty() ? "" : " ", word);
+	if (false == dropped.empty())
+		lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", dropped);
+	std::string read;
+	for (auto const &[word, as] : replaced)
+		read += std::format("{}{} (read as {})", read.empty() ? "" : ", ", word, as);
+	if (false == read.empty())
+		lead += std::format("// words of the statement which the game reads as others, written in its record as it reads them: {}\n", read);
+	return true;
 }
 
 // the words of the record, as its statement has them
@@ -1095,18 +1113,17 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = written.comments.size();
-	// the words the game passes over stay visible to the author, as a comment ahead of the statement
-	std::string passed;
-	for (auto const place : dropped) {
-		passed += std::format("{}{}", passed.empty() ? "" : " ", written.words[place]);
-		if (droppedWords != nullptr)
-			droppedWords->push_back(written.words[place]);
-	}
-	if (false == passed.empty())
-		record.lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", passed);
-	// the words the game reads as others stay visible too, with what the record writes
-	if (auto const read{readAsOthers(original.tokens, made.tokens, kept, replacedWords)}; false == read.empty())
-		record.lead += std::format("// words of the statement which the game reads as others, written in its record as it reads them: {}\n", read);
+	// the words the game passes over, and those it reads as others, stay visible to the author as comments ahead of the statement
+	std::vector<std::string> passed;
+	for (auto const place : dropped)
+		passed.push_back(written.words[place]);
+	auto const replaced{readAsOthers(original.tokens, made.tokens, kept)};
+	if (false == noteWords(passed, replaced, record.lead))
+		return "a word left out of its record, or read as another, holds a line end, which would end the comment that names it";
+	if (droppedWords != nullptr)
+		droppedWords->insert(droppedWords->end(), passed.begin(), passed.end());
+	if (replacedWords != nullptr)
+		replacedWords->insert(replacedWords->end(), replaced.begin(), replaced.end());
 	return {};
 }
 
