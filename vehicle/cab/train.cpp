@@ -927,7 +927,7 @@ glm::dvec3 TTrain::clamp_inside(glm::dvec3 const &Point) const
 	        safe_clamp(Point.z, (double)Cabine[iCabn].CabPos1.z, (double)Cabine[iCabn].CabPos2.z)};
 }
 
-void TTrain::radio_message(sound_source *Message, int const Channel)
+void TTrain::radio_message(sound_source const *Message, int const Channel)
 {
 
 	if (auto const soundrange{Message->range()}; soundrange > 0 && glm::length2(Message->location() - glm::dvec3{DynamicObject->GetPosition()}) > sq(soundrange))

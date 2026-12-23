@@ -234,7 +234,7 @@ public:
     int iAxleFirst { 0 }; // numer pierwszej osi w kierunku ruchu (oś wiążąca pojazd z torem i wyzwalająca eventy)
     float fAxleDist; // rozstaw wózków albo osi do liczenia proporcji zacienienia
 	glm::vec3 modelRot { 0.f, 0.f, 0.f }; // obrot pudła względem świata - do przeanalizowania, czy potrzebne!!!
-    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack *Track, TDynamicObject *MyPointer, int &CouplNr );
+    TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, TDynamicObject *MyPointer, int &CouplNr );
     
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;
@@ -321,12 +321,12 @@ private:
     TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
-    void UpdateDoorTranslate(TAnim *pAnim) const; // animacja drzwi - przesuw
-    void UpdateDoorRotate(TAnim *pAnim) const; // animacja drzwi - obrót
-    void UpdateDoorFold(TAnim *pAnim) const; // animacja drzwi - składanie
-	void UpdateDoorPlug(TAnim *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
+    void UpdateDoorTranslate(TAnim const *pAnim) const; // animacja drzwi - przesuw
+    void UpdateDoorRotate(TAnim const *pAnim) const; // animacja drzwi - obrót
+    void UpdateDoorFold(TAnim const *pAnim) const; // animacja drzwi - składanie
+	void UpdateDoorPlug(TAnim const *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
     // a wing with its own kind of animation, given in the .mmd (animdoor:), in place of the one of the .fiz
-    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const;
+    void UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec const &Spec ) const;
     // sets the update of a door wing animation, for its own kind if the .mmd gives one, otherwise for the .fiz
     void bind_door_animation( TAnim &Animation );
     // door wings animated in their own way, from the .mmd (eu07/maszyna#70)
@@ -335,7 +335,7 @@ private:
     void UpdatePlatformTranslate(TAnim *pAnim); // doorstep animation, shift
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
     void UpdateMirror(TAnim *pAnim) const; // mirror animation
-	void UpdateWiper(TAnim *pAnim) const; // wiper animation
+	void UpdateWiper(TAnim const *pAnim) const; // wiper animation
     void toggle_lights(); // switch light levels for registered interior sections
     // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504

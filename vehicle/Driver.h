@@ -705,7 +705,7 @@ private:
 // scantable
 // methods
 public:
-    int CrossRoute( TTrack *tr );
+    int CrossRoute( TTrack const *tr );
     inline void MoveDistanceAdd( double distance ) {
         dMoveLen += distance * iDirection;
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
@@ -722,7 +722,7 @@ private:
     void dropStaleTableIndex( std::size_t &index, std::string_view const name, double const scanDistance ) const;
     bool traceRouteContinue( RouteTraceState &state );
     void traceRouteStopSignal( RouteTraceState &state, TSpeedPos const &newSpeedPoint );
-    void traceRouteForwardSignal( TSpeedPos &newSpeedPoint );
+    void traceRouteForwardSignal( TSpeedPos const &newSpeedPoint );
     void traceRouteEvent( RouteTraceState &state, basic_event *event );
     void traceRouteEvents( RouteTraceState &state );
     void traceRouteCrossing( RouteTraceState &state );
@@ -822,7 +822,7 @@ private:
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance = 0 ) const;
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
-    basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
+    basic_event *CheckTrackEventBackward( double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;

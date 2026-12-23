@@ -386,7 +386,7 @@ void TController::traceRouteStopSignal( RouteTraceState &state, TSpeedPos const 
 }
 
 // an event found which lets the train go on
-void TController::traceRouteForwardSignal( TSpeedPos &newSpeedPoint ) {
+void TController::traceRouteForwardSignal( TSpeedPos const &newSpeedPoint ) {
     if (true == newSpeedPoint.IsProperSemaphor(OrderCurrentGet()) && SemNextIndex == npos)
     {
         SemNextIndex = iLast; // sprawdzamy czy pierwszy na drodze

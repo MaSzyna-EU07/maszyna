@@ -62,7 +62,7 @@ bool TDynamicObject::bDynamicRemove { false };
 
 // helper, locates submodel with specified name in specified 3d model; returns: pointer to the submodel, or null
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const &Name ) {
+GetSubmodelFromName( TModel3d const * const Model, std::string const &Name ) {
 
     return Model ? Model->GetFromName(Name) : nullptr;
 }

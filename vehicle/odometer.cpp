@@ -285,7 +285,7 @@ bool store::holds(store const &Other) const {
 	});
 }
 
-std::optional<double> read_legacy(std::istream &Input) {
+std::optional<double> read_legacy(std::istream const &Input) {
 	std::stringstream content;
 	content << Input.rdbuf();
 	return parse_number(content.str());

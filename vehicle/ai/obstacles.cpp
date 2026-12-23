@@ -83,7 +83,7 @@ nextTrackBackward( TTrack *track, double &direction ) {
 } // namespace
 
 
-basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, VehicleEnd const End)
+basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
     // NOTE: this method returns only one event which meets the conditions, due to limitations in the caller
     // TBD, TODO: clean up the caller and return all suitable events, as in theory things will go awry if the track has more than one signal
