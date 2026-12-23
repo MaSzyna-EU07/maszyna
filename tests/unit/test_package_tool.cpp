@@ -786,3 +786,35 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 	CHECK(run({"census", path + "/missing"}) == 1);
 	CHECK(run({"census"}) == 2);
 }
+
+TEST_CASE("the scan finds the files of the binary form holding the text of a statement, not in a comment, and counts the files by kind") {
+	Scratch scratch{"scan"};
+	auto const write{[&scratch](std::string const &name, std::uint32_t const type, std::string_view const fields, std::uint32_t const version) {
+		fs::create_directories((scratch.path / name).parent_path());
+		std::ofstream{scratch.path / name, std::ios_base::binary} << world_source_binary::Pack(type, {fields}, version);
+	}};
+	write("files/a.inc.eu07", world_source_binary::file_type, "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", 7);
+	write("files/maps/b.scm.eu07", world_source_binary::file_type, "", 5);
+	write("text.eu07", world_source_binary::file_type, "", 5);
+	std::ostringstream out;
+	std::ostringstream errors;
+	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
+	auto const folder{scratch.path.generic_u8string()};
+	std::string const path{folder.begin(), folder.end()};
+	// the end words only in comments and inside other words: none
+	CHECK(run({"scan", path}) == 0);
+	auto scan{package_tool::FindStatementText(scratch.path)};
+	CHECK(scan.found.empty());
+	CHECK(scan.kinds["ESFL v7"] == 1);
+	CHECK(scan.kinds["ESFL v5"] == 2);
+
+	write("files/maps/c.ctr.eu07", world_source_binary::file_type, "event a multiple 0 none b EndEvent\n", 5);
+	scan = package_tool::FindStatementText(scratch.path);
+	REQUIRE(scan.found.size() == 1);
+	CHECK(scan.found.front().kind == "ESFL v5");
+	CHECK(scan.found.front().word == "endevent");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 1\n"));
+	CHECK(run({"scan", path}) == 1);
+	CHECK(run({"scan", path + "/missing"}) == 1);
+	CHECK(run({"scan"}) == 2);
+}

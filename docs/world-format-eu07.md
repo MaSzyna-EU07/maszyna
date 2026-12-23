@@ -2135,6 +2135,12 @@ that line end is inside its words.
   files, the records, the words the parser reads in the pieces of text, the files whose lines differ, and the statements those words
   are in, the commonest first; its exit code is 0 only where no word is left. Run over the `scenery` folder of pctga, it is the
   measure of the target of E3: all of it binary records, no word left as text.
+- **The check of the files written.** `eu07-package scan <folder>` reads the files of the binary form (`.eu07`) of the folder and its
+  folders written by a compile (the `source` folder of a scenery: packages, regions, definitions, the stored scenario, the stored
+  files) and lists those whose fields hold the text of a statement: an end word of one (`endmodel`, `endevent` and the like) as a
+  word of its own, outside the comments; then the files by kind and version. Its exit code is 0 where no file does: the check before
+  the files go to the SVN. A word only finds text: a field holding such a word as its value (a file of the scenery which begins
+  inside a statement, its words held by a record) is listed as well.
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
