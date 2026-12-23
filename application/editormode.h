@@ -4067,7 +4067,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_tool_gizmo();
 	void render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos);
 	// the node moved, turned or scaled by the gizmo as far as Matrix says, by Delta in this frame
-	void apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
+	void apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
 	// parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
 	struct include_axes
 	{

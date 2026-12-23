@@ -26078,6 +26078,9 @@ msgstr "{} przeniesiona do Kosza"
 msgid "The scenery couldn't be moved to the recycle bin: {}"
 msgstr "Nie udało się przenieść scenerii do Kosza: {}"
 
+msgid "can't read the list of the files waiting for a version"
+msgstr "nie można odczytać listy plików czekających na wersję"
+
 msgid "can't copy \"{}\" into the journal"
 msgstr "nie można skopiować \"{}\" do dziennika"
 

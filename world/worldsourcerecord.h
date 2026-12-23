@@ -293,6 +293,9 @@ std::vector<Piece> Pieces(std::string_view text, std::string_view file = {});
 // the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {});
+// the same, with where each piece is in the text (Places, one a piece, in their order): of a record from the start of its lead to past
+// the last word of its statement, so that an editor of the text finds its statements as the scan found them
+std::vector<Piece> RecordPieces(std::string_view text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view file = {});
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 

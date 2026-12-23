@@ -75,6 +75,9 @@ struct EventCaller {
 void ScanText(std::string_view text, std::vector<EventStatement> &events, std::vector<NodeMention> &nodes);
 // whether the text ends inside a comment to the end of the line (//), so that a text after it on the same line would be one with it
 bool EndsInLineComment(std::string_view text);
+// the end of the word the parser read from Begin to End in the text (cParser::TokenBegin(), TokenEnd()): before a comment glued to it
+// (endevent// note), which the parser counts in the token with its line end, so that the comment stays with what follows
+std::size_t WordEnd(std::string_view text, std::size_t begin, std::size_t end);
 
 // the statement read by the game's parser, as the scenery loads it
 EventCheck CheckEvent(std::string_view statement);
@@ -91,6 +94,8 @@ public:
 	std::vector<EventCaller> Callers(std::string_view name) const;
 	// whether an event or a node of the file has the name (lower case)
 	bool Knows(std::string_view name) const;
+	// what has the name (lower case): "event", the type of the first node of it, empty for nothing
+	std::string KindOf(std::string_view name) const;
 	// the source of the first node of the name, none if no node has it
 	bool NodeSource(std::string_view name, std::size_t &source) const;
 

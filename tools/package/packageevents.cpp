@@ -231,6 +231,19 @@ void ScanText(std::string_view const text, std::vector<EventStatement> &events, 
 	}
 }
 
+std::size_t WordEnd(std::string_view const text, std::size_t const begin, std::size_t const end) {
+	auto const token{text.substr(begin, end - begin)};
+	if (token.starts_with('"')) {
+		// a quoted word ends at its closing quote
+		auto const close{token.find('"', 1)};
+		return close == std::string_view::npos ? end : begin + close + 1;
+	}
+	auto own{token.size()};
+	for (auto const opening : {std::string_view{"//"}, std::string_view{"/*"}})
+		own = std::min(own, token.find(opening));
+	return begin + std::min(own, token.find_first_of(" \t\r\n;"));
+}
+
 bool EndsInLineComment(std::string_view const text) {
 	TextEnd ending;
 	static_cast<void>(wordsOf(text, &ending));
@@ -318,6 +331,13 @@ std::vector<EventCaller> EventIndex::Callers(std::string_view const name) const 
 bool EventIndex::Knows(std::string_view const name) const {
 	return std::ranges::any_of(m_events, [name](EventEntry const &entry) { return entry.statement.name == name; })
 	       || std::ranges::any_of(m_nodes, [name](std::pair<std::size_t, NodeMention> const &node) { return false == node.second.include && node.second.name == name; });
+}
+
+std::string EventIndex::KindOf(std::string_view const name) const {
+	if (std::ranges::any_of(m_events, [name](EventEntry const &entry) { return entry.statement.name == name; }))
+		return "event";
+	auto const node{std::ranges::find_if(m_nodes, [name](std::pair<std::size_t, NodeMention> const &mention) { return false == mention.second.include && mention.second.name == name; })};
+	return node == m_nodes.end() ? std::string{} : node->second.type;
 }
 
 bool EventIndex::NodeSource(std::string_view const name, std::size_t &source) const {
