@@ -343,7 +343,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
 		auto constexpr here{std::source_location::current()};
-		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here.file_name(), static_cast<int>(here.line())))
+		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
 		{
 			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
 			if (result == VK_ERROR_DEVICE_LOST)
@@ -454,7 +454,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	auto constexpr here{std::source_location::current()};
-	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here.file_name(), static_cast<int>(here.line())))
+	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
