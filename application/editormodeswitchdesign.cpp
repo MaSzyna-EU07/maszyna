@@ -112,7 +112,7 @@ bool add_parts(std::vector<switch_design::part> &Parts)
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("+ Transition curve")))
 	{
-		Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
+		Parts.emplace_back(10.0, 0.0, radius > 0.0 ? radius : 300.0);
 		changed = true;
 	}
 	item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
@@ -465,7 +465,7 @@ void editor_mode::switch_templates_refresh(std::string const &Arm)
 	for (auto const &entry : tool.templates)
 		if (entry.source != nullptr)
 			scenery.push_back(entry);
-	auto const armed{[&]() -> std::string {
+	auto const armed{[&Arm, &tool]() {
 		if (false == Arm.empty())
 			return Arm;
 		return tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{};

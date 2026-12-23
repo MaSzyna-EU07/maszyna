@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
+#include <bit>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -1814,13 +1815,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string co
 		std::vector<editor_terrain *> chunks;
 		m_streamer.collect(chunks);
 		std::ranges::sort(chunks, [](editor_terrain const *A, editor_terrain const *B) { return A->key() < B->key(); });
-		std::uint64_t hash{1469598103934665603ull};
+		std::uint64_t hash{1469598103934665603ULL};
 		for (auto const *chunk : chunks)
 			for (auto const height : chunk->heights())
 			{
-				std::uint32_t bits;
-				std::memcpy(&bits, &height, sizeof(bits));
-				hash = (hash ^ bits) * 1099511628211ull;
+				auto const bits{std::bit_cast<std::uint32_t>(height)};
+				hash = (hash ^ bits) * 1099511628211ULL;
 			}
 		WriteLog(format("SELFTEST terrainhash: %zu chunks, %016llx", chunks.size(), static_cast<unsigned long long>(hash)));
 		return selftest_result::handled;

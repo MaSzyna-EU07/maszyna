@@ -464,7 +464,7 @@ void editor_ui::before_frame()
 
 std::string editor_ui::docks_report()
 {
-	auto const dock = [](char const *Name) -> unsigned int {
+	auto const dock = [](char const *Name) {
 		auto const *window{ImGui::FindWindowByName(Name)};
 		return window != nullptr ? window->DockId : 0u;
 	};

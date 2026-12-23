@@ -449,7 +449,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 	{
 		route_take_stored(index);
 	}
-	else if (auto const km{alignment_store::chainage_at(chain.start)})
+	else if (auto const km{alignment_store::chainage_at(chain.start)}; km.has_value())
 	{
 		auto const ahead{chain.start + glm::dvec3{route.design.start_direction.x, 0.0, route.design.start_direction.y}};
 		auto const further{alignment_store::chainage_at(ahead)};
@@ -2445,7 +2445,7 @@ bool editor_mode::route_band_view::drag() const
 	if (band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()) && active)
 	{
 		auto &value{value_of(band.vertex, band.part, band.arc)};
-		double wanted{value};
+		double wanted;
 		if (band.part == 1)
 		{
 			int const turn{dragged_turn()};
@@ -2626,8 +2626,10 @@ void editor_mode::route_band_view::tooltip() const
 			ImGui::Text(STR_C("Curve %d: R %.0f m, cant %.0f mm"), index + 1, value, vertex.cant);
 		else if (part == 4)
 			ImGui::Text(STR_C("Curve %d, transition between R%d and R%d: %.0f m"), index + 1, arc, arc + 1, value);
+		else if (part == 2)
+			ImGui::Text(STR_C("Transition into curve %d: %.0f m"), index + 1, value);
 		else
-			ImGui::Text(part == 2 ? STR_C("Transition into curve %d: %.0f m") : STR_C("Transition out of curve %d: %.0f m"), index + 1, value);
+			ImGui::Text(STR_C("Transition out of curve %d: %.0f m"), index + 1, value);
 		gesture_rows({{"Drag", part == 1 ? "up or down: the radius" : "sideways: the length"}, {"Wheel", part == 1 ? "the radius by 5%" : "the length by 5 m"}});
 		ImGui::EndTooltip();
 	}
@@ -2688,7 +2690,7 @@ bool editor_mode::render_route_parameters()
 	item_tooltip("Common design speeds in km/h, picked with a click");
 	design.speed = std::max(1.0, design.speed);
 	ImGui::TextDisabled("%s", STR_C("Transition curve"));
-	if (int shape = static_cast<int>(design.shape); segmented("transitionshape", shape,
+	if (auto shape{static_cast<int>(design.shape)}; segmented("transitionshape", shape,
 	              {{static_cast<int>(alignment::transition_shape::cubic_parabola), STR_C("Cubic parabola"), "The usual one on the Polish lines"},
 	               {static_cast<int>(alignment::transition_shape::clothoid), STR_C("Clothoid"), "Curvature growing linearly with the length"}}))
 	{

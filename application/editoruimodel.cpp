@@ -1954,7 +1954,7 @@ void eu07m_model_panel::renderLightEntry(std::uint32_t const idx, std::vector<st
 
 void eu07m_model_panel::renderLightPlacing()
 {
-if (m_placing)
+if (m_placing.has_value())
 {
 	ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
 	if (ImGui::Button(STR_C("Cancel")))

@@ -1366,7 +1366,7 @@ void srk_tool::overlay_drawing::switches() const
 		ImVec2 screen;
 		if (false == near_enough(start, kLabelRange) || false == projection.project(start, screen))
 			continue;
-		auto const text{track->name()};
+		auto const &text{track->name()};
 		auto const size{ImGui::CalcTextSize(text.c_str())};
 		drawlist->AddRectFilled(ImVec2(screen.x - 3.0f, screen.y - size.y - 4.0f), ImVec2(screen.x + size.x + 3.0f, screen.y), IM_COL32(0, 0, 0, 160), 3.0f);
 		drawlist->AddText(ImVec2(screen.x, screen.y - size.y - 2.0f), kSwitch, text.c_str());

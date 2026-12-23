@@ -176,7 +176,7 @@ std::vector<std::string> catenary_entries()
 		if (kind == "beam")
 		{
 			auto const slash{model.rfind('/')};
-			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].push_back({model, span});
+			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].emplace_back(model, span);
 			continue;
 		}
 		auto const gantry{kind != "pole" || drop};
@@ -416,7 +416,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	OpenLogFiles();
 	// the progress goes to the console, the log keeps the details
 	Global.iWriteLogEnabled &= ~2;
-	std::thread logservice(LogService);
+	std::jthread logservice(LogService);
 
 	auto const finish = [&](int const Result) {
 		// the log service writes out what's left before it stops
