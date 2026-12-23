@@ -77,7 +77,7 @@ class Record {
   public:
 	// what is added from here on is summed on its own, so that a failure tells where the difference is
 	void part(std::string_view const name) {
-		parts.push_back({std::string{name}, numbers.size()});
+		parts.emplace_back(std::string{name}, numbers.size());
 	}
 	void add(double const value) {
 		numbers.push_back(value);
@@ -584,23 +584,27 @@ Trace goingOn(Random &random, bool const straight) {
 	auto const radius{random.scaled(120.0, 1500.0)};
 	auto curvature{1.0 / radius};
 	std::vector<std::array<double, 3>> segments;
+	auto const add{[&segments](double const From, double const To, double const Length) {
+		std::array const segment{From, To, Length};
+		segments.push_back(segment);
+	}};
 	if (random.chance(0.6)) {
 		auto const next{1.0 / random.scaled(120.0, 1500.0)};
-		segments.push_back({curvature, next, random.between(10.0, 60.0)});
+		add(curvature, next, random.between(10.0, 60.0));
 		curvature = next;
 	}
-	segments.push_back({curvature, curvature, random.between(0.05, 1.0) / curvature});
+	add(curvature, curvature, random.between(0.05, 1.0) / curvature);
 	if (random.chance(0.35)) {
 		auto const next{1.0 / random.scaled(120.0, 1500.0)};
-		segments.push_back({curvature, next, random.between(10.0, 40.0)});
-		segments.push_back({next, next, random.between(0.05, 0.5) / next});
+		add(curvature, next, random.between(10.0, 40.0));
+		add(next, next, random.between(0.05, 0.5) / next);
 		curvature = next;
 	}
 	if (random.chance(0.7)) {
-		segments.push_back({curvature, 0.0, random.between(5.0, 60.0)});
+		add(curvature, 0.0, random.between(5.0, 60.0));
 	}
 	if (straight) {
-		segments.push_back({0.0, 0.0, random.between(5.0, 100.0)});
+		add(0.0, 0.0, random.between(5.0, 100.0));
 	}
 	double length{0.0};
 	for (auto const &segment : segments) {

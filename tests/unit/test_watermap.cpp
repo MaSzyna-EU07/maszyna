@@ -13,8 +13,8 @@ namespace {
 void add_rectangle(std::vector<water_map::triangle> &Water, glm::dvec2 const &Low, glm::dvec2 const &High, float const Level) {
 	glm::dvec2 const b{High.x, Low.y};
 	glm::dvec2 const d{Low.x, High.y};
-	Water.push_back(water_map::triangle{Low, b, High, Level});
-	Water.push_back(water_map::triangle{Low, High, d, Level});
+	Water.emplace_back(Low, b, High, Level);
+	Water.emplace_back(Low, High, d, Level);
 }
 
 // the distance of a point from a rectangle, 0 within it
@@ -92,8 +92,8 @@ TEST_CASE("water map: a stream narrower than a cell is kept along its whole leng
 	glm::dvec2 const end{310.0, 215.0};
 	auto const along{glm::normalize(end - start)};
 	glm::dvec2 const across{-along.y, along.x};
-	water.push_back(water_map::triangle{start - across, end - across, end + across, 87.f});
-	water.push_back(water_map::triangle{start - across, end + across, start + across, 87.f});
+	water.emplace_back(start - across, end - across, end + across, 87.f);
+	water.emplace_back(start - across, end + across, start + across, 87.f);
 	map.build({0.0, 0.0}, water);
 	CHECK(map.water_cells() > 0);
 	// nowhere along the stream is the water farther than the cell next door, the one across the corner included
