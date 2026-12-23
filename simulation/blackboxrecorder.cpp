@@ -749,7 +749,7 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	m_writer->coupling(change);
 }
 
-void blackbox_recorder::camera(blackbox::camera_state Camera, TDynamicObject const *Owner) {
+void blackbox_recorder::camera(blackbox::camera_state const &Camera, TDynamicObject const *Owner) {
 	std::scoped_lock lock{m_mutex};
 	m_camera = Camera;
 	m_cameraowner = Owner;

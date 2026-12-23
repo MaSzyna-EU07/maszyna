@@ -560,7 +560,7 @@ void roadpoint_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	location(m_state.position);
 }
 
-bool roadpoint_node::importProperty(std::string const &Token, cParser &Input, int &Copies, bool &Counted)
+bool roadpoint_node::importProperty(std::string_view const Token, cParser &Input, int &Copies, bool &Counted)
 {
 	if (Token == "clearance")
 	{
@@ -1308,7 +1308,7 @@ roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting() const
 }
 
 // takes away the road vehicles which got to the point
-void roadpoint_node::update_despawn()
+void roadpoint_node::update_despawn() const
 {
 	for (auto const *lane : m_lanes)
 	{
@@ -1492,7 +1492,7 @@ void roadpoint_node::export_as_text_(std::ostream &Output) const
 }
 
 // legacy style initialization, to be performed when the lanes of the roads are tied together
-void roadpoint_table::InitRoadpoints()
+void roadpoint_table::InitRoadpoints() const
 {
 	for (auto *point : m_items)
 	{
@@ -1511,7 +1511,7 @@ void roadpoint_table::InitRoadpoints()
 }
 
 // lets go of the lanes and the rails, ahead of a change of the roads
-void roadpoint_table::unbind()
+void roadpoint_table::unbind() const
 {
 	for (auto *point : m_items)
 	{
@@ -1523,7 +1523,7 @@ void roadpoint_table::unbind()
 }
 
 // ties all points anew, after the roads were changed
-void roadpoint_table::bind()
+void roadpoint_table::bind() const
 {
 	for (auto *point : m_items)
 	{
@@ -1598,7 +1598,7 @@ bool roadpoint_table::pools(TDynamicObject const &Vehicle) const
 }
 
 // to be called with each step of the simulation
-void roadpoint_table::update(double const Deltatime)
+void roadpoint_table::update(double const Deltatime) const
 {
 	for (auto *point : m_items)
 	{

@@ -1260,12 +1260,12 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
 
 const int numPts = 4;
 
-bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
+bool TTrack::CheckDynamicObject(TDynamicObject const *Dynamic) const
 { // sprawdzenie, czy pojazd jest przypisany do toru
     return std::ranges::any_of( Dynamics, [ Dynamic ]( TDynamicObject const *dynamic ) { return dynamic == Dynamic; } );
 };
 
-bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
+bool TTrack::RemoveDynamicObject(TDynamicObject const *Dynamic)
 { // usunięcie pojazdu z listy przypisanych do toru
     bool result = false;
     if( *Dynamics.begin() == Dynamic ) {
@@ -1374,7 +1374,7 @@ void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx
 	}
 }
 
-TTrack *TTrack::Next(TTrack *visitor) {
+TTrack *TTrack::Next(TTrack const *visitor) {
 	if (eType == tt_Normal) {
 		if (trNext != visitor)
 			return trNext;
@@ -1452,14 +1452,14 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 
 		float distance = Global.map_highlight_distance;
 		TTrack *track = trPrev;
-		TTrack *visitor = this;
+		TTrack const *visitor = this;
 
 		while (distance > 0.0f && track && track->iterate_stamp != stamp) {
 			handles.future.push_back(track->extra_map_geometry);
 			track->iterate_stamp = stamp;
 			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
-			TTrack *tmp = track;
+			TTrack const *tmp = track;
 			track = track->Next(visitor);
 			visitor = tmp;
 		}
@@ -1474,7 +1474,7 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 			track->iterate_stamp = stamp;
 			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
-			TTrack *tmp = track;
+			TTrack const *tmp = track;
 			track = track->Next(visitor);
 			visitor = tmp;
 		}
@@ -3719,7 +3719,7 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
 
 // creates road profile data for current path
 void
-TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransition ) {
+TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransition ) const {
 
     auto const fHTW { 0.5f * std::abs( fTrackWidth ) };
     float const fHTW2 { (
@@ -3778,7 +3778,7 @@ TTrack::create_road_profile( gfx::vertex_array &Output, bool const Forcetransiti
 }
 
 void
-TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition ) {
+TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition ) const {
 
     auto const fHTW{ 0.5f * std::abs( fTrackWidth ) };
     auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza

@@ -1089,7 +1089,7 @@ void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place cons
 	}
 }
 
-void sweep_node::beside_switches(std::vector<sample> &Samples)
+void sweep_node::beside_switches(std::vector<sample> &Samples) const
 {
 	if (Samples.size() < 3)
 		return;

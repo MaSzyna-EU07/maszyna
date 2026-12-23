@@ -4778,7 +4778,7 @@ TTrack *road_node::create_track(std::string const &Name, segment_data const &Pat
 }
 
 // creates a path for the vehicles from its definition and registers it with the simulation
-TTrack *road_node::create_track(std::string const &Name, std::string const &Definition)
+TTrack *road_node::create_track(std::string_view const Name, std::string const &Definition)
 {
 	cParser parser(Definition, cParser::buffer_TEXT);
 	scene::node_data nodedata;

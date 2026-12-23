@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <set>
@@ -178,7 +179,7 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 // logic/ of the sceneries rather than in the package: the key depends on the scenario and the build which made the package, the
 // package's bytes don't. WriteKey() writes it with the source hash of the package, which it holds for that package only
 std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder);
-bool WriteKey(std::string const &File, package const &Package);
+bool WriteKey(std::filesystem::path const &File, package const &Package);
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
 // (PackageFolder()), which split() can take over (earlier_package()), with their keys kept (KeyFile())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);

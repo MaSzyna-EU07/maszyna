@@ -1545,10 +1545,10 @@ std::string KeyFile(std::string const &sceneryFolder, std::string const &package
 	return std::format("{}logic/{:016x}.key", sceneryFolder, world_logic_cache::fnv1a(relative));
 }
 
-bool WriteKey(std::string const &File, package const &Package) {
+bool WriteKey(std::filesystem::path const &File, package const &Package) {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{File}.parent_path(), error);
-	std::ofstream output{std::filesystem::path{File}, std::ios::binary | std::ios::trunc};
+	std::filesystem::create_directories(File.parent_path(), error);
+	std::ofstream output{File, std::ios::binary | std::ios::trunc};
 	output << std::format("source {:016x} key {:016x}\n", Package.source, Package.key);
 	return static_cast<bool>(output);
 }

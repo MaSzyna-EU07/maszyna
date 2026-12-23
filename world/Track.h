@@ -399,9 +399,9 @@ public:
     // an axle over the track can set off an event of it: the track is marked with events (m_events), or one of its sequences
     // has an event bound
     bool has_events() const;
-    bool CheckDynamicObject(TDynamicObject *Dynamic) const;
+    bool CheckDynamicObject(TDynamicObject const *Dynamic) const;
     bool AddDynamicObject(TDynamicObject *Dynamic);
-    bool RemoveDynamicObject(TDynamicObject *Dynamic);
+    bool RemoveDynamicObject(TDynamicObject const *Dynamic);
 
     // set origin point
     void
@@ -413,7 +413,7 @@ public:
 
 	gfx::geometrybank_handle extra_map_geometry; // handle for map highlighting
 
-	TTrack *Next(TTrack *visitor);
+	TTrack *Next(TTrack const *visitor);
 	double ActiveLength() const;
 
 	void create_geometry( gfx::geometrybank_handle const &Bank ); // wypełnianie VBO
@@ -425,7 +425,7 @@ public:
 	glm::vec3 get_nearest_point(const glm::dvec3 &point) const;
     void RenderDynSounds() const; // odtwarzanie dźwięków pojazdów jest niezależne od ich wyświetlania
 
-    void RaOwnerSet( scene::basic_cell *o ) {
+    void RaOwnerSet( scene::basic_cell *o ) const {
         if( SwitchExtension ) { SwitchExtension->pOwner = o; } };
     bool InMovement() const; // czy w trakcie animacji?
     void RaAssign( TAnimModel *am, basic_event *done, basic_event *joined ) const;
@@ -433,7 +433,7 @@ public:
     TTrack * RaAnimate();
 
     void RadioStop() const;
-    void AxleCounter(int i, TDynamicObject *o) {
+    void AxleCounter(int i, TDynamicObject *o) const {
         for (TIsolated *iso : Isolated)
             iso->Modify(i, o); }; // dodanie lub odjęcie osi
     std::string RemoteIsolatedName() const;
@@ -629,8 +629,8 @@ private:
     static std::uint64_t s_changestamp; // bumped when an axle runs through a switch (SwitchForced()), see change_stamp()
     // in a read_only_scope: the lazy value isn't settled, the scope is told. false out of one
     static bool left_unsettled();
-    void create_road_profile( gfx::vertex_array &Output, bool const Forcetransition = false );
-    void create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition = false );
+    void create_road_profile( gfx::vertex_array &Output, bool const Forcetransition = false ) const;
+    void create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const &Road, bool const Forcetransition = false ) const;
     /// <summary>
     /// resolves the sleeper model/skin via the model and material managers, and fills
     /// m_sleeper_local_transforms by walking the active segment(s) at m_sleeper_frequency.

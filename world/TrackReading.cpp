@@ -77,7 +77,7 @@ void readValues( cParser &Input, Attribute &Output ) {
 
 } // namespace
 
-std::size_t PathCount( std::string const &Kind ) {
+std::size_t PathCount( std::string_view const Kind ) {
 
     return ( Kind == "switch" || Kind == "cross" || Kind == "tributary" ) ? 2 : 1;
 }
