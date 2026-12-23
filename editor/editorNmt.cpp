@@ -298,7 +298,7 @@ void editor_nmt::place(double const North, double const East)
 	}
 }
 
-void editor_nmt::local(std::string const &Folder, double const Correction)
+void editor_nmt::local(std::string_view const Folder, double const Correction)
 {
 	{
 		std::scoped_lock lock{m_mutex};

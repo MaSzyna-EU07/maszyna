@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -199,14 +200,14 @@ class terrain_streamer
 	// turns the textures of the palette entry Layer by Rotation degrees, on every chunk painted with it
 	void layer_rotation(std::uint16_t Layer, float Rotation);
 	// gives the palette entry Layer another material; the chunks painted with it change with it
-	void layer_material(std::uint16_t Layer, std::string const &Material);
+	void layer_material(std::uint16_t Layer, std::string_view Material);
 	void compress(bool State);
 	void default_spacing(float Spacing);
 	// bodies of water
 	std::vector<heightmap::water_body> const &water() const { return m_manifest.water; }
 	void water(std::vector<heightmap::water_body> Water);
 	// material of the bodies of water which don't name their own
-	void water_material(std::string const &Material);
+	void water_material(std::string_view Material);
 	// pieces of the ground cut out of the terrain with a material of their own (the fields), drawn with the water
 	std::vector<heightmap::surface_patch> const &patches() const { return m_manifest.patches; }
 	void patches(std::vector<heightmap::surface_patch> Patches);

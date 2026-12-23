@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <deque>
 #include <array>
 #include <stack>
+#include <string_view>
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
@@ -100,7 +101,7 @@ std::string binary_terrain_extension();
 std::string classic_region_file_extension();
 // the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
 // region's own files or the one given
-std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
+std::string region_file_name(std::string const &Scenariofile, std::string_view Extension = region_file_extension());
 
 struct scratch_data {
 

@@ -536,7 +536,7 @@ std::string editorSettings::catenary_file(std::string const &Scenery) const
 	return lookup == m_catenary_files.end() ? std::string{} : lookup->second;
 }
 
-void editorSettings::catenary_file(std::string const &Scenery, std::string const &File)
+void editorSettings::catenary_file(std::string const &Scenery, std::string_view const File)
 {
 	auto key = catenary_prefix + Scenery;
 	for (char &c : key)

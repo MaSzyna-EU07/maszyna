@@ -2199,7 +2199,7 @@ junction_node *editor_road::carry_out(branch const &Branch, record &Record)
 	return junctions.front();
 }
 
-std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string const &Island)
+std::vector<road_node::state> editor_road::roundabout(glm::dvec3 const &Centre, double const Radius, road_node::state const &Layout, std::string_view const Island)
 {
 	std::vector<road_node::state> pieces;
 	auto layout{Layout};

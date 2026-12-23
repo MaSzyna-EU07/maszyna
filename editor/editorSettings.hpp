@@ -77,7 +77,7 @@ public:
 
 	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
 	std::string catenary_file(std::string const &Scenery) const;
-	void catenary_file(std::string const &Scenery, std::string const &File);
+	void catenary_file(std::string const &Scenery, std::string_view File);
 
 	double platform_edge() const { return m_platform_edge; }
 	void platform_edge(double Distance) { m_platform_edge = Distance; }
@@ -144,7 +144,7 @@ public:
 	// View > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
 	// so that a new view needs no change here
 	std::string const &catenary_view() const { return m_catenary_view; }
-	void catenary_view(std::string const &Views) { m_catenary_view = Views; }
+	void catenary_view(std::string_view const Views) { m_catenary_view = Views; }
 	// the free camera: its speed, how many times faster Ctrl makes it, and in the top view as fast as the view is zoomed
 	struct camera_settings
 	{

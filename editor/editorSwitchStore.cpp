@@ -389,7 +389,7 @@ void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::m
 	g_changed = g_changed || false == layers.empty();
 }
 
-void number(std::string const &Name, std::string const &Number)
+void number(std::string_view const Name, std::string_view const Number)
 {
 	load();
 	for (auto &entry : g_records)

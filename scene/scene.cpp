@@ -100,7 +100,7 @@ std::map<std::string, basic_node *, std::less<>> Hierarchy;
 
 // name of the region file kept for specified scenario file, with the extension of the region's own files or the one given
 std::string
-region_file_name( std::string const &Scenariofile, std::string const &Extension ) {
+region_file_name( std::string const &Scenariofile, std::string_view const Extension ) {
 
     auto filename { Scenariofile };
     while( filename[ 0 ] == '$' ) {

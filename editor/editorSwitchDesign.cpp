@@ -231,12 +231,12 @@ bool read_parts(std::istream &Input, std::vector<part> &Parts)
 
 } // namespace
 
-bool double_switch(std::string const &Type)
+bool double_switch(std::string_view const Type)
 {
 	return Type == "Rpd" || Type == "Rpj" || Type == "Rps";
 }
 
-bool symmetric_switch(std::string const &Type)
+bool symmetric_switch(std::string_view const Type)
 {
 	return Type == "Rls";
 }
@@ -332,7 +332,7 @@ double blade_tip(std::vector<part> const &Parts, double const Lead, double const
 	return std::max({Lead, reach(track_rails::blade_point), reach(track_rails::blade_nose) - track_rails::blade_planed});
 }
 
-double cut_tip(std::string const &Rail, double const Radius)
+double cut_tip(std::string_view const Rail, double const Radius)
 {
 	if (Rail != "60E1" && Rail != "49E1")
 		return 0.0;
@@ -342,7 +342,7 @@ double cut_tip(std::string const &Rail, double const Radius)
 	return 0.0;
 }
 
-std::pair<double, double> secant_blade(std::string const &Rail, double const Radius, double const Ratio)
+std::pair<double, double> secant_blade(std::string_view const Rail, double const Radius, double const Ratio)
 {
 	if (Rail != "S42" || Ratio <= 0.0)
 		return {0.0, 0.0};

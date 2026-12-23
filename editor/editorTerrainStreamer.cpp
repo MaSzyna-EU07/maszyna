@@ -2290,7 +2290,7 @@ void terrain_streamer::layer_rotation(std::uint16_t const Layer, float Rotation)
 			chunk->m_paintedversion = 0;
 }
 
-void terrain_streamer::layer_material(std::uint16_t const Layer, std::string const &Material)
+void terrain_streamer::layer_material(std::uint16_t const Layer, std::string_view const Material)
 {
 	if (Layer >= m_manifest.layers.size() || Material.empty() || m_manifest.layers[Layer].material == Material)
 		return;
@@ -2328,7 +2328,7 @@ void terrain_streamer::water(std::vector<heightmap::water_body> Water)
 	m_waterchanged = true;
 }
 
-void terrain_streamer::water_material(std::string const &Material)
+void terrain_streamer::water_material(std::string_view const Material)
 {
 	if (Material.empty() || Material == m_manifest.water_material)
 		return;
