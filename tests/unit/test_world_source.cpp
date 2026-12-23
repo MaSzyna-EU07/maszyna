@@ -2872,6 +2872,8 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		static_cast<void>(world_source_record::TakeCensus());
 		auto const files{files_of(folder.path("source"))};
 		CHECK(version_of(files.at("files/main.scn.eu07")) == world_source_binary::record_version);
+		// the newest version of a stored scenario, which the editors show
+		CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == world_source_binary::record_version);
 		CHECK(world_source_binary::IsKind(files.at("main.scenario.eu07"), world_source_binary::index_type));
 		std::string fields;
 		REQUIRE(world_source_binary::Unpack(files.at("files/main.scn.eu07"), world_source_binary::scenario_type, fields).empty());
