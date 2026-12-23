@@ -49,7 +49,8 @@ TTrack *curve_ahead(TTrack &Track, editor_track::straight_tolerance const &Toler
 		TTrack const *previous{&Track};
 		TTrack *current{throughend ? Track.trNext : Track.trPrev};
 		double distance{0.0};
-		for (int count = 0; current != nullptr && count < 1000 && distance < nearest; ++count)
+		int count{0};
+		while (current != nullptr && count < 1000 && distance < nearest)
 		{
 			if (current->eType != tt_Normal || current->m_editorremoved || current->m_paths.empty())
 				break;
@@ -64,6 +65,7 @@ TTrack *curve_ahead(TTrack &Track, editor_track::straight_tolerance const &Toler
 			auto *next{current->trPrev == previous ? current->trNext : current->trPrev};
 			previous = current;
 			current = next;
+			++count;
 		}
 	}
 	return found;

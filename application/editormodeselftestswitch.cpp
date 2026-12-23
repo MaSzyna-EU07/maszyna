@@ -185,7 +185,8 @@ std::string walk_text(TTrack const *track, double direction, int const steps)
 {
 	std::string text{"SELFTEST pathwalk:"};
 	int path{-1};
-	for (int step = 0; step < steps && track != nullptr; ++step)
+	int step{0};
+	while (step < steps && track != nullptr)
 	{
 		text += std::format(" {}{}{}", track->name(), path >= 0 ? std::format("[{}]", path) : std::string{}, direction > 0 ? ">" : "<");
 		auto const side{direction > 0 ? 1 : -1};
@@ -199,6 +200,7 @@ std::string walk_text(TTrack const *track, double direction, int const steps)
 		}
 		path = path_onto(next, joined);
 		track = next;
+		++step;
 	}
 	return text;
 }

@@ -784,8 +784,10 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 	trees::random draw{static_cast<std::uint64_t>(seed_of(glm::dvec2{At.x, At.z}) ^ (m_treegenx_dabs * 0x9e3779b9U)), 0x64616273ULL};
 	// spread over the circle, no two nearer than 1.2 m
 	std::vector<glm::dvec2> spots;
-	for (int attempt = 0; attempt < count * 20 && static_cast<int>(spots.size()) < count; ++attempt)
+	int attempt{0};
+	while (attempt < count * 20 && static_cast<int>(spots.size()) < count)
 	{
+		++attempt;
 		auto const angle{draw.unit() * 2.0f * std::numbers::pi_v<float>};
 		auto const distance{radius * std::sqrt(static_cast<double>(draw.unit()))};
 		glm::dvec2 const spot{At.x + distance * static_cast<double>(trees::cosine(angle)), At.z + distance * static_cast<double>(trees::sine(angle))};
