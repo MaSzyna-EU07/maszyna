@@ -557,8 +557,7 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
 	nmt_mark_over(result);
 	// nor where the grade lines went over the model falling away by the abutments of a bridge or a viaduct
-	auto const &bridged{m_nmt_state.bridged};
-	if (false == bridged.empty())
+	if (auto const &bridged{m_nmt_state.bridged}; false == bridged.empty())
 		for (auto &place : result)
 		{
 			if (false == place.shapes)
@@ -860,8 +859,7 @@ std::optional<double> editor_mode::nmt_terrain_offset(std::vector<glm::dvec2> co
 	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
 	auto const median{differences[differences.size() / 2]};
 	// the formations of the tracks and the touch-ups of the brushes leave the terrain here and there, the rest keeps to the model
-	auto const along{std::ranges::count_if(differences, [&](double const Difference) { return std::abs(Difference - median) <= 0.3; })};
-	if (static_cast<double>(along) < 0.7 * static_cast<double>(differences.size()))
+	if (auto const along{std::ranges::count_if(differences, [&](double const Difference) { return std::abs(Difference - median) <= 0.3; })}; static_cast<double>(along) < 0.7 * static_cast<double>(differences.size()))
 	{
 		Foreign = true;
 		return std::nullopt;
@@ -1009,8 +1007,8 @@ void editor_mode::nmt_follow_tracks()
 		forget_ground();
 	terrain_history_step();
 	auto const count{m_history.size()};
-	auto const of_tracks = [](EditorSnapshot const &Step) { return Step.action == EditorSnapshot::Action::TrackEdit || (Step.action == EditorSnapshot::Action::Terrain && Step.joined); };
-	if (count >= 2 && m_history.back().action == EditorSnapshot::Action::Terrain && m_history.back().terrain.get() != top && of_tracks(m_history[count - 2]))
+	if (auto const of_tracks = [](EditorSnapshot const &Step) { return Step.action == EditorSnapshot::Action::TrackEdit || (Step.action == EditorSnapshot::Action::Terrain && Step.joined); };
+	    count >= 2 && m_history.back().action == EditorSnapshot::Action::Terrain && m_history.back().terrain.get() != top && of_tracks(m_history[count - 2]))
 		m_history.back().joined = true;
 	WriteLog(format("Editor: NMT - the terrain followed the tracks: %zu formations laid, %zu taken away", laid, dropped.size()), logtype::generic);
 }
@@ -1435,8 +1433,7 @@ void editor_mode::nmt_area_terrain()
 	auto const now{ImGui::GetTime()};
 	if (now < area.resume)
 		return;
-	auto const centre{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
-	if (false == area.listed || centre != area.centre)
+	if (auto const centre{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)}; false == area.listed || centre != area.centre)
 		nmt_area_list(centre);
 	// those there already cost a lookup only, a few of them a frame; the terrain made by hand is left as it is
 	for (int looked = 0; looked < 8 && area.next < area.keys.size(); ++looked)
@@ -1651,10 +1648,9 @@ void editor_mode::nmt_grow()
 		return;
 	// the model under it meanwhile, for the height of the first point laid where there's no terrain yet, as over the base map
 	m_nmt.request({at.x - 100.0, at.z - 100.0}, {at.x + 100.0, at.z + 100.0});
-	auto const laying{m_extend.active || false == m_lay.points.empty()};
 	// also in a scenery with no terrain yet, and far from the terrain there is: the chunks are made where the track goes. a scenery
 	// with no name yet can't have its terrain: nothing asked for, or it would be asked again and dropped every half a second
-	if (false == laying || (false == m_streamer.active() && m_orthophoto_scenery.empty()))
+	if (auto const laying{m_extend.active || false == m_lay.points.empty()}; false == laying || (false == m_streamer.active() && m_orthophoto_scenery.empty()))
 		return;
 	glm::dvec2 const cursor{at.x, at.z};
 	double constexpr grow_reach{400.0}; // m around the cursor
@@ -2754,9 +2750,8 @@ void editor_mode::render_empty_scenery_hint() const
 void editor_mode::render_outside_area_hint()
 {
 	auto const &area{m_orthophoto.area()};
-	auto const &config{m_orthophoto.settings()};
 	// with no place of the scenery on the map the camera is nowhere in it
-	if (area.empty() || false == m_orthophoto.enabled() || (config.north == 0.0 && config.east == 0.0))
+	if (auto const &config{m_orthophoto.settings()}; area.empty() || false == m_orthophoto.enabled() || (config.north == 0.0 && config.east == 0.0))
 		return;
 	if (geometry::point_in_polygon(area, m_orthophoto.to_puwg({Camera.Pos.x, Camera.Pos.z})))
 	{
@@ -4105,8 +4100,7 @@ void editor_mode::nmt_line_fit::add_ground(std::size_t const i)
 	tolerances.push_back(kModel);
 	reaches.push_back(kModel);
 	double distance;
-	auto const beside{rails_near(sample.position, distance)};
-	if (no_ground[i] == 0 && distance < kReach && (false == std::isfinite(model[i]) || std::abs(beside - model[i]) <= kLevel) && false == on_other_level(sample.chainage, beside))
+	if (auto const beside{rails_near(sample.position, distance)}; no_ground[i] == 0 && distance < kReach && (false == std::isfinite(model[i]) || std::abs(beside - model[i]) <= kLevel) && false == on_other_level(sample.chainage, beside))
 	{
 		chainages.push_back(sample.chainage);
 		ground.push_back(beside);
@@ -4616,8 +4610,7 @@ bool merge_with_next(TTrack *track, std::unordered_set<TTrack const *> &Laid, ed
 	auto const &second{next->m_paths.front()};
 	if (glm::distance(first.points[segment_data::point::end], second.points[segment_data::point::start]) > 1e-3)
 		return false;
-	auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()};
-	if (length > geometry::longest_path)
+	if (auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()}; length > geometry::longest_path)
 		return false;
 	auto const path{merged_path(first, second)};
 	if (false == path.has_value())
@@ -4683,8 +4676,7 @@ std::map<std::pair<int, int>, std::vector<editor_mode::nmt_state::laid_point>> e
 			continue;
 		auto const &points{track->m_paths.front().points};
 		auto const a{geometry::plan_of(points[segment_data::point::start])};
-		auto const b{geometry::plan_of(points[segment_data::point::end])};
-		if (std::max(a.x, b.x) < low.x || std::min(a.x, b.x) > high.x || std::max(a.y, b.y) < low.y || std::min(a.y, b.y) > high.y)
+		if (auto const b{geometry::plan_of(points[segment_data::point::end])}; std::max(a.x, b.x) < low.x || std::min(a.x, b.x) > high.x || std::max(a.y, b.y) < low.y || std::min(a.y, b.y) > high.y)
 			continue;
 		nmt_sample_paths(*track, around);
 	}
@@ -5483,8 +5475,7 @@ void editor_mode::nmt_grade_share::find_timbers()
 		around(timber_places, here.position, kApart, [&here, this](place const &Other) {
 			if (Other.track <= here.track || (here.track->eType != tt_Switch && Other.track->eType != tt_Switch))
 				return;
-			glm::dvec2 const offset{Other.position.x - here.position.x, Other.position.z - here.position.z};
-			if (glm::length(offset) >= kTimbers || std::abs(glm::dot(offset, here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - here.position.y) > kLevel)
+			if (glm::dvec2 const offset{Other.position.x - here.position.x, Other.position.z - here.position.z}; glm::length(offset) >= kTimbers || std::abs(glm::dot(offset, here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - here.position.y) > kLevel)
 				return;
 			++on_timbers;
 			on_surface[Other.index] = 1;
@@ -5754,9 +5745,8 @@ void editor_mode::nmt_grade_share::curve_path(segment_data &path, std::optional<
 	else
 	{
 		auto const bend_first{(6.0 * chord - 4.0 * first - 2.0 * last) / length};
-		auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length};
 		// the ends can't be met by one bend: only what a curve is needed for is taken off them, the rest stays at the joints
-		if (bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
+		if (auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length}; bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
 		{
 			first = least_bare(first);
 			last = least_bare(last);
@@ -5867,16 +5857,14 @@ void editor_mode::nmt_auto_offset(double const lift, std::vector<double> &kept)
 	{
 		// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
 		std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
-		auto const offset{-kept[kept.size() / 2]};
-		if (std::abs(offset - state.offset) > 0.05)
+		if (auto const offset{-kept[kept.size() / 2]}; std::abs(offset - state.offset) > 0.05)
 			state.offset = offset;
 		WriteLog(format("Editor: NMT - the tracks fitted already lie on the terrain model offset %+.2f m, kept; the ones not fitted yet lie %+.2f m against it", state.offset, -lift - state.offset), logtype::generic);
 	}
 	else
 	{
 		// the offset of the run before kept where the tracks fitted to it lie within 5 cm of it: they don't creep a centimetre a run
-		auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0};
-		if (std::abs(offset - state.offset) > 0.05)
+		if (auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0}; std::abs(offset - state.offset) > 0.05)
 			state.offset = offset;
 		WriteLog(format("Editor: NMT - the terrain model offset %+.2f m to the scenery", state.offset), logtype::generic);
 	}
@@ -5955,8 +5943,7 @@ bool editor_mode::nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> 
 	for (int path = 0; path < static_cast<int>(Track->m_paths.size()); ++path)
 		for (auto const forward : {true, false})
 		{
-			auto const onward{editor_track::continuations({Track, path, forward})};
-			if (std::any_of(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
+			if (auto const onward{editor_track::continuations({Track, path, forward})}; std::ranges::any_of(onward, [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
 				return true;
 			if (auto const loose{state.loose.find({Track, path, forward})}; loose != state.loose.end() && fitted.contains(std::get<0>(loose->second)))
 				return true;
@@ -5969,8 +5956,7 @@ bool editor_mode::nmt_auto_line()
 {
 	auto &state{m_nmt_state};
 	std::unordered_set<TTrack const *> const fitted(state.done.begin(), state.done.end());
-	auto const next{std::ranges::find_if(state.left, [this, &fitted](TTrack *Track) { return nmt_touches(Track, fitted); })};
-	if (next != state.left.end())
+	if (auto const next{std::ranges::find_if(state.left, [this, &fitted](TTrack *Track) { return nmt_touches(Track, fitted); })}; next != state.left.end())
 		std::rotate(state.left.begin(), next, next + 1);
 	auto *track{state.left.front()};
 	auto const name{track->name()};

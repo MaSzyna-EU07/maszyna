@@ -476,8 +476,7 @@ class event_links
 		{
 			if (auto const found{m_cells.find(Binding.node)}; found != m_cells.end())
 				result = found->second;
-			auto const &name{Binding.node->name()};
-			if (result.empty() && name.size() >= 3 && name != "none")
+			if (auto const &name{Binding.node->name()}; result.empty() && name.size() >= 3 && name != "none")
 				for (auto entry{std::lower_bound(m_named.begin(), m_named.end(), name, [](auto const &Entry, std::string const &Name) { return Entry.first < Name; })};
 				     entry != m_named.end() && entry->first.compare(0, name.size(), name) == 0; ++entry)
 					if (plan_distance(entry->second->location(), Binding.node->location()) <= kCellReach)
@@ -957,8 +956,7 @@ struct scope_paths
 
 	std::vector<track_area> const &thread_of(TTrack *Reader)
 	{
-		auto found{threads.find(Reader)};
-		if (found != threads.end())
+		if (auto const found{threads.find(Reader)}; found != threads.end())
 			return found->second;
 		std::vector<track_area> areas;
 		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
@@ -1481,8 +1479,7 @@ void editor_mode::infra_adopt_object(TTrack &Track, point_object const &object)
 	if (object.reader == nullptr && object.nearest != &Track)
 		return;
 	infra::station station;
-	bool interior;
-	if (infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
+	if (bool interior{false}; infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
 		return;
 	std::vector<glm::dvec3> points;
 	std::optional<double> yaw;
@@ -1501,8 +1498,7 @@ void editor_mode::infra_adopt_object(TTrack &Track, point_object const &object)
 
 void editor_mode::infra_adopt(TTrack &Track)
 {
-	auto const revision{history_revision()};
-	if (revision != m_point_objects_revision || scene::Layers.instance_count() != m_point_objects_count)
+	if (auto const revision{history_revision()}; revision != m_point_objects_revision || scene::Layers.instance_count() != m_point_objects_count)
 	{
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
@@ -1534,8 +1530,7 @@ bool measured_away(infra::binding const &binding, infra::anchor &anchor, TTrack 
 {
 	if (anchor.at.track != &Track || anchor.at.path >= static_cast<int>(Track.m_paths.size()))
 		return false;
-	auto const &path{Track.m_paths[anchor.at.path]};
-	if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
+	if (auto const &path{Track.m_paths[anchor.at.path]}; glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
 		return false;
 	if (auto placed{anchor}; glm::distance(infra::place(placed), point) <= 0.01)
 		return false;
@@ -2234,8 +2229,7 @@ void editor_mode::infra_sketch::draw(infra::binding const &Binding, ImU32 const 
 	if (Binding.anchors.empty() || glm::distance(Binding.anchors.front().foot, camera) > 2000.0)
 		return;
 	std::vector<glm::dvec3> points;
-	std::optional<double> yaw;
-	if (false == alive(Binding) || false == object_points(Binding, points, yaw))
+	if (std::optional<double> yaw; false == alive(Binding) || false == object_points(Binding, points, yaw))
 		return;
 	for (std::size_t i = 0; i < points.size() && i < Binding.anchors.size(); ++i)
 	{
@@ -2268,8 +2262,7 @@ void editor_mode::infra_sketch::candidate_drawn(int const i) const
 	if (candidate.nearer != nullptr && alive(candidate.binding) && glm::distance(candidate.nearer_foot, camera) <= 2000.0)
 	{
 		auto const point{object(candidate)};
-		ImVec2 screen;
-		if (projection.project(point, screen))
+		if (ImVec2 screen; projection.project(point, screen))
 			drawlist->AddCircle(screen, i == state.hovered ? 13.f : 8.f, IM_COL32(255, 190, 70, 230), 16, 2.f);
 		if (i == state.hovered)
 			dashed(point, candidate.nearer_foot, IM_COL32(255, 190, 70, 230));

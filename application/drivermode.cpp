@@ -1057,8 +1057,7 @@ void driver_mode::OnKeyDown(int cKey)
 	// dump keypress info in the log
 	// podczas pauzy klawisze nie działają
 	std::string keyinfo;
-	auto keyname = glfwGetKeyName(cKey, 0);
-	if (keyname != nullptr)
+	if (auto const *keyname = glfwGetKeyName(cKey, 0); keyname != nullptr)
 	{
 		keyinfo += std::string(keyname);
 	}
@@ -1248,8 +1247,7 @@ void driver_mode::OnKeyDown(int cKey)
 			// only available in free fly mode
 			break;
 
-		TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
-		if (dynamic)
+		if (TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false)); dynamic != nullptr)
 		{
 			m_relay.post(user_command::entervehicle, Global.ctrlState ? GLFW_MOD_CONTROL : 0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
 			             &dynamic->name());
@@ -1420,8 +1418,7 @@ void driver_mode::ExternalView()
 
 		Camera.m_owner = owner;
 
-		auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]};
-		if (owner == viewconfig.owner)
+		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
 		{
 			// restore view config for previous owner
 			Camera.m_owneroffset = viewconfig.offset;
@@ -1450,8 +1447,7 @@ void driver_mode::ExternalView()
 
 		Camera.m_owner = owner;
 
-		auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]};
-		if (owner == viewconfig.owner)
+		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
 		{
 			// restore view config for previous owner
 			Camera.m_owneroffset = viewconfig.offset;
@@ -1478,8 +1474,7 @@ void driver_mode::ExternalView()
 
 		Camera.m_owner = owner;
 
-		auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]};
-		if (owner == viewconfig.owner)
+		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
 		{
 			// restore view config for previous owner
 			Camera.m_owneroffset = viewconfig.offset;

@@ -1593,14 +1593,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		return -1;
 	}
 
-	fs::path iniPath = user_config_path("eu07.ini");
-
 	// a test reads the settings of the game folder only (and those given with -ini), not the player's own
 	// (%APPDATA%/MaSzyna, ~/.config/MaSzyna), so it runs the same for whoever runs it. the compiler the editor
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
-	if ((false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
+	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string().c_str());
+		Global.LoadIniFile(iniPath.string());
 	}
 	else
 	{

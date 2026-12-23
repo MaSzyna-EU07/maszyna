@@ -1034,9 +1034,7 @@ void ui_layer::render_hierarchy_entry()
 
 void ui_layer::render_menu()
 {
-	glm::dvec2 mousepos = Global.cursor_pos;
-
-	if (m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
+	if (glm::dvec2 const mousepos = Global.cursor_pos; m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
 		return;
 
 	if (ImGui::BeginMainMenuBar())

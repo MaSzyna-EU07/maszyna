@@ -366,8 +366,7 @@ bool slip_again_at(std::span<TTrack *const> throughs, editor_track::switch_templ
 		directions[i] = glm::normalize(directions[i]);
 	}
 	double along{0.0};
-	double alongother{0.0};
-	if (false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
+	if (double alongother{0.0}; false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
 	{
 		Status = STR_C("The tracks of the slip don't cross");
 		return false;
@@ -884,8 +883,7 @@ bool editor_mode::tell_switch_template(int const current, std::optional<switch_s
 
 void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 {
-	auto &tool{m_switch};
-	if (false == tool.collected)
+	if (auto &tool{m_switch}; false == tool.collected)
 	{
 		tool.templates = editor_track::standard_switch_templates();
 		tool.collected = true;

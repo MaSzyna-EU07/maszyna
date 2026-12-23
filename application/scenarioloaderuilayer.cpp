@@ -109,8 +109,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 		size_t current_chars = 0;
 		for (size_t i = 0; i < str.length() && current_chars < char_count; )
 		{
-			auto c = static_cast<unsigned char>(str[i]);
-			if ((c & 0x80) == 0x00)
+			if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 			{
 				i += 1;
 			}

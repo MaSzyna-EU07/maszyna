@@ -255,9 +255,8 @@ bool capsule_button(tool_button const &Button, int const Id, ImU32 const Accent)
 void editor_mode::render_viewport_overlays()
 {
 	auto const width{editor_ui::view_max().x - editor_ui::view_min().x};
-	auto const height{editor_ui::view_max().y - editor_ui::view_min().y};
 	// a view squeezed between the docks has no room for them
-	if (width < 8.0f * button_side() || height < 6.0f * button_side())
+	if (auto const height{editor_ui::view_max().y - editor_ui::view_min().y}; width < 8.0f * button_side() || height < 6.0f * button_side())
 		return;
 	render_viewport_gizmo();
 	render_view_axes();
@@ -875,8 +874,7 @@ void editor_mode::render_view_axes()
 	auto const margin{8.0f * s};
 	auto const side{button_side()};
 	auto const size{2.0f * radius};
-	ImVec2 const origin{editor_ui::view_max().x - margin - size, editor_ui::view_min().y + margin};
-	if (begin_overlay("##viewaxes", origin, ImVec2(size, size + 6.0f * s + side)))
+	if (ImVec2 const origin{editor_ui::view_max().x - margin - size, editor_ui::view_min().y + margin}; begin_overlay("##viewaxes", origin, ImVec2(size, size + 6.0f * s + side)))
 	{
 		auto *list{ImGui::GetWindowDrawList()};
 		ImVec2 const center{origin.x + radius, origin.y + radius};
