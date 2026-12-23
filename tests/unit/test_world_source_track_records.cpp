@@ -3,6 +3,7 @@
 #include "scratch.h"
 #include "utilities/parser.h"
 #include "world/RailProfileFile.h"
+#include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
 #include "world/worldsource.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -329,4 +331,136 @@ TEST_CASE("a record of a profile of the rails in a stored scenario is refused to
 	REQUIRE(reader.Done());
 	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));
 	CHECK_FALSE(world_source::ReadStoredFile(stored, text));
+}
+
+namespace {
+
+std::string const sweep_piece{"piece -96711.46 0.3 -24495.8 0 0 0 0 0 0 0 -96729.46 0.3 -24464.6 0 0"};
+std::string const point_model{"model przytorowe/etcs_balisa none offset 0 -0.17 0 rotation 0 0 -0 scale 1 1 1 endmodel"};
+
+} // namespace
+
+TEST_CASE("a sweep becomes a record with every property in its order, which gives back a statement the game reads as the one written") {
+	using world_source_tracks::SweepType;
+	std::vector<std::string> const statements{
+	    "node -1 0 sweep_1 sweep mieszkalne/kamienicapom.t3d mieszkalne/kamienicapom_tex1 mode bend range 30.4663 52.933 offset 11.0909 -0.300244 noface\n" +
+	        sweep_piece + "\n" + sweep_piece + "\nendsweep",
+	    "node -1 0 sweep_8 sweep eng/wiadukt.t3d none mode bend range 31.9355 68.0624 offset 2.76 0.24184 axis x flip noface anchor point edge point 0 0 0 " +
+	        sweep_piece + " endsweep",
+	    "node 500 0 Sweep_3 sweep Eng/Most.t3d none mode Repeat step 12.5 axis z mirror tilt widen platform scale 1.59 1.15 1 anchor near top " + sweep_piece +
+	        " endsweep",
+	    "node -1 0 s4 sweep szablony/plot.inc none parameters 3 A (p1) none " + sweep_piece + " endsweep",
+	    "node -1 0 s5 sweep szablony/plot.inc none parameters 0 endsweep"};
+	for (auto const &statement : statements)
+		static_cast<void>(made(SweepType(), statement));
+	// a word the game passes over is left out, and stays in a comment ahead
+	auto const record{made(SweepType(), "node -1 0 s sweep m.t3d none strange mode bend " + sweep_piece + " endsweep")};
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+}
+
+TEST_CASE("a sweep the game reads otherwise than its record would stays text") {
+	using world_source_tracks::SweepType;
+	// a word of a choice the game reads as another (a mode other than repeat is bend, an anchor it doesn't know the origin)
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none mode wave " + sweep_piece + " endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none anchor left top " + sweep_piece + " endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none axis y endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none parameters two a b endsweep").empty());
+	// a value missing: the game reads endsweep for it, and the words after the statement
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none range 5 endsweep").empty());
+	CHECK_FALSE(refused(SweepType(), "node -1 0 s sweep m.t3d none piece 0 0 0 endsweep").empty());
+}
+
+TEST_CASE("a sweep is read by the loader's own reading, which its check shares") {
+	cParser parser{"Eng/Most.T3D none mode repeat step 12.5 axis x flip noface strange anchor point edge point 1 2 3 scale 2 1 1 parameters 2 A b range 1 -1 offset 2 0.3 " +
+	                   sweep_piece + " endsweep",
+	               cParser::buffer_TEXT};
+	sweep_reading::Statement read;
+	REQUIRE(sweep_reading::Read(parser, read));
+	CHECK(read.model == "eng/most.t3d");
+	CHECK_FALSE(read.bend);
+	CHECK(read.step == 12.5);
+	CHECK(read.alongX);
+	CHECK(read.flip);
+	CHECK_FALSE(read.face);
+	CHECK(read.sideAnchor == 4);
+	CHECK(read.heightAnchor == 3);
+	CHECK(read.point == glm::dvec3{1.0, 2.0, 3.0});
+	CHECK(read.scale == glm::dvec3{2.0, 1.0, 1.0});
+	CHECK(read.parameters == std::vector<std::string>{"A", "b"});
+	CHECK(read.from == 1.0);
+	CHECK(read.to == -1.0);
+	CHECK(read.lateral == 2.0);
+	CHECK(read.height == 0.3);
+	REQUIRE(read.pieces.size() == 1);
+	CHECK(read.pieces.front().end == glm::dvec3{-96729.46, 0.3, -24464.6});
+	CHECK(read.unknown == std::vector<std::string>{"strange"});
+	cParser cut{"m none mode", cParser::buffer_TEXT};
+	CHECK_FALSE(sweep_reading::Read(cut, read));
+}
+
+TEST_CASE("a point of the train protection becomes a record with every property in its order") {
+	using world_source_tracks::TrackPointType;
+	std::vector<std::string> const statements{
+	    "node -1 0 etcs_40 trackpoint -74361.2 0.38 -1799.15 track tor_kz229 facing against system etcs kind signal signal kz_r data release 20 data overlap 100 " +
+	        point_model + " endtrackpoint",
+	    "node -1 0 etcs_44 trackpoint -75968.93801652893 0.38 -1604.293223140496 track 2tor_kz053 facing along system etcs kind signal signal 2807 data condition "
+	    "main_switch_off:622:211 data text W18 " +
+	        point_model + " endtrackpoint",
+	    std::string{"node -1 0 Shp_1 trackpoint 10 0 5 track none facing both system shp memcell Cell_1 event ev_a eventalong ev_b eventagainst none eventif read "
+	                "model pkp/rezonator.t3d none endmodel endtrackpoint"},
+	    std::string{"node -1 0 p trackpoint 0 0 0 eventif any endtrackpoint"}};
+	for (auto const &statement : statements)
+		static_cast<void>(made(TrackPointType(), statement));
+	auto const references{world_source_record::References(made(TrackPointType(), "node -1 0 p trackpoint 0 0 0 track t1 memcell c1 event e1 endtrackpoint"))};
+	for (auto const &[refers, name] : std::vector<std::pair<std::string_view, std::string>>{{"track", "t1"}, {"memory cell", "c1"}, {"event", "e1"}})
+		CHECK(std::ranges::find(references, std::pair{refers, name}) != references.end());
+	// the words the game passes over, of the point and of its model, are left out
+	auto const record{made(TrackPointType(), "node -1 0 p trackpoint 0 0 0 strange model m.t3d none tilt offset 1 2 3 endmodel endtrackpoint")};
+	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 p trackpoint 0 0 0 model m.t3d none offset 1 2 3 endmodel endtrackpoint"));
+}
+
+TEST_CASE("a point of the train protection the game reads otherwise than its record would stays text") {
+	using world_source_tracks::TrackPointType;
+	// a model the end of the point closes, without its endmodel
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 model m.t3d none offset 1 2 3 endtrackpoint").empty());
+	// a facing or a condition of the events the game doesn't know, which it reads as the default
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 facing sideways endtrackpoint").empty());
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 eventif never endtrackpoint").empty());
+	// a value missing: the game reads endtrackpoint for it
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 data key endtrackpoint").empty());
+	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 endtrackpoint").empty());
+}
+
+TEST_CASE("sweeps and points of the train protection among other statements are records, and so is what follows them") {
+	world_source_checks::Register();
+	auto const text{"node -1 0 s sweep m.t3d none mode bend\n" + sweep_piece + "\nendsweep\nnode -1 0 p trackpoint 0 0 0 track t1 " + point_model +
+	                " endtrackpoint\nnode -1 0 m memcell 0 0 0 a 0 0 none endmemcell\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 3);
+	CHECK(world_source_record::Text(pieces) == text);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("a stored file written by a build without the types of the sweeps and the points holds them as text, and reads as it did") {
+	// as such a build wrote it: the sweep and the point text pieces, the memory cell after them a record
+	auto const sweep{"node -1 0 s sweep m.t3d none mode bend\n" + sweep_piece + "\nendsweep\n"};
+	auto const point{"node -1 0 p trackpoint 0 0 0 track t1 " + point_model + " endtrackpoint\n"};
+	auto const cell{made(world_source_events::MemoryCellType(), "node -1 0 m memcell 0 0 0 a 0 0 none endmemcell")};
+	world_source_binary::FieldWriter head;
+	head.Text("a.inc");
+	head.U64(4);
+	for (auto const &text : {sweep, point}) {
+		head.U8(0);
+		head.Text(text);
+	}
+	head.U8(world_source_record::record_piece);
+	world_source_record::Write(head, cell);
+	head.U8(0);
+	head.Text("\n");
+	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()}, world_source_binary::record_version)};
+	std::string name;
+	std::string bytes;
+	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes).empty());
+	CHECK(name == "a.inc");
+	CHECK(bytes == sweep + point + world_source_record::Statement(cell) + "\n");
 }

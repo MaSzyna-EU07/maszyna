@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "model/modelwords.h"
 #include "scene/nodewords.h"
@@ -25,8 +26,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/RailProfileFile.h"
+#include "world/SweepReading.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
+#include "world/TrackPointDefinition.h"
 #include "world/launcherwords.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
@@ -279,6 +282,27 @@ bool readPowerSource(cParser &parser) {
 	return traction_reading::ReadPowerSource(parser, source) && parser.getToken<std::string>().empty();
 }
 
+// a sweep as sweep_node::import_from() reads it, up to its endsweep
+bool readSweep(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "sweep"))
+		return false;
+	sweep_reading::Statement statement;
+	return sweep_reading::Read(parser, statement) && parser.getToken<std::string>().empty();
+}
+
+// a point of the train protection as TrackPoint::ImportFrom() reads it (ReadTrackPoint()), up to its endtrackpoint: false where the
+// reading says the entry isn't closed, or its model
+bool readTrackPoint(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "trackpoint"))
+		return false;
+	std::vector<std::string> problems;
+	static_cast<void>(ReadTrackPoint(parser, problems));
+	auto const unclosed{[](std::string const &problem) { return problem.find("isn't closed") != std::string::npos; }};
+	return std::ranges::none_of(problems, unclosed) && parser.getToken<std::string>().empty();
+}
+
 // a profile of the rails as TTrack::deserialize_profile() reads its text, to its end
 bool readRailProfile(cParser &parser) {
 	static_cast<void>(rail_profile::ReadText(parser));
@@ -502,6 +526,8 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::track_tag, &readTrack);
 	world_source_record::SetChecker(world_source_tracks::traction_tag, &readTraction);
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
+	world_source_record::SetChecker(world_source_tracks::sweep_tag, &readSweep);
+	world_source_record::SetChecker(world_source_tracks::track_point_tag, &readTrackPoint);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
 	using namespace world_source_scenario;
 	world_source_record::SetChecker(config_tag, &readSection<config_end>);
