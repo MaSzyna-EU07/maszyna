@@ -651,6 +651,9 @@ public:
     void init() override;
     // the animation it set brought to its end at once, for the editor which shows it with the time stopped
     void finish() const;
+    // it turns or moves a part of its models (rotate, translate): what a model the streaming makes later keeps of it
+    bool MovesParts() const {
+        return m_animationtype == 1 || m_animationtype == 2; }
     // the form "clip <name> <pace>": an animation clip of the model (EU07M) started, or the clips stopped with a pace of 0
     static constexpr int clip_animation{ 16 };
     // the form "channel <name> <value>": a channel of the model (EU07M) set, which moves the joints and the clips bound to it

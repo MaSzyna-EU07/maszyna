@@ -91,6 +91,9 @@ struct Name {
 	NameKind kind{NameKind::track};
 	std::string name;
 	std::uint64_t region{0};
+	// a model instance nothing refers to but the events whose effect is kept for a model not made (lights, visible, texture, a part
+	// turned or moved: simulation/keptmodels.h): the streaming may make it only around the camera, if it is a plain model
+	bool streamed{false};
 
 	bool operator==(Name const &) const = default;
 };

@@ -586,22 +586,16 @@ place_events( deserializer_state &Loading ) {
 
 using name_set = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
 
-// the names the logic loaded refers to: the target nodes, the sounds and the input cells of the events, the tracks of the memory cells
-// and of the vehicles, the cells of the event launchers and of the friction of the tracks, the tracks with isolated sections, the
-// parallel runs of the traction
+// the names the logic loaded refers to but by its events: the tracks of the memory cells and of the vehicles, the cells of the event
+// launchers and of the friction of the tracks, the tracks with isolated sections, the parallel runs of the traction
 name_set
-referred_names() {
+node_referred_names() {
 
     name_set referred;
     auto const refer = [ &referred ]( scene::basic_node const *Node ) {
         if( Node != nullptr ) {
             referred.insert( Node->name() );
         } };
-    for( auto const *event : simulation::Events.sequence() ) {
-        basic_event::references references;
-        event->collect_references( references );
-        referred.insert( references.names.begin(), references.names.end() );
-    }
     for( auto const *cell : simulation::Memory.sequence() ) {
         refer( cell->Track );
     }
@@ -620,6 +614,19 @@ referred_names() {
     }
     for( auto const *traction : simulation::Traction.sequence() ) {
         referred.insert( traction->asParallel );
+    }
+    return referred;
+}
+
+// the names the logic loaded refers to: the target nodes, the sounds and the input cells of the events, and node_referred_names()
+name_set
+referred_names() {
+
+    auto referred { node_referred_names() };
+    for( auto const *event : simulation::Events.sequence() ) {
+        basic_event::references references;
+        event->collect_references( references );
+        referred.insert( references.names.begin(), references.names.end() );
     }
     return referred;
 }
@@ -1338,6 +1345,8 @@ world_source_unwritten( deserializer_state const &Loading ) {
     return {};
 }
 
+name_set streamed_models( deserializer_state const &Loading );
+
 // the names of the logic of the load recorded, for the index of the scenario: what the tables of the simulation hold under each name, which
 // of a repeated one is the first, with the region of the statement that made it. an event whose name more than one statement gives is
 // of the whole package (place_events()); the model instances which went into the surroundings (unreferred_models()) are left out
@@ -1366,6 +1375,10 @@ logic_names( deserializer_state const &Loading ) {
             continue;
         }
         add( NameKind::model, instance->name(), static_cast<scene::basic_node const *>( instance ) );
+    }
+    auto const streamed { streamed_models( Loading ) };
+    for( auto &name : names ) {
+        name.streamed = ( name.kind == NameKind::model && streamed.contains( name.name ) );
     }
     for( auto const *sound : simulation::Sounds.sequence() ) {
         add( NameKind::sound, sound->name(), sound );
@@ -1643,6 +1656,54 @@ unreferred_models( deserializer_state &Loading, std::vector<std::string> const &
         ++placed;
     }
     return placed;
+}
+
+// whether the event only sets what a model the streaming makes later keeps while it isn't made (simulation/keptmodels.h): its lights,
+// whether it's visible, a skin, a part turned or moved
+bool
+sets_kept_state( basic_event const &Event ) {
+
+    if( auto const *animation { dynamic_cast<animation_event const *>( &Event ) }; animation != nullptr ) {
+        return animation->MovesParts();
+    }
+    return dynamic_cast<lights_event const *>( &Event ) != nullptr
+        || dynamic_cast<visible_event const *>( &Event ) != nullptr
+        || dynamic_cast<texture_event const *>( &Event ) != nullptr;
+}
+
+// the names of the models of the logic the streaming may make later (scenario_index::Name::streamed): those the events which set
+// only what is kept of a model refer to, and nothing else does. not those another event, a node, a turntable, a support of the catenary,
+// the text of a memory cell or a Lua script may name, nor a repeated name, nor one with an animated part whose end sets off an event
+// (<name>.<part>:done). none when a Lua script can't be read
+name_set
+streamed_models( deserializer_state const &Loading ) {
+
+    name_set acted;
+    auto others { node_referred_names() };
+    add_model_referrers( others );
+    for( auto const &repeated : Loading.repeatednames ) {
+        others.insert( repeated.name );
+    }
+    for( auto const *event : simulation::Events.sequence() ) {
+        basic_event::references references;
+        event->collect_references( references );
+        auto &names { sets_kept_state( *event ) ? acted : others };
+        names.insert( references.names.begin(), references.names.end() );
+    }
+    for( auto const &name : Loading.eventstatements | std::views::keys ) {
+        if( false == name.ends_with( ":done" ) ) {
+            continue;
+        }
+        for( auto dot { name.find( '.' ) }; dot != std::string::npos; dot = name.find( '.', dot + 1 ) ) {
+            others.insert( name.substr( 0, dot ) );
+        }
+    }
+    unreferred_names::ScriptNames lua;
+    if( false == read_script_names( Loading.luafiles, lua ) ) {
+        return {};
+    }
+    std::erase_if( acted, [ &others, &lua ]( std::string const &Name ) { return others.contains( Name ) || lua.Name( Name ); } );
+    return acted;
 }
 
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:

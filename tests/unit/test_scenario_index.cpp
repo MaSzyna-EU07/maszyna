@@ -255,7 +255,7 @@ TEST_CASE("the names of the logic go through both forms of the index, and not in
 	using scenario_index::NameKind;
 	scenario_index::Index index;
 	REQUIRE(scenario_index::Make("test.scn", readFile, {"maps/track.scm"}, nullptr, index).empty());
-	index.names = {{NameKind::track, "t1", 0x80001234ull}, {NameKind::memoryCell, "cell_a", 0}, {NameKind::model, "sem1", 7},
+	index.names = {{NameKind::track, "t1", 0x80001234ull}, {NameKind::memoryCell, "cell_a", 0}, {NameKind::model, "sem1", 7, true},
 	               {NameKind::sound, "horn", 8}, {NameKind::event, "ev:1", 9}, {NameKind::launcher, "l1", 10}, {NameKind::traction, "p1", 11}};
 
 	scenario_index::Index decoded;
@@ -263,10 +263,11 @@ TEST_CASE("the names of the logic go through both forms of the index, and not in
 	CHECK(decoded == index);
 
 	auto const text{scenario_index::Text(index)};
-	CHECK(text.find("name\ttrack\t2147488308\tt1\n") != std::string::npos);
+	CHECK(text.find("name\ttrack\t2147488308\t0\tt1\n") != std::string::npos);
+	CHECK(text.find("name\tmodel\t7\t1\tsem1\n") != std::string::npos);
 	scenario_index::Index parsed;
 	REQUIRE(scenario_index::Parse(text, parsed).empty());
 	CHECK(parsed == index);
 	CHECK(scenario_index::StarterText(index, readFile).find("name\t") == std::string::npos);
-	CHECK_FALSE(scenario_index::Parse("version\t1\nscenario\ttest.scn\nname\tbridge\t0\tb1\n", parsed).empty());
+	CHECK_FALSE(scenario_index::Parse("version\t1\nscenario\ttest.scn\nname\tbridge\t0\t0\tb1\n", parsed).empty());
 }

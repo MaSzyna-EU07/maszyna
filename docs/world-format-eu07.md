@@ -2133,10 +2133,12 @@ that line end is inside its words.
   layout of its own (2): the scenario, the marks (line and text: the `//$` lines, marks of the editor and the starters), the held
   files, whether the stored files are listed and which, the trainsets with their vehicles, and (from layout 2) the names of the
   logic: of each track, span of the traction, memory cell, model instance of the logic, sound, event and event launcher its kind
-  (uint8), the region of the statement that made it (uint64, 0 for one of the whole package) and the name, the first of a repeated
+  (uint8), whether the streaming may make it only around the camera (uint8: a model nothing refers to but the lights, visible,
+  texture and rotate or translate events, whose effect `simulation/keptmodels.h` keeps for it while it isn't made), the region of
+  the statement that made it (uint64, 0 for one of the whole package) and the name, the first of a repeated
   name, so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
   count ahead, the numbers of the launcher as float32. Layout 1 is read too, with no names; an index the editor writes has none.
-  In the text form a name is a line `name <kind> <region> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
+  In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
   asks for it only when an include of a scenery isn't there, so the C# needs neither zstd nor a second reader of the layout.

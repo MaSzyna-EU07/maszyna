@@ -251,7 +251,7 @@ std::string TextReader::readLine(std::string_view const line) {
 		return {};
 	}
 	if (key == "name")
-		return readName(fields(line, 4));
+		return readName(fields(line, 5));
 	if (key == "trainset")
 		return readTrainset(fields(line, 9));
 	if (key == "vehicle")
@@ -262,15 +262,16 @@ std::string TextReader::readLine(std::string_view const line) {
 	return {};
 }
 
-// a name of the logic: its kind, its region and the name
+// a name of the logic: its kind, its region, whether the streaming may make it later and the name
 std::string TextReader::readName(std::vector<std::string_view> const &parts) {
 	std::uint64_t region{0};
-	if (parts.size() < 4 || false == parseNumber(parts[2], region))
+	int streamed{0};
+	if (parts.size() < 5 || false == parseNumber(parts[2], region) || false == parseNumber(parts[3], streamed))
 		return failure("a bad name");
 	auto const kind{std::ranges::find(nameKinds, parts[1])};
 	if (kind == nameKinds.end())
 		return failure("a name of an unknown kind");
-	result.names.emplace_back(static_cast<NameKind>(kind - nameKinds.begin()), std::string{parts[3]}, region);
+	result.names.emplace_back(static_cast<NameKind>(kind - nameKinds.begin()), std::string{parts[4]}, region, streamed != 0);
 	return {};
 }
 
@@ -417,7 +418,7 @@ std::string textOf(Index const &index, std::string_view const statementLines, st
 	}
 	if (names) {
 		for (auto const &name : index.names)
-			text += std::format("name\t{}\t{}\t{}\n", nameKinds[static_cast<std::size_t>(name.kind)], name.region, name.name);
+			text += std::format("name\t{}\t{}\t{}\t{}\n", nameKinds[static_cast<std::size_t>(name.kind)], name.region, name.streamed ? 1 : 0, name.name);
 	}
 	text += textLines;
 	return text;
@@ -549,6 +550,7 @@ std::string Bytes(Index const &index) {
 	fields.U32(static_cast<std::uint32_t>(index.names.size()));
 	for (auto const &name : index.names) {
 		fields.U8(static_cast<std::uint8_t>(name.kind));
+		fields.U8(name.streamed ? 1 : 0);
 		fields.U64(name.region);
 		fields.Text(name.name);
 	}
@@ -583,10 +585,11 @@ std::string Decode(std::string_view const bytes, Index &result, std::uint32_t *c
 	if (layout >= 2) {
 		for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 			auto const kind{fields.U8()};
+			auto const streamed{fields.U8() != 0};
 			auto const region{fields.U64()};
 			if (kind >= nameKinds.size())
 				return "a name of an unknown kind";
-			result.names.emplace_back(static_cast<NameKind>(kind), std::string{fields.Text()}, region);
+			result.names.emplace_back(static_cast<NameKind>(kind), std::string{fields.Text()}, region, streamed);
 		}
 	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
