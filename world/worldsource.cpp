@@ -1949,7 +1949,8 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
 		if (instances || records || Package.newest) {
-			auto const version{records || Package.newest ? world_source_record::record_version : world_source_binary::prefab_version};
+			auto const needed{records ? world_source_record::record_version : world_source_binary::prefab_version};
+			auto const version{Package.newest ? std::max(needed, world_source_binary::NewestVersion(world_source_binary::region_type)) : needed};
 			Version = std::max(Version, version);
 			return piecedRegionFields(Package, indices, pieces, head, version);
 		}
@@ -2168,7 +2169,7 @@ bool olderRegion(std::filesystem::path const &file) {
 	std::string fields;
 	std::uint32_t version{0};
 	return false == read_file(file, bytes) || false == world_source_binary::Unpack(bytes, world_source_binary::region_type, fields, &version).empty()
-	       || version < world_source_record::record_version;
+	       || version < world_source_binary::NewestVersion(world_source_binary::region_type);
 }
 
 } // namespace
@@ -2191,7 +2192,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		fileVersion = static_cast<std::uint32_t>(earlierLines.version);
 	auto const newest{binary && Package.newest};
 	if (newest)
-		fileVersion = std::max(fileVersion, world_source_record::record_version);
+		fileVersion = std::max(fileVersion, world_source_binary::NewestVersion(world_source_binary::package_type));
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
