@@ -74,6 +74,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
+#include "utilities/transparenthash.h"
 
 #include <array>
 #include <map>
@@ -509,7 +510,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t foreign{0}; // chunks not made ahead: the terrain beside isn't of the model
 		std::optional<double> ahead; // how much the terrain made ahead lies over the model
 		std::set<TTrack *> changed; // tracks whose formations are to follow them
-		std::set<std::string> gone; // names of the tracks removed, whose formations go with them
+		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
 		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		std::size_t shaped{0};
@@ -1125,7 +1126,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			int material{0}; // the material the texture is the first of, 0: a texture alone
 			double shown{0.0}; // when it was last asked for, ImGui time
 		};
-		std::map<std::string, thumbnail> thumbnails; // texture shown for the item of the name
+		std::map<std::string, thumbnail, std::less<>> thumbnails; // texture shown for the item of the name
 		bool refresh{false}; // all the images to be let go of and read again
 		int loads{0}; // textures read in the frame, a few at most so the browser doesn't stall the editor
 		int loadsframe{-1};
@@ -1207,9 +1208,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
 	std::optional<std::pair<std::string, bool>> m_cabdisplayed; // the vehicle whose cab model is drawn for the editor, and whether it was before
 	// the vehicles nobody drove whose front cab the editor took to get in, given back as the editor is left
-	std::set<std::string> m_cabstaken;
+	std::set<std::string, std::less<>> m_cabstaken;
 	// the vehicles whose cab was changed in the editor, with the index of the cab they were in before (take_cab())
-	std::map<std::string, int> cabsBefore;
+	std::map<std::string, int, std::less<>> cabsBefore;
 	// the keys of the game, read from its file when the view of the cab first needs them: those of the lights of the cab switch them
 	// there (cabLightKey())
 	std::optional<driverkeyboard_input> cabKeys;
@@ -2064,8 +2065,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int crossovers_odd{0};
 		int found{0};
 		int bound{0};
-		std::map<std::string, int> types; // of the catalogue
-		std::map<std::string, int> shapes; // measured
+		std::map<std::string, int, std::less<>> types; // of the catalogue
+		std::map<std::string, int, std::less<>> shapes; // measured
 		std::vector<std::string> notes;
 	};
 	// the switches without a type kept get the one of the catalogue they are of, or the size measured from their shape
@@ -3471,7 +3472,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		// ticked at first by their groups: speed, environment, overhead line, track circuits, rails, trackbed, its shape, sleepers, ride and
 		// sound, frogs, sleeper placement, texture blending
 		track_groups groups{false, false, false, false, true, true, true, true, false, true, true, true};
-		std::map<std::string, bool> ticks; // changed by hand, by the keys of the properties
+		std::map<std::string, bool, std::less<>> ticks; // changed by hand, by the keys of the properties
 		bool picking{false}; // the next click on a track in the view takes its properties
 		bool reveal{false};  // its section of the inspector opens, a track having been taken
 	};
@@ -3659,8 +3660,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<signal_template> templates;
 		std::vector<indicator_template> indicators;
 		// the places of the templates and the indicators by their files, for the many includes of a big scenery looked up by the file
-		std::unordered_map<std::string, std::size_t> template_at;
-		std::unordered_map<std::string, std::size_t> indicator_at;
+		std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> template_at;
+		std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> indicator_at;
 		int revision{-1};
 		int kind{0};
 		std::array<int, 8> chosen{-1, -1, -1, -1, -1, -1, -1, -1};
