@@ -1239,7 +1239,8 @@ void editor_mode::undo_one()
     {
         bool &flag;
         ~restored() { flag = false; }
-    } const restoring{m_nmt_state.restoring};
+    };
+    restored const restoring{m_nmt_state.restoring};
     EditorSnapshot snap = m_history.back();
     m_history.pop_back();
     // the points of the train protection a step of another kind took along (bound to a signal moved)
@@ -1410,7 +1411,8 @@ void editor_mode::redo_one()
     {
         bool &flag;
         ~restored() { flag = false; }
-    } const restoring{m_nmt_state.restoring};
+    };
+    restored const restoring{m_nmt_state.restoring};
     EditorSnapshot snap = g_redo.back();
     g_redo.pop_back();
     if (snap.action != EditorSnapshot::Action::TrackPoints && false == snap.trackpoints.empty())
@@ -3342,20 +3344,6 @@ void editor_mode::render_orthophoto_ui()
     auto const span = static_cast<int>((2 * config.radius + 1) * m_orthophoto.tile_side());
     ImGui::TextDisabled("%d x %d m", span, span);
 
-    // ImGui 1.73 has no public disabled state yet, the internal item flag does the job
-    auto const begin_disabled = [](bool Disabled) {
-        if (!Disabled)
-            return;
-        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
-    };
-    auto const end_disabled = [](bool Disabled) {
-        if (!Disabled)
-            return;
-        ImGui::PopStyleVar();
-        ImGui::PopItemFlag();
-    };
-
     auto const stats = m_orthophoto.stats();
     if (stats.failed > 0 || stats.area_failed > 0)
     {
@@ -3436,7 +3424,6 @@ void editor_mode::draw_ortho_compass() const
     ImVec2 const south{-north.x, -north.y};
     ImVec2 const west{-east.x, -east.y};
 
-    ImGuiIO const &io = ImGui::GetIO();
     float const radius{36.0f};
     float const margin{16.0f};
     // in the corner of the view, where the buttons of the toolbar and the hints along its bottom aren't
@@ -8487,6 +8474,7 @@ bool editor_mode::render_tool_gizmo()
 
 void editor_mode::apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
 {
+    glm::dvec3 const before{node.location()};
     auto *model = dynamic_cast<TAnimModel *>(&node);
     std::array<float, 3> newtranslation;
     std::array<float, 3> newrotation;
@@ -8513,7 +8501,6 @@ void editor_mode::apply_node_gizmo(scene::basic_node &node, int const operation,
     {
         glm::dvec3 const newworldpos = camerapos + glm::dvec3(newtranslation[0], newtranslation[1], newtranslation[2]);
         // pass Snaptoground == true so the gizmo's Y component is applied (free 3D move)
-        auto const before{node.location()};
         m_editor.translate(&node, newworldpos, true);
         selection_follow(node.location() - before, glm::vec3(0.0f), node.location());
     }
@@ -10106,17 +10093,13 @@ void editor_mode::render_change_history(){
     ImGui::SameLine();
    
     ImGui::SameLine();
-    if (ImGui::Button(STR_C("Undo back to the selected")))
+    if (ImGui::Button(STR_C("Undo back to the selected")) && m_selected_history_idx >= 0 && m_selected_history_idx < static_cast<int>(m_history.size()))
     {
-        if (m_selected_history_idx >= 0 && m_selected_history_idx < (int)m_history.size())
-        {
-            int target = m_selected_history_idx;
-            int undoCount = (int)m_history.size() - 1 - target;
-            for (int k = 0; k < undoCount; ++k)
-                undo_last();
-            m_selected_history_idx = -1;
-        }
-    }      
+        int const undoCount = static_cast<int>(m_history.size()) - 1 - m_selected_history_idx;
+        for (int k = 0; k < undoCount; ++k)
+            undo_last();
+        m_selected_history_idx = -1;
+    }
 
     ImGui::End();
 }
@@ -10261,7 +10244,10 @@ void editor_mode::render_camera_settings()
         ImGui::SetTooltip("%s", STR_C("How many times faster the camera goes with Ctrl held, Ctrl+Shift too; 30 as it was"));
     ImGui::PopItemWidth();
     if (ImGui::Checkbox(STR_C("In the top view as fast as the view is zoomed"), &camera.zoomed))
-        changed = release = true;
+    {
+        release = true;
+        changed = true;
+    }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("Zoomed in the map moves slowly, zoomed out fast: across the screen at the same pace whatever the zoom"));
     ImGui::Separator();
