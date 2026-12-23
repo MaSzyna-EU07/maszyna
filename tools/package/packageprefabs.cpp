@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packageprefabs.h"
+#include "tools/package/packageevents.h"
 
 #include <algorithm>
 #include <cctype>
@@ -57,7 +58,7 @@ void scanRun(std::size_t const source, std::string_view const text, std::vector<
 			word = parser.getToken<std::string>(false);
 		}
 		if (false == word.empty())
-			entry.end = static_cast<std::size_t>(parser.TokenEnd());
+			entry.end = WordEnd(text, static_cast<std::size_t>(parser.TokenBegin()), static_cast<std::size_t>(parser.TokenEnd()));
 		// a directive without its end isn't one the parser reads to a template
 		if (entry.end > entry.begin && false == entry.file.empty())
 			instances.push_back(std::move(entry));
@@ -79,9 +80,13 @@ std::string lineAt(std::string_view const bytes, std::size_t const place) {
 	return line;
 }
 
+// the most parameters shown of a template: (p100000) or a broken number in a template doesn't make a list that large
+constexpr std::uint32_t mostParameters{999};
+
 std::vector<TemplateParameter> parametersOf(world_source_prefab::Definition const &definition) {
-	std::vector<TemplateParameter> parameters(definition.parameters);
-	for (std::uint32_t number = 0; number < definition.parameters; ++number)
+	auto const count{std::min(definition.parameters, mostParameters)};
+	std::vector<TemplateParameter> parameters(count);
+	for (std::uint32_t number = 0; number < count; ++number)
 		parameters[number].number = number + 1;
 	for (auto const &place : definition.places) {
 		if (place.parameter == 0 || place.parameter > parameters.size())
@@ -172,8 +177,10 @@ std::string Expanded(world_source_prefab::Definition const &definition, std::vec
 }
 
 std::string DirectiveText(std::string_view const file, std::vector<std::string> const &parameters) {
+	// a word the parser reads as one: no break, quote or comment anywhere in it, and not the end of the directive
 	if (auto const plain{[](std::string_view const word) {
-		    return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && false == word.starts_with("//") && false == word.starts_with("/*");
+		    return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && word.find("//") == std::string_view::npos &&
+		           word.find("/*") == std::string_view::npos && world_source_record::Lowered(word) != "end";
 	    }};
 	    false == plain(file) || false == std::ranges::all_of(parameters, plain))
 		return {};

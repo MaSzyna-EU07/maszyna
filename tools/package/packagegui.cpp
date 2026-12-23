@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packageprofileview.h"
 
 namespace package_tool {
 
@@ -251,7 +252,7 @@ void Window::save() {
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
-	if (false == m_document.Dirty()) {
+	if (false == m_document.Dirty() && pendingView().empty()) {
 		Open(path);
 		return;
 	}
@@ -260,7 +261,7 @@ void Window::RequestOpen(std::filesystem::path const &path) {
 }
 
 bool Window::RequestClose() {
-	if (m_closeConfirmed || false == m_document.Dirty())
+	if (m_closeConfirmed || (false == m_document.Dirty() && pendingView().empty()))
 		return true;
 	m_askClose = true;
 	return false;
@@ -310,12 +311,13 @@ void Window::Draw() {
 		}
 	}
 	else {
-		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario), or open one "
+		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario, a profile of the rails), or open one "
 		                   "with eu07-package <file>.");
 		ImGui::SetCursorPosY(ImGui::GetWindowHeight() - ImGui::GetFrameHeightWithSpacing());
 	}
 	drawStatus();
 	drawCloseQuestion();
+	drawViewQuestion();
 	ImGui::End();
 }
 
@@ -340,7 +342,7 @@ void Window::drawToolbar() {
 		constexpr std::array<char const *, 4> names{"Text", "Events", "Records", "Prefabs"};
 		for (std::size_t index = 0; index < names.size(); ++index) {
 			if (ImGui::RadioButton(names[index], &view, static_cast<int>(index)))
-				showView(static_cast<View>(view));
+				requestView(static_cast<View>(view));
 			ImGui::SameLine();
 		}
 	}
@@ -429,20 +431,32 @@ void Window::drawTextPane() {
 		ImGui::TextColored(quietColour, "not found");
 	else
 		ImGui::Text("%zu of %zu%s", m_match + 1, m_matches.size(), m_matches.size() == matchLimit ? "+" : "");
+	if (m_document.Kind() == FileKind::railProfile && node.type == NodeType::file)
+		DrawRailProfile(m_document.ProfilePoints(), std::min(320.f, paneHeight() * .5f));
 	if (m_editing)
 		drawEditor();
 	else
 		drawTextLines();
 }
 
+void Window::EditText(std::string_view const text) {
+	if (false == m_editing)
+		return;
+	m_editBuffer = text;
+	takeEdit();
+}
+
+void Window::takeEdit() {
+	if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
+		setStatus(std::format("The edit isn't taken: {}", failure), true);
+	else
+		setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
+	refreshText();
+}
+
 void Window::drawEditor() {
-	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
-		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
-			setStatus(std::format("The edit isn't taken: {}", failure), true);
-		else
-			setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
-		refreshText();
-	}
+	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput))
+		takeEdit();
 }
 
 void Window::drawTextLines() {
@@ -491,6 +505,8 @@ void Window::drawCloseQuestion() {
 	if (false == ImGui::BeginPopupModal("Edits not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
+	if (auto const pending{pendingView()}; false == pending.empty())
+		ImGui::TextColored(errorColour, "Also %s: Save leaves it out, apply it first; Don't save drops it.", pending.c_str());
 	if (ImGui::Button("Save")) {
 		save();
 		answerQuestion(false == m_document.Dirty());
@@ -499,12 +515,48 @@ void Window::drawCloseQuestion() {
 	ImGui::SameLine();
 	if (ImGui::Button("Don't save")) {
 		m_document.Revert();
+		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel")) {
 		m_pendingOpen.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+void Window::requestView(View const view) {
+	if (view == m_view)
+		return;
+	if (pendingView().empty()) {
+		showView(view);
+		return;
+	}
+	m_askedView = view;
+	m_askView = true;
+}
+
+void Window::drawViewQuestion() {
+	if (m_askView) {
+		ImGui::OpenPopup("Form not applied");
+		m_askView = false;
+	}
+	if (false == ImGui::BeginPopupModal("Form not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::Text("%s. Drop it and change the view?", pendingView().c_str());
+	if (ImGui::Button("Drop it")) {
+		if (m_askedView.has_value())
+			showView(*m_askedView);
+		m_askedView.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Keep editing")) {
+		m_askedView.reset();
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::EndPopup();

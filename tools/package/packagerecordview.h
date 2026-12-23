@@ -27,8 +27,9 @@ http://mozilla.org/MPL/2.0/.
 namespace package_tool {
 
 // the fields of the record as the form draws them, by the schema of its type, its lead after them; true if one changed. nothing for a
-// record of a type or a form this build doesn't know
-bool DrawFields(world_source_record::Record &record);
+// record of a type or a form this build doesn't know. OfferSlots: a field which can hold a parameter offers one (a record of a template);
+// without, only a slot the record holds is shown as one (a record of a package, which no instance gives values)
+bool DrawFields(world_source_record::Record &record, bool offerSlots = false);
 
 class RecordView {
 public:
@@ -60,6 +61,7 @@ private:
 	void drawCheck(Document const &document);
 	void drawLinks(Document const &document);
 	void selectRecord(Document const &document, std::size_t record);
+	void drawSelectQuestion(Document const &document);
 	void edited();
 
 	std::uint32_t m_type{0};
@@ -80,6 +82,8 @@ private:
 	std::string m_refusal;
 	bool m_showStatement{false};
 	bool m_scrollToSelected{false};
+	// another record clicked while the form isn't applied: the question whether to drop it
+	std::optional<std::size_t> m_askedRecord;
 	bool m_checked{false};
 };
 

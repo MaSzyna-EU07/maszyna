@@ -1,0 +1,214 @@
+list fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  log: uart: cannot read serial ports list
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+again
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+with a packet
+  mastercontrollerincrease 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+with another
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+out of step
+  = open connected true synced false sent 3 received 2 baud 115200 port COM3 master 0
+fails no more
+  = open connected true synced false sent 3 received 2 baud 115200 port COM3 master 0
+at work
+  = open connected true synced false sent 3 received 2 baud 115200 port COM3 master 0
+open fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  error: uart: cannot open port 'COM3'
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+again
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with a packet
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with another
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+out of step
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+fails no more
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+at work
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+config fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  error: uart: cannot set config
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+again
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with a packet
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with another
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+out of step
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+fails no more
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+at work
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+flush fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: cannot flush
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+again
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with a packet
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+with another
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+out of step
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+fails no more
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+at work
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM3 master 0
+write fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+again
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+with a packet
+  mastercontrollerincrease 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced true sent 0 received 1 baud 115200 port COM3 master 0
+with another
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced true sent 0 received 2 baud 115200 port COM3 master 0
+out of step
+  = open connected true synced false sent 0 received 2 baud 115200 port COM3 master 0
+fails no more
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 2 baud 115200 port COM3 master 0
+at work
+  = open connected true synced false sent 1 received 2 baud 115200 port COM3 master 0
+read fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+again
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+with a packet
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+with another
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+out of step
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+fails no more
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+at work
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+waiting fails
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+again
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+with a packet
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+with another
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+out of step
+  port COM3 closed
+  port COM3 opened
+  port COM3 at 115200
+  = open connected true synced false sent 0 received 0 baud 115200 port COM3 master 0
+fails no more
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+at work
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0

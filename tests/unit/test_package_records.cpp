@@ -6,6 +6,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -94,6 +95,47 @@ std::vector<std::string> namesOf(package_tool::Document const &document, std::ve
 	for (auto const record : records)
 		names.push_back(document.Records().Records()[record].name);
 	return names;
+}
+
+// the template a package of the tests names, by the name of its file
+std::string &templateText() {
+	static std::string text;
+	return text;
+}
+
+std::optional<std::uint64_t> templateMade(std::string const &file) {
+	if (file != "tpl/cell.inc")
+		return std::nullopt;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(templateText(), nullptr, definition).empty())
+		return std::nullopt;
+	return world_source_prefab::Name(definition);
+}
+
+// a package of a run with an instance record of tpl/cell.inc in the scenery folder, the template given, its definition in the store
+fs::path writePrefabPackage(fs::path const &scenery, std::string const &bytes) {
+	fs::create_directories(scenery / "tpl");
+	std::ofstream{scenery / "tpl" / "cell.inc", std::ios::binary} << bytes;
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(bytes, nullptr, definition).empty());
+	auto const store{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), world_source_prefab::Name(definition))}};
+	fs::create_directories(store.parent_path());
+	std::ofstream{store, std::ios::binary} << world_source_prefab::Pack(definition);
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(0, std::string{"include tpl/cell.inc cell_x hello end\nevent ev_a multiple 0 none endevent\n"}, false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
+	templateText() = bytes;
+	world_source_prefab::MakeDefinitions(&templateMade);
+	auto const written{world_source::write(path.string(), package)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(written.empty());
+	return path;
 }
 
 char regionVersion(fs::path const &package) {
@@ -399,4 +441,109 @@ TEST_CASE("the views of the records and of the prefabs are drawn, and edit throu
 	window.ShowPrefabs(true);
 	CHECK(frame(window) > 0);
 	ImGui::DestroyContext();
+}
+
+TEST_CASE("the lead of a record goes into its run only as white space and closed comments, apart from the statement before it") {
+	RecordsScratch folder{"lead"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	auto const set{document.ShownRecord(recordNamed(document, "ev_set"))};
+
+	// text which isn't a comment, a comment not closed, a value which ends the statement: refused, nothing changes
+	for (auto const *lead : {"\nnot a comment\n", "\n/* open\n"}) {
+		auto wrong{set};
+		wrong.lead = lead;
+		CHECK(document.EditRecord(recordNamed(document, "ev_set"), wrong, warnings) != "");
+	}
+	auto wrong{set};
+	wrong.values[fieldNamed(wrong, "text")] = world_source_record::TextValue("endevent");
+	CHECK(document.EditRecord(recordNamed(document, "ev_set"), wrong, warnings) != "");
+	CHECK_FALSE(document.Dirty());
+
+	// a comment typed without its line end gets one; a lead taken away leaves a line end between the statements
+	auto noted{set};
+	noted.lead = "\n// my note";
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_set"), noted, warnings) == "");
+	auto copy{document.ShownRecord(recordNamed(document, "ev_copy"))};
+	copy.lead.clear();
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_copy"), copy, warnings) == "");
+	// a comment on the line of the statement before it stays there when the record is deleted
+	auto log{document.ShownRecord(recordNamed(document, "ev_log"))};
+	log.lead = " // about ev_set\n";
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_log"), log, warnings) == "");
+	REQUIRE(document.DeleteRecord(recordNamed(document, "ev_log")) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text
+	      == "// the logic\n"
+	         "event ev_open multiple 0 none ev_set ev_log endevent\n"
+	         "// my note\n"
+	         "event ev_set updatevalues 1.5 cell_a text 1 2 endevent // about ev_set\n"
+	         "event ev_copy copyvalues 0 cell_a cell_b endevent\n");
+}
+
+TEST_CASE("a comment glued to the end word of a record or of an include stays with the statement after it") {
+	RecordsScratch folder{"glued"};
+	auto const scenery{folder.path / "scenery"};
+	auto const path{writePrefabPackage(scenery, "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n")};
+	// the run with comments glued to the end words, as the parser reads them
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "include tpl/cell.inc cell_x hello end// the cell\nevent ev_a multiple 0 none endevent// note\nevent ev_b multiple 0 none endevent\n";
+	world_source_prefab::MakeDefinitions(&templateMade);
+	REQUIRE(world_source::write(path.string(), package).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	auto a{document.ShownRecord(recordNamed(document, "ev_a"))};
+	a.values[fieldNamed(a, "delay")] = world_source_record::RealValue(3.0);
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_a"), a, warnings) == "");
+	REQUIRE(document.EditInstance(0, {"cell_z", "bye"}) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == "include tpl/cell.inc cell_z bye end// the cell\nevent ev_a multiple 3 none endevent// note\nevent ev_b multiple 0 none endevent\n");
+}
+
+TEST_CASE("a package saved names the definitions its own records named, not those of a package opened before") {
+	RecordsScratch folder{"two"};
+	auto const first{writePrefabPackage(folder.path / "one" / "scenery", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n")};
+	auto const second{writePrefabPackage(folder.path / "two" / "scenery", "node -1 0 (p1) memcell 1 1 1 (p2) 3 4 none endmemcell\n")};
+	auto const named{templateMade("tpl/cell.inc")};
+	package_tool::Document one;
+	REQUIRE(one.Open(first / "package.eu07") == "");
+	package_tool::Document two;
+	REQUIRE(two.Open(second / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	auto a{two.ShownRecord(recordNamed(two, "ev_a"))};
+	a.values[fieldNamed(a, "delay")] = world_source_record::RealValue(2.0);
+	REQUIRE(two.EditRecord(recordNamed(two, "ev_a"), a, warnings) == "");
+	// the first package read again (a check of the disk) in between
+	REQUIRE(one.Open(first / "package.eu07") == "");
+	REQUIRE(two.Save() == "");
+	world_source_prefab::Forget();
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(second.string(), read).empty());
+	CHECK(world_source_prefab::Noted("tpl/cell.inc") == named);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a directive refuses a value with a comment anywhere in it or the word end, and a template's parameters are limited") {
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"a//b"}).empty());
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"a/*b"}).empty());
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"End"}).empty());
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"ending"}) == "include tpl/cell.inc ending end");
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition("node -1 0 (p100000) memcell 0 0 0 x 1 2 none endmemcell\n", nullptr, definition).empty());
+	RecordsScratch folder{"many"};
+	fs::create_directories(folder.path / "tpl");
+	std::ofstream{folder.path / "tpl" / "many.inc", std::ios::binary} << "node -1 0 (p100000) memcell 0 0 0 x 1 2 none endmemcell\n";
+	auto const info{package_tool::FindTemplate(folder.path, "tpl/many.inc")};
+	CHECK(info.parameters.size() <= 999);
 }

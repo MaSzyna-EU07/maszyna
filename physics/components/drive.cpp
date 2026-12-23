@@ -457,7 +457,7 @@ public:
 	void UpdateTractionForce(physics::Vehicle &vehicle, DriveStep const &step) const override
 	{
 		vehicle.DieselElectricTractionForce(step.revolutions, step.dt);
-		if (vehicle.DEDynamicBrake.level > 0.0)
+		if (vehicle.DEDynamicBrake.level > 0.0 && false == vehicle.DieselCircuitBrakes())
 		{
 			// braking: no power asked for, so the drive above gave no force
 			vehicle.apply_dieselelectric_dynamic_brake(step.dt);

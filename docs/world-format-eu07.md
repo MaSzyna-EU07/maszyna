@@ -2010,13 +2010,51 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | Step | Types | Where the text is now | Owner |
 | --- | --- | --- | --- |
 | 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
-| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files | group (a) |
+| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files; the profiles in `models/tory` | feat/world-source-track-records |
 | 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`) | the region files | group (b) |
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, the trainsets and their vehicles, the include directives | the stored scenario (`ESSC`) | group (c) |
 | 5 | the index of a scenario: a file of the binary form of its own kind in place of `<scenario>.scenario.eu07` in text, which StarterNG (#95, #96) reads through the simulator (`eu07 -scenario-index`, written as text for it) or a reader of its own in C# | `source/<scenario>.scenario.eu07` | group (c) |
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash (made at load as records, declared in `ESPF` of version 7, edited in eu07-package: "Definitions as records" above) | the definitions (`ESPF`) hold the text of the template and its declarations | feat/world-source-prefab-editor |
 | 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
 | 8 | the text a package stands for (`stands_for`) as fields | the package file (`ESPK`) | after step 4 |
+
+**The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
+of files of their own:
+
+- **A track** (`TRCK`, `node ... track ... endtrack`): a form for each kind (`normal`, `switch`, `turn`, `table`, `road`, `cross`,
+  `river`, `tributary`), with the head of the node (the ranges and the name), the length, width, friction, the distance of its
+  sound, the quality and the damage, the environment (a choice), the textures and the bed as an optional group (`vis`; absent for
+  `unvis`), one path (two of a switch, a crossing and a tributary) as a group of its 15 numbers, and its attributes in their order:
+  a list of groups, each a choice of 33 keywords (`velocity`, `event0` ... `eventall2`, `isolated`, `railprofile`, `trackbed`,
+  `blades`, `sleepermodel`, `pieces1` ... and the rest TTrack::Load() reads) with the values that keyword takes, a name refers to an
+  event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
+  as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
+  `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
+  before. A number the game reads through a stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
+- **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
+  resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
+  height, the length of the segments, the wires, the offset of the wire, visible, and the entries after it in their order
+  (`parallel`, `type`, `rope2`, `tension`, `spread`, `pull`, `noy`, `gap`) as a list of groups.
+- **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
+  the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
+  left out.
+- **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
+  `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
+  `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
+  struct, and then build the object of it as before; the checkers of the types are the same readers. So a record is checked by the
+  very reading of the game.
+- **A profile of the rails** (`RPRF`, `world/RailProfileFile.h`): its points (x, y, the normal x and y, the coordinate u of the
+  texture: the rail, then the blade of a switch) as a list of vertices. The game reads `models/tory/railprofile_<name>.txt` as
+  before; the compile which writes the packages (`world.binary.standalone`) stores each profile it read from a text as a file of
+  the binary form of its own kind (`ERPF`, the record of the points), `scenery/source/railprofiles/railprofile_<name>.eu07`, and a
+  profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as its points, a
+  line of five numbers each, edited and saved through the game's writer, with a preview of the outline of the rail and the blade.
+
+Check: unit tests (`test_world_source_track_records.cpp`): every kind of a track with every attribute, a span with every entry and
+the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words,
+a number read through a stream, a value with `;`, a comment glued to the end word; a profile of the rails from its text, its
+record and its file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the
+gate on pctga is in the PR.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
@@ -2091,12 +2129,14 @@ it reads and writes exactly what the game does. It is built with the game on Win
   directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
   form of the parameters of its template, each with its name, its type, its value and where the template uses it (the lines with
   its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
-  only, with the text it expands to; applied, the directive is written again with the values, one space between its words. The
+  only, with the text it expands to; applied, the directive is written again with the values, one space between its words. A
+  value with a break, a quote or a comment anywhere in it, or the word `end`, is refused. A template which includes another one
+  gets no definition when it is made from its file (no maker of the nested ones is given), only from the store of the prefabs. The
   definitions: the templates of the package, the definition of the one selected made into records (above, "Definitions as
   records"): its parameters, added, taken away, named, typed and given a value for none, and its records in the form of the
-  records with their slots; saved as a new definition into the store of the prefabs. "Where used" lists the instances of the
-  template in the packages of the folder `source/` of the scenery (either name of it), and the instances of the package chosen (or
-  all of them) are pointed to the new definition, an edit of their runs saved as any.
+  records with their slots, offered in every field which can hold one; saved as a new definition into the store of the prefabs.
+  "Where used" lists the instances of the template in the packages of the folder `source/` of the scenery (either name of it),
+  and the instances of the package chosen (or all of them) are pointed to the new definition, an edit of their runs saved as any.
 - **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
   (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
   them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
@@ -2104,15 +2144,21 @@ it reads and writes exactly what the game does. It is built with the game on Win
   so a new type needs nothing of the tool: the form of the record (the type's forms, changed keeping the fields of the same name),
   each field by its kind (a text, a name, a number with its unit, range and help, an integer, a flag, a choice of its words), the
   optional ones with a box for being there, the lists with buttons to add and take away, the groups as nodes, a list of vertices
-  as a table of a row a vertex and a column a number, and in each field which may hold one the slot of a prefab: a parameter
-  (`(pN)`) or a text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
+  as a table of a row a vertex and a column a number, and a slot of a prefab the record holds: a parameter (`(pN)`) or a text of
+  words and parameters (`ev_(p1)_a`), shown and edited but not offered in a record of a package, which no instance gives values
+  (offered in a record of a template). The lead (the comments ahead of the statement) is a box of its own; it takes white space
+  and closed comments only, a `//` comment given its line end.
   The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
   by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
   another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their
-  words. Its statement (`Statement()`) is shown, read only. Applied, the statement of the fields replaces the bytes of the record
-  alone in its run (its lead and statement, found again in the text by the end word of its statement), a new one goes into the last
-  run of the logic ahead of the lines closing its transformation, a deleted one takes its line with it; each is an edit of its
-  run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
+  words. Its statement (`Statement()`) is shown, read only. Applied, the statement is read back as the load reads it
+  (`RecordPieces()`): one record of its type and nothing around it but white space and comments, or it isn't taken (a value with an
+  end word or `include` in it). It replaces the bytes of the record alone in its run (its lead and statement, found again in the
+  text by the end word of its statement, a comment glued to the end word left to what follows), apart from the statement before it
+  by a line end where its lead is empty; a new one goes into the last run of the logic ahead of the lines closing its
+  transformation; a deleted one takes its line and the comments ahead of it, but not what stands on the line of the statement
+  before it. Another record selected, another view or another file while the form isn't applied asks first. Each is an edit of
+  its run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
   wrote it made them: the templates by the definitions its records named, the statements of the types of records where the
   package has records.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a

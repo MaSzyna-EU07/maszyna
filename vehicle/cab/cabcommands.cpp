@@ -125,6 +125,33 @@ void TTrain::OnCommand_wiperhandle(TTrain *Train, command_data const &Command)
 	}
 }
 
+// the handle on the drive of a pneumatic wiper dragged with the mouse (drag: of its wiperNdrive:) to the position in param1,
+// 0 parked .. 1 at the far end; the wiper follows it, and stays where the handle is let go
+void TTrain::OnCommand_wiperhandleset(TTrain *Train, command_data const &Command)
+{
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1handleset)};
+	if (Command.action == GLFW_RELEASE)
+	{
+		Train->occupied->wipers.DragHandle(wiper, std::nullopt);
+		return;
+	}
+	Train->occupied->wipers.DragHandle(wiper, std::clamp(Command.param1, 0.0, 1.0));
+}
+
+universal_drag::direction TTrain::WiperHandleDragDirection(int const Wiper) const
+{
+	if (Wiper < 0 || Wiper >= physics::Wipers::controlCount || wiperDriveGauges[Wiper].SubModel == nullptr)
+	{
+		return universal_drag::direction::none;
+	}
+	return wiperDriveGauges[Wiper].drag();
+}
+
+float TTrain::WiperHandlePosition(int const Wiper) const
+{
+	return static_cast<float>(occupied->wipers.Position(Wiper));
+}
+
 void TTrain::OnCommand_reverserincrease(TTrain *Train, command_data const &Command)
 {
 

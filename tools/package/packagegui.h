@@ -50,6 +50,8 @@ public:
 	void Search(std::string_view text);
 	// begins editing the node selected, if it can be edited
 	void BeginEdit();
+	// the text of the node being edited replaced, as typed into the editor
+	void EditText(std::string_view text);
 	// the view of the events of a package in place of the tree and the text
 	void ShowEvents(bool show);
 	EventView &Events() { return m_eventView; }
@@ -70,6 +72,8 @@ private:
 	void drawTextLines();
 	float paneHeight() const;
 	void drawEditor();
+	// the text of the editor given to the document, the status saying whether it is taken
+	void takeEdit();
 	void drawStatus() const;
 	void drawCloseQuestion();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
@@ -111,6 +115,9 @@ private:
 	// what the window shows: the tree and the text, or a view of the package
 	enum class View { text, events, records, prefabs };
 	void showView(View view);
+	// another view asked for while a form isn't applied: the question whether to drop it
+	void requestView(View view);
+	void drawViewQuestion();
 	// the view whose edit isn't applied, empty if none is
 	std::string pendingView() const;
 	View m_view{View::text};
@@ -119,6 +126,8 @@ private:
 	PrefabView m_prefabView;
 
 	bool m_askClose{false};
+	std::optional<View> m_askedView;
+	bool m_askView{false};
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};

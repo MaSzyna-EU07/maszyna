@@ -92,8 +92,8 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 	if (false == info.definition.has_value())
 		return;
 	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
-	if (m_values.size() < info.definition->parameters)
-		m_values.resize(info.definition->parameters);
+	if (m_values.size() < info.parameters.size())
+		m_values.resize(info.parameters.size());
 }
 
 void PrefabView::Select(Document const &document, std::string_view const file) {
@@ -349,7 +349,7 @@ void PrefabView::drawBody(float const height) {
 		auto &record{*pieces[records[m_bodyRecord]].record};
 		if (auto const fault{world_source_record::Check(record)}; false == fault.empty())
 			ImGui::TextColored(errorColour, "%s", fault.c_str());
-		DrawFields(record);
+		DrawFields(record, true);
 	}
 	ImGui::EndChild();
 	ImGui::EndTable();
@@ -445,10 +445,12 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 	}
 	auto const &entry{document.Prefabs().Instances()[*m_selected]};
 	auto const &info{document.Prefabs().Template(entry.file)};
-	std::optional<ViewStatus> status;
 	ImGui::BeginDisabled(false == Pending());
-	if (ImGui::Button("Apply"))
-		status = Apply(document);
+	if (ImGui::Button("Apply")) {
+		ImGui::EndDisabled();
+		// the run changed: the index of the prefabs, which entry and info are of, is made anew
+		return Apply(document);
+	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel"))
 		m_values = m_original;
@@ -468,7 +470,7 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 		preview(info);
 		drawPreview(info, bottom);
 	}
-	return status;
+	return std::nullopt;
 }
 
 void PrefabView::drawParameters(TemplateInfo const &info) {

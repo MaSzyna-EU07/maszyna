@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <system_error>
 #include <utility>
 
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsourcechecks.h"
@@ -32,6 +33,25 @@ http://mozilla.org/MPL/2.0/.
 namespace package_tool {
 
 namespace {
+
+// the points of the text of a profile of the rails, as the game reads it: the empty string on success, the reason why the text isn't a
+// profile otherwise
+std::string profilePoints(std::string_view const text, std::vector<rail_profile::Point> &points) {
+	cParser words{std::string{text}, cParser::buffer_TEXT};
+	std::size_t count{0};
+	for (auto word{words.getToken<std::string>(true, rail_profile::text_breaks)}; false == word.empty(); word = words.getToken<std::string>(true, rail_profile::text_breaks)) {
+		if (double number{0.}; false == cParser::parseNumber(word, number))
+			return std::format("\"{}\" isn't a number", word);
+		++count;
+	}
+	if (count % 5 != 0)
+		return "a point of fewer than five numbers: x, y, the normal x and y, and the coordinate of the texture";
+	cParser input{std::string{text}, cParser::buffer_TEXT};
+	points = rail_profile::ReadText(input);
+	if (points.size() < 2)
+		return "a profile needs two points at least";
+	return {};
+}
 
 namespace fs = std::filesystem;
 
@@ -489,10 +509,40 @@ std::string Document::openBinary(std::string const &bytes) {
 		openStoredScenario(bytes);
 		return {};
 	}
+	if (type == rail_profile::file_type) {
+		openRailProfile(bytes);
+		return {};
+	}
 	m_kind = FileKind::otherBinary;
 	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	return {};
+}
+
+void Document::openRailProfile(std::string const &bytes) {
+	m_kind = FileKind::railProfile;
+	m_fileBytes = bytes;
+	m_cp1250Default = false;
+	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+	std::vector<rail_profile::Point> points;
+	if (auto const failure{rail_profile::Unpack(bytes, points)}; false == failure.empty()) {
+		m_problem = std::format("the profile can't be read: {}", failure);
+		m_readOnly = m_problem;
+		return;
+	}
+	m_bytes = rail_profile::Text(points);
+	m_nodes.emplace_back(NodeType::file, 1, "the points: x y, normal x y, u", 0);
+	m_firstNode = 1;
+	// the writer of this build packs the same points to the same bytes
+	if (rail_profile::Pack(points) != bytes)
+		m_readOnly = "the profile isn't as the writer of this build writes it, so a save would change more than the edit";
+}
+
+std::vector<rail_profile::Point> Document::ProfilePoints() const {
+	std::vector<rail_profile::Point> points;
+	if (m_kind != FileKind::railProfile || false == profilePoints(m_fileEdit.value_or(m_bytes), points).empty())
+		return {};
+	return points;
 }
 
 void Document::openPrefab(std::string const &bytes) {
@@ -546,6 +596,8 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (false == m_packageFile.header.binary)
 		readBytes(folder / standsForFileName, m_packageFile.header.stands_for);
 	m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
+	// the definitions its instance records name, not those of a package read before (world_source_prefab::Noted(), one for the process)
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(folder), m_package)}; false == failure.empty()) {
 		m_problem = std::format("the package can't be read whole: {}", failure);
 		m_readOnly = m_problem;
@@ -722,6 +774,10 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 	bytes.assign(text);
 	if (isCp1250(original) && false == Utf8ToCp1250(text, bytes))
 		return "the text is of Windows-1250, which has no character of the edit";
+	if (m_kind == FileKind::railProfile) {
+		std::vector<rail_profile::Point> points;
+		return profilePoints(bytes, points);
+	}
 	if (m_kind != FileKind::scenarioIndex)
 		return {};
 	// the index is written from what it reads: a line it doesn't read (a comment, a key mistyped) would be gone without a word
@@ -790,6 +846,8 @@ std::string Document::changedOnDisk() const {
 	if (m_kind != FileKind::package)
 		return bytesIfThere(m_path) == m_fileBytes ? std::string{} : std::string{changed};
 	world_source::package current;
+	// read right before the save, which names the definitions noted by this read
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
@@ -815,6 +873,8 @@ std::string Document::saveFile() {
 		return saveStored();
 	case scenarioIndex:
 		return saveIndex();
+	case railProfile:
+		return saveRailProfile();
 	default:
 		return "this file isn't written by this tool";
 	}
@@ -887,6 +947,18 @@ std::string Document::saveIndex() {
 	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
 		return failure;
 	if (auto const failure{scenario_index::Write(m_path, index)}; false == failure.empty())
+		return restoredAfter(failure, {{m_path, m_fileBytes}});
+	return {};
+}
+
+std::string Document::saveRailProfile() {
+	std::vector<rail_profile::Point> points;
+	if (auto const failure{profilePoints(*m_fileEdit, points)}; false == failure.empty())
+		return failure;
+	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+		return failure;
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StorePacked(native(m_path), rail_profile::Pack(points), counts)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
 }
@@ -984,6 +1056,9 @@ std::string Document::Describe() const {
 	case FileKind::scenarioIndex:
 		text += std::format("kind: index of a scenario\nsize: {} bytes, {} lines\n", m_bytes.size(), lineCount(m_bytes));
 		break;
+	case FileKind::railProfile:
+		text += std::format("kind: profile of the rails\npoints: {} (the rail, then the blade of a switch, half each)\n", ProfilePoints().size());
+		break;
 	case FileKind::otherBinary:
 		text += "kind: a file of the binary form of another kind\n";
 		break;
@@ -1010,6 +1085,7 @@ std::string Document::Cat() const {
 	case stored:
 	case prefab:
 	case scenarioIndex:
+	case railProfile:
 	case text:
 		return m_bytes;
 	case otherBinary:
