@@ -89,6 +89,8 @@ class eu07m_model_panel
 		std::size_t triangles{0};
 	};
 	std::optional<facts> Facts() const;
+	// the same of any model as it was loaded, whichever file it came from; none when it has nothing to draw
+	static std::optional<facts> FactsOf(TModel3d &Model);
 
 	tool current_tool() const { return m_tool; }
 	void choose_tool(tool Tool);

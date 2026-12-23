@@ -4857,6 +4857,55 @@ void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 }
 } // namespace
 
+namespace
+{
+using model_facts = eu07m_model_panel::facts;
+
+// the box of a part, in its Space, taken into the box of the model
+void addBox(std::optional<model_facts> &Facts, glm::dmat4 const &Space, box const &Box)
+{
+	auto const &[low, high]{Box};
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		auto const point{point_of(Space, glm::dvec3{(corner & 1) != 0 ? high.x : low.x, (corner & 2) != 0 ? high.y : low.y, (corner & 4) != 0 ? high.z : low.z})};
+		if (false == Facts.has_value())
+			Facts = model_facts{point, point, 0};
+		Facts->low = glm::min(Facts->low, point);
+		Facts->high = glm::max(Facts->high, point);
+	}
+}
+
+std::size_t closeUpTriangles(eu07m::model const &Model)
+{
+	std::size_t result{0};
+	for (auto const &primitive : Model.primitives)
+	{
+		if (closeUp(Model, primitive))
+			result += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+	}
+	return result;
+}
+} // namespace
+
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::FactsOf(TModel3d &Model)
+{
+	// the vertices of a streamed model are read when it's drawn; they're wanted here
+	Model.pin_geometry();
+	std::vector<std::string> faults;
+	auto const converted{eu07m::convert(Model, faults)};
+	std::vector<TSubModel *> submodels;
+	collect_submodels(Model.GetSMRoot(), submodels);
+	std::optional<facts> result;
+	for (std::uint32_t node = 0; node < converted.nodes.size() && node < submodels.size(); ++node)
+	{
+		if (auto const bounds{node_box(converted, node)}; bounds.has_value())
+			addBox(result, model_space(*submodels[node]), *bounds);
+	}
+	if (result.has_value())
+		result->triangles = closeUpTriangles(converted);
+	return result;
+}
+
 std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
 {
 	std::optional<facts> result;
@@ -4864,25 +4913,10 @@ std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
 	{
 		if (false == m_boxes[node].has_value() || m_submodels[node] == nullptr)
 			continue;
-		auto const space{posedSpace(*m_submodels[node])};
-		auto const &[low, high]{*m_boxes[node]};
-		for (int corner = 0; corner < 8; ++corner)
-		{
-			auto const point{point_of(space, glm::dvec3{(corner & 1) != 0 ? high.x : low.x, (corner & 2) != 0 ? high.y : low.y, (corner & 4) != 0 ? high.z : low.z})};
-			if (false == result.has_value())
-				result = facts{point, point, 0};
-			result->low = glm::min(result->low, point);
-			result->high = glm::max(result->high, point);
-		}
+		addBox(result, posedSpace(*m_submodels[node]), *m_boxes[node]);
 	}
 	if (result.has_value())
-	{
-		for (auto const &primitive : m_model.primitives)
-		{
-			if (closeUp(m_model, primitive))
-				result->triangles += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
-		}
-	}
+		result->triangles = closeUpTriangles(m_model);
 	return result;
 }
 

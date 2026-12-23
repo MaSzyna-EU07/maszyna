@@ -35,15 +35,23 @@ std::string SceneryName(std::filesystem::path const &Model);
 // and the first parameter of the uses of an include which gives it (p1); each once, in the order found. reads every scenery file
 // of the data, so it is run on a thread of its own
 std::vector<std::string> SceneSkins(std::filesystem::path const &Root, std::string const &Name);
-// the file of a skin named as a scenery names it (relative to textures, without the extension), whole when the data under Root
-// has it, else as it is given, for the game to look it up in its own data
-std::string SkinFile(std::filesystem::path const &Root, std::string const &Skin);
+// the skins of a vehicle's model: the materials <name>,1.mat of the folder of its textures (TextureFolder()), each as its <name>
+// from there
+std::vector<std::string> VehicleSkins(std::filesystem::path const &Model);
+// the skin a scenery model most likely wears, from the names of the textures beside it (default_skin::Guess()): from textures for
+// one in models, as a scenery names it, from the folder of its textures for any other. never whole: the game takes what follows a
+// colon in the name of a texture for its traits. empty when none is guessed
+std::string GuessedSkin(std::filesystem::path const &Model);
+// the extension (.t3d, .e3d, .ng3d) of the file opened (Global.model_view), when Name (whole, without the extension) is that
+// model: it's loaded from that very file, not from another one beside it. empty for any other model
+std::string OpenedAs(std::string const &Name);
 // the data the model shown lies in (DataRoot()), whose files are looked for before those of the game: the textures, the
-// materials and the files included; none but for eu07 -model
+// materials and the files included; none but for eu07 -model, and with an empty Root
 void SetOwnData(std::filesystem::path const &Root);
 // its folder of textures, whole, with a / at the end; empty when there is none
 std::string const &OwnTextures();
-// the file of the name (from the folder of the game) in that data, whole, when it is there; empty when it isn't
+// the file of the name (from the folder of the game) in that data, whole, when it is there; empty when it isn't. only of its
+// models, dynamic and textures: the settings and the rest are the game's own
 std::string InOwnData(std::string const &Name);
 // the scenery the model is shown in, empty and lit at noon, written into Folder; false when it can't be
 bool WriteScenery(std::filesystem::path const &Folder, std::string const &Name);

@@ -1,12 +1,17 @@
 #include "stdafx.h"
 #include "application/modelview.h"
+#include "model/defaultskin.h"
+#include "utilities/Globals.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <exception>
 #include <format>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -17,6 +22,32 @@ namespace model_view
 {
 namespace
 {
+
+// the path as text, empty for one the code page can't hold: string() throws on it on Windows
+std::string textOf(std::filesystem::path const &Path)
+{
+	try
+	{
+		return Path.generic_string();
+	}
+	catch (std::exception const &)
+	{
+		return {};
+	}
+}
+
+// the names of the files of the folder, those the code page can't hold left out: the game couldn't open them by their names
+std::vector<std::string> fileNames(std::filesystem::path const &Folder)
+{
+	std::vector<std::string> names;
+	std::error_code error;
+	for (std::filesystem::directory_iterator entry{Folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
+	{
+		if (auto name{textOf(entry->path().filename())}; false == name.empty())
+			names.push_back(std::move(name));
+	}
+	return names;
+}
 
 bool sameName(std::filesystem::path const &Folder, std::string_view const Name)
 {
@@ -48,7 +79,7 @@ std::string_view wordAt(std::string_view const Text, std::size_t At)
 
 bool sceneryFile(std::filesystem::path const &File)
 {
-	auto const extension{lowered(File.extension().string())};
+	auto const extension{lowered(textOf(File.extension()))};
 	return extension == ".inc" || extension == ".scm" || extension == ".scn" || extension == ".ctr";
 }
 
@@ -155,10 +186,10 @@ std::vector<std::string> SceneSkins(std::filesystem::path const &Root, std::stri
 		wordsAfter(text, Name, words);
 		for (auto const &word : words)
 		{
-			if (word == "(p1)")
-				includes.push_back(lowered(entry->path().lexically_relative(scenery).replace_extension().generic_string()));
-			else
+			if (word != "(p1)")
 				addOnce(skins, word);
+			else if (auto include{lowered(textOf(entry->path().lexically_relative(scenery).replace_extension()))}; false == include.empty())
+				includes.push_back(std::move(include));
 		}
 	}
 	if (includes.empty())
@@ -178,15 +209,40 @@ std::vector<std::string> SceneSkins(std::filesystem::path const &Root, std::stri
 	return skins;
 }
 
-std::string SkinFile(std::filesystem::path const &Root, std::string const &Skin)
+std::vector<std::string> VehicleSkins(std::filesystem::path const &Model)
 {
-	std::error_code error;
-	for (auto const *extension : {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".mat"})
+	constexpr std::string_view first{",1.mat"};
+	std::vector<std::string> skins;
+	for (auto const &name : fileNames(TextureFolder(Model)))
 	{
-		if (std::filesystem::exists(Root / "textures" / (Skin + extension), error))
-			return (Root / "textures" / Skin).generic_string();
+		if (name.size() > first.size() && name.ends_with(first))
+			skins.push_back(name.substr(0, name.size() - first.size()));
 	}
-	return Skin;
+	std::ranges::sort(skins);
+	return skins;
+}
+
+std::string GuessedSkin(std::filesystem::path const &Model)
+{
+	auto const folder{TextureFolder(Model)};
+	auto const skin{default_skin::Guess(SceneryName(Model) + ".t3d", fileNames(folder))};
+	auto const root{DataRoot(Model)};
+	if (root.has_value() && folder.starts_with((*root / "textures").generic_string() + '/'))
+		return skin;
+	return std::filesystem::path{skin}.filename().generic_string();
+}
+
+std::string OpenedAs(std::string const &Name)
+{
+	if (Global.model_view.empty())
+		return {};
+	auto const file{lowered(Global.model_view)};
+	for (std::string_view const extension : {".t3d", ".e3d", ".ng3d"})
+	{
+		if (file.ends_with(extension) && lowered(Name) == file.substr(0, file.size() - extension.size()))
+			return std::string{extension};
+	}
+	return {};
 }
 
 namespace
@@ -205,8 +261,8 @@ std::string &ownTextures()
 
 void SetOwnData(std::filesystem::path const &Root)
 {
-	ownData() = Root.generic_string() + '/';
-	ownTextures() = (Root / "textures").generic_string() + '/';
+	ownData() = Root.empty() ? std::string{} : Root.generic_string() + '/';
+	ownTextures() = Root.empty() ? std::string{} : (Root / "textures").generic_string() + '/';
 }
 
 std::string const &OwnTextures()
@@ -218,8 +274,12 @@ std::string InOwnData(std::string const &Name)
 {
 	if (ownData().empty() || Name.empty() || std::filesystem::path{Name}.is_absolute())
 		return {};
-	std::string file{ownData() + Name};
+	std::string file{Name};
 	std::ranges::replace(file, '\\', '/');
+	constexpr std::array<std::string_view, 3> folders{"models", "dynamic", "textures"};
+	if (auto const slash{file.find('/')}; slash == std::string::npos || std::ranges::find(folders, lowered(file.substr(0, slash))) == folders.end())
+		return {};
+	file.insert(0, ownData());
 	std::error_code error;
 	return std::filesystem::is_regular_file(file, error) ? file : std::string{};
 }

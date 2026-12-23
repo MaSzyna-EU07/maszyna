@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/applicationmode.h"
 #include "application/editoruipanels.h"
+#include "application/editoruimodel.h"
 #include "input/editormouseinput.h"
 #include "input/editorkeyboardinput.h"
 #include "input/driverkeyboardinput.h"
@@ -1310,7 +1311,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct model_view_state
 	{
 		TAnimModel *model{nullptr};
-		std::vector<std::string> skins; // as SkinFile() gives them
+		std::optional<eu07m_model_panel::facts> facts; // of the model as it was loaded
+		std::vector<std::string> skins; // from textures, or from the folder of the textures of the model
 		std::size_t skin{0};
 		bool neutral{false}; // the grey put on for want of a skin
 		std::future<std::vector<std::string>> scan;

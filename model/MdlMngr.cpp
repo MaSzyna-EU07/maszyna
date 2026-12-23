@@ -193,6 +193,10 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    // the model opened from Explorer (eu07 -model): the very file opened
+    if( auto const opened { model_view::OpenedAs( Name ) }; false == opened.empty() ) {
+        return FileCased( Name + opened ).empty() ? std::string{} : Name;
+    }
     return find_on_disk( Name, Global.modelformat_eu07m );
 }
 

@@ -90,11 +90,16 @@ std::string registerExtension(std::wstring const &Classes, association const &As
 		if (false == before.empty())
 			setValue(key + L"\\OpenWithProgids", before, {});
 	}
+	// the type a program installed for all the users gave it: it shows again by itself once ours is taken out, so it isn't kept
+	auto const machine{value(HKEY_LOCAL_MACHINE, L"Software\\Classes\\" + Extension, {}).value_or(std::wstring{})};
+	if (false == machine.empty())
+		setValue(key + L"\\OpenWithProgids", machine, {});
 	setValue(key + L"\\OpenWithProgids", Association.type, {});
 	if (auto const status{setValue(key, {}, Association.type)}; status != ERROR_SUCCESS)
 		return failure(key, status);
 	// the program which opened it before, on the menu of the file
-	auto const previous{value(HKEY_CURRENT_USER, key, previousValue).value_or(std::wstring{})};
+	auto const own{value(HKEY_CURRENT_USER, key, previousValue).value_or(std::wstring{})};
+	auto const &previous{own.empty() ? machine : own};
 	auto const command{previous.empty() ? std::wstring{} : value(HKEY_CLASSES_ROOT, previous + L"\\shell\\open\\command", {}).value_or(std::wstring{})};
 	if (false == command.empty() && false == Edit.empty())
 	{

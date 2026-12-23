@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/modelview.h"
 #include "model/AnimModel.h"
 #include "model/MdlMngr.h"
-#include "model/defaultskin.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -45,36 +44,6 @@ constexpr double orbit_speed{0.2};
 // seconds after the model is framed before the mouse can stop the camera going round it
 constexpr double settle_time{1.0};
 
-// the skin a scenery model most likely wears, from the names of the textures beside it (default_skin::Guess()), as SkinFile() gives it
-std::string guessedSkin(std::filesystem::path const &Model)
-{
-	auto const folder{std::filesystem::path{model_view::TextureFolder(Model)}};
-	std::vector<std::string> textures;
-	std::error_code error;
-	for (std::filesystem::directory_iterator entry{folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
-		textures.push_back(entry->path().filename().string());
-	auto const name{model_view::SceneryName(Model)};
-	auto const skin{default_skin::Guess(name + ".t3d", textures)};
-	if (skin.empty())
-		return {};
-	auto const root{model_view::DataRoot(Model)};
-	return root.has_value() ? model_view::SkinFile(*root, skin) : (folder / std::filesystem::path{skin}.filename()).generic_string();
-}
-
-// the skins of a vehicle: the materials <name>,1.mat of its folder, each as its <name>, whole
-std::vector<std::string> vehicleSkins(std::filesystem::path const &Folder)
-{
-	std::vector<std::string> skins;
-	std::error_code error;
-	for (std::filesystem::directory_iterator entry{Folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
-	{
-		if (auto const name{entry->path().filename().string()}; name.size() > 6 && name.ends_with(",1.mat"))
-			skins.push_back((Folder / name.substr(0, name.size() - 6)).generic_string());
-	}
-	std::ranges::sort(skins);
-	return skins;
-}
-
 // the skin put on the model: for a vehicle's, each of its materials <skin>,1 to <skin>,4 there are on its replaceable textures
 void applySkin(TAnimModel &Model, std::string const &Skin)
 {
@@ -85,16 +54,17 @@ void applySkin(TAnimModel &Model, std::string const &Skin)
 		~texture_path() { Global.asCurrentTexturePath = kept; }
 	} const restored;
 	Global.asCurrentTexturePath = model_view::TextureFolder(std::filesystem::path{Global.model_view});
-	std::error_code error;
-	if (false == std::filesystem::exists(Skin + ",1.mat", error))
-	{
-		Model.SkinSet(1, GfxRenderer->Fetch_Material(Skin));
-		return;
-	}
+	auto const present = [](std::string const &Material) {
+		std::error_code error;
+		return std::filesystem::exists(Global.asCurrentTexturePath + Material + ".mat", error);
+	};
+	auto const vehicle{present(Skin + ",1")};
+	// all four are set, so that none is left of the skin worn before
 	for (int index = 1; index <= 4; ++index)
 	{
-		if (auto const material{std::format("{},{}", Skin, index)}; std::filesystem::exists(material + ".mat", error))
-			Model.SkinSet(index, GfxRenderer->Fetch_Material(material));
+		auto const material{vehicle ? std::format("{},{}", Skin, index) : Skin};
+		auto const worn{vehicle ? present(material) : index == 1};
+		Model.SkinSet(index, worn ? GfxRenderer->Fetch_Material(material) : null_handle);
 	}
 }
 
@@ -142,8 +112,8 @@ void renderModelFailure(std::vector<std::string> const &Problems)
 void editor_mode::open_model_view()
 {
 	std::filesystem::path const file{Global.model_view};
-	auto const vehicle{vehicleSkins(model_view::TextureFolder(file))};
-	auto const skin{vehicle.empty() ? guessedSkin(file) : vehicle.front()};
+	auto const vehicle{model_view::VehicleSkins(file)};
+	auto const skin{vehicle.empty() ? model_view::GuessedSkin(file) : vehicle.front()};
 	// what the loading logs as errors (a file not found, a texture missing, a line it can't read) is shown with the model
 	std::vector<RecordedLog> lines;
 	TAnimModel *placed{nullptr};
@@ -162,7 +132,10 @@ void editor_mode::open_model_view()
 	}
 	choose_work_area(work_area::models);
 	ui()->ShowModelOnly();
-	if (placed == nullptr || placed->Model() == nullptr || placed->Model()->GetSMRoot() == nullptr)
+	if (placed != nullptr && placed->Model() != nullptr && placed->Model()->GetSMRoot() != nullptr)
+		m_model_view.facts = eu07m_model_panel::FactsOf(*placed->Model());
+	// a model which gives nothing to draw couldn't be read either
+	if (false == m_model_view.facts.has_value() || m_model_view.facts->triangles == 0)
 	{
 		m_model_view.failed = true;
 		ui()->set_status(format(STR_C("The model %s couldn't be read, the log says why"), data_text_to_utf8(Global.model_view).c_str()), true);
@@ -177,7 +150,6 @@ void editor_mode::open_model_view()
 	}
 	else
 	{
-		// put on whole: the text of a node would split a whole path at its colon
 		applySkin(*placed, skin);
 		m_model_view.skins = vehicle.empty() ? std::vector{skin} : vehicle;
 	}
@@ -185,9 +157,7 @@ void editor_mode::open_model_view()
 	if (auto const root{model_view::DataRoot(file)}; root.has_value())
 	{
 		m_model_view.scan = std::async(std::launch::async, [root = *root, name = model_view::SceneryName(file)]() {
-			auto skins{model_view::SceneSkins(root, name)};
-			std::ranges::transform(skins, skins.begin(), [&root](std::string const &Skin) { return model_view::SkinFile(root, Skin); });
-			return skins;
+			return model_view::SceneSkins(root, name);
 		});
 	}
 	m_node = placed;
@@ -221,22 +191,10 @@ void editor_mode::update_model_view(double const Delta)
 	{
 		if (view.model == nullptr)
 			return;
-		// a model which gives nothing to draw, a second after it was put in, couldn't be read
-		view.shown += Delta;
-		auto const facts{ui()->model_panel().Facts()};
-		if (false == facts.has_value() || facts->triangles == 0)
-		{
-			if (view.shown > settle_time && false == view.failed)
-			{
-				view.failed = true;
-				WriteLog("Editor: the model " + Global.model_view + " has nothing to draw");
-			}
-			return;
-		}
 		view.shown = 0.0;
 		view.framed = true;
-		view.centre = view.model->location() + 0.5 * (facts->low + facts->high);
-		auto const radius{std::max(0.1, 0.5 * glm::length(facts->high - facts->low))};
+		view.centre = view.model->location() + 0.5 * (view.facts->low + view.facts->high);
+		auto const radius{std::max(0.1, 0.5 * glm::length(view.facts->high - view.facts->low))};
 		auto const fovy{glm::radians(static_cast<double>(Global.FieldOfView) / std::max(0.01, static_cast<double>(Global.ZoomFactor)))};
 		view.distance = radius / std::tan(fovy * 0.5) / view_share;
 		view.turn = std::numbers::pi / 4.0;
@@ -289,7 +247,11 @@ bool editor_mode::render_model_view()
 	}
 	if (view.model == nullptr)
 		return true;
-	if (auto const facts{ui()->model_panel().Facts()}; facts.has_value())
+	// of the model as it's edited; one which can't be edited (no .t3d) has them of its loading
+	auto facts{ui()->model_panel().Facts()};
+	if (false == facts.has_value())
+		facts = view.facts;
+	if (facts.has_value())
 	{
 		auto const size{facts->high - facts->low};
 		ImGui::TextDisabled("%s", format(STR_C("%.2f x %.2f x %.2f m, %zu triangles close up"), size.x, size.z, size.y, facts->triangles).c_str());
@@ -316,8 +278,7 @@ bool editor_mode::render_model_view()
 	if (ImGui::InputTextWithHint("##ownskin", STR_C("own: a texture of the data, as a scenery names it"), view.own.data(), view.own.size(), ImGuiInputTextFlags_EnterReturnsTrue) && view.own[0] != '\0')
 	{
 		std::string const own{view.own.data()};
-		auto const root{model_view::DataRoot(std::filesystem::path{Global.model_view})};
-		view.skins.push_back(root.has_value() ? model_view::SkinFile(*root, own) : own);
+		view.skins.push_back(own);
 		view.skin = view.skins.size() - 1;
 		applySkin(*view.model, view.skins.back());
 	}

@@ -9188,6 +9188,8 @@ void editor_mode::erase_model(TAnimModel *model)
         m_node = nullptr;
         m_dragging = false;
     }
+    if (m_model_view.model == model)
+        m_model_view.model = nullptr;
     simulation::State.delete_model(model);
 }
 
