@@ -191,6 +191,18 @@ bool PrefabView::Pending() const {
 	return values != m_original;
 }
 
+std::string PrefabView::Unsaved(Document const &document) const {
+	std::string text;
+	if (Pending())
+		text += std::format("include {} {} end\n", document.ShownName(document.Prefabs().Instances()[*m_selected].file), valuesText(m_values));
+	if (false == TemplateEdited())
+		return text;
+	text += std::format("// {}\n", document.ShownName(m_template));
+	for (auto const &declaration : m_body->parameters)
+		text += std::format("// (p{}) {} {}\n", declaration.number, declaration.name, declaration.fallback.value_or(std::string{}));
+	return text + world_source_prefab_records::TemplateBytes(*m_body);
+}
+
 std::optional<ViewStatus> PrefabView::Apply(Document &document) {
 	if (false == m_selected.has_value())
 		return std::nullopt;

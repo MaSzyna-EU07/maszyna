@@ -46,6 +46,12 @@ public:
 	// whether the window may close now: with edits not saved it asks first, and says so later through CloseConfirmed()
 	bool RequestClose();
 	bool CloseConfirmed() const { return m_closeConfirmed; }
+	// everything typed and not saved, applied or not, written as text into a new file beside the document (<file>.unsaved.txt), or into the
+	// folder of temporary files where it can't be written there; its path, none where there is nothing or no place for it. for the
+	// program ending on an exception: it throws nothing
+	std::optional<std::filesystem::path> Rescue() const;
+	// writes the package as text files, as the menu does
+	void Export() { exportText(); }
 
 	Document const &CurrentDocument() const { return m_document; }
 	bool HasDocument() const { return m_opened; }
@@ -116,6 +122,9 @@ private:
 	// what the save changed on the way to the records, once after it
 	void drawSaveNotes();
 	void saveNewest();
+	// whether the text edited may be left: not while the document can't take it, which the status then says
+	bool editorDone();
+	std::string unsavedText() const;
 	void exportText();
 	void savedAnew();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on

@@ -640,6 +640,8 @@ TEST_CASE("a profile of the rails is shown as its points, edited and saved throu
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 x\n0 0 0 0 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0\n").empty());
+	// two points in one line, of which the table reads the first
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0 -0.0275 -0.149 -1 0 1\n0 0 0 1 0.5\n").empty());
 	REQUIRE(document.Edit(document.Nodes()[1], "{{0.1, -0.15}, {1, 0}, {0}},\n{{-0.03, -0.15}, {-1, 0}, {1}},\n{{-0.03, -0.1}, {0, 1}, {0.5}},\n").empty());
 	CHECK(document.ProfilePoints().size() == 3);
 	REQUIRE(document.Save() == "");

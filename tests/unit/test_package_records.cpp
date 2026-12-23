@@ -14,6 +14,7 @@
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#include "tools/package/packagecommands.h"
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagegui.h"
 #include "tools/package/packageprefabs.h"
@@ -21,6 +22,7 @@
 #include "world/worldsource.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
@@ -1164,4 +1166,102 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 		static_cast<void>(world_source_record::TakeCensus());
 		world_source_prefab::Forget();
 	}
+}
+
+TEST_CASE("a save in the newest format waits for the form, and an export for the save") {
+	RecordsScratch folder{"newestform"};
+	auto const scenery{folder.path / "scenery"};
+	fs::create_directories(scenery / "source");
+	auto const path{writeRecordsPackage(scenery / "source", false)};
+	ClickedWindow clicked;
+	auto &window{clicked.window};
+	window.Open(path / "package.eu07");
+	REQUIRE(window.CurrentDocument().Outdated());
+	auto &view{window.Records()};
+	view.Select(window.CurrentDocument(), "ev_set");
+	view.Edited().values[fieldNamed(view.Edited(), "delay")] = world_source_record::RealValue(4.0);
+	REQUIRE(view.Pending());
+	window.SaveNewest(true);
+	CHECK(window.StatusIsError());
+	CHECK(view.Pending());
+	CHECK(window.CurrentDocument().Outdated());
+	// the same with the question about the format answered later: the answer of before isn't kept
+	window.SaveNewest(false);
+	CHECK(view.Pending());
+	window.Export();
+	CHECK(window.StatusIsError());
+	auto document{window.CurrentDocument()};
+	view.Reset();
+	window.SaveNewest(true);
+	CHECK_FALSE(window.StatusIsError());
+	CHECK_FALSE(window.CurrentDocument().Outdated());
+
+	// the export is no second package of the scenery
+	window.Export();
+	CHECK_FALSE(window.StatusIsError());
+	std::string error;
+	CHECK(world_source_patch::ScenarioPackages((scenery / "").generic_string(), "include sample/map.scm end\n", error).size() == 1);
+	CHECK(error == "");
+	auto const exported{package_tool::ExportFolder(path)};
+	CHECK(exported == scenery / "exported" / "map.0a0b0c0d.eu07.scm");
+	CHECK(fs::exists(exported / "package.eu07"));
+	CHECK(package_tool::ExportFolder(folder.path / "alone.eu07") == folder.path / "alone.eu07.scm");
+}
+
+TEST_CASE("a prefab chosen in the list leaves the template edited, and a new template isn't used while it has later changes") {
+	world_source_checks::Register();
+	RecordsScratch folder{"templatekept"};
+	auto const path{writeTemplatesPackage(folder.path / "scenery", {{"cell.inc", twoEvents}}, "include cell.inc x end\ninclude cell.inc y end\n")};
+	ClickedWindow clicked;
+	auto &window{clicked.window};
+	window.Open(path / "package.eu07");
+	window.ShowPrefabs(true);
+	auto &view{window.Prefabs()};
+	view.SelectTemplate(window.CurrentDocument(), "cell.inc");
+	REQUIRE(view.EditedBody() != nullptr);
+	view.EditedBody()->parameters.front().name = "first";
+	clicked.Row("/instancelist", 1);
+	CHECK(view.Selected() == 1);
+	CHECK(view.TemplateEdited());
+	REQUIRE(view.EditedBody() != nullptr);
+	CHECK(view.EditedBody()->parameters.front().name == "first");
+	REQUIRE_FALSE(view.SaveDefinition(window.CurrentDocument())->error);
+	view.EditedBody()->parameters.front().name = "second";
+	auto document{window.CurrentDocument()};
+	CHECK(view.Repoint(document)->error);
+	REQUIRE(view.EditedBody() != nullptr);
+	CHECK(view.EditedBody()->parameters.front().name == "second");
+	CHECK_FALSE(document.Dirty());
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("what is typed and not saved is kept beside the package when the program has to end") {
+	RecordsScratch folder{"rescue"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	package_tool::Window window;
+	window.Open(path / "package.eu07");
+	CHECK_FALSE(window.Rescue().has_value());
+	auto &view{window.Records()};
+	view.Select(window.CurrentDocument(), "ev_set");
+	view.Edited().values[fieldNamed(view.Edited(), "delay")] = world_source_record::RealValue(4.5);
+	auto const kept{window.Rescue()};
+	REQUIRE(kept.has_value());
+	CHECK(kept->parent_path() == folder.path);
+	std::ifstream input{*kept, std::ios::binary};
+	std::string const text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	CHECK(text.find("event ev_set updatevalues 4.5 cell_a") != std::string::npos);
+	// another one keeps the first
+	auto const second{window.Rescue()};
+	REQUIRE(second.has_value());
+	CHECK(second != kept);
+	// a change taken by the document, not saved
+	window.ShowRecords(false);
+	window.Select(window.FindNode("run 0"));
+	window.EditText("// typed\nevent ev_new multiple 0 none endevent\n");
+	auto const third{window.Rescue()};
+	REQUIRE(third.has_value());
+	std::ifstream run{*third, std::ios::binary};
+	std::string const written{std::istreambuf_iterator<char>{run}, std::istreambuf_iterator<char>{}};
+	CHECK(written.find("event ev_new multiple 0 none endevent") != std::string::npos);
 }

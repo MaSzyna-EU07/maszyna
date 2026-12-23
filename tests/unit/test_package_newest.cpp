@@ -139,7 +139,7 @@ TEST_CASE("a package of an older version saved is of the newest one whole, and t
 		}
 		// the files replaced are kept beside the folder
 		auto backup{path};
-		backup += ".backup";
+		backup += binary ? ".format5.backup" : ".format3.backup";
 		CHECK(fs::exists(backup / "package.eu07.bak"));
 		// the game's own reader gives the same statements
 		world_source::package read;
@@ -393,4 +393,47 @@ TEST_CASE("a statement without an end word ends after its last word, though an e
 	CHECK(written(index.Records()[1]).ends_with("node -1 0 Cell_A memcell 0 0 0 t 1 2 none endmemcell"));
 	CHECK(written(index.Records()[1]).find("0 0\nnode") == std::string::npos);
 	CHECK(written(index.Records()[2]).ends_with("rotate 0 0 0"));
+}
+
+TEST_CASE("the files of a package before its version changed stay whole beside it, whatever is saved later") {
+	NewestScratch const folder{"kept"};
+	auto const path{writeOld(folder.path, true)};
+	std::vector<fs::path> const files{path / "package.eu07", regionOf(path, 0), regionOf(path, firstRegion), regionOf(path, secondRegion)};
+	std::vector<std::string> before;
+	for (auto const &file : files)
+		before.push_back(bytesOf(file));
+	{
+		package_tool::Document document;
+		REQUIRE(document.Open(path / "package.eu07").empty());
+		REQUIRE(document.SaveNewest() == "");
+	}
+	// opened again, one object changed
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07").empty());
+	REQUIRE(document.DeleteRecord(recordOf(document, "Ev_Log")) == "");
+	REQUIRE(document.Save() == "");
+	// one folder has all of them as they were
+	auto whole{0};
+	for (auto const &beside : fs::directory_iterator{folder.path}) {
+		if (beside.path() == path)
+			continue;
+		auto same{true};
+		for (std::size_t file = 0; file < files.size(); ++file) {
+			auto kept{beside.path() / files[file].lexically_relative(path)};
+			kept += ".bak";
+			same = same && bytesOf(kept) == before[file];
+		}
+		whole += same ? 1 : 0;
+	}
+	CHECK(whole == 1);
+}
+
+TEST_CASE("the name of a new file is one that isn't taken") {
+	NewestScratch const folder{"free"};
+	auto const base{folder.path / "map.eu07"};
+	CHECK(package_tool::FreePath(base, ".bak") == folder.path / "map.eu07.bak");
+	std::ofstream{folder.path / "map.eu07.bak"} << "1";
+	CHECK(package_tool::FreePath(base, ".bak") == folder.path / "map.eu07-2.bak");
+	std::ofstream{folder.path / "map.eu07-2.bak"} << "2";
+	CHECK(package_tool::FreePath(base, ".bak") == folder.path / "map.eu07-3.bak");
 }

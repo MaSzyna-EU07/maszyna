@@ -327,34 +327,6 @@ std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view c
 	return uses;
 }
 
-bool ShowBody(world_source_prefab_records::Body &body) {
-	auto const show{[](std::string &text) {
-		text = Cp1250ToUtf8(text);
-		return true;
-	}};
-	auto const cp1250{false == IsDataUtf8(world_source_prefab_records::TemplateBytes(body))};
-	// what is declared isn't in the bytes of the template: each by its own letters
-	for (auto &declaration : body.parameters) {
-		if (false == IsDataUtf8(declaration.name))
-			show(declaration.name);
-		if (declaration.fallback.has_value() && false == IsDataUtf8(*declaration.fallback))
-			show(*declaration.fallback);
-	}
-	return cp1250 && convertPieces(body, show);
-}
-
-bool Cp1250Body(world_source_prefab_records::Body &body) {
-	auto const convert{[](std::string &text) {
-		std::string bytes;
-		if (false == Utf8ToCp1250(text, bytes))
-			return false;
-		text = std::move(bytes);
-		return true;
-	}};
-	return std::ranges::all_of(body.parameters, [&convert](world_source_prefab::Declaration &declaration) { return convert(declaration.name) && (false == declaration.fallback.has_value() || convert(*declaration.fallback)); }) &&
-	       convertPieces(body, convert);
-}
-
 std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name) {
 	if (sceneryFolder.empty())
 		return "the package isn't in the folder source/ of a folder of sceneries, which the store of the prefabs is in";

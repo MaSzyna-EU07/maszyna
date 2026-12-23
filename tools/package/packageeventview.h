@@ -38,6 +38,8 @@ public:
 	void Select(Document const &document, std::string_view name);
 	// whether an event is edited but the edit isn't applied, which a save would leave out
 	bool Pending(Document const &document) const;
+	// the statement edited and not applied, empty for none
+	std::string Unsaved(Document const &document) const;
 	// the event selected (its place among Document::Events().Events()), and the form of its record
 	std::optional<std::size_t> Selected() const { return m_selected; }
 	RecordView &Form() { return m_form; }

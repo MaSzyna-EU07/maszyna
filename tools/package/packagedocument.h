@@ -103,6 +103,8 @@ bool IsUtf8(std::string_view bytes);
 // whether the bytes of a data file are its text in UTF-8, by the game's rule (data_text_to_utf8()): valid UTF-8 without a letter of
 // U+0180 to U+07FF, which two capitals of Windows-1250 in a row (D3 AF, "ÓŻ") make and the texts of the data files don't have
 bool IsDataUtf8(std::string_view bytes);
+// the path with the suffix after its name, or with a number before it (-2, -3...) where a file of that name is there
+std::filesystem::path FreePath(std::filesystem::path const &base, std::string_view suffix);
 std::string Cp1250ToUtf8(std::string_view bytes);
 // false if the text has a character Windows-1250 hasn't
 bool Utf8ToCp1250(std::string_view text, std::string &bytes);
@@ -178,6 +180,8 @@ public:
 	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
 	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdits.empty(); }
 	bool Edited(Node const &node) const;
+	// the texts edited and not saved, each run with its name ahead of it, in UTF-8
+	std::string UnsavedText() const;
 	// why an edit isn't taken, which a save waits for; empty where all are
 	std::string RefusedEdit() const { return m_refusedEdits.empty() ? std::string{} : m_refusedEdits.begin()->second; }
 	void Revert();
@@ -186,7 +190,9 @@ public:
 	// Write(). refuses while an edit isn't taken, when the file changed on the disk since it was opened, and an edit of a run the
 	// text form couldn't hold (a line of the mark of the runs, the last line end taken away). the first copy of each file replaced in
 	// the session is kept (a package's beside its folder, as <folder>.backup/<file>.bak, so that no backup is taken for a package;
-	// another file's as <file>.bak), and the files are put back when the write fails. returns the empty string on success, the reason why nothing was written otherwise
+	// another file's as <file>.bak), those of a save which changes the version apart, where no later save writes over them
+	// (<folder>.format<version>.backup, <file>.format<version>.bak), and the files are put back when the write fails. returns the empty
+	// string on success, the reason why nothing was written otherwise
 	std::string Save();
 	// the package written whole in the newest version without an edit; nothing for one which is in it
 	std::string SaveNewest();
@@ -275,6 +281,7 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
+	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();

@@ -356,7 +356,7 @@ std::string Document::DeleteEvent(std::size_t const event) {
 		auto const record{std::ranges::find_if(records, [&entry](RecordEntry const &each) { return each.source == entry.source && each.begin <= entry.statement.begin && entry.statement.end <= each.end; })};
 		if (record != records.end())
 			return DeleteRecord(static_cast<std::size_t>(record - records.begin()));
-		return replaceInPieces(entry.source, entry.statement.begin, entry.statement.end, {});
+		return replaceInRun(entry.source, entry.statement.begin, entry.statement.end, {});
 	}
 	auto text{runText(entry.source)};
 	auto const [begin, end]{lineOf(text, entry.statement.begin, entry.statement.end)};

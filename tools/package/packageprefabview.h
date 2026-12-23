@@ -46,6 +46,8 @@ public:
 	std::optional<std::size_t> Selected() const { return m_selected; }
 	// whether the template shown is edited and not saved as a new one
 	bool TemplateEdited() const { return m_body.has_value() && *m_body != m_originalBody; }
+	// the values of the instance and the template edited, not applied nor saved, empty for none
+	std::string Unsaved(Document const &document) const;
 	std::optional<ViewStatus> Apply(Document &document);
 
 	// the definitions in place of the instances, and the template whose definition is shown (the one of the name, else the first whose name holds the text)

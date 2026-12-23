@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <iostream>
@@ -47,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagegui.h"
 #include "tools/package/packagelook.h"
 #include "tools/package/packagesettings.h"
+#include "tools/package/packagetexts.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -397,6 +399,60 @@ std::string title(package_tool::Window const &window) {
 	return std::format("{}{} - eu07-package", document.Dirty() ? "* " : "", utf8(document.Path().filename()));
 }
 
+// the program ends on an exception: what it was, and where the text not saved is kept
+void tellTheEnd(std::exception const &error, std::optional<fs::path> const &kept) {
+	auto text{package_tool::Format("The program has to close: {}", error.what())};
+	if (kept.has_value())
+		text += "\n\n" + package_tool::Format("What you haven't saved is kept as text in the file {}", package_tool::PathText(*kept));
+	std::cerr << "eu07-package: " << text << std::endl;
+#ifdef _WIN32
+	if (false == environment("EU07_PACKAGE_SCREENSHOT").has_value())
+		MessageBoxW(nullptr, package_tool::PathOf(text).c_str(), L"eu07-package", MB_OK | MB_ICONERROR);
+#endif
+}
+
+// the frames of the window until it closes, or until its screenshot is written; the exit code
+int showFrames(GLFWwindow *const handle, package_tool::Window &window, package_tool::Look &look, std::optional<std::string> const &screenshot, std::optional<Pointer> const &pointer, std::vector<fs::path> &dropped) {
+	auto &io{ImGui::GetIO()};
+	auto frame{0};
+	std::string shownTitle;
+	while (false == closing(handle, window)) {
+		if (screenshot.has_value())
+			glfwPollEvents();
+		else
+			glfwWaitEventsTimeout(.5);
+		for (auto const &path : dropped)
+			window.RequestOpen(path);
+		dropped.clear();
+		ImGui_ImplGlfw_NewFrame();
+		if (pointer.has_value())
+			feed(io, *pointer, frame);
+		ImGui::NewFrame();
+		window.Draw();
+		if (window.ChosenSettings() != look.settings) {
+			look.settings = window.ChosenSettings();
+			if (auto const kept{package_tool::SettingsFile()}; false == kept.empty())
+				package_tool::WriteSettings(kept, look.settings);
+		}
+		ImGui::Render();
+		auto width{0};
+		auto height{0};
+		glfwGetFramebufferSize(handle, &width, &height);
+		render(*ImGui::GetDrawData(), width, height);
+		// a few frames first, which the layout of the tables and the scrolling settle in
+		if (screenshot.has_value() && frame >= 5 && (false == pointer.has_value() || (pointer->click ? frame == 10 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
+			return writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
+		}
+		++frame;
+		glfwSwapBuffers(handle);
+		if (auto const now{title(window)}; now != shownTitle) {
+			shownTitle = now;
+			glfwSetWindowTitle(handle, shownTitle.c_str());
+		}
+	}
+	return 0;
+}
+
 int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	if (glfwInit() == GLFW_FALSE) {
 		std::cerr << "eu07-package: the window can't be opened (GLFW)\n";
@@ -440,43 +496,14 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 			io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
 		prepareScreenshot(window);
 	}
-	auto frame{0};
-	std::string shownTitle;
 	auto result{0};
-	while (false == closing(handle, window)) {
-		if (screenshot.has_value())
-			glfwPollEvents();
-		else
-			glfwWaitEventsTimeout(.5);
-		for (auto const &path : dropped)
-			window.RequestOpen(path);
-		dropped.clear();
-		ImGui_ImplGlfw_NewFrame();
-		if (pointer.has_value())
-			feed(io, *pointer, frame);
-		ImGui::NewFrame();
-		window.Draw();
-		if (window.ChosenSettings() != look.settings) {
-			look.settings = window.ChosenSettings();
-			if (auto const kept{package_tool::SettingsFile()}; false == kept.empty())
-				package_tool::WriteSettings(kept, look.settings);
-		}
-		ImGui::Render();
-		auto width{0};
-		auto height{0};
-		glfwGetFramebufferSize(handle, &width, &height);
-		render(*ImGui::GetDrawData(), width, height);
-		// a few frames first, which the layout of the tables and the scrolling settle in
-		if (screenshot.has_value() && frame >= 5 && (false == pointer.has_value() || (pointer->click ? frame == 10 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
-			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
-			break;
-		}
-		++frame;
-		glfwSwapBuffers(handle);
-		if (auto const now{title(window)}; now != shownTitle) {
-			shownTitle = now;
-			glfwSetWindowTitle(handle, shownTitle.c_str());
-		}
+	try {
+		result = showFrames(handle, window, look, screenshot, pointer, dropped);
+	}
+	catch (std::exception const &error) {
+		// the frame is left half drawn: nothing goes on from here, but what was typed is kept
+		tellTheEnd(error, window.Rescue());
+		return 1;
 	}
 	glDeleteTextures(1, &font);
 	ImGui_ImplGlfw_Shutdown();

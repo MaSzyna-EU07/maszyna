@@ -182,6 +182,12 @@ void EventView::followForm(Document const &document) {
 	}
 }
 
+std::string EventView::Unsaved(Document const &document) const {
+	if (m_form.Pending())
+		return m_form.Unsaved();
+	return Pending(document) ? m_buffer : std::string{};
+}
+
 std::optional<ViewStatus> EventView::ApplyPending(Document &document) {
 	if (false == m_form.Pending())
 		return Apply(document);

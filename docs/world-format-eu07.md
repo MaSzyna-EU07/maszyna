@@ -2200,7 +2200,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   without a letter of U+0180 to U+07FF, which two capitals of Windows-1250 in a row make ("ÓŻ" is `D3 AF`). The files are written through a file beside them renamed over them. The first copy
   of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
   so that a repository keeping the folders whole doesn't take them along, each as `<file>.bak`, so that the editor doesn't take the
-  backup for a package), the others beside them (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  backup for a package), the others beside them (`.bak`). A save which changes the version keeps the files as they were in names of
+  their own (`<folder>.format<version>.backup`, `<file>.format<version>.bak`), which no later save writes over. And when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
   (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
   it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
   `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
