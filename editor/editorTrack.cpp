@@ -1133,10 +1133,9 @@ std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Sel
 						auto const distance{glm::distance(point, Position)};
 						if (distance > Radius)
 							continue;
-						if (std::any_of(result.begin(), result.end(), [&](snap_target const &Found) { return Found.track == other && Found.point == point_ref{i, kind}; }))
+						if (std::ranges::any_of(result, [&](snap_target const &Found) { return Found.track == other && Found.point == point_ref{i, kind}; }))
 							continue;
-						auto const connections{connected_points(*other, point)};
-						if (std::any_of(connections.begin(), connections.end(), [&](auto const &Connection) { return false == excluded(Connection.first); }))
+						if (auto const connections{connected_points(*other, point)}; std::ranges::any_of(connections, [&](auto const &Connection) { return false == excluded(Connection.first); }))
 							continue;
 
 						glm::dvec3 direction;
@@ -1747,7 +1746,7 @@ editor_track::straight editor_track::find_straight(TTrack &Track, straight_toler
 		{
 			auto const &exit{current->m_paths[path].points[atend ? segment_data::point::end : segment_data::point::start]};
 			auto *next{neighbour_at(*current, path, atend)};
-			if (std::any_of(run.begin(), run.end(), [&](auto const &Member) { return Member.first == next; }))
+			if (std::ranges::any_of(run, [&](auto const &Member) { return Member.first == next; }))
 				break;
 			auto const nextpath{accepts(next, exit)};
 			if (nextpath < 0)
@@ -2007,7 +2006,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 	}
 	if (arcs.size() >= 2 && Curve.reversals == 0)
 	{
-		auto const [low, high]{std::minmax_element(arcs.begin(), arcs.end(), [](curve::arc_part const &A, curve::arc_part const &B) { return A.radius < B.radius; })};
+		auto const [low, high]{std::ranges::minmax_element(arcs, [](curve::arc_part const &A, curve::arc_part const &B) { return A.radius < B.radius; })};
 		if (high->radius - low->radius > 0.1 * low->radius)
 		{
 			Curve.compound = true;
@@ -2278,7 +2277,7 @@ editor_track::straight_run editor_track::straight_beyond(chain const &Chain, boo
 		std::string reason;
 		if (current->eType != tt_Normal || current->m_editorremoved || false == can_edit_geometry(*current, reason))
 			break;
-		if (std::find(Chain.tracks.begin(), Chain.tracks.end(), current) != Chain.tracks.end() || std::find(run.tracks.begin(), run.tracks.end(), current) != run.tracks.end())
+		if (std::ranges::find(Chain.tracks, current) != Chain.tracks.end() || std::ranges::find(run.tracks, current) != run.tracks.end())
 			break;
 		auto const &path{current->m_paths.front()};
 		if (false == plan_straight(path, Tolerance))
@@ -2551,7 +2550,7 @@ editor_track::route editor_track::run_route(TTrack &Track, double const Maximum,
 				if (std::get<1>(candidate) == main_of(*std::get<0>(candidate)))
 					chosen = candidate;
 			auto *track{std::get<0>(chosen)};
-			if (track == &Track || std::any_of(nodes.begin(), nodes.end(), [&](route_node const &Other) { return std::get<0>(Other) == track; }))
+			if (track == &Track || std::ranges::any_of(nodes, [&](route_node const &Other) { return std::get<0>(Other) == track; }))
 				break;
 			nodes.push_back(chosen);
 			length += bezier(track->m_paths[std::get<1>(chosen)]).plan_length(8);
@@ -2563,7 +2562,7 @@ editor_track::route editor_track::run_route(TTrack &Track, double const Maximum,
 	auto const ahead{walk({&Track, own, true})};
 	auto const behind{walk({&Track, own, false})};
 	for (auto node = behind.rbegin(); node != behind.rend(); ++node)
-		if (std::none_of(ahead.begin(), ahead.end(), [&](route_node const &Other) { return std::get<0>(Other) == std::get<0>(*node); }))
+		if (std::ranges::none_of(ahead, [&](route_node const &Other) { return std::get<0>(Other) == std::get<0>(*node); }))
 			result.spans.emplace_back(std::get<0>(*node), std::get<1>(*node), false == std::get<2>(*node));
 	result.spans.emplace_back(&Track, own, true);
 	for (auto const &[track, path, forward] : ahead)
@@ -2659,7 +2658,7 @@ auto interpolate(std::vector<editor_track::route_sample> const &Samples, double 
 {
 	if (Samples.empty())
 		return {};
-	auto const next{std::lower_bound(Samples.begin(), Samples.end(), Chainage, [](editor_track::route_sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const next{std::ranges::lower_bound(Samples, Chainage, {}, &editor_track::route_sample::chainage)};
 	if (next == Samples.begin())
 		return Get(Samples.front());
 	if (next == Samples.end())
@@ -2831,7 +2830,7 @@ std::vector<editor_track::height_gap> editor_track::apply_profile(route &Route, 
 {
 	double constexpr margin{0.25};
 	auto const remember = [&](TTrack *Track) {
-		if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == Track; }) && std::find(Created.begin(), Created.end(), Track) == Created.end())
+		if (std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == Track; }) && std::ranges::find(Created, Track) == Created.end())
 			States.emplace_back(Track, capture(*Track));
 	};
 	// the parameter of the split at a distance along the path in the plan, as split_path takes it: a straight is the cubic with
@@ -2898,9 +2897,9 @@ std::vector<editor_track::height_gap> editor_track::apply_profile(route &Route, 
 		else
 		{
 			std::vector<TTrack *> order;
-			for (auto cut = cuts.begin(); cut != cuts.end(); ++cut)
+			for (auto const cut : cuts)
 			{
-				auto const t{parameter(*span.track, span.to - *cut)};
+				auto const t{parameter(*span.track, span.to - cut)};
 				auto *created{split_path(*span.track, t, next_name())};
 				if (created == nullptr)
 					continue;
@@ -2970,7 +2969,7 @@ std::vector<editor_track::height_gap> editor_track::apply_profile(route &Route, 
 			for (auto const atend : {false, true})
 			{
 				auto *neighbour{neighbour_at(*span.track, i, atend)};
-				if (neighbour != nullptr && false == on_route(neighbour) && std::none_of(joints.begin(), joints.end(), [&](joint const &Joint) { return Joint.track == span.track && Joint.neighbour == neighbour; }))
+				if (neighbour != nullptr && false == on_route(neighbour) && std::ranges::none_of(joints, [&](joint const &Joint) { return Joint.track == span.track && Joint.neighbour == neighbour; }))
 					joints.emplace_back(span.track, i, atend, neighbour);
 			}
 			if (i == span.path)
@@ -3682,7 +3681,7 @@ void editor_track::move_straight(straight const &Line, glm::dvec3 const &Start, 
 			for (auto const atend : {false, true})
 			{
 				auto *neighbour{neighbour_at(*track, i, atend)};
-				if (neighbour == nullptr || member(neighbour) || std::find(moved.begin(), moved.end(), neighbour) != moved.end())
+				if (neighbour == nullptr || member(neighbour) || std::ranges::find(moved, neighbour) != moved.end())
 					continue;
 				moved.push_back(neighbour);
 				for (auto const &[from, to] : joints)
@@ -3727,7 +3726,7 @@ std::vector<TTrack *> editor_track::relay(chain const &Chain, std::vector<segmen
 	// each path of the chain keeps the stretch of the ground it had, where the pieces were cut at its joints: its events and its
 	// track circuit stay where they were, not handed on along the line
 	auto const along{Intervals != nullptr && Intervals->size() == Pieces.size() && Intervals->front() == 0 && Intervals->back() + 1 == count &&
-	                 std::adjacent_find(Intervals->begin(), Intervals->end(), [](std::size_t const A, std::size_t const B) { return B < A || B > A + 1; }) == Intervals->end()};
+	                 std::ranges::adjacent_find(*Intervals, [](std::size_t const A, std::size_t const B) { return B < A || B > A + 1; }) == Intervals->end()};
 	std::vector<TTrack *> tracks;
 	std::size_t previous{count};
 	for (std::size_t i = 0; i < Pieces.size(); ++i)

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <cmath>
 #include <limits>
@@ -620,7 +621,7 @@ std::optional<hit> project(record const &Entry, std::size_t const Index, glm::dv
 			return std::nullopt;
 	}
 	auto const &elements{entry.result.elements};
-	auto const found{std::upper_bound(elements.begin(), elements.end(), chainage, [](double const Value, alignment::element const &E) { return Value < E.chainage; })};
+	auto const found{std::ranges::upper_bound(elements, chainage, {}, &alignment::element::chainage)};
 	return hit{static_cast<int>(Index), static_cast<int>(std::max<std::ptrdiff_t>(0, std::distance(elements.begin(), found) - 1)), chainage, offset};
 }
 
@@ -633,10 +634,8 @@ bool lies_along(record const &Entry, segment_data const &Path)
 {
 	geometry::bezier const curve{Path};
 	auto const reach{tolerance + approximation(curve)};
-	for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-		if (false == project(Entry, 0, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance).has_value())
-			return false;
-	return true;
+	static constexpr std::array places{0.0, 0.25, 0.5, 0.75, 1.0};
+	return std::ranges::all_of(places, [&Entry, &curve, reach](double const T) { return project(Entry, 0, plan_of(curve.point(T)), T == 0.25 || T == 0.75 ? reach : tolerance).has_value(); });
 }
 
 bool lies_along(record const &Entry, TTrack const &Track)
@@ -933,7 +932,7 @@ int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 				auto known{gaps.find(r)};
 				if (known == gaps.end())
 					known = gaps.try_emplace(r, bare(r)).first;
-				if (std::none_of(known->second.begin(), known->second.end(), [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
+				if (std::ranges::none_of(known->second, [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
 					continue;
 				Departure = found->offset;
 				result = found->record;

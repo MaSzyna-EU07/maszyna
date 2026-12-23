@@ -1957,14 +1957,9 @@ bool isEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> co
 	auto const &a{Outline[Prev]};
 	auto const &b{Outline[Curr]};
 	auto const &c{Outline[Next]};
-	for (auto const other : Ring)
-	{
-		if (other == Prev || other == Curr || other == Next)
-			continue;
-		if (insideTriangle(Outline[other], a, b, c))
-			return false;
-	}
-	return true;
+	return std::ranges::none_of(Ring, [&Outline, &a, &b, &c, Prev, Curr, Next](std::uint32_t const Other) {
+		return Other != Prev && Other != Curr && Other != Next && insideTriangle(Outline[Other], a, b, c);
+	});
 }
 
 // clips the first ear off the ring into the result; false when there is none

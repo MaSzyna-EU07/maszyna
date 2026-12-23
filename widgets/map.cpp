@@ -991,9 +991,9 @@ void ui::vehicle_click_window::render_content()
 		ImGui::SameLine();
 		if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
 		{
-			for (size_t i = 0; i < possible_commands.size(); i++)
-				if (ImGui::Selectable(possible_commands[i].c_str(), false))
-					memcpy(command_buf.data(), possible_commands[i].c_str(), possible_commands[i].size() + 1);
+			for (auto const &command : possible_commands)
+				if (ImGui::Selectable(command.c_str(), false))
+					memcpy(command_buf.data(), command.c_str(), command.size() + 1);
 			ImGui::EndCombo();
 		}
 

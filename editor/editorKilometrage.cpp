@@ -981,7 +981,7 @@ double km_on(axis const &Axis, double const Chainage)
 		return lower(anchors.front()) - growth * (anchors.front().chainage - Chainage) / 1000.0;
 	if (Chainage >= anchors.back().chainage)
 		return higher(anchors.back()) + growth * (Chainage - anchors.back().chainage) / 1000.0;
-	auto const next{std::upper_bound(anchors.begin(), anchors.end(), Chainage, [](double const Value, axis::anchor const &Anchor) { return Value < Anchor.chainage; })};
+	auto const next{std::ranges::upper_bound(anchors, Chainage, {}, &axis::anchor::chainage)};
 	auto const &to{*next};
 	auto const &from{*std::prev(next)};
 	auto const span{to.chainage - from.chainage};

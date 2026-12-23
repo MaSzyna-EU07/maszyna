@@ -1481,10 +1481,7 @@ bool terrain_streamer::owns(gfx::geometry_handle const &Geometry) const
 		return false;
 	if (m_slotofgeometry.contains(geometry_key(Geometry)))
 		return true;
-	for (auto const &water : m_watershapes)
-		if (water.geometry.bank == Geometry.bank && water.geometry.chunk == Geometry.chunk)
-			return true;
-	return false;
+	return std::ranges::any_of(m_watershapes, [&Geometry](water_shape const &Water) { return Water.geometry.bank == Geometry.bank && Water.geometry.chunk == Geometry.chunk; });
 }
 
 bool terrain_streamer::in_walk(chunk_key const &Key) const
