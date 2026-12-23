@@ -126,9 +126,10 @@
   still changed: "q1" "" "d1" "lane" "hidden"
 ==== road
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 291 bytes
   file sub.scm, before the save 93 bytes
   edit root.scn [0, 43) node of "changed" 0 "node -1 0 changed road 1.500 0.250 1.125 1.500 0.250 11.125 endroad"
@@ -185,7 +186,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -206,9 +208,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 273 bytes
   file sub.scm, before the save 147 bytes
   edit root.scn [204, 272) node of "new1" 0 "node -1 0 new1 road 100.500 1.250 2.125 100.500 1.250 12.125 endroad"
@@ -246,9 +249,10 @@
   still changed: "q1" "" "d1"
 ==== sweep
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 403 bytes
   file sub.scm, before the save 149 bytes
   edit root.scn [0, 71) node of "changed" 0 "node -1 0 changed sweep piece 1.000 0.000 1.000 1.000 0.000 11.000 piece 1.500 0.250 11.125 1.500 0.250 21.125 endsweep"
@@ -305,7 +309,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -326,9 +331,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 361 bytes
   file sub.scm, before the save 207 bytes
   edit root.scn [284, 360) node of "new1" 0 "node -1 0 new1 sweep piece 100.500 1.250 2.125 100.500 1.250 12.125 endsweep"
@@ -366,9 +372,10 @@
   still changed: "q1" "" "d1"
 ==== junction
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 375 bytes
   file sub.scm, before the save 135 bytes
   edit root.scn [0, 64) node of "changed" 0 "node -1 0 changed junction 1.000 0.000 1.000 arm 1.000 0.000 2.000 arm 1.500 0.250 3.125 endjunction"
@@ -425,7 +432,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -446,9 +454,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 338 bytes
   file sub.scm, before the save 191 bytes
   edit root.scn [258, 337) node of "new1" 0 "node -1 0 new1 junction 100.000 1.000 2.000 arm 100.500 1.250 2.125 endjunction"
@@ -486,9 +495,10 @@
   still changed: "q1" "" "d1"
 ==== crossing
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 295 bytes
   file sub.scm, before the save 95 bytes
   edit root.scn [0, 44) node of "changed" 0 "node -1 0 changed crossing 1.500 0.250 1.125 endcrossing"
@@ -545,7 +555,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -566,9 +577,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 250 bytes
   file sub.scm, before the save 123 bytes
   edit root.scn [194, 249) node of "new1" 0 "node -1 0 new1 crossing 100.500 1.250 2.125 endcrossing"
@@ -606,9 +618,10 @@
   still changed: "q1" "" "d1"
 ==== trackpoint
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 311 bytes
   file sub.scm, before the save 103 bytes
   edit root.scn [0, 48) node of "changed" 0 "node -1 0 changed trackpoint 1.500 0.250 1.125 endtrackpoint"
@@ -665,7 +678,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -686,9 +700,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 262 bytes
   file sub.scm, before the save 131 bytes
   edit root.scn [202, 261) node of "new1" 0 "node -1 0 new1 trackpoint 100.500 1.250 2.125 endtrackpoint"
@@ -726,9 +741,10 @@
   still changed: "q1" "" "d1"
 ==== powerline
 -- save: changed
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 335 bytes
   file sub.scm, before the save 115 bytes
   edit root.scn [0, 54) node of "changed" 0 "node -1 0 changed powerline 1.000 9.000 1.000 1.500 9.250 101.125 endpowerline"
@@ -785,7 +801,8 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1" "i1" "new4" "new5"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   dropped.scm as it was
   params.scm as it was
   params2.scm as it was
@@ -806,9 +823,10 @@
   sources: 9 good, 0 bad
   still changed: "q1" "" "d1"
 -- save: changed again
-  saved: Saved: root.scn, sub.scm
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 3, q1, q2, (no name)
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 3 changed nodes not saved, their files are included with parameters or more than once: q1, q2, (no name)
   file root.scn, before the save 284 bytes
   file sub.scm, before the save 147 bytes
   edit root.scn [226, 283) node of "new1" 0 "node -1 0 new1 powerline 100.500 1.250 2.125 endpowerline"

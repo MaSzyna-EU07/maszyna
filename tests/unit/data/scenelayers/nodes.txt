@@ -22,10 +22,11 @@
   sources: 18 good, 0 bad
   still changed:
 -- save: changed
-  saved: Saved: root.scn, sub.scm, placed.scm
+  saved: Saved: root.scn, sub.scm, placed.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 2, q1, w1
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
   log: Scenery save: file "placed.scm" updated
+  log: Scenery save: 2 changed nodes not saved, their files are included with parameters or more than once: q1, w1
   file root.scn, before the save 860 bytes
   file sub.scm, before the save 94 bytes
   file placed.scm, before the save 106 bytes
@@ -131,7 +132,8 @@
   sources: 19 good, 0 bad
   still changed: "c1"
 -- save: nothing more
-  saved: No changes to save
+  saved: Changed nodes left unsaved (their files are included with parameters or more than once): 2, q1, w1
+  log: Scenery save: 2 changed nodes not saved, their files are included with parameters or more than once: q1, w1
   lamp.inc as it was
   params.scm as it was
   placed.scm as it was
@@ -156,10 +158,11 @@
   sources: 19 good, 0 bad
   still changed: "c1"
 -- save: moved again
-  saved: Saved: root.scn, sub.scm, placed.scm
+  saved: Saved: root.scn, sub.scm, placed.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 2, q1, w1
   log: Scenery save: file "root.scn" updated
   log: Scenery save: file "sub.scm" updated
   log: Scenery save: file "placed.scm" updated
+  log: Scenery save: 2 changed nodes not saved, their files are included with parameters or more than once: q1, w1
   file root.scn, before the save 847 bytes
   file sub.scm, before the save 201 bytes
   file placed.scm, before the save 226 bytes
