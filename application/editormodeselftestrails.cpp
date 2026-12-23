@@ -376,10 +376,10 @@ int dump_track_rails(std::ofstream &output, TTrack const *track)
 	chunks += dump_chunks(output, track, track->Geometry2, track->eType == tt_Switch ? "rails2" : "bed", 's');
 	chunks += dump_chunks(output, track, track->GeometryCut1, "cut1", 't');
 	chunks += dump_chunks(output, track, track->GeometryCut2, "cut2", 't');
-	for (std::size_t i = 0; i < track->GeometryTreads.size(); ++i)
+	for (auto const &tread : track->GeometryTreads)
 	{
-		chunks += dump_chunks(output, track, track->GeometryTreads[i].geometry, "tread", 's');
-		chunks += dump_chunks(output, track, track->GeometryTreads[i].cuts, "treadcut", 't');
+		chunks += dump_chunks(output, track, tread.geometry, "tread", 's');
+		chunks += dump_chunks(output, track, tread.cuts, "treadcut", 't');
 	}
 	return chunks;
 }
@@ -928,10 +928,8 @@ bool covers(space_rail const &Rail, double const D, double const L, double const
 // the parts near an obtuse crossing of either rail are designed to meet
 bool obtuse_near(space_piece const &Part, double const S)
 {
-	for (auto const *cut : {Part.before, Part.after})
-		if (cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3)
-			return true;
-	return false;
+	std::array const cuts{Part.before, Part.after};
+	return std::ranges::any_of(cuts, [S](auto const *cut) { return cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3; });
 }
 
 bool obtuse_at(space_rail const &Rail, double const D)

@@ -719,7 +719,8 @@ void lead_cant(std::vector<segment_data> &Pieces, double const Roll, double cons
 			reach += lengths.back();
 	}
 	auto along{0.0};
-	for (std::size_t i = 0; i < Pieces.size() && along < reach; ++i)
+	std::size_t i{0};
+	while (i < Pieces.size() && along < reach)
 	{
 		auto &piece{Pieces[From_start ? i : Pieces.size() - 1 - i]};
 		auto const nearer{difference * (1.0 - along / reach)};
@@ -727,6 +728,7 @@ void lead_cant(std::vector<segment_data> &Pieces, double const Roll, double cons
 		auto const further{difference * (1.0 - std::min(along / reach, 1.0))};
 		piece.rolls[From_start ? 0 : 1] += static_cast<float>(nearer);
 		piece.rolls[From_start ? 1 : 0] += static_cast<float>(further);
+		++i;
 	}
 }
 

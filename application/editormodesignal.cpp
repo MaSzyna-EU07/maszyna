@@ -2112,8 +2112,12 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	auto const taken = [&](std::string const &Name) {
 		return std::ranges::any_of(tool.standing, [&](signal_standing const &Standing) { return ToLower(Standing.name) == ToLower(Name); });
 	};
-	for (int guard = 0; taken(name) && guard < 1000; ++guard)
+	int guard{0};
+	while (taken(name) && guard < 1000)
+	{
 		name = signal_next_name(name);
+		++guard;
+	}
 	auto const file{signal_variant(Template, Spot)};
 	template_item item;
 	item.file = file;
@@ -2183,9 +2187,13 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		bool carries{false};
-		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &carriedEvent : editor_track::events(*track, list))
-				carries = carries || ToLower(carriedEvent.first) == name;
+		int checked{0};
+		while (checked < 6 && false == carries)
+		{
+			for (auto const &[event, target] : editor_track::events(*track, checked))
+				carries = carries || ToLower(event) == name;
+			++checked;
+		}
 		if (false == carries)
 			continue;
 		if (std::ranges::none_of(States, [&](auto const &State) { return State.first == track; }))

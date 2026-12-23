@@ -2086,20 +2086,14 @@ namespace
 // whether a point of the track is seen within the box on the screen
 bool seen_in_box(screen_projection const &projection, TTrack const &Track, glm::vec2 const &low, glm::vec2 const &high)
 {
-	bool inside{false};
 	for (auto const &path : Track.m_paths)
 	{
 		bezier const curve{path};
-		for (int k = 0; k <= 8 && false == inside; ++k)
-		{
-			ImVec2 screen;
-			if (projection.project(curve.point(k / 8.0), screen))
-				inside = screen.x >= low.x && screen.x <= high.x && screen.y >= low.y && screen.y <= high.y;
-		}
-		if (inside)
-			break;
+		for (int k = 0; k <= 8; ++k)
+			if (ImVec2 screen; projection.project(curve.point(k / 8.0), screen) && screen.x >= low.x && screen.x <= high.x && screen.y >= low.y && screen.y <= high.y)
+				return true;
 	}
-	return inside;
+	return false;
 }
 } // namespace
 

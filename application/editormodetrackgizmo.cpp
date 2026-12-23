@@ -378,10 +378,14 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
 	std::vector members{Connection.first};
-	for (std::size_t k = 0; k < members.size(); ++k)
+	std::size_t k{0};
+	while (k < members.size())
+	{
 		for (auto *next : editor_track::neighbours(*members[k]))
 			if (Movable(next) && std::ranges::find(members, next) == members.end())
 				members.push_back(next);
+		++k;
+	}
 	for (auto *member : members)
 	{
 		link.cluster.emplace_back(member, std::vector<segment_data>{});

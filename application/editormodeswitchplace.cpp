@@ -1221,12 +1221,11 @@ namespace
 // a zone of the curve broken at the cut, unless a joint is near there
 void cut_zone(std::vector<std::pair<double, double>> &zones, double const cut)
 {
-	for (std::size_t i = 0; i < zones.size(); ++i)
-		if (cut > (i > 0 ? zones[i - 1].first : 0.0) + 0.05 && cut < zones[i].first - 0.05)
-		{
-			zones.insert(zones.begin() + i, {cut, zones[i].second});
-			break;
-		}
+	std::size_t i{0};
+	while (i < zones.size() && false == (cut > (i > 0 ? zones[i - 1].first : 0.0) + 0.05 && cut < zones[i].first - 0.05))
+		++i;
+	if (i < zones.size())
+		zones.insert(zones.begin() + i, {cut, zones[i].second});
 }
 
 // the radii along the slip curve, each with the distance it goes to
@@ -1335,8 +1334,12 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 		prefix = "editor_dkp";
 	if (false == base.empty() && taken(base))
 		base.clear();
-	for (int i = 1; base.empty() || taken(base); ++i)
-		base = std::format("{}{}", prefix, i);
+	int number{1};
+	while (base.empty() || taken(base))
+	{
+		base = std::format("{}{}", prefix, number);
+		++number;
+	}
 	std::vector<TTrack *> parts;
 	if (Type == "Skrz")
 	{

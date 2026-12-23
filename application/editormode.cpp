@@ -4050,11 +4050,10 @@ namespace
     // the layer of the scenery file listed under the name, null_handle for none
     scene::layer_handle layer_of_file(std::string_view const file)
     {
-        scene::layer_handle target{null_handle};
-        for (std::size_t layer = 1; layer <= scene::Layers.size() && target == null_handle; ++layer)
+        for (std::size_t layer = 1; layer <= scene::Layers.size(); ++layer)
             if (scene::Layers.listed(static_cast<scene::layer_handle>(layer)) && same_catenary_file(scene::Layers.layer(static_cast<scene::layer_handle>(layer)).name, file))
-                target = static_cast<scene::layer_handle>(layer);
-        return target;
+                return static_cast<scene::layer_handle>(layer);
+        return null_handle;
     }
 } // namespace
 
@@ -5482,10 +5481,7 @@ void editor_mode::update_wms_layers()
 {
     auto const &stored{EditorSettings.wms_layers()};
     // a layer added or removed: the ones of the view made again, as the settings have them
-    auto same{m_wms.size() == stored.size()};
-    for (std::size_t i = 0; same && i < stored.size(); ++i)
-        same = m_wms[i]->settings().service == stored[i].url && m_wms[i]->settings().layers == stored[i].layers;
-    if (false == same)
+    if (false == std::ranges::equal(m_wms, stored, [](auto const &Layer, auto const &Entry) { return Layer->settings().service == Entry.url && Layer->settings().layers == Entry.layers; }))
     {
         for (auto const &layer : m_wms)
         {
