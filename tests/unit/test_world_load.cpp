@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -216,36 +217,42 @@ world_load::Reader cellReader(std::uint32_t const Tag) {
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
 }
 
-// the definition the package of the test names for the template tpl/cell.inc
-std::optional<std::uint64_t> &templateName() {
-	static std::optional<std::uint64_t> name;
-	return name;
+// the definitions the tests made, by the files of their templates as the directives name them
+std::map<std::string, std::uint64_t> &definitionsMade() {
+	static std::map<std::string, std::uint64_t> made;
+	return made;
 }
 
-std::optional<std::uint64_t> templateMade(std::string const &file) {
-	return file == "tpl/cell.inc" ? templateName() : std::nullopt;
+std::optional<std::uint64_t> definitionMade(std::string const &file) {
+	auto const found{definitionsMade().find(file)};
+	return found != definitionsMade().end() ? std::optional{found->second} : std::nullopt;
 }
 
-// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
-// instance of it: the folder of the package
-std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run) {
+// the template on the disk of the scenery folder, and its definition of records in the store, the templates it includes made before
+void storeDefinition(test::scratch_folder const &Folder, std::string const &File, std::string const &Template) {
 	world_source_checks::Register();
-	static_cast<void>(Folder.write("scenery/tpl/cell.inc", Template));
+	static_cast<void>(Folder.write("scenery/" + File, Template));
 	world_source_prefab::Definition definition;
-	REQUIRE(world_source_prefab::MakeDefinition(Template, nullptr, definition).empty());
+	REQUIRE(world_source_prefab::MakeDefinition(Template, &definitionMade, definition).empty());
 	REQUIRE(world_source_prefab_records::ToRecords(definition));
 	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 	auto const name{world_source_prefab::Name(definition)};
 	auto const store{world_source_prefab::StoreName(Folder.path("scenery/"), name)};
 	static_cast<void>(Folder.write(store.substr(Folder.path().size()), world_source_prefab::Pack(definition)));
+	definitionsMade()[File] = name;
+}
+
+// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
+// instance of it: the folder of the package
+std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run) {
+	storeDefinition(Folder, "tpl/cell.inc", Template);
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
 	package.runs.emplace_back(0, Run, false, "map/a.scm");
 	package.binary = true;
-	templateName() = name;
-	world_source_prefab::MakeDefinitions(&templateMade);
+	world_source_prefab::MakeDefinitions(&definitionMade);
 	world_source_record::MakeRecords(true);
 	auto const written{world_source::write(Folder.path("package"), package)};
 	world_source_record::MakeRecords(false);
@@ -376,4 +383,17 @@ TEST_CASE("an include goes the text way, with the reason, where its file is on t
 	Global.bLoadTraction = traction;
 	REQUIRE(left != nullptr);
 	CHECK(left->Kind() == "left out");
+}
+
+TEST_CASE("an instance of a template which includes another is made of the records of both definitions") {
+	test::scratch_folder const folder{"world_load_instance_nested"};
+	definitionsMade().clear();
+	storeDefinition(folder, "tpl/inner.inc", "node -1 0 (p1) memcell 0 0 0 inner 1 2 none endmemcell\n");
+	auto const package{writeInstancePackage(folder, "include tpl/inner.inc (p1)_in end\nnode -1 0 (p1) memcell 0 0 0 outer 1 2 none endmemcell\n",
+	                                         "include tpl/cell.inc x end\n")};
+	CHECK(readInstances(folder, package) == std::vector<bool>{false});
+	auto const &cells{cellsRead().cells};
+	REQUIRE(cells.size() == 2);
+	CHECK(cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x_in memcell 0 0 0 inner 1 2 none endmemcell").values);
+	CHECK(cells[1].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x memcell 0 0 0 outer 1 2 none endmemcell").values);
 }

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
@@ -139,6 +140,8 @@ struct body_piece {
 // file isn't of records alone, its instances or includes then going the text way
 struct included_body {
 	std::vector<body_piece> pieces;
+	// of a definition, the definitions of the templates it includes, by their files as its include directives name them
+	std::vector<world_source_prefab::Nested> nested;
 	bool slots{false};
 	std::uint64_t source{0};
 	std::string refusal;
@@ -232,6 +235,7 @@ std::shared_ptr<included_body const> readDefinition(std::string const &file, std
 	else
 		body->refusal = piecesOf(pieces, *body);
 	body->source = read.source;
+	body->nested = std::move(read.nested);
 	return body;
 }
 
@@ -335,6 +339,32 @@ int &includeDepth() {
 
 std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const &instance, Origin const &where, std::string &reason);
 
+// the word the parser puts for a parameter the include doesn't give: none; (pN) as written where it gives none at all
+using missing_word = std::string (*)(std::uint32_t);
+missing_word missingOf(std::span<std::string const> const parameters) {
+	if (parameters.empty())
+		return nullptr;
+	return [](std::uint32_t) { return std::string{"none"}; };
+}
+
+// an include record of the body of a definition which names a template the definition includes: its instance of the definition of that
+// template, the parameters of the include put into the slots of its own
+std::optional<world_source_prefab::Instance> nestedInstance(body_piece const &piece, included_body const &body, std::span<std::string const> const parameters) {
+	if (piece.tag != world_source_scenario::include_tag || piece.form != 0 || body.nested.empty())
+		return std::nullopt;
+	Fields values{piece.values, parameters, missingOf(parameters)};
+	world_source_prefab::Instance instance;
+	instance.file = values.Text();
+	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
+		instance.parameters.emplace_back(values.Text());
+	auto const name{world_source_prefab::TextUseName(instance.file)};
+	auto const found{std::ranges::find_if(body.nested, [&name](world_source_prefab::Nested const &nested) { return world_source_prefab::TextUseName(nested.file) == name; })};
+	if (values.Failed() || found == body.nested.end())
+		return std::nullopt;
+	instance.definition = found->definition;
+	return instance;
+}
+
 // the statement of a record of an included file, read with the values of the parameters of the include in its slots; none where its type
 // has no reader, or the reader doesn't take it (Reason: why)
 std::unique_ptr<Statement> readIncludedRecord(body_piece const &piece, std::span<std::string const> const parameters, Origin const &inside, std::string &reason) {
@@ -348,9 +378,7 @@ std::unique_ptr<Statement> readIncludedRecord(body_piece const &piece, std::span
 		reason = std::format("a statement of the type {}, which has no reader", type->name);
 		return nullptr;
 	}
-	// a parameter the include doesn't give: none, as the parser puts it; (pN) as written where it gives none at all
-	auto *const missing{parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
-	Fields values{piece.values, parameters, missing};
+	Fields values{piece.values, parameters, missingOf(parameters)};
 	auto statement{reader(piece.form, piece.version, values, inside)};
 	if (statement == nullptr || values.Failed()) {
 		reason = values.Refusal().empty() ? std::format("a statement of the type {} its reader doesn't take", type->name) : values.Refusal();
@@ -383,6 +411,8 @@ std::string readIncluded(included_body const &body, std::span<std::string const>
 		std::unique_ptr<Statement> statement;
 		if (piece.instance.has_value())
 			statement = instanceOfRecords(*piece.instance, inside, reason);
+		else if (auto const nested{nestedInstance(piece, body, parameters)}; nested.has_value())
+			statement = instanceOfRecords(*nested, inside, reason);
 		else if (trackbeds && piece.tag == world_source_scenery::ShapeType().tag)
 			statement = std::make_unique<left_out_statement>(inside);
 		else
