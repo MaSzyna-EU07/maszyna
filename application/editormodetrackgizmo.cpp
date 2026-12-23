@@ -330,6 +330,18 @@ void editor_mode::track_gizmo_take_points(TTrack &Track)
 	}
 }
 
+// the direction a partner which stays holds the end dragged in
+void editor_mode::track_gizmo_fix_end(bool const own, editor_track::point_ref const &end, TTrack const *other, editor_track::point_ref const &theirs)
+{
+	auto &drag{m_track_gizmo_drag};
+	auto const &path{other->m_paths[theirs.path]};
+	bool const start{theirs.kind == editor_track::point_kind::start};
+	auto const control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
+	auto const chord{path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]};
+	if (auto const along{control != glm::dvec3{} ? control : chord}; glm::length(along) > 1e-9)
+		drag.fixed = (own && theirs.kind == end.kind ? 1.0 : -1.0) * glm::normalize(along);
+}
+
 void editor_mode::track_gizmo_take_partners(TTrack &Track)
 {
 	auto &drag{m_track_gizmo_drag};
@@ -341,13 +353,7 @@ void editor_mode::track_gizmo_take_partners(TTrack &Track)
 		bool const fixed{own ? m_track_point.path != 0 : other->eType != tt_Normal || false == editable(*other)};
 		if (fixed)
 		{
-			auto const &path{other->m_paths[theirs.path]};
-			bool const start{theirs.kind == editor_track::point_kind::start};
-			auto const control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
-			auto const chord{path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]};
-			auto const along{control != glm::dvec3{} ? control : chord};
-			if (glm::length(along) > 1e-9)
-				drag.fixed = (own && theirs.kind == end.kind ? 1.0 : -1.0) * glm::normalize(along);
+			track_gizmo_fix_end(own, end, other, theirs);
 			continue;
 		}
 		if (false == m_track_drag_connected && false == own)

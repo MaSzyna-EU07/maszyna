@@ -1,0 +1,207 @@
+turned from 397.5 -334.5 2 to 53.5 61.5 66.5 at 1986
+  = turned 216.774002 -153.774002 66.5 moved 0 0 0 kinds 1 going on true
+  = turned 53.5 26.951998 66.5 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned 53.5 61.5 66.5 moved 0 0 0 kinds 1 going on false
+  = turned 53.5 61.5 66.5 moved 0 0 0 kinds 1 going on false
+  = turned 53.5 61.5 66.5 moved 0 0 0 kinds 1 going on false
+  = turned 53.5 61.5 66.5 moved 0 0 0 kinds 1 going on false
+  arm turned 53.5 61.5 66.5
+moved from -2.640625 -1.359375 -2.703125 to 2.015625 0.171875 0 at 18.7375
+  = turned 0 0 0 moved -1.222243 -0.892927 -1.879702 kinds 2 going on true
+  = turned 0 0 0 moved 0.19614 -0.426479 -1.056278 kinds 2 going on true
+  = turned 0 0 0 moved 1.614522 0.039969 -0.232855 kinds 2 going on true
+  = turned 0 0 0 moved 2.015625 0.171875 0 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved 2.015625 0.171875 0 kinds 2 going on false
+  = turned 0 0 0 moved 2.015625 0.171875 0 kinds 2 going on false
+  arm moved 2.015625 0.171875 0
+turned from -377 349 373.5 to -26.5 141 116.5 at 3807
+  = turned -274.210999 246.210999 270.710999 moved 0 0 0 kinds 1 going on true
+  = turned -171.421997 143.421997 167.921997 moved 0 0 0 kinds 1 going on true
+  = turned -68.632996 141 116.5 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned -26.5 141 116.5 moved 0 0 0 kinds 1 going on false
+  = turned -26.5 141 116.5 moved 0 0 0 kinds 1 going on false
+  = turned -26.5 141 116.5 moved 0 0 0 kinds 1 going on false
+  arm turned -26.5 141 116.5
+moved from 0.890625 -2.53125 2.03125 to 2.984375 0 0 at 15.7375
+  = turned 0 0 0 moved 1.120973 -2.25277 1.807778 kinds 2 going on true
+  = turned 0 0 0 moved 1.35132 -1.97429 1.584307 kinds 2 going on true
+  = turned 0 0 0 moved 1.581668 -1.69581 1.360835 kinds 2 going on true
+  = turned 0 0 0 moved 1.812015 -1.41733 1.137364 kinds 2 going on true
+  = turned 0 0 0 moved 2.042363 -1.13885 0.913892 kinds 2 going on true
+  = turned 0 0 0 moved 2.272711 -0.86037 0.690421 kinds 2 going on true
+  arm moved 2.272711 -0.86037 0.690421
+turned from 316.5 64.5 134.5 to 88 0 0 at 5239
+  event queued, vehicle false delay 0
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  = turned 88 0 0 moved 0 0 0 kinds 1 going on false
+  arm turned 88 0 0
+moved from -1.015625 -0.71875 -1.4375 to -1.21875 -2.625 -0.140625 at 13.4875
+  = turned 0 0 0 moved -1.070075 -1.229738 -1.08986 kinds 2 going on true
+  = turned 0 0 0 moved -1.124524 -1.740727 -0.742221 kinds 2 going on true
+  = turned 0 0 0 moved -1.178974 -2.251715 -0.394581 kinds 2 going on true
+  = turned 0 0 0 moved -1.21875 -2.625 -0.140625 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved -1.21875 -2.625 -0.140625 kinds 2 going on false
+  = turned 0 0 0 moved -1.21875 -2.625 -0.140625 kinds 2 going on false
+  arm moved -1.21875 -2.625 -0.140625
+turned from -237 264 -110 to -338.5 -134.5 0 at 5945
+  = turned -338.5 -110.535004 0 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned -338.5 -134.5 0 moved 0 0 0 kinds 1 going on false
+  = turned -338.5 -134.5 0 moved 0 0 0 kinds 1 going on false
+  = turned -338.5 -134.5 0 moved 0 0 0 kinds 1 going on false
+  = turned -338.5 -134.5 0 moved 0 0 0 kinds 1 going on false
+  = turned -338.5 -134.5 0 moved 0 0 0 kinds 1 going on false
+  arm turned -338.5 -134.5 0
+moved from 0.375 -0.5625 0.90625 to -1.421875 -0.8125 -0.859375 at 18.3625
+  = turned 0 0 0 moved -0.446118 -0.676742 0.099412 kinds 2 going on true
+  = turned 0 0 0 moved -1.267236 -0.790985 -0.707425 kinds 2 going on true
+  = turned 0 0 0 moved -1.421875 -0.8125 -0.859375 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved -1.421875 -0.8125 -0.859375 kinds 2 going on false
+  = turned 0 0 0 moved -1.421875 -0.8125 -0.859375 kinds 2 going on false
+  = turned 0 0 0 moved -1.421875 -0.8125 -0.859375 kinds 2 going on false
+  arm moved -1.421875 -0.8125 -0.859375
+turned from 290 353 -241.5 to 303 0 -240 at 2856
+  = turned 303 130.231995 -240 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned 303 0 -240 moved 0 0 0 kinds 1 going on false
+  = turned 303 0 -240 moved 0 0 0 kinds 1 going on false
+  = turned 303 0 -240 moved 0 0 0 kinds 1 going on false
+  = turned 303 0 -240 moved 0 0 0 kinds 1 going on false
+  = turned 303 0 -240 moved 0 0 0 kinds 1 going on false
+  arm turned 303 0 -240
+moved from 1.125 1.34375 -1.96875 to 0.453125 2.15625 -2.75 at 15.55
+  = turned 0 0 0 moved 0.503979 2.094753 -2.690868 kinds 2 going on true
+  = turned 0 0 0 moved 0.453125 2.15625 -2.75 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved 0.453125 2.15625 -2.75 kinds 2 going on false
+  = turned 0 0 0 moved 0.453125 2.15625 -2.75 kinds 2 going on false
+  = turned 0 0 0 moved 0.453125 2.15625 -2.75 kinds 2 going on false
+  = turned 0 0 0 moved 0.453125 2.15625 -2.75 kinds 2 going on false
+  arm moved 0.453125 2.15625 -2.75
+turned from 136 -207.5 -219.5 to 0 83 102.5 at 4736
+  = turned 0 83 93.075996 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned 0 83 102.5 moved 0 0 0 kinds 1 going on false
+  = turned 0 83 102.5 moved 0 0 0 kinds 1 going on false
+  = turned 0 83 102.5 moved 0 0 0 kinds 1 going on false
+  = turned 0 83 102.5 moved 0 0 0 kinds 1 going on false
+  = turned 0 83 102.5 moved 0 0 0 kinds 1 going on false
+  arm turned 0 83 102.5
+moved from -3.015625 -1.546875 -1.21875 to 0.84375 0 2.390625 at 5.05
+  = turned 0 0 0 moved -2.781998 -1.453235 -1.000257 kinds 2 going on true
+  = turned 0 0 0 moved -2.548372 -1.359595 -0.781764 kinds 2 going on true
+  = turned 0 0 0 moved -2.314745 -1.265956 -0.563271 kinds 2 going on true
+  = turned 0 0 0 moved -2.081119 -1.172316 -0.344779 kinds 2 going on true
+  = turned 0 0 0 moved -1.847492 -1.078676 -0.126286 kinds 2 going on true
+  = turned 0 0 0 moved -1.613866 -0.985036 0.092207 kinds 2 going on true
+  arm moved -1.613866 -0.985036 0.092207
+turned from 155 68.5 144 to 229.5 -254 -246.5 at 4939
+  = turned 229.5 -227.839996 -152.339996 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned 229.5 -254 -246.5 moved 0 0 0 kinds 1 going on false
+  = turned 229.5 -254 -246.5 moved 0 0 0 kinds 1 going on false
+  = turned 229.5 -254 -246.5 moved 0 0 0 kinds 1 going on false
+  = turned 229.5 -254 -246.5 moved 0 0 0 kinds 1 going on false
+  = turned 229.5 -254 -246.5 moved 0 0 0 kinds 1 going on false
+  arm turned 229.5 -254 -246.5
+moved from 1.84375 -0.171875 0.578125 to 0 1.40625 0 at 13.1125
+  = turned 0 0 0 moved 1.262317 0.325792 0.395811 kinds 2 going on true
+  = turned 0 0 0 moved 0.680884 0.82346 0.213497 kinds 2 going on true
+  = turned 0 0 0 moved 0.099451 1.321127 0.031184 kinds 2 going on true
+  = turned 0 0 0 moved 0 1.40625 0 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved 0 1.40625 0 kinds 2 going on false
+  = turned 0 0 0 moved 0 1.40625 0 kinds 2 going on false
+  arm moved 0 1.40625 0
+turned from 188.5 328.5 107 to 238 0 -31.5 at 4096
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  = turned 238 0 -31.5 moved 0 0 0 kinds 1 going on false
+  arm turned 238 0 -31.5
+moved from -0.046875 -0.59375 2.875 to 0.21875 0 2.890625 at 22.55
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on true
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on false
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on false
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on false
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on false
+  = turned 0 0 0 moved 0.21875 0 2.890625 kinds 2 going on false
+  arm moved 0.21875 0 2.890625
+turned from 208.5 201.5 -49 to 0 371 0 at 690
+  = turned 196.080002 213.919998 -36.580002 moved 0 0 0 kinds 1 going on true
+  = turned 183.660004 226.339996 -24.160002 moved 0 0 0 kinds 1 going on true
+  = turned 171.240005 238.759995 -11.740002 moved 0 0 0 kinds 1 going on true
+  = turned 158.820007 251.179993 0 moved 0 0 0 kinds 1 going on true
+  = turned 146.400009 263.600006 0 moved 0 0 0 kinds 1 going on true
+  = turned 133.980011 276.02002 0 moved 0 0 0 kinds 1 going on true
+  arm turned 133.980011 276.02002 0
+moved from -1.40625 -2.421875 1.515625 to -0.40625 1.75 1.09375 at 16.05
+  = turned 0 0 0 moved -1.339231 -2.142282 1.487352 kinds 2 going on true
+  = turned 0 0 0 moved -1.272213 -1.862689 1.459078 kinds 2 going on true
+  = turned 0 0 0 moved -1.205194 -1.583096 1.430805 kinds 2 going on true
+  = turned 0 0 0 moved -1.138176 -1.303502 1.402531 kinds 2 going on true
+  = turned 0 0 0 moved -1.071157 -1.023909 1.374258 kinds 2 going on true
+  = turned 0 0 0 moved -1.004139 -0.744316 1.345984 kinds 2 going on true
+  arm moved -1.004138 -0.744316 1.345984
+turned from 338 -124 -226.5 to -161 273 -390 at 5211
+  = turned -130.990005 273 -30 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned -161 273 -30 moved 0 0 0 kinds 1 going on false
+  = turned -161 273 -30 moved 0 0 0 kinds 1 going on false
+  = turned -161 273 -30 moved 0 0 0 kinds 1 going on false
+  = turned -161 273 -30 moved 0 0 0 kinds 1 going on false
+  = turned -161 273 -30 moved 0 0 0 kinds 1 going on false
+  arm turned -161 273 -30
+moved from -2.859375 2.5 -0.453125 to 0.9375 3.046875 -1.71875 at 17.925
+  = turned 0 0 0 moved -1.343002 2.718408 -0.958583 kinds 2 going on true
+  = turned 0 0 0 moved 0.17337 2.936815 -1.46404 kinds 2 going on true
+  = turned 0 0 0 moved 0.9375 3.046875 -1.71875 kinds 2 going on true
+  event queued, vehicle false delay 0
+  = turned 0 0 0 moved 0.9375 3.046875 -1.71875 kinds 2 going on false
+  = turned 0 0 0 moved 0.9375 3.046875 -1.71875 kinds 2 going on false
+  = turned 0 0 0 moved 0.9375 3.046875 -1.71875 kinds 2 going on false
+  arm moved 0.9375 3.046875 -1.71875
+turned from 155 -284.5 -330.5 to 361 0 311 at 3698
+  = turned 240.054001 -199.445999 -245.445999 moved 0 0 0 kinds 1 going on true
+  = turned 325.108002 -114.391998 -160.391998 moved 0 0 0 kinds 1 going on true
+  = turned 1 -29.337997 -75.337997 moved 0 0 0 kinds 1 going on true
+  = turned 86.054001 0 9.716002 moved 0 0 0 kinds 1 going on true
+  = turned 171.108002 0 94.770004 moved 0 0 0 kinds 1 going on true
+  = turned 256.161987 0 179.824005 moved 0 0 0 kinds 1 going on true
+  arm turned 256.161987 0 179.824005
+moved from -0.390625 0.765625 -1.84375 to 0 0.703125 2.734375 at 9.175
+  = turned 0 0 0 moved -0.372686 0.762755 -1.633508 kinds 2 going on true
+  = turned 0 0 0 moved -0.354748 0.759885 -1.423267 kinds 2 going on true
+  = turned 0 0 0 moved -0.336809 0.757014 -1.213025 kinds 2 going on true
+  = turned 0 0 0 moved -0.31887 0.754144 -1.002784 kinds 2 going on true
+  = turned 0 0 0 moved -0.300931 0.751274 -0.792542 kinds 2 going on true
+  = turned 0 0 0 moved -0.282993 0.748404 -0.582301 kinds 2 going on true
+  arm moved -0.282993 0.748404 -0.582301
+turned from -369 328 207.5 to -126.5 -165 158 at 2862
+  = turned -126.5 84.730003 158 moved 0 0 0 kinds 1 going on true
+  = turned -126.5 -158.539993 158 moved 0 0 0 kinds 1 going on true
+  event queued, vehicle false delay 0
+  = turned -126.5 -165 158 moved 0 0 0 kinds 1 going on false
+  = turned -126.5 -165 158 moved 0 0 0 kinds 1 going on false
+  = turned -126.5 -165 158 moved 0 0 0 kinds 1 going on false
+  = turned -126.5 -165 158 moved 0 0 0 kinds 1 going on false
+  arm turned -126.5 -165 158
+moved from 1.3125 -2.96875 -2.265625 to -1.5 2.78125 0 at 10.9875
+  = turned 0 0 0 moved 0.925659 -2.177874 -1.954003 kinds 2 going on true
+  = turned 0 0 0 moved 0.538817 -1.386998 -1.64238 kinds 2 going on true
+  = turned 0 0 0 moved 0.151976 -0.596123 -1.330758 kinds 2 going on true
+  = turned 0 0 0 moved -0.234866 0.194753 -1.019136 kinds 2 going on true
+  = turned 0 0 0 moved -0.621707 0.985629 -0.707514 kinds 2 going on true
+  = turned 0 0 0 moved -1.008549 1.776505 -0.395891 kinds 2 going on true
+  arm moved -1.008548 1.776505 -0.395891

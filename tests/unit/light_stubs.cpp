@@ -46,7 +46,6 @@ vehicle_table Vehicles; // NOSONAR(cpp:S5421) the engine's extern global, declar
 
 // the vehicles -------------------------------------------------------------------------------------------------------------
 
-AirCoupler::~AirCoupler() = default;
 TTrackFollower::~TTrackFollower() = default;
 TAnim::~TAnim() = default;
 TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; the tests take theirs out of it, they are no objects

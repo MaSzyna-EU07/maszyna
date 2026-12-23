@@ -952,6 +952,14 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		FT_factor = 1.0 / inductionMotor.inverterRatio;
 		FTrain *= FT_factor;
 	}
+	// the AI driver of a road vehicle presses the pedal no harder than a driver in traffic would, whatever force the data
+	// gives: the Ftmax of many cars is far more than their tyres could take
+	if (accelerationCap > 0.0)
+	{
+		// FTrain is scaled by FT_factor until the sum of the forces below
+		auto const most{accelerationCap * totalMass * FT_factor};
+		FTrain = std::clamp(FTrain, -most, most);
+	}
 
 	UpdateBrakeWeather(dt);
 	brakingForce = BrakeForce(RunningTrack);

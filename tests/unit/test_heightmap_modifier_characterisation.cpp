@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -116,7 +117,7 @@ double keptOnFlat(heightmap::modifier const &Modifier, bool const Fill, bool con
 	auto const probe = [&shape, &point, Placed](double const Offset) -> std::optional<heightmap::SlopeProbe> {
 		glm::dvec2 const at{50.0, point.half_width + Offset};
 		if (auto const found{shape.evaluate(at.x, at.y, 0.0)}; found.has_value())
-			return heightmap::SlopeProbe{found->height, Placed ? std::optional{at} : std::nullopt};
+			return heightmap::SlopeProbe{found->height, Placed ? std::vector{heightmap::SlopeCorner{Offset, at}} : std::vector<heightmap::SlopeCorner>{}};
 		return std::nullopt;
 	};
 	return heightmap::SlopeKeptAlong(Modifier, point.formation, Fill, 0.15, 40, 0.5, probe);
@@ -130,41 +131,64 @@ heightmap::modifier straightModifier(double const Formation) {
 
 // the first probe out of the edge, every 0.5 m as keptOnFlat() samples, at which the shaped ground of a straight modifier over flat
 // ground at 0 is back at that ground within the tolerance of 0.15 m: the foot of its slope, as modifier_shape::evaluate() puts it
-double footOnFlat(heightmap::modifier const &Modifier) {
+double footOnFlat(heightmap::modifier const &Modifier, double const X = 50.0) {
 	heightmap::modifier_shape const shape{Modifier};
 	auto const &point{Modifier.points.front()};
 	for (int step = 1; step <= 40; ++step) {
-		auto const found{shape.evaluate(50.0, point.half_width + 0.5 * step, 0.0)};
+		auto const found{shape.evaluate(X, point.half_width + 0.5 * step, 0.0)};
 		if (found.has_value() && std::abs(found->height) <= 0.15)
 			return 0.5 * step;
 	}
 	return 20.0;
 }
 
-// as keptOnFlat() with the place of each probe, along the ray at X, but the ground read as the cut of the track bed reads it: from
-// a grid of 2 m, each of its quads cut into two triangles as chunk_data::height_in() cuts it, which can't follow the 3 m wave of the
-// bumps
-double keptOnGrid(heightmap::modifier const &Modifier, double const X) {
+// flat ground at 0 with the modifier cut into it, as the terrain has it: a chunk with points every 2 m
+std::shared_ptr<heightmap::chunk_data> shapedChunk(heightmap::modifier const &Modifier) {
+	auto chunk{heightmap::chunk_data::make_flat({0, 0}, 2.f, 0.f)};
+	heightmap::modifier_shape const shape{Modifier};
+	for (int iz = 0; iz < chunk->side(); ++iz)
+		for (int ix = 0; ix < chunk->side(); ++ix) {
+			auto const at{chunk->corner() + glm::dvec2{ix, iz} * chunk->spacing()};
+			shape.apply(at.x, at.y, chunk->heights[static_cast<std::size_t>(iz) * chunk->side() + ix]);
+		}
+	return chunk;
+}
+
+// as keptOnFlat() along the ray at X, but the ground read from the grid of a chunk, with its grid points, as the cut of the track bed
+// reads it
+double keptOnGrid(heightmap::modifier const &Modifier, heightmap::chunk_data const &Chunk, double const X) {
 	heightmap::modifier_shape const shape{Modifier};
 	auto const &point{Modifier.points.front()};
-	auto const ground = [&shape](double const Gx, double const Gz) {
-		auto const found{shape.evaluate(Gx, Gz, 0.0)};
-		return found.has_value() ? found->height : 0.0;
-	};
-	auto const probe = [&ground, &point, X](double const Offset) -> std::optional<heightmap::SlopeProbe> {
+	auto const probe = [&shape, &point, &Chunk, X](double const Offset) -> std::optional<heightmap::SlopeProbe> {
 		glm::dvec2 const at{X, point.half_width + Offset};
-		auto const x0{2.0 * std::floor(at.x / 2.0)};
-		auto const z0{2.0 * std::floor(at.y / 2.0)};
-		auto const tx{(at.x - x0) / 2.0};
-		auto const tz{(at.y - z0) / 2.0};
-		if (tx + tz <= 1.0) {
-			auto const h00{ground(x0, z0)};
-			return heightmap::SlopeProbe{h00 + tx * (ground(x0 + 2.0, z0) - h00) + tz * (ground(x0, z0 + 2.0) - h00), at};
-		}
-		auto const h11{ground(x0 + 2.0, z0 + 2.0)};
-		return heightmap::SlopeProbe{h11 + (1.0 - tx) * (ground(x0, z0 + 2.0) - h11) + (1.0 - tz) * (ground(x0 + 2.0, z0) - h11), at};
+		heightmap::SlopeProbe found{Chunk.height_at(at.x, at.y), {}};
+		for (auto const &corner : Chunk.TriangleAt(at.x, at.y))
+			found.corners.emplace_back(shape.evaluate(corner.at.x, corner.at.y, 0.0)->outside, corner.at, corner.weight);
+		return found;
 	};
 	return heightmap::SlopeKeptAlong(Modifier, point.formation, true, 0.15, 40, 0.5, probe);
+}
+
+// that the slope read from the grid ends at its foot on 100 rays
+void checkKeptToFoot(double const HalfWidth, double const Rounding, double const Wander) {
+	auto designed{straightModifier(3.0)};
+	for (auto &point : designed.points)
+		point.half_width = HalfWidth;
+	designed.rounding = Rounding;
+	designed.natural = {.wander = Wander, .scale = 12.0, .gentler = Wander > 0.0 ? 0.3 : 0.0, .soften = 0.0, .roughness = 0.0};
+	auto const chunk{shapedChunk(designed)};
+	for (int step = 0; step < 100; ++step) {
+		auto const x{5.0 + 0.9 * step};
+		CAPTURE(HalfWidth);
+		CAPTURE(Rounding);
+		CAPTURE(Wander);
+		CAPTURE(x);
+		auto const kept{keptOnGrid(designed, *chunk, x)};
+		auto const foot{footOnFlat(designed, x)};
+		// the bend at the foot lifts the ground off the slope before it, the more the longer the rounding
+		CHECK(kept >= foot - 1.5 - Rounding);
+		CHECK(kept <= foot + 0.5);
+	}
 }
 
 } // namespace
@@ -176,16 +200,43 @@ TEST_CASE("modifier shape: the bumps of a slope read from the grid of the ground
 	for (double const roughness : {0.3, 0.5}) {
 		auto designed{straightModifier(3.0)};
 		designed.natural = {.wander = 0.0, .scale = 12.0, .gentler = 0.0, .soften = 0.0, .roughness = roughness};
+		auto const chunk{shapedChunk(designed)};
 		auto const unplaced{keptOnFlat(designed, true)};
 		for (int step = 0; step < 400; ++step) {
 			auto const x{5.0 + 0.225 * step};
 			CAPTURE(roughness);
 			CAPTURE(x);
-			auto const kept{keptOnGrid(designed, x)};
+			auto const kept{keptOnGrid(designed, *chunk, x)};
 			CHECK(kept >= unplaced - 0.5);
 			// the slope is designed to meet the ground 5.25 m out of the edge; the bumps may carry it a metre further, not more
 			CHECK(kept <= 5.25 + 1.0);
 		}
+	}
+}
+
+TEST_CASE("modifier shape: the slope read from the grid of the ground is followed to its foot wherever the grid lies") {
+	// the half widths move the edge of the formation over the grid. Judged by the slope at the probe itself, the bend at the edge
+	// ended the slope at once for about half of them (eu07/maszyna#975), and the wander metres before its foot (#967)
+	for (double const halfWidth : {3.5, 4.0, 4.25, 4.5, 5.0})
+		for (double const rounding : {0.0, 1.5})
+			for (double const wander : {0.0, 1.0, 2.0})
+				checkKeptToFoot(halfWidth, rounding, wander);
+}
+
+TEST_CASE("chunk: the points of the triangle make the height read from it") {
+	auto const chunk{shapedChunk(straightModifier(3.0))};
+	for (auto const &at : {glm::dvec2{10.3, 5.2}, glm::dvec2{11.7, 5.9}, glm::dvec2{12.0, 6.0}, glm::dvec2{0.0, 0.0}, glm::dvec2{250.0, 250.0}, glm::dvec2{250.0, 4.7}}) {
+		CAPTURE(at.x);
+		CAPTURE(at.y);
+		double height{0.0};
+		glm::dvec2 place{0.0};
+		for (auto const &point : chunk->TriangleAt(at.x, at.y)) {
+			height += point.weight * chunk->height_at(point.at.x, point.at.y);
+			place += point.weight * point.at;
+		}
+		CHECK(height == doctest::Approx(chunk->height_at(at.x, at.y)));
+		CHECK(place.x == doctest::Approx(at.x));
+		CHECK(place.y == doctest::Approx(at.y));
 	}
 }
 

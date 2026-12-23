@@ -366,7 +366,9 @@ enum light
 	/// <summary>High-beam headlight, left.</summary>
 	highbeamlight_left = 1 << 9,
 	/// <summary>High-beam headlight, right.</summary>
-	highbeamlight_right = 1 << 10
+	highbeamlight_right = 1 << 10,
+	/// <summary>High-beam headlight, upper centre.</summary>
+	highbeamlight_upper = 1 << 11
 };
 
 /// <summary>The cab interior light a position of the light preset selector sets (eu07/maszyna#529).</summary>

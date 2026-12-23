@@ -912,15 +912,16 @@ class node_layers::save_state::NodeChanges
 	// defined in a scenery file. rewrites the placement in its definition if it's no longer the one it was loaded with
 	bool rewritePlacement(basic_node const &Node, TAnimModel const *Model, node_source const &Source)
 	{
-		if (false == layers.writable(Source.layer))
-		{
-			// the editor doesn't let these be changed, as one definition stands for more than one node
-			return true;
-		}
 		auto const changes{difference(Node, Model, Source)};
 		auto const track{Model == nullptr ? trackOf(static_cast<TMemCell const &>(Node)) : std::string{}};
 		if (false == changes.any() && (track.empty() || false == Node.dirty()))
 		{
+			return true;
+		}
+		if (false == layers.writable(Source.layer))
+		{
+			// one definition stands for more than one node. the editor doesn't let these be picked, but they follow their track
+			leftUnwritten(Node);
 			return true;
 		}
 		std::string original;
@@ -1045,6 +1046,7 @@ class node_layers::save_state::NodeChanges
 			if (false == layers.writable(source.layer))
 			{
 				// one definition stands for more than one node, it stays where it is
+				leftUnwritten(Model);
 				return true;
 			}
 			if (false == state.load(source.layer))
@@ -1173,14 +1175,10 @@ class node_layers::save_state::NodeChanges
 		state.created[target].emplace_back(&Node, textAt(Node, layers.layer(target).context_insert().offset));
 		state.saved.push_back(&Node);
 	}
-	// only the tracks are told of when their changes can't be written
-	template <typename Node_>
-	void leftUnwritten([[maybe_unused]] Node_ const &Node)
+	// the user is told of the change which can't be written
+	void leftUnwritten(basic_node const &Node)
 	{
-		if constexpr (std::is_same_v<Node_, TTrack>)
-		{
-			state.unwritten.push_back(Node.name().empty() ? std::string{STR_C("(no name)")} : Node.name());
-		}
+		state.unwritten.push_back(Node.name().empty() ? std::string{STR_C("(no name)")} : Node.name());
 	}
 
 	save_state &state;

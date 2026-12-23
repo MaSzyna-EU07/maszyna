@@ -27,6 +27,28 @@ glm::vec4 texel(std::vector<float> const &table, int const width, int const colu
 	return glm::vec4{table[at], table[at + 1], table[at + 2], table[at + 3]};
 }
 
+// a chunk of 2 x 2 grass samples painted full with a meadow and a crop, on a summer day
+struct meadow_and_crop {
+	gfx::far_grass_paint paint;
+	gfx::far_grass_frame frame;
+	int width{0};
+
+	meadow_and_crop() {
+		std::vector<std::uint8_t> const density(9 * 2, 255);
+		auto crop{meadow()};
+		crop.archetype = 1;
+		paint = gfx::FarGrassPaint(2, density.data(), {0, 1, -1, -1}, {meadow(), crop});
+		frame.season = gfx::GrassSeason(180);
+		frame.lod = gfx::GrassFrameLod(60.f, 70.f);
+	}
+	// the table of the chunk as the frame stands
+	std::vector<float> table() {
+		int height{0};
+		std::vector const layers(8 * 2 * 4, 0.f);
+		return gfx::FarGrassTable(layers, 8, paint, frame, width, height);
+	}
+};
+
 } // namespace
 
 TEST_CASE("far grass: a meadow is green in summer and turns to its dry colour in winter") {
@@ -159,20 +181,31 @@ TEST_CASE("far grass: a sparse kind, or fewer blades drawn, cover less of the gr
 }
 
 TEST_CASE("far grass: with more blades of the grasses (gfx.grass.light) a grass covers more of the ground, a crop doesn't") {
-	std::vector<std::uint8_t> const density(9 * 2, 255);
-	auto crop{meadow()};
-	crop.archetype = 1;
-	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, 1, -1, -1}, {meadow(), crop})};
-	gfx::far_grass_frame frame;
-	frame.season = gfx::GrassSeason(180);
-	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
-	int width{0};
-	int height{0};
-	std::vector const layers(8 * 2 * 4, 0.f);
-	auto const plain{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
-	frame.light = true;
-	auto const lit{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	meadow_and_crop field;
+	auto const plain{field.table()};
+	field.frame.light = true;
+	auto const lit{field.table()};
+	auto const width{field.width};
 	CHECK(texel(lit, width, 0, 3).z == doctest::Approx(texel(plain, width, 0, 3).z * gfx::grassLightDensity));
 	CHECK(texel(lit, width, 1, 3).z == doctest::Approx(texel(plain, width, 1, 3).z));
 	CHECK(texel(lit, width, 4, 3).x == doctest::Approx(texel(plain, width, 4, 3).x));
+}
+
+TEST_CASE("far grass: the blades shaded by the sward (gfx.grass.shade) make a darker field, a crop and the blades of gfx.grass.light don't") {
+	meadow_and_crop field;
+	auto const plain{field.table()};
+	field.frame.shade = true;
+	auto const shaded{field.table()};
+	auto const width{field.width};
+	// darker, never black, and never brighter than the colour of the kind
+	CHECK(gfx::GrassShade() > 0.2f);
+	CHECK(gfx::GrassShade() < 0.7f);
+	CHECK(texel(shaded, width, 0, 2).y == doctest::Approx(texel(plain, width, 0, 2).y * gfx::GrassShade()));
+	CHECK(texel(shaded, width, 0, 2).w == doctest::Approx(1.f));
+	CHECK(texel(shaded, width, 1, 2).y == doctest::Approx(texel(plain, width, 1, 2).y));
+	// the cover of the ground stays
+	CHECK(texel(shaded, width, 0, 3).z == doctest::Approx(texel(plain, width, 0, 3).z));
+	field.frame.light = true;
+	auto const lit{field.table()};
+	CHECK(texel(lit, width, 0, 2).y == doctest::Approx(texel(plain, width, 0, 2).y));
 }

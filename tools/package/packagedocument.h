@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 #include "tools/package/packageprefabs.h"
 #include "tools/package/packagerecords.h"
+#include "world/RailProfileFile.h"
 #include "world/worldsource.h"
 
 // a file of the source of the world format opened by eu07-package (docs/world-format-eu07.md, section 13): what it holds, as the tree
@@ -41,6 +42,8 @@ enum class FileKind {
 	scenarioIndex,
 	// a definition of a prefab (ESPF) in the store of the prefabs, source/prefabs/<name>.eu07: shown, the load of the game writes it
 	prefab,
+	// a profile of the rails (ERPF), source/railprofiles/railprofile_<name>.eu07: its points as text, edited as such, with a preview
+	railProfile,
 	// a file of the binary form of another kind, or of a newer version this build can't read
 	otherBinary,
 	// any other text
@@ -166,6 +169,9 @@ public:
 	std::string AddEvent(std::string_view statement, std::vector<std::string> &warnings, std::size_t &added);
 	std::string DeleteEvent(std::size_t event);
 
+	// the points of a profile of the rails, as edited; none of another file, or where the text of the edit doesn't read to points
+	std::vector<rail_profile::Point> ProfilePoints() const;
+
 	// the records of a package, in the texts of its runs as edited (none of another file): its statements of the types of records
 	// (world/worldsourcerecord.h), each made into its fields by the game's own reading
 	RecordIndex const &Records() const;
@@ -208,6 +214,7 @@ private:
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
 	std::string const &originalRun(std::size_t index) const;
@@ -222,6 +229,7 @@ private:
 	std::string savePackage();
 	std::string saveStored();
 	std::string saveIndex();
+	std::string saveRailProfile();
 	std::string describePackage() const;
 	std::string describeOpenedRegion() const;
 	std::string const &runText(std::size_t index) const;

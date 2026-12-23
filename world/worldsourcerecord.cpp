@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcetracks.h"
 
 namespace world_source_record {
 
@@ -78,21 +79,22 @@ struct Written {
 	bool odd{false};
 };
 
-// the length of the word's own text at the start of the text of its token, quoted or plain; the whole token where it can't be told
-std::size_t ownLength(std::string_view const raw, std::string_view const word) {
+// the length of the word's own text at the start of the text of its token, quoted or plain; none where it can't be told
+std::optional<std::size_t> ownLength(std::string_view const raw, std::string_view const word) {
 	if (raw.starts_with(word))
 		return word.size();
 	if (raw.size() >= word.size() + 2 && raw.front() == '"' && raw.substr(1, word.size()) == word && raw[word.size() + 1] == '"')
 		return word.size() + 2;
-	return raw.size();
+	return std::nullopt;
 }
 
-Written writtenWords(std::string_view const statement) {
+// the breaks of the words, by default those of the parser; without ';' for a statement whose reader takes a word with ';' in it whole
+Written writtenWords(std::string_view const statement, char const *const breaks = "\n\r\t ;") {
 	Written result;
 	cParser parser{std::string{statement}, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::size_t previous{0};
-	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
+	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size() || end < begin) {
@@ -103,11 +105,18 @@ Written writtenWords(std::string_view const statement) {
 		// next gap. where the word's own text can't be told (a quote inside a quoted word), a comment in the token keeps it text
 		auto const raw{statement.substr(begin, end - begin)};
 		auto const own{ownLength(raw, word)};
-		if (auto const rest{raw.substr(own)}; rest.starts_with("//") || rest.starts_with("/*"))
-			end = begin + own;
-		else if (rest.find("//") != std::string_view::npos || rest.find("/*") != std::string_view::npos) {
-			result.odd = true;
-			return result;
+		if (own.has_value()) {
+			if (auto const rest{raw.substr(*own)}; rest.starts_with("//") || rest.starts_with("/*"))
+				end = begin + *own;
+		}
+		else {
+			// quotes inside the word (do="Wejherowo"), whose parts the parser keeps in their case where it may lower the rest: the word
+			// is kept as written. one whose own text can't be told otherwise (an escape) stays text
+			if (false == QuotedInside(raw) || raw.find("//") != std::string_view::npos || raw.find("/*") != std::string_view::npos) {
+				result.odd = true;
+				return result;
+			}
+			word = std::string{raw};
 		}
 		auto gap{statement.substr(previous, begin - previous)};
 		while (false == gap.empty() && separator(gap.front()))
@@ -199,6 +208,8 @@ bool sameWords(std::vector<std::string> const &left, std::vector<std::string> co
 
 // the word quoted where the parser would split it or take a part of it for a comment
 std::string quotedWord(std::string_view const word) {
+	if (QuotedInside(word))
+		return std::string{word};
 	auto const plain{false == word.empty() && std::ranges::none_of(word, separator) && word.find("//") == std::string_view::npos && word.find("/*") == std::string_view::npos};
 	return plain ? std::string{word} : std::format("\"{}\"", word);
 }
@@ -436,7 +447,7 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 		auto const &word{std::get<std::string>(value)};
 		if (word.empty())
 			return std::format("the field {} can't be empty", field.name);
-		if (word.find('"') != std::string::npos)
+		if (word.find('"') != std::string::npos && false == QuotedInside(word))
 			return std::format("the field {} can't hold a quote", field.name);
 		return {};
 	}
@@ -640,6 +651,14 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		found.end = tokens.End();
 		return true;
 	}
+	// a condition of the old builds (cond !renamedevents endcond, linia61/ruch2011.ctr), whose words this one reads as unknown ones,
+	// each alone: text, up to its end, after which the scan goes on
+	if (keyword == "cond") {
+		if (false == tokens.SkipUntil("endcond"))
+			return false;
+		found.end = tokens.End();
+		return true;
+	}
 	if (keyword == "node") {
 		std::string type;
 		for (auto word = 0; word < 4; ++word) {
@@ -749,7 +768,9 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 2> const types{&world_source_events::EventType(), &world_source_events::MemoryCellType()};
+	static std::array<Type const *, 6> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
+	                                               &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
+	                                               &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType()};
 	return types;
 }
 
@@ -803,6 +824,23 @@ std::int64_t ReadInteger(std::string_view const word) {
 	return gameNumber<long long>(word);
 }
 
+bool QuotedInside(std::string_view const word) {
+	if (word.empty() || word.front() == '"' || word.find('\\') != std::string_view::npos || std::ranges::count(word, '"') % 2 != 0)
+		return false;
+	auto inside{false};
+	auto previous{'\0'};
+	for (auto const letter : word) {
+		if (letter == '"')
+			inside = !inside;
+		// a separator, or the start of a comment (// or /*), outside the quotes would split the word, or put a comment into the middle of
+		// its statement
+		else if (false == inside && (separator(letter) || (previous == '/' && (letter == '/' || letter == '*'))))
+			return false;
+		previous = inside ? '\0' : letter;
+	}
+	return std::ranges::count(word, '"') > 0;
+}
+
 std::string Lowered(std::string_view const word) {
 	return lowered(word);
 }
@@ -851,7 +889,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	auto const checker{checkerOf(type.tag)};
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
-	auto const written{writtenWords(statement)};
+	auto written{writtenWords(statement)};
+	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): the words split only where the game splits them
+	if (statement.find(';') != std::string_view::npos) {
+		if (auto whole{writtenWords(statement, "\n\r\t ")}; false == whole.odd && whole.words.size() == readByGame(checker, std::string{statement}).tokens.size())
+			written = std::move(whole);
+	}
 	if (written.odd || written.words.empty())
 		return "its words aren't where the parser puts them";
 	if (std::ranges::any_of(written.words, [](std::string const &word) { return lowered(word) == "include"; }))
