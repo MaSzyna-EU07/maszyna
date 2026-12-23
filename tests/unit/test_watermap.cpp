@@ -174,8 +174,7 @@ double triangle_distance(glm::dvec2 const &Point, water_map::triangle const &Tri
 	auto const side = [&Point](glm::dvec2 const &A, glm::dvec2 const &B) { return (B.x - A.x) * (Point.y - A.y) - (B.y - A.y) * (Point.x - A.x); };
 	auto const ab{side(Triangle.a, Triangle.b)};
 	auto const bc{side(Triangle.b, Triangle.c)};
-	auto const ca{side(Triangle.c, Triangle.a)};
-	if (((ab > 0.0) && (bc > 0.0) && (ca > 0.0)) || ((ab < 0.0) && (bc < 0.0) && (ca < 0.0)))
+	if (auto const ca{side(Triangle.c, Triangle.a)}; ((ab > 0.0) && (bc > 0.0) && (ca > 0.0)) || ((ab < 0.0) && (bc < 0.0) && (ca < 0.0)))
 		return 0.0;
 	return std::min({segment_distance(Point, Triangle.a, Triangle.b), segment_distance(Point, Triangle.b, Triangle.c), segment_distance(Point, Triangle.c, Triangle.a)});
 }

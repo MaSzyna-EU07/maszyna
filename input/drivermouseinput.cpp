@@ -476,11 +476,11 @@ drivermouse_input::button( int const Button, int const Action ) {
                     // and a click without dragging toggles it as before (MaSzyna-EU07/maszyna#62)
                     if( Button == GLFW_MOUSE_BUTTON_LEFT ) {
                         auto const universal { universal_index( mousecommand ) };
-                        auto const drag {
-                            universal ?
-                                simulation::Train->universal_drag_direction( *universal ) :
-                                universal_drag::direction::none };
-                        if( drag != universal_drag::direction::none ) {
+                        if( auto const drag {
+                                universal ?
+                                    simulation::Train->universal_drag_direction( *universal ) :
+                                    universal_drag::direction::none };
+                            drag != universal_drag::direction::none ) {
                             mousecommand = none;
                             if( false == pickwaiting ) {
                                 // the button was let go before the control was found under the cursor: a click

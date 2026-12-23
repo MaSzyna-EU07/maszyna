@@ -163,8 +163,7 @@ void EventView::drawList(Document const &document, float const bottom) {
 			auto const refused{false == entry.check.refusal.empty()};
 			if (refused)
 				ImGui::PushStyleColor(ImGuiCol_Text, errorColour);
-			auto const label{std::format("{}  {}  ({})##{}", document.ShownName(entry.statement.name), entry.statement.type, document.RunLabel(entry.source), index)};
-			if (ImGui::Selectable(label.c_str(), m_selected == index))
+			if (auto const label{std::format("{}  {}  ({})##{}", document.ShownName(entry.statement.name), entry.statement.type, document.RunLabel(entry.source), index)}; ImGui::Selectable(label.c_str(), m_selected == index))
 				clicked = index;
 			if (refused)
 				ImGui::PopStyleColor();

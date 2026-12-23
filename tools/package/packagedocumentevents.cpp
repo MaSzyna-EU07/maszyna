@@ -40,8 +40,7 @@ std::pair<std::size_t, std::size_t> lineOf(std::string_view const text, std::siz
 		++stop;
 	if (stop < text.size() && text[stop] == '\n')
 		++stop;
-	auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')};
-	if (ownLine) {
+	if (auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')}; ownLine) {
 		begin = start;
 		end = stop;
 	}

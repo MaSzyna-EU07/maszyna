@@ -827,9 +827,8 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 			for (std::size_t i = 0; i < paths.size(); ++i) {
 				auto const &path{paths[i]};
 				auto const length{glm::distance(path.points[segment_data::point::start], path.points[segment_data::point::end])};
-				auto const finite{std::isfinite(length) && std::isfinite(path.points[segment_data::point::control1].x) && std::isfinite(path.points[segment_data::point::control2].x)};
 				// the simulation takes a path under 5 cm for one of no length
-				if (finite && length >= 0.05)
+				if (auto const finite{std::isfinite(length) && std::isfinite(path.points[segment_data::point::control1].x) && std::isfinite(path.points[segment_data::point::control2].x)}; finite && length >= 0.05)
 					continue;
 				++bad;
 				std::string arcs;

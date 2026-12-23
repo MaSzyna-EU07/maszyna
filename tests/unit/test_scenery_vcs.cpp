@@ -65,8 +65,7 @@ bool run(fs::path const &folder, char const *program, std::vector<std::string> c
 // a case needing a tool which isn't installed is skipped, and says so in the log of the tests
 bool available(char const *program)
 {
-	auto const ran{RunChildProcess(program, std::vector<std::string>{"--version"}, fs::path{EU07_UNIT_TESTS_SCRATCH})};
-	if (ran.started && ran.exitCode == 0)
+	if (auto const ran{RunChildProcess(program, std::vector<std::string>{"--version"}, fs::path{EU07_UNIT_TESTS_SCRATCH})}; ran.started && ran.exitCode == 0)
 		return true;
 	auto const skipped{std::string{program} + " isn't installed: the case is skipped"};
 	MESSAGE(skipped);

@@ -14,14 +14,13 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
 
 	if (ImGui::BeginChild("box1")) {
-		for (auto const &e : type_names) {
+		for (auto const &[type, name] : type_names) {
 			deferred_image *image = nullptr;
-			auto it = bank.category_icons.find(e.first);
-			if (it != bank.category_icons.end())
+			if (auto it = bank.category_icons.find(type); it != bank.category_icons.end())
 				image = &it->second;
 
-			if (selectable_image(Translations.lookup_s(e.second).c_str(), e.first == selected_type, image))
-				selected_type = e.first;
+			if (selectable_image(Translations.lookup_s(name).c_str(), type == selected_type, image))
+				selected_type = type;
 		}
 	}
 	ImGui::EndChild();
@@ -83,8 +82,7 @@ void ui::vehiclepicker_panel::render_contents()
 					auto group = model_list[i];
 
 					deferred_image *image = nullptr;
-					auto it = bank.group_icons.find(*group);
-					if (it != bank.group_icons.end())
+					if (auto it = bank.group_icons.find(*group); it != bank.group_icons.end())
 						image = &it->second;
 
 					if (selectable_image(group->c_str(), group == selected_group, image))
@@ -134,10 +132,8 @@ void ui::vehiclepicker_panel::render_contents()
 
 	ImGui::SetNextItemWidth(-1);
 	ImGui::InputText("##search", search_query.data(), search_query.size());
-	auto query_info = parse_search_query(search_query.data());
-	if (!query_info.empty())
-		skinset_list.erase(std::ranges::remove_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); }).begin(),
-		                   skinset_list.end());
+	if (auto query_info = parse_search_query(search_query.data()); !query_info.empty())
+		std::erase_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); });
 
 	if (ImGui::BeginChild("box3")) {
 		ImGuiListClipper clipper;
@@ -150,8 +146,7 @@ void ui::vehiclepicker_panel::render_contents()
 				if (skin->meta && !skin->meta->name.empty() && skin->meta->name != "?")
 					label = skin->meta->name;
 
-				auto mini = skin->mini ? &skin->mini : &placeholder_mini;
-				if (selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
+				if (auto mini = skin->mini ? &skin->mini : &placeholder_mini; selectable_image(label.c_str(), skin == selected_skinset, mini, skin))
 					selected_skinset = skin;
 
 				if (skin->meta && ImGui::IsItemHovered()) {

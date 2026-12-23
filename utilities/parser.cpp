@@ -740,11 +740,10 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
 	replace_slashes(includefile);
 
-	const bool allowTraction =
-		true == LoadTraction ||
-		(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
-
-	if (!allowTraction) {
+	if (const bool allowTraction =
+			true == LoadTraction ||
+			(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
+		!allowTraction) {
 		// skip include block until "end" (original behavior in token-mode include)
 		skipIncludeBlock();
 		return;

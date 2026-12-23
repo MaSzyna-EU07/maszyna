@@ -2030,13 +2030,12 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
     if (token == "uartfeature")
     {
         Parser.getTokens(1);
-        std::string firstToken = Parser.peek();
 
-        if (firstToken.find('|') != std::string::npos || firstToken == "none" || uartfeatures_map.count(firstToken))
+        if (std::string const firstToken = Parser.peek(); firstToken.find('|') != std::string::npos || firstToken == "none" || uartfeatures_map.contains(firstToken))
         {
-            for (auto const& x : uartfeatures_map)
+            for (auto const &[name, enabled] : uartfeatures_map)
             {
-                *x.second = false;
+                *enabled = false;
             }
 
             std::string key;
@@ -2046,7 +2045,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
             {
                 std::getline(firstTokenStream, key, '|');
 
-                if (uartfeatures_map.count(key))
+                if (uartfeatures_map.contains(key))
                 {
                     *uartfeatures_map[key] = true;
                 }
