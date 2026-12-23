@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <optional>
@@ -512,7 +513,7 @@ TEST_CASE("crossing: the parts of every kind of structure")
 			options.spans = 2;
 			options.parapet = 1 + kind % 3;
 			auto const made{crossing::build(site, options)};
-			names += std::to_string(kind) + ':';
+			names += std::format("{}:", kind);
 			std::size_t points{0};
 			glm::dvec3 sum{0.0};
 			for (auto const &part : made.mesh.parts())

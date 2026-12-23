@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -265,7 +266,7 @@ struct EditMaker {
 std::vector<world_source::package> readBack(test::scratch_folder const &folder, std::vector<world_source::package> const &packages) {
 	std::vector<world_source::package> result;
 	for (auto const &package : packages) {
-		auto const name{folder.path("earlier/" + std::to_string(result.size()))};
+		auto const name{folder.path(std::format("earlier/{}", result.size()))};
 		std::filesystem::remove_all(name);
 		REQUIRE(world_source::write(name, package).empty());
 		auto &read{result.emplace_back()};
@@ -310,8 +311,8 @@ void checkSame(test::scratch_folder const &folder, std::vector<world_source::pac
 		CHECK(world_source::LfLineEnds(patched[index].stands_for) == world_source::LfLineEnds(full[index].stands_for));
 		CHECK(patched[index].stamps == full[index].stamps);
 		CHECK(patched[index].source == full[index].source);
-		auto const left{written(folder.path("patched/" + std::to_string(index)), patched[index])};
-		auto const right{written(folder.path("full/" + std::to_string(index)), full[index])};
+		auto const left{written(folder.path(std::format("patched/{}", index)), patched[index])};
+		auto const right{written(folder.path(std::format("full/{}", index)), full[index])};
 		CHECK(left == right);
 	}
 }

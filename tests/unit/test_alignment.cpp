@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <random>
 #include <string>
 
@@ -833,7 +834,7 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 				++bad;
 				std::string arcs;
 				for (auto const &arc : vertex.arcs)
-					arcs += " [R " + std::to_string(arc.radius) + " L " + std::to_string(arc.transition) + " share " + std::to_string(arc.share) + "]";
+					arcs += std::format(" [R {:f} L {:f} share {:f}]", arc.radius, arc.transition, arc.share);
 				MESSAGE("piece " << i << " of " << paths.size() << ": " << length << " m; R " << vertex.radius << " L " << vertex.transition_in << " / " << vertex.transition_out << " cant " << vertex.cant << " share " << vertex.share << arcs << ", count " << count << ", pieces " << design.transition_pieces << " angle " << design.arc_piece_angle);
 				break;
 			}
