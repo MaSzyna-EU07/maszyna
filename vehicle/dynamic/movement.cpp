@@ -587,9 +587,10 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         if( switch_fork::forked( trailing.GetPath(), ahead ) ) {
             m_forkbogies = { trailingentry, false };
             WriteLog(
-                "Switch \"" + switch_name( trailingentry ) + ( trailingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                + ": running forked, its " + ( forwards ? "rear" : "front" ) + " bogie took way " + std::to_string( trailing.GetPath() )
-                + ", the " + ( forwards ? "front" : "rear" ) + " one way " + std::to_string( *ahead ) );
+                std::format(
+                    "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
+                    switch_name( trailingentry ), trailingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                    forwards ? "rear" : "front", trailing.GetPath(), forwards ? "front" : "rear", *ahead ) );
         }
     }
     if( leadingentry != nullptr ) {
@@ -600,10 +601,10 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
                 m_forkends[ end ] = { leadingentry, false };
                 WriteLog(
-                    "Switch \"" + switch_name( leadingentry ) + ( leadingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                    + ": running forked, it took way " + std::to_string( leading.GetPath() )
-                    + ", " + physics->Neighbours[ end ].vehicle->physics->Name + " coupled at its " + ( end == front ? "front" : "rear" )
-                    + " way " + std::to_string( *ahead ) );
+                    std::format(
+                        "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
+                        switch_name( leadingentry ), leadingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                        leading.GetPath(), physics->Neighbours[ end ].vehicle->physics->Name, end == front ? "front" : "rear", *ahead ) );
             }
         }
     }

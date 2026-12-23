@@ -538,7 +538,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                         { // gdy ktoś przesadził ze skalowaniem
                                             pants[i].fParamPants->fHeight = 0.0; // niech będzie odczyt z pantfactors:
                                             ErrorLog(
-                                                "Bad model: " + asModel + ", scale of " + sm->pName + " is " + std::to_string(100.0 * det) + "%",
+                                                std::format( "Bad model: {}, scale of {} is {:f}%", asModel, sm->pName, 100.0 * det ),
                                                 logtype::model );
                                         }
                                     }

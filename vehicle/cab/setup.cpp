@@ -268,7 +268,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		// TODO: refactor into more flexible arrangement
 		parser.getTokens();
 		parser >> token;
-		if (token == std::string("driver" + std::to_string(cabindex) + "angle:"))
+		if (token == std::format("driver{}angle:", cabindex))
 		{
 			// camera view angle
 			parser.getTokens(2, false);
@@ -284,7 +284,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			parser.getTokens();
 			parser >> token;
 		}
-		if (token == std::string("driver" + std::to_string(cabindex) + "pos:"))
+		if (token == std::format("driver{}pos:", cabindex))
 		{
 			// pozycja poczatkowa maszynisty
 			parser.getTokens(3, false);
@@ -295,7 +295,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			parser >> token;
 		}
 		// ABu: pozycja siedzaca mechanika
-		if (token == std::string("driver" + std::to_string(cabindex) + "sitpos:"))
+		if (token == std::format("driver{}sitpos:", cabindex))
 		{
 			// ABu 180404 pozycja siedzaca maszynisty
 			parser.getTokens(3, false);
@@ -321,7 +321,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			// istniejących obiektów animujących
 			// będziemy teraz uaktywniać obiekty animujące z tablicy i podawać im
 			// submodel oraz wskaźnik na parametr
-			if (token == std::string("cab" + std::to_string(cabindex) + "model:"))
+			if (token == std::format("cab{}model:", cabindex))
 			{
 				// model kabiny
 				parser.getTokens();
