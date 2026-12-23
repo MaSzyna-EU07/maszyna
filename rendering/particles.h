@@ -73,7 +73,7 @@ private:
 // methods
 // members
     Type_ m_valuechange { Type_( 0 ) }; // meters per second; change applied to initial velocity
-    Type_ m_valuelimits[ 2 ] { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
+    std::array<Type_, 2> m_valuelimits { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
     Type_ const *m_valuechangemodifier{ nullptr }; // optional modifier applied to value change
 };
 
@@ -185,7 +185,7 @@ private:
         void initialize( smoke_particle &Particle ) const;
     };
 
-    using bounding_box = glm::dvec3[ 2 ]; // bounding box of owned particles
+    using bounding_box = std::array<glm::dvec3, 2>; // bounding box of owned particles
 
 // methods
     // imports member data pair from the config file

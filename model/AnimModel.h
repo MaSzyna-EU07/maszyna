@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include <vector>
@@ -43,11 +44,11 @@ enum class TLightState
 class TAnimVocaloidFrame
 { // ramka animacji typu Vocaloid Motion Data z programu MikuMikuDance
   public:
-    char cBone[15]; // nazwa kości, może być po japońsku
+    std::array<char, 15> cBone; // nazwa kości, może być po japońsku
     int iFrame; // numer ramki
     float3 f3Vector; // przemieszczenie
     float4 qAngle; // kwaternion obrotu
-    char cBezier[64]; // krzywe Béziera do interpolacji dla x,y,z i obrotu
+    std::array<char, 64> cBezier; // krzywe Béziera do interpolacji dla x,y,z i obrotu
 };
 
 class basic_event;
