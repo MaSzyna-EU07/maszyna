@@ -587,7 +587,7 @@ std::string Document::EditInstance(std::size_t const instance, std::vector<std::
 	}
 	auto const directive{DirectiveText(entry.file, values)};
 	if (directive.empty())
-		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, or none)";
+		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, end, include, or none)";
 	return replaceInRun(entry.source, entry.begin, entry.end, directive);
 }
 

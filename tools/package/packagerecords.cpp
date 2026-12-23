@@ -18,8 +18,6 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <variant>
 
-#include "utilities/parser.h"
-
 namespace package_tool {
 
 namespace {
@@ -68,21 +66,29 @@ world_source_record::Group newGroup(Field const &field) {
 
 template <typename Convert> bool convertValue(Value &value, Convert const &convert);
 
+template <typename Convert> bool convertParts(world_source_record::TextTemplate &made, Convert const &convert) {
+	return std::ranges::all_of(made.parts, [&convert](auto &part) {
+		auto *const word{std::get_if<std::string>(&part)};
+		return word == nullptr || convert(*word);
+	});
+}
+
 template <typename Convert> bool convertScalar(Scalar &value, Convert const &convert) {
 	if (auto *const text{std::get_if<std::string>(&value)}; text != nullptr)
 		return convert(*text);
-	if (auto *const parts{std::get_if<world_source_record::TextTemplate>(&value)}; parts != nullptr) {
-		for (auto &part : parts->parts) {
-			if (auto *const word{std::get_if<std::string>(&part)}; word != nullptr && false == convert(*word))
-				return false;
-		}
-	}
+	if (auto *const parts{std::get_if<world_source_record::TextTemplate>(&value)}; parts != nullptr)
+		return convertParts(*parts, convert);
 	return true;
 }
 
 template <typename Convert> bool convertValue(Value &value, Convert const &convert) {
 	for (auto &item : value.items) {
 		if (false == convertScalar(item, convert))
+			return false;
+	}
+	// the words of the texts of parameters in place of numbers of vertices (-(p6))
+	for (auto &slot : value.numberSlots) {
+		if (auto *const parts{std::get_if<world_source_record::TextTemplate>(&slot.value)}; parts != nullptr && false == convertParts(*parts, convert))
 			return false;
 	}
 	for (auto &group : value.groups) {
@@ -94,58 +100,21 @@ template <typename Convert> bool convertValue(Value &value, Convert const &conve
 	return true;
 }
 
-// the last word of the statement of the record as the parser reads it (lower case): the word which ends it
-std::vector<std::string> wordsOf(Record const &record) {
-	cParser parser{world_source_record::Statement(record)};
-	parser.expandIncludes = false;
-	std::vector<std::string> words;
-	for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true))
-		words.push_back(token);
-	return words;
-}
-
-// the end of the statement of the record in the text from Begin on: past the first word which ends it, read as the parser reads it.
-// a window of the text is read, larger until the word is in it, so that a long run isn't copied for each of its statements
-std::optional<std::size_t> statementEnd(std::string_view const text, std::size_t const begin, Record const &record) {
-	auto const words{wordsOf(record)};
-	if (words.empty())
-		return std::nullopt;
-	// up to its end word, as the statement may hold words its record leaves out; one without an end word (rotate 0 0 0) by the count of
-	// its words, any of which may be the same as the last
-	auto const &last{words.back()};
-	auto const counted{false == last.starts_with("end")};
-	for (auto window{std::max<std::size_t>(4096, world_source_record::Statement(record).size() * 4)};; window *= 4) {
-		auto const part{text.substr(begin, window)};
-		cParser parser{std::string{part}};
-		parser.expandIncludes = false;
-		std::size_t count{0};
-		for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true)) {
-			++count;
-			// a word cut by the end of the window is read again with a larger one
-			if ((counted ? count == words.size() : token == last) && (part.size() == text.size() - begin || static_cast<std::size_t>(parser.TokenEnd()) < part.size()))
-				return begin + WordEnd(part, static_cast<std::size_t>(parser.TokenBegin()), static_cast<std::size_t>(parser.TokenEnd()));
-		}
-		if (part.size() == text.size() - begin)
-			return std::nullopt;
-	}
-}
-
-// the records of the run with their places: false if a piece isn't where the text has it
+// the records of the run with their places, where the scan found their statements: false if a piece isn't where the text has it
 bool placeRecords(std::size_t const source, std::string_view const text, std::vector<RecordEntry> &records) {
+	std::vector<std::pair<std::size_t, std::size_t>> places;
+	auto pieces{world_source_record::RecordPieces(text, places)};
 	std::size_t offset{0};
-	for (auto &piece : world_source_record::RecordPieces(text)) {
-		if (false == piece.record.has_value()) {
-			if (text.substr(offset, piece.text.size()) != piece.text)
-				return false;
-			offset += piece.text.size();
-			continue;
-		}
-		auto const end{statementEnd(text, offset, *piece.record)};
-		if (false == end.has_value())
+	for (std::size_t index = 0; index < pieces.size(); ++index) {
+		auto &piece{pieces[index]};
+		auto const [begin, end]{places[index]};
+		if (begin != offset || end < begin || end > text.size() || (false == piece.record.has_value() && text.substr(begin, end - begin) != piece.text))
 			return false;
-		auto name{RecordName(*piece.record)};
-		records.emplace_back(source, offset, *end, std::move(*piece.record), std::move(name));
-		offset = *end;
+		if (piece.record.has_value()) {
+			auto name{RecordName(*piece.record)};
+			records.emplace_back(source, begin, end, std::move(*piece.record), std::move(name));
+		}
+		offset = end;
 	}
 	return offset == text.size();
 }

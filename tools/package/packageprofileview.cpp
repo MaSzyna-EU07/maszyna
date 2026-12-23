@@ -266,7 +266,7 @@ std::optional<ViewStatus> ProfileView::drawTable(Document &document, Node const 
 		Wrapped(ErrorColour(), Message(std::format("Not taken: {}", m_refusal)));
 	m_table.height = ImGui::GetContentRegionAvail().y;
 	m_table.editable = readOnly.empty();
-	changed = DrawVertices(pointsField(*m_record), numbers, m_table) || changed;
+	changed = DrawVertices(pointsField(*m_record), m_record->values.front(), m_table) || changed;
 	EndIsland();
 	return changed ? take(document, node) : std::nullopt;
 }

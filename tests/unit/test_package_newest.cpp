@@ -109,11 +109,6 @@ void checkSameWords(std::string const &before, std::string const &after) {
 	}
 }
 
-// what stays text of the sample: the area, and its rotations where this build has no records of them
-std::size_t textsLeft() {
-	return std::ranges::any_of(world_source_record::Types(), [](world_source_record::Type const *type) { return type->name == "placement"; }) ? 1 : 3;
-}
-
 std::size_t recordOf(package_tool::Document const &document, std::string const &name) {
 	auto const found{document.Records().Find(name)};
 	REQUIRE(found.has_value());
@@ -160,7 +155,7 @@ TEST_CASE("a package of an older version saved is of the newest one whole, and t
 		// what can't be a record stays as text, counted
 		auto const count{document.Count()};
 		CHECK(count.records >= 6);
-		CHECK(count.texts == textsLeft());
+		CHECK(count.texts == 1);
 		CHECK(document.SaveNewest() == "");
 	}
 }
@@ -214,7 +209,7 @@ TEST_CASE("a package of records is edited in its records: the other pieces and t
 	REQUIRE(document.DeleteRecord(recordOf(document, "Ev_New")) == "");
 	CHECK(document.Save() == "");
 	CHECK(document.Records().Records().size() == records);
-	CHECK(document.Count().texts == textsLeft());
+	CHECK(document.Count().texts == 1);
 }
 
 TEST_CASE("a region an older version left in a package of the newest one is written anew with the next save") {
@@ -286,8 +281,9 @@ TEST_CASE("a save tells the author of the words the game reads to no effect, kep
 	REQUIRE(document.Open(path / "package.eu07").empty());
 	CHECK(document.Notes().Empty());
 	REQUIRE(document.SaveNewest() == "");
-	auto const &[passed, texts]{document.Notes()};
+	auto const &[passed, readOtherwise, texts]{document.Notes()};
 	CHECK(texts.empty());
+	CHECK(readOtherwise.empty());
 	REQUIRE(passed.size() == 2);
 	CHECK(passed.front().find("Ev_Twice") != std::string::npos);
 	CHECK(passed.front().find("porpbaility") != std::string::npos);
@@ -383,4 +379,18 @@ TEST_CASE("a comment glued to an end word stays glued to it when the record afte
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
 	CHECK(read.runs[0].text == "event Ev_One logvalues 0 Cell_A endevent// about one\nevent Ev_Two logvalues 2 Cell_A endevent/* two */event Ev_Three logvalues 2 Cell_A endevent\n");
+}
+
+TEST_CASE("a statement without an end word ends after its last word, though an earlier one is the same") {
+	world_source_checks::Register();
+	std::string const text{"rotate 0 0 0\nnode -1 0 Cell_A memcell 0 0 0 t 1 2 none endmemcell\nrotate 0 0 0\n"};
+	std::vector<package_tool::EventSource> const sources{{0, text}};
+	package_tool::RecordIndex const index{sources};
+	CHECK(index.Unplaced().empty());
+	REQUIRE(index.Records().size() == 3);
+	auto const written{[&text](package_tool::RecordEntry const &entry) { return text.substr(entry.begin, entry.end - entry.begin); }};
+	CHECK(written(index.Records()[0]) == "rotate 0 0 0");
+	CHECK(written(index.Records()[1]).ends_with("node -1 0 Cell_A memcell 0 0 0 t 1 2 none endmemcell"));
+	CHECK(written(index.Records()[1]).find("0 0\nnode") == std::string::npos);
+	CHECK(written(index.Records()[2]).ends_with("rotate 0 0 0"));
 }

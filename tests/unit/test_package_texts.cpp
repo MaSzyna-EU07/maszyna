@@ -127,7 +127,7 @@ bool named(std::string_view const before) {
 }
 
 // what isn't a text to read: keys, names of encodings, a statement, words of the code
-std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect"};
+std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as"};
 
 // the texts of the file without a translation; single words only where the file draws the window: in the layers under it they are
 // words of the formats

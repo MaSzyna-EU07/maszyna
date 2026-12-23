@@ -1057,10 +1057,14 @@ void Window::drawSaveNotes() {
 			Wrapped(QuietColour(), Message(IsDataUtf8(note) ? note : Cp1250ToUtf8(note)));
 		ImGui::EndChild();
 	}};
-	auto const &[passed, texts]{m_document.Notes()};
+	auto const &[passed, readOtherwise, texts]{m_document.Notes()};
 	if (false == passed.empty()) {
 		Wrapped(WarningColour(), Format("Words the game doesn't use: {}. They stay in a comment at their object. Some may be misspelt.", passed.size()));
 		list("##passed", passed);
+	}
+	if (false == readOtherwise.empty()) {
+		Wrapped(WarningColour(), Format("Words the game reads as something else: {}. The objects hold what the game reads, with the word in a comment.", readOtherwise.size()));
+		list("##otherwise", readOtherwise);
 	}
 	if (false == texts.empty()) {
 		Wrapped(WarningColour(), Format("Entries which couldn't become objects and stay text: {}.", texts.size()));

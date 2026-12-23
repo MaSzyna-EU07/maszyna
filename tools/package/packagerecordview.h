@@ -58,7 +58,7 @@ struct VertexTable {
 	bool scrollToSelected{false};
 };
 // draws the table; true if a number changed or a row was taken away
-bool DrawVertices(world_source_record::Field const &field, std::vector<double> &numbers, VertexTable &table);
+bool DrawVertices(world_source_record::Field const &field, world_source_record::Value &value, VertexTable &table);
 
 // what names an event or a record, as a row: its name, what it is, where it is in the tooltip
 Row CallerRow(Document const &document, EventCaller const &caller);

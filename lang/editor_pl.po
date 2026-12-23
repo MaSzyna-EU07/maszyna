@@ -10445,6 +10445,12 @@ msgstr "krzywe przejściowe %.0f / %.0f m"
 msgid "No room for the transition curves of the norms, the track is laid without them"
 msgstr "Brak miejsca na krzywe przejściowe wg norm, tor ułożony bez nich"
 
+msgid "The line of %.0f km is too long to be laid"
+msgstr "Linia o długości %.0f km jest za długa, nie da się jej ułożyć"
+
+msgid "Paths of %.0f m are too short for a line of %.0f km, lay it with longer ones"
+msgstr "Tory po %.0f m są za krótkie dla linii o długości %.0f km, ułóż ją z dłuższych"
+
 msgid "No room to ramp the cant of %.0f mm the track ends with, the track is laid without transition curves"
 msgstr "Brak miejsca, żeby zejść z przechyłką %.0f mm z końca toru, tor ułożony bez krzywych przejściowych"
 
@@ -28348,6 +28354,110 @@ msgctxt "eu07-package"
 msgid "Also {}: apply them first, a save leaves them out."
 msgstr "Do tego {}: najpierw je zastosuj, bo zapis ich nie obejmie."
 
+msgctxt "eu07-package"
+msgid "a value is no word of a directive (white space, a ;, a quote or a comment in it, end, include, or none)"
+msgstr "wartość nie może być słowem wpisu (jest pusta, ma odstęp, średnik, cudzysłów lub komentarz albo jest słowem end lub include)"
+
+msgctxt "eu07-package"
+msgid "{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead"
+msgstr "{} ({}): słowo „{}” gra czyta jako „{}”"
+
+msgctxt "eu07-package"
+msgid "Words the game reads as something else: {}. The objects hold what the game reads, with the word in a comment."
+msgstr "Słowa, które gra czyta inaczej: {}. Obiekty mają to, co czyta gra, a słowo jest w komentarzu."
+
+msgctxt "eu07-package"
+msgid "a word which begins or ends another statement inside it: its end word is missing"
+msgstr "w środku jest słowo, które zaczyna albo kończy inny wpis: brakuje słowa końcowego"
+
+msgctxt "eu07-package"
+msgid "an include inside the statement"
+msgstr "w środku wpisu jest include"
+
+msgctxt "eu07-package"
+msgid "the game doesn't read it to its end (a value missing)"
+msgstr "gra nie czyta go do końca (brakuje wartości)"
+
+msgctxt "eu07-package"
+msgid "the game reads its words otherwise than as they are written"
+msgstr "gra czyta jego słowa inaczej, niż są zapisane"
+
+msgctxt "eu07-package"
+msgid "the statement of its fields isn't read to its end"
+msgstr "wpisu z jego pól gra nie czyta do końca"
+
+msgctxt "eu07-package"
+msgid "the statement of its fields reads otherwise"
+msgstr "wpis z jego pól gra czyta inaczej"
+
+msgctxt "eu07-package"
+msgid "its words aren't where the parser puts them"
+msgstr "jego słowa nie są tam, gdzie je znajduje gra"
+
+msgctxt "eu07-package"
+msgid "a word left out of its record, or read as another, holds a line end, which would end the comment that names it"
+msgstr "słowo, którego gra nie używa albo czyta inaczej, ma w sobie koniec wiersza"
+
+msgctxt "eu07-package"
+msgid "a value is missing"
+msgstr "brakuje wartości"
+
+msgctxt "eu07-package"
+msgid "a number the game reads in a way of its own"
+msgstr "liczba, którą gra czyta po swojemu"
+
+msgctxt "eu07-package"
+msgid "a number between two vertices: they are out of step"
+msgstr "liczba między dwoma punktami: punkty się rozjechały"
+
+msgctxt "eu07-package"
+msgid "not a whole number of points"
+msgstr "niepełna liczba punktów"
+
+msgctxt "eu07-package"
+msgid "not five numbers a point"
+msgstr "punkt nie ma pięciu liczb"
+
+msgctxt "eu07-package"
+msgid "more than 8 lights"
+msgstr "więcej niż 8 świateł"
+
+msgctxt "eu07-package"
+msgid "a track of a kind the game doesn't know"
+msgstr "tor rodzaju, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an environment the game doesn't know"
+msgstr "otoczenie, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an event of the type \"{}\", which the game doesn't know"
+msgstr "event typu „{}”, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an animation of the kind \"{}\", which the game doesn't know"
+msgstr "animacja rodzaju „{}”, której gra nie zna"
+
+msgctxt "eu07-package"
+msgid "a disconnector state \"{}\" the game doesn't know"
+msgstr "stan odłącznika „{}”, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "a random set of sound files, a block of a sound or no file"
+msgstr "losowy zestaw plików dźwięku, blok dźwięku albo brak pliku"
+
+msgctxt "eu07-package"
+msgid "its end missing: the game takes the next word for it"
+msgstr "brakuje słowa końcowego: gra bierze za nie następne słowo"
+
+msgctxt "eu07-package"
+msgid "the field {} has a parameter out of its numbers or out of their order"
+msgstr "pole {} ma parametr poza swoimi liczbami albo nie po kolei"
+
+msgctxt "eu07-package"
+msgid "the {} of the vertex {} of the field {} can't hold a parameter"
+msgstr "{} punktu {} w polu {} nie może być parametrem"
+
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
 
@@ -30866,5 +30976,45 @@ msgstr "pojazd"
 msgctxt "eu07-package"
 msgid "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch); the game passes over another with an error in the log"
 msgstr "dla blendrails, blendballast i blend: koniec toru, 1, 2 albo 3 (czyli koniec 4 zwrotnicy); inny gra pomija i zapisuje błąd w logu"
+
+msgctxt "eu07-package"
+msgid "a part of the colour, usually 0 to 255"
+msgstr "składowa koloru, zwykle od 0 do 255"
+
+msgctxt "eu07-package"
+msgid "notransition: the lights of the model switch at once, not fading from one state to the other"
+msgstr "notransition: światła modelu zapalają się i gasną od razu; bez tego robią to stopniowo, przez ułamek sekundy"
+
+msgctxt "eu07-package"
+msgid "the scale along x, 1 as it is; a negative one mirrors it"
+msgstr "skala wzdłuż x, 1: bez zmian; ujemna daje odbicie lustrzane"
+
+msgctxt "eu07-package"
+msgid "the scale along x, times the one in force; 1 as it is, a negative one mirrors"
+msgstr "skala wzdłuż x, mnożona przez obowiązującą; 1: bez zmian, ujemna daje odbicie lustrzane"
+
+msgctxt "eu07-package"
+msgid "the width of the lines, usually up to 30; the driver draws a wider one at the widest it can"
+msgstr "grubość linii, zwykle do 30; grubszą sterownik rysuje najgrubiej, jak umie"
+
+msgctxt "eu07-package"
+msgid "animation rotate"
+msgstr "animacja: obrót"
+
+msgctxt "eu07-package"
+msgid "animation translate"
+msgstr "animacja: przesunięcie"
+
+msgctxt "eu07-package"
+msgid "animation digital"
+msgstr "animacja: wyświetlacz cyfrowy"
+
+msgctxt "eu07-package"
+msgid "animation clip"
+msgstr "animacja: klip"
+
+msgctxt "eu07-package"
+msgid "animation channel"
+msgstr "animacja: kanał"
 
 # eu07-package: end

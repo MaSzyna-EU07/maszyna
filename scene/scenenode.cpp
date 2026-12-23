@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenode.h"
+#include "scene/nodewords.h"
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
@@ -185,56 +186,13 @@ shape_node::deserialize( std::istream &Input ) {
 
 namespace {
 
-// one of the colours of the material of a node: three numbers of 0-255
-void
-importColour( cParser &input, glm::vec4 &colour ) {
-    input.getTokens( 3 );
-    input
-        >> colour.r
-        >> colour.g
-        >> colour.b;
-    colour /= 255.f;
-    colour.a = 1.f;
-}
-
-// the colours of the material of a node, up to its endmaterial. the token is the one read last, and on return
-// the one that follows the material
-void
-importLighting( cParser &input, lighting_data &lighting, std::string &token ) {
-    // lighting settings
-    token = input.getToken<std::string>();
-    while( token != "endmaterial" ) {
-
-        if( token == "ambient:" ) {
-            importColour( input, lighting.ambient );
-        }
-        else if( token == "diffuse:" ) {
-            importColour( input, lighting.diffuse );
-        }
-        else if( token == "specular:" ) {
-            importColour( input, lighting.specular );
-        }
-        token = input.getToken<std::string>();
-    }
-    token = input.getToken<std::string>();
-}
-
-// the next vertex of a node
-void
-importVertex( cParser &input, world_vertex &vertex, bool const clamps, bool const clampt ) {
-    input.getTokens( 8, false );
-    input
-        >> vertex.position.x
-        >> vertex.position.y
-        >> vertex.position.z
-        >> vertex.normal.x
-        >> vertex.normal.y
-        >> vertex.normal.z
-        >> vertex.texture.s
-        >> vertex.texture.t;
-    // clamp texture coordinates if texture wrapping is off
-    if( true == clamps ) { vertex.texture.s = std::clamp( vertex.texture.s, 0.001f, 0.999f ); }
-    if( true == clampt ) { vertex.texture.t = std::clamp( vertex.texture.t, 0.001f, 0.999f ); }
+// the colour of the material of a node a word of it sets: ambient:, diffuse: or specular:
+glm::vec4 *
+materialColour( lighting_data &lighting, std::string const &word ) {
+    if( word == "ambient:" ) { return &lighting.ambient; }
+    if( word == "diffuse:" ) { return &lighting.diffuse; }
+    if( word == "specular:" ) { return &lighting.specular; }
+    return nullptr;
 }
 
 // makes separate triangles of the vertices of a node, whichever way the node lists them
@@ -336,7 +294,7 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
 
     std::string token = Input.getToken<std::string>();
     if( token == "material" ) {
-        importLighting( Input, m_data.lighting, token );
+        node_words::ReadMaterial( Input, token, [ this ]( std::string const &Word ) { return materialColour( m_data.lighting, Word ); } );
     }
 
     // assigned material
@@ -371,29 +329,18 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         return triangle_fan;
     }();
     TriangleAssembler assembler{ m_data.vertices, m_name };
-    world_vertex vertex;
-    do {
-        importVertex( Input, vertex, clamps, clampt );
+    node_words::ReadVertices( Input, [ &assembler, nodetype, clamps, clampt ]( world_vertex &Vertex ) {
+        // clamp texture coordinates if texture wrapping is off
+        if( true == clamps ) { Vertex.texture.s = std::clamp( Vertex.texture.s, 0.001f, 0.999f ); }
+        if( true == clampt ) { Vertex.texture.t = std::clamp( Vertex.texture.t, 0.001f, 0.999f ); }
         // convert all data to gl_triangles to allow data merge for matching nodes
         switch( nodetype ) {
-            case triangles: {
-                assembler.addTriangle( vertex );
-                break;
-            }
-            case triangle_fan: {
-                assembler.addToFan( vertex );
-                break;
-            }
-            case triangle_strip: {
-                assembler.addToStrip( vertex );
-                break;
-            }
+            case triangles: { assembler.addTriangle( Vertex ); break; }
+            case triangle_fan: { assembler.addToFan( Vertex ); break; }
+            case triangle_strip: { assembler.addToStrip( Vertex ); break; }
             default: { break; }
         }
-        token = Input.getToken<std::string>();
-
-    } while( token != "endtri"
-          && false == token.empty() ); // data which ends without closing the node would otherwise keep the loop going forever
+    } );
 
     fill_missing_normals( m_data.vertices );
 
@@ -795,16 +742,9 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
     m_data.rangesquared_max = Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max();
 
     // material
-    Input.getTokens( 3, false );
-    Input
-        >> m_data.lighting.diffuse.r
-        >> m_data.lighting.diffuse.g
-        >> m_data.lighting.diffuse.b;
+    node_words::ReadLinesLook( Input, m_data.lighting.diffuse, m_data.line_width );
     m_data.lighting.diffuse /= 255.f;
     m_data.lighting.diffuse.a = 1.f;
-    Input.getTokens( 1, false );
-    Input
-        >> m_data.line_width;
     m_data.line_width = std::min( 30.f, m_data.line_width ); // 30 pix equals rougly width of a signal pole viewed from ~1m away
 
     // geometry
@@ -820,49 +760,24 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         return line_loop;
     }();
     std::size_t vertexcount { 0 };
-    world_vertex vertex;
     world_vertex vertex0;
     world_vertex vertex1;
-    std::string token = Input.getToken<std::string>();
-    do {
-        vertex.position.x = std::atof( token.c_str() );
-        Input.getTokens( 2, false );
-        Input
-            >> vertex.position.y
-            >> vertex.position.z;
-            // convert all data to gl_lines to allow data merge for matching nodes
-            switch( nodetype ) {
-                case lines: {
-                    m_data.vertices.emplace_back( vertex );
-                    break;
-                }
-                case line_strip: {
-                    if( vertexcount > 0 ) {
-                        m_data.vertices.emplace_back( vertex1 );
-                        m_data.vertices.emplace_back( vertex );
-                    }
-                    vertex1 = vertex;
-                    ++vertexcount;
-                    break;
-                }
-                case line_loop: {
-                    if( vertexcount == 0 ) {
-                        vertex0 = vertex;
-                        vertex1 = vertex;
-                    }
-                    else {
-                        m_data.vertices.emplace_back( vertex1 );
-                        m_data.vertices.emplace_back( vertex );
-                    }
-                    vertex1 = vertex;
-                    ++vertexcount;
-                    break;
-                }
-                default: { break; }
-            }
-        token = Input.getToken<std::string>();
-
-    } while( token != "endline" );
+    node_words::ReadPoints( Input, [ this, nodetype, &vertexcount, &vertex0, &vertex1 ]( world_vertex const &Vertex ) {
+        // convert all data to gl_lines to allow data merge for matching nodes
+        if( nodetype == lines ) {
+            m_data.vertices.emplace_back( Vertex );
+            return;
+        }
+        if( nodetype == line_loop && vertexcount == 0 ) {
+            vertex0 = Vertex;
+        }
+        if( vertexcount > 0 ) {
+            m_data.vertices.emplace_back( vertex1 );
+            m_data.vertices.emplace_back( Vertex );
+        }
+        vertex1 = Vertex;
+        ++vertexcount;
+    } );
     // add closing line for the loop
     if( nodetype == line_loop
      && vertexcount > 2 ) {

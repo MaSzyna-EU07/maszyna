@@ -945,8 +945,12 @@ std::vector<world_source_record::Piece> Document::piecesOf(std::string_view cons
 
 void Document::takeNotes(SaveNotes &notes) {
 	for (auto &note : world_source_record::TakeCensus().notes) {
-		auto &of{note.find("which the game reads to no effect") == std::string::npos ? notes.texts : notes.passed};
-		of.push_back(std::move(note));
+		if (note.find("which the game reads to no effect") != std::string::npos)
+			notes.passed.push_back(std::move(note));
+		else if (note.find("which the game reads as") != std::string::npos)
+			notes.readOtherwise.push_back(std::move(note));
+		else
+			notes.texts.push_back(std::move(note));
 	}
 }
 

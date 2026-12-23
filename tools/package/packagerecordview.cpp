@@ -852,7 +852,7 @@ bool drawVertices(FormLayout const &layout, Field const &field, Value &value) {
 		}
 	}
 	VertexTable table{.height = (std::min(static_cast<float>(rows), 12.f) + 1.f) * (ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().CellPadding.y) + Scaled(4.f), .editable = layout.Editable()};
-	return DrawVertices(field, value.numbers, table) || changed;
+	return DrawVertices(field, value, table) || changed;
 }
 
 // the values of a field which is a list of words or numbers: each with a cross to take it away, and a button to add another
@@ -1071,8 +1071,27 @@ bool DrawFields(Record &record, FormUse const use, std::span<world_source_prefab
 
 namespace {
 
+// the slot of a template's parameter in place of the number of a list of vertices, as its record writes it; empty for none
+std::string numberSlotText(Value const &value, std::size_t const number) {
+	auto const found{std::ranges::find(value.numberSlots, number, &world_source_record::NumberSlot::number)};
+	if (found == value.numberSlots.end())
+		return {};
+	return std::visit([](auto const &held) { return world_source_record::Word(world_source_record::Scalar{held}); }, found->value);
+}
+
+// the row of vertices taken away, with the slots in it; the slots of the rows after it move up with them
+void removeVertex(Value &value, std::size_t const row, std::size_t const columns) {
+	auto const begin{row * columns};
+	value.numbers.erase(value.numbers.begin() + static_cast<std::ptrdiff_t>(begin), value.numbers.begin() + static_cast<std::ptrdiff_t>(begin + columns));
+	std::erase_if(value.numberSlots, [begin, columns](world_source_record::NumberSlot const &slot) { return slot.number >= begin && slot.number < begin + columns; });
+	for (auto &slot : value.numberSlots) {
+		if (slot.number >= begin + columns)
+			slot.number -= columns;
+	}
+}
+
 // a row of the table of the vertices; whether a number of it changed. clicked: whether the row was chosen
-bool drawVertexRow(std::span<Field const> const columns, std::span<double> const numbers, std::size_t const vertex, bool const editable, bool &clicked) {
+bool drawVertexRow(std::span<Field const> const columns, Value &value, std::size_t const vertex, bool const editable, bool &clicked) {
 	auto changed{false};
 	ImGui::TableSetColumnIndex(0);
 	ImGui::AlignTextToFramePadding();
@@ -1082,7 +1101,15 @@ bool drawVertexRow(std::span<Field const> const columns, std::span<double> const
 		ImGui::TableSetColumnIndex(static_cast<int>(column) + 1);
 		ImGui::PushID(static_cast<int>(column));
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		changed = drawNumber("##number", numbers[column], editable ? ImGuiInputTextFlags_None : ImGuiInputTextFlags_ReadOnly) || changed;
+		auto const number{vertex * columns.size() + column};
+		// a parameter of the template in place of the number is shown, not edited here
+		if (auto const slot{numberSlotText(value, number)}; false == slot.empty()) {
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextColored(SlotColour(), "%s", slot.c_str());
+			ImGui::PopID();
+			continue;
+		}
+		changed = drawNumber("##number", value.numbers[number], editable ? ImGuiInputTextFlags_None : ImGuiInputTextFlags_ReadOnly) || changed;
 		clicked = clicked || ImGui::IsItemActive();
 		ImGui::PopID();
 	}
@@ -1091,11 +1118,11 @@ bool drawVertexRow(std::span<Field const> const columns, std::span<double> const
 
 } // namespace
 
-bool DrawVertices(Field const &field, std::vector<double> &numbers, VertexTable &table) {
+bool DrawVertices(Field const &field, Value &value, VertexTable &table) {
 	auto const columns{field.Group()};
 	if (columns.empty() || false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, table.height}))
 		return false;
-	auto const rows{numbers.size() / columns.size()};
+	auto const rows{value.numbers.size() / columns.size()};
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, Scaled(32.f));
 	for (auto const &column : columns)
@@ -1120,7 +1147,7 @@ bool DrawVertices(Field const &field, std::vector<double> &numbers, VertexTable 
 			else if (table.selected == vertex)
 				ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
 			auto clicked{false};
-			changed = drawVertexRow(columns, std::span{numbers}.subspan(vertex * columns.size(), columns.size()), vertex, table.editable, clicked) || changed;
+			changed = drawVertexRow(columns, value, vertex, table.editable, clicked) || changed;
 			if (clicked)
 				table.selected = vertex;
 			ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
@@ -1132,8 +1159,7 @@ bool DrawVertices(Field const &field, std::vector<double> &numbers, VertexTable 
 	ImGui::EndTable();
 	if (false == removed.has_value())
 		return changed;
-	auto const begin{numbers.begin() + static_cast<std::ptrdiff_t>(*removed * columns.size())};
-	numbers.erase(begin, begin + static_cast<std::ptrdiff_t>(columns.size()));
+	removeVertex(value, *removed, columns.size());
 	table.selected.reset();
 	return true;
 }

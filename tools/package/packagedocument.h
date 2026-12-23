@@ -147,9 +147,11 @@ public:
 	// ahead of their object now, and the statements which stay text, each with the object and the file it is of
 	struct SaveNotes {
 		std::vector<std::string> passed;
+		// the words the game reads as another one, which the record holds, the word in a comment ahead
+		std::vector<std::string> readOtherwise;
 		std::vector<std::string> texts;
 
-		bool Empty() const { return passed.empty() && texts.empty(); }
+		bool Empty() const { return passed.empty() && readOtherwise.empty() && texts.empty(); }
 	};
 	SaveNotes const &Notes() const { return m_notes; }
 	// a region file of the package as it is on the disk (world_source::ReadStoredRegion()); the reason why it can't be read otherwise
