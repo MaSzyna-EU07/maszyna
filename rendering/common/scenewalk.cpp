@@ -1321,7 +1321,7 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 // (TAnimModel::AddContainer()), which changes scene::node_state_version and with it the version of the instance records; the editor
 // makes the records anew in every frame. the list is made once for a version, before any walk of the frame reads it, so a walk going
 // through it doesn't see it change
-scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene::basic_cell const &Cell ) const
+std::span<TAnimModel *const> scene_walk::Single_Instances( scene::basic_cell const &Cell ) const
 {
 	auto &single { *Cell.m_instancessingle };
 	if( auto const stale = [ this, &Cell, &single ]() {

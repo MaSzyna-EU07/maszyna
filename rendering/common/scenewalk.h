@@ -179,7 +179,7 @@ class scene_walk
 	// makes the records of the instances held by a bucket of a scene cell, with locations relative to Origin
 	void Update_Instance_Records(TModel3d const *Model, scene::basic_cell::instance_bucket const &Bucket, glm::dvec3 const &Origin);
 	// the opaque instances of a scene cell which aren't drawn with the others of their model, made anew with the instance records
-	scene::basic_cell::instance_sequence const &Single_Instances(scene::basic_cell const &Cell) const;
+	std::span<TAnimModel *const> Single_Instances(scene::basic_cell const &Cell) const;
 	// whether none of the instances of a bucket can pass the culling of the current pass, by the bounds of their records
 	bool Bucket_Culled(scene::basic_cell::instance_bucket const &Bucket) const;
 	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
@@ -293,7 +293,7 @@ class scene_walk
 	}
 	// the instances of the tracks placed on the gpu; false when they don't fit and Restart is false: the runs gathered before are to
 	// be drawn first
-	virtual bool walk_timbers_place(std::vector<TTrack *> const &Tracks, bool const Restart)
+	virtual bool walk_timbers_place(std::span<TTrack *const> const Tracks, bool const Restart)
 	{
 		return true;
 	}

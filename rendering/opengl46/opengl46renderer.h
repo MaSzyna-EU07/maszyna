@@ -61,6 +61,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <functional>
+#include <span>
 #include <unordered_map>
 
 // bare-bones render controller, in lack of anything better yet
@@ -252,7 +253,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::uint32_t walk_instances(glm::mat4 const *Modelviews, std::size_t const Count) override;
 	// the instances of the sleepers and timbers of the tracks on the gpu (m_timbers)
 	bool walk_timbers_gpu() const override;
-	bool walk_timbers_place(std::vector<TTrack *> const &Tracks, bool const Restart) override;
+	bool walk_timbers_place(std::span<TTrack *const> const Tracks, bool const Restart) override;
 	std::uint32_t walk_timbers_first(TTrack const &Track) const override;
 	std::uint32_t walk_instances_reserve(std::size_t const Count) override;
 	void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) override;
@@ -470,7 +471,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// depth is drawn only for the contact shadows, which need it within their reach
 	void Render_Scene_Depth( glm::mat4 const &Future, bool const Contactonly );
 	// notes a draw of the walk recorded by Render_Scene_Depth(): the chunks drawn, with the state the walk left for them
-	void Record_Scene_Draw( gfx::geometry_handle const *First, std::size_t const Count, bool const Batch );
+	void Record_Scene_Draw( std::span<gfx::geometry_handle const> const Chunks, bool const Batch );
 	// draws the depth of the recorded draws not drawn yet, in runs of the same program, bank and texture of the alpha test,
 	// with multi draws when there are any. the depth pyramid of the occlusion test and the cursor of the editor take the depth
 	// drawn so far, and the end of the walk the rest

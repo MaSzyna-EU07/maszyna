@@ -462,7 +462,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		}
 		scenesets.push_back(scene.raytracing->layout());
 	}
-	scene.scene_layout = vk14::make_pipeline_layout(device, scenesets, {graphicsconstants}, "scene");
+	scene.scene_layout = vk14::make_pipeline_layout(device, scenesets, std::array{graphicsconstants}, "scene");
 	if ((scene.scene_layout == VK_NULL_HANDLE) || (false == scene.material_set.create_template(device, scene.scene_layout, "material textures")))
 	{
 		Reason = "no layout of the pipelines of the scene";
@@ -482,7 +482,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			Reason = "no layout of the post-processing";
 			return false;
 		}
-		scene.post_layout = vk14::make_pipeline_layout(device, {scene.post_set.layout}, {graphicsconstants}, "post-processing");
+		scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout}, std::array{graphicsconstants}, "post-processing");
 		if ((scene.post_layout == VK_NULL_HANDLE) || (false == scene.post_set.create_template(device, scene.post_layout, "post-processing images")))
 		{
 			Reason = "no layout of the pipelines of the post-processing";
@@ -502,7 +502,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			return false;
 		}
 		VkPushConstantRange const computeconstants{VK_SHADER_STAGE_COMPUTE_BIT, 0, PUSH_CONSTANTS_SIZE};
-		scene.cluster_layout = vk14::make_pipeline_layout(device, {scene.cluster_set.layout}, {computeconstants}, "light clusters");
+		scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout}, std::array{computeconstants}, "light clusters");
 		if ((scene.cluster_layout == VK_NULL_HANDLE) || (false == scene.cluster_set.create_template(device, scene.cluster_layout, "cluster buffers")))
 		{
 			Reason = "no layout of the compute passes of the light clusters";

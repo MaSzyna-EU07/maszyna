@@ -3857,7 +3857,7 @@ void opengl46_renderer::draw(const gfx::geometry_handle &handle)
 	}
 	if( m_scenerecording ) {
 		// the recorded walk of Render_Scene_Depth(): the depth pass and the colour pass draw it later, with this state
-		Record_Scene_Draw( &handle, 1, false );
+		Record_Scene_Draw( { &handle, 1 }, false );
 		return;
 	}
 	if( ( m_scenedepthpass || m_cabprobepass ) && ( false == Scene_Depth_Draws( handle ) ) ) {
@@ -3880,7 +3880,7 @@ void opengl46_renderer::draw(std::vector<gfx::geometrybank_handle>::iterator it,
 	model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
 	if( m_scenerecording ) {
 		if( it != end ) {
-			Record_Scene_Draw( std::to_address( it ), static_cast<std::size_t>( std::distance( it, end ) ), true );
+			Record_Scene_Draw( { it, end }, true );
 		}
 		return;
 	}
@@ -4570,7 +4570,7 @@ void opengl46_renderer::Render_Scene_Depth( glm::mat4 const &Future, bool const 
 	m_scenedepthcputime = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - cpustart ).count();
 }
 
-void opengl46_renderer::Record_Scene_Draw( gfx::geometry_handle const *First, std::size_t const Count, bool const Batch )
+void opengl46_renderer::Record_Scene_Draw( std::span<gfx::geometry_handle const> const Chunks, bool const Batch )
 {
 	auto const index { static_cast<std::uint32_t>( m_scenedraws.size() ) };
 	auto &draw { m_scenedraws.emplace_back() };
@@ -4580,7 +4580,7 @@ void opengl46_renderer::Record_Scene_Draw( gfx::geometry_handle const *First, st
 	draw.seed = m_sceneseed;
 	draw.variant = m_scenevariant;
 	draw.chunkfirst = static_cast<std::uint32_t>( m_scenechunks.size() );
-	draw.chunkcount = static_cast<std::uint32_t>( Count );
+	draw.chunkcount = static_cast<std::uint32_t>( Chunks.size() );
 	// a batch is drawn without instances, as Draw_Geometry() draws it
 	draw.instancecount = ( Batch ? 0 : static_cast<std::uint32_t>( m_current_instance_count ) );
 	draw.instancebase = ( draw.instancecount > 0 ? m_current_instance_base : 0 );
@@ -4613,8 +4613,7 @@ void opengl46_renderer::Record_Scene_Draw( gfx::geometry_handle const *First, st
 	// the sphere of a chunk of a draw which isn't instanced, in the view: centre and the radius scaled with the model
 	glm::mat3 const rotationscale { draw.ubs.modelview };
 	auto const scale { std::sqrt( std::max( { glm::length2( rotationscale[ 0 ] ), glm::length2( rotationscale[ 1 ] ), glm::length2( rotationscale[ 2 ] ) } ) ) };
-	for( std::size_t chunk = 0; chunk < Count; ++chunk ) {
-		auto const &geometry { First[ chunk ] };
+	for( auto const &geometry : Chunks ) {
 		auto depth { draw.prepassclass != 0 };
 		if( depth ) {
 			// the program of the prepass doesn't size points, and lines aren't surfaces
@@ -5441,7 +5440,7 @@ bool opengl46_renderer::walk_timbers_gpu() const
 	return m_timbers.gpu();
 }
 
-bool opengl46_renderer::walk_timbers_place(std::vector<TTrack *> const &Tracks, bool const Restart)
+bool opengl46_renderer::walk_timbers_place(std::span<TTrack *const> const Tracks, bool const Restart)
 {
 	return m_timbers.place(Tracks, Restart);
 }

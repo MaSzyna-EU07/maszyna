@@ -224,7 +224,8 @@ void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Ve
 	vk14::instance_cull *cull{nullptr};
 	if (Vehicles)
 	{
-		vehicles = lamps.slot_vehicles();
+		auto const slotvehicles{lamps.slot_vehicles()};
+		vehicles.assign(slotvehicles.begin(), slotvehicles.end());
 	}
 	else
 	{
