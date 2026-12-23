@@ -393,7 +393,11 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 	orphans_register(Removed, kept);
 	orphans_take_over(Created, changed);
 	trim_history();
-	auto *track = false == States.empty() ? States.front().first : false == Created.empty() ? Created.front() : Removed.front();
+	TTrack *track{nullptr};
+	if (false == States.empty())
+		track = States.front().first;
+	else
+		track = false == Created.empty() ? Created.front() : Removed.front();
 	EditorSnapshot snap;
 	snap.action = EditorSnapshot::Action::TrackEdit;
 	snap.node_name = track->name();
@@ -1046,7 +1050,11 @@ void editor_mode::render_track_guide()
 {
 	// a card of the tool in use: what it is for, and how the mouse and the keys drive it, drawn
 	auto const &modes{track_modes()};
-	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
+	auto tab{m_track_tab};
+	if (false == m_track_window_open)
+		tab = track_tab::path;
+	else if (tab == track_tab::route)
+		tab = track_tab::straights;
 	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{found != modes.end() ? found->family : 0};
 	auto const accent{family_colour(family)};

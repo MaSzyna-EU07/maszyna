@@ -828,7 +828,9 @@ void editor_mode::render_switch_designer()
 		item_tooltip("The name of the template, as the switch tool lists it");
 		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
-		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
+		int type{0};
+		if (auto const code{std::ranges::find(codes, std::string_view{entry.type})}; code != codes.end())
+			type = static_cast<int>(code - codes.begin());
 		field_row("Type##designtype");
 		if (ImGui::Combo("##designtype", &type, types.data(), 4))
 		{

@@ -61,7 +61,10 @@ bool kind_tile(char const *Id, char const *Label, int const Picture, bool const 
 	auto const accent{family_colour(0)};
 	ImVec2 const bottom{top.x + Width, top.y + height};
 	auto const rounding{std::round(font * 0.35f)};
-	list->AddRectFilled(top, bottom, Chosen ? (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46) : ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), rounding);
+	auto fill{ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)};
+	if (Chosen)
+		fill = (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46);
+	list->AddRectFilled(top, bottom, fill, rounding);
 	list->AddRect(top, bottom, Chosen ? accent : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, Chosen ? 2.0f : 1.0f);
 	auto const pad{std::round(font * 0.4f)};
 	auto const w{std::round(font * 2.2f)};

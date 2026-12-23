@@ -280,7 +280,11 @@ int shown_speed(double const Speed, double const Line)
 {
 	if (Speed <= 0.0 || Speed >= Line - 1.0)
 		return 0;
-	auto const shown{Speed >= 98.0 ? 100 : Speed >= 58.0 ? 60 : 40};
+	auto shown{40};
+	if (Speed >= 98.0)
+		shown = 100;
+	else if (Speed >= 58.0)
+		shown = 60;
 	return shown >= Line ? 0 : shown;
 }
 
@@ -610,7 +614,8 @@ shp_trigger shp_trigger_of(TTrack const &track, int const list)
 	geometry::bezier const curve{track.m_paths.front()};
 	auto const tangent{curve.first(towards_end ? 0.0 : 1.0)};
 	glm::dvec3 way{tangent.x, 0.0, tangent.z};
-	way = glm::length(way) > 1e-9 ? glm::normalize(way) * (towards_end ? 1.0 : -1.0) : glm::dvec3{0.0, 0.0, 1.0};
+	auto const sense{towards_end ? 1.0 : -1.0};
+	way = glm::length(way) > 1e-9 ? glm::normalize(way) * sense : glm::dvec3{0.0, 0.0, 1.0};
 	return shp_trigger{curve.point(towards_end ? 0.0 : 1.0), way};
 }
 
@@ -918,14 +923,18 @@ srk_tool::shp_state srk_tool::head_check::shp_of() const
 // the block of the lines by their entry signals: A=sbl4,B=semi
 void srk_tool::read_blocks(std::string_view const word, record &entry)
 {
+	auto const block_of = [](std::string_view const Kind) {
+		if (Kind == "sbl4")
+			return block_kind::four;
+		return Kind == "sbl" || Kind == "sbl3" ? block_kind::three : block_kind::semi;
+	};
 	for (std::size_t from = 0; from < word.size();)
 	{
 		auto const comma{std::min(word.find(',', from), word.size())};
 		auto const item{word.substr(from, comma - from)};
 		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
 		{
-			auto const kind{item.substr(equals + 1)};
-			entry.blocks[std::string{item.substr(0, equals)}] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
+			entry.blocks[std::string{item.substr(0, equals)}] = block_of(item.substr(equals + 1));
 		}
 		from = comma + 1;
 	}
@@ -1021,10 +1030,15 @@ void srk_tool::load()
 // the lists of a station as its line keeps them, empty without any
 std::string srk_tool::blocks_text(record const &entry)
 {
+	auto const mark = [](block_kind const Kind) {
+		if (Kind == block_kind::four)
+			return "=sbl4";
+		return Kind == block_kind::three ? "=sbl" : "=semi";
+	};
 	std::string blocks;
 	for (auto const &[signal, kind] : entry.blocks)
 		if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
-			blocks += (blocks.empty() ? " blocks " : ",") + signal + (kind == block_kind::four ? "=sbl4" : kind == block_kind::three ? "=sbl" : "=semi");
+			blocks += (blocks.empty() ? " blocks " : ",") + signal + mark(kind);
 	return blocks;
 }
 
@@ -1831,7 +1845,12 @@ void srk_tool::render_switches()
 		item_tooltip("Selects the switch and shows it in the view");
 		ImGui::TableNextColumn();
 		auto const record{switch_store::named(*track)};
-		ImGui::TextUnformatted(record ? switch_store::label(*record).c_str() : track->eType == tt_Switch ? STR_C("switch") : track->eType == tt_Cross ? STR_C("crossing") : STR_C("turntable"));
+		if (record)
+			ImGui::TextUnformatted(switch_store::label(*record).c_str());
+		else if (track->eType == tt_Switch)
+			ImGui::TextUnformatted(STR_C("switch"));
+		else
+			ImGui::TextUnformatted(track->eType == tt_Cross ? STR_C("crossing") : STR_C("turntable"));
 		ImGui::TableNextColumn();
 		auto const along{station::project(layout, start).x};
 		if (layout.kilometrage)
@@ -2030,10 +2049,16 @@ void srk_tool::render_line_name(line_row const &row)
 // where the line runs to, in its row
 void srk_tool::render_line_next(line_row const &row)
 {
-	auto const where{false == row.next.empty() ? row.next : row.station ? std::string{STR_C("station")} : std::string{STR_C("track end")}};
+	auto where{row.next};
+	if (where.empty())
+		where = row.station ? STR_C("station") : STR_C("track end");
 	ImGui::TextUnformatted(format("%s %.1f km", where.c_str(), row.length / 1000.0).c_str());
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", (false == row.next.empty() ? format(STR_C("To the entry signal %s of the next station"), row.next.c_str()) : row.station ? std::string{STR_C("To the next station, its entry signal not standing yet")} : std::string{STR_C("To the end of the tracks")}).c_str());
+	if (false == ImGui::IsItemHovered())
+		return;
+	if (false == row.next.empty())
+		ImGui::SetTooltip("%s", format(STR_C("To the entry signal %s of the next station"), row.next.c_str()).c_str());
+	else
+		ImGui::SetTooltip("%s", row.station ? STR_C("To the next station, its entry signal not standing yet") : STR_C("To the end of the tracks"));
 }
 
 // the automatic block in the list of the blocks of a line, of either count of aspects; true when chosen
@@ -2116,7 +2141,11 @@ void srk_tool::render_line_ways(bool &changed)
 	if (false == two_track.empty())
 	{
 		auto const all = [&two_track](bool const Both) { return std::ranges::all_of(two_track, [Both](line_row const *Row) { return Row->both == Both; }); };
-		int ways{all(true) ? 2 : all(false) ? 1 : 0};
+		int ways{0};
+		if (all(true))
+			ways = 2;
+		else if (all(false))
+			ways = 1;
 		ImGui::TextDisabled("%s", STR_C("Wrong-track running"));
 		ImGui::BeginDisabled(changed);
 		if (segmented("##srkways", ways,
@@ -2781,7 +2810,9 @@ void srk_tool::render_head_tooltip(head_check const &head, double const line) co
 {
 	ImGui::BeginTooltip();
 	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-	auto const *kind{head.kind == "main" ? STR_C("Main signal %s") : head.kind == "block" ? STR_C("Block signal %s") : STR_C("Warning disc %s")};
+	auto const *kind{head.kind == "main" ? STR_C("Main signal %s") : STR_C("Warning disc %s")};
+	if (head.kind == "block")
+		kind = STR_C("Block signal %s");
 	ImGui::TextUnformatted(format(kind, head.name.c_str()).c_str());
 	ImGui::TextDisabled("%s", head.file.c_str());
 	for (std::size_t k = 0; k < head.routes.size(); ++k)
@@ -3451,7 +3482,11 @@ void srk_tool::signal_setting::add_candidates(std::size_t const i, std::vector<s
 {
 	auto const &planned{plan[i]};
 	glm::dvec2 const travel{glm::normalize(glm::dvec2{planned.travel.x, planned.travel.z} + glm::dvec2{1e-12, 0.0})};
-	auto const reach{planned.kind == station::signal::role::entry ? 400.0 : planned.kind == station::signal::role::exit ? 60.0 : 40.0};
+	auto reach{40.0};
+	if (planned.kind == station::signal::role::entry)
+		reach = 400.0;
+	else if (planned.kind == station::signal::role::exit)
+		reach = 60.0;
 	for (std::size_t k = 0; k < standing.size(); ++k)
 	{
 		auto const &signal{standing[k]};
@@ -4562,7 +4597,9 @@ void srk_tool::line_setting::part_evenly(std::size_t const index, std::unordered
 		// as many on both tracks of the line, where both have the automatic block
 		auto const paired{line.partner >= 0 && line.partner < static_cast<int>(lines.size()) && automatic[line.partner] == 1};
 		auto const reach{paired ? (end.distance + ends[line.partner].distance) * 0.5 : end.distance};
-		auto const other{paired ? braking(line.partner) * (aspects[line.partner] == 4 ? 0.5 : 1.0) : least};
+		auto other{least};
+		if (paired)
+			other = braking(line.partner) * (aspects[line.partner] == 4 ? 0.5 : 1.0);
 		auto const parts{std::max(1.0, std::floor(reach / std::max(least, other)))};
 		for (int k = 1; k < parts; ++k)
 			places.push_back(end.distance * k / parts);
@@ -6294,7 +6331,8 @@ void srk_tool::canvas_plot::draw_way(station::lengths const &track, int const wa
 	auto const &rear{line.front()};
 	auto const &head{line.back()};
 	draw->AddLine(ImVec2(rear.x, rear.y - 4.0f), ImVec2(rear.x, rear.y + 4.0f), kUseful, 2.0f);
-	auto const way_x{head.x >= line[line.size() > 1 ? line.size() - 2 : 0].x ? 1.0f : -1.0f};
+	auto const before{line.size() > 1 ? line.size() - 2 : 0};
+	auto const way_x{head.x >= line[before].x ? 1.0f : -1.0f};
 	draw->AddTriangleFilled(ImVec2(head.x - 7.0f * way_x, head.y - 4.5f), ImVec2(head.x - 7.0f * way_x, head.y + 4.5f), ImVec2(head.x + 1.0f * way_x, head.y), kUseful);
 	auto const &middle{line[line.size() / 2]};
 	useful.emplace_back(format("%.0f m", part.length), ImVec2(middle.x, way == 0 ? middle.y - ImGui::GetTextLineHeight() - 3.0f : middle.y + 3.0f));
@@ -6427,7 +6465,10 @@ void srk_tool::canvas_plot::path_tooltip() const
 	auto const along{chainage_at(ImGui::GetIO().MousePos.x)};
 	ImGui::BeginTooltip();
 	ImGui::TextUnformatted(path.track->name().empty() ? STR_C("(no name)") : path.track->name().c_str());
-	ImGui::TextDisabled("%s, %.1f m", is_switch(*path.track) ? STR_C("switch") : path.approach ? STR_C("line out of the station") : STR_C("track"), path.length);
+	auto const *kind{path.approach ? STR_C("line out of the station") : STR_C("track")};
+	if (is_switch(*path.track))
+		kind = STR_C("switch");
+	ImGui::TextDisabled("%s, %.1f m", kind, path.length);
 	if (layout.kilometrage)
 		ImGui::TextDisabled("km %.3f", station::km_of(layout, along));
 	if (false == path.track->Isolated.empty())
@@ -6904,7 +6945,10 @@ std::string srk_tool::routes_listed(head_check const &head)
 	for (std::size_t k = 0; k < head.routes.size(); ++k)
 	{
 		auto const &route{head.routes[k]};
-		routes += format(" %s:%.0f:%.0f%s%s", route.next >= 0 ? head.nexts[k].c_str() : route.ended ? "end" : "none", route.length, route.speed, route.warning >= 0 ? ":to" : "", route.turnouts.empty() ? "" : format(":%zut", route.turnouts.size()).c_str());
+		auto const *next{route.ended ? "end" : "none"};
+		if (route.next >= 0)
+			next = head.nexts[k].c_str();
+		routes += format(" %s:%.0f:%.0f%s%s", next, route.length, route.speed, route.warning >= 0 ? ":to" : "", route.turnouts.empty() ? "" : format(":%zut", route.turnouts.size()).c_str());
 	}
 	return routes;
 }

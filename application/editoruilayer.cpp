@@ -698,6 +698,14 @@ unsigned int editor_ui::m_dockspace{0};
 namespace
 {
 
+// of the tab of a hidden window
+ImGuiCol autohide_tab_color(bool const Shown, bool const Hovered)
+{
+	if (Shown)
+		return ImGuiCol_TabSelected;
+	return Hovered ? ImGuiCol_TabHovered : ImGuiCol_Tab;
+}
+
 // imgui math operators aren't defined here, imgui.h is included before imgui_internal.h asks for them
 ImVec2 vec_add(ImVec2 const A, ImVec2 const B)
 {
@@ -851,7 +859,9 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		if (neighbour != nullptr)
 		{
 			auto const vertical{autohide_vertical(group.edge)};
-			auto const direction{vertical ? (group.first ? ImGuiDir_Up : ImGuiDir_Down) : (group.first ? ImGuiDir_Left : ImGuiDir_Right)};
+			auto const before{vertical ? ImGuiDir_Up : ImGuiDir_Left};
+			auto const after{vertical ? ImGuiDir_Down : ImGuiDir_Right};
+			auto const direction{group.first ? before : after};
 			target = ImGui::DockBuilderSplitNode(neighbour->ID, direction, std::clamp(group.share, 0.15f, 0.85f), nullptr, &rest);
 		}
 		else
@@ -1022,7 +1032,7 @@ void editor_ui::autohide_strips()
 				ImGui::PopID();
 				auto const over{ImGui::IsItemHovered()};
 				auto const id{window->ID};
-				auto const color{m_autohideshown == id ? ImGuiCol_TabSelected : over ? ImGuiCol_TabHovered : ImGuiCol_Tab};
+				auto const color{autohide_tab_color(m_autohideshown == id, over)};
 				list->AddRectFilled(position, vec_add(position, size), ImGui::GetColorU32(color), style.TabRounding);
 				if (vertical)
 					autohide_vertical_text(list, vec_add(position, ImVec2((thickness - ImGui::GetFontSize()) * 0.5f, padding)), ImGui::GetColorU32(ImGuiCol_Text), window->Name, end);

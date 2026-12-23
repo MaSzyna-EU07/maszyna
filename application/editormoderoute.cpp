@@ -907,6 +907,14 @@ TTrack *trackEndingAt(glm::dvec3 const &Point)
 	return nullptr;
 }
 
+// of a point the new line passes that far from
+ImU32 departure_colour(double const Departure)
+{
+	if (Departure <= 0.1)
+		return IM_COL32(90, 220, 110, 255);
+	return Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255);
+}
+
 } // namespace
 
 // a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
@@ -1875,7 +1883,7 @@ void editor_mode::route_pen::draw_kept_points() const
 		if (state.corner || std::abs(state.offset) > 3.0 || false == projection.project(kept[i], screen))
 			continue;
 		auto const departure{std::abs(state.offset)};
-		auto const colour{departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
+		auto const colour{departure_colour(departure)};
 		drawlist->AddCircleFilled(screen, 4.5f, IM_COL32(0, 0, 0, 200), 12);
 		drawlist->AddCircleFilled(screen, 3.0f, colour, 12);
 		if (clicked && state.vertex == route.focus.vertex)
@@ -1898,7 +1906,7 @@ void editor_mode::route_pen::draw_trace() const
 		if (false == projection.project(route.trace.points[i], screen))
 			continue;
 		auto const departure{i < projections.size() ? std::abs(projections[i].offset) : 0.0};
-		auto const colour{departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
+		auto const colour{departure_colour(departure)};
 		drawlist->AddCircle(screen, 5.0f, IM_COL32(0, 0, 0, 200), 12, 3.5f);
 		drawlist->AddCircle(screen, 5.0f, colour, 12, 2.0f);
 		if (static_cast<int>(i) == hit)
@@ -1952,10 +1960,9 @@ void editor_mode::render_route_trace()
 	}
 	else
 	{
-		auto const colour = [](double const Departure) { return Departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255); };
 		metric_tiles({{format("%zu", trace.points.size()), STR_C("points"), ImGui::GetColorU32(ImGuiCol_Text)},
-		              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), colour(trace.rms)},
-		              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), colour(trace.worst)}});
+		              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), departure_colour(trace.rms)},
+		              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), departure_colour(trace.worst)}});
 	}
 	if (main_button(STR_C("Apply   Enter"), ImVec2(-1.0f, 0.0f)))
 		route_trace_end(true);
@@ -2475,7 +2482,10 @@ bool editor_mode::route_band_view::wheel() const
 		if (auto const wheel{ImGui::GetIO().MouseWheel}; wheel != 0.0f)
 		{
 			auto &value{value_of(result.elements[under].vertex, part, arc)};
-			value = part == 1 ? rounded_radius(value * (wheel > 0.0f ? 0.95 : 1.0 / 0.95)) : std::max(0.0, std::round(value / 5.0) * 5.0 + (wheel > 0.0f ? 5.0 : -5.0));
+			if (part == 1)
+				value = rounded_radius(value * (wheel > 0.0f ? 0.95 : 1.0 / 0.95));
+			else
+				value = std::max(0.0, std::round(value / 5.0) * 5.0 + (wheel > 0.0f ? 5.0 : -5.0));
 			changed = true;
 		}
 	}
@@ -2485,7 +2495,11 @@ bool editor_mode::route_band_view::wheel() const
 void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
 {
 	list->AddLine(ImVec2(inner_left, axis), ImVec2(inner_left + inner_width, axis), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
-	auto const hot_vertex{dragging ? band.vertex : under >= 0 ? result.elements[under].vertex : -1};
+	auto hot_vertex{-1};
+	if (dragging)
+		hot_vertex = band.vertex;
+	else if (under >= 0)
+		hot_vertex = result.elements[under].vertex;
 	for (int i = 0; i < count; ++i)
 	{
 		auto const &element{result.elements[i]};

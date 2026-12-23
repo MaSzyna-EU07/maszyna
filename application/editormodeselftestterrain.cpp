@@ -1074,9 +1074,13 @@ editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string co
 		double value{1.0};
 		int mode{0};
 		words >> x >> z >> radius >> value >> mode;
-		auto const changed{command == "terrainsculpt" ? m_streamer.sculpt(x, z, radius, value)
-		                   : command == "terrainlevel" ? m_streamer.level(x, z, radius, value, 1.0, mode)
-		                                               : m_streamer.paint(x, z, radius, 1.0, static_cast<std::uint16_t>(value))};
+		bool changed{false};
+		if (command == "terrainsculpt")
+			changed = m_streamer.sculpt(x, z, radius, value);
+		else if (command == "terrainlevel")
+			changed = m_streamer.level(x, z, radius, value, 1.0, mode);
+		else
+			changed = m_streamer.paint(x, z, radius, 1.0, static_cast<std::uint16_t>(value));
 		forget_ground();
 		WriteLog(format("SELFTEST %s %.1f %.1f: %s", command.c_str(), x, z, changed ? "changed" : "nothing changed"));
 		return selftest_result::handled;

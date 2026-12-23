@@ -801,6 +801,22 @@ std::string line_end_name(TTrack const *track)
 		return "-";
 	return track->name() + (track->eType == tt_Switch ? " (switch)" : "");
 }
+
+// the height of the ground where it was found, else of the last point laid
+double height_or_last(bool const Found, double const Ground, std::vector<glm::dvec3> const &Points)
+{
+	if (Found)
+		return Ground;
+	return Points.empty() ? 0.0 : Points.back().y;
+}
+
+editorSettings::lay_heights lay_heights_of(std::string_view const Word)
+{
+	using enum editorSettings::lay_heights;
+	if (Word == "points")
+		return points;
+	return Word == "level" ? level : fitted;
+}
 } // namespace
 
 // the state of laydrag from a frame to the next
@@ -1107,7 +1123,7 @@ editor_mode::selftest_result editor_mode::selftest_join_curves(std::string const
 	{
 		std::string which;
 		words >> which;
-		EditorSettings.heights(which == "points" ? editorSettings::lay_heights::points : which == "level" ? editorSettings::lay_heights::level : editorSettings::lay_heights::fitted);
+		EditorSettings.heights(lay_heights_of(which));
 		WriteLog("SELFTEST layheights: " + which);
 		return selftest_result::handled;
 	}
@@ -1126,7 +1142,7 @@ void editor_mode::selftest_lay_point(glm::dvec3 Point)
 	Point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({Point}, true, &found)};
-	Point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	Point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, Point, 3.0, {});
 	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? Point : lay_bed(Point);
 	lay_click();
@@ -1646,7 +1662,7 @@ void editor_mode::selftest_lay_clicked(glm::dvec3 point)
 	point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({point}, true, &found)};
-	point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, point, 3.0, {});
 	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point);
 	WriteLog(format("SELFTEST layclicks ground %.3f, track %.3f", point.y, m_lay.mouse.y));
@@ -1786,7 +1802,12 @@ void editor_mode::selftest_gizmo_begin(TTrack *track, std::istringstream &words)
 	auto const chosen{track_gizmo_operation(*track, m_track_point.valid())};
 	m_gizmo_op = previous;
 	track_gizmo_begin(*track, m_track_point.valid(), chosen);
-	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen == gizmo_operation::rotate ? "rotate" : chosen == gizmo_operation::scale ? "scale" : "translate", m_track_drag.size(), m_track_joints.size(),
+	auto const *chosen_name{"translate"};
+	if (chosen == gizmo_operation::rotate)
+		chosen_name = "rotate";
+	else if (chosen == gizmo_operation::scale)
+		chosen_name = "scale";
+	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen_name, m_track_drag.size(), m_track_joints.size(),
 	                m_track_gizmo_drag.partners.size(), m_track_gizmo_drag.fixed != glm::dvec3{} ? ", fixed direction" : ""));
 }
 
@@ -1796,7 +1817,11 @@ void editor_mode::selftest_gizmo_turn(TTrack *track, std::istringstream &words)
 	double degrees{0.0};
 	std::string axis{"y"};
 	words >> degrees >> axis;
-	m_track_gizmo_drag.ring = axis == "x" ? 0 : axis == "z" ? 2 : 1;
+	m_track_gizmo_drag.ring = 1;
+	if (axis == "x")
+		m_track_gizmo_drag.ring = 0;
+	else if (axis == "z")
+		m_track_gizmo_drag.ring = 2;
 	track_gizmo_turn(*track, m_track_gizmo_drag.ring, glm::radians(degrees));
 	track_gizmo_switches(*track);
 	WriteLog(format("SELFTEST gizmo turn %s: %s", axis.c_str(), track_readout().c_str()));
