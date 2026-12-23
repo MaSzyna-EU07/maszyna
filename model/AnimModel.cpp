@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -190,7 +191,7 @@ void TAnimContainer::UpdateModel() {
     }
     if( fAngleSpeed != 0.f ) {
         // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
-        fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
+        fAngleCurrent = static_cast<float>(fAngleCurrent + fAngleSpeed * Timer::GetDeltaTime()); // aktualny parametr interpolacji
     }
 }
 
@@ -231,9 +232,6 @@ void TAnimContainer::PrepareModel()
             pSubModel->mAnimMatrix = mAnim; // użyczenie do submodelu (na czas renderowania!)
         }
     }
-    // if (!strcmp(pSubModel->pName,"?Z?“?^?[")) //jak główna kość
-    // WriteLog(AnsiString(pMovementData->iFrame)+": "+AnsiString(iAnim)+"
-    // "+AnsiString(vTranslation.x)+" "+AnsiString(vTranslation.y)+" "+AnsiString(vTranslation.z));
 }
 
 void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int const Kinds)
@@ -269,6 +267,16 @@ void TAnimContainer::EventAssign(basic_event *ev)
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
+namespace {
+
+// transparent hasher, so the skins can be looked up with any string type without a temporary std::string
+struct SkinKeyHash {
+    using is_transparent = void;
+    std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+};
+
+} // namespace
+
 TAnimModel::TAnimModel( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {
 
     m_lightcolors.fill( glm::vec3{ -1.f } );
@@ -278,7 +286,7 @@ TAnimModel::TAnimModel( scene::node_data const &Nodedata ) : basic_node( Nodedat
 bool TAnimModel::Init(std::string const &asName, std::string const &asReplacableTexture)
 {
     m_skintoken = asReplacableTexture;
-    if( asReplacableTexture.substr( 0, 1 ) == "*" ) {
+    if( asReplacableTexture.starts_with( '*' ) ) {
         // od gwiazdki zaczynają się teksty na wyświetlaczach
         asText = asReplacableTexture.substr( 1, asReplacableTexture.length() - 1 ); // zapamiętanie tekstu
     }
@@ -286,7 +294,7 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
         // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
         // scenario, so that search is cheap and no negative cache is needed on top of it
-        static std::unordered_map<std::string, material_data> skins;
+        static std::unordered_map<std::string, material_data, SkinKeyHash, std::equal_to<>> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
         if( lookup != skins.end() ) {
@@ -1029,7 +1037,7 @@ int TAnimModel::TerrainCount() const
 
 TSubModel * TAnimModel::TerrainSquare(int n)
 { // pobieranie wskaźników do pierwszego submodelu
-    return pModel ? pModel->TerrainSquare(n) : 0;
+    return pModel ? pModel->TerrainSquare(n) : nullptr;
 }
 
 //---------------------------------------------------------------------------
@@ -1076,7 +1084,7 @@ void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
     ++scene::node_state_version;
 }
 
-void TAnimModel::AnimUpdate(double dt)
+void TAnimModel::AnimUpdate(double)
 { // wykonanie zakolejkowanych animacji, nawet gdy modele nie są aktualnie wyświetlane
 	acAnimList.remove_if([](std::weak_ptr<TAnimContainer> ptr)
 	{

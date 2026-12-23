@@ -100,7 +100,7 @@ void TSubModel::FetchMaterial(std::string const &Name)
 	{
 		const IMaterial *mat = GfxRenderer->Material(m_material);
 		// and same thing with selfillum
-		if (mat->GetSelfillum())
+		if (mat->GetSelfillum().has_value())
 			fLight = *mat->GetSelfillum();
 	}
 }
@@ -144,7 +144,7 @@ std::optional<glm::vec3> TSubModel::GetDiffuse(float Includesiblings)
 			return glm::vec3(f4Diffuse);
 	}
 
-	if (Includesiblings)
+	if (Includesiblings != 0.0f)
 	{
 		auto sibling = this;
 		while ((sibling = sibling->Next))
@@ -239,8 +239,6 @@ int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const 
 	return -1; // nie znaleziono stycznego wierzchołka
 }
 
-float emm1[] = {1, 1, 1, 0};
-float emm2[] = {0, 0, 0, 1};
 
 inline void readColor(cParser &parser, glm::vec4 &color)
 {
@@ -675,27 +673,27 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 						facenormals.emplace_back(glm::length2(facenormal) > 0.0f ? glm::normalize(facenormal) : glm::vec3());
 					}
 					glm::vec3 vertexnormal; // roboczy wektor normalny
-					for (int vertexidx = 0; vertexidx < m_geometry.vertex_count; ++vertexidx)
+					for (int targetidx = 0; targetidx < m_geometry.vertex_count; ++targetidx)
 					{
 						// pętla po wierzchołkach trójkątów
-						auto vertex{vertices + vertexidx};
-						if (wsp[vertexidx] >= 0)
+						auto vertex{vertices + targetidx};
+						if (wsp[targetidx] >= 0)
 						{
 							// jeśli już był liczony wektor normalny z użyciem tego wierzchołka to wystarczy skopiować policzony wcześniej
-							vertex->normal = (vertices + wsp[vertexidx])->normal;
+							vertex->normal = (vertices + wsp[targetidx])->normal;
 						}
 						else
 						{
 							// inaczej musimy dopiero policzyć
-							auto const faceidx = vertexidx / 3; // numer trójkąta
+							auto const faceidx = targetidx / 3; // numer trójkąta
 							vertexnormal = glm::vec3(); // liczenie zaczynamy od zera
-							auto adjacenvertextidx = vertexidx; // zaczynamy dodawanie wektorów normalnych od własnego
+							auto adjacenvertextidx = targetidx; // zaczynamy dodawanie wektorów normalnych od własnego
 							while (adjacenvertextidx >= 0)
 							{
 								// sumowanie z wektorem normalnym sąsiada (włącznie ze sobą)
 								if (glm::dot(vertexnormal, facenormals[adjacenvertextidx / 3]) > -0.99f)
 								{
-									wsp[adjacenvertextidx] = vertexidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
+									wsp[adjacenvertextidx] = targetidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
 								// i szukanie od kolejnego trójkąta
@@ -706,15 +704,15 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 							{
 								WriteLog("Bad model: zero length normal vector generated for sub-model \"" + pName + "\"", logtype::model);
 							}
-							vertex->normal = glm::length2(vertexnormal) > 0.0f ? glm::normalize(vertexnormal) : facenormals[vertexidx / 3]; // przepisanie do wierzchołka trójkąta
+							vertex->normal = glm::length2(vertexnormal) > 0.0f ? glm::normalize(vertexnormal) : facenormals[targetidx / 3]; // przepisanie do wierzchołka trójkąta
 						}
 					}
 					Vertices.resize(m_geometry.vertex_count); // in case we had some degenerate triangles along the way
 					gfx::calculate_indices(Indices, Vertices, Userdata, transformscalestack);
 					gfx::calculate_tangents(Vertices, Indices, GL_TRIANGLES);
 					// update values potentially changed by indexing
-					m_geometry.index_count = Indices.size();
-					m_geometry.vertex_count = Vertices.size();
+					m_geometry.index_count = static_cast<int>(Indices.size());
+					m_geometry.vertex_count = static_cast<int>(Vertices.size());
 				}
 				if (has_userdata)
 				{
@@ -743,10 +741,9 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		parser.getTokens(2, false);
 		parser >> skipped >> m_geometry.vertex_count;
 		Vertices.resize(m_geometry.vertex_count);
-		int idx;
 		unsigned int color;
 		auto vertices{std::begin(Vertices)};
-		for (idx = 0; idx < m_geometry.vertex_count; ++idx)
+		for (int idx = 0; idx < m_geometry.vertex_count; ++idx)
 		{
 			if (idx % 3 == 0)
 			{
@@ -1126,9 +1123,9 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 
 struct ToLower
 {
-	char operator()(char input)
+	char operator()(char input) const
 	{
-		return tolower(input);
+		return static_cast<char>(tolower(input));
 	}
 };
 
@@ -2998,8 +2995,8 @@ TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std:
 
 	auto *sm = new TSubModel();
 	sm->Parent = AddToNamed(parent.c_str(), sm);
-	sm->m_geometry.vertex_count = vertices.size();
-	sm->m_geometry.index_count = indices.size();
+	sm->m_geometry.vertex_count = static_cast<int>(vertices.size());
+	sm->m_geometry.index_count = static_cast<int>(indices.size());
 	sm->eType = GL_TRIANGLES;
 	sm->pName = name;
 	sm->m_material = GfxRenderer->Fetch_Material("colored");
@@ -3127,9 +3124,9 @@ void TModel3d::ParseText(cParser &parser, bool const dynamic)
 		SubModel->Parent = GetFromName(parent);
 
 		{
-			auto const result{SubModel->Load(parser, dynamic)};
-			m_indexcount += result.first;
-			m_vertexcount += result.second;
+			auto const [indexcount, vertexcount]{SubModel->Load(parser, dynamic)};
+			m_indexcount += indexcount;
+			m_vertexcount += vertexcount;
 		}
 
 		if (SubModel->Parent == nullptr && parent != "none")
