@@ -28,7 +28,7 @@ size_t utf8_char_count(const std::string& str)
 	{
 		if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
-			// 1-byte character (ASCII)
+			// ASCII, one byte
 			i += 1;
 		}
 		else if ((c & 0xE0) == 0xC0)
@@ -104,33 +104,33 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	}
 
 	// Find byte position corresponding to character count
-	auto get_byte_pos_for_char_count = [&](const std::string& str, size_t char_count) -> size_t {
+	auto get_byte_pos_for_char_count = [&](const std::string& str, size_t char_count) {
 		size_t byte_pos = 0;
 		size_t current_chars = 0;
-		for (size_t i = 0; i < str.length() && current_chars < char_count; )
+		for (size_t pos = 0; pos < str.length() && current_chars < char_count; )
 		{
-			if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
+			if (auto const c = static_cast<unsigned char>(str[pos]); (c & 0x80) == 0x00)
 			{
-				i += 1;
+				pos += 1;
 			}
 			else if ((c & 0xE0) == 0xC0)
 			{
-				i += 2;
+				pos += 2;
 			}
 			else if ((c & 0xF0) == 0xE0)
 			{
-				i += 3;
+				pos += 3;
 			}
 			else if ((c & 0xF8) == 0xF0)
 			{
-				i += 4;
+				pos += 4;
 			}
 			else
 			{
-				i += 1;
+				pos += 1;
 			}
 			current_chars++;
-			byte_pos = i;
+			byte_pos = pos;
 		}
 		return byte_pos;
 	};
@@ -211,7 +211,7 @@ void scenarioloader_ui::render_()
 
 	// Loading icon
 	deferred_image *img = &m_loading_wheel_frames[38];
-	const auto loading_tex = img->get();
+	img->get(); // loads the texture on first use, its size is known from then on
 	const auto loading_size = glm::vec2(img->size()) * glm::vec2(scale);
 
 	ImVec2 icon_pos(margin_left_icon, screen_size.y - margin_bottom_loading - loading_size.y);
@@ -226,7 +226,6 @@ void scenarioloader_ui::render_()
 	                icon_center_y - text_size.y * 0.5f);
 
 	// Draw
-	//draw_list->AddImage(reinterpret_cast<ImTextureID>(loading_tex), icon_pos, ImVec2(icon_pos.x + loading_size.x, icon_pos.y + loading_size.y), ImVec2(0, 0), ImVec2(1, 1));
 	draw_list->AddText(text_pos, IM_COL32_WHITE, m_progresstext.c_str());
 
 	// Trivia 
@@ -271,8 +270,8 @@ void scenarioloader_ui::render_()
 		{
 			const std::string &line = m_trivia[i];
 			ImVec2 lineSize = ImGui::CalcTextSize(line.c_str());
-			ImVec2 text_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
-			draw_list->AddText(text_pos, IM_COL32_WHITE, line.c_str());
+			ImVec2 line_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
+			draw_list->AddText(line_pos, IM_COL32_WHITE, line.c_str());
 		}
 	}
 
@@ -281,8 +280,8 @@ void scenarioloader_ui::render_()
 	if (!sceneryName.empty())
 	{
 		ImVec2 nameSize = ImGui::CalcTextSize(sceneryName.c_str());
-		auto text_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
-		draw_list->AddText(text_pos, IM_COL32_WHITE, sceneryName.c_str());
+		auto name_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
+		draw_list->AddText(name_pos, IM_COL32_WHITE, sceneryName.c_str());
 	}
 
 	render_notice(draw_list, scale, font_scale_mult);

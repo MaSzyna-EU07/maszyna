@@ -520,7 +520,6 @@ bool ui_layer::init(GLFWwindow *Window)
 	editor_ui::register_settings();
 
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
     static constexpr std::array<ImWchar, 19> ranges
     {

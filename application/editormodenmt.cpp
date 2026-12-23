@@ -3430,8 +3430,8 @@ std::size_t editor_mode::nmt_level_turntables()
 		// its include, the pit and the bridge, by the name of the table in its parameters; a model of its name standing apart
 		auto const included{nmt_table_includes(table, rise, standing, moves)};
 		auto const apart{models.size()};
-		if (auto *model{simulation::Instances.find(table.table->name())}; model != nullptr && false == included.contains(model->m_instance) && geometry::plan_distance(model->location(), table.centre) <= table.rim)
-			models.emplace_back(model, rise);
+		if (auto *standingModel{simulation::Instances.find(table.table->name())}; standingModel != nullptr && false == included.contains(standingModel->m_instance) && geometry::plan_distance(standingModel->location(), table.centre) <= table.rim)
+			models.emplace_back(standingModel, rise);
 		WriteLog(format("Editor: NMT - turntable %s moved %+.2f m with %zu include(s) and %zu model(s) of its name", table.table->name().c_str(), rise, included.size(), models.size() - apart), logtype::generic);
 	}
 	if (changed.empty())
@@ -3775,13 +3775,13 @@ void editor_mode::nmt_line_fit::end_at_tables()
 			continue;
 		auto const height{table->centre.y};
 		auto const level{std::min(kRunUp, 0.5 * (last_chainage - first_chainage))};
-		auto const from{atend ? last_chainage - level : first_chainage};
+		auto const levelFrom{atend ? last_chainage - level : first_chainage};
 		(atend ? profile.context.end_joined : profile.context.start_joined) = true;
 		(atend ? profile.context.end_elevation : profile.context.start_elevation) = height;
 		(atend ? profile.context.end_grade : profile.context.start_grade) = 0.0;
-		profile.context.switches.emplace_back(from, from + level, table->table->name());
-		for (int metre = 0; from + metre <= from + level + 1e-6; ++metre)
-			options.bounds.emplace_back(from + metre, height - kJoin, height + kJoin, false);
+		profile.context.switches.emplace_back(levelFrom, levelFrom + level, table->table->name());
+		for (int metre = 0; levelFrom + metre <= levelFrom + level + 1e-6; ++metre)
+			options.bounds.emplace_back(levelFrom + metre, height - kJoin, height + kJoin, false);
 		WriteLog(format("Editor: NMT line %s runs up to turntable %s level at %.2f m over %.1f m", Track.name().c_str(), table->table->name().c_str(), height, level), logtype::generic);
 	}
 }

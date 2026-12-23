@@ -194,7 +194,7 @@ extern WNDPROC BaseWindowProc;
 
 // user input callbacks
 
-void focus_callback(GLFWwindow *window, int focus)
+void focus_callback(GLFWwindow *, int focus)
 {
 	ui_layer::focus_callback(focus);
 	Application.on_focus_change(focus != 0);
@@ -207,7 +207,7 @@ void close_callback(GLFWwindow *window)
 		glfwSetWindowShouldClose(window, GLFW_FALSE);
 }
 
-void cursor_enter_callback(GLFWwindow *window, int entered)
+void cursor_enter_callback(GLFWwindow *, int entered)
 {
 	if (scripted_input::HoldsMouse())
 		return;
@@ -228,7 +228,7 @@ void window_resize_callback(GLFWwindow *, int w, int h)
 	Application.on_window_resize(w, h);
 }
 
-void cursor_pos_callback(GLFWwindow *window, double x, double y)
+void cursor_pos_callback(GLFWwindow *, double x, double y)
 {
 	if (scripted_input::HoldsMouse())
 		return;
@@ -237,21 +237,21 @@ void cursor_pos_callback(GLFWwindow *window, double x, double y)
 	Application.on_cursor_pos(x, y);
 }
 
-void mouse_button_callback(GLFWwindow *window, int button, int action, int mods)
+void mouse_button_callback(GLFWwindow *, int button, int action, int mods)
 {
 	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_mouse_button(button, action, mods);
 }
 
-void scroll_callback(GLFWwindow *window, double xoffset, double yoffset)
+void scroll_callback(GLFWwindow *, double xoffset, double yoffset)
 {
 	if (scripted_input::HoldsMouse())
 		return;
 	Application.on_scroll(xoffset, yoffset);
 }
 
-void key_callback(GLFWwindow *window, int key, int scancode, int action, int mods)
+void key_callback(GLFWwindow *, int key, int scancode, int action, int mods)
 {
 	if (scripted_input::driving())
 		return;
@@ -259,7 +259,7 @@ void key_callback(GLFWwindow *window, int key, int scancode, int action, int mod
 	Application.on_key(key, scancode, action, mods);
 }
 
-void char_callback(GLFWwindow *window, unsigned int c)
+void char_callback(GLFWwindow *, unsigned int c)
 {
 	if (scripted_input::driving())
 		return;
@@ -784,7 +784,6 @@ bool eu07_application::is_client() const
 
 int eu07_application::run()
 {
-	auto frame{0};
 	frame_pacer framepacer;
 	// the window of the test mode is hidden and takes no input: its messages are looked at a few times a second. looked for
 	// every frame, PeekMessage gives up the rest of the time slice of the thread when there are none, which in a short frame
