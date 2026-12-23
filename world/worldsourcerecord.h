@@ -166,6 +166,9 @@ struct Type {
 	// the statements nest others or take any word past their head (the vehicles of a trainset, the parameters of an include, the text of
 	// a description): a word which begins a statement inside one doesn't mean its end word is missing (Make())
 	bool nestsStatements{false};
+	// the words which begin a statement elsewhere and are a property of this type's statements (event of a point of the train
+	// protection): Make() takes them inside it; any other such word still means its end word is missing
+	std::span<std::string_view const> innerWords{};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab

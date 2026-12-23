@@ -2321,7 +2321,8 @@ word between two vertices of triangles but `endtri` is read as `end`, and named 
 vertices out of step, and the shape stays text (`pole2.inc`). A statement holding a word which begins a statement or ends one of another kind (`node`, `event`, `trainset`, `endtrainset`,
 `origin`, `endorigin`, `endscale`, `group`, `endgroup`, `firstinit`), past its head, misses its own end word: the game
 reads on through what follows (a sound to the next `endsound`, triangles and lines taking the words for numbers, a launcher to an
-`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
+`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A type takes
+only the words of these which are its own properties (`event` of a point of the train protection, `Type::innerWords`). A sound
 keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 as records, as the
