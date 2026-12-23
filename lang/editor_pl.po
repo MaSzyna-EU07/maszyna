@@ -15174,8 +15174,8 @@ msgstr "Słup %s nie ma mocowań wysięgnika (strut/stay w jego wpisie w tractio
 msgid "Click: pole %s, card %04d execution %d, A = %.2f m (%s, wires %s)"
 msgstr "Klik: słup %s, karta %04d wykonanie %d, A = %.2f m (%s, odsuw %s)"
 
-msgid "No card of the group for A = %.2f m"
-msgstr "W tej grupie nie ma karty dla A = %.2f m"
+msgid "No card of the group for A = %.2f m: they cover A %s m"
+msgstr "W tej grupie nie ma karty dla A = %.2f m: są na A %s m"
 
 msgid "execution %d has no card for this A, execution %d taken"
 msgstr "wykonanie %d nie ma karty dla tego A, wzięte wykonanie %d"
@@ -27071,3 +27071,12 @@ msgstr "Wysięgniki słupa są w łańcuchu %s"
 
 msgid "The cantilevers of this pole which are in no chain go into the one it has, in the order along the wires. Between pull-offs or steady arms a messenger only cantilever (1002-1015, 129x) holds the messenger and they hold the contact wires, by themselves"
 msgstr "Wysięgniki tego słupa, które nie są w żadnym łańcuchu, wchodzą do tego, w którym jest słup, w kolejności wzdłuż drutów. Między odciągami albo wysięgami pomocniczymi wysięgnik samej liny (1002-1015, 129x) sam trzyma linę nośną, a one przewody jezdne"
+
+msgid "Doesn't go in here: these cards hold ONE contact wire, the network of the chain has TWO. Take another group, or a chain with a network of one wire (without 2C in its name)"
+msgstr "Tu się nie wstawi: te karty trzymają JEDEN drut jezdny, a sieć łańcucha ma DWA. Weź inną grupę albo łańcuch z siecią na jeden drut (bez 2C w nazwie)"
+
+msgid "Doesn't go in here: these cards hold TWO contact wires, the network of the chain has ONE. Take another group, or a chain with a network of two wires (2C in its name)"
+msgstr "Tu się nie wstawi: te karty trzymają DWA druty jezdne, a sieć łańcucha ma JEDEN. Weź inną grupę albo łańcuch z siecią na dwa druty (2C w nazwie)"
+
+msgid "Fits A %s m"
+msgstr "Pasuje na A %s m"

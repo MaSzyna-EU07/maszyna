@@ -427,6 +427,7 @@ struct catenary_editor
 	int network_contacts(std::string const &Network) const;
 	int new_pole_contacts() const;
 	int compose_contacts() const;
+	std::string compose_bands() const; // the bands of A of the cards chosen in the panel, "1.30-3.10, 3.70-4.50"
 	bool free_cantilever() const;
 	void network_for_contacts(int Contacts);
 	std::map<std::size_t, int> pole_contacts() const;

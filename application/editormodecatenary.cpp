@@ -2452,7 +2452,45 @@ std::set<int> group_contacts(catenary::structure_catalog const &Structures, cate
 				result.insert(holds);
 	return result;
 }
+
+// the bands of A the cards of a group cover (of its family Family only, when one is chosen), those with arms for Contacts wires (0 - any),
+// as "1.30-3.10, 3.70-4.50"
+std::string group_bands(catenary::structure_catalog const &Structures, catenary::cantilever_catalog const &Catalog, std::string_view const Group, std::string_view const Family, int const Contacts)
+{
+	std::vector<std::pair<double, double>> bands;
+	for (auto const &family : Structures.families())
+	{
+		if (family.group != Group || (false == Family.empty() && family.id != Family))
+			continue;
+		for (auto const &[key, scheme] : Catalog.schemes())
+		{
+			auto const holds{Structures.contacts_of(scheme)};
+			if (std::ranges::find(family.cards, key.first) != family.cards.end() && (Contacts <= 0 || holds <= 0 || holds == Contacts))
+				bands.emplace_back(scheme.reach_min, scheme.reach_max);
+		}
+	}
+	std::ranges::sort(bands);
+	std::vector<std::pair<double, double>> joined;
+	for (auto const &band : bands)
+	{
+		if (false == joined.empty() && band.first <= joined.back().second + 0.005)
+			joined.back().second = std::max(joined.back().second, band.second);
+		else
+			joined.push_back(band);
+	}
+	std::string text;
+	for (auto const &[low, high] : joined)
+		text += std::format("{}{:.2f}-{:.2f}", text.empty() ? "" : ", ", low, high);
+	return text;
+}
 } // namespace
+
+// the bands of A of the cards chosen in the panel
+std::string catenary_editor::compose_bands() const
+{
+	auto const *catalog{catenary_scene_catalog()};
+	return catalog != nullptr ? group_bands(catenary_scene_structures(), *catalog, m_catenary.catalog_group, m_catenary.catalog_family, compose_contacts()) : std::string{};
+}
 
 // the panel network to the one closest to it with this number of contact wires (it stays when it has as many)
 void catenary_editor::network_for_contacts(int const Contacts)
@@ -3173,13 +3211,19 @@ int catenary_editor::catenary_gantry_hit() const
 			to = from + glm::dvec3{0.0, mast != nullptr ? mast->height : 8.0, 0.0};
 		}
 		auto distance{mouse_to_segment(projection, from, to)};
-		// the mast of a semi-gantry with a beam: hit by the mast too (Jan 2026-12-19: only a click on the beam selected it)
-		if (auto const *gantry{catenary_gantry_get(index)}; gantry != nullptr && gantry->beam != "none" && catenary_gantry_semi(index))
+		// the masts: hit from the foot to the top, both of a gantry and the one of a semi-gantry with a beam (Jan 2026-12-23: only a click on the
+		// beam selected a gantry)
+		if (auto const *gantry{catenary_gantry_get(index)}; gantry != nullptr && gantry->beam != "none")
 		{
 			auto const *catalog{catenary_scene_catalog()};
-			auto const *mast{catalog != nullptr ? catalog->mast(gantry->masts[0]) : nullptr};
-			glm::dvec3 const foot{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
-			distance = std::min(distance, mouse_to_segment(projection, foot, foot + glm::dvec3{0.0, mast != nullptr ? mast->height : 8.0, 0.0}));
+			for (int k = 0; k < 2; ++k)
+			{
+				if (gantry->masts[k].empty())
+					continue;
+				auto const *mast{catalog != nullptr ? catalog->mast(gantry->masts[k]) : nullptr};
+				glm::dvec3 const foot{gantry->points[k][0], gantry->points[k][1], gantry->points[k][2]};
+				distance = std::min(distance, mouse_to_segment(projection, foot, foot + glm::dvec3{0.0, mast != nullptr ? mast->height : 8.0, 0.0}));
+			}
 		}
 		if (distance < best)
 		{
@@ -3346,7 +3390,7 @@ bool card_takes_brace(int const Card)
 }
 
 // why no card was found: the reason the pick gave, or the one for the family without a described catalogue
-std::string compose_problem(catenary_editor::composed_scheme const &Picked, double const Reach, int const Execution, int const Contacts)
+std::string compose_problem(catenary_editor::composed_scheme const &Picked, double const Reach, int const Execution, int const Contacts, std::string const &Bands)
 {
 	if (false == Picked.described)
 		return format(STR_C("No card %d0-%d9 in execution %d for A = %.2f m (cards cover A 1.45-4.45 m, not all of them are in every family)"), Picked.decade / 10, Picked.decade / 10, Execution, Reach);
@@ -3354,7 +3398,7 @@ std::string compose_problem(catenary_editor::composed_scheme const &Picked, doub
 		return Picked.problem;
 	if (Picked.problem.find("no execution of the card holds") == 0)
 		return std::string(Contacts == 1 ? STR_C("No execution of the card with arms for one contact wire (the network of the chain has one): take another group or network") : STR_C("No execution of the card with arms for two contact wires (the network of the chain has two): take another group or network"));
-	return format(STR_C("No card of the group for A = %.2f m"), Reach);
+	return format(STR_C("No card of the group for A = %.2f m: they cover A %s m"), Reach, Bands.c_str());
 }
 } // namespace
 
@@ -3404,7 +3448,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	data.insulators = tool.insulators;
 	if (scheme == nullptr)
 	{
-		Spot.problem = compose_problem(picked, Spot.reach, tool.execution, compose_contacts());
+		Spot.problem = compose_problem(picked, Spot.reach, tool.execution, compose_contacts(), compose_bands());
 		return;
 	}
 	Spot.card = scheme->card;
@@ -7561,7 +7605,8 @@ template <typename Entry> void hand_over_pole_parts(catenary::suspension const &
 }
 } // namespace
 
-// it stood the pole and others stay on it: one of them stands it now (not one of a pair, which the pair stands itself)
+// it stood the pole and others stay on it: one of them stands it now (not one of a pair, which the pair stands itself). The pole of
+// spread cantilevers is stood by the first of them, so its number and the rest go on to the next one
 void catenary_editor::catenary_delete_hand_over_pole(std::size_t const Index)
 {
 	auto &tool{m_catenary};
@@ -7571,7 +7616,7 @@ void catenary_editor::catenary_delete_hand_over_pole(std::size_t const Index)
 	for (auto const other : pole_sharers(Index))
 		if (other != Index)
 			rest.push_back(other);
-	if (auto const standing{std::ranges::any_of(rest, [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && false == standing)
+	if (auto const standing{std::ranges::any_of(rest, [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && (false == standing || Index < rest.front()))
 	{
 		auto changed{*catenary_scene_get(rest.front())};
 		tool.undo.emplace_back(tool.group, false, rest.front(), changed, std::nullopt, false);
@@ -9486,7 +9531,9 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	auto const to{Data.to_chain == "cable" ? STR("feeder cable") : Data.to_chain + "." + Data.to_point};
 	auto const open{ImGui::TreeNodeEx("##row", chosen ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None, "%s%s  %s  %s.%s - %s", Data.name.c_str(), numbered.c_str(),
 	                                  states[std::clamp(Data.state, 0, 2)], Data.from_chain.c_str(), Data.from_point.c_str(), to.c_str())};
-	if (ImGui::IsItemClicked())
+	// selected as the button is let go of, when the row opens or closes: selected on the press it was opened as the chosen one, and the
+	// release closed it at once
+	if (ImGui::IsItemToggledOpen())
 		tool.disconnector_selected = static_cast<int>(Index);
 	if (false == open)
 	{
@@ -12006,13 +12053,23 @@ bool catenary_editor::render_catenary_catalog_ui()
 	item_tooltip("The kind of the cantilevers in the catalogue (data/traction_catalog.txt): its groups are listed below");
 	group = structures.group(tool.catalog_group);
 	ImGui::PushItemWidth(320.0f * Global.ui_scale);
+	// the contact wires of the chain the cantilever is in or goes into; without a chain the network of the panel follows the cards
+	auto const wires{free_cantilever() ? 0 : compose_contacts()};
+	auto const misfits = [wires](std::set<int> const &Holds) { return false == Holds.empty() && false == Holds.contains(wires); };
 	if (ImGui::BeginCombo(STR_C("Group"), group != nullptr ? group->title.c_str() : ""))
 	{
 		for (auto const &candidate : structures.groups())
 		{
 			if (candidate.category != tool.catalog_kind)
 				continue;
-			if (ImGui::Selectable(candidate.title.c_str(), candidate.id == tool.catalog_group) && candidate.id != tool.catalog_group)
+			// a group with no cards for as many contact wires as the network of the chain has: grey, it doesn't go in there
+			auto const grey{wires > 0 && catalog != nullptr && misfits(group_contacts(structures, *catalog, candidate.id, {}))};
+			if (grey)
+				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			auto const picked{ImGui::Selectable(candidate.title.c_str(), candidate.id == tool.catalog_group)};
+			if (grey)
+				ImGui::PopStyleColor();
+			if (picked && candidate.id != tool.catalog_group)
 			{
 				tool.catalog_group = candidate.id;
 				tool.catalog_family.clear();
@@ -12061,6 +12118,21 @@ bool catenary_editor::render_catenary_catalog_ui()
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Automatic: the family for a straight or a curve and for the wires towards or away from the pole, as the place by the track has it"));
+	// said here before the first click: what the chosen cards don't go into
+	if (group != nullptr && catalog != nullptr)
+	{
+		if (wires > 0 && misfits(group_contacts(structures, *catalog, group->id, tool.catalog_family)))
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.3f, 1.0f));
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 480.0f * Global.ui_scale);
+			ImGui::TextUnformatted(wires == 2 ? STR_C("Doesn't go in here: these cards hold ONE contact wire, the network of the chain has TWO. Take another group, or a chain with a network of one wire (without 2C in its name)")
+			                                  : STR_C("Doesn't go in here: these cards hold TWO contact wires, the network of the chain has ONE. Take another group, or a chain with a network of two wires (2C in its name)"));
+			ImGui::PopTextWrapPos();
+			ImGui::PopStyleColor();
+		}
+		else if (auto const bands{compose_bands()}; false == bands.empty())
+			ImGui::TextDisabled("%s", format(STR_C("Fits A %s m"), bands.c_str()).c_str());
+	}
 	// the card: by the distance A, or the one chosen (of the chosen family)
 	family = structures.family(tool.catalog_family);
 	if (tool.expert && family != nullptr && family->cards.size() > 1)

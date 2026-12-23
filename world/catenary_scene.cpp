@@ -1887,6 +1887,28 @@ arrester_clamp_part( catenary::network_definition const *Type ) {
     return parallel_model( part ) ? part : fallback;
 }
 
+// rury dobrane do przesuniętych mocowań / podmienionych izolatorów: pełny dobór to do 144 złożeń, a edytor składa ten sam wysięgnik po
+// kilka razy na jedną zmianę (próba panelu, próba i złożenie wszystkich z jego słupa)
+struct tube_choice {
+    std::map<std::string, std::string, std::less<>> tubes;  // rola -> część
+    double drop { 0.0 };                                    // obniżenie zaczepu ukośnika
+};
+// wszystko, od czego zależy dobór rur, zapisane dokładnie (std::format liczby bez zaokrągleń)
+std::string
+tube_choice_key( catenary::suspension const &Data, catenary::cantilever_pole const *Pole, double const Height, catenary::cantilever_input const &Input, catenary::cantilever_umbrella const &Umbrella ) {
+    auto key { std::format( "{} {} {} {} {} {}", Data.card, Data.execution, Height, Data.strut_shift, Data.stay_shift, Data.insulators ) };
+    if( Pole != nullptr ) { key += std::format( "|{} {} {} {}", Pole->name, Pole->top, Pole->mount_max, Pole->lift ); }
+    for( auto const &point : { Input.stay_mount, Input.strut_mount, Input.steady_mount, Input.messenger } ) { key += std::format( "|{} {}", point.y, point.z ); }
+    for( auto const &[ name, point ] : Input.points ) { key += std::format( "|{} {} {}", name, point.y, point.z ); }
+    for( auto const &[ role, part ] : Input.overrides ) { key += std::format( "|{}={}", role, part ); }
+    // role podane w scenerii nie są dobierane, z zestawu izolatorów - tak
+    for( auto const &[ role, part ] : Data.overrides ) { key += std::format( "|!{}={}", role, part ); }
+    key += std::format( "|{} {} {} {}", Umbrella.spread, Umbrella.console_x, Umbrella.turn, Umbrella.lean );
+    for( auto const &[ role, height ] : Umbrella.shared ) { key += std::format( "|{}:{}", role, height ); }
+    for( auto const &role : Umbrella.nuts ) { key += "|" + role; }
+    return key;
+}
+
 // Probe: tylko złożenie bez wstawiania części, wynik solvera trafia tam (zwraca 1, gdy się złożył)
 std::size_t
 assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Catalog, glm::dvec3 const &Wire, glm::dvec3 const *Rope, glm::dvec3 const &Attach,
@@ -2005,6 +2027,12 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             pole = &onmast;
         }
     }
+    auto umbrella { Umbrella != nullptr ? *Umbrella : catenary::cantilever_umbrella() };
+    if( pole != nullptr ) {
+        umbrella.turn = drop_turn( data, *pole, heading );
+        // przechył tylko słupa z jednym wysięgnikiem (grupa przekazuje swój, zerowy)
+        umbrella.lean = ( Umbrella == nullptr && false == pole->gantry ? data.lean : 0.0 );
+    }
     // Drop: obniżenie dolnego zaczepu ukośnika (dobór przy innym zestawie izolatorów, niżej)
     auto const solve = [ & ]( std::map<std::string, std::string, std::less<>> const &Overrides, double const Drop, catenary::cantilever_result &Result ) {
         if( pole != nullptr ) {
@@ -2013,10 +2041,6 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             lowered.mount_strut -= Drop;
             lowered.mount_strut += data.strut_shift;
             lowered.mount_stay += data.stay_shift;
-            auto umbrella { Umbrella != nullptr ? *Umbrella : catenary::cantilever_umbrella() };
-            umbrella.turn = drop_turn( data, *pole, heading );
-            // przechył tylko słupa z jednym wysięgnikiem (grupa przekazuje swój, zerowy)
-            umbrella.lean = ( Umbrella == nullptr && false == pole->gantry ? data.lean : 0.0 );
             return catenary::solve_cantilever_on_pole( Catalog, lowered, *pole, reach, Attach.y - Wire.y, input.messenger, Overrides, umbrella, Result );
         }
         auto attempt { input };
@@ -2107,10 +2131,19 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     }
     catenary::cantilever_result result;
     auto solved { false };
+    static std::unordered_map<std::string, tube_choice> choices;
+    auto const choicekey { fits.empty() ? std::string() : tube_choice_key( data, pole, Attach.y - Wire.y, input, umbrella ) };
     if( fits.empty() ) {
         solved = solve( input.overrides, 0.0, result );
     }
+    else if( auto const known { choices.find( choicekey ) }; known != choices.end() ) {
+        auto overrides { input.overrides };
+        for( auto const &[ role, part ] : known->second.tubes ) { overrides[ role ] = part; }
+        solved = solve( overrides, known->second.drop, result );
+        if( solved ) { result.values[ "strut_mount.drop" ] = known->second.drop; }
+    }
     else {
+        tube_choice won;
         auto best { std::numeric_limits<std::size_t>::max() };
         std::size_t baseline { 0 };     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
         { catenary::cantilever_result plain; solve( input.overrides, 0.0, plain );
@@ -2129,6 +2162,8 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                     result = attempt;
                     result.values[ "strut_mount.drop" ] = drop;
                     solved = true;
+                    won.drop = drop;
+                    for( auto const &fit : fits ) { won.tubes[ fit.first ] = overrides[ fit.first ]; }
                 }
                 // następna kombinacja (kolejność: najbliższe długości najpierw, więc przy równej liczbie uwag zostaje pierwsza)
                 std::size_t index { 0 };
@@ -2138,10 +2173,15 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                     choice[ index ] = 0;
                     ++index;
                 }
-                if( index == fits.size() ) { break; }
+                // bez uwag zależnych od doboru: dalsze rury nie wygrają (wygrywa tylko mniej uwag), a przy obu mocowaniach przesuniętych jest ich do 144
+                if( index == fits.size() || best <= baseline ) { break; }
             }
         }
-        if( false == solved ) { solved = solve( input.overrides, 0.0, result ); }
+        if( solved ) {
+            if( choices.size() >= 1024 ) { choices.clear(); }
+            choices.emplace( choicekey, won );
+        }
+        else { solved = solve( input.overrides, 0.0, result ); }
     }
     // obrót wysięgnika na zawiasach od temperatury (łańcuch z kotwieniem środkowym): cały wysięgnik razem z głowicami zawiasów
     // obraca się wokół pionu przez oś zawiasu ukośnika tak, żeby uchwyt liny nośnej przesunął się wzdłuż toru o przesuw liny;
@@ -2599,7 +2639,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             if( pulloffrope ) { return cord_thimble( frame, rope, style.tip, style.bend, style.thimble, cordfittings, true, "5270-03" ); }
             return cord_thimble( frame, rope, style.tip, style.bend, style.thimble, cordfittings, style.steel );
         };
-        if( dressed && false == bare_start && false == passes_on( from, into ) ) { path = thimble_at( from, into ); }
+        if( dressed && false == bare_start && false == passes_on( from, into ) ) { path = thimble_at( from, into, pulloffrope ); }
         else { path.push_back( from ); }
         if( dressed && ( role == "rope_end" || role == "rope_upper" ) && passlift > 0.0 ) {
             // odciąg pośredni: lina w otwór zacisku 5640 nad liną nośną, dalej idzie lina następnego odciągu
@@ -2619,7 +2659,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
             path.insert( path.end(), tail.begin(), tail.end() );
         }
         else if( dressed && false == passes_on( to, into * -1.0 ) ) {
-            // lina odciągu sieci: koniec przy izolatorze (od słupa - "from") kausza na płasko
+            // lina odciągu sieci: kausza na płasko na obu końcach (sworzeń mocowania 4630 stoi pionowo)
             auto end { thimble_at( to, into * -1.0, pulloffrope ) };
             path.insert( path.end(), end.rbegin(), end.rend() );
         }
@@ -10010,7 +10050,8 @@ pole_number_plate( std::size_t const Index, std::array<std::vector<catenary::sol
     auto const *pole { catalog->pole( data.pole_type ) };
     if( pole == nullptr || false == pole->drop.empty() || pole->gantry ) { return; }
     glm::dvec3 const foot { data.pole[ 0 ], data.pole[ 1 ] - data.pole_lift, data.pole[ 2 ] };
-    glm::dvec3 const toward { data.at[ 0 ] - data.pole[ 0 ], 0.0, data.at[ 2 ] - data.pole[ 2 ] };
+    // jak stoi model słupa: rozstawiony wysięgnik idzie od swojego mocowania na konsoli, nie od osi słupa (tablica skręcała do drutu)
+    glm::dvec3 const toward { data.at[ 0 ] - ( data.has_spread ? data.spread[ 0 ] : data.pole[ 0 ] ), 0.0, data.at[ 2 ] - ( data.has_spread ? data.spread[ 2 ] : data.pole[ 2 ] ) };
     auto const skin { data.pole_skin.empty() ? pole->skin : data.pole_skin };
     // nad główką szyny, także na podniesionym słupie (zbieżność słupa liczona od jego własnego zera)
     number_plate_on( data.number, foot, toward, 0.5 * pole_depth_at( *pole, kNumberPlateAbove - data.pole_lift ), kNumberPlateAbove, paint_gloss( skin ), Paint );
@@ -10378,13 +10419,28 @@ span_fitted_parts( scene_chain const &Chain, std::size_t const Span ) {
           && overlap_span( glm::dvec3 { wa[ 0 ], wa[ 1 ], wa[ 2 ] }, glm::dvec3 { wb[ 0 ], wb[ 1 ], wb[ 2 ] }, index ) != nullptr );
 }
 
+// odłącznik, połączenie z innym łańcuchem albo linka odgromnika na przęśle Span: przed powiązaniem scenerii przęsło ich nie stawia
+bool
+span_linked_parts( scene_chain const &Chain, std::size_t const Span ) {
+    if( Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return false; }
+    if( std::ranges::any_of( Disconnectors, [ &Chain, Span ]( scene_disconnector const &Item ) { return false == Item.data.card.empty() && disconnector_span( Item, Chain ) == Span; } ) ) { return true; }
+    auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
+    auto const &names { Chain.data.suspensions };
+    for( std::size_t point = 0; point < names.size(); ++point ) {
+        if( point + offset == Span && std::ranges::any_of( Chain.data.connections, [ &names, point ]( auto const &Connection ) { return Connection.after == names[ point ]; } ) ) { return true; }
+        if( point + offset != Span && point + offset != Span + 1 ) { continue; }
+        if( auto const index { suspension_named( Chain.file, names[ point ] ) }; index < Suspensions.size() && Suspensions[ index ].has_arrester_lead ) { return true; }
+    }
+    return false;
+}
+
 void
 refit_span_parts( scene_chain &Chain ) {
     if( Chain.removed ) { return; }
     // kotwienie środkowe: uchwyty i V na linie i przewodach tak, jak je rysują przęsła już połączone z sąsiadami (linki Y)
     if( false == Chain.data.middle.empty() ) { assemble_middle( Chain ); }
     for( std::size_t span = 0; span < Chain.spans.size(); ++span ) {
-        if( span_fitted_parts( Chain, span ) || span == Chain.middle_span || span == Chain.middle_span + 1 ) { span_extras( Chain, span ); }
+        if( span_fitted_parts( Chain, span ) || span_linked_parts( Chain, span ) || span == Chain.middle_span || span == Chain.middle_span + 1 ) { span_extras( Chain, span ); }
     }
 }
 
@@ -11444,6 +11500,8 @@ catenary_scene_remove( std::size_t const Index ) {
             rebuild_chain( chain );
         }
     }
+    // słup stawia teraz inny wysięgnik: jego tablica numerowa i linki tych, które zostały, na przęsłach
+    for( auto const index : group ) { if( index != Index ) { reattach_around( index ); } }
 }
 
 bool

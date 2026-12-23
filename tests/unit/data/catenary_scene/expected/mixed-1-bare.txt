@@ -115,7 +115,7 @@ node # # none model # # # # components/5100-06.t3d siec_new angles # # # endmode
 node # # none model # # # # components/5120-01.t3d siec_new angles # # # endmodel rail # :: 7 7000 0 0 0 0 0 0.044 -885.613 -430.28 1122.898
 node # # none model # # # # components/5180-07.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 164.077 0.537
 node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel :: 2 240 10 0 0 0 0 0 155.875 -76.011
-node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 10 0 0 0 0 0 -204.125 -189.851 320.828
+node # # none model # # # # components/5270-03.t3d druty_osprzet_new angles # # # endmodel rail # :: 2 240 10 0 0 0 0 -170.149 -24.125 360 320.828
 node # # none model # # # # components/6001-03.t3d siec_new angles # # # endmodel :: 1 -1 5 0 0 0 0 39.483 -12.061 0
 node # # none model # # # # components/6001-04.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 74.444 155.872 0
 node # # none model # # # # components/6001-05.t3d siec_new angles # # # endmodel rail # :: 1 1200 5 0 0 0 0 35.313 -12.063 0 160.414
@@ -135,7 +135,7 @@ node # # none model # # # # components/6130-00.t3d uszynienia_used angles # # # 
 node # # none model # # # # components/6202-01.t3d siec_new angles # # # endmodel :: 1 1200 0 0 0 0 0 0 -12.066 0
 node # # none model # # # # components/6203-01.t3d siec_new angles # # # endmodel :: 4 -4 5 0 0 0 0 0 131.732 0
 node # # none model # # # # components/6301-01.t3d druty_osprzet_new angles # # # endmodel :: 6 720 10 0 0 0 0 0 -72.402 -540
-node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 1 120 5 0 0 0 0 0 -102.063 -94.925 160.414
+node # # none model # # # # components/6301-02.t3d druty_osprzet_new angles # # # endmodel rail # :: 1 120 5 0 0 0 0 -85.075 -12.063 180 160.414
 node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # # endmodel :: 6 720 10 0 0 0 0 0 -72.402 -540
 node # # none model # # # # components/6322-02.t3d siec_new angles # # # endmodel rail # :: 20 20000 0 0 0 0 0 0 -1243.112 0 3208.28
 node # # none model # # # # components/6323-02.t3d siec_new angles # # # endmodel rail # :: 20 20000 0 0 0 0 0 0 -1141.4 0 3208.28
