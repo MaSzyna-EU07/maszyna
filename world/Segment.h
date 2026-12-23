@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <vector>
 #include "world/Knots.h"
+#include "world/TrackReading.h"
 
 struct map_colored_paths {
 	std::vector<gfx::geometrybank_handle> switches;
@@ -85,6 +86,8 @@ struct segment_data {
     segment_data() = default;
 // methods
     void deserialize( cParser &Input, glm::dvec3 const &Offset );
+    // the path read (track_reading::ReadPath()), its ends moved by Offset and put onto the body of world.planet
+    void place( track_reading::Path const &Path, glm::dvec3 const &Offset );
     void translate( glm::dvec3 const &Offset );
     // maps the ends of the path and of its pieces with Point and their control vectors with Vector
     template <typename Pointmap, typename Vectormap>

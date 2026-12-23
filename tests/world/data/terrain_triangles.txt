@@ -1,0 +1,62 @@
+whole
+  done: 2 section(s), 3 shape(s), 4 triangle(s)
+  file 37305545 32465442 of 340 bytes summed to ffe86693, sections of 1000 by 250 in 500, 12 vertices, 831 bytes in all, the rest from 831 on
+  materials: grass rock
+  section 125250 at 111, 212 bytes, radius 707.106812
+  block 53465442 of section 125250, 1 shapes
+    material 0 cell 0 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 26.666667 1.333333 40 radius 43.338463
+       -490 1 -480 0 1 0 0 0
+       -440 1 -480 0 1 0 1 0
+       -490 2 -420 0 1 0 0 1
+  section 125251 at 323, 508 bytes, radius 707.106812
+  block 53465442 of section 125251, 2 shapes
+    material 1 cell 2 range 2500 40000 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 1535 0.833333 45 radius 35.600014
+       10 0 -480 0 1 0 0 0
+       60 0 -480 0 1 0 1 0
+       10 0 -430 0 1 0 0 1
+       10 0 -430 0 1 0 0 1
+       60 0 -480 0 1 0 1 0
+       60 5 -430 0 1 0 1 1
+    material 1 cell 2 range 0 1.7976931348623157e+308 colours 0.8 0.8 0.8 1 0.2 0.2 0.2 1 0 0 0 1 centre 1726.666667 0 36.666667 radius 37.267799
+       210 0 -480 0 1 0 0 0
+       260 0 -480 0 1 0 1 0
+       210 0 -430 0 1 0 0 1
+  rest: |
+done: 4 triangle(s), 4 seen
+    grass (10 1 20) (60 1 20) (10 2 80)
+    rock (1510 0 20) (1560 0 20) (1510 0 70)
+    rock (1510 0 70) (1560 0 20) (1560 5 70)
+    rock (1710 0 20) (1760 0 20) (1710 0 70)
+cut short
+from 0: failed: the file is of either unrecognized type or version, 0 seen
+from 60: failed: the file is damaged, 0 seen
+from 360: failed: the file is damaged, 1 seen
+from 831: done: 4 triangle(s), 4 seen
+with 0 in it
+from 4: failed: the file is of either unrecognized type or version, 0 seen
+from 32: failed: the file is damaged, 0 seen
+from 36: done: 0 triangle(s), 0 seen
+from 71: done: 4 triangle(s), 4 seen
+from 75: failed: the file is damaged, 0 seen
+from 119: done: 3 triangle(s), 3 seen
+from 123: done: 4 triangle(s), 4 seen
+from 223: done: 3 triangle(s), 3 seen
+with 7 in it
+from 4: failed: the file is of either unrecognized type or version, 0 seen
+from 32: failed: the file is damaged, 0 seen
+from 36: failed: the file is damaged, 4 seen
+from 71: done: 4 triangle(s), 4 seen
+from 75: failed: the file is damaged, 0 seen
+from 119: failed: the file is damaged, 1 seen
+from 123: failed: the file is damaged, 0 seen
+from 127: done: 4 triangle(s), 4 seen
+from 223: failed: the file is damaged, 0 seen
+with ffffffff in it
+from 4: failed: the file is of either unrecognized type or version, 0 seen
+from 32: failed: the file is damaged, 0 seen
+from 71: done: 4 triangle(s), 4 seen
+from 75: failed: the file is damaged, 0 seen
+from 119: failed: the file is damaged, 1 seen
+from 123: failed: the file is damaged, 0 seen
+from 127: done: 4 triangle(s), 4 seen
+from 223: failed: the file is damaged, 0 seen

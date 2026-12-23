@@ -58,6 +58,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
+#include "world/RailProfileFile.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
@@ -76,6 +79,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -1133,6 +1137,35 @@ log_prefab_census() {
     }
 }
 
+// the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
+// reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
+void
+log_record_census( std::string_view const What = "the records" ) {
+
+    auto const census { world_source_record::TakeCensus() };
+    for( auto const &[ type, count ] : census.records ) {
+        WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
+    }
+    for( auto const &[ reason, count ] : census.kept ) {
+        WriteLog( std::format( "World source: {}: {} statements stay text, {}", What, count, reason ) );
+    }
+    for( auto const &[ kind, count ] : census.untyped ) {
+        WriteLog( std::format( "World source: {}: {} statements of no type of records yet stay text: {}", What, count, kind ) );
+    }
+    if( census.moved > 0 ) {
+        WriteLog( std::format( "World source: {}: {} comments inside their statements moved ahead of them", What, census.moved ) );
+    }
+    if( census.dropped > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads to no effect left out of their records, written in a comment ahead of them", What, census.dropped ) );
+    }
+    if( census.replaced > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads as others written in their records as it reads them, with the words in a comment ahead of them", What, census.replaced ) );
+    }
+    for( auto const &note : census.notes ) {
+        WriteLog( std::format( "World source: {}: {}", What, note ) );
+    }
+}
+
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
 // scenario changed of them on the way (config)
 std::uint64_t
@@ -1306,6 +1339,21 @@ storedListing( std::vector<std::string> const &Sources, std::vector<world_source
     return listed;
 }
 
+// the profiles of the rails read from their texts go into their files of the binary form (world/RailProfileFile.h), so that the tracks
+// get them where the texts aren't there
+void
+writeRailProfiles() {
+
+    world_source::write_counts counts;
+    for( auto const &[ name, points ] : rail_profile::Noted() ) {
+        auto const path { rail_profile::StoredName( Global.asCurrentSceneryPath, name ) };
+        if( auto const failure { world_source::StorePacked( FileOnDiskToWrite( path ), rail_profile::Pack( points ), counts ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}", failure ) );
+        }
+    }
+    WriteLog( std::format( "World source: the profiles of the rails stored: {} written, {} as they were", counts.written, counts.kept ) );
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file. a file that isn't there keeps the stored file it has
 void
@@ -1386,6 +1434,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     world_source::split_result result;
     static_cast<void>( world_source_prefab::TakeCensus() );
+    static_cast<void>( world_source_record::TakeCensus() );
     if( auto const failure { world_source::split( Tape, Files, Loading.statements, read_scenery_file, result, Loading.surroundings, &earlier ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", Loading.scenariofile, failure ) );
         Loading.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
@@ -1442,6 +1491,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         Loading.cachefiles.emplace_back( folder );
     }
     log_prefab_census();
+    log_record_census();
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
@@ -1451,6 +1501,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        writeRailProfiles();
+        log_record_census( "the records of the stored files" );
         writeStoredScenario( Loading, result.packages );
     }
 }
@@ -1624,6 +1676,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const storedonly { stored_scenario_only( Scenariofile ) };
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
     cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
+    // and so a profile of the rails whose text isn't there
+    rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
@@ -1762,6 +1816,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
     scene::FarTerrain.Close();
+    // and the map of the water around the camera, made of the shapes of that region
+    gfx::water_surroundings::instance().clear();
     scene::terrain_file::references().clear();
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
@@ -1820,6 +1876,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // on, the editor's map store's too, for the parser to read their templates from their definitions
     world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
     world_source_prefab::Forget();
+    // and the statements of the types of records as records (version 7), checked by the game's own reading of them
+    world_source_checks::Register();
+    world_source_record::MakeRecords( Global.world_binary_standalone );
     if( true == Global.editor_session ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );

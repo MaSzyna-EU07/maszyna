@@ -163,6 +163,7 @@ list(APPEND CMAKE_MODULE_PATH "${VCPKG_INSTALLED_PATH}/share")
 set(SOURCES
 "model/Texture.cpp"
 "model/ktx2.cpp"
+"model/tga.cpp"
 "utilities/Timer.cpp"
 "utilities/asciiname.cpp"
 "utilities/memorystats.cpp"
@@ -282,6 +283,7 @@ set(SOURCES
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
+"vehicle/continuousload.cpp"
 "vehicle/dynamic/weather.cpp"
 "EU07.cpp"
 "application/export_e3d_standalone.cpp"
@@ -301,6 +303,8 @@ set(SOURCES
 "model/MdlMngr.cpp"
 "model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
+# the game's own reading of the statements of the records of the world source, for their check (world/worldsourcerecord.h)
+"world/worldsourcechecks.cpp"
 "model/Model3d.cpp"
 "model/TextModelsAhead.cpp"
 "world/mtable.cpp"
@@ -315,6 +319,9 @@ set(SOURCES
 "environment/weather.cpp"
 "environment/snowcover.cpp"
 "environment/railsurface.cpp"
+"environment/waterice.cpp"
+"environment/waterfog.cpp"
+"environment/watermap.cpp"
 "environment/georeference.cpp"
 "environment/liveweather.cpp"
 "environment/liveweatherreport.cpp"
@@ -385,6 +392,7 @@ set(SOURCES
 "editor/sceneryVcs.cpp"
 "utilities/childprocess.cpp"
 "editor/editorSwitchDrives.cpp"
+"editor/editorHectometrePosts.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
@@ -400,6 +408,11 @@ set(SOURCES
 "editor/editorStructure.cpp"
 "editor/editorRailData.cpp"
 "editor/editorRailDesign.cpp"
+"editor/editorGeoData.cpp"
+"editor/editorGeoLines.cpp"
+"editor/editorRailSource.cpp"
+"editor/editorRoadData.cpp"
+"editor/editorPowerData.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
@@ -577,6 +590,7 @@ set(SOURCES
 "rendering/common/snowwakefield.cpp"
 "rendering/common/snowdrifts.cpp"
 "rendering/common/snowwakeview.cpp"
+"rendering/common/watersurroundings.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
 "rendering/common/fargrass.cpp"
@@ -1102,6 +1116,8 @@ set(CORE_SOURCES
 "scene/cachestamp.cpp"
 # the caches of the shapes and of the heights shared by the scenarios which make the same ones
 "scene/sharedcache.cpp"
+# the messages of the controlling program, read within what came (input/messaging.cpp has what they do)
+"input/commandframe.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1189,6 +1205,17 @@ set(CORE_SOURCES
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
 "world/worldsourceprefab.cpp"
+# and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
+"world/worldsourcerecord.cpp"
+"world/worldsourceevents.cpp"
+# and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
+"world/worldsourcescenery.cpp"
+# and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
+"world/worldsourcetracks.cpp"
+"world/TrackReading.cpp"
+"world/RailProfileFile.cpp"
+# the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
+"world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
@@ -1845,7 +1872,11 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagedocumentevents.cpp"
 	"tools/package/packageeventview.cpp"
 	"tools/package/eventstubs.cpp"
+	# the profiles of the rails, shown with a preview of their outline
+	"tools/package/packageprofileview.cpp"
 	"world/Event.cpp"
+	# the game's own reading of the statements of the records of the source (world/worldsourcerecord.h)
+	"world/worldsourcechecks.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
 target_link_libraries(eu07_package_tool PUBLIC eu07_core)
@@ -1889,12 +1920,17 @@ endif()
 if(WITH_TESTS)
 	enable_testing()
 	add_subdirectory(tests/unit)
+	add_subdirectory(tests/world)
 	# the unit tests run at the end of building the game, once it's linked: a failing one fails the build
 	# (and removes the game binary, so the next build links it again and reruns them)
-	add_dependencies(${PROJECT_NAME} eu07_unit_tests)
+	add_dependencies(${PROJECT_NAME} eu07_unit_tests eu07_world_tests)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND ${CMAKE_COMMAND}
 			-DTESTS=$<TARGET_FILE:eu07_unit_tests>
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_world_tests>
 			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
 		COMMENT "Running the unit tests"
@@ -1902,5 +1938,20 @@ if(WITH_TESTS)
 	# a change of the tests alone links the game again, so they run (Ninja and Makefile generators;
 	# Visual Studio builds rerun them with the next change of the game)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
-		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
+		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} $<TARGET_FILE:eu07_world_tests> ${WORLD_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
+endif()
+
+# the tests of the input devices, the models of the scenery and the cab, a program of their own (tests/engine/CMakeLists.txt): they run
+# at the end of building the game too
+if(WITH_TESTS)
+	add_subdirectory(tests/engine)
+	add_dependencies(${PROJECT_NAME} eu07_engine_tests)
+	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_engine_tests>
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMENT "Running the engine tests"
+		VERBATIM)
+	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:eu07_engine_tests> ${ENGINE_TEST_DATA})
 endif()

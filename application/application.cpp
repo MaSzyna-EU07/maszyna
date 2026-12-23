@@ -65,6 +65,8 @@ http://mozilla.org/MPL/2.0/.
 #include <discord_rpc.h>
 #endif
 
+#include "rendering/common/watersurroundings.h"
+
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
 #pragma comment(lib, "winmm.lib")
@@ -965,6 +967,9 @@ int eu07_application::run()
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
+		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
+		if (simulation::is_ready)
+			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the

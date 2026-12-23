@@ -401,8 +401,7 @@ void editor_map::request(glm::vec2 const &Size)
 	auto const high{m_centre + half};
 	if (foreign)
 	{
-		// the future has to wait for its request when it is let go of, as that of the other map does
-		m_request = std::async(std::launch::async, [low, high, width]() { // NOSONAR(cpp:S8460)
+		start(std::packaged_task<image()>{[low, high, width]() {
 			image result;
 			result.low = low;
 			result.high = high;
@@ -419,17 +418,19 @@ void editor_map::request(glm::vec2 const &Size)
 			result.height = width;
 			result.error.clear();
 			return result;
-		});
+		}});
 		return;
 	}
 	auto const bbox{std::format("{:.1f},{:.1f},{:.1f},{:.1f}", low.x, low.y, high.x, high.y)};
 	auto const url{kMapService + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX=" + bbox + "&WIDTH=" + std::to_string(width) + "&HEIGHT=" + std::to_string(height) + "&FORMAT=image/png"};
-	m_request = std::async(std::launch::async, [url, low, high, closing = &m_closing]() {
+	start(std::packaged_task<image()>{[url, low, high, closing = &m_closing, client = &m_client]() {
 		image result;
 		result.low = low;
 		result.high = high;
 		std::vector<std::uint8_t> data;
-		if (thread_local editor_http::client client; false == client.get(url, data, result.error, [closing]() { return closing->load(); }))
+		if (*client == nullptr)
+			*client = std::make_unique<editor_http::client>();
+		if (false == (*client)->get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
 		int w{0};
 		int h{0};
@@ -448,7 +449,14 @@ void editor_map::request(glm::vec2 const &Size)
 		result.pixels.assign(pixels, pixels + static_cast<std::size_t>(w) * h * 4);
 		stbi_image_free(pixels);
 		return result;
-	});
+	}});
+}
+
+void editor_map::start(std::packaged_task<image()> Task)
+{
+	m_request = Task.get_future();
+	// the worker of the request before is done with it: a request starts only once the one before was taken
+	m_worker = std::jthread{std::move(Task)};
 }
 
 void editor_map::upload()

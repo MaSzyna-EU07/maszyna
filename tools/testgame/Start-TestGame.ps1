@@ -26,12 +26,14 @@ The exit code of the script:
 - 3: the run was ended over -MemoryLimitGB;
 - 4: the game ended by itself with another exit code (a crash, or a library not found).
 
-The run is in real time with the renderer on (-s, or -edit), which is what a measurement needs. A check that is to
-give the same result every time runs in --test mode (a fixed step and seed) through tests\scenarios\run.py.
+The run is in real time (-s, or -edit), which is what a measurement needs. It draws with the renderer named in the
+-IniLines of New-TestGame.ps1 or of this script ('gfxrenderer full'); without one it draws nothing (gfxrenderer null of
+eu07.base.ini), and a screenshot is empty. A check that is to give the same result every time runs in --test mode (a
+fixed step and seed) through tests\scenarios\run.py.
 
 .EXAMPLE
 .\Start-TestGame.ps1 -Game C:\games\test-foliage -Exe C:\src\maszyna\build\bin\RelWithDebInfo\eu07.exe `
-    -Scenery foliage_test.scn -Selftest C:\games\foliage.selftest -IniLines 'vsync no' -Output C:\games\out\run1
+    -Scenery foliage_test.scn -Selftest C:\games\foliage.selftest -IniLines 'vsync no', 'gfxrenderer full' -Output C:\games\out\run1
 #>
 param(
     [Parameter(Mandatory = $true)] [string] $Game,

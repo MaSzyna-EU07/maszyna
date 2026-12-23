@@ -162,6 +162,10 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::wiper2handle, &TTrain::OnCommand_wiperhandle},
     {user_command::wiper3handle, &TTrain::OnCommand_wiperhandle},
     {user_command::wiper4handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper1handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper2handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper3handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper4handleset, &TTrain::OnCommand_wiperhandleset},
 
     {user_command::lightsset, &TTrain::OnCommand_lightsset},
 

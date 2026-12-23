@@ -126,7 +126,7 @@ void check_read_back(std::string const &Definition) {
 }
 
 std::string described(std::string const &Definition) {
-	TEventLauncher launcher{scene::node_data{}};
+	TEventLauncher launcher{scene::node_data{.range_max = 0.0}};
 	return described(launcher, Definition) + "\n";
 }
 
@@ -195,7 +195,7 @@ TEST_CASE("event launcher: the condition of a definition") {
 		text += described("50 none -5 first second " + cut);
 	}
 	// a launcher given another definition: what the second one leaves alone stays
-	TEventLauncher launcher{scene::node_data{}};
+	TEventLauncher launcher{scene::node_data{.range_max = 0.0}};
 	text += described(launcher, "50 a -5 first second condition cell text 1.5 -2.25 traintriggered");
 	text += described(launcher, "-1 none 0 third end");
 	text += described(launcher, "20 none 1215 fourth condition other * * * end");

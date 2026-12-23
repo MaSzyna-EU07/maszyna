@@ -1,0 +1,81 @@
+on the piece itself: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  stop on street1:0 at 9.000021 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street1:1 at -2.999979 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 9.500021 0.02 -3.35 to -2.999979 0.02 0.15
+  on street1:0: crossing:stop1, velocity -1 at 9.000021 0 -1.75
+  on street1:1: crossing:stop2, velocity -1 at -2.999979 0 1.75
+  held on: street0:1 street1:0 street1:1 street2:0
+  closed from: rails-north rails-across rails-south
+on the pieces before: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  stop on street3:0 at 83.000011 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street1:1 at -76.999989 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 83.500011 0.02 -3.35 to -76.999989 0.02 0.15
+  on street1:1: crossing:stop2, velocity -1 at -76.999989 0 1.75
+  on street3:0: crossing:stop1, velocity -1 at 83.000011 0 -1.75
+  held on: street0:1 street1:1 street3:0 street4:0
+  closed from: rails-north rails-across rails-south
+past the first piece: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  stop on street2:0 at 90 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -90 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 90.5 0.02 -3.35 to -90 0.02 0.15
+  on street0:1: crossing:stop2, velocity -1 at -90 0 1.75
+  on street2:0: crossing:stop1, velocity -1 at 90 0 -1.75
+  held on: street0:1 street2:0
+  closed from: rails-north rails-across rails-south
+too many pieces back: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  stop on street46:0 at 80 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street14:1 at -75 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 80.5 0.02 -3.35 to -75 0.02 0.15
+  on street14:1: crossing:stop2, velocity -1 at -75 0 1.75
+  on street46:0: crossing:stop1, velocity -1 at 80 0 -1.75
+  held on: street0:1 street1:1 street2:1 street3:1 street4:1 street5:1 street6:1 street7:1 street8:1 street9:1 street10:1 street11:1 street12:1 street13:1 street14:1 street46:0 street47:0 street48:0 street49:0 street50:0 street51:0 street52:0 street53:0 street54:0 street55:0 street56:0 street57:0 street58:0 street59:0
+  closed from: rails-north rails-across rails-south
+pieces so short that the line of the vehicles ends early: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  stop on street79:0 at 9 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street73:1 at -3 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 9.5 0.02 -3.35 to -3 0.02 0.15
+  on street73:1: crossing:stop2, velocity -1 at -3 0 1.75
+  on street79:0: crossing:stop1, velocity -1 at 9 0 -1.75
+  held on: street10:1 street11:1 street12:1 street13:1 street14:1 street15:1 street16:1 street17:1 street18:1 street19:1 street20:1 street21:1 street22:1 street23:1 street24:1 street25:1 street26:1 street27:1 street28:1 street29:1 street30:1 street31:1 street32:1 street33:1 street34:1 street35:1 street36:1 street37:1 street38:1 street39:1 street40:1 street41:1 street42:1 street43:1 street44:1 street45:1 street46:1 street47:1 street48:1 street49:1 street50:1 street51:1 street52:1 street53:1 street54:1 street55:1 street56:1 street57:1 street58:1 street59:1 street60:1 street61:1 street62:1 street63:1 street64:1 street65:1 street66:1 street67:1 street68:1 street69:1 street70:1 street71:1 street72:1 street73:1 street79:0 street80:0 street81:0 street82:0 street83:0 street84:0 street85:0 street86:0 street87:0 street88:0 street89:0 street90:0 street91:0 street92:0 street93:0 street94:0 street95:0 street96:0 street97:0 street98:0 street99:0 street100:0 street101:0 street102:0 street103:0 street104:0 street105:0 street106:0 street107:0 street108:0 street109:0 street110:0 street111:0 street112:0 street113:0 street114:0 street115:0 street116:0 street117:0 street118:0 street119:0 street120:0 street121:0 street122:0 street123:0 street124:0 street125:0 street126:0 street127:0 street128:0 street129:0 street130:0 street131:0 street132:0 street133:0 street134:0 street135:0 street136:0 street137:0 street138:0 street139:0 street140:0 street141:0 street142:0
+  closed from: rails-north rails-across rails-south
+a road which leads back to itself: crossing at 3 0.2 1, open, 0 rails, cell crossing:block, lanes:
+  stop on street1:0 at 9.000011 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street1:1 at -2.999989 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 9.500011 0.02 -3.35 to -2.999989 0.02 0.15
+  on street1:0: crossing:stop1, velocity -1 at 9.000011 0 -1.75
+  on street1:1: crossing:stop2, velocity -1 at -2.999989 0 1.75
+  held on: street0:1 street1:0 street1:1 street2:0 street2:1
+  closed from:
+lanes led on by a junction: crossing at 3 0.2 1, open, 0 rails, cell crossing:block, lanes:
+  stop on street0:0 at 20 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:1 at -20 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 20.5 0.02 -3.35 to -20 0.02 0.15
+  on street0:0: crossing:stop1, velocity -1 at 20 0 -1.75
+  on street0:1: crossing:stop2, velocity -1 at -20 0 1.75
+  held on: street0:0 street0:1 way other0:0
+  closed from:
+lanes with nothing laid for them: crossing at 3 0.2 1, open, 0 rails, cell crossing:block, lanes:
+  stop on street1:1 at -20 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 6 vertices, from -20.5 0.02 3.35 to -20 0.02 0.15
+  on street1:1: crossing:stop1, velocity -1 at -20 0 1.75
+  held on: street0:1 street1:1
+  closed from:
+a piece which gains and loses lanes: crossing at 3 0.2 1, open, 0 rails, cell crossing:block, lanes:
+  stop on street0:1:1 at 86 0 -1.75 going -1 0 0, 3.5 m wide
+  stop on street0:2:0 at -86 0 1.75 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 86.5 0.02 -3.35 to -86 0.02 0.15
+  on street0:1:1: crossing:stop1, velocity -1 at 86 0 -1.75
+  on street0:2:0: crossing:stop2, velocity -1 at -86 0 1.75
+  held on: street0:1:1 street0:2:0
+  closed from:
+no road: crossing at 3 0.2 1, open, 3 rails, cell crossing:block, lanes:
+  held on:
+  closed from: rails-north rails-across rails-south
+the nearest of the roads: crossing at 3 0.2 1, open, 0 rails, cell crossing:block, lanes:
+  stop on nearest:0 at 9.000021 0 -0.25 going -1 0 0, 3.5 m wide
+  stop on nearest:1 at -2.999979 0 3.25 going 1 0 0, 3.5 m wide
+  painted: 12 vertices, from 9.500021 0.02 -1.85 to -2.999979 0.02 1.65
+  on nearest:0: crossing:stop1, velocity -1 at 9.000021 0 -0.25
+  on nearest:1: crossing:stop2, velocity -1 at -2.999979 0 3.25
+  held on: nearest:0 nearest:1
+  closed from:

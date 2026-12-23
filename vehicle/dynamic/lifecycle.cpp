@@ -180,6 +180,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // keeps the same look for the whole session and looks the same for everyone in a multiplayer game, while
     // another run of the same scenario, with another seed, dresses it differently
     m_variantseed = hash_string( asName, Global.random_seed );
+    // made once: hashing the names of all the vehicles in each frame took a fiftieth of the time of their update
+    m_drawkey = own_draw_key( asName );
     std::string asAnimName; // zmienna robocza do wyszukiwania osi i wózków
     // a vehicle prepared for being hauled dead (parameter H after its coupling, MaSzyna-EU07/maszyna#64) has nobody
     // driving it, whatever its crew entry says: its cab can't be activated, and a driver in it would either take
@@ -562,11 +564,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     m_headlamp11.Init( "headlamp11", mdModel ); // górne
     m_headlamp12.Init( "headlamp12", mdModel ); // prawe
     m_headlamp13.Init( "headlamp13", mdModel ); // lewe
+	m_highbeam11.Init("highbeam11", mdModel);   // gorne dlugie
 	m_highbeam12.Init("highbeam12", mdModel);   // prawe dlugie
 	m_highbeam13.Init("highbeam13", mdModel);   // lewe dlugie
     m_headlamp21.Init( "headlamp21", mdModel );
     m_headlamp22.Init( "headlamp22", mdModel );
     m_headlamp23.Init( "headlamp23", mdModel );
+	m_highbeam21.Init("highbeam21", mdModel);
 	m_highbeam22.Init("highbeam22", mdModel);
 	m_highbeam23.Init("highbeam23", mdModel);
     m_headsignal12.Init( "headsignal12", mdModel );
@@ -586,6 +590,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     iInventory[ VehicleEnd::front ] |= m_headlamp12.Active() ? light::headlight_right : 0;
     iInventory[ VehicleEnd::front ] |= m_headlamp13.Active() ? light::headlight_left : 0;
 
+    iInventory[VehicleEnd::front] |= m_highbeam11.Active() ? light::highbeamlight_upper : 0;
     iInventory[VehicleEnd::front] |= m_highbeam12.Active() ? light::highbeamlight_right : 0;
 	iInventory[VehicleEnd::front] |= m_highbeam13.Active() ? light::highbeamlight_left : 0;
 
@@ -597,6 +602,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     iInventory[ VehicleEnd::rear ]  |= m_headsignal22.Active() ? light::auxiliary_right : 0;
     iInventory[ VehicleEnd::rear ]  |= m_headsignal23.Active() ? light::auxiliary_left : 0;
 
+    iInventory[VehicleEnd::rear] |= m_highbeam21.Active() ? light::highbeamlight_upper : 0;
     iInventory[VehicleEnd::rear] |= m_highbeam22.Active() ? light::highbeamlight_right : 0;
 	iInventory[VehicleEnd::rear] |= m_highbeam23.Active() ? light::highbeamlight_left : 0;
 
