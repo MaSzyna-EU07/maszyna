@@ -109,7 +109,25 @@ public:
 	glm::dvec3 pPosition; // współrzędne XYZ w układzie scenerii
 	glm::vec3 vAngles; // x:przechyłka, y:pochylenie, z:kierunek w planie (w radianach)
   private:
+// types
+    // how the axle got onto a switch
+    struct SwitchEntry {
+        bool facing { false }; // onto a switch from its points
+        int trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
+    };
 // methods
+    // the steps of SetCurrentTrack(): onto a Switch or a crossroads (Cross) by the End of the current path, the way thrown for the
+    // axle where it needs it, and the way of the track it's on now
+    SwitchEntry EnterSwitch( TTrack &Switch, int const End );
+    void EnterCross( TTrack &Cross, int const End );
+    void KeepWay( SwitchEntry const &Entry );
+    // the steps of Move()
+    bool CarriesDriver() const;
+    int EventFilter( double const Distance, bool const Primary ) const;
+    void QueuePassingEvents( int const Kind );
+    void QueueTrackEvents( double const Distance, bool const Moving, bool const Primary );
+    bool StayOnTrack( double const Distance, bool const Primary );
+    bool ChangeTrack( double &Distance, int const End, bool const Primary );
     bool ComputatePosition(); // przeliczenie pozycji na torze
     // the code of the end of the next track joined to the End of the current one: on a switch thrown since the axle ran
     // onto it, of the end of the way the axle is on
@@ -117,6 +135,7 @@ public:
     // the way to leave the current switch by, -1 as it is set (switch_fork::leaving_path())
     int LeavingPath() const;
     int CrossEntry( TTrack const &Cross, int const Wish, int const End ) const;
+    int CrossingWay( TTrack const &Cross, glm::dvec3 const &Joint ) const;
 // members
     TTrack *pCurrentTrack = nullptr; // na którym torze siê znajduje
 	std::shared_ptr<TSegment> pCurrentSegment; // zwrotnice mog¹ mieæ dwa segmenty

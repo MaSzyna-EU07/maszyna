@@ -357,6 +357,47 @@ TEST_CASE("wipers: the handle moves a pneumatic wiper without its air out and ba
 	CHECK_FALSE(wipers.IsReturning(0));
 }
 
+TEST_CASE("wipers: a dragged handle takes a pneumatic wiper without its air to its position, and leaves it there") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.manualStrokeTime = 1.0;
+	physics::WiperSupply const noair{1, true, 0.0};
+	wipers.DragHandle(0, 0.4);
+	run(wipers, noair, 0.2, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.2).epsilon(0.05)); // no faster than a stroke in ManualTime
+	CHECK_FALSE(wipers.IsReturning(0));
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == 0.4); // there, and no farther
+	CHECK(wipers.Position(1) == 0.0);
+	wipers.DragHandle(0, 0.1); // dragged back
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	CHECK(wipers.IsReturning(0));
+	wipers.DragHandle(0, std::nullopt); // let go: it stays
+	run(wipers, noair, 3.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	wipers.DragHandle(0, 1.7); // beyond the end: to the end
+	run(wipers, noair, 2.0, 0.01);
+	CHECK(wipers.Position(0) == 1.0);
+}
+
+TEST_CASE("wipers: a dragged handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
+	auto electric{wipersOf(physics::WiperDrive::electric)};
+	electric.DragHandle(0, 0.5);
+	run(electric, cab1, 1.0);
+	CHECK(electric.Position(0) == 0.0);
+
+	auto pneumaticWipers{wipersOf(physics::WiperDrive::pneumatic)};
+	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
+	pneumaticWipers.StepSelector(1);
+	reference.StepSelector(1);
+	pneumaticWipers.DragHandle(0, 0.5);
+	for (auto step{0}; step < 200; ++step) {
+		pneumaticWipers.Update(cab1, 0.02);
+		reference.Update(cab1, 0.02);
+		REQUIRE(pneumaticWipers.Position(0) == reference.Position(0));
+	}
+}
+
 TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
 	auto electric{wipersOf(physics::WiperDrive::electric)};
 	electric.HoldHandle(0, true);

@@ -325,6 +325,22 @@ double chunk_data::height_in(std::vector<float> const &Heights, double const X, 
 	return h11 + (1.0 - tx) * (h01 - h11) + (1.0 - tz) * (h10 - h11);
 }
 
+std::array<chunk_data::TrianglePoint, 3> chunk_data::TriangleAt(double const X, double const Z) const
+{
+	// as height_in() picks and weighs them
+	auto const low{corner()};
+	auto const fx{(X - low.x) / spacing()};
+	auto const fz{(Z - low.y) / spacing()};
+	auto const ix{std::clamp(std::floor(fx), 0.0, cells - 1.0)};
+	auto const iz{std::clamp(std::floor(fz), 0.0, cells - 1.0)};
+	auto const tx{std::clamp(fx - ix, 0.0, 1.0)};
+	auto const tz{std::clamp(fz - iz, 0.0, 1.0)};
+	auto const at = [this, &low, ix, iz](double const x, double const z) { return low + glm::dvec2{ix + x, iz + z} * spacing(); };
+	if (tx + tz <= 1.0)
+		return {TrianglePoint{at(0.0, 0.0), 1.0 - tx - tz}, TrianglePoint{at(1.0, 0.0), tx}, TrianglePoint{at(0.0, 1.0), tz}};
+	return {TrianglePoint{at(1.0, 1.0), tx + tz - 1.0}, TrianglePoint{at(0.0, 1.0), 1.0 - tx}, TrianglePoint{at(1.0, 0.0), 1.0 - tz}};
+}
+
 std::shared_ptr<chunk_data> chunk_data::make_flat(chunk_key const &Key, float const Spacing, float const Height)
 {
 	auto chunk{std::make_shared<chunk_data>()};
@@ -774,8 +790,8 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 }
 
 // what the ground of a slope may be at a probe Run metres out of the edge: the drops from the shallowest to the steepest, and the
-// bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the natural shape is the very one the shape
-// has there; with no place, the worst of it
+// bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the wander and the gentler slope is the very
+// one the shape has there, the bumps their whole roughness; with no place, the worst of it
 struct SlopeBand
 {
 	double shallow{0.0}; // the least drop of the ground, with the gentlest slope
@@ -798,17 +814,36 @@ SlopeBand slopeBandAt(modifier const &Modifier, double const Run, std::optional<
 	{
 		auto const run{std::max(0.0, Run - natural.wander * natural_noise(At->x, At->y, natural.scale, 1) * smooth)};
 		auto const gentlest{slope * (1.0 + gentler * (0.5 + 0.5 * natural_noise(At->x, At->y, natural.scale * 0.7, 2)) * smooth)};
-		return {run / gentlest, run / gentlest, roughness * std::abs(natural_noise(At->x, At->y, 3.0, 3)) * fade, smooth};
+		// the bumps keep their whole roughness: they fade out where the slope meets the ground, which isn't known here
+		return {run / gentlest, run / gentlest, roughness * fade, smooth};
 	}
 	auto const wander{std::max(0.0, natural.wander) * smooth};
 	return {std::max(0.0, Run - wander) / (slope * (1.0 + gentler * smooth)), (Run + wander) / slope, roughness * fade, smooth};
+}
+
+// the band of a probe: the bands at its corners, interpolated as its ground is. The grid of 2 m can't follow the bend at the edge nor
+// the shorter waves of the natural shape, so the slope at the probe itself isn't the one its ground shows (eu07/maszyna#967, #975)
+SlopeBand slopeBandOf(modifier const &Modifier, double const Offset, SlopeProbe const &Probe)
+{
+	auto const rounding{std::max(0.0, Modifier.rounding)};
+	if (Probe.corners.empty())
+		return slopeBandAt(Modifier, slopeRun(Offset, rounding), std::nullopt);
+	SlopeBand band;
+	for (auto const &corner : Probe.corners)
+	{
+		auto const there{slopeBandAt(Modifier, slopeRun(corner.outside, rounding), corner.at)};
+		band.shallow += corner.weight * there.shallow;
+		band.steep += corner.weight * there.steep;
+		band.bumps += corner.weight * there.bumps;
+		band.smooth += corner.weight * there.smooth;
+	}
+	return band;
 }
 } // namespace
 
 double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
                       std::function<std::optional<SlopeProbe>(double)> const &Probe)
 {
-	auto const rounding{std::max(0.0, Modifier.rounding)};
 	auto const soften{std::max(0.0, Modifier.natural.soften)};
 	double kept{0.0};
 	for (int step = 1; step <= Steps; ++step)
@@ -817,7 +852,7 @@ double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool con
 		auto const probe{Probe(offset)};
 		if (false == probe.has_value())
 			break;
-		auto const band{slopeBandAt(Modifier, slopeRun(offset, rounding), probe->at)};
+		auto const band{slopeBandOf(Modifier, offset, *probe)};
 		auto const drop{Fill ? Formation - probe->ground : probe->ground - Formation};
 		// the soft foot widens the bend of the slope into the ground (slopedHeight()) by this many metres of height, and the ground
 		// rises above the slope by up to a quarter of the whole bend, at the foot

@@ -88,6 +88,11 @@ class track_ride final : public editor_tool
 	int look_direction(glm::dvec3 const &Look) const;
 	void cycle_choice();
 	glm::dvec3 rail_point() const;
+	// the commands of selftest()
+	void selftest_report(char const *What) const;
+	void selftest_ride(std::istringstream &Words);
+	void selftest_walk(std::istringstream &Words);
+	void selftest_jump(std::istringstream &Words);
 	// the steps of advance()
 	void advance_place(double const dt);
 	void update_kilometrage();

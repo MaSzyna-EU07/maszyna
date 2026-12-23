@@ -1,0 +1,27 @@
+skin siec_trakcyjna/siec_used
+node -1 0 a0 suspension scheme 162 5 at -2763.328 165.778 -264.824 rope -2763.352 167.074 -264.712 pole 1701 -2764.207 160.414 -260.713 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 turn_by_hand 17.3 spread -2764.661 160.414 -260.810 endsuspension
+node 1000 0 a1 suspension scheme 1134 1 at -2808.293 165.778 -274.185 rope -2808.310 167.492 -274.106 pole 1901-01 -2808.883 160.414 -271.425 stay_gap 0.338 rope_shift 0.005 spread -2809.038 160.414 -271.458 endsuspension
+node 500 0 a2 suspension scheme 155 2 at -2854.920 165.778 -284.580 rope -2854.930 167.044 -284.534 pole 1665-01 -2855.346 160.414 -282.589 guy 174.26 7.135 0.624 35 0 1 dismantled_steady hang dismantled_insulators stay dismantled_tilt -32.5 strut_shift 0.242 rope_shift 0.095 endsuspension
+node 1200 5 a3 suspension scheme 1204 2 at -2903.948 165.778 -294.615 rope -2903.944 167.103 -294.633 pole 1701-02 -2904.550 160.414 -291.798 dismantled_turn -8.6 dismantled_tilt 14.1 stay_shift -0.289 endsuspension
+node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 pole 1611-11 -2832.651 160.414 -275.463 endsuspension
+node 1200 0 p1 suspension scheme 325 2 at -2830.937 165.778 -283.482 attach -2831.773 166.178 -279.570 pull_from p0 endsuspension
+node 1000 0 g0_0 gantry beam E133 level low side -1 mast 3122 -2741.721 160.414 -257.045 mast 3122 -2744.565 160.414 -243.745 skin siec_trakcyjna/bramki_new1 endgantry
+node -1 5 d0 suspension scheme 1132 4 at -2742.676 165.778 -252.580 rope -2742.676 167.078 -252.580 pole ESN-544-1 -2743.148 167.736 -250.371 endsuspension
+node 1000 0 g1_0 gantry beam E133 level low side -1 mast 3122 -2702.606 160.414 -248.682 mast 3122 -2705.449 160.414 -235.382 endgantry
+node -1 0 d1 suspension scheme 1133 4 at -2703.484 165.778 -244.574 rope -2703.484 167.078 -244.574 pole ESN-544-3 -2703.984 168.204 -242.234 rope_shift -0.045 sign we1 1 above endsuspension
+node -1 0 dd1 suspension scheme 1133 4 at -2704.484 165.778 -239.895 pole ESN-544-1 -2703.984 168.204 -242.234 endsuspension
+node 1000 0 g2_0 gantry beam E133 level high side -1 mast 3122 -2663.490 160.414 -240.319 mast 3122 -2666.333 160.414 -227.019 guy 2 320.44 8.777 -0.302 22 0 0 endgantry
+node -1 0 d2 suspension scheme 1237 4 at -2664.645 165.778 -234.912 rope -2664.645 167.078 -234.912 pole 4840-3 -2665.431 167.829 -231.239 arms_spread 0.275 endsuspension
+node 1000 0 k0 anchor device 0461 network SKB70-C pole 1665 -2741.721 160.414 -257.045 gantry g0_0 2 toward -2760.652 165.778 -264.160 distance 400 endanchor
+node 1000 0 k0c anchor device 0404 network SKB70-C pole 1701-01 -2718.435 160.414 -252.784 toward -2760.652 165.778 -264.160 distance 400 color zolty top_color szary ground -0.09 height 6.916 guide old dismantled_weights scrapped guy 199.04 6.297 0.745 22 1 0 endanchor
+node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C anchor_start k0 anchor_start_contact k0c dismantled wires middle p0 middle_device 0406 insulator p0 resin zas2 skin siec_trakcyjna/siec_new insulator a1 resin zas2 at 24.80 skin siec_trakcyjna/siec_new name izo1 isolated start at 8.7
+ suspensions a0 a1 p0 a2 a3 endchain
+node 1000 0 k2 anchor device 0471 network SKB70-C pole 1611-13 -2735.372 160.414 -256.356 toward -2760.652 165.778 -264.160 distance 400 dismantled_weights scrapped guy 301.52 6.450 0.340 35 1 2 endanchor
+node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C anchor_start k2 second_net a2 second_net a3
+ suspensions a2 a3 endchain
+node -1 0 l4 chain power zas1 type SKB70-C suspensions d0 d1 d2 endchain
+node 1000 0 feed earthing skin siec_trakcyjna/siec_used line L185 wires tarnished from a0 to a3 start anchor holder a2 arm holder a3 away jumper_shift 0.748 holder_skin siec_trakcyjna/siec_new endearthing
+node 1000 0 ed earthing from d0 to d2 start split end anchor holder d2 raise -0.943 endearthing
+node -1 0 sw0 disconnector number 62 state closed from l2 a3 to l1 a3 card 0665 enddisconnector
+node -1 0 zas1 substation at -2866.805 160.414 -245.952 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at -2964.595 160.414 -266.859 outlet x1 partner zas1.o2 endsubstation

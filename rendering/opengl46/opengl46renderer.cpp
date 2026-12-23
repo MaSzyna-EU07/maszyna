@@ -1759,8 +1759,8 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			if (owner != nullptr)
 			{
 				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-				// the blades seen from the cab the masks are read in: with CabWipers the one the crew is in, else as the insects take it
-				auto const maskcab{owner->WiperMaskByCab() ? owner->WiperMaskCab() : gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
+				// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
+				auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
 				m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
 			}
 			else

@@ -31,7 +31,7 @@
 | starter/ | eu07_starter: checks the system and starts the simulator, writes the minidump of a crash |
 | staticFiles/ | Files the release builds package with the executable (the Python module of the cab screens), renderer config, textures |
 | stb/ | stb_image and stb_image_write |
-| tests/ | Unit tests (tests/unit/) and scenario tests (tests/scenarios/) |
+| tests/ | Unit tests (tests/unit/, tests/engine/) and scenario tests (tests/scenarios/) |
 | tools/ | Development scripts: agent helpers, editor tools, test game, tree generator, DLSS SDK fetch |
 | utilities/ | Logging, timing, parsing, math, globals, crash reporter |
 | vehicle/ | Train, dynamic objects, driver, gauges, camera |

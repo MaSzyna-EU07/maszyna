@@ -27,11 +27,13 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "utilities/crashsignals.h"
 #include "utilities/physicslog.h"
 #include "version_info.h"
+#include "world/worldsource.h"
 #include "world/worldsourceeditor.h"
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -220,6 +222,28 @@ int pruneStoredFiles(std::string_view const sceneryFolder)
 	return failure.empty() ? 0 : 1;
 }
 
+// the text of a scenario of the scenery folder (Scenario: relative to it) to the file Target: of its file, or of its stored scenario
+// when the file isn't there (world_source::StoreScenario()), for a starter which writes its copy of the scenario from it
+int writeScenarioText(std::string_view const sceneryFolder, std::string_view const scenario, std::string_view const target)
+{
+	auto const folder{std::format("{}/", sceneryFolder)};
+	auto const file{folder + std::string{scenario}};
+	std::string bytes;
+	if (false == world_source::ScenarioText(folder, scenario, [](std::string const &path) { return path; }, bytes))
+	{
+		// the target is left as it was: an empty file there would win over the stored scenario
+		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be read", file).c_str());
+		fflush(stderr);
+		return 1;
+	}
+	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
+	auto const written{output.is_open() && output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).good()};
+	if (false == written)
+		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be written to \"{}\"", file, target).c_str());
+	fflush(stderr);
+	return written ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -289,6 +313,11 @@ int main(int argc, char *argv[])
 	else if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")
 	{
 		std::_Exit(pruneStoredFiles(argv[2]));
+	}
+	// the text of a scenario, from its stored scenario when its file isn't there: -scenario-text <scenery folder> <scenario> <target file>
+	else if (argc == 5 && std::string_view{argv[1]} == "-scenario-text")
+	{
+		std::_Exit(writeScenarioText(argv[2], argv[3], argv[4]));
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
 	else if (simulation::parse_test_command_line(std::vector<char const *>(argv, argv + argc)).enabled)
