@@ -19,7 +19,7 @@ struct Definition;
 }
 
 // radio-transmitted event launch messages
-enum radio_message {
+enum class radio_message : int {
     call3 = -3,
     call1 = -1
 };

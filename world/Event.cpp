@@ -2624,7 +2624,7 @@ void
 event_manager::queue_receivers( radio_message const Message, glm::dvec3 const &Location ) {
 
     for( auto *launcher : m_radiodrivenlaunchers.sequence() ) {
-        if( launcher->key() == Message
+        if( launcher->key() == static_cast<int>( Message )
          && ( launcher->dRadius < 0
            || glm::length2(launcher->location() - Location) < launcher->dRadius )
          && true == launcher->check_conditions() ) {
