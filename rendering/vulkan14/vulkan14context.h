@@ -538,6 +538,9 @@ struct scene_state
 	// the swarms of moths at the lamps (moths.vert, insects.frag)
 	std::shared_ptr<scene_program> mothsProgram;
 	bool mothsTried{false};
+	// the area of an eye the vr headset doesn't show (hiddenarea.vert, hiddenarea.frag), made when it's first drawn
+	std::shared_ptr<scene_program> vrMask;
+	bool vrMaskTried{false};
 	// the smoke and the rain or snow of the gpu
 	gpu_particles particles;
 	// the water on the windscreens of the cab of the train; its storage is held by the pass sets (WATER_SSBO)

@@ -26401,6 +26401,30 @@ msgstr "Eksport do .scn nie powiódł się: %s"
 msgid "Exported to .scn: %zu files in the folder %s"
 msgstr "Wyeksportowano do .scn: %zu plików w folderze %s"
 
+msgid "The model %s couldn't be read, the log says why"
+msgstr "Nie udało się wczytać modelu %s, powód jest w logu"
+
+msgid "%.2f x %.2f x %.2f m, %zu triangles close up"
+msgstr "%.2f x %.2f x %.2f m, trójkątów z bliska: %zu"
+
+msgid "none found"
+msgstr "nie znaleziono"
+
+msgid "looking in the sceneries..."
+msgstr "szukam w sceneriach..."
+
+msgid "own: a texture of the data, as a scenery names it"
+msgstr "własna: tekstura z danych, tak jak nazywa ją sceneria"
+
+msgid "The model couldn't be read:"
+msgstr "Nie udało się wczytać modelu:"
+
+msgid "Problems while loading (%zu)"
+msgstr "Problemy przy wczytywaniu (%zu)"
+
+msgid "The model %s couldn't be read"
+msgstr "Nie udało się wczytać modelu %s"
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages

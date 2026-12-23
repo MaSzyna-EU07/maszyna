@@ -447,7 +447,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	{
 		// the selected track, or the one under the cursor when there are more of them
 		auto const tracks{selected_tracks()};
-		auto *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
+		auto const *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
 		if (from == nullptr)
 		{
 			ui()->set_status(STR_C("Select one track, or point at one, to take its properties"), true);

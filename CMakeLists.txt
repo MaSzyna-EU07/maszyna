@@ -120,7 +120,17 @@ option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
 option(WITH_LUA "Compile with lua scripting support" ON)
 option(WITH_WASM "WebAssembly script screens (wasmscreen:, wasmdestinationsign:), run by the WAMR interpreter in ref/wamr" ON)
-option(WITH_OPENVR "Compile with OpenVR" OFF)
+# no openxr runtime of a headset runs on macOS
+if (APPLE)
+	set(EU07_OPENXR_DEFAULT OFF)
+else()
+	set(EU07_OPENXR_DEFAULT ON)
+endif()
+option(WITH_OPENXR "Compile with VR through OpenXR (the argument -vr, or vr.enabled yes in eu07.ini); needs the submodule ref/OpenXR-SDK" ${EU07_OPENXR_DEFAULT})
+if (WITH_OPENXR AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/CMakeLists.txt")
+	message(WARNING "The build has no VR: WITH_OPENXR=ON needs the submodule ref/OpenXR-SDK (git submodule update --init ref/OpenXR-SDK)")
+	set(WITH_OPENXR OFF)
+endif()
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
@@ -226,6 +236,7 @@ set(SOURCES
 "vehicle/cab/couplingcommands.cpp"
 "vehicle/cab/doorcommands.cpp"
 "vehicle/cab/equipmentcommands.cpp"
+"vehicle/cab/levers.cpp"
 "vehicle/cab/lightcommands.cpp"
 "vehicle/cab/pantographcommands.cpp"
 "vehicle/cab/powercommands.cpp"
@@ -524,6 +535,7 @@ set(SOURCES
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
+"application/editormodemodelview.cpp"
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
@@ -563,7 +575,6 @@ set(SOURCES
 "widgets/perfgraphs.cpp"
 
 "${DEPS_DIR}/glad/src/glad.c"
-"${DEPS_DIR}/dds-ktx/src/dds-ktx.c"
 
 "gl/shader.cpp"
 "gl/vao.cpp"
@@ -600,6 +611,7 @@ set(SOURCES
 "rendering/common/wiperrubber.cpp"
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
+"rendering/common/vrview.cpp"
 "rendering/common/fieldinsects.cpp"
 "scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
@@ -672,9 +684,9 @@ if (WITH_ZMQ)
 	set(SOURCES ${SOURCES} "input/zmq_input.cpp")
 endif()
 
-if (WITH_OPENVR)
-	set(DEFINITIONS ${DEFINITIONS} "WITH_OPENVR")
-	set(SOURCES ${SOURCES} "vr/openvr_imp.cpp")
+if (WITH_OPENXR)
+	set(DEFINITIONS ${DEFINITIONS} "WITH_OPENXR")
+	set(SOURCES ${SOURCES} "vr/openxr_imp.cpp" "vr/cabbindings.cpp" "vr/cabhands.cpp" "vr/handmodel.cpp" "vr/handpose.cpp")
 endif()
 
 if (WITH_LUA)
@@ -784,6 +796,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14tasks.cpp"
 		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
+		"rendering/vulkan14/vulkan14vr.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
 	# apple metalfx of the vulkan renderer (gfx.antialiasing metalfx): objective-c++ with automatic reference counting, on macOS only.
@@ -991,9 +1004,6 @@ if (NOT ENABLE_AVX2)
 	set (SUFFIX "${SUFFIX}_noavx2")
 endif()
 
-set(OPENVR_LIBRARY "openvr_api")
-set(OPENVR_INCLUDE_DIR "")
-
 if (WIN32)
 	set(DEFINITIONS ${DEFINITIONS} "HAVE_ROUND") # to make pymath to not redefine round
 	# set(DEFINITIONS ${DEFINITIONS} "GLFW_DLL")
@@ -1006,7 +1016,6 @@ if (WIN32)
 	set(LIBSNDFILE_INCLUDE_DIR ${LIBSNDFILE_INCLUDE_DIR} "${DEPS_DIR}/libsndfile/include")
 	set(LUAJIT_INCLUDE_DIR ${LUAJIT_INCLUDE_DIR} "${DEPS_DIR}/luajit/include")
 	set(libserialport_INCLUDE_DIR ${LIBSERIALPORT_INCLUDE_DIR} "${DEPS_DIR}/libserialport/include")
-	set(OPENVR_INCLUDE_DIR "${DEPS_DIR}/openvr/include")
 
 	#if(${CMAKE_EXE_LINKER_FLAGS} STREQUAL "/machine:x64")
 	#	set (ARCH "x64")
@@ -1024,7 +1033,6 @@ if (WIN32)
 	set(LUAJIT_LIBRARIES ${LUAJIT_LIBRARIES} "${DEPS_DIR}/luajit/lib/${ARCH}/lua51.lib")
 	set(libserialport_LIBRARY ${LIBSERIALPORT_LIBRARY} "${DEPS_DIR}/libserialport/lib/${ARCH}/libserialport-0.lib")
 	set(cppzmq_LIBRARY ${cppzmq_LIBRARY} "${DEPS_DIR}/cppzmq/lib/${ARCH}/libzmq.lib")
-	set(OPENVR_LIBRARY "${DEPS_DIR}/openvr/lib/${ARCH}/openvr_api.lib")
 endif()
 
 set(cppzmq_INCLUDE_DIR ${cppzmq_INCLUDE_DIR} "${DEPS_DIR}/cppzmq/include")
@@ -1049,6 +1057,8 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"application/modelview.cpp"
+"utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
@@ -1296,6 +1306,10 @@ file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
 set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (WIN32)
+	# the association of the files of the models and the packages with the programs (utilities/fileassociation.cpp)
+	target_link_libraries(eu07_core PUBLIC advapi32 shell32)
+endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
 	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
@@ -1353,7 +1367,6 @@ target_include_directories(eu07_settings INTERFACE
 	"Console"
 	"gl"
 	"${DEPS_DIR}/glad/include"
-	"${DEPS_DIR}/dds-ktx/include"
 	"${DEPS_DIR}/zstd"
 	"${DEPS_DIR}/meshoptimizer/src"
 	"${CMAKE_BINARY_DIR}/geninc"
@@ -1401,7 +1414,7 @@ endif()
 # others compiled into our targets take it too, so their warnings are made no errors again, one by one. not WARNINGS_AS_ERRORS:
 # discord-rpc has an option of that name, which would go on with ours
 set(EU07_THIRD_PARTY_SOURCES
-	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/dds-ktx/src/dds-ktx.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
+	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
 	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
@@ -1420,7 +1433,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 	if (USE_PCH)
 		target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
-		set_source_files_properties("/glad/src/glad.c" "ref/dds-ktx/src/dds-ktx.c" "ref/zstd/zstd.c" "stb/stb_image.c"
+		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
 			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
@@ -1432,22 +1445,21 @@ if (USE_LTO)
 	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
-if (WITH_OPENVR)
-	target_include_directories(eu07_settings INTERFACE ${OPENVR_INCLUDE_DIR})
-	target_link_libraries(eu07_settings INTERFACE ${OPENVR_LIBRARY})
-	if(WIN32)
-		set(OPENVR_RUNTIME_DLL "${DEPS_DIR}/openvr/bin/win64/openvr_api.dll")
-		file(SHA256 "${OPENVR_RUNTIME_DLL}" OPENVR_RUNTIME_SHA256)
-		if(NOT OPENVR_RUNTIME_SHA256 STREQUAL "71db78e77e577db6d0666c25437695d42ceafb9c7f8da94fbe765525b8e2f5f2")
-			message(FATAL_ERROR "Unexpected SHA-256 for the OpenVR SDK v1.14.15 x64 runtime")
-		endif()
-		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OPENVR_RUNTIME_DLL}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
-			COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses"
-			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DEPS_DIR}/openvr/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/openvr-LICENSE.txt"
-			COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/openvrconfig" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/openvrconfig"
-			VERBATIM)
+if (WITH_OPENXR)
+	# the loader is linked in, so the program starts without any openxr runtime
+	set(DYNAMIC_LOADER OFF CACHE BOOL "" FORCE)
+	set(BUILD_WITH_SYSTEM_JSONCPP OFF CACHE BOOL "" FORCE)
+	add_subdirectory("ref/OpenXR-SDK" "${CMAKE_CURRENT_BINARY_DIR}/openxr" EXCLUDE_FROM_ALL)
+	target_link_libraries(eu07_settings INTERFACE OpenXR::openxr_loader)
+	if (WIN32)
+		# the context of opengl the headset takes images from (wglGetCurrentContext)
+		target_link_libraries(eu07_settings INTERFACE opengl32)
 	endif()
+	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/OpenXR-SDK-LICENSE.txt"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/src/external/jsoncpp/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/jsoncpp-LICENSE.txt"
+		VERBATIM)
 endif()
 
 if (WITH_CRASHPAD)
