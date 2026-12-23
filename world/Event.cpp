@@ -1569,7 +1569,8 @@ sound_event::run_() {
                 if( m_soundradiochannel > 0 ) {
                     simulation::radio_message(
                         targetsound,
-                        m_soundradiochannel );
+                        m_soundradiochannel,
+                        m_activator );
                 }
                 else {
                     targetsound->play( sound_flags::exclusive | sound_flags::event );

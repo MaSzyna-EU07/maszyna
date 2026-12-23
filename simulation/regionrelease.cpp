@@ -166,6 +166,9 @@ std::string refusal_of_vehicles(object_sets const &Sets)
 	auto const eventListed = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
 	for (auto const *vehicle : Vehicles.sequence())
 	{
+		// one hidden while another player of a multiplayer session drives it comes back to its tracks (TDynamicObject::Show())
+		if (vehicle != nullptr && vehicle->IsHidden() && std::ranges::any_of(Sets.tracks, [vehicle](TTrack const *Item) { return vehicle->ComesBackTo(Item); }))
+			return std::format("the vehicle \"{}\" comes back to its track", vehicle->name());
 		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
 		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
 		if (vehicle == nullptr || left_for_good(*vehicle))

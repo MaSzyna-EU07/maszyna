@@ -289,11 +289,18 @@ basic_cell::update_sounds() const {
 
 // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
 void
-basic_cell::radio_stop() const {
+basic_cell::radio_stop( int const Channel ) const {
 
     for( auto *path : m_paths ) {
-        path->RadioStop();
+        path->RadioStop( Channel );
     }
+}
+
+void
+basic_cell::paths_near( glm::dvec3 const &Location, double const Radius, std::vector<TTrack *> &Paths ) const {
+
+    std::ranges::copy_if( m_paths, std::back_inserter( Paths ), [ &Location, Radius ]( TTrack const *Path ) {
+        return glm::length2( Path->location() - Location ) <= sq( Path->radius() + Radius ); } );
 }
 
 // legacy method, adds specified path to the list of pieces undergoing state change
@@ -1109,13 +1116,24 @@ basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
 
 // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
 void
-basic_section::radio_stop( glm::dvec3 const &Location, float const Radius ) {
+basic_section::radio_stop( glm::dvec3 const &Location, float const Radius, int const Channel ) {
 
     for( auto &cell : m_cells ) {
 
         if( glm::length2( cell.area().center - Location ) < sq(cell.area().radius + Radius) ) {
             // we reject cells which aren't within our area of interest
-            cell.radio_stop();
+            cell.radio_stop( Channel );
+        }
+    }
+}
+
+void
+basic_section::paths_near( glm::dvec3 const &Location, double const Radius, std::vector<TTrack *> &Paths ) const {
+
+    for( auto const &cell : m_cells ) {
+        // the radius of a cell takes in the paths which run out of it
+        if( glm::length2( cell.area().center - Location ) <= sq( cell.area().radius + Radius ) ) {
+            cell.paths_near( Location, Radius, Paths );
         }
     }
 }
@@ -3384,13 +3402,25 @@ basic_region::TrackJoin( TTrack *Track ) {
 
 // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
 void
-basic_region::RadioStop( glm::dvec3 const &Location ) {
+basic_region::RadioStop( glm::dvec3 const &Location, int const Channel ) {
 
     auto const soundRange = 2000.f;
     auto const &sectionlist = sections( Location, soundRange );
     for( auto *section : sectionlist ) {
-        section->radio_stop( Location, soundRange );
+        section->radio_stop( Location, soundRange, Channel );
     }
+}
+
+std::vector<TTrack *>
+basic_region::paths_near( glm::dvec3 const &Location, double const Radius ) const {
+
+    std::vector<basic_section *> nearby;
+    sections( Location, static_cast<float>( Radius ), nearby );
+    std::vector<TTrack *> paths;
+    for( auto const *section : nearby ) {
+        section->paths_near( Location, Radius, paths );
+    }
+    return paths;
 }
 
 std::vector<std::string> switchtrackbedtextures {

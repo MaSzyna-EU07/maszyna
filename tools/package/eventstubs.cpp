@@ -41,7 +41,7 @@ sound_table Sounds;                  // NOSONAR simulation/simulation.h
 lua Lua; // NOSONAR simulation/simulation.h
 #endif
 
-void radio_message(sound_source *, int const) {
+void radio_message(sound_source *, int const, TDynamicObject const *) {
 	// no radio without the simulation
 }
 } // namespace simulation

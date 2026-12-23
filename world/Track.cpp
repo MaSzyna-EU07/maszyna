@@ -2610,10 +2610,10 @@ TTrack * TTrack::RaAnimate()
     return m ? this : SwitchExtension->pNextAnim; // zwraca obiekt do dalszej animacji
 };
 //---------------------------------------------------------------------------
-void TTrack::RadioStop() const
+void TTrack::RadioStop( int const Channel ) const
 { // przekazanie pojazdom rozkazu zatrzymania
     for( auto dynamic : Dynamics ) {
-        dynamic->RadioStop();
+        dynamic->RadioStop( Channel );
     }
 };
 

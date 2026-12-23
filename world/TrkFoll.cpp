@@ -130,6 +130,14 @@ void TTrackFollower::Detach()
     m_facingentry = nullptr;
 }
 
+void TTrackFollower::Lift()
+{
+    if( pCurrentTrack != nullptr && false == probe ) {
+        pCurrentTrack->AxleCounter( -1, Owner );
+    }
+    Detach();
+}
+
 void TTrackFollower::Reset()
 {
 	fCurrentDistance = 0.0;

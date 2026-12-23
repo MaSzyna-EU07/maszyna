@@ -825,6 +825,23 @@ vehicle_table::kinematicTicksSeparate() {
     return true;
 }
 
+// the vehicles of the other players of a multiplayer session: the loops of the update go past them, as past those going kinematically
+// without their tick, for they are moved and set by what their players send (TDynamicObject::update_remote())
+void
+vehicle_table::leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse ) {
+
+    if( false == Global.multiplayer.enabled ) {
+        return;
+    }
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        // only those on the tracks: the marks keep physics.parallelupdate off, the disabled ones the loops go past anyway
+        if( m_items[ index ]->is_remote_mp && m_items[ index ]->bEnabled ) {
+            Coarse[ index ] = kinematicIdle;
+            m_positions[ index ] = m_items[ index ]->GetPosition();
+        }
+    }
+}
+
 void
 vehicle_table::indexNewVehicles() {
 
@@ -1032,6 +1049,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
 
     Timer::subsystem.vehicles_prepare.start();
     updateKinematicConsists( Deltatime * Iterationcount, coarse );
+    leaveRemoteVehicles( coarse );
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( leftAlone( coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };
@@ -1332,7 +1350,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
     std::vector<std::size_t> offtrack;
     parallel_checks::InOrder( offtrack, m_items.size(), vehicle_dynamic::CheckThreads( m_items.size() ), Workers(), [ this ]( std::size_t const first, std::size_t const last, auto &places ) {
         for( auto index { first }; index < last; ++index ) {
-            if( m_items[ index ]->bEnabled && m_items[ index ]->physics->OffTrack.active() ) {
+            if( m_items[ index ]->bEnabled && m_items[ index ]->Collides() && m_items[ index ]->physics->OffTrack.active() ) {
                 places.push_back( index );
             }
         } } );
@@ -1350,7 +1368,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
         auto const reach { std::hypot( print.half_length, print.half_width ) };
         for( std::size_t otherplace = 0; otherplace < m_items.size(); ++otherplace ) {
             auto *other { m_items[ otherplace ] };
-            if( otherplace == place || false == other->bEnabled ) {
+            if( otherplace == place || false == other->bEnabled || false == other->Collides() ) {
                 continue;
             }
             // each pair of two off the track once
@@ -1459,6 +1477,7 @@ namespace {
 bool on_rails( TDynamicObject const &Vehicle ) {
 
     return Vehicle.bEnabled
+        && Vehicle.Collides()
         && TestFlag( Vehicle.physics->CategoryFlag, 1 )
         && ( false == Vehicle.physics->OffTrack.active() );
 }
@@ -2327,7 +2346,8 @@ vehicle_table::erase_disabled() {
     // go through the list and retrieve vehicles scheduled for removal...
     type_sequence disabledvehicles;
     for( auto *vehicle : m_items ) {
-        if( false == vehicle->bEnabled ) {
+        // a hidden vehicle comes back (TDynamicObject::Hide()), it isn't removed
+        if( false == vehicle->bEnabled && false == vehicle->IsHidden() ) {
             disabledvehicles.emplace_back( vehicle );
         }
     }
@@ -2349,13 +2369,14 @@ vehicle_table::erase_disabled() {
 
         auto *vehicle { *vehicleiter };
 
-        if( true == vehicle->bEnabled ) {
+        if( true == vehicle->bEnabled || true == vehicle->IsHidden() ) {
             ++vehicleiter;
         }
         else {
             // the distance the vehicle ran goes in the odometer store now, it doesn't depend on the vehicle being
-            // kept on the list until the next save (eu07/maszyna#72)
-            if( vehicle->physics != nullptr ) {
+            // kept on the list until the next save (eu07/maszyna#72); not that of another player's vehicle, whose name is new
+            // in every session
+            if( vehicle->physics != nullptr && false == vehicle->is_remote_mp ) {
                 odometer::record( odometer::states(), vehicle->name(), vehicle->physics->HasDriverCab(), vehicle->physics->Odometer );
             }
             if( vehicle->MyTrack != nullptr

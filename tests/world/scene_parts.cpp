@@ -39,7 +39,7 @@ void TTrack::ConnectNextNext(TTrack *, int) { /* no track is loaded into the sce
 TTrack *TTrack::Next(TTrack *) { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::RaAnimListAdd(TTrack *) const { /* nothing moves */ }
 TTrack *TTrack::RaAnimate() { return nullptr; } // NOSONAR(cpp:S5817) signature from world/Track.h
-void TTrack::RadioStop() const { /* no vehicle hears it */ }
+void TTrack::RadioStop(int const) const { /* no vehicle hears it */ }
 void TTrack::RenderDynSounds() const { /* no sound is made */ }
 int TTrack::TestPoint(glm::dvec3 const *) { return -1; } // NOSONAR(cpp:S5817) signature from world/Track.h
 void TTrack::create_geometry(gfx::geometrybank_handle const &) { /* not drawn */ } // NOSONAR(cpp:S5817) signature from world/Track.h

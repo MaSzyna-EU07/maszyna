@@ -145,6 +145,16 @@ struct global_settings {
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
     std::vector<std::string> ini_files;
+    struct multiplayer_settings {
+        bool enabled{ false };
+        bool use_tls{ true };
+        std::string host;
+        uint16_t port{ 42400 };
+        std::string login;
+        std::string password;
+        std::string pass_file;
+    };
+    multiplayer_settings multiplayer;
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan

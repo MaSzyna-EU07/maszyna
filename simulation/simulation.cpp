@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulation.h"
+#include "network/mp_client.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
@@ -446,6 +447,14 @@ void state_manager::process_commands() {
 			if (!targetvehicle)
 				continue;
 
+			if (Global.multiplayer.enabled &&
+			    (network::mp_client::instance().is_vehicle_driven_by_remote(targetvehicle) ||
+			     targetvehicle->physics == nullptr ||
+			     !targetvehicle->physics->HasDriverCab()))
+			{
+				continue;
+			}
+
             auto *senderlocaltrain { simulation::Trains.find_id( static_cast<std::uint16_t>( commanddata.param2 ) ) };
             if( senderlocaltrain  ) {
                 auto *currentvehicle { senderlocaltrain->Dynamic() };
@@ -625,13 +634,13 @@ void state_manager::process_commands() {
 			vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		}
 
-		if (commanddata.command == user_command::dynamicmove) {
+		if (commanddata.command == user_command::dynamicmove && false == network::mp_client::instance().RefuseMove()) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
 			if (vehicle)
 				vehicle->move_set(commanddata.param1);
 		}
 
-		if (commanddata.command == user_command::consistteleport) {
+		if (commanddata.command == user_command::consistteleport && false == network::mp_client::instance().RefuseMove()) {
 			std::istringstream ss(commanddata.payload);
 
 			std::string track_name;
@@ -795,10 +804,16 @@ void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
 void
-radio_message( sound_source *Message, int const Channel ) {
+radio_message( sound_source *Message, int const Channel, TDynamicObject const *Sender ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );
+        if (Global.multiplayer.enabled && Message != nullptr && network::mp_client::instance().is_local_vehicle(Sender)) {
+            std::string const snd_file = Message->primary_sound_file();
+            if (!snd_file.empty()) {
+                network::mp_client::instance().send_radio_msg(snd_file, Channel, Train->Dynamic()->GetPosition());
+            }
+        }
     }
 }
 

@@ -238,6 +238,8 @@ inline bool KinematicLateStop( bool const Latched, double const Distance, double
 }
 
 // parameters for the material object, as currently used by various simulator models
+namespace network { struct remote_vehicle_state; }
+
 class TDynamicObject { // klasa pojazdu
 
     friend opengl46_renderer;
@@ -811,6 +813,12 @@ private:
     std::uint32_t draw_key() const {
         return m_drawkey; }
     std::string asBaseDir;
+    std::string mp_basedir;
+    std::string mp_skin;
+    bool is_remote_mp{ false };
+    std::string const &type_name() const { return rTypeName; }
+    float interior_light_level() const { return InteriorLightLevel; }
+    void set_interior_light_level(float level) { InteriorLightLevel = level; }
 
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
@@ -1134,6 +1142,53 @@ private:
     void renderCouplerSounds();
     void renderDerailmentSounds();
 public:
+    // the vehicle of another player of a multiplayer session (vehicle/dynamic/remote.cpp)
+    void set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
+    void apply_remote_state(network::remote_vehicle_state const &st);
+    void update_remote(double dt);
+    void stop_remote_sounds();
+    // the places of the front axle (Axle0) and the rear one (vehicle/dynamic/trackplace.cpp)
+    std::array<AxlePlace, 2> AxlePlaces() const {
+        return { Axle0.Where(), Axle1.Where() }; }
+    // puts the axles at the Places, counted in on their tracks and out of those they were on, with no event set off and no
+    // switch thrown, the vehicle on the list of the track of its leading axle and its physics where its body is. returns:
+    // false if an axle can't be put there, the axles are then off the tracks
+    bool PlaceAxles( std::array<AxlePlace, 2> const &Places );
+    // puts a new vehicle on the Track with its middle at the Distance along it, or as near as both axles stay on the track: no
+    // axle runs over its end, onto a switch it would throw or a track made past the end of the line
+    bool PlaceInside( TTrack &Track, double const Distance );
+    // takes the axles off their tracks, counted out of them, and the vehicle off the list of its track
+    void LiftAxles();
+    // takes the vehicle out of the scenery for a while, its axles counted out (LiftAxles()) and its places kept; it isn't
+    // removed (vehicle_table::erase_disabled() passes it by) and keeps its driver and its lights. Show() brings it back there
+    void Hide();
+    bool Show();
+    // Show() at the Places rather than where it was hidden
+    bool ShowAt( std::array<AxlePlace, 2> const &Places ) {
+        hiddenPlaces = Places;
+        return Show(); }
+    bool IsHidden() const {
+        return hidden; }
+    // whether Show() would put it back on the Track
+    bool ComesBackTo( TTrack const *Track ) const {
+        return hidden && false == is_remote_mp && ( hiddenPlaces[ 0 ].track == Track || hiddenPlaces[ 1 ].track == Track ); }
+    // how the Places of the axles fit a body at the Position facing the Front: on them, beside them (a vehicle beside its track,
+    // on a road or off the rails), or elsewhere. nothing is put on the tracks
+    enum class PlacesFit { exact, beside, elsewhere };
+    static constexpr double placesReach { 5.0 }; // [m] between the middle of the axles and the body, farther is elsewhere
+    static PlacesFit FitOf( std::array<AxlePlace, 2> const &Places, glm::dvec3 const &Position, glm::dvec3 const &Front );
+    // whether the vehicle takes part in the collisions: the others go through one of another player which isn't known to be
+    // where it is (network::MotionCheck)
+    bool Collides() const {
+        return collides; }
+    void SetCollides( bool const State ) {
+        collides = State; }
+private:
+    void move_remote_pantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
+    bool hidden { false };
+    bool collides { true };
+    std::array<AxlePlace, 2> hiddenPlaces {};
+public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
     void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );
     inline glm::dvec3 GetPosition() const {
@@ -1254,7 +1309,7 @@ public:
     int uncouple( VehicleEnd const Side );
     bool attach_coupler_adapter( VehicleEnd const Side, bool const Enforce = false );
     bool remove_coupler_adapter( VehicleEnd const Side );
-    void RadioStop();
+    void RadioStop( int const Channel = 0 );
 	void Damage(char flag);
 	void pants_up();
     void SetLights();
@@ -1319,7 +1374,7 @@ public:
     int DirectionGet() const {
         return iDirection + iDirection - 1; };
     int DettachStatus(int dir);
-    int Dettach(int dir);
+    int Dettach(int dir, bool const Enforce = false); // Enforce: as physics::Vehicle::Dettach() has it
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();
@@ -1596,6 +1651,9 @@ private:
     // arrays kept by the places. the table only grows, a vehicle keeps its place
     void
         indexNewVehicles();
+    // leaves the vehicles of the other players of a multiplayer session out of the loops of the update, in its Coarse
+    void
+        leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse );
     std::size_t m_indexed { 0 }; // the vehicles given their places
     // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
     // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them

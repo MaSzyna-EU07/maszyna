@@ -16,6 +16,17 @@ http://mozilla.org/MPL/2.0/.
 
 #include <vector>
 
+// where an axle stands, as TTrackFollower::Place() puts it there: the track, the way of a switch or a crossing (Path()), the
+// distance along the path, the direction it faces on it, and the events of the track it has yet to set off
+struct AxlePlace {
+    TTrack *track { nullptr };
+    int path { 0 };
+    double distance { 0.0 };
+    double direction { 1.0 };
+    int eventFlags { 0 };
+    int eventallFlags { 0 };
+};
+
 // oś poruszająca się po torze
 class TTrackFollower {
 
@@ -97,6 +108,16 @@ public:
     // set off and no switch thrown under it. on a switch it keeps to the way of the Path, as if it ran onto that one.
     // returns: false if there's no such place
     bool Place( TTrack *Track, int const Path, double const Distance, double const Direction, int const Eventflags, int const Eventallflags );
+    bool Place( AxlePlace const &Where ) {
+        return Place( Where.track, Where.path, Where.distance, Where.direction, Where.eventFlags, Where.eventallFlags ); }
+    // the vehicle a new axle is of, for Place() to put it on its first track where Init() isn't used
+    void Belong( TDynamicObject *Vehicle ) {
+        Owner = Vehicle; }
+    // where the axle stands now, for Place() to put it back
+    AxlePlace Where() const {
+        return { pCurrentTrack, Path(), fCurrentDistance, fDirection, iEventFlag, iEventallFlag }; }
+    // takes the axle off its track, counted out of the sections of the track, unlike Detach(); Place() puts it on a track again
+    void Lift();
     // for a simulation snapshot: the ways of the switches the axle ran over last, and to put them back (Place() leaves them)
     switch_fork::path_memory const &Paths() const {
         return m_paths; }

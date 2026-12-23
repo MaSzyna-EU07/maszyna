@@ -296,6 +296,8 @@ void scenarioloader_ui::render_()
 	draw_list->AddRectFilled(p1, p2, ImColor(40, 210, 60, 255));
 	ImGui::PopFont();
 	ImGui::End();
+
+	ui::RenderSessionLogin(m_mp_password_input);
 }
 
 // the notice centred at the top of the screen on a dark plate, so it reads on any background. the bottom of the screen

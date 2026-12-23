@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "network/mp_client.h"
 #include "widgets/vehicleparams.h"
 #include "utilities/U8.h"
 #include "physics/vehicle.h"
@@ -224,7 +225,7 @@ drivingaid_panel::render_contents() {
 
     ImGui::SameLine();
 
-    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && !network::mp_client::instance().is_passenger() && (false == Global.RealisticControlMode || DebugModeFlag)) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
@@ -239,6 +240,54 @@ drivingaid_panel::render_contents() {
     }
 
     ui_panel::render_contents();
+
+    auto &mp = network::mp_client::instance();
+    if (mp.is_active()) {
+        ImGui::Separator();
+        ImGui::Text(STR_C("Multiplayer: %s"), mp.status_text().c_str());
+        ImGui::Text(STR_C("Role: %s | Dispatchers in the room: %d"),
+            mp.is_dispatcher() ? STR_C("Dispatcher") : STR_C("Driver"),
+            mp.dispatcher_count());
+        if (mp.is_passenger()) {
+            ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Passenger mode (no controls)"));
+        }
+        if (mp.is_admin_stopped()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s", STR_C("STOPPED BY THE ADMINISTRATOR! (emergency brake, reverser in neutral)"));
+        }
+        auto const players = mp.remote_players_summary();
+        ImGui::Text(STR_C("Players in the scenery (%zu):"), players.size() + 1);
+        ImGui::BulletText(STR_C("%s (you)"), Global.multiplayer.login.c_str());
+        for (auto const &p : players) {
+            if (p.has_position) {
+                double const dist_m = glm::distance(Global.pCamera.Pos, p.position);
+                ImGui::BulletText("%s | %s | %.0f km/h | %.0f m",
+                    p.login.c_str(),
+                    p.consist_label.empty() ? "-" : p.consist_label.c_str(),
+                    std::abs(p.speed_kmh),
+                    dist_m);
+            } else {
+                ImGui::BulletText("%s | %s",
+                    p.login.c_str(),
+                    p.consist_label.empty() ? "-" : p.consist_label.c_str());
+            }
+            ImGui::SameLine();
+            ImGui::PushID(p.login.c_str());
+            auto const muted = mp.is_player_muted(p.login);
+            if (ImGui::SmallButton(muted ? STR_C("Unmute") : STR_C("Mute"))) {
+                mp.mute_player(p.login, !muted);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", STR_C("The chat, the radio calls and messages and the Radio-Stop of a muted player are ignored in your game"));
+            }
+            ImGui::PopID();
+            for (auto const &missing : p.missing_vehicles) {
+                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_C("  Vehicle missing here: %s"), missing.c_str());
+            }
+        }
+        for (auto const &refused : mp.refused_vehicles()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s %s", STR_C("Taken by another player, the others don't see it:"), refused.c_str());
+        }
+    }
 }
 
 void

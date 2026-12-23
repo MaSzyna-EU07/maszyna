@@ -1,0 +1,238 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "network/mp_limits.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+// what the multiplayer client takes at most from the network (network/mp_limits.h)
+
+TEST_CASE("mp_limits: a rate allows a burst, then what comes back with time")
+{
+	network::RateLimit limit{{3.0, 0.5}};
+	CHECK(limit.Take());
+	CHECK(limit.Take());
+	CHECK(limit.Take());
+	CHECK_FALSE(limit.Take());
+	limit.Refill(1.0);
+	CHECK_FALSE(limit.Take());
+	limit.Refill(1.0);
+	CHECK(limit.Take());
+	CHECK_FALSE(limit.Take());
+	// a long quiet gives no more than the burst
+	limit.Refill(1000.0);
+	CHECK(limit.Take());
+	CHECK(limit.Take());
+	CHECK(limit.Take());
+	CHECK_FALSE(limit.Take());
+}
+
+TEST_CASE("mp_limits: the vehicles made for one player and for all of them")
+{
+	network::VehicleBudget budget;
+	for (int i = 0; i < network::limits::vehiclesMadePerPlayer; ++i)
+	{
+		REQUIRE_FALSE(budget.Spent("greedy"));
+		budget.Count("greedy");
+	}
+	CHECK(budget.Spent("greedy"));
+	CHECK_FALSE(budget.Spent("other"));
+	// under new logins all the time, as a hostile server could send them
+	for (int i = network::limits::vehiclesMadePerPlayer; i < network::limits::vehiclesMade; ++i)
+	{
+		auto const login{"player" + std::to_string(i)};
+		REQUIRE_FALSE(budget.Spent(login));
+		budget.Count(login);
+	}
+	CHECK(budget.Spent("other"));
+}
+
+namespace
+{
+
+constexpr double frame{1.0 / 60.0};
+
+// goes on along z from the position for so many frames
+glm::dvec3 run(network::MotionCheck &motion, glm::dvec3 position, double const speed, int const frames)
+{
+	for (int i = 0; i < frames; ++i)
+	{
+		position.z += speed * frame;
+		motion.Moved(position, speed, frame, true);
+	}
+	return position;
+}
+
+} // namespace
+
+TEST_CASE("mp_limits: a vehicle collides only once it moved steadily for a while")
+{
+	network::MotionCheck motion;
+	auto const position{run(motion, {0.0, 0.0, 0.0}, 30.0, 120)};
+	CHECK_FALSE(motion.Steady());
+	run(motion, position, 30.0, 90);
+	CHECK(motion.Steady());
+
+	network::MotionCheck standing;
+	run(standing, {5.0, 0.0, 0.0}, 0.0, 200);
+	CHECK(standing.Steady());
+}
+
+TEST_CASE("mp_limits: a vehicle which jumps doesn't collide for a while")
+{
+	network::MotionCheck motion;
+	auto position{run(motion, {0.0, 0.0, 0.0}, 10.0, 240)};
+	REQUIRE(motion.Steady());
+
+	SUBCASE("onto the train of the player")
+	{
+		position.z += 40.0;
+		motion.Moved(position, 10.0, frame, true);
+	}
+	SUBCASE("to the next track")
+	{
+		position.x += 4.0;
+		motion.Moved(position, 10.0, frame, true);
+	}
+	SUBCASE("spread over some frames, as it is drawn")
+	{
+		for (int i = 0; i < 12; ++i)
+		{
+			position.z += 1.0;
+			motion.Moved(position, 0.0, frame, true);
+		}
+	}
+	SUBCASE("a speed it doesn't go with")
+	{
+		for (int i = 0; i < 30; ++i)
+		{
+			motion.Moved(position, 138.0, frame, true);
+		}
+	}
+	SUBCASE("off the track of its axles")
+	{
+		motion.Moved(position, 10.0, frame, false);
+	}
+	SUBCASE("to nowhere")
+	{
+		motion.Moved(glm::dvec3{std::numeric_limits<double>::quiet_NaN()}, 10.0, frame, true);
+	}
+	CHECK_FALSE(motion.Steady());
+	run(motion, position, 0.0, 240);
+	CHECK(motion.Steady());
+}
+
+TEST_CASE("mp_limits: the unevenness of a network keeps a vehicle in the collisions")
+{
+	network::MotionCheck motion;
+	double const speed{44.0};
+	bool steady{true};
+	for (int i = 0; i < 1200; ++i)
+	{
+		// drawn up to 40 ms early or late
+		double const late{0.02 * std::sin(i * 0.7) + 0.02 * std::sin(i * 0.05)};
+		motion.Moved({0.0, 0.0, speed * (i * frame + late)}, speed, frame, true);
+		steady = steady && (i < 300 || motion.Steady());
+	}
+	CHECK(steady);
+}
+
+TEST_CASE("mp_limits: a vehicle standing in another one is looked at again later")
+{
+	network::MotionCheck motion;
+	run(motion, {0.0, 0.0, 0.0}, 0.0, 240);
+	REQUIRE(motion.Steady());
+	motion.Postpone();
+	CHECK_FALSE(motion.Steady());
+	run(motion, {0.0, 0.0, 0.0}, 0.0, 40);
+	CHECK(motion.Steady());
+}
+
+TEST_CASE("mp_limits: the wait before another login grows, up to two minutes")
+{
+	network::RetryDelay delay;
+	CHECK(delay.Next() == doctest::Approx(30.0));
+	CHECK(delay.Next() == doctest::Approx(60.0));
+	CHECK(delay.Next() == doctest::Approx(120.0));
+	CHECK(delay.Next() == doctest::Approx(120.0));
+	delay.Reset();
+	CHECK(delay.Next() == doctest::Approx(30.0));
+}
+
+namespace
+{
+
+struct Ride
+{
+	double slowest{1.0}; // of the speed it goes with
+	double fastest{1.0};
+	bool steady{true}; // stayed in the collisions
+};
+
+// a train going at the speed [m/s], drawn from states which come so many (first) apart by so many seconds (second), each up to the
+// jitter [s] late; looked at once it went for 4 s
+Ride ride(double const speed, std::vector<std::pair<int, double>> const &paces, double const jitter)
+{
+	network::StateClock clock;
+	network::MotionCheck motion;
+	clock.Restart();
+	Ride seen;
+	double sentAt{0.0};
+	double now{0.0};
+	double drawn{0.0};
+	double from{0.0};
+	double to{0.0};
+	int count{0};
+	for (auto const &[states, apart] : paces)
+	{
+		for (int i = 0; i < states; ++i)
+		{
+			sentAt += apart;
+			double const comes = sentAt + 0.05 + jitter * std::abs(std::sin(1.7 * ++count));
+			for (; now < comes; now += frame)
+			{
+				clock.Advance(frame);
+				double const next = from + (to - from) * clock.Share() + speed * clock.Beyond();
+				motion.Moved({0.0, 0.0, next}, speed, frame, true);
+				if (now > 4.0)
+				{
+					seen.slowest = std::min(seen.slowest, (next - drawn) / (speed * frame));
+					seen.fastest = std::max(seen.fastest, (next - drawn) / (speed * frame));
+					seen.steady = seen.steady && motion.Steady();
+				}
+				drawn = next;
+			}
+			clock.StateCame();
+			from = drawn;
+			to = speed * sentAt;
+		}
+	}
+	return seen;
+}
+
+} // namespace
+
+TEST_CASE("mp_limits: a train is drawn evenly from 20 states a second and from 5, and when the pace changes")
+{
+	for (double const speed : {3.0, 15.0, 44.0, 83.0})
+	{
+		CAPTURE(speed);
+		auto const close = ride(speed, {{200, 0.05}}, 0.0);
+		CHECK(close.slowest > 0.8);
+		CHECK(close.fastest < 1.2);
+		CHECK(close.steady);
+		auto const distant = ride(speed, {{60, 0.2}}, 0.0);
+		CHECK(distant.slowest > 0.85);
+		CHECK(distant.fastest < 1.15);
+		CHECK(distant.steady);
+		// over a network which holds them back by up to 40 ms, away and back again: it never stops, goes back or leaves the collisions
+		auto const changed = ride(speed, {{120, 0.05}, {60, 0.2}, {200, 0.05}}, 0.04);
+		CHECK(changed.slowest > 0.5);
+		CHECK(changed.fastest < 1.6);
+		CHECK(changed.steady);
+	}
+}

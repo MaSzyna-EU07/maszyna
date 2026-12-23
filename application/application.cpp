@@ -66,6 +66,8 @@ http://mozilla.org/MPL/2.0/.
 #endif
 
 #include "rendering/common/watersurroundings.h"
+#include "network/mp_protocol.h"
+#include "network/mp_websocket.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -1568,6 +1570,9 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		}
 		return -1;
 	}
+	// the server of --host, and whether --insecure-ws was given: put together once all is read, in whichever order it came
+	network::ServerAddress multiplayerserver;
+	bool insecurews{false};
 	if (testcommandline.timeout.has_value())
 	{
 		Global.test.timeout = *testcommandline.timeout;
@@ -1725,6 +1730,72 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				start_heap_counting();
 			}
 		}
+		else if (token == "--host")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--host requires a server IP, domain, or ws:// / wss:// URL" << std::endl;
+				return -1;
+			}
+			auto const address{network::parse_server_address(Argv[++i])};
+			if (false == address.has_value())
+			{
+				std::cerr << "invalid --host value" << std::endl;
+				return -1;
+			}
+			multiplayerserver = *address;
+			if (address->port)
+			{
+				Global.multiplayer.port = *address->port;
+			}
+			Global.multiplayer.host = address->host;
+			Global.multiplayer.enabled = true;
+		}
+		else if (token == "--insecure-ws")
+		{
+			insecurews = true;
+		}
+		else if (token == "--port")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--port requires a port number" << std::endl;
+				return -1;
+			}
+			try
+			{
+				int const parsedport{std::stoi(Argv[++i])};
+				if (parsedport < 1 || parsedport > 65535)
+				{
+					std::cerr << "--port must be between 1 and 65535" << std::endl;
+					return -1;
+				}
+				Global.multiplayer.port = static_cast<uint16_t>(parsedport);
+			}
+			catch (...)
+			{
+				std::cerr << "invalid --port value" << std::endl;
+				return -1;
+			}
+		}
+		else if (token == "--login")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--login requires a nickname" << std::endl;
+				return -1;
+			}
+			Global.multiplayer.login = Argv[++i];
+		}
+		else if (token == "--pass-file")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--pass-file requires a file path" << std::endl;
+				return -1;
+			}
+			Global.multiplayer.pass_file = Argv[++i];
+		}
 		else
 		{
 			// a test's standard output carries its result only
@@ -1733,11 +1804,61 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [--host wss://host[:port] [--port port] --login \"nick\" [--pass-file path] [--insecure-ws]]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
+			return -1;
+		}
+	}
+	if (Global.multiplayer.enabled)
+	{
+		auto const tls{network::uses_tls(multiplayerserver, insecurews)};
+		if (false == tls.has_value())
+		{
+			std::cerr << "--host: ws:// to another machine sends the password unencrypted; use wss://, or add --insecure-ws if that is what you want" << std::endl;
+			return -1;
+		}
+		Global.multiplayer.use_tls = *tls;
+		if (!Global.multiplayer.pass_file.empty())
+		{
+			std::ifstream pf(Global.multiplayer.pass_file);
+			if (!pf)
+			{
+				std::cerr << "cannot open --pass-file: " << Global.multiplayer.pass_file << std::endl;
+				return -1;
+			}
+			std::string line;
+			std::getline(pf, line);
+			while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+			{
+				line.pop_back();
+			}
+			Global.multiplayer.password = std::move(line);
+		}
+		else if (char const *env_pass = std::getenv("EU07_MP_PASS"); env_pass != nullptr && env_pass[0] != '\0')
+		{
+			Global.multiplayer.password = env_pass;
+			// not for the programs started from here, nor for the environment in a crash dump
+#ifdef _WIN32
+			_putenv_s("EU07_MP_PASS", "");
+#else
+			unsetenv("EU07_MP_PASS");
+#endif
+		}
+		if (Global.multiplayer.login.empty())
+		{
+			std::cerr << "--host requires --login \"nick\" (password can be given via --pass-file, EU07_MP_PASS, or in-game)" << std::endl;
+			return -1;
+		}
+		if (Global.multiplayer.use_tls && !network::mp_websocket::TlsSupported())
+		{
+			// a host other than this machine given without ws:// is taken as wss://
+			std::cerr << "--host: this build has no TLS for wss:// (a host given without a scheme is wss:// unless it is local); use ws:// with a "
+			             "server on this machine or a build with TLS"
+			          << std::endl;
 			return -1;
 		}
 	}
@@ -2221,19 +2342,29 @@ int eu07_application::init_modes()
 
 bool eu07_application::init_network()
 {
-	if (!Global.network_servers.empty() || Global.network_client)
+	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
+	{
+		// cleared, so that the session of --host starts and the loading doesn't wait for the old network
+		ErrorLog("Multiplayer (--host) cannot run alongside network.server / network.client; disabling legacy network.");
+		Global.network_servers.clear();
+		Global.network_client.reset();
+	}
+	else if (!Global.network_servers.empty() || Global.network_client)
 	{
 		// create network manager
 		m_network.emplace();
 	}
 
-	for (auto const &[pairFirst, pairSecond] : Global.network_servers)
+	if (m_network)
 	{
-		// create all servers
-		m_network->create_server(pairFirst, pairSecond);
+		for (auto const &[pairFirst, pairSecond] : Global.network_servers)
+		{
+			// create all servers
+			m_network->create_server(pairFirst, pairSecond);
+		}
 	}
 
-	if (Global.network_client)
+	if (m_network && Global.network_client)
 	{
 		// create client
 		m_network->connect(Global.network_client->first, Global.network_client->second);

@@ -215,7 +215,10 @@ public:
         update_sounds() const;
     // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
     void
-        radio_stop() const;
+        radio_stop( int const Channel = 0 ) const;
+    // adds the paths of the cell which reach within the Radius of the Location, by their bounding spheres, to the Paths
+    void
+        paths_near( glm::dvec3 const &Location, double const Radius, std::vector<TTrack *> &Paths ) const;
     // legacy method, adds specified path to the list of pieces undergoing state change
     bool
         RaTrackAnimAdd( TTrack *Track );
@@ -509,7 +512,10 @@ public:
         update_sounds( glm::dvec3 const &Location, float const Radius );
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        radio_stop( glm::dvec3 const &Location, float const Radius );
+        radio_stop( glm::dvec3 const &Location, float const Radius, int const Channel = 0 );
+    // adds the paths of the section which reach within the Radius of the Location to the Paths, see the cell
+    void
+        paths_near( glm::dvec3 const &Location, double const Radius, std::vector<TTrack *> &Paths ) const;
     // sends content of the class to provided stream
     void
         serialize( std::ostream &Output ) const;
@@ -835,7 +841,7 @@ public:
         TrackJoin( TTrack *Track );
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        RadioStop( glm::dvec3 const &Location );
+        RadioStop( glm::dvec3 const &Location, int const Channel = 0 );
     // inserts provided shape in the region
     void
         insert( shape_node Shape, scratch_data &Scratchpad, bool const Transform );
@@ -899,6 +905,9 @@ public:
     // of its own, so it's safe while other threads look for sections too
     void
         sections( glm::dvec3 const &Point, float const Radius, std::vector<basic_section *> &Sections ) const;
+    // the paths which reach within the Radius of the Location, by their bounding spheres
+    std::vector<TTrack *>
+        paths_near( glm::dvec3 const &Location, double const Radius ) const;
     // world.streaming: the shapes of the sections the walks of the main view of Point go through and a section beyond them (the square
     // of the grid around the section of Point, or the sections within the range on the tiles) asked for ahead of their drawing, the
     // nearest first, so they're made and their banks have their data before the walks draw them, whichever way the

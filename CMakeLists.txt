@@ -278,6 +278,9 @@ set(SOURCES
 "vehicle/dynamic/movement.cpp"
 "vehicle/dynamic/neighbours.cpp"
 "vehicle/dynamic/offtrack.cpp"
+"vehicle/dynamic/remote.cpp"
+"vehicle/dynamic/trackplace.cpp"
+"vehicle/dynamic/cutcouplings.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"
@@ -548,6 +551,9 @@ set(SOURCES
 "network/message.cpp"
 "network/manager.cpp"
 "network/backend/asio.cpp"
+"network/mp_client.cpp"
+"network/mp_tracks.cpp"
+"application/sessionlogin.cpp"
 
 "widgets/vehiclelist.cpp"
 "widgets/map.cpp"
@@ -1072,6 +1078,7 @@ set(CORE_SOURCES
 "signalling/systems/plie1.cpp"
 "signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
+"physics/components/remote.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
 "physics/components/wheelsetadhesion.cpp"
@@ -1262,6 +1269,8 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+"network/mp_websocket.cpp"
+"network/mp_protocol.cpp"
 )
 # the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
 # and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
@@ -1547,10 +1556,11 @@ if (WIN32)
 	target_link_libraries(eu07_settings INTERFACE ws2_32)
 endif()
 
-# http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl: WinHTTP on Windows,
-# libcurl elsewhere when available. libcurl isn't linked: only its headers are used, and editor/editorHttp.cpp loads the
-# system's libcurl at run time (dlopen), so the game starts on a system without it and only the editor's downloads are off
-# there. the package doesn't bundle it either (CMake_modules/bundle_runtime_libs.cmake)
+# http client of the editor, for the orthophoto, the terrain model and the topo map of geoportal.gov.pl, and wss:// of the
+# multiplayer client: WinHTTP on Windows, libcurl elsewhere when available. libcurl isn't linked: only its headers are used, and
+# editor/editorHttp.cpp and network/mp_websocket.cpp load the system's libcurl at run time (dlopen), so the game starts on a
+# system without it and only the editor's downloads and wss:// are off there. the package doesn't bundle it either
+# (CMake_modules/bundle_runtime_libs.cmake)
 if (WIN32)
 	target_link_libraries(eu07_settings INTERFACE winhttp)
 else()
@@ -1560,7 +1570,7 @@ else()
 		target_link_libraries(eu07_settings INTERFACE ${CMAKE_DL_LIBS})
 		target_compile_definitions(eu07_settings INTERFACE EU07_WITH_CURL)
 	else()
-		message(STATUS "libcurl not found: the editor's orthophoto and terrain model will only show what's cached, its topo map nothing")
+		message(STATUS "libcurl not found: the editor's orthophoto and terrain model will only show what's cached, its topo map nothing, and the multiplayer client connects to ws:// servers only, not wss://")
 	endif()
 endif()
 

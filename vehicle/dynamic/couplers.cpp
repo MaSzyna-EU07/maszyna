@@ -68,7 +68,7 @@ int TDynamicObject::DettachStatus(int dir)
     return physics->DettachStatus(dir); // czy jest w odpowiedniej odległości?
 }
 
-int TDynamicObject::Dettach(int dir)
+int TDynamicObject::Dettach(int dir, bool const Enforce)
 { // rozłączenie sprzęgów rzeczywistych od
     // strony (dir): 0=przód,1=tył
     // zwraca maskę bitową aktualnych sprzegów (0 jeśli rozłączony)
@@ -90,7 +90,7 @@ int TDynamicObject::Dettach(int dir)
     }
     if( physics->Couplers[ dir ].CouplingFlag ) {
         // odczepianie, o ile coś podłączone
-        physics->Dettach( dir );
+        physics->Dettach( dir, Enforce );
     }
     // sprzęg po rozłączaniu (czego się nie da odpiąć
     return physics->Couplers[dir].CouplingFlag.Bits();

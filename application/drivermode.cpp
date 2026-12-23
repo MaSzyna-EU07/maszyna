@@ -32,6 +32,8 @@ http://mozilla.org/MPL/2.0/.
 #include <typeinfo>
 #include "model/AnimModel.h"
 #include "vehicle/Train.h"
+#include "application/uitranscripts.h"
+#include "network/mp_client.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
@@ -279,6 +281,7 @@ bool driver_mode::update()
 
 	auto const deltarealtime = Timer::GetDeltaRenderTime(); // nie uwzględnia pauzowania ani mnożenia czasu
 	Timer::subsystem.sim_commands.start();
+	network::mp_client::instance().update(deltarealtime);
 	simulation::State.process_commands();
 	Timer::subsystem.sim_commands.stop();
 
@@ -509,6 +512,9 @@ void driver_mode::enter()
 	set_picking(!Global.captureonstart);
 
 	m_editorpending = Global.editor_session;
+	if (!network::mp_client::instance().is_active()) {
+		network::mp_client::instance().start();
+	}
 }
 
 // maintenance method, called when the mode is deactivated
@@ -518,6 +524,7 @@ void driver_mode::exit()
 	m_railsinging.stop();
 	// the other modes keep the time of the simulation by the frames drawn
 	Timer::set_simulation_frames(false);
+	network::mp_client::instance().stop();
 }
 
 void driver_mode::push_editor()
@@ -707,16 +714,34 @@ void driver_mode::update_simulation(double const deltatime)
 		}
 	}
 
-	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
+	auto &mp_pas = network::mp_client::instance();
+	if (mp_pas.is_passenger() && mp_pas.passenger_target() != nullptr && false == FreeFlyModeFlag)
 	{
-		// intercept cases when the driven train got removed after entering portal
-		InOutKey();
+		TDynamicObject *pv = mp_pas.passenger_target();
+		if (!pv->bEnabled)
+		{
+			mp_pas.set_passenger_mode(false, nullptr);
+			FreeFlyModeFlag = true;
+			Camera.m_owner = nullptr;
+		}
+		else
+		{
+			Camera.m_owner = pv;
+		}
 	}
-
-	if (!FreeFlyModeFlag && simulation::Train->Dynamic() != Camera.m_owner)
+	else
 	{
-		// fixup camera after vehicle switch
-		CabView();
+		if (simulation::Train == nullptr && false == FreeFlyModeFlag)
+		{
+			// intercept cases when the driven train got removed after entering portal
+			InOutKey();
+		}
+
+		if (!FreeFlyModeFlag && simulation::Train != nullptr && simulation::Train->Dynamic() != Camera.m_owner)
+		{
+			// fixup camera after vehicle switch
+			CabView();
+		}
 	}
 
 	if (simulation::Train != nullptr)
@@ -1237,9 +1262,27 @@ void driver_mode::OnKeyDown(int cKey)
 			// only available in free fly mode
 			break;
 
-		TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
+		TDynamicObject *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
 		if (dynamic)
 		{
+			auto &mp = network::mp_client::instance();
+			bool const remote_driven = mp.is_active() && mp.is_vehicle_driven_by_remote(dynamic);
+			bool const no_cab = (dynamic->physics == nullptr || !dynamic->physics->HasDriverCab());
+			if (mp.is_active() && (remote_driven || no_cab))
+			{
+				mp.set_passenger_mode(true, dynamic);
+				FreeFlyModeFlag = false;
+				m_externalview = true;
+				Camera.m_owner = dynamic;
+				Camera.m_owneroffset = glm::vec3(0.0f, 2.2f, 0.0f);
+				Camera.Pos = dynamic->GetPosition() + glm::dvec3(0.0, 2.2, 0.0);
+				ui::Transcripts.AddLine(
+				    remote_driven ? STR("You ride as a passenger: another player drives this train.")
+				                  : STR("You ride as a passenger: this vehicle has no driver's cab."),
+				    0.0, 5.0, false);
+				break;
+			}
+			mp.set_passenger_mode(false, nullptr);
 			m_relay.post(user_command::entervehicle, Global.ctrlState ? GLFW_MOD_CONTROL : 0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
 			             &dynamic->name());
 
@@ -1560,6 +1603,14 @@ void driver_mode::CabView()
 void driver_mode::InOutKey()
 { // przełączenie widoku z kabiny na zewnętrzny i odwrotnie
 	FreeFlyModeFlag = !FreeFlyModeFlag; // zmiana widoku
+
+	auto &mp = network::mp_client::instance();
+	if (mp.is_passenger() && FreeFlyModeFlag)
+	{
+		mp.set_passenger_mode(false, nullptr);
+		Camera.m_owner = nullptr;
+		return;
+	}
 
 	auto *train{simulation::Train};
 

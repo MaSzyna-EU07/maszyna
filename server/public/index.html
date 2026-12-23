@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaSzyna EU07 Multiplayer — Panel Administratora</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <div class="card">
+      <h2>Panel Administratora — Logowanie</h2>
+      <div id="loginAlert" class="alert"></div>
+      <form id="loginForm">
+        <label for="adminLogin">Login administratora</label>
+        <input id="adminLogin" type="text" required autocomplete="username" placeholder="admin" />
+        <label for="adminPass">Hasło</label>
+        <input id="adminPass" type="password" required autocomplete="current-password" placeholder="••••••••" />
+        <button type="submit" class="btn-primary">Zaloguj się</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <h1>MaSzyna EU07 Multiplayer <span class="badge" id="statusBadge">ONLINE</span></h1>
+      <div class="header-right">
+        <div class="muted">WS Port: <strong id="wsPort">-</strong> | Panel Port: <strong id="adminPort">-</strong></div>
+        <div class="muted">Admin: <strong id="currentAdminLogin">-</strong></div>
+        <button id="logoutBtn" class="btn-secondary">Wyloguj</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="stats">
+        <div class="card">
+          <div class="stat-label">Aktywni gracze</div>
+          <div class="stat-value" id="statPlayers">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Aktywne scenerie (pokoje)</div>
+          <div class="stat-value" id="statRooms">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Zarejestrowane konta</div>
+          <div class="stat-value" id="statAccounts">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Czas pracy serwera</div>
+          <div class="stat-value" id="statUptime">0s</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Aktywne scenerie i gracze</h2>
+        <div id="roomsContainer"><p class="muted">Brak połączonych graczy.</p></div>
+      </section>
+
+      <section class="grid-2">
+        <div class="card">
+          <h2>Utwórz nowe konto gracza</h2>
+          <div id="formAlert" class="alert"></div>
+          <form id="createAccountForm">
+            <label for="email">Adres e-mail</label>
+            <input id="email" type="email" required placeholder="maszynista@example.com" />
+
+            <label for="login">Login (nick)</label>
+            <input id="login" type="text" required placeholder="Jan Kowalski" />
+
+            <label for="password">Hasło</label>
+            <input id="password" type="password" required minlength="8" maxlength="256" autocomplete="new-password" placeholder="••••••••" />
+
+            <label for="role">Ranga</label>
+            <select id="role">
+              <option value="driver">Maszynista</option>
+              <option value="dispatcher">Dyżurny ruchu</option>
+            </select>
+
+            <button type="submit" class="btn-primary">Utwórz konto</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Konta graczy</h2>
+          <div id="accountsContainer"><p class="muted">Ładowanie...</p></div>
+        </div>
+      </section>
+
+      <section class="grid-2">
+        <div class="card">
+          <h2>Dodaj konto administratora</h2>
+          <div id="adminFormAlert" class="alert"></div>
+          <form id="createAdminForm">
+            <label for="newAdminLogin">Login administratora</label>
+            <input id="newAdminLogin" type="text" required minlength="2" placeholder="admin2" />
+
+            <label for="newAdminPass">Hasło (min. 12 znaków)</label>
+            <input id="newAdminPass" type="password" required minlength="12" autocomplete="new-password" placeholder="••••••••" />
+
+            <button type="submit" class="btn-primary">Dodaj administratora</button>
+          </form>
+
+          <hr />
+          <h2>Zmień własne hasło</h2>
+          <div id="changePassAlert" class="alert"></div>
+          <form id="changePasswordForm">
+            <label for="curAdminPass">Obecne hasło</label>
+            <input id="curAdminPass" type="password" required />
+            <label for="nextAdminPass">Nowe hasło (min. 12 znaków)</label>
+            <input id="nextAdminPass" type="password" required minlength="12" autocomplete="new-password" />
+            <button type="submit" class="btn-primary">Zmień hasło</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Konta administratorów</h2>
+          <div id="adminsContainer"><p class="muted">Ładowanie...</p></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="editModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Edytuj konto gracza</h2>
+      <div id="editFormAlert" class="alert"></div>
+      <form id="editAccountForm">
+        <input id="editId" type="hidden" />
+        <label for="editEmail">Adres e-mail</label>
+        <input id="editEmail" type="email" required />
+
+        <label for="editLogin">Login (nick)</label>
+        <input id="editLogin" type="text" required minlength="2" maxlength="64" />
+
+        <label for="editPassword">Nowe hasło (zostaw puste, aby nie zmieniać)</label>
+        <input id="editPassword" type="password" minlength="8" maxlength="256" autocomplete="new-password" placeholder="Bez zmian" />
+
+        <label for="editRole">Ranga</label>
+        <select id="editRole">
+          <option value="driver">Maszynista</option>
+          <option value="dispatcher">Dyżurny ruchu</option>
+        </select>
+
+        <div class="checkbox-row">
+          <input id="editMuted" type="checkbox" />
+          <label for="editMuted">Wyciszony na czacie (Mute)</label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary">Zapisz zmiany</button>
+          <button type="button" class="btn-secondary" id="closeEditModalBtn">Anuluj</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

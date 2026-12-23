@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/uilayer.h"
+#include "application/sessionlogin.h"
 #include "launcher/deferred_image.h"
 
 #include <array>
@@ -43,4 +44,5 @@ private:
 	/// Scenery name for eligable trivias
 	/// </summary>
 	std::string sceneryName;
+	ui::SessionPassword m_mp_password_input{};
 };

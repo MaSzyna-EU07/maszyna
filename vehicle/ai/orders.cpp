@@ -1003,7 +1003,7 @@ TController::UpdateObeyTrain() {
             else {
                 // radio message
                 tsGuardSignal.owner( pVehicle );
-                simulation::radio_message( &tsGuardSignal, iGuardRadio );
+                simulation::radio_message( &tsGuardSignal, iGuardRadio, pVehicle );
                 // NOTE: we can't rely on is_playing() check as sound playback is based on distance from local camera
                 fActionTime = -5.0; // niech trochę potrzyma
             }

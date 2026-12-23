@@ -138,7 +138,9 @@ private:
 };
 
 // passes specified sound to all vehicles within range as a radio message broadcasted on specified channel
-void radio_message( sound_source *Message, int const Channel );
+// the Sender: the vehicle whose event or driver sends the message, if any; in a multiplayer session only the player who drives it
+// passes the message on to the others, who run the same event themselves
+void radio_message( sound_source *Message, int const Channel, TDynamicObject const *Sender = nullptr );
 
 extern state_manager State;
 extern event_manager Events;
