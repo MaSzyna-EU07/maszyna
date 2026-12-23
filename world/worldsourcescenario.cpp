@@ -324,11 +324,26 @@ constexpr std::array light_forms{Form{"light", old_fields}};
 constexpr std::array description_forms{Form{"description", old_fields}};
 constexpr std::array test_forms{Form{"test", old_fields}};
 
+// whether a part of the word between its ';' is the end word
+bool endsInParts(std::string_view const word, std::string_view const end) {
+	auto rest{word};
+	for (auto split{rest.find(';')}; split != std::string_view::npos; split = rest.find(';')) {
+		if (isWord(rest.substr(0, split), end))
+			return true;
+		rest.remove_prefix(split + 1);
+	}
+	return isWord(rest, end);
+}
+
 template <std::string_view const &End> std::string readOld(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
 	if (auto failure{framed(words, End, 0)}; false == failure.empty())
 		return failure;
 	if (std::ranges::any_of(words.begin() + 1, words.end() - 1, [](std::string const &word) { return isWord(word, End); }))
 		return "its end word twice";
+	// the words are split at the white space alone (Type::wholeWords); the game splits them at ';' too, and so ends the section at a
+	// part of a word
+	if (std::ranges::any_of(words.begin() + 1, words.end() - 1, [](std::string const &word) { return endsInParts(word, End); }))
+		return "its end word in a word with ';'";
 	record.form = 0;
 	record.values = {texts(words, 1, words.size() - 1)};
 	return {};
@@ -738,19 +753,19 @@ world_source_record::Type const &CameraType() {
 
 world_source_record::Type const &LightType() {
 	static world_source_record::Type const type{light_tag, 1, "light", "light", {}, light_forms, &readOld<light_end>, &oldWords<light_word, light_end>, nullptr,
-	                                            nullptr, nullptr, nullptr, true};
+	                                            nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 
 world_source_record::Type const &DescriptionType() {
 	static world_source_record::Type const type{description_tag,      1, "description", "description", {}, description_forms, &readOld<description_end>,
-	                                            &oldWords<description_word, description_end>, nullptr, nullptr, nullptr, nullptr, true};
+	                                            &oldWords<description_word, description_end>, nullptr, nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 
 world_source_record::Type const &TestType() {
 	static world_source_record::Type const type{test_tag, 1, "test", "test", {}, test_forms, &readOld<test_end>, &oldWords<test_word, test_end>, nullptr,
-	                                            nullptr, nullptr, nullptr, true};
+	                                            nullptr, nullptr, nullptr, true, true};
 	return type;
 }
 

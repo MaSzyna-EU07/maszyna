@@ -166,6 +166,9 @@ struct Type {
 	// the statements nest others or take any word past their head (the vehicles of a trainset, the parameters of an include, the text of
 	// a description): a word which begins a statement inside one doesn't mean its end word is missing (Make())
 	bool nestsStatements{false};
+	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
+	// (its checker reads the words so too)
+	bool wholeWords{false};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab

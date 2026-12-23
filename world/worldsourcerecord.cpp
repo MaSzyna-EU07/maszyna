@@ -273,6 +273,12 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 
 // the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
 // between them; of a type laying out its statements, as it lays them out
+// a word with ';' in it and nothing else the parser splits or reads otherwise (white space, a quote, a comment)
+bool splitAtSemicolonOnly(std::string_view const word) {
+	return word.find(';') != std::string_view::npos && word.find_first_of(" \t\r\n\"") == std::string_view::npos && word.find("//") == std::string_view::npos
+	       && word.find("/*") == std::string_view::npos;
+}
+
 std::string statementWords(Record const &record, std::span<std::uint32_t const> const lineEnds = {}) {
 	auto const *type{FindType(record.type)};
 	if (type != nullptr && type->LaidOut != nullptr)
@@ -290,7 +296,8 @@ std::string statementWords(Record const &record, std::span<std::uint32_t const> 
 				++breaks;
 			text.append(breaks > 0 ? breaks : 1, breaks > 0 ? '\n' : ' ');
 		}
-		text += Quoted(word);
+		// the ';' of a section split at the white space alone are the author's (Type::wholeWords): no quotes put around them
+		text += type->wholeWords && splitAtSemicolonOnly(word) ? word : Quoted(word);
 		++place;
 	}
 	return text;
@@ -1369,7 +1376,11 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): where the words split at ';' aren't those the game
 	// reads, those split at the white space alone are tried, taken where the game reads as many. a statement the game splits at ';'
 	// (an event's none; ev1; ev2;) keeps its words as they were
-	if (statement.find(';') != std::string_view::npos) {
+	if (type.wholeWords) {
+		written = writtenWords(statement, "\n\r\t ");
+		breaks = "\n\r\t ";
+	}
+	else if (statement.find(';') != std::string_view::npos) {
 		auto const tokens{readByGame(checker, std::string{statement}).tokens.size()};
 		if (auto whole{writtenWords(statement, "\n\r\t ")}; (written.odd || written.words.size() != tokens) && false == whole.odd && whole.words.size() == tokens) {
 			written = std::move(whole);

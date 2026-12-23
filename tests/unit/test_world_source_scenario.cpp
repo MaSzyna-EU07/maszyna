@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // the records of the statements of a scenario (world/worldsourcescenario.h): config, atmo, time, sky, FirstInit, lua, camera, the
@@ -100,6 +101,15 @@ TEST_CASE("each statement of a scenario becomes a record, which gives back a sta
 	static_cast<void>(made(LightType(), "light -5 5 2 0.43 endlight"));
 	static_cast<void>(made(DescriptionType(), "description a b c enddescription"));
 	static_cast<void>(made(DescriptionType(), "description the first node of the line, a group of trainsets enddescription"));
+	// the ';' of the author's prose stay where they are written
+	auto const prose{made(DescriptionType(), "description Take the train; then stop enddescription")};
+	REQUIRE(prose.values.at(0).items.size() == 5);
+	CHECK(std::get<std::string>(prose.values[0].items[2]) == "train;");
+	CHECK(world_source_record::Statement(prose) == "description Take the train; then stop enddescription");
+	static_cast<void>(made(LightType(), "light 1;2;3 endlight"));
+	static_cast<void>(made(TestType(), "test a ; b endtest"));
+	// the game ends the section at a part of a word between ';': no record
+	CHECK_FALSE(refused(DescriptionType(), "description a;enddescription b enddescription").empty());
 	static_cast<void>(made(TestType(), "test endtest"));
 	static_cast<void>(made(IncludeType(), "include tpl/pole.inc pole_1 10 \"two words\" end"));
 	static_cast<void>(made(IncludeType(), "include map/a.scm end"));
