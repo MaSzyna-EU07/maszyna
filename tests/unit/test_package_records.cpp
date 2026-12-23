@@ -433,6 +433,32 @@ TEST_CASE("a record deleted takes no part of a comment or of a statement on the 
 	         "event ev_set updatevalues 1.5 cell_a text 1 2 endevent/* section\nheading */\n");
 }
 
+TEST_CASE("a record without an end word (rotate 0 0 0) ends where the scan ended it, so that an edit after it leaves it whole") {
+	RecordsScratch folder{"rotate"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "rotate 0 0 0\nevent ev_a multiple 0 none endevent\n";
+	REQUIRE(world_source::write(path.string(), package).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const &records{document.Records().Records()};
+	auto const ev{recordNamed(document, "ev_a")};
+	REQUIRE(ev > 0);
+	CHECK(records[ev - 1].end == std::string_view{"rotate 0 0 0"}.size());
+	std::vector<std::string> warnings;
+	auto a{document.ShownRecord(ev)};
+	a.values[fieldNamed(a, "delay")] = world_source_record::RealValue(2.0);
+	REQUIRE(document.EditRecord(ev, a, warnings) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == "rotate 0 0 0\nevent ev_a multiple 2 none endevent\n");
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 TEST_CASE("a comment glued to the end word of a record or of an include stays with the statement after it") {
 	RecordsScratch folder{"glued"};
 	auto const scenery{folder.path / "scenery"};

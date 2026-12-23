@@ -247,7 +247,36 @@ bool drawGroups(Field const &field, Value &value) {
 	return changed;
 }
 
-// a list of vertices as a table: a row each, a column each number, a button to take a row away, one to add a row
+// the slot of a template's parameter in place of the number of a list of vertices, as its record writes it; empty for none
+std::string numberSlotText(Value const &value, std::size_t const number) {
+	auto const found{std::ranges::find(value.numberSlots, number, &world_source_record::NumberSlot::number)};
+	if (found == value.numberSlots.end())
+		return {};
+	return std::visit([](auto const &held) { return world_source_record::Word(world_source_record::Scalar{held}); }, found->value);
+}
+
+// a number of a list of vertices in its cell, or the slot which stands for it
+bool drawNumber(Value &value, std::size_t const number) {
+	if (auto const slot{numberSlotText(value, number)}; false == slot.empty()) {
+		ImGui::TextUnformatted(slot.c_str());
+		return false;
+	}
+	return ImGui::InputDouble("##number", &value.numbers[number], 0.0, 0.0, "%.9g");
+}
+
+// the row of vertices taken away, with the slots in it; the slots of the rows after it move up with them
+void removeVertex(Value &value, std::size_t const row, std::size_t const columns) {
+	auto const begin{row * columns};
+	value.numbers.erase(value.numbers.begin() + static_cast<std::ptrdiff_t>(begin), value.numbers.begin() + static_cast<std::ptrdiff_t>(begin + columns));
+	std::erase_if(value.numberSlots, [begin, columns](world_source_record::NumberSlot const &slot) { return slot.number >= begin && slot.number < begin + columns; });
+	for (auto &slot : value.numberSlots) {
+		if (slot.number >= begin + columns)
+			slot.number -= columns;
+	}
+}
+
+// a list of vertices as a table: a row each, a column each number, a button to take a row away, one to add a row. a number a
+// parameter of the template stands for shows the parameter, not edited here
 bool drawVertices(Field const &field, Value &value) {
 	auto const columns{field.Group()};
 	if (columns.empty())
@@ -283,7 +312,7 @@ bool drawVertices(Field const &field, Value &value) {
 				ImGui::TableSetColumnIndex(static_cast<int>(column) + 1);
 				ImGui::PushID(static_cast<int>(column));
 				ImGui::SetNextItemWidth(-FLT_MIN);
-				changed = ImGui::InputDouble("##number", &value.numbers[vertex * columns.size() + column], 0.0, 0.0, "%.9g") || changed;
+				changed = drawNumber(value, vertex * columns.size() + column) || changed;
 				ImGui::PopID();
 			}
 			ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
@@ -294,8 +323,7 @@ bool drawVertices(Field const &field, Value &value) {
 	}
 	ImGui::EndTable();
 	if (removed.has_value()) {
-		auto const begin{value.numbers.begin() + static_cast<std::ptrdiff_t>(*removed * columns.size())};
-		value.numbers.erase(begin, begin + static_cast<std::ptrdiff_t>(columns.size()));
+		removeVertex(value, *removed, columns.size());
 		changed = true;
 	}
 	return changed;
