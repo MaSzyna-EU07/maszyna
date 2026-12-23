@@ -17,6 +17,7 @@
 #include "tools/package/packagegui.h"
 #include "tools/package/packageprefabs.h"
 #include "tools/package/packagerecords.h"
+#include "tools/package/packagetexts.h"
 #include "world/worldsource.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
@@ -983,4 +984,80 @@ TEST_CASE("a record deleted takes its statement whole, and leaves whole the comm
 			CHECK_FALSE(document.Records().Find("ev_b").has_value());
 		}
 	}
+}
+
+TEST_CASE("a record named none has no name: nothing refers to it, and it is there twice without a warning") {
+	RecordsScratch folder{"nameless"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "node -1 0 none memcell 1 2 3 a 1 2 none endmemcell\nevent ev_a multiple 0 none endevent\ninclude some.inc none end\n";
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const none{recordNamed(document, "")};
+	REQUIRE(document.Records().Records()[none].record.type == world_source_events::memory_cell_tag);
+	CHECK(document.Records().Referrers(none).empty());
+	CHECK(document.OtherCallers(none).empty());
+	std::vector<std::string> warnings;
+	std::size_t added{0};
+	auto const another{document.Records().Records()[none].record};
+	REQUIRE(document.AddRecord(another, warnings, added) == "");
+	CHECK(warnings == std::vector<std::string>{});
+}
+
+TEST_CASE("an origin or a scale deleted without its pair is told of, until the other one is deleted too") {
+	for (auto const records : {false, true}) {
+		CAPTURE(records);
+		RecordsScratch folder{"pairs"};
+		auto const path{writeRecordsPackage(folder.path, false)};
+		world_source::package package;
+		REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+		package.runs[0].text = "origin 1 2 3\nscale 2 2 2\nevent ev_a logvalues 0 cell_a endevent\nendscale\nendorigin\n";
+		REQUIRE(world_source::write(path.string(), package).empty());
+		package_tool::Document document;
+		REQUIRE(document.Open(path / "package.eu07") == "");
+		if (records)
+			REQUIRE(document.SaveNewest() == "");
+		package_tool::RecordView view;
+		auto const deleteOne{[&view, &document](std::string_view const keyword) {
+			auto const &all{document.Records().Records()};
+			auto const found{std::ranges::find_if(all, [keyword](package_tool::RecordEntry const &entry) { return entry.source == 0 && package_tool::KeywordOf(entry.record) == keyword; })};
+			REQUIRE(found != all.end());
+			view.SelectRecord(document, static_cast<std::size_t>(found - all.begin()));
+			auto const status{view.Delete(document)};
+			REQUIRE(status.has_value());
+			return status->error;
+		}};
+		CHECK(document.Records().PlacementsPaired(0));
+		CHECK(deleteOne("endorigin"));
+		CHECK_FALSE(deleteOne("origin"));
+		CHECK(deleteOne("scale"));
+		CHECK_FALSE(deleteOne("endscale"));
+		CHECK_FALSE(deleteOne("logvalues"));
+	}
+}
+
+TEST_CASE("another type chosen for a new record asks about what was written, and the same one changes nothing") {
+	world_source_checks::Register();
+	package_tool::RecordView view;
+	view.SetType("event");
+	view.BeginNew();
+	auto const *const event{world_source_record::FindType(view.Edited().type)};
+	REQUIRE(event != nullptr);
+	auto const types{world_source_record::Types()};
+	auto const other{std::ranges::find_if(types, [event](auto const *const type) { return type != event; })};
+	REQUIRE(other != types.end());
+	// nothing written yet: changed at once, and the new one has nothing written either
+	view.ChooseType(**other);
+	CHECK(view.Edited().type == (*other)->tag);
+	CHECK_FALSE(view.Pending());
+	view.ChooseType(*event);
+	view.Edited().lead = "// mine\n";
+	auto const written{view.Edited()};
+	view.ChooseType(*event);
+	CHECK(view.Edited() == written);
+	view.ChooseType(**other);
+	CHECK(view.Edited() == written);
+	CHECK(view.Pending());
 }

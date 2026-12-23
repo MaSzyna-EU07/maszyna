@@ -27075,7 +27075,7 @@ msgstr "Miejsca przepięte na nowy szablon: {}, jeszcze nie zapisano (Ctrl+S)."
 
 msgctxt "eu07-package"
 msgid "Template"
-msgstr "Szablon"
+msgstr "Szablon prefabu"
 
 msgctxt "eu07-package"
 msgid "Choose a template from the list"
@@ -28874,6 +28874,150 @@ msgid "Names the parameter \"{}\", as where it stands in the template says."
 msgstr "Nadaje parametrowi nazwę „{}”, bo na to wskazuje jego miejsce w szablonie."
 
 msgctxt "eu07-package"
+msgid "Form"
+msgstr "Formularz"
+
+msgctxt "eu07-package"
+msgid "The template can't be made of this text: {}"
+msgstr "Z tego tekstu nie da się zrobić szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "Saved as a new template."
+msgstr "Zapisano jako nowy szablon."
+
+msgctxt "eu07-package"
+msgid "Saved as a new template. Nothing in this folder uses the one before."
+msgstr "Zapisano jako nowy szablon. Nic w tym folderze nie używa poprzedniego."
+
+msgctxt "eu07-package"
+msgid "Not everywhere: {}"
+msgstr "Nie wszędzie się udało: {}"
+
+msgctxt "eu07-package"
+msgid "The new template is used in {} places of {} maps. The files as they were are kept beside them (.backup)."
+msgstr "Nowy szablon jest używany w {} miejscach na {} mapach. Poprzednie pliki są obok nich (.backup)."
+
+msgctxt "eu07-package"
+msgid "Where is the changed template to be used?"
+msgstr "Gdzie ma działać zmieniony szablon?"
+
+msgctxt "eu07-package"
+msgid "It is saved as a new template beside the one before, and nothing uses it yet."
+msgstr "Jest zapisany jako nowy, obok poprzedniego, i nic go jeszcze nie używa."
+
+msgctxt "eu07-package"
+msgid "Choose the maps in which it replaces the one before. The others stay as they are."
+msgstr "Zaznacz mapy, na których ma zastąpić poprzedni. Na pozostałych nic się nie zmieni."
+
+msgctxt "eu07-package"
+msgid "{}, uses: {}"
+msgstr "{}, użyć: {}"
+
+msgctxt "eu07-package"
+msgid "Use it there"
+msgstr "Użyj go tam"
+
+msgctxt "eu07-package"
+msgid "Nowhere for now"
+msgstr "Na razie nigdzie"
+
+msgctxt "eu07-package"
+msgid "a definition of a prefab is named by its bytes"
+msgstr "szablon w magazynie prefabów ma nazwę ze swojej zawartości"
+
+msgctxt "eu07-package"
+msgid "the definition isn't in the store of the prefabs of a folder of sceneries, which an edited one is written into"
+msgstr "ten szablon nie leży w magazynie prefabów scenerii, do którego trafiłby po zmianie"
+
+msgctxt "eu07-package"
+msgid "Its name"
+msgstr "Jego nazwa"
+
+msgctxt "eu07-package"
+msgid "A scenario can't be saved here yet: it goes on using the one before."
+msgstr "Scenariusza nie da się tu jeszcze zapisać: dalej używa poprzedniego."
+
+msgctxt "eu07-package"
+msgid "the name of the new template"
+msgstr "nazwa nowego szablonu"
+
+msgctxt "eu07-package"
+msgid "changed version"
+msgstr "zmieniona wersja"
+
+msgctxt "eu07-package"
+msgid "a name of a template has no spaces nor special characters"
+msgstr "w nazwie szablonu nie może być odstępów ani znaków specjalnych"
+
+msgctxt "eu07-package"
+msgid "a file of the scenery has this name, and the game would read that one"
+msgstr "taką nazwę ma już plik scenerii i gra wczytałaby tamten"
+
+msgctxt "eu07-package"
+msgid "another template has this name"
+msgstr "taką nazwę ma już inny szablon"
+
+msgctxt "eu07-package"
+msgid "The name is kept only once something uses the template."
+msgstr "Nazwa zapisze się dopiero, gdy szablon będzie gdzieś użyty."
+
+msgctxt "eu07-package"
+msgid "Back to the problems"
+msgstr "Wróć do problemów"
+
+msgctxt "eu07-package"
+msgid "Used by"
+msgstr "Używany przez"
+
+msgctxt "eu07-package"
+msgid "here"
+msgstr "tutaj"
+
+msgctxt "eu07-package"
+msgid "Looking through the other files..."
+msgstr "Przeglądam pozostałe pliki..."
+
+msgctxt "eu07-package"
+msgid "Nothing uses it."
+msgstr "Nic go nie używa."
+
+msgctxt "eu07-package"
+msgid "The names of the scenery are still being read."
+msgstr "Nazwy ze scenerii jeszcze się wczytują."
+
+msgctxt "eu07-package"
+msgid "Nothing is called \"{}\" here."
+msgstr "Nic się tu nie nazywa „{}”."
+
+msgctxt "eu07-package"
+msgid "It is in \"{}\", line {}, which can't be opened here."
+msgstr "To jest w pliku „{}”, wiersz {}, którego nie da się tu otworzyć."
+
+msgctxt "eu07-package"
+msgid "keyword"
+msgstr "słowo kluczowe"
+
+msgctxt "eu07-package"
+msgid "type of event"
+msgstr "typ eventu"
+
+msgctxt "eu07-package"
+msgid "kind of object"
+msgstr "rodzaj obiektu"
+
+msgctxt "eu07-package"
+msgid "end of the entry"
+msgstr "koniec wpisu"
+
+msgctxt "eu07-package"
+msgid "an event \"{}\" is there already, in line {}"
+msgstr "event „{}” już jest, w wierszu {}"
+
+msgctxt "eu07-package"
+msgid "nothing is called \"{}\" in the scenarios which use this file"
+msgstr "w scenariuszach, które używają tego pliku, nic się nie nazywa „{}”"
+
+msgctxt "eu07-package"
 msgid "a text file, which can only be viewed"
 msgstr "plik tekstowy, który można tylko oglądać"
 
@@ -28980,6 +29124,26 @@ msgstr "Gra użyje go dopiero, gdy nie będzie już pliku tekstowego:"
 msgctxt "eu07-package"
 msgid "The text file stays as it is. Until you take it away, the game goes on reading it."
 msgstr "Plik tekstowy zostaje, jaki był. Dopóki go nie zabierzesz, gra czyta jego."
+
+msgctxt "eu07-package"
+msgid "a template needs a name"
+msgstr "szablon musi mieć nazwę"
+
+msgctxt "eu07-package"
+msgid "template of a prefab"
+msgstr "szablon prefabu"
+
+msgctxt "eu07-package"
+msgid "this isn't one whole object"
+msgstr "to nie jest jeden cały obiekt"
+
+msgctxt "eu07-package"
+msgid "this is another kind of object: add a new one, and delete this"
+msgstr "to inny rodzaj obiektu: dodaj nowy, a ten usuń"
+
+msgctxt "eu07-package"
+msgid "Deleted, not saved yet. An origin or a scale is now left without its pair, which moves what the game reads after it: delete the other one too, or undo the changes."
+msgstr "Usunięto, jeszcze nie zapisano. Został origin albo scale bez pary, a to przesuwa wszystko, co gra czyta po nim: usuń też drugi z pary albo cofnij zmiany."
 
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)

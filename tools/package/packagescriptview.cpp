@@ -232,6 +232,30 @@ private:
 	}
 };
 
+// the keys of the list aren't down for the input while there is a list: it claims them for itself each frame, whoever owns them
+class KeysOfList {
+public:
+	explicit KeysOfList(bool const hidden) {
+		constexpr std::array keys{ImGuiKey_DownArrow, ImGuiKey_UpArrow, ImGuiKey_Enter, ImGuiKey_Tab};
+		for (std::size_t key = 0; hidden && key < keys.size(); ++key) {
+			m_keys[key] = ImGui::GetKeyData(keys[key]);
+			m_down[key] = std::exchange(m_keys[key]->Down, false);
+		}
+	}
+	~KeysOfList() {
+		for (std::size_t key = 0; key < m_keys.size(); ++key) {
+			if (m_keys[key] != nullptr)
+				m_keys[key]->Down = m_down[key];
+		}
+	}
+	KeysOfList(KeysOfList const &) = delete;
+	KeysOfList &operator=(KeysOfList const &) = delete;
+
+private:
+	std::array<ImGuiKeyData *, 4> m_keys{};
+	std::array<bool, 4> m_down{};
+};
+
 // where the text holds what is searched for, from the place on, the letters small or not; npos for nowhere
 std::size_t findIn(std::string_view const text, std::string_view const wanted, std::size_t const from) {
 	auto const lower{[](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; }};
@@ -335,11 +359,14 @@ void ScriptView::setShown(std::string text) {
 	m_keptMark = false;
 	m_linesOf = 0;
 	refreshProblems();
+	m_completing = false;
+	m_usesOf.clear();
 	m_anew = true;
 }
 
 std::size_t ScriptView::CheckAll() {
 	m_script.CheckAll();
+	m_checking = false;
 	refreshProblems();
 	return m_errors;
 }
@@ -373,6 +400,14 @@ void ScriptView::FixAlike(std::size_t const problem) {
 			fixes.push_back(*each.fix);
 	}
 	take(fixes);
+}
+
+bool ScriptView::ReplaceFirst(std::string_view const text, std::string_view const by) {
+	auto const place{m_script.Text().find(text)};
+	if (place == std::string::npos)
+		return false;
+	take({ScriptFix{place, place + text.size(), std::string{by}}});
+	return true;
 }
 
 // the proposals taken from the last one in the text on, so that the places of the others stay
@@ -598,10 +633,20 @@ void ScriptView::refreshProblems() {
 		m_linesOf = m_script.Revision();
 		m_fileLines = m_shown.FileLines(m_script);
 	}
-	if (m_problemsOf == m_script.Checks())
+	// the names are looked at once all is checked, as a statement not read yet may define one
+	auto const whole{false == m_checking};
+	if (m_problemsOf == m_script.Checks() && m_problemsWhole == whole && m_problemNames == m_help.Names())
 		return;
 	m_problemsOf = m_script.Checks();
+	m_problemsWhole = whole;
+	m_problemNames = m_help.Names();
 	m_problems = m_script.Problems();
+	if (whole) {
+		auto const ofNames{m_help.NameProblems(m_script)};
+		auto const middle{static_cast<std::ptrdiff_t>(m_problems.size())};
+		m_problems.insert(m_problems.end(), ofNames.begin(), ofNames.end());
+		std::ranges::inplace_merge(m_problems, m_problems.begin() + middle, {}, &ScriptProblem::begin);
+	}
 	m_errors = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::error, &ScriptProblem::severity));
 	m_warnings = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::warning, &ScriptProblem::severity));
 	m_notes = m_problems.size() - m_errors - m_warnings;
@@ -623,6 +668,14 @@ void ScriptView::keys(bool const readOnly) {
 		m_focusSearch = true;
 	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G, false))
 		m_askLine = true;
+	if (ImGui::IsKeyPressed(ImGuiKey_F12, false)) {
+		if (io.KeyShift)
+			ShowUses();
+		else
+			GoToDefinition();
+	}
+	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Space, false) && false == readOnly)
+		Complete();
 	if (ImGui::IsKeyPressed(ImGuiKey_F3, true))
 		FindNext(io.KeyShift);
 	if (ImGui::IsKeyPressed(ImGuiKey_F8, true) && false == m_listed.empty()) {
@@ -652,7 +705,7 @@ void ScriptView::Draw(std::string const &kind, std::string const &name, bool con
 	// with nothing wrong the list is one line
 	Area text{area};
 	Area problems{area};
-	if (m_problems.empty()) {
+	if (m_problems.empty() && m_usesOf.empty()) {
 		auto const line{ImGui::GetFontSize() + 2.f * ImGui::GetStyle().WindowPadding.y};
 		text.size.y = area.size.y - line - ImGui::GetStyle().ItemSpacing.y;
 		problems.size.y = line;
@@ -662,12 +715,16 @@ void ScriptView::Draw(std::string const &kind, std::string const &name, bool con
 		std::tie(text, problems) = SplitRows("##scriptsplit", area, m_textShare, Scaled(110.f));
 	BeginIsland("script", text, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	keys(readOnly);
-	drawHeading(kind, name);
+	if (false == m_compact)
+		drawHeading(kind, name);
 	drawGoToLine();
 	drawParameters();
 	drawText(readOnly);
 	EndIsland();
-	drawProblems(problems);
+	if (m_usesOf.empty())
+		drawProblems(problems);
+	else
+		drawUses(problems);
 }
 
 void ScriptView::drawHeading(std::string const &kind, std::string const &name) {
@@ -698,6 +755,9 @@ void ScriptView::drawParameters() const {
 }
 
 void ScriptView::drawText(bool const readOnly) {
+	// a word put in is in the text the input reads below; the key which put it in goes no further
+	auto const listed{m_completing};
+	completionKeys();
 	PushMono();
 	auto const digits{std::max<std::size_t>(std::to_string(FileLineOf(m_script.Text().size())).size(), 3)};
 	auto const numbers{ImGui::CalcTextSize("0").x * static_cast<float>(digits) + Scaled(22.f)};
@@ -731,8 +791,12 @@ void ScriptView::drawText(bool const readOnly) {
 	ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##keep"), ImGuiInputFlags_LockThisFrame);
 	auto constexpr flags{ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_NoUndoRedo | ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_CallbackAlways};
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.f, 0.f, 0.f, 0.f});
-	auto const typed{ImGui::InputTextMultiline("##script", m_buffer.data(), m_buffer.capacity() + 1, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y - bar},
-	                                           flags | (readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None), &ScriptView::callback, this)};
+	auto typed{false};
+	{
+		KeysOfList const keysOfList{listed};
+		typed = ImGui::InputTextMultiline("##script", m_buffer.data(), m_buffer.capacity() + 1, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y - bar},
+		                                           flags | (readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None), &ScriptView::callback, this);
+	}
 	ImGui::PopStyleColor();
 	if (typed)
 		changed();
@@ -761,6 +825,7 @@ void ScriptView::drawText(bool const readOnly) {
 		drawSideways(*child, id, bar);
 		drawOver(*child, state != nullptr ? state->Scroll.x : 0.f, active);
 		drawNumbers(*child, numbers);
+		drawCompletions(*child, state != nullptr ? state->Scroll.x : 0.f);
 	}
 	ImGui::PopFont();
 }
@@ -808,7 +873,8 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 	for (auto line{m_script.LineOf(first)}; false == m_parameters.empty() && line <= lastLine; ++line) {
 		auto const begin{m_script.LineStart(line)};
 		auto const end{std::min(m_script.Text().find('\n', begin), m_script.Text().size())};
-		if (auto const names{parameterNames(std::string_view{m_script.Text()}.substr(begin, end - begin), m_parameters)}; false == names.empty())
+		// where they fit beside the line
+		if (auto const names{parameterNames(std::string_view{m_script.Text()}.substr(begin, end - begin), m_parameters)}; false == names.empty() && pen.At(end).x + ImGui::CalcTextSize(names.c_str()).x + Scaled(40.f) < clip.Max.x)
 			pen.Note(end, names);
 	}
 	auto const &parts{m_script.Parts()};
@@ -850,6 +916,162 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 	list.PopClipRect();
 	if (gaps.Opened().has_value())
 		openMark(*gaps.Opened());
+	else if (inText && active && ImGui::GetIO().KeyCtrl && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f)
+		GoToDefinition();
+}
+
+void ScriptView::SetNames(std::shared_ptr<SceneryNames const> names) {
+	m_help.SetNames(std::move(names));
+	refreshProblems();
+}
+
+void ScriptView::PlaceCursor(std::string_view const behind) {
+	if (auto const place{m_script.Text().find(behind)}; place != std::string::npos) {
+		m_cursor = place + behind.size();
+		GoTo(m_cursor, m_cursor);
+	}
+}
+
+void ScriptView::Complete() {
+	m_completions = m_help.Complete(m_script, m_cursor);
+	m_completion = 0;
+	m_completing = false == m_completions.words.empty();
+	m_completedOf = m_script.Revision();
+	m_completedAt = m_cursor;
+}
+
+void ScriptView::TakeCompletion(std::size_t const place) {
+	m_completing = false;
+	if (place >= m_completions.words.size())
+		return;
+	take({ScriptFix{m_completions.begin, m_completions.end, m_completions.words[place].text}});
+}
+
+// the keys of the list go ahead of those of the text while it is open
+void ScriptView::completionKeys() {
+	if (false == m_completing)
+		return;
+	auto const count{m_completions.words.size()};
+	if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true))
+		m_completion = (m_completion + 1) % count;
+	if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true))
+		m_completion = (m_completion + count - 1) % count;
+	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+		m_completing = false;
+	else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+		TakeCompletion(m_completion);
+}
+
+void ScriptView::drawCompletions(ImGuiWindow const &text, float const scrolled) {
+	if (false == m_completing)
+		return;
+	// the list goes on with what is typed, and ends where the cursor goes elsewhere
+	if (m_completedOf != m_script.Revision() || m_completedAt != m_cursor) {
+		auto const line{m_script.LineOf(std::min(m_completedAt, m_script.Text().size()))};
+		auto const typed{m_completedOf != m_script.Revision()};
+		Complete();
+		if (false == typed || line != m_script.LineOf(std::min(m_cursor, m_script.Text().size())))
+			m_completing = false;
+		if (false == m_completing)
+			return;
+	}
+	auto const &style{ImGui::GetStyle()};
+	auto const line{m_script.LineOf(m_completions.begin)};
+	auto const lineBegin{m_script.LineStart(line)};
+	auto const across{ImGui::CalcTextSize(m_script.Text().data() + lineBegin, m_script.Text().data() + m_completions.begin).x};
+	auto const lineHeight{ImGui::GetTextLineHeight()};
+	ImVec2 const corner{text.DC.CursorStartPos.x + style.FramePadding.x - scrolled + across, text.DC.CursorStartPos.y + style.FramePadding.y + static_cast<float>(line) * lineHeight};
+	// the list in the font of the window, not of the text
+	ImGui::PushFont(nullptr);
+	constexpr std::size_t mostRows{12};
+	auto const rows{std::min(m_completions.words.size(), mostRows)};
+	ImVec2 const size{Scaled(560.f), static_cast<float>(rows) * RowHeight() + 2.f * style.WindowPadding.y + Scaled(4.f)};
+	// under the line, or over it where there is no room under it
+	auto const below{corner.y + lineHeight + Scaled(3.f)};
+	auto const fits{below + size.y < text.InnerClipRect.Max.y + Scaled(180.f)};
+	ImGui::SetNextWindowPos({std::min(corner.x, text.InnerClipRect.Max.x - size.x), fits ? below : corner.y - size.y - Scaled(3.f)});
+	ImGui::SetNextWindowSize(size);
+	constexpr ImGuiWindowFlags flags{ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+	                                 ImGuiWindowFlags_NoDocking};
+	std::optional<std::size_t> clicked;
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, Scaled(1.f));
+	ImGui::Begin("##completion", nullptr, flags);
+	ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+	DrawRows(m_completions.words.size(), m_completion, [this, &clicked](std::size_t const row) {
+		auto const &word{m_completions.words[row]};
+		if (SelectableRow(static_cast<int>(row), {.text = word.text, .detail = Message(word.detail)}, row == m_completion))
+			clicked = row;
+	});
+	ImGui::End();
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+	if (clicked.has_value())
+		TakeCompletion(*clicked);
+}
+
+void ScriptView::GoToDefinition() {
+	auto const name{m_help.NameAt(m_script, m_cursor)};
+	if (name.empty())
+		return;
+	if (auto const own{m_help.DefinedAt(m_script, name)}; own.has_value())
+		GoTo(*own, *own + name.size());
+	else
+		m_asked = Asked{Asked::What::definition, name, {}, 0};
+}
+
+void ScriptView::ShowUses() {
+	auto const name{m_help.NameAt(m_script, m_cursor)};
+	if (name.empty())
+		return;
+	m_usesOf = name;
+	m_ownUses = m_help.UsedAt(m_script, name);
+	m_uses.clear();
+	m_usesFound = false;
+	m_asked = Asked{Asked::What::uses, name, {}, 0};
+}
+
+void ScriptView::SetUses(std::vector<NameUse> uses) {
+	m_uses = std::move(uses);
+	m_usesFound = true;
+}
+
+// what uses the name, in the place of the problems
+void ScriptView::drawUses(Area const &area) {
+	BeginIsland("uses", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	auto back{false};
+	constexpr std::array<char const *, 1> labels{"Back to the problems"};
+	HeadingWithButtons(Text("Used by"), m_usesOf, {}, labels, [&labels, &back]() { back = PlainButton(labels.front()); });
+	std::optional<std::size_t> clicked;
+	BeginRows("rows");
+	DrawRows(m_ownUses.size() + m_uses.size(), std::nullopt, [this, &clicked](std::size_t const row) {
+		Row shown;
+		if (row < m_ownUses.size()) {
+			auto const line{m_script.LineOf(m_ownUses[row])};
+			auto const begin{m_script.LineStart(line)};
+			auto const end{std::min(m_script.Text().find('\n', begin), m_script.Text().size())};
+			shown = {.text = std::format("{}   {}", FileLineOf(m_ownUses[row]), m_script.Text().substr(begin, end - begin)), .detail = Text("here")};
+		}
+		else {
+			auto const &use{m_uses[row - m_ownUses.size()]};
+			shown = {.text = use.line == 0 ? use.text : std::format("{}   {}", use.line, use.text), .detail = use.file};
+		}
+		if (SelectableRow(static_cast<int>(row), shown, false))
+			clicked = row;
+	});
+	EndRows();
+	if (false == m_usesFound)
+		ImGui::TextDisabled("%s", Text("Looking through the other files..."));
+	else if (m_ownUses.empty() && m_uses.empty())
+		ImGui::TextDisabled("%s", Text("Nothing uses it."));
+	EndIsland();
+	if (back)
+		m_usesOf.clear();
+	else if (clicked.has_value() && *clicked < m_ownUses.size())
+		GoTo(m_ownUses[*clicked], m_ownUses[*clicked] + m_usesOf.size());
+	else if (clicked.has_value()) {
+		auto const &use{m_uses[*clicked - m_ownUses.size()]};
+		m_asked = Asked{Asked::What::line, m_usesOf, use.file, use.line};
+	}
 }
 
 void ScriptView::drawNumbers(ImGuiWindow const &text, float const width) const {

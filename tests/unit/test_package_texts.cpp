@@ -130,7 +130,7 @@ bool named(std::string_view const before) {
 std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect", "which the game reads as",
                                                           // parts of the messages of the layers under the tool, and of the statements, looked for in them
                                                           "written in its record as it reads them: ", "left out of its record: ", " (read as ", "the game doesn't know", "a number between two vertices",
-                                                          "an event of the type", "a value", "rotate 0 0 0"};
+                                                          ".eu07", ".inc", "an event of the type", "a value", "rotate 0 0 0"};
 
 // the texts of the file without a translation; single words only where the file draws the window: in the layers under it they are
 // words of the formats

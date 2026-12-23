@@ -137,6 +137,12 @@ bool drawDeclaration(world_source_prefab::Declaration &declaration, std::string 
 	return removed;
 }
 
+// the name of a template for a person; one changed before its author could name it is told from the one it was made of
+std::string shownTemplate(Document const &document, std::string const &file) {
+	auto const title{document.ShownName(TemplateTitle(file))};
+	return TemplateBase(file) == file ? title : std::format("{} ({})", title, Text("changed version"));
+}
+
 // whether the file is the one of the name in small letters: its whole path, or the name of the file, with its extension or without
 bool isNamed(std::string_view const file, std::string_view const name) {
 	auto const path{world_source_record::Lowered(file)};
@@ -203,7 +209,59 @@ void PrefabView::SetValue(std::size_t const number, std::string_view const value
 }
 
 bool PrefabView::TemplateEdited() const {
-	return m_body.has_value() && *m_body != m_originalBody;
+	return m_body.has_value() && (m_scriptChanged.has_value() || false == m_scriptFailure.empty() || *m_body != m_originalBody);
+}
+
+void PrefabView::ShowAsScript(bool const show) {
+	if (show == m_asScript || (false == show && false == takeScript().empty()))
+		return;
+	m_asScript = show;
+	if (show && m_body.has_value())
+		loadScript();
+}
+
+void PrefabView::loadScript() {
+	m_scriptText = world_source_prefab_records::TemplateBytes(*m_body);
+	std::erase(m_scriptText, '\r');
+	m_scriptPieces = m_body->pieces;
+	m_takenPieces = m_body->pieces;
+	m_scriptChanged.reset();
+	m_scriptFailure.clear();
+	m_script.SetText(m_scriptText);
+}
+
+std::string PrefabView::takeScript() {
+	if (false == m_scriptChanged.has_value())
+		return m_scriptFailure;
+	m_scriptChanged.reset();
+	m_scriptFailure.clear();
+	auto const &written{m_script.Written()};
+	if (written == m_scriptText)
+		m_body->pieces = m_scriptPieces;
+	else
+		m_scriptFailure = BodyOfText(WithLineEndsOf(world_source_record::Text(m_scriptPieces), written), m_body->parameters, *m_body);
+	m_takenPieces = m_body->pieces;
+	return m_scriptFailure;
+}
+
+void PrefabView::drawScript(Document const &document, Area const &area) {
+	// undone, or read anew
+	if (m_takenPieces != m_body->pieces)
+		loadScript();
+	auto names{m_guesses};
+	for (auto const &declaration : m_body->parameters) {
+		if (declaration.number == 0 || declaration.name.empty())
+			continue;
+		names.resize(std::max<std::size_t>(names.size(), declaration.number));
+		names[declaration.number - 1] = declaration.name;
+	}
+	m_script.SetParameters(std::move(names));
+	m_script.Draw(Text("Script of a template: this is how it is written, the file keeps objects"), shownTemplate(document, m_template), false, area);
+	auto const now{std::chrono::steady_clock::now()};
+	if (m_script.TakeChanged())
+		m_scriptChanged = now;
+	if (m_scriptChanged.has_value() && now - *m_scriptChanged > std::chrono::milliseconds{400} && takeScript().empty())
+		m_guesses = ParameterNames(m_script.Current());
 }
 
 bool PrefabView::Pending() const {
@@ -277,7 +335,10 @@ std::optional<ViewStatus> PrefabView::drawDefinitions(Document &document, Area c
 	}
 	auto const [declarations, records]{SplitRows("##parametersplit", right, m_parametersShare, Scaled(150.f))};
 	auto const status{drawDefinition(document, declarations)};
-	drawBody(records);
+	if (m_asScript)
+		drawScript(document, records);
+	else
+		drawBody(records);
 	return pointed.has_value() ? pointed : status;
 }
 
@@ -306,6 +367,7 @@ void PrefabView::SelectTemplate(Document const &document, std::string_view const
 		m_cp1250 = ShowBody(m_originalBody);
 		m_body = m_originalBody;
 		m_guesses = ParameterNames(info.definition->bytes);
+		loadScript();
 	}
 	m_chosen.assign(document.Prefabs().Instances().size(), 0);
 }
@@ -321,7 +383,7 @@ void PrefabView::drawTemplates(Document const &document, Area const &area) {
 		auto const &file{prefabs.Files()[index]};
 		auto const defined{prefabs.Template(file).definition.has_value()};
 		auto const count{prefabs.InstancesOf(file).size()};
-		Row row{.text = document.ShownName(file), .detail = defined ? std::format("{}\xC3\x97", count) : Text("not found")};
+		Row row{.text = shownTemplate(document, file), .detail = defined ? std::format("{}\xC3\x97", count) : Text("not found")};
 		row.tooltip = std::format("{}\n{}", row.text, defined ? Format("used here: {} times", count) : Text("The file of this template isn't there, so it can't be shown."));
 		if (SelectableRow(static_cast<int>(index), row, file == m_template))
 			clicked = file;
@@ -340,6 +402,10 @@ void PrefabView::drawTemplates(Document const &document, Area const &area) {
 std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (false == m_body.has_value())
 		return std::nullopt;
+	if (auto const failure{takeScript()}; false == failure.empty())
+		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
+	if (auto const texts{NewTextsOf(m_originalBody.pieces, m_body->pieces)}; false == texts.empty())
+		return ViewStatus{std::format("{} entries are to be put right first, as they can't be saved as objects: {}", texts.size(), texts.front()), true};
 	auto body{*m_body};
 	for (auto &piece : body.pieces) {
 		if (piece.record.has_value()) {
@@ -353,9 +419,11 @@ std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
+	m_templateNames = ReadTemplateNames(document.SceneryFolder());
+	m_savedName = TemplateTitle(ProposedTemplateName(document.SceneryFolder(), m_templateNames, m_template, name));
 	// what is edited from now on is a change of the one saved
 	m_originalBody = *m_body;
-	return ViewStatus{std::format("Saved as a new template: {}. Now choose under Where used what is to use it.", VariantFile(m_template, name)), false};
+	return ViewStatus{std::format("Saved as a new template: {}. Now choose under Where used what is to use it.", m_savedName), false};
 }
 
 void PrefabView::FindUses(Document const &document) {
@@ -365,20 +433,24 @@ void PrefabView::FindUses(Document const &document) {
 std::optional<ViewStatus> PrefabView::Repoint(Document &document) {
 	if (false == m_saved.has_value())
 		return ViewStatus{"Save the changed template first.", true};
+	if (auto const fault{TemplateNameFault(document.SceneryFolder(), m_templateNames, TemplateFile(m_savedName), *m_saved)}; false == fault.empty())
+		return ViewStatus{std::format("The template can't be replaced: {}", fault), true};
 	auto const instances{document.Prefabs().InstancesOf(m_template)};
 	auto const any{std::ranges::any_of(instances, [this](std::size_t const instance) { return instance < m_chosen.size() && m_chosen[instance] != 0; })};
 	std::size_t pointed{0};
 	for (auto const instance : instances) {
 		if (any && (instance >= m_chosen.size() || m_chosen[instance] == 0))
 			continue;
-		if (auto const failure{document.RepointInstance(instance, *m_saved)}; false == failure.empty())
+		if (auto const failure{document.RepointInstance(instance, *m_saved, TemplateFile(m_savedName))}; false == failure.empty())
 			return ViewStatus{std::format("The template can't be replaced: {}", failure), true};
 		++pointed;
 	}
 	auto const file{m_template};
 	auto const saved{*m_saved};
+	auto const name{m_savedName};
 	SelectTemplate(document, file);
 	m_saved = saved;
+	m_savedName = name;
 	return ViewStatus{std::format("The new template is used now in {} places, not saved yet (Ctrl+S).", pointed), false};
 }
 
@@ -395,14 +467,19 @@ std::optional<ViewStatus> PrefabView::drawDefinition(Document const &document, A
 	std::optional<ViewStatus> status;
 	if (m_body.has_value()) {
 		constexpr std::array<char const *, 2> labels{"Save as a new template", "Undo"};
-		HeadingWithButtons(Text("Template"), document.ShownName(m_template), info.definition.has_value() ? definitionText(info) : std::string{}, labels, [this, &document, &status]() { status = drawDefinitionButtons(document); });
+		HeadingWithButtons(Text("Template"), shownTemplate(document, m_template), info.definition.has_value() ? definitionText(info) : std::string{}, labels, [this, &document, &status]() { status = drawDefinitionButtons(document); });
 	}
 	else
-		Heading(Text("Template"), document.ShownName(m_template));
+		Heading(Text("Template"), shownTemplate(document, m_template));
 	if (m_saved.has_value())
-		Wrapped(FineColour(), Format("Saved as {}", document.ShownName(VariantFile(m_template, *m_saved))));
-	if (m_body.has_value())
+		Wrapped(FineColour(), Format("Saved as {}", document.ShownName(m_savedName)));
+	if (m_body.has_value()) {
+		constexpr std::array<char const *, 2> faces{"Form", "Script"};
+		ShowAsScript(Segments(faces, m_asScript ? 1 : 0) == 1);
+		if (false == m_scriptFailure.empty())
+			Wrapped(ErrorColour(), Message(std::format("The template can't be made of this text: {}", m_scriptFailure)));
 		drawDeclarations();
+	}
 	else
 		Wrapped(ErrorColour(), info.problem.empty() ? Text("not found") : Message(info.problem));
 	EndIsland();
@@ -411,15 +488,17 @@ std::optional<ViewStatus> PrefabView::drawDefinition(Document const &document, A
 
 std::optional<ViewStatus> PrefabView::drawDefinitionButtons(Document const &document) {
 	std::optional<ViewStatus> status;
-	auto const edited{*m_body != m_originalBody};
+	auto const edited{TemplateEdited()};
 	ImGui::BeginDisabled(false == edited);
 	auto const *const blocked{edited ? nullptr : "Nothing in the template has been changed yet."};
 	if (MainButton("Save as a new template", edited))
 		status = SaveDefinition(document);
 	Describe("Save as a new template", "Keeps your changes as a new template beside the old one. What uses the old one stays as it is until you switch it, under Where used.", blocked);
 	ImGui::SameLine();
-	if (PlainButton("Undo"))
+	if (PlainButton("Undo")) {
 		m_body = m_originalBody;
+		loadScript();
+	}
 	Describe("Undo", "Puts the template back as it was, its parameters and everything in it.", blocked);
 	ImGui::EndDisabled();
 	return status;
@@ -503,6 +582,12 @@ std::optional<ViewStatus> PrefabView::drawUsesButtons(Document &document) {
 	if (PlainButton("Search the whole scenery"))
 		FindUses(document);
 	Describe("Search the whole scenery", "Looks for this template in all the packages of the scenery and lists the places below.");
+	if (m_saved.has_value()) {
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		InputTextHint("##savedname", Text("the name of the new template"), m_savedName, ImGuiInputTextFlags_None);
+		if (auto const fault{TemplateNameFault(document.SceneryFolder(), m_templateNames, TemplateFile(m_savedName), *m_saved)}; false == fault.empty())
+			Wrapped(ErrorColour(), Message(fault));
+	}
 	ImGui::BeginDisabled(false == m_saved.has_value());
 	if (MainButton("Switch to the new template", m_saved.has_value()))
 		status = Repoint(document);
@@ -534,7 +619,7 @@ void PrefabView::drawPackageUses(Document const &document) {
 
 std::optional<ViewStatus> PrefabView::drawUses(Document &document, Area const &area) {
 	BeginIsland("uses", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading(Text("Where used"), m_template.empty() ? "" : document.ShownName(m_template));
+	Heading(Text("Where used"), m_template.empty() ? "" : shownTemplate(document, m_template));
 	std::optional<ViewStatus> status;
 	if (m_template.empty())
 		Wrapped(QuietColour(), Text("Here you will see where the chosen template is used."));
@@ -577,7 +662,7 @@ void PrefabView::drawList(Document const &document, Area const &area) {
 		auto const index{m_shown[row]};
 		auto const &entry{prefabs.Instances()[index]};
 		// the first value whole, which is a name as a rule and tells the uses of a template apart; all of them in the tooltip
-		auto const file{document.ShownName(entry.file)};
+		auto const file{shownTemplate(document, entry.file)};
 		Row shown{.text = titleOf(document, entry), .detail = file.substr(file.find_last_of("/\\") + 1)};
 		shown.tooltip = std::format("{}\n{}\n{}", document.ShownName(valuesText(entry.parameters)), file, Message(document.RunLabel(entry.source)));
 		if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
@@ -626,7 +711,7 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, Area cons
 	std::optional<ViewStatus> status;
 	constexpr std::array<char const *, 2> labels{"Apply", "Cancel"};
 	auto const more{info.definition.has_value() ? std::format("{}\n{}", Message(document.RunLabel(entry.source)), definitionText(info)) : Message(document.RunLabel(entry.source))};
-	HeadingWithButtons(Format("Prefab from {}", document.ShownName(entry.file)), titleOf(document, entry), more, labels, [this, &document, &status]() {
+	HeadingWithButtons(Format("Prefab from {}", shownTemplate(document, entry.file)), titleOf(document, entry), more, labels, [this, &document, &status]() {
 		auto const readOnly{false == document.ReadOnly().empty()};
 		auto const pending{false == readOnly && Pending()};
 		ImGui::BeginDisabled(false == pending);

@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabview.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagenames.h"
 #include "tools/package/packagescriptview.h"
 #include "tools/package/packagestructureview.h"
 #include "tools/package/packageui.h"
@@ -82,9 +83,19 @@ public:
 	StructureView &Structure() { return m_structureView; }
 	// the file as a script, to write in
 	void ShowScript();
+	// what is written in the script taken and saved at once, for a test
+	void TakeAndSave();
+	// waits for the names of the scenarios and gives them to the script, for a test
+	void WaitForNames();
 	// of a map: the region of the file whose name holds the text
 	void ShowScriptOf(std::string_view region);
 	ScriptView &TextScript() { return m_scriptView; }
+	// the maps asked about after a save of an edited template: the one of the number chosen, and the answer given
+	std::size_t TemplateUsesAsked() const { return m_templateUses.size(); }
+	void ChooseTemplateUse(std::size_t place) { m_templateUses[place].chosen = true; }
+	void NameNewTemplate(std::string_view name) { m_newTemplate = name; }
+	std::string NewTemplateFault() const;
+	void PointTemplateUses();
 	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
 	// makes a stored file of the text file open and opens it; asks first where there is one already
 	void AskToConvert();
@@ -135,6 +146,11 @@ private:
 	void drawConverted();
 	// the script made of the document anew
 	void loadScript();
+	void readNames();
+	void followScript();
+	// what the script asks of a name
+	void answerScript(ScriptView::Asked const &asked);
+	void openAt(std::string const &file, std::size_t line);
 	// the record the script's cursor is at; and the script brought to the record
 	std::optional<std::size_t> recordInScript() const;
 	void showInScript(std::size_t record);
@@ -144,6 +160,9 @@ private:
 	std::string takeScript();
 	// what is to be put right before a save
 	void drawErrorsQuestion();
+	// after a save of an edited template: where it is to be used
+	void askWhereUsed();
+	void drawUsesQuestion();
 	void saveNewest();
 	void exportText();
 	void savedAnew();
@@ -205,7 +224,27 @@ private:
 	// the region of a map the script shows (its place in Document::Regions()), and the texts of its fragments when it was shown
 	std::optional<std::size_t> m_scriptRegion;
 	std::string m_scriptName;
+	// the names of the scenarios which use the file, read on a thread of their own, and whose they are; what uses the name asked about
+	Background<SceneryNames> m_names;
+	std::pair<std::filesystem::path, std::string> m_namesOf;
+	Background<std::vector<NameUse>> m_uses;
+	std::vector<NameUse> m_packageUses;
+	bool m_findingUses{false};
+	// the line to go to in the file asked for, once it is open
+	std::size_t m_openLine{0};
 	bool m_askErrors{false};
+	// the packages which use the template a definition was edited of, how many times, and whether they are to use the new one
+	struct TemplateUses {
+		std::filesystem::path package;
+		std::size_t uses{0};
+		bool chosen{false};
+	};
+	std::vector<TemplateUses> m_templateUses;
+	std::vector<ScenarioUse> m_scenarioUses;
+	// the name the new template is to be used by, and those there are
+	std::string m_newTemplate;
+	TemplateNames m_templateNames;
+	bool m_askUses{false};
 	// the statements a save waits for (Document::NewTexts()), as they were when it was asked for last
 	std::vector<std::string> m_toPutRight;
 	bool m_askConvert{false};

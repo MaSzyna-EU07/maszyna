@@ -118,6 +118,16 @@ std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
+// what RepointUses() did: how many uses in how many packages, and why some of them couldn't be
+struct RepointedUses {
+	std::size_t instances{0};
+	std::size_t packages{0};
+	std::vector<std::string> failures;
+};
+// the uses of the template (as they name it) in the packages of the folders pointed to the definition by its name, each package saved with its
+// backup as any save
+RepointedUses RepointUses(std::string_view file, std::string_view name, std::uint64_t definition, std::vector<std::filesystem::path> const &packages);
+
 // why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
 // scenery they are of
 std::string ConversionRefusal(std::filesystem::path const &file);
@@ -127,6 +137,10 @@ std::filesystem::path StoredFileOf(std::filesystem::path const &file);
 // the text file stored there as the game's converter stores it, its statements as records; a stored file which is there is kept as <file>.bak
 // (.bak2 and on where there is one already). the text file isn't touched, and the game goes on reading it while it is there. the reason why not otherwise
 std::string ConvertTextFile(std::filesystem::path const &file, std::filesystem::path &stored);
+
+// the statements which are text among the pieces now and weren't before, of a map or a definition of a prefab: with one space between
+// their words
+std::vector<std::string> NewTextsOf(std::vector<world_source_record::Piece> const &before, std::vector<world_source_record::Piece> const &now);
 
 class Document {
 public:
@@ -190,10 +204,21 @@ public:
 	// where the last word of the record is in the text of its run as the script has it, and the record which is at such a place
 	std::size_t ScriptPlace(std::size_t record) const;
 	std::optional<std::size_t> RecordAt(std::size_t run, std::size_t place) const;
+	// the file as the scenarios include it, relative to the folder of the sceneries, and that folder; empty where it isn't in one
+	std::string SceneryFile() const;
+	std::filesystem::path SceneryFolderOfScript() const;
 	// of the file of a definition of a prefab: the name of its template, as the packages of its folder of sceneries have it
 	std::string TemplateName() const;
-	// the names its author gave its parameters, from (p1) on
-	std::vector<std::string> const &DeclaredParameters() const { return m_declared; }
+	// the parameters of the definition as they are declared
+	std::vector<world_source_prefab::Declaration> const &DeclaredParameters() const { return m_declared; }
+	// after a save of a definition edited: the template as its uses name it, and the definition made of the edit, which nothing uses yet
+	struct StoredTemplate {
+		std::string file;
+		std::uint64_t definition{0};
+	};
+	std::optional<StoredTemplate> const &Stored() const { return m_stored; }
+	// the name the definition stored is to be used by
+	void NameTemplate(std::string name) { m_templateName = std::move(name); }
 	// a region file of the package as it is on the disk (world_source::ReadStoredRegion()); the reason why it can't be read otherwise
 	std::string StoredRegion(std::size_t region, world_source::StoredRegion &result) const;
 	// the header of the file, of the binary form
@@ -280,9 +305,9 @@ public:
 	// one space between its words. returns the empty string on success, the reason why nothing changed otherwise
 	std::string EditInstance(std::size_t instance, std::vector<std::string> const &parameters);
 	// the instance pointed to another definition of its template: its directive names the template by the name of that definition
-	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
+	// (or the one of its author; VariantFile() where none is given), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
 	// string on success, the reason why nothing changed otherwise
-	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
+	std::string RepointInstance(std::size_t instance, std::uint64_t definition, std::string_view name = {});
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 
@@ -318,6 +343,7 @@ private:
 	std::string saveFile();
 	std::string savePackage();
 	std::string saveStored();
+	std::string saveDefinition();
 	std::string saveIndex();
 	std::string saveRailProfile();
 	std::string describePackage() const;
@@ -356,7 +382,11 @@ private:
 	// the texts of the runs as edited, for the indexes of the events and of the records
 	std::vector<EventSource> runSources() const;
 
-	std::vector<std::string> m_declared;
+	std::vector<world_source_prefab::Declaration> m_declared;
+	std::vector<world_source_record::Piece> m_definitionPieces;
+	// the name of the template of a definition stored, which no package has yet
+	std::string m_templateName;
+	std::optional<StoredTemplate> m_stored;
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
 	std::filesystem::path m_folder;

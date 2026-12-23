@@ -46,6 +46,8 @@ std::size_t TextSize(world_source_record::Piece const &piece);
 std::string MendComments(std::string &comments);
 // whether the word names nothing: none, or an empty one, as the nodes without a name and the fields which refer to nothing have it
 bool NamesNothing(std::string_view word);
+// whether the record begins or ends a placement in force until its end: origin, endorigin, scale, endscale
+bool IsPairedPlacement(world_source_record::Record const &record);
 // the names the record refers to with what each is of (world_source_record::References()), those which name nothing left out
 std::vector<std::pair<std::string_view, std::string>> NamesReferred(world_source_record::Record const &record);
 // the name of a record as written: the value of its field "name", or else of its first field of a text or a name; empty for none
@@ -76,6 +78,8 @@ public:
 	std::vector<std::size_t> Filter(std::uint32_t type, std::string_view text) const;
 	// the other records which refer to the name of the record (case aside)
 	std::vector<std::size_t> Referrers(std::size_t record) const;
+	// whether each origin and scale of the run has its end after it: one left open is in force for the runs after it
+	bool PlacementsPaired(std::size_t source) const;
 	// whether a record has the name (case aside)
 	bool Knows(std::string_view name) const;
 	// the first record of the name (case aside), none for none

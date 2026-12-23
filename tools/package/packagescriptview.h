@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagescript.h"
+#include "tools/package/packagescripthelp.h"
 #include "tools/package/packagescriptshown.h"
 #include "tools/package/packageui.h"
 
@@ -46,6 +48,8 @@ public:
 	// the statement at the place of the text of the fragments brought into view, and the one the cursor is at
 	void GoToWritten(ShownScript::WrittenPlace const &place);
 	std::size_t Cursor() const { return m_cursor; }
+	// the cursor put behind the first place of the text, for a test
+	void PlaceCursor(std::string_view behind);
 	// whether the cursor is where it was sent: on its way it takes the focus, which closes a question opened just then
 	bool Settled() const { return false == m_goTo.has_value(); }
 	std::optional<ShownScript::WrittenPlace> AtCursor() const { return m_shown.WrittenAt(m_script, m_cursor); }
@@ -64,7 +68,35 @@ public:
 	void Fix(std::size_t problem);
 	// the proposals of all the problems of the kind of this one taken, undone in one step
 	void FixAlike(std::size_t problem);
+	// the first place which holds the text replaced, as an edit, for a test
+	bool ReplaceFirst(std::string_view text, std::string_view by);
+	// the names of the scenarios which use the file, once they are read, and whether the package has something of a name
+	void SetNames(std::shared_ptr<SceneryNames const> names);
+	void SetPackage(std::function<bool(std::string const &)> known) { m_help.SetPackage(std::move(known)); }
+	std::shared_ptr<SceneryNames const> const &Names() const { return m_help.Names(); }
+	// the list of what can stand at the cursor opened (Ctrl+Space); the words of it, and the one of the number put in
+	void Complete();
+	std::vector<Completion> const &Proposed() const { return m_completions.words; }
+	void TakeCompletion(std::size_t place);
+	// what was asked of a name which isn't in the script: where it is defined (F12), what uses it, or a line of another file
+	struct Asked {
+		enum class What : std::uint8_t { definition, uses, line };
+		What what{What::definition};
+		std::string name;
+		std::string file;
+		std::size_t line{0};
+	};
+	std::optional<Asked> TakeAsked() { return std::exchange(m_asked, std::nullopt); }
+	// goes to where the name at the cursor is defined, or asks for it; and shows what uses it, in place of the problems
+	void GoToDefinition();
+	void ShowUses();
+	// the uses of the name asked about in other files, once they are found
+	void SetUses(std::vector<NameUse> uses);
+	std::string const &UsesOf() const { return m_usesOf; }
+	std::vector<NameUse> const &Uses() const { return m_uses; }
 	// whether a statement was in the file as it is before it was edited, so that its faults don't hold a save up
+	// without the heading and the search, for a script inside another part of the window
+	void SetCompact(bool compact) { m_compact = compact; }
 	void SetWasThere(std::function<bool(std::string_view)> wasThere) { m_wasThere = std::move(wasThere); }
 	// everything checked at once; how many statements the game doesn't read as they are written
 	std::size_t CheckAll();
@@ -89,6 +121,9 @@ private:
 	void drawParameters() const;
 	void drawOver(ImGuiWindow &text, float scrolled, bool active);
 	void drawNumbers(ImGuiWindow const &text, float width) const;
+	void drawCompletions(ImGuiWindow const &text, float scrolled);
+	void completionKeys();
+	void drawUses(Area const &area);
 	void openMark(std::size_t place);
 	void setShown(std::string text);
 	void drawGoToLine();
@@ -133,11 +168,28 @@ private:
 	std::vector<Edit> m_undo;
 	std::vector<Edit> m_redo;
 
+	ScriptHelp m_help;
+	// what can stand at the cursor, the one chosen, and the place it was asked for at
+	Completions m_completions;
+	std::size_t m_completion{0};
+	bool m_completing{false};
+	std::uint64_t m_completedOf{0};
+	std::size_t m_completedAt{0};
+	std::optional<Asked> m_asked;
+	// the name whose uses are shown, empty for none; those of the script first, with their places in it
+	std::string m_usesOf;
+	std::vector<std::size_t> m_ownUses;
+	std::vector<NameUse> m_uses;
+	bool m_usesFound{false};
+
 	std::vector<ScriptProblem> m_problems;
+	std::shared_ptr<SceneryNames const> m_problemNames;
+	bool m_problemsWhole{false};
 	std::function<bool(std::string_view)> m_wasThere;
 	// the problems which were in the file already, by their numbers, sorted
 	std::vector<std::size_t> m_old;
 	bool m_readOnly{false};
+	bool m_compact{false};
 	std::uint64_t m_problemsOf{0};
 	std::size_t m_errors{0};
 	std::size_t m_warnings{0};

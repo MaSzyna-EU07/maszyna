@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "imgui/imgui.h"
@@ -19,12 +21,15 @@
 #include "tools/package/packagecommands.h"
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagegui.h"
+#include "tools/package/packageprefabs.h"
 #include "tools/package/packagescript.h"
 #include "tools/package/packagescriptshown.h"
 #include "tools/package/packagescriptview.h"
 #include "tools/package/packagetexts.h"
 #include "world/worldsource.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 // the script of eu07-package (tools/package/packagescript.h): the faults found in the sceneries are told at their places, their
@@ -760,6 +765,176 @@ TEST_CASE("the object chosen stays chosen between its form and the script") {
 	}
 }
 
+namespace {
+
+std::string const cellTemplate{"// the cell\r\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\nevent (p1)_log logvalues 0 (p1) endevent\n"};
+
+// a folder of sceneries with two maps which use a template, its definition in the store; the name of the definition
+std::uint64_t writeTemplateMaps(fs::path const &scenery) {
+	world_source_checks::Register();
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
+		world_source_prefab::Definition definition;
+		if (file != "tpl/cell.inc" || false == world_source_prefab::MakeDefinition(cellTemplate, nullptr, definition).empty())
+			return std::nullopt;
+		return world_source_prefab::Name(definition);
+	}};
+	world_source_prefab::MakeDefinitions(maker);
+	for (std::string const map : {"one", "two"}) {
+		world_source::package package;
+		package.file = std::format("scenery/{}.scm", map);
+		package.stands_for = std::format("include {}.scm end\n", map);
+		package.runs.emplace_back(0, std::format("include tpl/cell.inc {0}_a hello end\ninclude tpl/cell.inc {0}_b bye end\nevent {0}_c multiple 0 none endevent\n", map), false, package.file);
+		package.binary = true;
+		CHECK(world_source::write((scenery / "source" / (map + ".0a0b0c0d.eu07")).string(), package).empty());
+	}
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(cellTemplate, nullptr, definition).empty());
+	auto const name{world_source_prefab::Name(definition)};
+	writeBytes(scenery / "source" / "prefabs" / std::format("{:016x}.eu07", name), world_source_prefab::Pack(definition));
+	return name;
+}
+
+} // namespace
+
+TEST_CASE("a template is written as a script in its own file, saved as a new one, and used on the maps chosen") {
+	ScriptScratch const folder{"template"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	// the checker of the command line goes over each region once: two maps and the definition
+	CHECK(package_tool::CheckScripts(scenery).files == 3);
+	auto const store{scenery / "source" / "prefabs"};
+	auto const file{store / std::format("{:016x}.eu07", name)};
+	auto const before{bytesOf(file)};
+	auto const untouched{bytesOf(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07")};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(file);
+	REQUIRE(window.HasDocument());
+	CHECK(window.CurrentDocument().ReadOnly() == "");
+	typed.Frames();
+	auto &script{window.TextScript()};
+	auto const at{script.Written().find("0 0 0") + 5};
+	script.GoTo(at - 1, at);
+	typed.Frames();
+	typed.Type("7");
+	CHECK(script.Written().find("memcell 0 0 7 (p2)") != std::string::npos);
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	// the one before stays as it was, the new one is open
+	CHECK(bytesOf(file) == before);
+	REQUIRE(window.CurrentDocument().Stored().has_value());
+	auto const saved{*window.CurrentDocument().Stored()};
+	CHECK(saved.file == "tpl/cell.inc");
+	CHECK(saved.definition != name);
+	CHECK(window.CurrentDocument().Path().filename() == fs::path{std::format("{:016x}.eu07", saved.definition)});
+	CHECK(window.CurrentDocument().TemplateName() == "tpl/cell-2.inc");
+	auto expected{cellTemplate};
+	expected.replace(expected.find("0 0 0"), 5, "0 0 7");
+	CHECK(window.CurrentDocument().NodeBytes(window.CurrentDocument().Nodes().back()) == expected);
+	// both maps are asked about, and only the one chosen changes
+	REQUIRE(window.TemplateUsesAsked() == 2);
+	auto *const question{ImGui::FindWindowByName("Where is the changed template to be used?###uses")};
+	REQUIRE(question != nullptr);
+	CHECK(question->Active);
+	window.ChooseTemplateUse(1);
+	// a name which another content has, or which is none, isn't taken
+	for (auto const *const name : {"tpl/cell.inc", "tpl/two words.inc", "tpl/cell", ""}) {
+		window.NameNewTemplate(name);
+		CHECK(window.NewTemplateFault() != "");
+	}
+	writeBytes(scenery / "tpl" / "taken.inc", cellTemplate);
+	window.NameNewTemplate("tpl/taken.inc");
+	CHECK(window.NewTemplateFault() != "");
+	window.NameNewTemplate("tpl/crossing.inc");
+	CHECK(window.NewTemplateFault() == "");
+	window.PointTemplateUses();
+	CHECK_FALSE(window.StatusIsError());
+	auto uses{package_tool::FindUses(scenery, "tpl/cell.inc")};
+	auto const renamed{package_tool::FindUses(scenery, "tpl/crossing.inc")};
+	CHECK(renamed.size() == 2);
+	uses.insert(uses.end(), renamed.begin(), renamed.end());
+	REQUIRE(uses.size() == 4);
+	CHECK(std::ranges::count(uses, "tpl/cell.inc", &package_tool::UseEntry::file) == 2);
+	for (auto const &use : uses)
+		CHECK((use.package.filename() == "two.0a0b0c0d.eu07") == (use.file == "tpl/crossing.inc"));
+	CHECK(bytesOf(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07") == untouched);
+	// the game reads the definition by its new name
+	world_source_prefab::Forget();
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage((scenery / "source" / "two.0a0b0c0d.eu07").string(), read).empty());
+	CHECK(world_source_prefab::Noted("tpl/crossing.inc") == saved.definition);
+	auto const names{package_tool::ReadTemplateNames(scenery)};
+	CHECK(package_tool::ProposedTemplateName(scenery, names, "tpl/crossing.inc", 1) == "tpl/crossing-2.inc");
+	CHECK(package_tool::ProposedTemplateName(scenery, names, "tpl/crossing-7.inc", 1) == "tpl/crossing-8.inc");
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a template in the view of the prefabs is a form or a script of the same body") {
+	ScriptScratch const folder{"faces"};
+	auto const scenery{folder.path / "scenery"};
+	writeTemplateMaps(scenery);
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07");
+	REQUIRE(window.HasDocument());
+	window.ShowPrefabs(true);
+	typed.Frames();
+	auto &view{window.Prefabs()};
+	view.ShowDefinitions(true);
+	view.SelectTemplate(window.CurrentDocument(), "cell");
+	REQUIRE(view.EditedBody() != nullptr);
+	view.EditedBody()->parameters[0].name = "cell";
+	auto const named{*view.EditedBody()};
+	view.ShowAsScript(true);
+	typed.Frames();
+	auto &script{view.TemplateScript()};
+	auto shown{cellTemplate};
+	std::erase(shown, '\r');
+	CHECK(script.Written() == shown);
+	// typed and undone it is the body it was, its parameters with their names
+	script.GoTo(shown.size(), shown.size());
+	typed.Frames();
+	typed.Type("event (p1)_more multiple (p3) none (p1)_log endevent");
+	view.ShowAsScript(false);
+	REQUIRE(view.EditedBody()->parameters.size() == 3);
+	CHECK(view.EditedBody()->parameters[0].name == "cell");
+	auto const isRecord{[](world_source_record::Piece const &piece) { return piece.record.has_value(); }};
+	CHECK(std::ranges::count_if(view.EditedBody()->pieces, isRecord) == std::ranges::count_if(named.pieces, isRecord) + 1);
+	view.ShowAsScript(true);
+	typed.Frames();
+	// a text no definition can be made of keeps the script open, and isn't saved
+	auto const end{script.Written().size()};
+	script.GoTo(end, end);
+	typed.Frames();
+	typed.Type(" include (p1).inc end");
+	view.ShowAsScript(false);
+	typed.Frames();
+	CHECK(view.TemplateEdited());
+	auto const refused{view.SaveDefinition(window.CurrentDocument())};
+	REQUIRE(refused.has_value());
+	CHECK(refused->error);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("the question after a save stays open when the text was changed by a proposal just before") {
+	ScriptScratch const folder{"question"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "prefabs" / std::format("{:016x}.eu07", name));
+	REQUIRE(window.HasDocument());
+	REQUIRE(window.TextScript().ReplaceFirst("0 0 0", "0 0 7"));
+	window.TakeAndSave();
+	REQUIRE(window.TemplateUsesAsked() == 2);
+	typed.Frames(12);
+	auto const *const question{ImGui::FindWindowByName("Where is the changed template to be used?###uses")};
+	REQUIRE(question != nullptr);
+	CHECK(question->Active);
+	world_source_prefab::Forget();
+}
+
 TEST_CASE("a text file opened in the window can't be changed, and is converted with its button") {
 	ScriptScratch const folder{"viewed"};
 	auto const path{folder.path / "scenery" / "events.ctr"};
@@ -828,4 +1003,150 @@ TEST_CASE("the question about what is to be put right stays open when a proposal
 	auto const *const question{ImGui::FindWindowByName("Not saved yet###errors")};
 	REQUIRE(question != nullptr);
 	CHECK(question->Active);
+}
+
+TEST_CASE("a name is completed with the keys, gone to where it is defined, and shown with what uses it") {
+	ScriptScratch const folder{"names"};
+	auto const scenery{folder.path / "scenery"};
+	writeBytes(scenery / "one.scn", "include events.ctr end\ninclude map.scm end\n");
+	std::string const text{"event first multiple 0 none second endevent\nevent second multiple 0 none cell_a endevent\n"};
+	auto const path{scenery / "source" / "files" / "events.ctr.eu07"};
+	storeEvents(path, text);
+	writeBytes(scenery / "map.scm", "// the map\nnode -1 0 cell_a memcell 0 0 0 t 1 2 none endmemcell\nnode -1 0 cell_b memcell 0 0 0 t 1 2 none endmemcell\nnode -1 0 t1 track normal event1 first endtrack\n");
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path);
+	REQUIRE(window.HasDocument());
+	auto &script{window.TextScript()};
+	typed.Frames();
+	window.WaitForNames();
+	REQUIRE(script.Names() != nullptr);
+
+	// F12 in the script, and what uses the name there and in the other files
+	script.PlaceCursor("none sec");
+	typed.Frames();
+	typed.Key(ImGuiKey_F12);
+	CHECK(script.Current().LineOf(script.Cursor()) == 1);
+	script.PlaceCursor("event fir");
+	typed.Frames();
+	typed.Key(ImGuiKey_F12, {ImGuiMod_Shift});
+	typed.Frames();
+	window.WaitForNames();
+	CHECK(script.UsesOf() == "first");
+	REQUIRE(script.Uses().size() == 1);
+	CHECK(script.Uses().front().file == "map.scm");
+	CHECK(script.Uses().front().line == 4);
+
+	// the list: the second one chosen with the arrow, put in with Enter, nothing of it in the text itself
+	script.GoTo(text.size(), text.size());
+	typed.Frames();
+	typed.Type("event third multiple 0 none cel");
+	typed.Key(ImGuiKey_Space, {ImGuiMod_Ctrl});
+	REQUIRE(script.Proposed().size() == 2);
+	typed.Key(ImGuiKey_DownArrow);
+	typed.Key(ImGuiKey_Enter);
+	typed.Frames();
+	CHECK(script.Written() == text + "event third multiple 0 none cell_b");
+	// the end word comes first after it, and Escape closes the list with the text as it is
+	typed.Type(" ");
+	typed.Key(ImGuiKey_Space, {ImGuiMod_Ctrl});
+	REQUIRE(false == script.Proposed().empty());
+	CHECK(script.Proposed().front().text == "endevent");
+	typed.Key(ImGuiKey_Escape);
+	typed.Key(ImGuiKey_Enter);
+	CHECK(script.Written() == text + "event third multiple 0 none cell_b \n");
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	typed.Key(ImGuiKey_Z, {ImGuiMod_Ctrl});
+	CHECK(script.Written() == text);
+	typed.Frames();
+	std::this_thread::sleep_for(std::chrono::milliseconds{450});
+	typed.Frames();
+
+	// F12 into another file, at its line
+	script.PlaceCursor("none cell");
+	typed.Frames();
+	typed.Key(ImGuiKey_F12);
+	typed.Frames();
+	CHECK(window.CurrentDocument().Path().filename() == "map.scm");
+	CHECK(script.Current().LineOf(script.Cursor()) == 1);
+}
+
+TEST_CASE("a template with an entry the game doesn't read isn't saved, whichever way it is edited") {
+	ScriptScratch const folder{"faulty"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	auto const store{scenery / "source" / "prefabs"};
+	auto const files{[&store]() { return std::distance(fs::directory_iterator{store}, fs::directory_iterator{}); }};
+	package_tool::Document document;
+	REQUIRE(document.Open(store / std::format("{:016x}.eu07", name)) == "");
+	auto text{document.ScriptText()};
+	REQUIRE(document.EditScript(text + "event (p1)_x nosuch 0 none a endevent\n") == "");
+	CHECK(document.NewTexts() == std::vector<std::string>{"event (p1)_x nosuch 0 none a endevent"});
+	CHECK(document.Save() != "");
+	CHECK(files() == 1);
+
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07");
+	window.ShowPrefabs(true);
+	typed.Frames();
+	auto &view{window.Prefabs()};
+	view.ShowDefinitions(true);
+	view.SelectTemplate(window.CurrentDocument(), "cell");
+	view.ShowAsScript(true);
+	REQUIRE(view.TemplateScript().ReplaceFirst("logvalues", "nosuch"));
+	typed.Frames();
+	auto const refused{view.SaveDefinition(window.CurrentDocument())};
+	REQUIRE(refused.has_value());
+	CHECK(refused->error);
+	CHECK(files() == 1);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("an object is changed as a script in place of its form") {
+	ScriptScratch const folder{"object"};
+	auto const scenery{folder.path / "scenery"};
+	writeTemplateMaps(scenery);
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07");
+	REQUIRE(window.HasDocument());
+	window.ShowRecords(true);
+	typed.Frames();
+	auto &view{window.Records()};
+	view.Select(window.CurrentDocument(), "one_c");
+	REQUIRE(view.Selected().has_value());
+	view.ShowAsScript(true);
+	typed.Frames();
+	auto &script{view.ObjectScript()};
+	CHECK(script.Written().find("event one_c multiple 0 none") != std::string::npos);
+	CHECK_FALSE(view.Pending());
+
+	// what isn't one object isn't taken, and keeps the script open
+	REQUIRE(script.ReplaceFirst("multiple", "nosuch"));
+	typed.Frames();
+	CHECK(view.Pending());
+	auto document{window.CurrentDocument()};
+	auto const refused{view.Apply(document)};
+	REQUIRE(refused.has_value());
+	CHECK(refused->error);
+	view.ShowAsScript(false);
+	typed.Frames();
+	CHECK(script.Written().find("nosuch") != std::string::npos);
+
+	// put right it is the object in the form too, and goes into the map
+	REQUIRE(script.ReplaceFirst("nosuch 0", "multiple 7"));
+	view.ShowAsScript(false);
+	typed.Frames();
+	CHECK(view.Pending());
+	auto const applied{view.Apply(document)};
+	REQUIRE(applied.has_value());
+	CHECK_FALSE(applied->error);
+	auto const &records{document.Records().Records()};
+	auto const changed{std::ranges::find(records, std::string{"one_c"}, &package_tool::RecordEntry::name)};
+	REQUIRE(changed != records.end());
+	CHECK(world_source_record::Statement(changed->record).find("event one_c multiple 7") != std::string::npos);
+	world_source_prefab::Forget();
 }

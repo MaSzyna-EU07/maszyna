@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 
 #include <algorithm>
+#include <functional>
+#include <charconv>
 #include <cctype>
 #include <format>
 #include <fstream>
@@ -278,6 +280,135 @@ std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view c
 		}
 	}
 	return uses;
+}
+
+namespace {
+
+// each stored scenario of the folder with its text
+void eachScenario(fs::path const &sceneryFolder, std::function<void(std::string const &, std::string const &)> const &visit) {
+	std::error_code error;
+	for (fs::directory_iterator entry{sceneryFolder / "source" / "files", error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+		auto const name{world_source_record::Lowered(entry->path().filename().string())};
+		if (std::string text; name.ends_with(".scn.eu07") && world_source::ReadStoredFile(entry->path().string(), text))
+			visit(entry->path().stem().string(), text);
+	}
+}
+
+std::vector<InstanceEntry> instancesOf(std::string const &text) {
+	return ScanInstances({EventSource{.text = text}});
+}
+
+// the instance records of the region of the bytes, by their names
+void addRegionNames(std::string const &bytes, TemplateNames &names) {
+	world_source::StoredRegion region;
+	if (false == world_source::ReadStoredRegion(bytes, region).empty())
+		return;
+	for (auto const &run : region.runs) {
+		for (auto const &piece : run.pieces) {
+			if (false == piece.piece.instance.has_value())
+				continue;
+			auto &definitions{names[world_source_record::Lowered(piece.piece.instance->file)]};
+			if (std::ranges::find(definitions, piece.piece.instance->definition) == definitions.end())
+				definitions.push_back(piece.piece.instance->definition);
+		}
+	}
+}
+
+} // namespace
+
+std::string TemplateTitle(std::string_view const file) {
+	auto name{TemplateBase(file)};
+	if (world_source_record::Lowered(name).ends_with(".inc"))
+		name.resize(name.size() - 4);
+	return name;
+}
+
+std::string TemplateFile(std::string_view const title) {
+	std::string file{title};
+	if (false == file.empty() && false == world_source_record::Lowered(file).ends_with(".inc"))
+		file += ".inc";
+	return file;
+}
+
+TemplateNames ReadTemplateNames(fs::path const &sceneryFolder) {
+	TemplateNames names;
+	std::error_code error;
+	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", fs::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+		auto const folder{entry->path().parent_path().filename()};
+		if (std::string bytes; (folder == "logic" || folder == "surroundings") && entry->is_regular_file(error) && world_source::ReadBytes(entry->path().string(), bytes))
+			addRegionNames(bytes, names);
+	}
+	eachScenario(sceneryFolder, [&names](std::string const &, std::string const &text) {
+		for (auto const &instance : instancesOf(text))
+			names.try_emplace(world_source_record::Lowered(instance.file), std::vector<std::uint64_t>{0});
+	});
+	return names;
+}
+
+std::string TemplateNameFault(fs::path const &sceneryFolder, TemplateNames const &names, std::string_view const name, std::uint64_t const definition) {
+	auto const lower{world_source_record::Lowered(name)};
+	if (false == lower.ends_with(".inc") || lower.size() < 5 || lower.ends_with("/.inc"))
+		return "a template needs a name";
+	if (name.find_first_of(" \t;\"'()<>|?*:") != std::string_view::npos || name.find("//") != std::string_view::npos || name.find("..") != std::string_view::npos || name.front() == '/')
+		return "a name of a template has no spaces nor special characters";
+	if (std::error_code error; fs::exists(sceneryFolder / fs::path{name}, error))
+		return "a file of the scenery has this name, and the game would read that one";
+	auto const used{names.find(lower)};
+	if (used != names.end() && std::ranges::any_of(used->second, [definition](std::uint64_t const each) { return each != definition; }))
+		return "another template has this name";
+	return {};
+}
+
+std::string ProposedTemplateName(fs::path const &sceneryFolder, TemplateNames const &names, std::string_view const file, std::uint64_t const definition) {
+	auto base{TemplateBase(file)};
+	std::ranges::replace(base, '\\', '/');
+	auto const stem{world_source_record::Lowered(base).ends_with(".inc") ? base.substr(0, base.size() - 4) : base};
+	// a name which has a number already goes on from it
+	auto const dash{stem.rfind('-')};
+	std::size_t number{0};
+	auto numbered{dash != std::string::npos && dash + 1 < stem.size() && stem.size() - dash <= 4};
+	if (numbered) {
+		auto const *const last{stem.data() + stem.size()};
+		numbered = std::from_chars(stem.data() + dash + 1, last, number).ptr == last;
+	}
+	auto const start{numbered ? stem.substr(0, dash) : stem};
+	for (auto next{numbered ? number + 1 : 2};; ++next) {
+		if (auto name{std::format("{}-{}.inc", start, next)}; TemplateNameFault(sceneryFolder, names, name, definition).empty())
+			return name;
+		// a name which can't be put right by a number
+		if (next > number + names.size() + 1000)
+			return VariantFile(file, definition);
+	}
+}
+
+std::vector<ScenarioUse> FindScenarioUses(fs::path const &sceneryFolder, std::string_view const file) {
+	std::vector<ScenarioUse> uses;
+	auto const wanted{world_source_record::Lowered(file)};
+	eachScenario(sceneryFolder, [&uses, &wanted](std::string const &scenario, std::string const &text) {
+		auto const instances{instancesOf(text)};
+		auto const count{std::ranges::count_if(instances, [&wanted](InstanceEntry const &instance) { return world_source_record::Lowered(instance.file) == wanted; })};
+		if (count > 0)
+			uses.emplace_back(scenario, static_cast<std::size_t>(count));
+	});
+	std::ranges::sort(uses, {}, &ScenarioUse::scenario);
+	return uses;
+}
+
+std::string BodyOfText(std::string text, std::vector<world_source_prefab::Declaration> const &declared, world_source_prefab_records::Body &body) {
+	world_source_prefab::Definition definition;
+	if (auto failure{world_source_prefab::MakeDefinition(std::move(text), &world_source_prefab::Noted, definition)}; false == failure.empty())
+		return failure;
+	auto made{world_source_prefab_records::MakeBody(definition)};
+	for (auto const &declaration : declared) {
+		auto const found{std::ranges::find(made.parameters, declaration.number, &world_source_prefab::Declaration::number)};
+		if (found != made.parameters.end())
+			*found = declaration;
+		else if (false == declaration.name.empty() || declaration.fallback.has_value())
+			made.parameters.push_back(declaration);
+	}
+	std::ranges::sort(made.parameters, {}, &world_source_prefab::Declaration::number);
+	body = std::move(made);
+	return {};
 }
 
 std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name) {

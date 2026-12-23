@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagenames.h"
 #include "tools/package/packagescript.h"
 
 #include <algorithm>
@@ -647,26 +648,31 @@ std::vector<rail_profile::Point> Document::ProfilePoints() const {
 
 void Document::openPrefab(std::string const &bytes) {
 	m_kind = FileKind::prefab;
-	m_readOnly = "a definition of a prefab is made by the load of the game from its template, and named by its bytes";
+	m_fileBytes = bytes;
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	// its name is the one its file has in the store, which the bytes are checked against
 	std::uint64_t name{0};
 	auto const stem{PathText(m_path.stem())};
 	if (auto const [end, error]{std::from_chars(stem.data(), stem.data() + stem.size(), name, 16)}; error != std::errc{} || end != stem.data() + stem.size() || stem.size() != 16) {
+		m_readOnly = "a definition of a prefab is named by its bytes";
 		m_problem = "the name of the file isn't that of a definition (16 hexadecimal digits), which its bytes are checked against";
 		return;
 	}
 	world_source_prefab::Definition definition;
 	if (auto const failure{world_source_prefab::Unpack(bytes, name, definition)}; false == failure.empty()) {
+		m_readOnly = "a definition of a prefab is named by its bytes";
 		m_problem = std::format("the definition can't be read: {}", failure);
 		return;
 	}
 	m_bytes = world_source_prefab_records::TextOf(definition);
-	for (auto const &declaration : world_source_prefab_records::BodyOf(definition).parameters) {
-		m_declared.resize(std::max<std::size_t>(m_declared.size(), declaration.number));
-		if (declaration.number > 0)
-			m_declared[declaration.number - 1] = shown(declaration.name);
-	}
+	auto body{world_source_prefab_records::BodyOf(definition)};
+	m_declared = std::move(body.parameters);
+	m_definitionPieces = std::move(body.pieces);
+	// the templates it includes, for the definition made of an edit
+	for (auto const &nested : definition.nested)
+		world_source_prefab::Note(nested.file, nested.definition);
+	if (SceneryFolder().empty())
+		m_readOnly = "the definition isn't in the store of the prefabs of a folder of sceneries, which an edited one is written into";
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
@@ -1096,6 +1102,8 @@ std::string Document::saveChanges() {
 		return {};
 	}
 	saved.m_backedUp = std::move(m_backedUp);
+	saved.m_stored = std::move(m_stored);
+	saved.m_templateName = std::move(m_templateName);
 	*this = std::move(saved);
 	m_notes = std::move(notes);
 	return {};
@@ -1146,6 +1154,8 @@ std::string Document::saveFile() {
 		return saveIndex();
 	case railProfile:
 		return saveRailProfile();
+	case prefab:
+		return saveDefinition();
 	default:
 		return "this file isn't written by this tool";
 	}
@@ -1231,6 +1241,49 @@ std::string Document::saveStored() {
 	return {};
 }
 
+std::string Document::saveDefinition() {
+	// a definition is named by its bytes: the edit is another one, and this one stays for what uses it
+	world_source_prefab_records::Body body;
+	if (auto const failure{BodyOfText(*m_fileEdit, m_declared, body)}; false == failure.empty())
+		return std::format("no definition can be made of it: {}", failure);
+	auto const file{TemplateName()};
+	std::uint64_t name{0};
+	if (auto failure{StoreDefinition(SceneryFolder(), body, name)}; false == failure.empty())
+		return failure;
+	m_stored = StoredTemplate{file, name};
+	m_templateName = file.empty() ? std::string{} : ProposedTemplateName(SceneryFolder(), ReadTemplateNames(SceneryFolder()), file, name);
+	m_path = m_path.parent_path() / std::format("{:016x}.eu07", name);
+	return {};
+}
+
+RepointedUses RepointUses(std::string_view const file, std::string_view const name, std::uint64_t const definition, std::vector<fs::path> const &packages) {
+	RepointedUses result;
+	auto const wanted{world_source_record::Lowered(file)};
+	for (auto const &folder : packages) {
+		Document document;
+		auto failure{document.Open(folder / "package.eu07")};
+		std::size_t pointed{0};
+		if (failure.empty()) {
+			// an instance pointed elsewhere keeps its place among them
+			for (std::size_t instance = 0; failure.empty() && instance < document.Prefabs().Instances().size(); ++instance) {
+				if (world_source_record::Lowered(document.Prefabs().Instances()[instance].file) != wanted)
+					continue;
+				failure = document.RepointInstance(instance, definition, name);
+				++pointed;
+			}
+		}
+		if (failure.empty())
+			failure = document.Save();
+		if (false == failure.empty()) {
+			result.failures.push_back(std::format("{}: {}", PathText(folder.filename()), failure));
+			continue;
+		}
+		result.instances += pointed;
+		++result.packages;
+	}
+	return result;
+}
+
 namespace {
 
 // the words of the statement with one space between them, as a statement moved or laid out anew is still the same
@@ -1288,12 +1341,20 @@ std::vector<world_source_record::Piece> storedPieces(std::string const &bytes, s
 
 } // namespace
 
+std::vector<std::string> NewTextsOf(std::vector<world_source_record::Piece> const &before, std::vector<world_source_record::Piece> const &now) {
+	std::vector<std::string> added;
+	std::ranges::set_difference(textsOf(now, RecordsOf::map), textsOf(before, RecordsOf::map), std::back_inserter(added));
+	return added;
+}
+
 std::vector<std::string> const &Document::originalTexts() const {
 	if (m_originalTexts.has_value())
 		return *m_originalTexts;
 	std::vector<std::string> texts;
 	if (m_kind == FileKind::stored)
 		texts = textsOf(storedPieces(m_bytes, m_storedName), recordsOf(m_storedName));
+	else if (m_kind == FileKind::prefab)
+		texts = textsOf(m_definitionPieces, RecordsOf::map);
 	else if (m_kind == FileKind::package) {
 		// of a package of texts those of the runs edited alone: the others would all have to be read for them
 		for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
@@ -1322,6 +1383,8 @@ std::vector<std::string> Document::NewTexts() const {
 			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
 		std::ranges::sort(texts);
 	}
+	else if (world_source_prefab_records::Body body; m_kind == FileKind::prefab && m_fileEdit.has_value() && BodyOfText(*m_fileEdit, m_declared, body).empty())
+		texts = textsOf(body.pieces, RecordsOf::map);
 	std::vector<std::string> added;
 	std::ranges::set_difference(texts, originalTexts(), std::back_inserter(added));
 	return added;
@@ -1446,7 +1509,30 @@ std::optional<std::size_t> Document::RecordAt(std::size_t const run, std::size_t
 	return static_cast<std::size_t>(&*found - records.data());
 }
 
+fs::path Document::SceneryFolderOfScript() const {
+	return SceneryFolderOfFile(m_kind == FileKind::package ? m_folder / "package.eu07" : m_path);
+}
+
+std::string Document::SceneryFile() const {
+	auto const folder{SceneryFolderOfScript()};
+	if (folder.empty())
+		return {};
+	if (m_kind == FileKind::stored)
+		return m_storedName;
+	if (m_kind == FileKind::text)
+		return PathText(m_path.lexically_relative(folder));
+	if (m_kind != FileKind::package)
+		return {};
+	// as the game names it, from its own folder
+	auto file{m_package.file};
+	std::ranges::replace(file, '\\', '/');
+	auto const root{file.find('/')};
+	return world_source_record::Lowered(file.substr(0, root)) == "scenery" ? shown(file.substr(root + 1)) : shown(file);
+}
+
 std::string Document::TemplateName() const {
+	if (false == m_templateName.empty())
+		return m_templateName;
 	std::uint64_t name{0};
 	auto const stem{PathText(m_path.stem())};
 	if (m_kind != FileKind::prefab || std::from_chars(stem.data(), stem.data() + stem.size(), name, 16).ec != std::errc{})
@@ -1456,7 +1542,9 @@ std::string Document::TemplateName() const {
 	fs::recursive_directory_iterator entry{m_path.parent_path().parent_path(), fs::directory_options::skip_permission_denied, error};
 	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
 		std::string bytes;
-		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || false == readBytes(entry->path(), bytes))
+		// the region of the number 0 has the name of the file of a package too, in the folder logic/
+		auto const isPackageFile{entry->path().filename() == "package.eu07" && entry->path().parent_path().filename() != "logic"};
+		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || isPackageFile || false == readBytes(entry->path(), bytes))
 			continue;
 		// a definition names those its text includes
 		std::uint64_t other{0};

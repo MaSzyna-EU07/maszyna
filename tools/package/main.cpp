@@ -266,7 +266,7 @@ void prepareEventsScreenshot(package_tool::Window &window) {
 }
 
 // what a test asks of the view of the records before its screenshot: the view (and the type it shows: a name of a type, or all), its
-// filter, the record to select, its statement shown, its form scrolled down by some pixels
+// filter, the record to select, its statement shown, it as a script, its form scrolled down by some pixels
 void prepareRecordsScreenshot(package_tool::Window &window) {
 	auto const type{environment("EU07_PACKAGE_RECORDS")};
 	if (false == type.has_value())
@@ -284,6 +284,8 @@ void prepareRecordsScreenshot(package_tool::Window &window) {
 	if (environment("EU07_PACKAGE_RECORD_NEW").has_value())
 		view.BeginNew();
 	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
+	if (environment("EU07_PACKAGE_RECORD_SCRIPT").has_value())
+		view.ShowAsScript(true);
 	if (auto const pixels{environment("EU07_PACKAGE_RECORD_SCROLL")}; pixels.has_value())
 		view.ScrollForm(static_cast<float>(std::atoi(pixels->c_str())));
 }
@@ -311,6 +313,8 @@ void prepareDefinitionScreenshot(package_tool::Window &window) {
 	}
 	if (auto const record{environment("EU07_PACKAGE_PREFAB_BODY")}; record.has_value())
 		view.SelectBodyRecord(static_cast<std::size_t>(std::atoi(record->c_str())));
+	if (environment("EU07_PACKAGE_PREFAB_SCRIPT").has_value())
+		view.ShowAsScript(true);
 	if (environment("EU07_PACKAGE_PREFAB_USES").has_value())
 		view.FindUses(window.CurrentDocument());
 }
@@ -368,9 +372,27 @@ void prepareScreenshot(package_tool::Window &window) {
 	// the text file converted, which writes into its scenery: for a copy alone
 	if (environment("EU07_PACKAGE_CONVERT").has_value())
 		window.AskToConvert();
+	// the cursor behind the first place of the text, and what is asked there: "complete", "uses"
+	if (auto const at{environment("EU07_PACKAGE_SCRIPT_AT")}; at.has_value()) {
+		auto &script{window.TextScript()};
+		window.WaitForNames();
+		script.PlaceCursor(*at);
+		if (auto const what{environment("EU07_PACKAGE_SCRIPT_ASK")}; what == "complete")
+			script.Complete();
+		else if (what == "uses") {
+			script.ShowUses();
+			window.WaitForNames();
+			window.WaitForNames();
+		}
+	}
 	if (environment("EU07_PACKAGE_SCRIPT_OPEN").has_value()) {
 		window.TextScript().OpenFirstFold();
 		window.TextScript().OpenFirstFold();
+	}
+	// "what=by what": the first place of the text replaced and the file saved, for the question after it; of a copy of the files alone
+	if (auto const edit{environment("EU07_PACKAGE_SCRIPT_REPLACE")}; edit.has_value() && edit->find('=') != std::string::npos) {
+		window.TextScript().ReplaceFirst(edit->substr(0, edit->find('=')), edit->substr(edit->find('=') + 1));
+		window.TakeAndSave();
 	}
 	if (auto const line{environment("EU07_PACKAGE_SCRIPT_LINE")}; line.has_value())
 		window.TextScript().GoToLine(static_cast<std::size_t>(std::atoi(line->c_str())));
@@ -486,7 +508,7 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 		glfwGetFramebufferSize(handle, &width, &height);
 		render(*ImGui::GetDrawData(), width, height);
 		// a few frames first, which the layout of the tables and the scrolling settle in
-		if (screenshot.has_value() && frame >= 5 && (false == pointer.has_value() || (pointer->click ? frame == 10 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
+		if (screenshot.has_value() && frame >= 12 && (false == pointer.has_value() || (pointer->click ? frame == 16 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
 			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
 			break;
 		}

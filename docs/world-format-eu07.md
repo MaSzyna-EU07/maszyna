@@ -2402,7 +2402,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
 - **The script** (the view Script): the statements of a file as the text its author writes in, though the file keeps them as records:
-  a stored file of statements, the regions of a package, a stored scenario and a definition of a prefab (these two only to read). The
+  a stored file of statements, the regions of a package, a definition of a prefab, and a stored scenario (only to read). The
   tool edits files of the binary form alone:
   - *A text file* (`.scn`, `.scm`, `.ctr`, `.inc`) is shown and checked, and can't be changed. "Convert to .eu07" writes a `.ctr` or
     a `.scm` into its stored file (`source/files/<file>.eu07` of its scenery, where the game looks for it; one which is there is
@@ -2427,6 +2427,19 @@ it reads and writes exactly what the game does. It is built with the game on Win
     a line which is only shown has none. The search and "Go to the line" (Ctrl+G) go by that text too, and open what is folded.
   - *The keys*: Ctrl+Z and Ctrl+Y, Ctrl+F and F3, Ctrl+G, F8 to the next problem, Ctrl+. for its proposal. An object chosen in the
     view Objects is the one the script opens at, and the statement at the cursor the one Objects opens with.
+  - *A template* opened from its file (`source/prefabs/`) is saved as a new definition beside it, as a definition is named by its
+    bytes, and the one before stays for what uses it. The window asks for a name (the old one with the next number is proposed; one
+    which a file of the scenery or another definition has is refused) and on which maps of the folder it is to be used
+    (`RepointUses()`); the stored scenarios which use it are listed, but can't be changed yet. The name is that of the uses: a
+    definition nothing uses has none. In the window a template goes without the `.inc` its uses name it with.
+  - *A form or a script*: an object in the views Objects and Events, and a template in the view Prefabs, have a switch "Form | Script"
+    over the same record or body, so that a change in one is there in the other.
+  - *The names* (`tools/package/packagenames.h`): the scenarios which use the file are read on a thread of their own for what their
+    files define, the names the templates make of their parameters among them. Ctrl+Space lists what can stand at the cursor (the
+    keywords, the types of events, the kinds of objects, the names, the missing end word), F12 or Ctrl+click goes to where a name is
+    defined, in another file too, and Shift+F12 lists what uses it. A name nothing in those scenarios has is a warning, for events,
+    memory cells, tracks, models and power sources; a second event of one name is a note, as the game reports it unless its settings
+    join them. Without a scenario which uses the file nothing is said about names.
   - `eu07-package check <file or folder>` prints the same problems as `<file>:<line>:<column>: error|warning|note: <message>`, with
     the exit code 1 where there is an error.
 - **The events** (the view Events, for a package or a region file; an event which is a record is edited in the form of the records

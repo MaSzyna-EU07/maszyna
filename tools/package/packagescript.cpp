@@ -384,11 +384,13 @@ public:
 		}
 		return std::move(m_problems);
 	}
+	std::vector<ScriptReference> TakeReferences() { return std::move(m_references); }
 
 private:
 	std::string_view m_text;
 	ScriptPart const &m_part;
 	std::vector<ScriptProblem> m_problems;
+	std::vector<ScriptReference> m_references;
 
 	std::string_view word(std::size_t const index) const {
 		auto const &[begin, end]{m_part.words[index]};
@@ -556,6 +558,29 @@ private:
 		}
 		if (false == dropped.empty() || false == others.empty())
 			addPassed(record, others);
+		addReferences(record);
+	}
+
+	// the names the record refers to, at their words; one put together of a parameter isn't told
+	void addReferences(Record const &record) {
+		std::vector<bool> taken(m_part.words.size(), false);
+		for (auto const &[refers, name] : world_source_record::References(record)) {
+			auto const lowerName{Lowered(name)};
+			if (lowerName.empty() || lowerName == "none")
+				continue;
+			// after the head of the statement: event, its name, its type
+			for (std::size_t index = 2; index < m_part.words.size(); ++index) {
+				auto written{lower(index)};
+				if (written.size() > 1 && written.front() == '"')
+					written = written.substr(1, written.size() - 2);
+				if (taken[index] || written != lowerName)
+					continue;
+				taken[index] = true;
+				m_references.emplace_back(static_cast<std::uint32_t>(index), refers);
+				break;
+			}
+		}
+		std::ranges::sort(m_references, {}, &ScriptReference::word);
 	}
 
 	void addFailure(std::string const &failure) {
@@ -791,6 +816,12 @@ std::vector<ScriptProblem> CheckPart(std::string_view const text, ScriptPart con
 	return PartChecker{text, part}.Check();
 }
 
+void ReadPart(std::string_view const text, ScriptPart &part) {
+	PartChecker checker{text, part};
+	part.problems = checker.Check();
+	part.references = checker.TakeReferences();
+}
+
 void Script::SetText(std::string text) {
 	m_text = std::move(text);
 	m_parts.clear();
@@ -923,7 +954,7 @@ bool Script::Check(std::size_t const from, std::chrono::microseconds const time)
 		auto &part{m_parts[(first + step) % m_parts.size()]};
 		if (part.checked)
 			continue;
-		part.problems = CheckPart(m_text, part);
+		ReadPart(m_text, part);
 		part.checked = true;
 		--m_unchecked;
 		if (std::chrono::steady_clock::now() >= until)

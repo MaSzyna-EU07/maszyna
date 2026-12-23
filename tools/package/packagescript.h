@@ -56,6 +56,12 @@ struct ScriptWord {
 	std::uint32_t begin{0};
 	std::uint32_t end{0};
 };
+// a word of a statement which names something else: an event it sets off, a cell it writes to
+struct ScriptReference {
+	std::uint32_t word{0};
+	// what it names, as the schema of the record says ("event", "memory cell", "track", ...)
+	std::string_view refers;
+};
 // how a statement ends, or doesn't
 enum class ScriptShape : std::uint8_t {
 	whole,
@@ -87,6 +93,7 @@ struct ScriptPart {
 	bool checked{false};
 	// with places from the start of the part
 	std::vector<ScriptProblem> problems;
+	std::vector<ScriptReference> references;
 };
 
 // an edit of the text: what was in place of what, at the place
@@ -141,6 +148,8 @@ private:
 
 // what is wrong with the part of the text, as Script::Check() finds it
 std::vector<ScriptProblem> CheckPart(std::string_view text, ScriptPart const &part);
+// the same, and the names it refers to, into the part
+void ReadPart(std::string_view text, ScriptPart &part);
 // the types of events, as their statements name them
 std::vector<std::string_view> const &EventTypes();
 // whether the word is a number as the game reads one

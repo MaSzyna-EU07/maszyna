@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagedocument.h"
+#include "tools/package/packagescriptview.h"
 #include "tools/package/packageui.h"
 
 // the view of the records of eu07-package's window: the records of the package on the left, of a type or all, filtered by a name, a
@@ -87,6 +89,8 @@ public:
 	void BeginNew();
 	// begins a new record of the type and form, for a view which shows this type alone
 	void BeginNew(world_source_record::Type const &type, std::uint32_t form);
+	// another type for the new record: what was written in the one before is asked about first
+	void ChooseType(world_source_record::Type const &type);
 	// the form and the references of the record selected or added, without the list, for a view with a list of its own: the record it
 	// has open, which a click among the references changes
 	std::optional<ViewStatus> DrawForm(Document &document, Area const &area);
@@ -98,6 +102,9 @@ public:
 	// the record in the form, and the actions of the buttons
 	world_source_record::Record &Edited() { return m_edited; }
 	void ShowStatement(bool show) { m_showStatement = show; }
+	// the object as a script in place of its form, as long as another face isn't chosen, and the script
+	void ShowAsScript(bool show);
+	ScriptView &ObjectScript() { return m_script; }
 	// scrolls the form down by the pixels, for a test's screenshot
 	void ScrollForm(float pixels) { m_scrollForm = pixels; }
 	std::optional<ViewStatus> Apply(Document &document);
@@ -108,6 +115,10 @@ private:
 	std::optional<ViewStatus> drawForm(Document &document, Area const &area);
 	std::optional<ViewStatus> drawFormHeading(Document &document);
 	void drawStatement();
+	void loadScript();
+	// the record in the form made of what is written in the script; empty, or why it can't be
+	std::string takeScript();
+	void drawScript(bool readOnly);
 	void drawTypeFilter(std::vector<RecordEntry> const &records);
 	std::optional<ViewStatus> drawButtons(Document &document);
 	void drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form);
@@ -144,6 +155,12 @@ private:
 	std::vector<std::string> m_warnings;
 	std::string m_refusal;
 	bool m_showStatement{false};
+	bool m_asScript{false};
+	ScriptView m_script;
+	// the record the script stands for, none for a script to be made anew
+	std::optional<world_source_record::Record> m_scriptOf;
+	std::optional<std::chrono::steady_clock::time_point> m_scriptChanged;
+	std::string m_scriptFailure;
 	std::optional<float> m_scrollForm;
 	bool m_scrollToSelected{false};
 	bool m_checked{false};
