@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcescenario.h"
+#include "world/worldsourcesignal.h"
 #include "world/worldsourcetracks.h"
 #include "world/worldsourcescenery.h"
 
@@ -1129,7 +1130,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 28> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 29> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1156,7 +1157,8 @@ std::span<Type const *const> Types() {
 	                                                &TrainsetType(),
 	                                                &TrainsetEndType(),
 	                                                &VehicleType(),
-	                                                &IncludeType()};
+	                                                &IncludeType(),
+	                                                &world_source_signal::SignalType()};
 	return types;
 }
 
@@ -1458,6 +1460,10 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (replacedWords != nullptr)
 		replacedWords->insert(replacedWords->end(), replaced.begin(), replaced.end());
 	return {};
+}
+
+std::string CheckFields(Record const &record) {
+	return checkFields(record);
 }
 
 std::string Check(Record const &record) {

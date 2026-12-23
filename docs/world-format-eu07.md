@@ -2078,6 +2078,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
 | 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
+| - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
 
 **The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
 of files of their own:

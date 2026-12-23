@@ -343,7 +343,10 @@ void Masks::start(CabMasks &cab, TDynamicObject const &vehicle) const
 		if (glass.places.empty())
 			input.triangles = glass.triangles;
 	}
-	cab.job = std::async(std::launch::async, [glasses = std::move(glasses), rubbers = cab.rubbers, eye, seen]() { return workMasks(glasses, rubbers, eye, seen); });
+	std::packaged_task<Work()> work{[glasses = std::move(glasses), rubbers = cab.rubbers, eye, seen]() { return workMasks(glasses, rubbers, eye, seen); }};
+	auto job{work.get_future()};
+	cab.worker = std::jthread{std::move(work)};
+	cab.job = std::move(job);
 }
 
 bool Masks::prepare(CabMasks &cab, TDynamicObject const &vehicle, std::array<int, 4> const &channels) const

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 #include "model/Texture.h"
 
 #include "application/application.h"
@@ -28,7 +29,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
 #include "stb/stb_image.h"
-#include "dds-ktx/dds-ktx.h"
 #include "utilities/winheaders.h"
 
 #include <bit>
@@ -508,7 +508,6 @@ bool bptc_supported() {
 // format again on the next upload
 GLint readback_format( GLint const Internalformat ) {
     switch( Internalformat ) {
-        case GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC:    { return GL_COMPRESSED_RGBA8_ETC2_EAC; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:       { return GL_COMPRESSED_RGB_S3TC_DXT1_EXT; }
         case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT: { return GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; }
@@ -526,8 +525,6 @@ std::atomic<bool> opengl_texture::m_unitcachestale { false };
 
 std::unordered_map<GLint, int> texture_source::precompressed_formats =
 {
-    { GL_COMPRESSED_RGBA8_ETC2_EAC, 16 },
-    { GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 8 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, 16 },
     { GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 16 },
@@ -560,12 +557,6 @@ std::unordered_map<GLint, GLint> opengl_texture::drivercompressed_formats =
 std::unordered_map<GLint, std::unordered_map<GLint, GLint>> opengl_texture::mapping =
 {
     // image have,                         material wants, gl internalformat
-    { GL_COMPRESSED_RGBA8_ETC2_EAC    , { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_SRGB,       GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC },
-                                          { GL_RGBA,       GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RGB,        GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RG,         GL_COMPRESSED_RGBA8_ETC2_EAC },
-                                          { GL_RED,        GL_COMPRESSED_RGBA8_ETC2_EAC } } },
     { GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, { { GL_SRGB_ALPHA, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_SRGB,       GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT },
                                           { GL_RGBA,       GL_COMPRESSED_RGBA_S3TC_DXT1_EXT },
@@ -701,7 +692,6 @@ texture_source::load() {
              if( type == ".dds" ) { load_DDS(); }
         else if( type == ".tga" ) { describe_TGA(); }
         else if( type == ".png" ) { load_STBI(); }
-        else if( type == ".ktx" ) { load_KTX(); }
         else if( type == ".ktx2" ) { load_KTX2(); }
 		else if( type == ".bmp" ) { load_STBI(); }
 		else if( type == ".jpg" ) { load_STBI(); }
@@ -1189,66 +1179,6 @@ texture_source::load_DDS() {
     if( false == Global.gfx_texture_streaming ) {
         prefetch();
     }
-}
-
-void
-texture_source::load_KTX() {
-    std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
-    file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-
-    std::vector<char> filecontent;
-    filecontent.resize(filesize);
-    file.read(filecontent.data(), filecontent.size());
-
-    ddsktx_texture_info info;
-    if (!ddsktx_parse(&info, filecontent.data(), filecontent.size(), nullptr)) {
-        ErrorLog("Bad texture: KTX parsing failed", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    if (info.format != DDSKTX_FORMAT_ETC2A) {
-        ErrorLog("Bad texture: currently unsupported KTX type", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_format = GL_COMPRESSED_RGBA8_ETC2_EAC;
-    data_components = GL_RGBA;
-    data_mapcount = info.num_mips;
-
-    bool started = false;
-
-    for (int level = 0; level < info.num_mips; level++) {
-        ddsktx_sub_data sub_data;
-        ddsktx_get_sub(&info, &sub_data, filecontent.data(), filecontent.size(), 0, 0, level);
-
-        if (!started) {
-            data_width = sub_data.width;
-            data_height = sub_data.height;
-
-            if( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
-                data_mapcount--;
-                continue;
-            }
-
-            started = true;
-        }
-
-        size_t data_offset = data.size();
-        data.resize(data.size() + sub_data.size_bytes);
-        memcpy(data.data() + data_offset, sub_data.buff, sub_data.size_bytes);
-    }
-
-    if (!data_mapcount) {
-        // there's a chance we've discarded the provided mipmap(s) as too large
-        WriteLog( "Texture \"" + name + "\" has no mipmaps which can fit currently set texture pixelcount limits." );
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_state = resource_state::good;
 }
 
 // a khronos texture 2.0 file: the levels within maxtexturesize, unpacked (zstd) and with the bottom row first. the material
@@ -2328,10 +2258,13 @@ texture_bank::info() const {
 texture_handle
 texture_bank::find_in_databank( std::string const &Texturename ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Texturename,
         Texturename,
         paths::textures + Texturename };
+    // of a model opened by itself (eu07 -model), its own data first
+    auto const own { model_view::OwnPaths( Texturename ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_texturemappings.find( filename ) };
@@ -2346,6 +2279,11 @@ texture_bank::find_in_databank( std::string const &Texturename ) const {
 // checks whether specified file exists.
 std::pair<std::string, std::string>
 texture_bank::find_on_disk( std::string const &Texturename ) {
+
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
+        return own;
+    }
 
     std::vector<std::string> const filenames {
         Global.asCurrentTexturePath + Texturename,
@@ -2363,7 +2301,7 @@ texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // if the first attempt fails, try entire extension list
     // NOTE: slightly wasteful as it means preferred extension is tested twice, but, eh
-    return FileExists(filenames, {".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex"});
+    return FileExists(filenames, {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex"});
 }
 
 //---------------------------------------------------------------------------

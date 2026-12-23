@@ -220,7 +220,6 @@ drivermouse_input::init() {
     m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
-    default_bindings();
     recall_bindings();
 
     return true;
@@ -611,22 +610,23 @@ drivermouse_input::command() const {
 
 // returns pair of bindings associated with specified cab control
 std::pair<user_command, user_command>
-drivermouse_input::bindings( std::string const &Control ) const {
+drivermouse_input::bindings( std::string const &Control ) {
 
-    auto const lookup{ m_buttonbindings.find( Control ) };
+    auto const &table{ default_bindings() };
+    auto const lookup{ table.find( Control ) };
 
-    if( lookup != m_buttonbindings.end() )
+    if( lookup != table.end() )
         return { lookup->second.left, lookup->second.right };
     else {
         return { user_command::none, user_command::none };
     }
 }
 
-void
+drivermouse_input::buttonbindings_map const &
 drivermouse_input::default_bindings() {
     using enum user_command;
     // pierwsza komenda jest od zwiekszania a druga od zmniejszania - ewentualnie kolejno lewy i prawy przycisk
-    m_buttonbindings = {
+    static buttonbindings_map const table {
         { "jointctrl:", {
             jointcontrollerset,
             none } },
@@ -1366,6 +1366,7 @@ drivermouse_input::default_bindings() {
 			wiper4reducerdecrease } },
 
     };
+    return table;
 }
 
 user_command

@@ -9,6 +9,7 @@
 #include <future>
 #include <memory>
 #include <numbers>
+#include <thread>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -454,6 +455,7 @@ class Masks
 		bool ready{false}; // the textures of the masks hold a mask worked out
 		bool shown{false}; // the textures of the masks are given to the materials of the glasses
 		std::future<Work> job;
+		std::jthread worker; // works the masks out; declared after the glasses it reads, so it is joined before they go
 	};
 
 	// the rubbers of the wipers the channels follow, and the glasses when every channel which follows a wiper has the rubber of

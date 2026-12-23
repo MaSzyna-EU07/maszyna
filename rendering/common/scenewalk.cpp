@@ -448,7 +448,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkSceneView())
 		{
 			renderFarTerrain(*Region, section_range);
 		}
@@ -2377,6 +2377,21 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	// post-render cleanup
 
 	return true;
+}
+
+void scene_walk::Render_vr_models(std::vector<TModel3d *> const &Models)
+{
+	::glPushMatrix();
+	glm::dmat4 camera;
+	Global.pCamera.SetMatrix(camera);
+	camera = glm::dmat3(camera);
+	::glMultMatrixd(glm::value_ptr(glm::inverse(camera)));
+	material_data data;
+	for (auto *model : Models)
+	{
+		Render(model, &data, 0.f);
+	}
+	::glPopMatrix();
 }
 
 bool scene_walk::Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle)
