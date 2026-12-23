@@ -1192,6 +1192,7 @@ set(CORE_SOURCES
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
 "vehicle/signalscope.cpp"
+"vehicle/powerlesssection.cpp"
 "vehicle/brakereleaser.cpp"
 "vehicle/handover.cpp"
 "vehicle/uphillstart.cpp"

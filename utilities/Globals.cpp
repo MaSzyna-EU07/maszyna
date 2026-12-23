@@ -1530,6 +1530,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    if (token == "ai.powerlessahead")
+    {
+        ParseOne(Parser, AIPowerlessAhead, 1, false);
+        return true;
+    }
+
     if (token == "ai.trainman")
     {
         ParseOne(Parser, AITrainman, 1, false);
@@ -3571,6 +3577,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
     export_as_text( Output, "ai.signalscope", AISignalScope );
+    export_as_text( Output, "ai.powerlessahead", AIPowerlessAhead );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
     std::string couplerphysics { coupler_physics ? "yes" : "no" };

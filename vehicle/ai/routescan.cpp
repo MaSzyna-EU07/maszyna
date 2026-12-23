@@ -515,6 +515,7 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
     auto const curvelimit { curveSpeedLimit( *state.track ) };
     if( state.track->VelocityGet() == 0.0 // zatrzymanie
      || state.track->iAction // jeśli tor ma własności istotne dla skanowania
+     || ( Global.AIPowerlessAhead && state.track->fOverhead >= 0.f ) // the current is shut off before it
      || state.track->VelocityGet() != fLastVel ) // następuje zmiana prędkości
     { // odcinek dodajemy do tabelki, gdy jest istotny dla ruchu
         TableAddNew();
