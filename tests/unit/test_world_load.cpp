@@ -7,11 +7,13 @@
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <memory>
@@ -209,6 +211,8 @@ std::unique_ptr<world_load::Statement> keepCell(std::uint32_t const Form, std::u
 }
 
 world_load::Reader cellReader(std::uint32_t const Tag) {
+	if (Tag == world_source_scenario::IncludeType().tag)
+		return &world_load::ReadIncludeRecord;
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
 }
 
@@ -306,4 +310,70 @@ TEST_CASE("an instance of a prefab goes the text way where the parser reads anot
 	static_cast<void>(folder.write("scenery/tpl/cell.inc", cellTemplate));
 	auto const events{writeInstancePackage(folder, cellTemplate + "event (p1)_log logvalues 0 (p1) endevent\n", "include tpl/cell.inc cell_x Hello end\n")};
 	CHECK(readInstances(folder, events) == std::vector<bool>{true});
+}
+
+namespace {
+
+// the statement of the include directive made by its reader, the scenery folder the scratch folder's, with the reader of the memory
+// cells; Refusal: why it goes the text way, where it does
+std::unique_ptr<world_load::Statement> readInclude(test::scratch_folder const &Folder, std::string const &Directive, std::string &Refusal) {
+	auto const scenery{Global.asCurrentSceneryPath};
+	Global.asCurrentSceneryPath = Folder.path("scenery/");
+	test::readerOf = &cellReader;
+	world_load::ForgetTemplates();
+	cellsRead().cells.clear();
+	auto const bytes{valuesOf(test::made(world_source_scenario::IncludeType(), Directive))};
+	world_load::Fields fields{bytes};
+	auto made{world_load::ReadIncludeRecord(0, 1, fields, world_load::Origin{})};
+	Refusal = fields.Refusal();
+	test::readerOf = nullptr;
+	world_load::ForgetTemplates();
+	Global.asCurrentSceneryPath = scenery;
+	return made;
+}
+
+// the file stored, as a compile in the binary form stores a file of the scenery which isn't on the disk
+void storeFile(test::scratch_folder const &Folder, std::string const &Name, std::string const &Bytes) {
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	auto const scenery{Folder.path("scenery/")};
+	auto const stored{world_source::StoredFileName(scenery, scenery + Name)};
+	std::filesystem::create_directories(std::filesystem::path{stored}.parent_path());
+	REQUIRE(world_source::StoreFile(stored, Name, Bytes, counts, world_source::StoredRecords::made).empty());
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+} // namespace
+
+TEST_CASE("an include of a file which isn't on the disk is made of the records of its stored file, its parameters in their slots") {
+	test::scratch_folder const folder{"world_load_include"};
+	storeFile(folder, "sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	storeFile(folder, "sample/cell.inc", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n");
+	std::string refusal;
+	auto const plain{readInclude(folder, "include sample/cells.scm end", refusal)};
+	REQUIRE(plain != nullptr);
+	CHECK_FALSE(plain->Text());
+	REQUIRE(cellsRead().cells.size() == 1);
+	CHECK(cellsRead().cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell").values);
+	auto const templated{readInclude(folder, "include sample/cell.inc x Hello end", refusal)};
+	REQUIRE(templated != nullptr);
+	REQUIRE(cellsRead().cells.size() == 1);
+	CHECK(cellsRead().cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 x memcell 0 0 0 Hello 1 2 none endmemcell").values);
+}
+
+TEST_CASE("an include goes the text way, with the reason, where its file is on the disk; the traction is left out with loadtraction off") {
+	test::scratch_folder const folder{"world_load_include_text"};
+	storeFile(folder, "sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	static_cast<void>(folder.write("scenery/sample/cells.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"));
+	std::string refusal;
+	CHECK(readInclude(folder, "include sample/cells.scm end", refusal) == nullptr);
+	CHECK(refusal == "its file is on the disk, as text");
+	CHECK(readInclude(folder, "include sample/none.scm end", refusal) == nullptr);
+	CHECK(refusal == "its stored file isn't there");
+	auto const traction{Global.bLoadTraction};
+	Global.bLoadTraction = false;
+	auto const left{readInclude(folder, "include tr/wires.scm end", refusal)};
+	Global.bLoadTraction = traction;
+	REQUIRE(left != nullptr);
+	CHECK(left->Kind() == "left out");
 }

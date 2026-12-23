@@ -1678,23 +1678,21 @@ stored_pieces stored_records(std::string_view const name, std::string_view const
 	return stored;
 }
 
-// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
-// record_lines_piece with its line ends), made again of its fields as a load reads them (read_statement_record())
-std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
-	content.clear();
+// the pieces of a stored file of version 7 and on: each a text (0), a record (world_source_record::record_piece, or record_lines_piece
+// with its line ends), made again of its fields as a load reads them (read_statement_record()), or an instance record (version 8)
+std::string read_stored_pieces(world_source_binary::FieldReader &reader, std::vector<world_source_record::Piece> &pieces) {
+	pieces.clear();
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
 		auto const kind{reader.U8()};
 		if (kind == 0) {
-			content += reader.Text();
+			pieces.emplace_back(std::string{reader.Text()}, std::nullopt, std::nullopt);
 			continue;
 		}
 		if (kind == instance_piece) {
-			// the parser reads its template from the definition it names, as it does those of the packages
 			world_source_prefab::Instance instance;
 			if (false == world_source_prefab::Read(reader, instance, true))
 				return "an instance record of it can't be read";
-			world_source_prefab::Note(instance.file, instance.definition);
-			content += world_source_prefab::Directive(instance);
+			pieces.emplace_back(std::string{}, std::move(instance), std::nullopt);
 			continue;
 		}
 		world_source_record::Record record;
@@ -1709,9 +1707,29 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		}
 		if (false == world_source_record::LineEndsFit(lineEnds))
 			return "the line ends of a record aren't in their order";
-		content += world_source_record::Statement(record, lineEnds);
+		pieces.emplace_back(std::string{}, std::nullopt, std::move(record), std::move(lineEnds));
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text of the pieces of a stored file of version 7 and on, its records as their statements; the parser reads the template of an
+// instance record from the definition it names, as it does those of the packages
+std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
+	content.clear();
+	std::vector<world_source_record::Piece> pieces;
+	if (auto failure{read_stored_pieces(reader, pieces)}; false == failure.empty())
+		return failure;
+	for (auto const &piece : pieces) {
+		if (piece.instance.has_value()) {
+			world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+			content += world_source_prefab::Directive(*piece.instance);
+		}
+		else if (piece.record.has_value())
+			content += world_source_record::Statement(*piece.record, piece.lineEnds);
+		else
+			content += piece.text;
+	}
+	return {};
 }
 
 // a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement; of version 8 an
@@ -1792,6 +1810,18 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
+}
+
+std::string StoredFilePieces(std::string_view const packed, std::uint32_t &version, std::vector<world_source_record::Piece> &pieces) {
+	std::string fields;
+	if (auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)}; false == failure.empty())
+		return failure;
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	if (version >= world_source_binary::record_version)
+		return read_stored_pieces(reader, pieces);
+	pieces = {{std::string{reader.Text()}, std::nullopt, std::nullopt}};
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
 void LogNewerVersion(std::string_view const what, std::string_view const name, std::optional<std::uint32_t> const was, std::uint32_t const type) {

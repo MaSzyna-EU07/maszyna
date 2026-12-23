@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
@@ -154,6 +155,7 @@ std::span<listed_reader const> readers() {
 	static std::array const listed{
 	    listed_reader{world_source_scenery::placement_tag, &readPlacement},
 	    listed_reader{world_source_scenery::model_tag, &readModel},
+	    listed_reader{world_source_scenario::include_tag, &ReadIncludeRecord},
 	};
 	return listed;
 }

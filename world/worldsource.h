@@ -252,6 +252,10 @@ bool ReadStoredFile(std::string const &path, std::string &bytes);
 // statements; Records (given): made for one of version 7, which a save keeps. returns the empty string on success, the reason why it
 // can't be read otherwise
 std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes, StoredRecords *records = nullptr);
+// the pieces of the file a stored file holds, from the bytes of the stored file, as they are held: of one of version 7 and on its texts,
+// records with the line ends inside their statements and instance records (version 8); of an older one its bytes as one text. Version:
+// of the stored file. returns the empty string on success, the reason why it can't be read otherwise
+std::string StoredFilePieces(std::string_view packed, std::uint32_t &version, std::vector<world_source_record::Piece> &pieces);
 // writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
 // Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
