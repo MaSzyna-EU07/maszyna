@@ -168,6 +168,45 @@ TEST_CASE("network tcp: a client joins, gets the frames and its commands are tak
 	CHECK(taken.contains(3));
 }
 
+TEST_CASE("network tcp: the commands of a frame of the server come to the simulation of the client") {
+	ready_to_load const ready;
+	auto &session{game_session::get()};
+	auto &client{session.join()};
+	REQUIRE(session.gets_frames(client));
+
+	network::frame_info frame;
+	frame.render_dt = 0.02;
+	frame.dt = 0.25;
+	frame.sync = 7.0;
+	for (std::uint32_t recipient{0}; recipient < 20; ++recipient) {
+		command_data command{};
+		command.command = user_command::aidriverenable;
+		command.payload = std::format("a payload long enough to be kept on the heap, of the recipient {}", recipient);
+		frame.commands[recipient].push_back(command);
+	}
+	session.server->push_delta(frame);
+
+	// the frames come one by one, as the client gets through them
+	command_queue::commands_map commands;
+	double sync{0.0};
+	CHECK(session.until([&] {
+		session.push_frame();
+		auto const [dt, framesync, framecommands]{client.get_next_delta(1)};
+		if (framecommands.empty())
+			return false;
+		CHECK(dt == doctest::Approx(0.25));
+		sync = framesync;
+		commands = framecommands;
+		return true;
+	}));
+	CHECK(sync == doctest::Approx(7.0));
+	REQUIRE(commands.size() == 20);
+	for (auto const &[recipient, sequence] : commands) {
+		REQUIRE(sequence.size() == 1);
+		CHECK(sequence.front().payload.ends_with(std::format(" {}", recipient)));
+	}
+}
+
 TEST_CASE("network tcp: a key pressed while the client still connects doesn't cost it the connection") {
 	ready_to_load const ready;
 	auto &session{game_session::get()};

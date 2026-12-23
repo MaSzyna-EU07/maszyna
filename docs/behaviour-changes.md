@@ -228,7 +228,8 @@ existing data.
   hello, or with a parameter which isn't a finite number, are passed over. A client of another version of the protocol,
   one coming before the server has its scenery or one saying hello twice is disconnected, with the reason in the
   server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
-  Notices: players of networked sessions, and authors of programs which connect to `network.server`. Needs: nothing.
+  A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
+  programs which connect to `network.server`. Needs: nothing.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
