@@ -148,12 +148,12 @@ std::string unit_number(station::unit const &Unit, std::string_view const Stem, 
 
 // the number of the station track a circuit is named after: bpd_it5b of track 5; empty for the other names, bpd_ita of the
 // circuit before the entry signal A among them
-std::string track_of(std::string const &Name, std::string const &Stem)
+std::string track_of(std::string_view const Name, std::string const &Stem)
 {
 	auto const head{Stem + "it"};
 	if (Stem.empty() || Name.size() <= head.size() || Name.compare(0, head.size(), head) != 0)
 		return {};
-	auto number{Name.substr(head.size())};
+	std::string number{Name.substr(head.size())};
 	if (std::ranges::none_of(number, [](char const Letter) { return std::isdigit(static_cast<unsigned char>(Letter)) != 0; }))
 		return {};
 	if (number.size() > 1 && std::isalpha(static_cast<unsigned char>(number.back())) && std::isdigit(static_cast<unsigned char>(number[number.size() - 2])))
@@ -162,7 +162,7 @@ std::string track_of(std::string const &Name, std::string const &Stem)
 }
 
 // the circuit between an entry signal and the station: bpd_ita
-bool entry_circuit(std::string const &Name, std::string const &Stem)
+bool entry_circuit(std::string_view const Name, std::string const &Stem)
 {
 	auto const head{Stem + "it"};
 	return false == Stem.empty() && Name.size() > head.size() && Name.compare(0, head.size(), head) == 0 &&
@@ -170,7 +170,7 @@ bool entry_circuit(std::string const &Name, std::string const &Stem)
 }
 
 // the name of a signal as its plate and the schematic show it: bpd_tm3 as Tm3, bpd_f1 as F1
-std::string signal_shown(std::string const &Name, std::string const &Stem)
+std::string signal_shown(std::string const &Name, std::string_view const Stem)
 {
 	auto text{false == Stem.empty() && Name.size() > Stem.size() && ToLower(Name).compare(0, Stem.size(), Stem) == 0 ? Name.substr(Stem.size()) : Name};
 	std::ranges::transform(text, text.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
@@ -218,7 +218,7 @@ template <typename Record_> std::string anchor_of(Record_ const &Entry)
 }
 
 // the name without the code of the station: bpd_4 as 4
-std::string without_stem(std::string const &Name, std::string const &Stem)
+std::string without_stem(std::string const &Name, std::string_view const Stem)
 {
 	return false == Stem.empty() && Name.size() > Stem.size() && Name.compare(0, Stem.size(), Stem) == 0 ? Name.substr(Stem.size()) : Name;
 }
@@ -603,9 +603,9 @@ struct shp_trigger
 	glm::dvec3 way{0.0, 0.0, 1.0};
 };
 
-bool shp_event(std::string const &Name)
+bool shp_event(std::string_view const Name)
 {
-	return Name.size() > 4 && ToLower(Name.substr(Name.size() - 4)) == "_shp";
+	return Name.size() > 4 && ToLower(std::string{Name.substr(Name.size() - 4)}) == "_shp";
 }
 
 // the event of a list of the track, the point and the way the trains run into it
@@ -829,7 +829,7 @@ struct disc_check
 
 // Mains: for each route of the disc the semaphore described with its arms it leads to, none for the other routes. File: the template
 // of the disc, Template: its head, none when it isn't among the scanned
-disc_check check_disc(std::vector<signal_head> const &Heads, std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> const &By_file, std::vector<signal_head const *> const &Mains, signal_head const *Template, std::string const &File, std::string const &Mount)
+disc_check check_disc(std::vector<signal_head> const &Heads, std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> const &By_file, std::vector<signal_head const *> const &Mains, signal_head const *Template, std::string_view const File, std::string const &Mount)
 {
 	disc_check result;
 	auto const described{Template != nullptr && false == Template->repeats.empty()};
@@ -4173,7 +4173,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 	}
 	// the block sections their controls switch, the tracks gone
 	auto const circuits{circuits_named()};
-	for (auto const &control : m_templates.standing_templates([](std::string const &File) { return File == kControl; }))
+	for (auto const &control : m_templates.standing_templates([](std::string_view const File) { return File == kControl; }))
 		if (false == control.values.empty() && false == circuits.contains(ToLower(control.values[0])) && by_open(control.location))
 			m_problems.emplace_back(format(STR_C("Block section %s has no track"), control.values[0].c_str()), control.location);
 }
@@ -7026,7 +7026,7 @@ void srk_tool::selftest_shp()
 	for (auto const &head : m_heads)
 		if (head.shp >= 0.0)
 			WriteLog(format("SELFTEST srkshp %s %s wanted %.0f found %.0f", head.name.c_str(), head.kind.c_str(), head.shp, head.shp_found));
-	for (auto const &include : m_templates.standing_templates([](std::string const &File) { return File == kResonator; }))
+	for (auto const &include : m_templates.standing_templates([](std::string_view const File) { return File == kResonator; }))
 		WriteLog(format("SELFTEST srkshp resonator %s at %.2f %.2f %.2f yaw %.1f", include.values.empty() ? "-" : include.values.front().c_str(), include.location.x, include.location.y, include.location.z, include.yaw));
 }
 

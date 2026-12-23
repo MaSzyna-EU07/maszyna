@@ -29,7 +29,7 @@ http://mozilla.org/MPL/2.0/.
 // a crossing left out where its type says it
 std::string switch_name_translated(std::string Title)
 {
-	auto const replace = [&](std::string const &From, std::string const &To) {
+	auto const replace = [&Title](std::string_view const From, std::string_view const To) {
 		for (auto at{Title.find(From)}; at != std::string::npos; at = Title.find(From, at + To.size()))
 			Title.replace(at, From.size(), To);
 	};
