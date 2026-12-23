@@ -952,8 +952,9 @@ bool lineEndBetween(std::string_view const text, std::size_t const from, std::si
 // the words the loader passes over that go into comments, each run of them on a line its first word, where "// " goes in
 class PieceScan {
 public:
-	PieceScan(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options)
-	    : m_text{text}, m_file{file}, m_pieces{pieces}, m_options{options} {}
+	PieceScan(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options,
+	          std::vector<std::pair<std::size_t, std::size_t>> *const places)
+	    : m_text{text}, m_file{file}, m_pieces{pieces}, m_options{options}, m_places{places} {}
 
 	void Run() {
 		Tokens tokens{m_text};
@@ -984,6 +985,8 @@ private:
 	std::string_view m_file;
 	std::vector<Piece> &m_pieces;
 	ScanOptions m_options;
+	// where each piece is in the text, where it is asked for (RecordPieces())
+	std::vector<std::pair<std::size_t, std::size_t>> *m_places;
 	std::size_t m_from{0};
 	std::size_t m_last{0};
 	// the places where "// " goes in, and the end of the last word of the run of words passed over that is open: its line may still
@@ -1010,10 +1013,15 @@ private:
 	void addText(std::size_t const begin, std::size_t const end) {
 		if (end <= begin)
 			return;
-		if (false == m_pieces.empty() && false == m_pieces.back().record.has_value() && false == m_pieces.back().instance.has_value())
+		if (false == m_pieces.empty() && false == m_pieces.back().record.has_value() && false == m_pieces.back().instance.has_value()) {
 			m_pieces.back().text += passage(begin, end);
-		else
-			m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+			if (m_places != nullptr)
+				m_places->back().second = end;
+			return;
+		}
+		m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+		if (m_places != nullptr)
+			m_places->emplace_back(begin, end);
 	}
 
 	// a word the loader passes over goes into a comment where it is the first on its line, or follows another such word there: true then
@@ -1100,14 +1108,18 @@ private:
 		noteDropped(std::move(notes), replaced.size());
 		addText(m_from, m_last);
 		m_pieces.push_back({{}, std::nullopt, std::move(record), std::move(lineEnds)});
+		if (m_places != nullptr)
+			m_places->emplace_back(m_last, found.end);
 		m_from = found.end;
 		m_last = found.end;
 	}
 };
 
 // the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {}) {
-	PieceScan{text, file, pieces, options}.Run();
+// Places: given, where each piece is in the text (RecordPieces())
+void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {},
+                  std::vector<std::pair<std::size_t, std::size_t>> *const places = nullptr) {
+	PieceScan{text, file, pieces, options, places}.Run();
 }
 
 } // namespace
@@ -1538,6 +1550,18 @@ std::vector<Piece> RecordPieces(std::string_view const text, std::string_view co
 	recordPieces(text, file, pieces, {true, end == TextEnd::file, start == TextStart::file});
 	if (pieces.empty())
 		pieces.emplace_back();
+	return pieces;
+}
+
+std::vector<Piece> RecordPieces(std::string_view const text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view const file) {
+	std::vector<Piece> pieces;
+	places.clear();
+	// the text as it is, without the words passed over put into comments, so that the places are those of the text
+	recordPieces(text, file, pieces, {}, &places);
+	if (pieces.empty()) {
+		pieces.emplace_back();
+		places.emplace_back(0, 0);
+	}
 	return pieces;
 }
 

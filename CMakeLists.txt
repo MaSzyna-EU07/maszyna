@@ -1201,6 +1201,7 @@ set(CORE_SOURCES
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
 "world/worldsourceprefab.cpp"
+"world/worldsourceprefabrecords.cpp"
 # and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
 "world/worldsourcerecord.cpp"
 "world/worldsourceevents.cpp"
@@ -1864,6 +1865,11 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packageevents.cpp"
 	"tools/package/packagedocumentevents.cpp"
 	"tools/package/packageeventview.cpp"
+	# the records of a package (world/worldsourcerecord.h) in a form made of the schemas of their types, and its prefabs
+	"tools/package/packagerecords.cpp"
+	"tools/package/packagerecordview.cpp"
+	"tools/package/packageprefabs.cpp"
+	"tools/package/packageprefabview.cpp"
 	"tools/package/eventstubs.cpp"
 	# the profiles of the rails, shown with a preview of their outline
 	"tools/package/packageprofileview.cpp"

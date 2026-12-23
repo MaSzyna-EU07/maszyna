@@ -340,6 +340,10 @@ enum class TextStart : std::uint8_t { part, file };
 // after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
 // file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
+// the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
+// their order): of a record from the start of its lead to past
+// the last word of its statement, so that an editor of the text finds its statements as the scan found them
+std::vector<Piece> RecordPieces(std::string_view text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view file = {});
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 
