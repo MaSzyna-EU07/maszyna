@@ -306,18 +306,19 @@ void add_placement_entries(std::vector<entry> &Entries, tiff const &Tiff)
 	bool const little{Tiff.little};
 	switch (Tiff.placed)
 	{
-	case tiff::placement::tie_point:
+		using enum tiff::placement;
+	case tie_point:
 		add_reals(Entries, little, 33550, {Tiff.step, Tiff.step, 0.0});
 		if (false == Tiff.scale_only)
 			add_reals(Entries, little, 33922, {static_cast<double>(Tiff.tie_column), static_cast<double>(Tiff.tie_row), 0.0, Tiff.x, Tiff.y, 0.0});
 		break;
-	case tiff::placement::matrix:
+	case matrix:
 		if (Tiff.short_matrix)
 			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x});
 		else
 			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x, 0.0, Tiff.flipped ? Tiff.step : -Tiff.step, 0.0, Tiff.y, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0});
 		break;
-	case tiff::placement::none:
+	case none:
 		break;
 	}
 }

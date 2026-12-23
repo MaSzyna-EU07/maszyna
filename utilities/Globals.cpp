@@ -1125,15 +1125,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     {
         std::string mode;
         ParseOne(Parser, mode, 1, false);
-        WeatherMode = weather_mode::scenery;
+        using enum weather_mode;
+        WeatherMode = scenery;
         if (mode == "manual")
-            WeatherMode = weather_mode::manual;
+            WeatherMode = manual;
         else if (mode == "auto")
-            WeatherMode = weather_mode::automatic;
+            WeatherMode = automatic;
         else if (mode == "preset")
-            WeatherMode = weather_mode::preset;
+            WeatherMode = preset;
         else if (mode == "live")
-            WeatherMode = weather_mode::live;
+            WeatherMode = live;
         return true;
     }
 
@@ -1619,12 +1620,13 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         // off, scenery: the buckles of the scenery and its events, auto: also by the temperature of the rails
         std::string mode;
         ParseOne(Parser, mode, 1);
+        using enum track_buckling_mode;
         if (mode == "off" || mode == "no")
-            track_buckling = track_buckling_mode::off;
+            track_buckling = off;
         else if (mode == "auto")
-            track_buckling = track_buckling_mode::automatic;
+            track_buckling = automatic;
         else
-            track_buckling = track_buckling_mode::scenery;
+            track_buckling = scenery;
         return true;
     }
 
