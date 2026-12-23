@@ -386,6 +386,23 @@ struct manifest_data
 
 string_map<manifest_data> manifests;
 
+// the hash of an entry of the manifest, written in hex; none if it isn't valid
+std::optional<std::uint64_t> manifest_hash(std::string const &Text)
+{
+	try
+	{
+		return std::stoull(Text, nullptr, 16);
+	}
+	catch (std::invalid_argument const &)
+	{
+		return std::nullopt;
+	}
+	catch (std::out_of_range const &)
+	{
+		return std::nullopt;
+	}
+}
+
 manifest_data const &manifest_of(std::string const &Directory)
 {
 	auto &manifest{manifests[Directory]};
@@ -418,17 +435,11 @@ manifest_data const &manifest_of(std::string const &Directory)
 		std::string hash;
 		if (stream >> binary >> source >> hash)
 		{
-			try
+			// an entry without a valid hash is left out of the manifest
+			auto &sources{manifest.entries[binary]};
+			if (auto const value{manifest_hash(hash)}; value.has_value())
 			{
-				manifest.entries[binary].emplace_back(source, std::stoull(hash, nullptr, 16));
-			}
-			catch (std::invalid_argument const &)
-			{
-				// an entry without a valid hash is left out of the manifest
-			}
-			catch (std::out_of_range const &)
-			{
-				// an entry without a valid hash is left out of the manifest
+				sources.emplace_back(source, *value);
 			}
 		}
 	}
@@ -821,11 +832,11 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 		}
 		catch (std::invalid_argument const &)
 		{
-			// not a number: the value stays as it was written
+			return Value; // not a number: the value stays as it was written
 		}
 		catch (std::out_of_range const &)
 		{
-			// too large for a double: the value stays as it was written
+			return Value; // too large for a double: the value stays as it was written
 		}
 		return Value;
 	};

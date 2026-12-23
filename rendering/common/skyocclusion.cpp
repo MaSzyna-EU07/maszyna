@@ -111,15 +111,13 @@ double wrap(double const Value, double const Size)
 
 std::uint64_t hash_mix(std::uint64_t Hash, std::uint64_t const Value)
 {
-	Hash ^= Value + 0x9e3779b97f4a7c15ull + (Hash << 6) + (Hash >> 2);
+	Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
 	return Hash;
 }
 
 std::uint64_t hash_mix_double(std::uint64_t Hash, double const Value)
 {
-	std::uint64_t bits;
-	std::memcpy(&bits, &Value, sizeof(bits));
-	return hash_mix(Hash, bits);
+	return hash_mix(Hash, std::bit_cast<std::uint64_t>(Value));
 }
 
 // the share of the sky of an elevation band, from the tangents of its ends: the share of the solid angle of the hemisphere, not
@@ -450,9 +448,9 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 	std::vector<TTrack const *> paths;
 	auto const &found{Region->sections(FromMap(center), static_cast<float>(Tilesize * 0.75 + Reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
-		for (auto &cell : section->m_cells)
+		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
 			auto const centre{ToMap(area.center)};
@@ -1179,7 +1177,7 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 				continue;
 			}
 			hash = hash_mix(hash, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(instance)) ^ static_cast<std::uint64_t>(instance->visible() ? 1 : 0));
-			auto const location{instance->location()};
+			auto const &location{instance->location()};
 			hash = hash_mix_double(hash, location.x);
 			hash = hash_mix_double(hash, location.y);
 			hash = hash_mix_double(hash, location.z);
@@ -1300,9 +1298,9 @@ void sky_occlusion::gather_triangle(gather_bounds const &Bounds, glm::dvec3 cons
 		down = (faceNormal.y < 0.f);
 	else
 		down = (geometric.y < 0.f);
-	Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
-	                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
-	                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
+	Triangles.emplace_back(glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
+	                       glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
+	                       glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down);
 }
 
 bool sky_occlusion::gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const
@@ -1527,9 +1525,9 @@ void sky_occlusion::gather_part(TSubModel const &Part, glm::dmat4 const &Transfo
 		glm::vec3 const faceNormal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 		auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
 		auto const down{std::abs(faceNormal.y) > 0.1f ? (faceNormal.y < 0.f) : (geometric.y < 0.f)};
-		Triangles.push_back(triangle{glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down});
+		Triangles.emplace_back(glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down);
 	}
 }
 

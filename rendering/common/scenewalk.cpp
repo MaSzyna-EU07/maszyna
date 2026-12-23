@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <chrono>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -109,7 +110,7 @@ bool is_listed_glow(std::string_view const Name, std::string_view const List)
 }
 
 // adds to the queue the sections of the region on the grid of rows and columns around the camera, the ones the camera sees
-void queue_grid_sections(scene::basic_region &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
+void queue_grid_sections(scene::basic_region const &Region, opengl_camera const &Camera, float const Range, std::vector<scene::basic_section *> &Queue)
 {
 	auto const square{scene::WalkSquare(glm::vec3{Camera.position()}, Range, scene::EU07_SECTIONSIZE, scene::EU07_REGIONSIDESECTIONCOUNT)};
 	for (int row = square.rowFirst; row <= square.rowLast; ++row)
@@ -155,7 +156,7 @@ float lit_emission(TSubModel const &Submodel)
 // the sections of the square around the camera's section Centre (column, row of the scenery) that the far terrain leaves out: those
 // queued to be drawn, and those the side planes of the view leave out (Visible), whose ground isn't seen anyway. it draws in the rest
 template <typename Visible_>
-scene::height_layer::DrawnSections leftOutSections(scene::basic_region const &Region, std::vector<scene::basic_section *> const &Queue, glm::ivec2 const Centre, int const Reach,
+scene::height_layer::DrawnSections leftOutSections(scene::basic_region const &Region, std::span<scene::basic_section *const> const Queue, glm::ivec2 const Centre, int const Reach,
                                                    Visible_ const &Visible)
 {
 	scene::height_layer::DrawnSections sections{glm::dvec2{Centre - Reach} * static_cast<double>(scene::EU07_SECTIONSIZE), 2 * Reach + 1, static_cast<double>(scene::EU07_SECTIONSIZE)};
@@ -301,7 +302,7 @@ bool scene_walk::Render_interior( bool const Alpha ) {
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &[walkeddistance, walkedvehicle] : dynamics ) {
+    for( auto const &[walkeddistance, walkedvehicle] : dynamics ) {
         Render_lowpoly( walkedvehicle, walkeddistance, true, Alpha );
     }
 
@@ -1642,7 +1643,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
 
 		Model->Root->fSquareDist = m_instance_banddistances[ band ]; // shared global, used by submodel LOD
-		Model->Root->ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
+		TSubModel::ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
@@ -1685,7 +1686,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 
 	// distance gate -- compare against Globals.SleeperDistance squared to avoid the sqrt
 	auto const camerapos = m_renderpass.pass_camera.position();
-	auto const trackpos  = Track->location();
+	auto const &trackpos = Track->location();
 	auto const distsq    = glm::length2( trackpos - camerapos );
 	if( auto const cutoffsq  = static_cast<double>( Global.SleeperDistance ) * static_cast<double>( Global.SleeperDistance ); distsq > cutoffsq ) { return; }
 
@@ -1814,7 +1815,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		Model->Root->fSquareDist = band_distancesquared;
 		auto alpha = ( has_skin ? sleeper_material.textures_alpha : 0x30300030 );
 		alpha ^= 0x0F0F000F;
-		Model->Root->ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
+		TSubModel::ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		Render( Model->Root );
@@ -1901,10 +1902,10 @@ void scene_walk::Render_Timbers( scene::basic_cell::path_sequence::const_iterato
 			}
 			continue;
 		}
-		auto const fastened = ( trackdistance < fasteningrange + track->radius() );
 		// the nearest at once, the others while the frame has the time, the cells nearest coming first; till then a track draws
 		// what it had
-		if( ( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) )
+		if( auto const fastened = ( trackdistance < fasteningrange + track->radius() );
+			( track->m_sleepers3d.dirty || ( fastened && false == track->m_sleepers3d.fastened ) )
 		 && ( trackdistance < track_sleepers::lay_near + track->radius() || m_timberlaying < track_sleepers::lay_budget ) ) {
 			// laid by one walk at a time (walk_sync)
 			gfx::walk_sync::change change;
@@ -2033,7 +2034,7 @@ void scene_walk::Flush_Timbers()
 			m_current_instance_base = bucket.first;
 			// inside the range of the level of detail the beams are at
 			model->Root->fSquareDist = ( bucket.part >= 0 ? 0.f : bucket.band + 1.f );
-			model->Root->ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
+			TSubModel::ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
 			model->Root->pRoot = model;
 			Render( model->Root );
 			m_current_instance_count = 0;
@@ -3089,7 +3090,7 @@ void scene_walk::Render(TMemCell *Memcell)
 	::glPopMatrix();
 }
 
-void scene_walk::Render_Alpha(scene::basic_region *Region)
+void scene_walk::Render_Alpha(scene::basic_region *)
 {
 
 	// sort the nodes based on their distance to viewer
@@ -3769,7 +3770,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			// TODO: separate instance data from reusable geometry
 			auto const &modelview = OpenGLMatrices.data(GL_MODELVIEW);
 			auto lightcenter = modelview * glm::mix(glm::vec4(0.f, 0.f, -0.05f, 1.f), glm::vec4(0.f, 0.f, -0.25f, 1.f),
-			                                           static_cast<float>(TSubModel::fSquareDist / Submodel->fSquareMaxDist)); // pozycja punktu świecącego względem kamery
+			                                           TSubModel::fSquareDist / Submodel->fSquareMaxDist); // pozycja punktu świecącego względem kamery
 			if (Submodel->fLightRadius > 0.f)
 			{
 				// the light shines from the surface of its sphere: the point is seen on the side of it towards the camera, out of

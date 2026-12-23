@@ -232,7 +232,7 @@ void windscreen_water::build(TModel3d &Cab)
 			}
 		}
 		auto const material{Submodel->m_material};
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::find(m_cabmaterials.begin(), m_cabmaterials.end(), material) == m_cabmaterials.end()))
+		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(m_cabmaterials, material) == m_cabmaterials.end()))
 			m_cabmaterials.push_back(material);
 		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && std::ranges::none_of(m_kinds, [material](auto const &Kind) { return Kind.first == material; }))
 		{
@@ -240,7 +240,7 @@ void windscreen_water::build(TModel3d &Cab)
 			if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
 				m_kinds.emplace_back(material, glass_kind(opengl));
 		}
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::find(materials.begin(), materials.end(), material) == materials.end()) && is_glass(m_host.material(material)))
+		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(materials, material) == materials.end()) && is_glass(m_host.material(material)))
 		{
 			materials.push_back(material);
 		}
@@ -260,7 +260,7 @@ void windscreen_water::build(TModel3d &Cab)
 	for (auto const material : materials)
 	{
 		std::vector axes(texels * 2, glm::vec4{0.f});
-		VisitSubmodels(root, [this, material, &inside, &axes](TSubModel *Submodel) { rasterize(Submodel, material, inside, axes); });
+		VisitSubmodels(root, [this, material, &inside, &axes](TSubModel const *Submodel) { rasterize(Submodel, material, inside, axes); });
 		auto &glass{m_glasses[m_glasscount]};
 		glass = windscreen_water::glass{};
 		glass.material = material;
