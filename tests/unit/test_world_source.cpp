@@ -89,6 +89,18 @@ world_source::statement_surroundings surroundings_of(std::vector<std::string> co
 	return result;
 }
 
+// the folder of the sceneries while it lives, as the game has it: the includes of the terrain files are named from there
+class sceneries_in {
+public:
+	explicit sceneries_in(std::string const &Folder) { Global.asCurrentSceneryPath = Folder; }
+	~sceneries_in() { Global.asCurrentSceneryPath = m_before; }
+	sceneries_in(sceneries_in const &) = delete;
+	sceneries_in &operator=(sceneries_in const &) = delete;
+
+private:
+	std::string m_before{Global.asCurrentSceneryPath};
+};
+
 // a statement of the small grammar of the test: a transformation, a terrain directive, or a node read up to its end keyword. Folder:
 // that of the scenario, which the terrain files are named in. returns what it made of the surroundings
 world_source::statement_surroundings read_statement(cParser &Input, std::string const &Keyword, std::string_view const Folder, transformations &Location, std::vector<std::string> &Transcript) {
@@ -1247,6 +1259,7 @@ TEST_CASE("a terrain directive of a map, whose text terrain file the loader incl
 	// package ("the file \"\" can't be read", braniewo_szeroki.scn with l204/l204_teren.scm). the directive is copied, and read from
 	// the package it brings the include again. a directive of the scenario itself doesn't begin a run
 	test::scratch_folder const folder{"world_source_terrain"};
+	sceneries_in const sceneries{folder.path()};
 	folder.write("main.scn",
 		"include map/t.scm end\n"
 		"terrain map/lake.txtf endterrain\n"
@@ -1836,6 +1849,7 @@ public:
 
 TEST_CASE("the files a scenery reads as files go into stored files, and with its packages it loads with no file but the scenario") {
 	test::scratch_folder const folder{"world_source_stored"};
+	sceneries_in const sceneries{folder.path()};
 	write_binary_scenery(folder);
 	// a template which includes another, and a text terrain file of a map
 	folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\ninclude tpl/base.inc (p1)_base end\n");

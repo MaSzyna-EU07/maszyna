@@ -174,6 +174,9 @@ TEST_CASE("data paths: a path a thread without a log rejected is told of when th
 	SetLogMuted(true);
 	CHECK_FALSE(DataPathAllowed(path));
 	SetLogMuted(false);
+	// the log of the tests keeps the lines a recording takes in the game: only those which come after it count
+	auto const lines{[&log] { return logged(log.lines(), "eu07_unit_test_ahead\" leads outside"); }};
+	CHECK(lines() == 0);
 	{
 		std::vector<RecordedLog> discarded;
 		LogRecording const recording{&discarded};
@@ -181,9 +184,11 @@ TEST_CASE("data paths: a path a thread without a log rejected is told of when th
 		CHECK_FALSE(DataPathAllowed(path));
 		cParser::ReadAhead(false);
 	}
+	auto const ahead{lines()};
 	CHECK_FALSE(DataPathAllowed(path));
+	CHECK(lines() == ahead + 1);
 	CHECK_FALSE(DataPathAllowed(path));
-	CHECK(logged(log.lines(), "eu07_unit_test_ahead\" leads outside") == 1);
+	CHECK(lines() == ahead + 1);
 }
 
 TEST_CASE("data paths: an include leading out of the folder of the simulator isn't opened") {
