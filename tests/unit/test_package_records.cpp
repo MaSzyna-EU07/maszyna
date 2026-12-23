@@ -368,7 +368,9 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	CHECK(name != info.name);
 
 	REQUIRE(document.RepointInstance(1, name) == "");
+	// the save reads the package again first (forgetting what was noted): the definition pointed to stays named
 	REQUIRE(document.Save() == "");
+	world_source_prefab::Forget();
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
 	CHECK(read.runs[0].text == std::format("include tpl/cell.inc cell_x hello end\ninclude tpl/cell~{:016x}.inc cell_y bye end\n", name));
@@ -377,6 +379,10 @@ TEST_CASE("an edited definition of a template is stored under its own name, and 
 	REQUIRE(uses.size() == 2);
 	CHECK(uses[1].file == std::format("tpl/cell~{:016x}.inc", name));
 	CHECK(uses[1].parameters == std::vector<std::string>{"cell_y", "bye"});
+	package_tool::Document again;
+	REQUIRE(again.Open(path / "package.eu07") == "");
+	REQUIRE(again.Prefabs().Instances().size() == 2);
+	CHECK(again.Prefabs().Template(again.Prefabs().Instances()[1].file).name == name);
 	world_source_prefab::Forget();
 
 	world_source::package text;
