@@ -1389,7 +1389,8 @@ std::vector<road_node *> editor_road::chain(road_node &Road)
 	// a piece which gains or loses lanes is where a road of one layout ends and one of another begins
 	if (Road.definition().changing())
 		return result;
-	for (std::size_t idx = 0; idx < result.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < result.size())
 	{
 		for (auto const atend : {false, true})
 		{
@@ -1398,6 +1399,7 @@ std::vector<road_node *> editor_road::chain(road_node &Road)
 			if (next.size() == 1 && false == next.front()->definition().changing())
 				add_unique(result, next.front());
 		}
+		++idx;
 	}
 	return result;
 }

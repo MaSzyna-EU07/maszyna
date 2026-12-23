@@ -2460,10 +2460,12 @@ class LayoutMaker
 		auto const step{std::max(0.5, radius * glm::radians(2.0))};
 		double low{0.0};
 		double high{-1.0};
-		for (int k = 1; k * step < 2.0 * kPi * radius && high < 0.0; ++k)
+		int k{1};
+		while (k * step < 2.0 * kPi * radius && high < 0.0)
 		{
 			auto const arc{k * step};
 			(miss(arc)[0] <= 0.0 ? high : low) = arc;
+			++k;
 		}
 		if (high < 0.0)
 			return std::nullopt;

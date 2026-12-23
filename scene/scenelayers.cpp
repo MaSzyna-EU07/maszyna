@@ -596,13 +596,15 @@ std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_
 bool node_layers::is_descendant(layer_handle Layer, layer_handle const Ancestor) const
 {
 	// NOTE: content of a merged layer, includes of other files among it, belongs to the layer it was merged into
-	for (auto hops = 0; hops < 64 && valid(Layer); ++hops)
+	auto hops{0};
+	while (hops < 64 && valid(Layer))
 	{
 		Layer = resolve(layer(Layer).parent);
 		if (Layer == Ancestor)
 		{
 			return true;
 		}
+		++hops;
 	}
 	return false;
 }

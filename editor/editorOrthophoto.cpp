@@ -806,21 +806,24 @@ std::string entityText(std::string const &Entity)
 std::string xml_text(std::string const &Text)
 {
 	std::string out;
-	for (std::size_t i = 0; i < Text.size(); ++i)
+	std::size_t i{0};
+	while (i < Text.size())
 	{
 		if (Text[i] != '&')
 		{
 			out += Text[i];
+			++i;
 			continue;
 		}
 		auto const end{Text.find(';', i)};
 		if (end == std::string::npos)
 		{
 			out += Text[i];
+			++i;
 			continue;
 		}
 		out += entityText(Text.substr(i + 1, end - i - 1));
-		i = end;
+		i = end + 1;
 	}
 	// the blanks at the ends of the text dropped
 	auto const first{out.find_first_not_of(" \t\r\n")};
@@ -879,8 +882,12 @@ editor_orthophoto::service_info editor_orthophoto::describe(std::string const &S
 	auto read{false};
 	stop_check const stopping{Stop ? Stop : stop_check{[]() { return false; }}};
 	thread_local http_client client;
-	for (int attempt = 0; attempt < 3 && false == read && false == stopping(); ++attempt)
+	int attempt{0};
+	while (attempt < 3 && false == read && false == stopping())
+	{
 		read = client.get(url, data, info.error, stopping);
+		++attempt;
+	}
 	if (false == read)
 		return info;
 	info.error.clear();
@@ -1685,15 +1692,12 @@ void editor_orthophoto::remove_shape(tile &Tile) const
 	if (m_region == simulation::Region)
 	{
 		auto &shapes = (Tile.cell != nullptr ? Tile.cell->m_shapestranslucent : Tile.section->m_shapes);
-		for (auto it = shapes.begin(); it != shapes.end(); ++it)
-		{
-			auto const &geometry = it->data().geometry;
-			if (geometry.bank == Tile.geometry.bank && geometry.chunk == Tile.geometry.chunk)
-			{
-				shapes.erase(it);
-				break;
-			}
-		}
+		auto const found = std::ranges::find_if(shapes, [&Tile](scene::shape_node const &Shape) {
+			auto const &geometry = Shape.data().geometry;
+			return geometry.bank == Tile.geometry.bank && geometry.chunk == Tile.geometry.chunk;
+		});
+		if (found != shapes.end())
+			shapes.erase(found);
 	}
 	Tile.section = nullptr;
 	Tile.cell = nullptr;

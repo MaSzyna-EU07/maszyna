@@ -86,15 +86,19 @@ std::string encoded(std::string const &Text)
 std::string decoded(std::string const &Text)
 {
 	std::string out;
-	for (std::size_t i = 0; i < Text.size(); ++i)
+	std::size_t i{0};
+	while (i < Text.size())
 	{
 		if (Text[i] == '%' && i + 2 < Text.size() && std::isxdigit(static_cast<unsigned char>(Text[i + 1])) && std::isxdigit(static_cast<unsigned char>(Text[i + 2])))
 		{
 			out += static_cast<char>(std::strtoul(Text.substr(i + 1, 2).c_str(), nullptr, 16));
-			i += 2;
+			i += 3;
 		}
 		else
+		{
 			out += Text[i];
+			++i;
+		}
 	}
 	return out;
 }

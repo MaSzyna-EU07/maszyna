@@ -3402,9 +3402,11 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
         }
         shape.m_data.area.center /= shape.m_data.vertices.size();
         // trim the shape if needed. trimmed parts will be added to list as separate nodes
-        for( std::size_t index = 0; index < shapes.size(); ++index ) {
-            while( true == RaTriangleDivider( shapes[ index ], shapes, flat ) ) {
-                ; // all work is done during expression check
+        // a part just trimmed is checked again before the next one
+        std::size_t index { 0 };
+        while( index < shapes.size() ) {
+            if( false == RaTriangleDivider( shapes[ index ], shapes, flat ) ) {
+                ++index;
             }
         }
         if( prefab && ( false == moved ) && ( shapes.size() == 1 ) ) {
