@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/georeference.h"
 #include "simulation/simulationtest.h"
 #include "simulation/includedsbt.h"
+#include "scene/nodewords.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
@@ -3687,7 +3688,7 @@ recordModelFiles( cParser &Input, std::string const &Model ) {
 // the shape read, for the census of the prefabs: the root template instance it comes from, what it looks like and where the loader
 // puts it
 void
-noteShape( scene::prefab_census::Census &Census, cParser &Input, scene::scratch_data const &Scratchpad, scene::shape_node const &Shape ) {
+noteShape( scene::prefab_census::Census &Census, cParser::TemplateInstance const &Root, scene::scratch_data const &Scratchpad, scene::shape_node const &Shape ) {
 
     auto const &data { Shape.data() };
     scene::prefab_census::Look const look { GfxRenderer->Material( data.material )->GetName(), data.rangesquared_min, data.rangesquared_max, data.lighting.diffuse, data.lighting.ambient, data.lighting.specular };
@@ -3695,34 +3696,53 @@ noteShape( scene::prefab_census::Census &Census, cParser &Input, scene::scratch_
         ( Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : Scratchpad.location.offset.top() ),
         Scratchpad.location.rotation,
         ( Scratchpad.location.scale.empty() ? glm::vec3 { 1.f } : Scratchpad.location.scale.top() ) };
-    auto const instance { Input.RootTemplate() };
-    Census.Add( instance.number, instance.file, data.vertices, look, where );
+    Census.Add( Root.number, Root.file, data.vertices, look, where );
+}
+
+// whether the shapes of the file are left out: all of them come from the binary version of the file, or it holds the geometry of
+// the trackbeds of switches, which the simulator makes (a crude way to detect it)
+bool
+skipsShapes( scene::scratch_data const &Scratchpad, std::string_view const File ) {
+
+    return true == Scratchpad.binary.terrain
+        || ( true == Global.CreateSwitchTrackbeds
+          && File.size() >= 15
+          && File.starts_with( "scenery/zwr" )
+          && File.ends_with( ".inc" ) );
+}
+
+// puts the shape into the region: File, the file it is written in, Root, the template instance it comes from (none for a shape of a
+// record); the census of the prefabs counts it, if one is taken
+void
+placeTriangleShape( scene::shape_node Shape, scene::scratch_data &Scratchpad, std::string_view const File, cParser::TemplateInstance const &Root, scene::prefab_census::Census *Census ) {
+
+    ++Scratchpad.binary.geometry_imported;
+    if( Census != nullptr ) {
+        noteShape( *Census, Root, Scratchpad, Shape );
+    }
+    if( true == Global.editor_session ) {
+        Shape.source_file( scene::terrain_file::reference_of( std::string { File } ) );
+    }
+    if( true == Scratchpad.binary.terrain_heights ) {
+        // the height layer is made of the shapes of the terrain files (world.terrain.heights)
+        Shape.terrain( scene::height_layer::TerrainFile( File ) );
+    }
+    // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
+    Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Root.number != 0 );
+    simulation::Region->insert(
+        std::move( Shape ),
+        Scratchpad,
+        true );
+    Scratchpad.binary.templateShape = false;
 }
 
 // reads the shape of the node and puts it in the region; the census of the prefabs counts it, if one is taken
 void
 importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, material_handle &Material, scene::prefab_census::Census *Census ) {
 
-    ++Scratchpad.binary.geometry_imported;
     auto shape { scene::shape_node().import_from( Input, Nodedata ) };
     Material = shape.data().material;
-    if( Census != nullptr ) {
-        noteShape( *Census, Input, Scratchpad, shape );
-    }
-    if( true == Global.editor_session ) {
-        shape.source_file( scene::terrain_file::reference_of( Input.Name() ) );
-    }
-    if( true == Scratchpad.binary.terrain_heights ) {
-        // the height layer is made of the shapes of the terrain files (world.terrain.heights)
-        shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
-    }
-    // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
-    Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Input.RootTemplate().number != 0 );
-    simulation::Region->insert(
-        std::move( shape ),
-        Scratchpad,
-        true );
-    Scratchpad.binary.templateShape = false;
+    placeTriangleShape( std::move( shape ), Scratchpad, Input.Name(), Input.RootTemplate(), Census );
 }
 
 // reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
@@ -4064,14 +4084,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
           || nodedata.type == "triangle_strip"
           || nodedata.type == "triangle_fan" ) {
 
-        auto const skip {
-            // all shapes will be loaded from the binary version of the file
-            true == Scratchpad.binary.terrain
-            // crude way to detect fixed switch trackbed geometry
-         || ( true == Global.CreateSwitchTrackbeds
-           && Input.Name().size() >= 15
-           && Input.Name().starts_with("scenery/zwr")
-           && Input.Name().ends_with(".inc") ) };
+        auto const skip { skipsShapes( Scratchpad, Input.Name() ) };
 
         material_handle material { null_handle };
         if( false == skip ) {
@@ -4111,11 +4124,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         if( false == Scratchpad.binary.terrain ) {
 
-            ++Scratchpad.binary.geometry_imported;
-            simulation::Region->insert(
-                scene::lines_node().import_from(
-                    Input, nodedata ),
-                Scratchpad );
+            scene::node_words::LinesSource source;
+            scene::node_words::ReadLines( Input, source );
+            LoadLines( source, nodedata, Scratchpad, Input.Place( Input.Line() - 1 ) );
         }
         else {
             // all lines were already loaded from the binary version of the file
@@ -4789,7 +4800,12 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 	{
 		files.emplace_back(token);
 	}
+	LoadTerrain(files, Scratchpad, &Input);
+}
 
+void
+state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scratch_data &Scratchpad, cParser *Input)
+{
 	if (Global.test.skip_assets())
 	{
 		// a test run without the assets (test.noassets) has no terrain: neither the files nor what they'd make are loaded
@@ -4803,9 +4819,9 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 	std::string includes; // terrain files to be read as text, in the order the directive names them
 	for (auto const &file : files)
 	{
-		if (file.ends_with(".txtf") || file.ends_with(".btf"))
+		if ((file.ends_with(".txtf") || file.ends_with(".btf")) && Input != nullptr)
 		{
-			include_terrain_file(file, includes, Scratchpad, Input);
+			include_terrain_file(file, includes, Scratchpad, *Input);
 		}
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
@@ -4815,17 +4831,20 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 			auto stem{file};
 			replace_slashes(stem);
 			erase_extension(stem);
-			Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
-			if (false == scene::region_bounded())
+			if (Input != nullptr)
 			{
-				Input.recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
+				Input->recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::region_file_extension()));
+				if (false == scene::region_bounded())
+				{
+					Input->recordFile(FileOnDisk(Global.asCurrentSceneryPath + stem + scene::classic_region_file_extension()));
+				}
 			}
-			include_binary_terrain(file, Scratchpad, Input.replaying());
+			include_binary_terrain(file, Scratchpad, Input != nullptr && Input->replaying());
 		}
 	}
 	if (false == includes.empty())
 	{
-		Input.injectString(includes);
+		Input->injectString(includes);
 	}
 }
 
@@ -4835,15 +4854,23 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	// heightmap terrain, kept in terrain/<name>/ of the simulator. format:
 	//   heightmap_terrain [name] endheightmap_terrain
 	// without the name the terrain is named after the scenery file. the chunks are loaded around the camera in every mode
-	std::string name;
+	std::vector<std::string> words;
 	while( true ) {
-		auto const token { Input.getToken<std::string>( false ) };
+		auto token { Input.getToken<std::string>( false ) };
 		if( token.empty() || token == "endheightmap_terrain" ) {
 			break;
 		}
-		if( name.empty() ) {
-			name = token;
-		}
+		words.emplace_back( std::move( token ) );
+	}
+	LoadHeightmapTerrain( words, Scratchpad, &Input );
+}
+
+void
+state_serializer::LoadHeightmapTerrain( std::vector<std::string> const &Words, scene::scratch_data &Scratchpad, cParser *Input )
+{
+	std::string name;
+	if( auto const first { std::ranges::find_if( Words, []( std::string const &Word ) { return false == Word.empty(); } ) }; first != Words.end() ) {
+		name = *first;
 	}
 	if( name.empty() ) {
 		name = Global.SceneryFile;
@@ -4859,14 +4886,43 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	}
 	else if( false == name.empty() ) {
 		EditorTerrain.open( name );
-		if( true == Scratchpad.binary.terrain_heights ) {
+		if( true == Scratchpad.binary.terrain_heights && Input != nullptr ) {
 			// the height layer is made of the packs too (world.terrain.heights), so a recorded tape follows their changes
-			Input.recordFile( EditorTerrain.directory() + "terrain.yaml" );
+			Input->recordFile( EditorTerrain.directory() + "terrain.yaml" );
 			for( auto const &pack : heightmapPacks() ) {
-				Input.recordFile( pack );
+				Input->recordFile( pack );
 			}
 		}
 	}
+}
+
+void
+state_serializer::LoadShape( scene::node_words::ShapeSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view const File )
+{
+    // the terrain and other static geometry, which a test run without the assets (test.noassets) leaves out
+    if( true == Global.test.skip_assets() ) { return; }
+    if( true == skipsShapes( Scratchpad, File ) ) {
+        if( true == Scratchpad.binary.terrain ) {
+            ++Scratchpad.binary.geometry_skipped;
+        }
+        return;
+    }
+    scene::shape_node shape;
+    shape.make( Source, Nodedata );
+    placeTriangleShape( std::move( shape ), Scratchpad, File, {}, prefabCensus );
+}
+
+void
+state_serializer::LoadLines( scene::node_words::LinesSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::string_view const Place )
+{
+    if( true == Global.test.skip_assets() ) { return; }
+    if( true == Scratchpad.binary.terrain ) {
+        // all lines were already loaded from the binary version of the file
+        ++Scratchpad.binary.geometry_skipped;
+        return;
+    }
+    ++Scratchpad.binary.geometry_imported;
+    simulation::Region->insert( scene::lines_node().make( Source, Nodedata, Place ), Scratchpad );
 }
 
 void
