@@ -677,7 +677,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 		if (height > place.crown + 0.02)
 			over.emplace_back(height - place.crown, place.position, name);
 		else if (off < -0.3)
-			under.emplace_back(finding{off, place.position, name});
+			under.emplace_back(off, place.position, name);
 	}
 	std::ranges::sort(offs);
 	auto const quantile = [&offs](double const Q) { return offs.empty() ? 0.0 : offs[static_cast<std::size_t>(Q * static_cast<double>(offs.size() - 1))]; };

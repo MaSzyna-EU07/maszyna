@@ -124,8 +124,8 @@ struct fit_check
 				auto const first{curve.first(T)};
 				return Sign * first.y / std::max(1e-6, std::hypot(first.x, first.z));
 			};
-			ends.emplace_back(joint_end{track, index, curve.point(0.0), grade_at(0.0, 1.0)});
-			ends.emplace_back(joint_end{track, index, curve.point(1.0), grade_at(1.0, -1.0)});
+			ends.emplace_back(track, index, curve.point(0.0), grade_at(0.0, 1.0));
+			ends.emplace_back(track, index, curve.point(1.0), grade_at(1.0, -1.0));
 			for (int tenth = 0; tenth < 10; ++tenth)
 				clearance(curve.point(0.05 + 0.1 * tenth), isswitch ? switch_low : track_low, isswitch ? switch_high : track_high);
 		}
@@ -263,8 +263,8 @@ void log_cants(std::string const &label, double const gauge)
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 			continue;
 		auto const &path{track->m_paths.front()};
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::start], path.rolls[0]});
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::end], -path.rolls[1]});
+		ends.emplace_back(track, path.points[segment_data::point::start], path.rolls[0]);
+		ends.emplace_back(track, path.points[segment_data::point::end], -path.rolls[1]);
 		auto const length{std::max(0.01, geometry::chord_length(path))};
 		if (auto const ramp{std::abs(mm(path.rolls[1]) - mm(path.rolls[0])) / length}; ramp > steepest)
 		{
