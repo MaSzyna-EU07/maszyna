@@ -2023,6 +2023,12 @@ of files of their own:
 - **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
   the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
   left out.
+- **Templates of tracks, spans and power sources.** As a definition of a prefab is read into records, the sentinel of a parameter
+  (`SlotOfWord()`) is a slot of a track, a span or a power source wherever their field takes one: a name, a texture, a real or an
+  integer, and a number of a path written as a text of parts (`-(p4)`). Where the record holds a choice or a flag (the environment,
+  `vis` of a track, visible of a span, the end of `rope2`, the mode of a power source), or among the words the game passes over, the
+  statement stays text with the reason. Of the templates of pctga with parameters, 10 tracks (none holding a parameter itself)
+  and 5 power sources become records, and no span is in them.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
