@@ -940,8 +940,7 @@ void TTrack::init_segments( bool const Initial ) {
         else if (iCategoryFlag & 2)
             if (m_material1 && fTexLength)
             { // dla drogi trzeba ustalić proporcje boków nawierzchni
-                auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) };
-                if( texture1.get_height() > 0 ) {
+                if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
                     fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
                 }
                 auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) };
@@ -4074,12 +4073,10 @@ TTrack::copy_adjacent_trackbed_material( TTrack const *Exclude ) {
     switch( eType ) {
         case tt_Normal: {
             // for regular tracks don't set the trackbed texture if we aren't sitting next to a part of a double slip
-            auto const hasadjacentswitch {
-                ( trPrev && trPrev->eType == tt_Switch )
-             || ( trNext && trNext->eType == tt_Switch ) };
-
-//            if( true == hasadjacentdoubleslip ) {
-            if( true == hasadjacentswitch ) {
+            if( auto const hasadjacentswitch {
+                    ( trPrev && trPrev->eType == tt_Switch )
+                 || ( trNext && trNext->eType == tt_Switch ) };
+                true == hasadjacentswitch ) {
                 adjacents.emplace_back( trPrev );
                 adjacents.emplace_back( trNext );
             }

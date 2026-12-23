@@ -495,8 +495,7 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 std::string MapStore::scenarioOnDisk() const {
 	if (std::error_code error; std::filesystem::exists(FileOnDisk(m_sceneryFolder + m_scenario), error))
 		return std::format(R"(the scenario file "{}" is there again; open the scenery anew)", m_scenario);
-	std::string now;
-	if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario)), now)
+	if (std::string now; false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario)), now)
 	    || world_source::LfLineEnds(now) != world_source::LfLineEnds(*Text(m_scenario)))
 		return std::format(R"(the stored scenario of "{}" was changed outside of the editor since the scenery was loaded)", m_scenario);
 	return {};

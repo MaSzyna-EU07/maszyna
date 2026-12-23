@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <algorithm>
 #include <array>
 #include <format>
 #include "utilities/utilities.h"
@@ -735,8 +736,7 @@ void road_node::state::normalize()
 		surface = "none";
 	}
 	// the paths of the lanes are loaded from text, so what goes into it has to be something they understand
-	static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"};
-	if (std::find(environments.begin(), environments.end(), environment) == environments.end())
+	if (static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"}; std::ranges::find(environments, environment) == environments.end())
 	{
 		environment = "flat";
 	}
@@ -2131,8 +2131,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			reach += data.width;
 			auto const &bank{road.banks[side]};
 			glm::dvec2 const start{bank.set ? bank.width[0] : road.slope.x, bank.set ? bank.drop[0] : road.slope.y};
-			glm::dvec2 const end{bank.set ? bank.width[1] : road.slope.x, bank.set ? bank.drop[1] : road.slope.y};
-			if (start.x > 0.0 || end.x > 0.0)
+			if (glm::dvec2 const end{bank.set ? bank.width[1] : road.slope.x, bank.set ? bank.drop[1] : road.slope.y}; start.x > 0.0 || end.x > 0.0)
 			{
 				profile.emplace_back( 0.0, -start.y, 0.f, reach + start.x, 0.0, end.x - start.x, start.y - end.y );
 			}
@@ -2464,8 +2463,7 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		shoulder.profile = {{reach, 0.0, 1.f}, {reach + side.width, 0.0, 0.5f}};
 		reach += side.width;
 		glm::dvec2 const start{Bank.set ? Bank.width[0] : State.slope.x, Bank.set ? Bank.drop[0] : State.slope.y};
-		glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y};
-		if (start.x > 0.0 || end.x > 0.0)
+		if (glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y}; start.x > 0.0 || end.x > 0.0)
 		{
 			shoulder.profile.emplace_back( reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y );
 		}
@@ -2639,10 +2637,10 @@ surface_grain junction_grain(junction_node::state const &State)
 			continue;
 		}
 		auto const &layout{road->definition()};
-		auto const meets{glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach || glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach};
 		// the image carries on from the road only where the road lays it the way the junction does: along itself, with the same
 		// material and the same length of the image; otherwise it goes into the junction from the arm, as with no road
-		if (meets && (layout.textureangle || layout.texturelength != State.texturelength || layout.surface != State.surface))
+		if (auto const meets{glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach || glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach};
+		    meets && (layout.textureangle.has_value() || layout.texturelength != State.texturelength || layout.surface != State.surface))
 		{
 			return grain;
 		}
@@ -4580,13 +4578,11 @@ void junction_node::export_as_text_(std::ostream &Output) const
 		{
 			Output << "crosswalk " << arm + 1 << ' ' << m_state.arms[arm].crosswalk << ' ';
 		}
-		auto const &bank{m_state.arms[arm].bank};
-		if (bank.set)
+		if (auto const &bank{m_state.arms[arm].bank}; bank.set)
 		{
 			Output << "cornerbank " << arm + 1 << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
 		}
-		auto const priority{m_state.arms[arm].priority};
-		if (priority != right_of_way::none)
+		if (auto const priority{m_state.arms[arm].priority}; priority != right_of_way::none)
 		{
 			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : priority == right_of_way::yield ? "yield" : "stop") << ' ';
 		}

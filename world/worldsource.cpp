@@ -1596,8 +1596,7 @@ namespace {
 // the pieces of a terrain file (.txtf) as records, where the writes make them (world_source_record::Making()): empty where they don't,
 // or the file holds no statement of a type of records
 std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes) {
-	auto const terrain{name.size() > 5 && world_source_record::Lowered(name.substr(name.size() - 5)) == ".txtf"};
-	if (false == terrain || false == world_source_record::Making())
+	if (auto const terrain{name.size() > 5 && world_source_record::Lowered(name.substr(name.size() - 5)) == ".txtf"}; false == terrain || false == world_source_record::Making())
 		return {};
 	auto pieces{world_source_record::RecordPieces(bytes, name)};
 	if (std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
@@ -1656,8 +1655,7 @@ std::string StoreFile(std::string const &path, std::string_view const name, std:
 std::string StorePacked(std::string const &path, std::string_view const packed, write_counts &counts) {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{path}.parent_path(), error);
-	std::set<std::filesystem::path> files;
-	if (error || false == put_file(std::filesystem::path{path}, {packed}, files, counts))
+	if (std::set<std::filesystem::path> files; error || false == put_file(std::filesystem::path{path}, {packed}, files, counts))
 		return std::format("the file \"{}\" can't be written", path);
 	return {};
 }
@@ -1923,8 +1921,7 @@ std::string regionRuns(std::string_view const text, std::map<std::size_t, marked
 			layer.remove_suffix(1);
 		layer = layer.starts_with(' ') ? layer.substr(1) : std::string_view{};
 		auto const next{next_mark(lineend)};
-		auto const runend{next == std::string_view::npos ? text.size() : next};
-		if (false == runs.try_emplace(index, marked_run{text.substr(lineend + 1, runend - lineend - 1), layer}).second)
+		if (auto const runend{next == std::string_view::npos ? text.size() : next}; false == runs.try_emplace(index, marked_run{text.substr(lineend + 1, runend - lineend - 1), layer}).second)
 			return std::format("the run {} is in the package twice", index);
 		mark = next;
 	}
@@ -1937,8 +1934,7 @@ bool regionOfFile(std::string const &name, std::uint64_t &region) {
 	region = 0;
 	if (name == region_file_name(0) || name == region_file_name(0, true))
 		return true;
-	auto const stem{std::string_view{name}.substr(name.find('/') + 1, 16)};
-	if (std::from_chars(stem.data(), stem.data() + stem.size(), region, 16).ec != std::errc{})
+	if (auto const stem{std::string_view{name}.substr(name.find('/') + 1, 16)}; std::from_chars(stem.data(), stem.data() + stem.size(), region, 16).ec != std::errc{})
 		return false;
 	auto const surroundings{name.starts_with("surroundings/")};
 	return std::ranges::any_of(std::array{false, true}, [&name, region, surroundings](bool const binary) {
@@ -2005,8 +2001,7 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U64(Region);
 	head.U64(indices.size());
 	// a package of records before keeps them whatever the settings of the save (an editor's save with world.binary.standalone off)
-	auto const keepRecords{(Package.newest || Version >= world_source_record::record_version) && false == world_source_record::Making()};
-	if (world_source_prefab::Maker() != nullptr || world_source_record::Making() || keepRecords) {
+	if (auto const keepRecords{(Package.newest || Version >= world_source_record::record_version) && false == world_source_record::Making()}; world_source_prefab::Maker() != nullptr || world_source_record::Making() || keepRecords) {
 		std::vector<std::vector<world_source_record::Piece>> pieces(indices.size());
 		auto instances{false};
 		auto records{false};
@@ -2294,8 +2289,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &[surroundings, region] : regions) {
 		auto const name{surroundings ? surroundings_file_name(region, binary) : region_file_name(region, binary)};
 		text += std::format("region {}\n", name);
-		auto const asked{onlyRegions == nullptr || onlyRegions->contains({surroundings, region})};
-		if (false == asked && false == (newest && olderRegion(folder / name))) {
+		if (auto const asked{onlyRegions == nullptr || onlyRegions->contains({surroundings, region})}; false == asked && false == (newest && olderRegion(folder / name))) {
 			files.insert((folder / name).lexically_normal());
 			++counts.kept;
 			continue;
@@ -2345,8 +2339,7 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 	package_lines lines;
 	if (false == read_header_lines(Folder, header, lines))
 		return std::nullopt;
-	std::error_code error;
-	if (false == std::ranges::all_of(lines.regions, [&Folder, &error](std::string const &Region) { return std::filesystem::is_regular_file(std::filesystem::path{Folder} / Region, error); }))
+	if (std::error_code error; false == std::ranges::all_of(lines.regions, [&Folder, &error](std::string const &Region) { return std::filesystem::is_regular_file(std::filesystem::path{Folder} / Region, error); }))
 		return std::nullopt;
 	// as a load checks it, so that a package stamped by the bytes of its files (before 21.12.2026) is taken over too
 	if (false == world_logic_cache::sources_current(header.files, header.stamps, Settings, header.source).empty())

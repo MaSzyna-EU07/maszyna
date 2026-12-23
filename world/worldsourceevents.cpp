@@ -227,8 +227,7 @@ Value integer(std::string_view const word) {
 }
 // a value which is absent where the word is the one given (* or none), in the case the game compares it in
 Value unlessWord(std::string const &word, std::string_view const none, bool const lowerCompared, bool const isReal) {
-	auto const compared{lowerCompared ? world_source_record::Lowered(word) : word};
-	if (compared == none)
+	if (auto const compared{lowerCompared ? world_source_record::Lowered(word) : word}; compared == none)
 		return AbsentValue();
 	return isReal ? real(word) : TextValue(word);
 }
@@ -362,8 +361,7 @@ Value targetValue(std::string_view const word) {
 	std::size_t position{0};
 	while (position <= word.size()) {
 		auto const end{std::min(word.find_first_of("|,", position), word.size())};
-		auto const name{word.substr(position, end - position)};
-		if (false == name.empty() && world_source_record::Lowered(name) != "none")
+		if (auto const name{word.substr(position, end - position)}; false == name.empty() && world_source_record::Lowered(name) != "none")
 			value.items.emplace_back(std::string{name});
 		position = end + 1;
 	}
@@ -851,8 +849,7 @@ std::string readCell(std::vector<std::string> const &words, Record &record, std:
 // a number of a cell as the game reads it, into a double only (the ranges, the place and the values): a word which isn't one (* for a
 // value) reads as 0, as the stream gives it, and so does the 0 its record writes
 std::string cellCanonical(Record const &, std::size_t const place, std::string_view const word) {
-	constexpr std::array numbers{std::size_t{1}, std::size_t{2}, std::size_t{5}, std::size_t{6}, std::size_t{7}, std::size_t{9}, std::size_t{10}};
-	if (std::ranges::find(numbers, place) == numbers.end())
+	if (constexpr std::array numbers{std::size_t{1}, std::size_t{2}, std::size_t{5}, std::size_t{6}, std::size_t{7}, std::size_t{9}, std::size_t{10}}; std::ranges::find(numbers, place) == numbers.end())
 		return std::string{word};
 	return std::format("#{:016x}", std::bit_cast<std::uint64_t>(world_source_record::ReadReal(word)));
 }

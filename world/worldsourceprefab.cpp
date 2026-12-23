@@ -149,8 +149,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	bool spaces{true};
 	for (std::size_t word = 1; word < words.size(); ++word) {
 		auto const separator{text.substr(words[word - 1].second, words[word].first - words[word - 1].second)};
-		auto const written{text.substr(words[word].first, words[word].second - words[word].first)};
-		if (separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
+		if (auto const written{text.substr(words[word].first, words[word].second - words[word].first)}; separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
 			// a comment or a quote in the directive: its words aren't what the parser reads
 			result.refusal = "a directive of another form";
 			return result;
@@ -542,8 +541,7 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	// where the text not yet in a piece begins
 	std::size_t from{0};
 	while (tokens.Next()) {
-		auto const keyword{tokens.Lower()};
-		if (keyword != "include") {
+		if (auto const keyword{tokens.Lower()}; keyword != "include") {
 			if (false == skip_statement(tokens, keyword, state, nullptr))
 				break;
 			continue;

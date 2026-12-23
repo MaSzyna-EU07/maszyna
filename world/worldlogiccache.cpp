@@ -438,10 +438,9 @@ std::vector<std::uint64_t> PlaceTrainset(statement_table &table, RecordedTrainse
 	auto const range{std::span{table.statements}.subspan(trainset.first, trainset.last - trainset.first + 1)};
 	// a region on the statement of one of its vehicles is that of a track the vehicle made (TTrack::NullCreate()); a region on any other
 	// statement of the range is foreign, as trainset, reversed, assignment and endtrainset make nothing
-	auto const others{std::ranges::any_of(std::views::iota(trainset.first, trainset.last + 1), [&table, &trainset](std::size_t const index) {
+	if (auto const others{std::ranges::any_of(std::views::iota(trainset.first, trainset.last + 1), [&table, &trainset](std::size_t const index) {
 		return table.statements[index].region != 0 && std::ranges::find(trainset.vehicleStatements, index) == trainset.vehicleStatements.end();
-	})};
-	if (trainset.keeps || trainset.regions.empty() || others) {
+	})}; trainset.keeps || trainset.regions.empty() || others) {
 		KeepTogether(table, trainset.first, trainset.last);
 		return {};
 	}
@@ -1031,8 +1030,7 @@ std::string read(std::string const &Filename, std::uint64_t const Engine, load_s
 		}
 	}
 	std::vector<std::string> files;
-	std::size_t entries{0};
-	if (!parser_tape::check(text, files, entries))
+	if (std::size_t entries{0}; !parser_tape::check(text, files, entries))
 		return "the tape doesn't read";
 	if (auto const reason{sources_current(files, stamps, Settings, cache.header().source_hash)}; !reason.empty())
 		return reason;
@@ -1076,8 +1074,7 @@ statement_origin origin_of(parser_tape::reader &Reader) {
 
 // the place an include of the outermost file opened at within the entries from Begin to End, the last one of them, if any
 std::optional<std::size_t> include_opened(std::vector<std::size_t> const &Includes, std::size_t const Begin, std::size_t const End) {
-	auto const after{std::ranges::lower_bound(Includes, End)};
-	if (after != Includes.begin() && *std::prev(after) >= Begin)
+	if (auto const after{std::ranges::lower_bound(Includes, End)}; after != Includes.begin() && *std::prev(after) >= Begin)
 		return *std::prev(after);
 	return std::nullopt;
 }
@@ -1702,8 +1699,7 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 			return error;
 		// the include which opened within the first statement of a shared run is held whole when nothing of the scenario file came
 		// within the run, and what ends the run comes after the include ended
-		auto const whole{!scenariotokens && endsPastInclude(origins, opened, cut, run.last)};
-		if (part.shared != 0 && whole && opening.has_value())
+		if (auto const whole{!scenariotokens && endsPastInclude(origins, opened, cut, run.last)}; part.shared != 0 && whole && opening.has_value())
 			part.opening = *opening;
 		Segments.push_back(std::move(part));
 		run.from = run.opening;
@@ -1922,8 +1918,7 @@ void listed_segments(std::string_view const List, std::set<std::uint64_t> &Liste
 		return;
 	for (std::uint64_t index = 0; index < count; ++index) {
 		std::uint64_t shared{0};
-		std::uint64_t size{0};
-		if (!get_varint(List, position, shared) || !get_varint(List, position, size))
+		if (std::uint64_t size{0}; !get_varint(List, position, shared) || !get_varint(List, position, size))
 			return;
 		if (shared != 0)
 			Listed.insert(shared);
@@ -1942,8 +1937,7 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 	for (std::filesystem::recursive_directory_iterator entry{folder, std::filesystem::directory_options::skip_permission_denied, error}, end;
 	     !error && entry != end; entry.increment(error)) {
 		auto const name{entry->path().filename().string()};
-		std::error_code kind;
-		if (!name.ends_with(".logic.eu07") || !entry->is_regular_file(kind))
+		if (std::error_code kind; !name.ends_with(".logic.eu07") || !entry->is_regular_file(kind))
 			continue;
 		std::map<std::uint32_t, std::string> blocks{{segments_tag, {}}};
 		std::uint64_t source{0};
@@ -2165,8 +2159,7 @@ std::string readPart(std::string const &sceneryFolder, std::uint64_t const engin
 		return leaveStored(sceneryFolder, engine, static_cast<std::size_t>(size), part);
 	if (auto error{read_segment(sceneryFolder, engine, size, inlineTapes, inlinePosition, part)}; !error.empty())
 		return error;
-	std::size_t entries{0};
-	if (!parser_tape::check(part.bytes(), part.files, entries))
+	if (std::size_t entries{0}; !parser_tape::check(part.bytes(), part.files, entries))
 		return "the tape of a segment doesn't read";
 	return {};
 }
@@ -2406,8 +2399,7 @@ std::string read_includes(std::string_view const List, std::string_view const In
 	std::size_t position{0};
 	std::size_t keyposition{0};
 	std::uint64_t count{0};
-	std::uint64_t settings{0};
-	if (!get_varint(List, position, count) || count > List.size() || !get_varint(Includes, keyposition, settings))
+	if (std::uint64_t settings{0}; !get_varint(List, position, count) || count > List.size() || !get_varint(Includes, keyposition, settings))
 		return "the list of segments doesn't read";
 	Cache.segments.resize(static_cast<std::size_t>(count));
 	std::string none;
@@ -2422,8 +2414,7 @@ std::string read_includes(std::string_view const List, std::string_view const In
 		// mapped: the segments stay until the recording is written, the system can drop their pages while the rest is read
 		if (auto const error{read_segment(Sceneryfolder, Engine, size, none, noneposition, part, true)}; !error.empty())
 			return error;
-		std::size_t entries{0};
-		if (!parser_tape::check(part.bytes(), part.files, entries))
+		if (std::size_t entries{0}; !parser_tape::check(part.bytes(), part.files, entries))
 			return "the tape of a segment doesn't read";
 		Cache.includes.try_emplace(part.include, index);
 	}

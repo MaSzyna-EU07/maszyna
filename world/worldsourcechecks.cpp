@@ -123,8 +123,7 @@ struct ModelOptions {
 // which Load() calls too)
 bool readModel(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"model"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"model"}))
 		return false;
 	glm::dvec3 location;
 	glm::vec3 rotation;
@@ -138,11 +137,9 @@ bool readModel(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readShape(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
 		return false;
-	auto token{parser.getToken<std::string>()};
-	if (token == "material") {
+	if (auto token{parser.getToken<std::string>()}; token == "material") {
 		glm::vec4 colour;
 		scene::node_words::ReadMaterial(parser, token, [&colour](std::string const &word) {
 			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
@@ -155,8 +152,7 @@ bool readShape(cParser &parser) {
 // (scene::node_words, which import_from() calls too)
 bool readLines(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
 		return false;
 	glm::vec4 colour;
 	float width{0.f};
@@ -168,8 +164,7 @@ bool readLines(cParser &parser) {
 // (a block or a random set of files isn't checked), and the words up to endsound
 bool readSound(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"sound"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"sound"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);
@@ -192,8 +187,7 @@ bool readSound(cParser &parser) {
 // word of its own
 bool readLauncher(cParser &parser) {
 	QuietLog const quiet;
-	scene::node_data nodedata;
-	if (false == readHeader(parser, nodedata, {"eventlauncher"}))
+	if (scene::node_data nodedata; false == readHeader(parser, nodedata, {"eventlauncher"}))
 		return false;
 	glm::dvec3 location;
 	parser.getTokens(3);

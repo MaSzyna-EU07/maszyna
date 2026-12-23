@@ -1433,9 +1433,8 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 			move_boar(*Animal.model, position, Animal.heading, Boargallop, 0, Startframe, Animal.time, lean(slope));
 		}
 		// off the track: the train near (by its speed over theirs), far enough along, or the track not plain any farther
-		auto const gap{std::max(Veermin, (Speed - Boarspeed) * Veertime)};
 		// one boar of the herd a frame looks for its way off the track, the others the next frames
-		if (((distance < gap) || (way > Runalong) || (false == onpath)) && (Now >= Animal.retry) && (false == Herd.planned))
+		if (auto const gap{std::max(Veermin, (Speed - Boarspeed) * Veertime)}; ((distance < gap) || (way > Runalong) || (false == onpath)) && (Now >= Animal.retry) && (false == Herd.planned))
 		{
 			Herd.planned = true;
 			// the bed of the track it runs along now, which may be another path than the one the herd was put at

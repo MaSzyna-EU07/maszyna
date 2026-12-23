@@ -253,8 +253,7 @@ std::string readAttribute(Words &words, std::size_t const attribute, Group &grou
 	std::string word;
 	for (auto const digit : attribute_takes[attribute]) {
 		auto const member{static_cast<std::size_t>(hexDigit(digit))};
-		auto const &field{attribute_members[member]};
-		if (field.kind != FieldKind::group) {
+		if (auto const &field{attribute_members[member]}; field.kind != FieldKind::group) {
 			if (false == words.Take(word))
 				return missing;
 			group[member] = valueOf(field, word);

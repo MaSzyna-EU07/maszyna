@@ -107,8 +107,7 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 		// a comment glued to the word (40// speed limit) the parser counts as a part of its token, up to its line end: it goes into the
 		// next gap. where the word's own text can't be told (a quote inside a quoted word), a comment in the token keeps it text
 		auto const raw{statement.substr(begin, end - begin)};
-		auto const own{ownLength(raw, word)};
-		if (own.has_value()) {
+		if (auto const own{ownLength(raw, word)}; own.has_value()) {
 			if (auto const rest{raw.substr(*own)}; rest.starts_with("//") || rest.starts_with("/*"))
 				end = begin + *own;
 		}
@@ -197,8 +196,7 @@ template <typename Number> Number gameNumber(std::string_view const word) {
 bool sameWord(std::string_view const left, std::string_view const right) {
 	if (left == right)
 		return true;
-	double number{0.};
-	if (false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
+	if (double number{0.}; false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
 		return false;
 	return std::bit_cast<std::uint64_t>(gameNumber<double>(left)) == std::bit_cast<std::uint64_t>(gameNumber<double>(right))
 	       && std::bit_cast<std::uint32_t>(gameNumber<float>(left)) == std::bit_cast<std::uint32_t>(gameNumber<float>(right))
@@ -247,8 +245,7 @@ std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::s
 	for (std::size_t place = 0; place < read.size(); ++place) {
 		double number{0.};
 		auto const word{lowered(written[place])};
-		auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"};
-		if (false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
+		if (auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"}; false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
 		    || SlotOfWord(written[place]).has_value())
 			continue;
 		replaced.emplace_back(written[place], made[place]);
@@ -260,8 +257,7 @@ std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::s
 // them. false where a word holds a line end (a quoted word over two lines), which would end its comment: what follows it would be
 // read as statements
 bool noteWords(std::vector<std::string> const &passed, std::vector<std::pair<std::string, std::string>> const &replaced, std::string &lead) {
-	auto const breaksOut{[](std::string_view const word) { return word.find_first_of("\r\n") != std::string_view::npos; }};
-	if (std::ranges::any_of(passed, breaksOut) || std::ranges::any_of(replaced, breaksOut, &std::pair<std::string, std::string>::first))
+	if (auto const breaksOut{[](std::string_view const word) { return word.find_first_of("\r\n") != std::string_view::npos; }}; std::ranges::any_of(passed, breaksOut) || std::ranges::any_of(replaced, breaksOut, &std::pair<std::string, std::string>::first))
 		return false;
 	std::string dropped;
 	for (auto const &word : passed)
@@ -631,8 +627,7 @@ std::string checkValue(Field const &field, Value const &value) {
 		return field.optional ? std::string{} : std::format("the field {} has to have a value", field.name);
 	if (field.kind == FieldKind::vertices)
 		return checkVertices(field, value);
-	auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()};
-	if (false == field.list && count != 1)
+	if (auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()}; false == field.list && count != 1)
 		return std::format("the field {} holds one value", field.name);
 	if (field.kind == FieldKind::group) {
 		for (auto const &group : value.groups) {
@@ -756,8 +751,7 @@ bool scanLauncher(Tokens &tokens, Found &found) {
 		if (false == tokens.Next())
 			return false;
 	}
-	auto const second{tokens.Lower()};
-	if (second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
+	if (auto const second{tokens.Lower()}; second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
 		return false;
 	if (tokens.Lower() == "condition") {
 		for (auto word = 0; word < 5; ++word) {
@@ -822,8 +816,7 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		found.end = tokens.End();
 		return true;
 	}
-	auto const end{world_source_prefab::StatementEnd(keyword)};
-	if (end.empty() || false == tokens.SkipUntil(end))
+	if (auto const end{world_source_prefab::StatementEnd(keyword)}; end.empty() || false == tokens.SkipUntil(end))
 		return false;
 	found.end = tokens.End();
 	return true;
@@ -926,6 +919,15 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		last = found.end;
 	}
 	addText(from, text.size());
+}
+
+// the words of a statement of the type, each in the form the game's reading of it is compared in
+std::vector<std::string> canonicalWords(Type const &type, Record const &record, std::vector<std::string> words) {
+	if (type.Canonical != nullptr) {
+		for (std::size_t place = 0; place < words.size(); ++place)
+			words[place] = type.Canonical(record, place, words[place]);
+	}
+	return words;
 }
 
 } // namespace
@@ -1137,14 +1139,7 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	auto const made{readByGame(checker, statementWords(record))};
 	if (false == made.ended)
 		return "the statement of its fields isn't read to its end";
-	auto canonical{[&type, &record](std::vector<std::string> words) {
-		if (type.Canonical != nullptr) {
-			for (std::size_t place = 0; place < words.size(); ++place)
-				words[place] = type.Canonical(record, place, words[place]);
-		}
-		return words;
-	}};
-	if (false == sameWords(canonical(original.tokens), canonical(made.tokens)) || false == sameWords(original.texts, made.texts))
+	if (false == sameWords(canonicalWords(type, record, original.tokens), canonicalWords(type, record, made.tokens)) || false == sameWords(original.texts, made.texts))
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = written.comments.size();
@@ -1168,8 +1163,7 @@ std::string CheckFields(Record const &record) {
 
 std::string Check(Record const &record) {
 	auto const *type{FindType(record.type)};
-	auto const *form{FormOf(record)};
-	if (type == nullptr || form == nullptr)
+	if (auto const *form{FormOf(record)}; type == nullptr || form == nullptr)
 		return "a type or a form this build doesn't know";
 	if (auto failure{checkFields(record)}; false == failure.empty())
 		return failure;

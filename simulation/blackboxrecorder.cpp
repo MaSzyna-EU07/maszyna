@@ -730,8 +730,7 @@ void blackbox_recorder::look_at_coupler(TDynamicObject const &Vehicle, vehicle_e
 	if ((Entry.couplers_known && false == changed) || (false == Entry.couplers_known && now.other == nullptr))
 		return;
 	// both vehicles see a coupling change: the one with the lower number tells it
-	auto const *counterpart{now.other != nullptr ? now.other : before.other};
-	if (counterpart != nullptr) {
+	if (auto const *counterpart{now.other != nullptr ? now.other : before.other}; counterpart != nullptr) {
 		auto const found{m_vehicles.find(counterpart)};
 		if (found != m_vehicles.end() && found->second.id < Entry.id)
 			return;
