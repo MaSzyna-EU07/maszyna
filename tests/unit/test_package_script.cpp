@@ -276,7 +276,7 @@ TEST_CASE("the lines of a text which weren't touched keep their line ends") {
 	CHECK(package_tool::WithLineEndsOf("\r\n\none\n\n\r\ntwo\r\n\n", "\n\nother\n\n\ntwo\n\n") == "\r\n\nother\n\n\r\ntwo\r\n\n");
 }
 
-TEST_CASE("a text file is only viewed, and converted into a new file beside it") {
+TEST_CASE("a text file is only viewed, and converted into the file the game looks for") {
 	ScriptScratch const folder{"text"};
 	auto const path{folder.path / "scenery" / "map" / "events.ctr"};
 	// Windows-1250, a line end of its own on one line, and an entry the game doesn't read
@@ -292,7 +292,7 @@ TEST_CASE("a text file is only viewed, and converted into a new file beside it")
 
 	fs::path stored;
 	REQUIRE(package_tool::ConvertTextFile(path, stored) == "");
-	CHECK(stored == folder.path / "scenery" / "map" / "events.ctr.eu07");
+	CHECK(stored == folder.path / "scenery" / "source" / "files" / "map" / "events.ctr.eu07");
 	CHECK(bytesOf(path) == before);
 	package_tool::Document converted;
 	REQUIRE(converted.Open(stored) == "");
@@ -301,13 +301,25 @@ TEST_CASE("a text file is only viewed, and converted into a new file beside it")
 	// its name is the one the scenarios include it by, and its text the same but for the spelling the records have
 	CHECK(converted.Nodes().back().label == "map/events.ctr");
 	CHECK(converted.ScriptText() == "// \xC5\x82" "adunek\nevent a multiple 0 none b endevent\nevent  b  nosuch 1.50 none c endevent // as written\nevent c multiple 0 none a endevent\n");
-	// not twice, and not the files the game converts with their scenery
-	CHECK(package_tool::ConvertTextFile(path, stored) != "");
+	// the one there is replaced, each time with a copy of its own
+	auto const first{bytesOf(stored)};
+	writeBytes(path, "event other multiple 0 none a endevent\n");
+	REQUIRE(package_tool::ConvertTextFile(path, stored) == "");
+	CHECK(bytesOf(stored) != first);
+	CHECK(bytesOf(fs::path{stored.native() + fs::path{".bak"}.native()}) == first);
+	auto const second{bytesOf(stored)};
+	writeBytes(path, "event third multiple 0 none a endevent\n");
+	REQUIRE(package_tool::ConvertTextFile(path, stored) == "");
+	CHECK(bytesOf(fs::path{stored.native() + fs::path{".bak2"}.native()}) == second);
+	CHECK(bytesOf(fs::path{stored.native() + fs::path{".bak"}.native()}) == first);
+	// not the files the game converts with their scenery, nor one outside a scenery
+	writeBytes(folder.path / "alone.ctr", before);
+	CHECK(package_tool::ConvertTextFile(folder.path / "alone.ctr", stored) != "");
 	writeBytes(folder.path / "scenery" / "one.scn", "include map/events.ctr end\n");
 	writeBytes(folder.path / "scenery" / "tpl.inc", "rotate 0 0 0\n");
 	CHECK(package_tool::ConvertTextFile(folder.path / "scenery" / "one.scn", stored) != "");
 	CHECK(package_tool::ConvertTextFile(folder.path / "scenery" / "tpl.inc", stored) != "");
-	CHECK_FALSE(fs::exists(folder.path / "scenery" / "one.scn.eu07"));
+	CHECK_FALSE(fs::exists(folder.path / "scenery" / "source" / "files" / "one.scn.eu07"));
 }
 
 TEST_CASE("a stored file edited as a script keeps records, and no new text goes into it") {
@@ -750,7 +762,8 @@ TEST_CASE("the object chosen stays chosen between its form and the script") {
 
 TEST_CASE("a text file opened in the window can't be changed, and is converted with its button") {
 	ScriptScratch const folder{"viewed"};
-	auto const path{folder.path / "events.ctr"};
+	auto const path{folder.path / "scenery" / "events.ctr"};
+	auto const stored{folder.path / "scenery" / "source" / "files" / "events.ctr.eu07"};
 	std::string const text{"event a multipel 0 none b endevent\n"};
 	writeBytes(path, text);
 	TypedWindow typed;
@@ -768,11 +781,26 @@ TEST_CASE("a text file opened in the window can't be changed, and is converted w
 	CHECK(script.Written() == text);
 	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
 	CHECK(bytesOf(path) == text);
-	window.ConvertOpened();
+	window.AskToConvert();
 	typed.Frames();
-	CHECK(window.CurrentDocument().Path() == folder.path / "events.ctr.eu07");
+	CHECK(window.CurrentDocument().Path() == stored);
 	CHECK(window.CurrentDocument().ReadOnly() == "");
 	CHECK(bytesOf(path) == text);
+	auto const *const told{ImGui::FindWindowByName("Converted###converted")};
+	REQUIRE(told != nullptr);
+	CHECK(told->Active);
+
+	// where there is one, it asks first
+	auto const converted{bytesOf(stored)};
+	window.Open(path);
+	typed.Frames();
+	window.AskToConvert();
+	typed.Frames();
+	CHECK(window.CurrentDocument().Path() == path);
+	auto const *const question{ImGui::FindWindowByName("There is a converted file already###convert")};
+	REQUIRE(question != nullptr);
+	CHECK(question->Active);
+	CHECK(bytesOf(stored) == converted);
 }
 
 TEST_CASE("the question about what is to be put right stays open when a proposal was taken just before the save") {

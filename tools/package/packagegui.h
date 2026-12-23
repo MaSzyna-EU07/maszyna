@@ -86,7 +86,8 @@ public:
 	void ShowScriptOf(std::string_view region);
 	ScriptView &TextScript() { return m_scriptView; }
 	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
-	// makes a stored file of the text file open and opens it
+	// makes a stored file of the text file open and opens it; asks first where there is one already
+	void AskToConvert();
 	void ConvertOpened();
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
@@ -130,6 +131,8 @@ private:
 	// of a text file: that it can only be viewed, and its conversion
 	void drawTextFileNote(Area const &area);
 	void showStatement(std::string const &words);
+	void drawConvertQuestion();
+	void drawConverted();
 	// the script made of the document anew
 	void loadScript();
 	// the record the script's cursor is at; and the script brought to the record
@@ -205,6 +208,10 @@ private:
 	bool m_askErrors{false};
 	// the statements a save waits for (Document::NewTexts()), as they were when it was asked for last
 	std::vector<std::string> m_toPutRight;
+	bool m_askConvert{false};
+	// the text file converted, which the game reads as long as it is there: told until it is closed
+	std::filesystem::path m_convertedFrom;
+	bool m_showConverted{false};
 
 	bool m_askClose{false};
 	// a save of a package of an older version asks first; answered, it goes on

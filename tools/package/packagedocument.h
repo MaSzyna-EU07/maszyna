@@ -121,8 +121,11 @@ std::string PathText(std::filesystem::path const &path);
 // why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
 // scenery they are of
 std::string ConversionRefusal(std::filesystem::path const &file);
-// the text file stored as the game's converter stores it, its statements as records, in a new file beside it (<file>.eu07); the text
-// stays. the reason why not otherwise
+// where the game looks for the stored file of a text file of a scenery: source/files/<its name in the folder of the sceneries>.eu07; empty
+// for a file outside a folder of sceneries
+std::filesystem::path StoredFileOf(std::filesystem::path const &file);
+// the text file stored there as the game's converter stores it, its statements as records; a stored file which is there is kept as <file>.bak
+// (.bak2 and on where there is one already). the text file isn't touched, and the game goes on reading it while it is there. the reason why not otherwise
 std::string ConvertTextFile(std::filesystem::path const &file, std::filesystem::path &stored);
 
 class Document {

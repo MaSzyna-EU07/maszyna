@@ -1336,24 +1336,41 @@ std::string ConversionRefusal(fs::path const &file) {
 	return extension == ".ctr" || extension == ".scm" ? std::string{} : std::string{"Only the files of a scenery can be converted."};
 }
 
+fs::path StoredFileOf(fs::path const &file) {
+	for (auto folder{file.parent_path()}; folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
+		if (world_source_record::Lowered(PathText(folder.filename())) != "scenery")
+			continue;
+		auto stored{folder / "source" / "files" / file.lexically_relative(folder)};
+		stored += ".eu07";
+		return stored;
+	}
+	return {};
+}
+
 std::string ConvertTextFile(fs::path const &file, fs::path &stored) {
 	if (auto refusal{ConversionRefusal(file)}; false == refusal.empty())
 		return refusal;
+	stored = StoredFileOf(file);
+	if (stored.empty())
+		return "The file isn't in a folder of sceneries (scenery), where its converted file would go.";
 	std::string bytes;
 	if (false == readBytes(file, bytes))
 		return std::format("\"{}\" can't be read", PathText(file));
-	stored = file;
-	stored += ".eu07";
-	if (std::error_code error; fs::exists(stored, error))
-		return std::format("\"{}\" is there already", PathText(stored.filename()));
-	// its name in the folder of the sceneries, by which the scenarios include it
-	auto name{PathText(file.filename())};
-	for (auto folder{file.parent_path()}; folder.has_relative_path() && folder != folder.parent_path(); folder = folder.parent_path()) {
-		if (world_source_record::Lowered(PathText(folder.filename())) == "scenery") {
-			name = PathText(file.lexically_relative(folder));
-			break;
+	if (auto const before{bytesIfThere(stored)}; before.has_value()) {
+		// a copy of its own for each one replaced: <file>.bak, .bak2, ...
+		auto backup{withBak(stored)};
+		for (auto number = 2; bytesIfThere(backup).has_value(); ++number) {
+			backup = withBak(stored);
+			backup += std::to_string(number);
 		}
+		if (false == WriteFileWhole(backup, *before))
+			return std::format("\"{}\" can't be written", PathText(backup));
 	}
+	// the name the scenarios include it by
+	auto name{PathText(stored.lexically_relative(stored.parent_path()))};
+	for (auto folder{stored.parent_path()}; folder.filename() != "files"; folder = folder.parent_path())
+		name = PathText(folder.filename()) + "/" + name;
+	name.resize(name.size() - std::string_view{".eu07"}.size());
 	world_source::write_counts counts;
 	return world_source::StoreFile(native(stored), name, bytes, counts, world_source::StoredRecords::newest);
 }

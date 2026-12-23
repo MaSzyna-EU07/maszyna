@@ -2405,8 +2405,9 @@ it reads and writes exactly what the game does. It is built with the game on Win
   a stored file of statements, the regions of a package, a stored scenario and a definition of a prefab (these two only to read). The
   tool edits files of the binary form alone:
   - *A text file* (`.scn`, `.scm`, `.ctr`, `.inc`) is shown and checked, and can't be changed. "Convert to .eu07" writes a `.ctr` or
-    a `.scm` into a new stored file beside it (`<file>.eu07`, named inside as the scenarios include it) and opens that; the text
-    stays as it is. The game reads a stored file only from `source/files/` and where the text isn't there. A scenario and a template
+    a `.scm` into its stored file (`source/files/<file>.eu07` of its scenery, where the game looks for it; one which is there is
+    replaced only when asked, and kept as `.bak`, `.bak2` and on) and opens that. The text file is never touched, and the game reads it as long as
+    it is there: the tool says so, with its path. A scenario and a template
     are converted by the game with their scenery.
   - *No new text goes into a file.* A save waits while a statement which was typed or changed can't be made a record
     (`Document::NewTexts()`), and lists what is to be put right; what was written stays in the window. A statement which was text in

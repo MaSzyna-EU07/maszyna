@@ -480,14 +480,67 @@ void Window::drawErrorsQuestion() {
 	ImGui::EndPopup();
 }
 
+void Window::AskToConvert() {
+	std::error_code error;
+	if (auto const stored{StoredFileOf(m_document.Path())}; false == stored.empty() && fs::exists(stored, error))
+		m_askConvert = true;
+	else
+		ConvertOpened();
+}
+
 void Window::ConvertOpened() {
+	auto const from{m_document.Path()};
 	fs::path stored;
-	if (auto const failure{ConvertTextFile(m_document.Path(), stored)}; false == failure.empty()) {
+	if (auto const failure{ConvertTextFile(from, stored)}; false == failure.empty()) {
 		setStatus(std::format("Not converted: {}", failure), true);
 		return;
 	}
 	Open(stored);
-	setStatus("Converted into a new file beside the text, which stays as it was.", false);
+	m_convertedFrom = from;
+	m_showConverted = true;
+	setStatus("Converted. The game uses the new file once the text file isn't there.", false);
+}
+
+void Window::drawConvertQuestion() {
+	auto const title{std::format("{}###convert", Text("There is a converted file already"))};
+	if (std::exchange(m_askConvert, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(PathText(StoredFileOf(m_document.Path())).c_str());
+	ImGui::TextDisabled("%s", Text("What was changed in it would be gone from it. The file as it is now is kept beside it (.bak)."));
+	ImGui::Spacing();
+	if (MainButton("Replace it", true)) {
+		ConvertOpened();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Open the one there")) {
+		Open(StoredFileOf(m_document.Path()));
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Cancel"))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
+void Window::drawConverted() {
+	auto const title{std::format("{}###converted", Text("Converted"))};
+	if (std::exchange(m_showConverted, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(Text("This file is the converted one, and can be edited here."));
+	ImGui::TextUnformatted(PathText(m_document.Path()).c_str());
+	ImGui::Spacing();
+	ImGui::TextColored(WarningColour(), "%s", Text("The game uses it only once the text file isn't there any more:"));
+	ImGui::TextUnformatted(PathText(m_convertedFrom).c_str());
+	ImGui::TextDisabled("%s", Text("The text file stays as it is. Until you take it away, the game goes on reading it."));
+	ImGui::Spacing();
+	if (MainButton("Close", true))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
 }
 
 void Window::drawTextFileNote(Area const &area) {
@@ -501,8 +554,8 @@ void Window::drawTextFileNote(Area const &area) {
 		auto const width{ImGui::CalcTextSize(Text("Convert to .eu07")).x + 2.f * ImGui::GetStyle().FramePadding.x};
 		ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - width);
 		if (MainButton("Convert to .eu07", true))
-			ConvertOpened();
-		Describe("Convert to .eu07", "Writes a new file with the objects beside this one, and opens it. The text file stays as it is.");
+			AskToConvert();
+		Describe("Convert to .eu07", "Writes a file with the objects where the game looks for it (source/files of the scenery), and opens it. The text file stays as it is.");
 	}
 	EndIsland();
 }
@@ -864,6 +917,8 @@ void Window::Draw() {
 	drawFormatQuestion();
 	drawLeaveQuestion();
 	drawErrorsQuestion();
+	drawConvertQuestion();
+	drawConverted();
 	drawSaveNotes();
 	ImGui::End();
 }

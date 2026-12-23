@@ -365,6 +365,9 @@ void prepareScreenshot(package_tool::Window &window) {
 	}
 	if (auto const problem{environment("EU07_PACKAGE_SCRIPT_PROBLEM")}; problem.has_value())
 		window.TextScript().GoToProblem(static_cast<std::size_t>(std::atoi(problem->c_str())));
+	// the text file converted, which writes into its scenery: for a copy alone
+	if (environment("EU07_PACKAGE_CONVERT").has_value())
+		window.AskToConvert();
 	if (environment("EU07_PACKAGE_SCRIPT_OPEN").has_value()) {
 		window.TextScript().OpenFirstFold();
 		window.TextScript().OpenFirstFold();

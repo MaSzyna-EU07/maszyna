@@ -28894,20 +28894,8 @@ msgid "Convert to .eu07"
 msgstr "Przekonwertuj do .eu07"
 
 msgctxt "eu07-package"
-msgid "Writes a new file with the objects beside this one, and opens it. The text file stays as it is."
-msgstr "Zapisuje obok nowy plik z obiektami i go otwiera. Plik tekstowy zostaje, jaki był."
-
-msgctxt "eu07-package"
-msgid "Converted into a new file beside the text, which stays as it was."
-msgstr "Przekonwertowano do nowego pliku obok tekstowego, który został, jaki był."
-
-msgctxt "eu07-package"
 msgid "Not converted: {}"
 msgstr "Nie przekonwertowano: {}"
-
-msgctxt "eu07-package"
-msgid "\"{}\" is there already"
-msgstr "„{}” już tam jest"
 
 msgctxt "eu07-package"
 msgid "A scenario is converted by the game, with all of its scenery."
@@ -28948,6 +28936,50 @@ msgstr "z warstwy {}, fragment {}"
 msgctxt "eu07-package"
 msgid "was in the file already"
 msgstr "było już w pliku"
+
+msgctxt "eu07-package"
+msgid "Writes a file with the objects where the game looks for it (source/files of the scenery), and opens it. The text file stays as it is."
+msgstr "Zapisuje plik z obiektami tam, gdzie szuka go gra (source/files scenerii), i go otwiera. Plik tekstowy zostaje, jaki był."
+
+msgctxt "eu07-package"
+msgid "Converted. The game uses the new file once the text file isn't there."
+msgstr "Przekonwertowano. Gra użyje nowego pliku, gdy nie będzie już tekstowego."
+
+msgctxt "eu07-package"
+msgid "The file isn't in a folder of sceneries (scenery), where its converted file would go."
+msgstr "Plik nie leży w folderze scenerii (scenery), do którego trafiłby po konwersji."
+
+msgctxt "eu07-package"
+msgid "There is a converted file already"
+msgstr "Przekonwertowany plik już jest"
+
+msgctxt "eu07-package"
+msgid "What was changed in it would be gone from it. The file as it is now is kept beside it (.bak)."
+msgstr "Przepadłyby w nim jego zmiany. Obecny plik zostanie obok jako .bak."
+
+msgctxt "eu07-package"
+msgid "Replace it"
+msgstr "Zastąp go"
+
+msgctxt "eu07-package"
+msgid "Open the one there"
+msgstr "Otwórz ten, który jest"
+
+msgctxt "eu07-package"
+msgid "Converted"
+msgstr "Przekonwertowano"
+
+msgctxt "eu07-package"
+msgid "This file is the converted one, and can be edited here."
+msgstr "To jest przekonwertowany plik i można go tu edytować."
+
+msgctxt "eu07-package"
+msgid "The game uses it only once the text file isn't there any more:"
+msgstr "Gra użyje go dopiero, gdy nie będzie już pliku tekstowego:"
+
+msgctxt "eu07-package"
+msgid "The text file stays as it is. Until you take it away, the game goes on reading it."
+msgstr "Plik tekstowy zostaje, jaki był. Dopóki go nie zabierzesz, gra czyta jego."
 
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
