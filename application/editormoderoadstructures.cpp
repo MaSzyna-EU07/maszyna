@@ -589,7 +589,7 @@ void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state
 			crossing.width = State.span(glm::mix(T0, T1, u)) + 2.0 * Beside;
 			crossing.name = modifier.name;
 			// the same crossing seen from two pieces, or two segments meeting at it
-			if (std::none_of(Result.begin(), Result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
+			if (std::ranges::none_of(Result, [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
 				Result.push_back(crossing);
 		}
 	}

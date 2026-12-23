@@ -726,7 +726,7 @@ int block_apart(signal_head const &head, signal_head const *like, std::string_vi
 std::string block_template(std::vector<signal_head> const &Heads, std::string const &Like, int const Aspects, bool const Wrong = false)
 {
 	auto const leans = [&Wrong](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
-	auto const any_leans{std::any_of(Heads.begin(), Heads.end(), [&](signal_head const &Head) { return Head.kind == "block" && Head.aspects == Aspects && leans(Head); })};
+	auto const any_leans{std::ranges::any_of(Heads, [&](signal_head const &Head) { return Head.kind == "block" && Head.aspects == Aspects && leans(Head); })};
 	auto const *like{block_like(Heads, Like)};
 	if (like != nullptr && like->aspects == Aspects && (leans(*like) || false == any_leans))
 		return like->file;
@@ -1055,7 +1055,7 @@ void srk_tool::store()
 	m_changed = false;
 	std::vector<scene::layer_handle> layers{scene::Layers.marked_layers(kMark)};
 	for (auto const &entry : m_records)
-		if (std::find(layers.begin(), layers.end(), entry.layer) == layers.end())
+		if (std::ranges::find(layers, entry.layer) == layers.end())
 			layers.push_back(entry.layer);
 	for (auto const layer : layers)
 	{
@@ -2679,7 +2679,7 @@ void srk_tool::render_lengths()
 			render_length_row(index, ways, stem);
 		ImGui::EndTable();
 	}
-	if (std::none_of(m_lengths.begin(), m_lengths.end(), [](station::lengths const &Track) { return Track.ways[0].head.what == station::limit::kind::signal || Track.ways[1].head.what == station::limit::kind::signal; }))
+	if (std::ranges::none_of(m_lengths, [](station::lengths const &Track) { return Track.ways[0].head.what == station::limit::kind::signal || Track.ways[1].head.what == station::limit::kind::signal; }))
 	{
 		dimmed(STR_C("No signal stands by the station tracks yet, the lengths run between the fouling points: set the signals for the useful ones"));
 		if (ImGui::Button((std::string{STR_C("Set the signals")} + "##srklengthsignals").c_str(), ImVec2(-1.0f, 0.0f)))
@@ -2887,7 +2887,7 @@ void srk_tool::render_heads()
 		dimmed(STR_C("Looking for the signal templates..."));
 		return;
 	}
-	if (std::none_of(m_heads.begin(), m_heads.end(), [](head_check const &Head) { return Head.station; }))
+	if (std::ranges::none_of(m_heads, [](head_check const &Head) { return Head.station; }))
 	{
 		dimmed(STR_C("No main signal stands by the station yet: its lights are checked once one does"));
 		if (ImGui::Button((std::string{STR_C("Set the signals")} + "##srkheads").c_str(), ImVec2(-1.0f, 0.0f)))
@@ -2921,7 +2921,7 @@ void srk_tool::render_heads()
 	}
 	if (fine > 0)
 		ImGui::TextDisabled("%s", format(STR_P("%zu signal of the lines fits, its SHP too", "%zu signals of the lines fit, their SHP too", fine), fine).c_str());
-	auto const fitting{static_cast<std::size_t>(std::count_if(m_heads.begin(), m_heads.end(), [](head_check const &Head) { return false == Head.fit.empty() && Head.fit != Head.file && (false == Head.fits || Head.more); }))};
+	auto const fitting{static_cast<std::size_t>(std::ranges::count_if(m_heads, [](head_check const &Head) { return false == Head.fit.empty() && Head.fit != Head.file && (false == Head.fits || Head.more); }))};
 	ImGui::BeginDisabled(fitting == 0);
 	if (main_button(format("%s (%zu)###srkfitheads", STR_C("Fit the lights"), fitting).c_str(), ImVec2(-1.0f, 0.0f)))
 		fit_heads();
@@ -3092,7 +3092,7 @@ void srk_tool::number_switches()
 	auto following{objects_following(names)};
 	// the names go round among the switches: a switch whose name another one gets gives it up first
 	for (auto const &entry : names)
-		if (entry.first->name() != entry.second && std::any_of(names.begin(), names.end(), [&](auto const &Other) { return Other.first != entry.first && Other.second == entry.first->name(); }))
+		if (entry.first->name() != entry.second && std::ranges::any_of(names, [&](auto const &Other) { return Other.first != entry.first && Other.second == entry.first->name(); }))
 			editor_track::rename(*entry.first, entry.first->name() + "~");
 	for (auto const &[track, name] : names)
 		editor_track::rename(*track, name);
@@ -3126,7 +3126,7 @@ void srk_tool::apply_hand_joints(std::vector<station::joint> &planned) const
 	for (auto const &point : hand.joints_added)
 	{
 		std::string why;
-		if (auto const joint{hand_joint(point, why)}; joint.has_value() && std::none_of(planned.begin(), planned.end(), [&](station::joint const &Other) { return glm::distance(Other.point, joint->point) < 0.05; }))
+		if (auto const joint{hand_joint(point, why)}; joint.has_value() && std::ranges::none_of(planned, [&](station::joint const &Other) { return glm::distance(Other.point, joint->point) < 0.05; }))
 			planned.push_back(*joint);
 	}
 }
@@ -3190,7 +3190,7 @@ std::vector<std::string> srk_tool::names_held(std::vector<station::circuit> cons
 		for (auto const *track : circuit.tracks)
 			if (track->Isolated.size() == 1 && false == track_of(track->Isolated.front()->asName, stem).empty())
 				++counts[track->Isolated.front()->asName];
-		if (auto const most{std::max_element(counts.begin(), counts.end(), [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
+		if (auto const most{std::ranges::max_element(counts, [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
 			++held[names[index] = most->first];
 	}
 	for (auto &name : names)
@@ -3644,7 +3644,7 @@ void srk_tool::signal_setting::order_signals()
 	}
 	// the others keep their names, unless one of these takes it
 	for (std::size_t k = 0; k < standing.size(); ++k)
-		if (0 == used[k] && std::any_of(plan.begin(), plan.end(), [&](station::signal const &Signal) { return full(Signal) == ToLower(standing[k].name); }))
+		if (0 == used[k] && std::ranges::any_of(plan, [&](station::signal const &Signal) { return full(Signal) == ToLower(standing[k].name); }))
 			renamed.emplace_back(standing[k].instance, ToLower(standing[k].name) + "_old", std::string{"0_nothing"}); // a plate of no text: one left for removal
 }
 
@@ -3664,7 +3664,7 @@ void srk_tool::signal_setting::fit_lights()
 {
 	std::vector<signal_head> heads;
 	tool.m_signals.signal_heads(heads, true);
-	auto const chosen{std::find_if(heads.begin(), heads.end(), [](signal_head const &Head) { return Head.kind == "main" && Head.chosen; })};
+	auto const chosen{std::ranges::find_if(heads, [](signal_head const &Head) { return Head.kind == "main" && Head.chosen; })};
 	if (chosen != heads.end())
 	{
 		auto posts{standing_posts()};
@@ -3973,7 +3973,7 @@ std::vector<std::pair<double, double>> srk_tool::add_line_sections(line_row &row
 	for (std::size_t k = 1; k + 1 < row.sections.size(); ++k)
 		if (row.sections[k].name.empty() && row.sections[k].from >= 0.0 && row.sections[k].to - row.sections[k].from >= 1.0)
 			bare.emplace_back(row.sections[k].from, row.sections[k].to);
-	row.sections.erase(std::remove_if(row.sections.begin(), row.sections.end(), [](line_row::run const &Run) { return Run.name.empty() || Run.to - std::max(0.0, Run.from) < 1.0; }), row.sections.end());
+	std::erase_if(row.sections, [](line_row::run const &Run) { return Run.name.empty() || Run.to - std::max(0.0, Run.from) < 1.0; });
 	for (auto &run : row.sections)
 	{
 		run.km_from = km_along(line, row.km_number, run.from);
@@ -4642,7 +4642,7 @@ void srk_tool::line_setting::clear_other_block(std::size_t const index)
 	auto const &line{lines[index]};
 	for (std::size_t k = 0; k < standing.size(); ++k)
 	{
-		if (automatic[index] == 1 ? standing[k].kind != "warning" : std::find(along[index].begin(), along[index].end(), k) == along[index].end())
+		if (automatic[index] == 1 ? standing[k].kind != "warning" : std::ranges::find(along[index], k) == along[index].end())
 			continue;
 		// the one of the wrong-track trains of the mixed block kept
 		if (automatic[index] == 1 && false == both[index] && wrong_disc(lines, index, standing[k]))
@@ -4906,7 +4906,7 @@ bool srk_tool::line_setting::templates_there()
 bool srk_tool::line_setting::add_cut(station::line const &Line, double const Distance)
 {
 	auto const at{station::point_on(Line, Distance)};
-	if (at.track == nullptr || std::any_of(cuts.begin(), cuts.end(), [&](cut const &Cut) { return glm::distance(Cut.point, at.point) < 0.5; }))
+	if (at.track == nullptr || std::ranges::any_of(cuts, [&](cut const &Cut) { return glm::distance(Cut.point, at.point) < 0.5; }))
 		return true;
 	auto const &ends_of{at.track->m_paths.front().points};
 	if (std::min(glm::distance(at.point, ends_of[segment_data::point::start]), glm::distance(at.point, ends_of[segment_data::point::end])) <= 0.3)
@@ -4929,7 +4929,7 @@ bool srk_tool::line_setting::check_cuts()
 			return false;
 	for (auto const &line : lines)
 		for (auto *part : line.tracks)
-			if (std::string reason; false == scene::Layers.editable(part, &reason) && std::any_of(sections.begin(), sections.end(), [&](section const &Found) { return &lines[Found.line] == &line; }))
+			if (std::string reason; false == scene::Layers.editable(part, &reason) && std::ranges::any_of(sections, [&](section const &Found) { return &lines[Found.line] == &line; }))
 			{
 				tool.refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
 				return false;
@@ -5000,7 +5000,7 @@ void srk_tool::line_setting::name_part(std::size_t const index, TTrack *part)
 	auto const distance{station::distance_on(lines[index], editor_track::point_at(*part, 0.5), gap)};
 	if (gap > 1.0)
 		return;
-	auto const found{std::find_if(sections.begin(), sections.end(), [&](section const &Section) { return Section.line == index && distance > Section.from && distance < Section.to; })};
+	auto const found{std::ranges::find_if(sections, [&](section const &Section) { return Section.line == index && distance > Section.from && distance < Section.to; })};
 	if (found == sections.end() || (part->Isolated.size() == 1 && ToLower(part->Isolated.front()->asName) == found->name))
 		return;
 	if (captured.insert(part).second)
@@ -5084,7 +5084,7 @@ void srk_tool::line_setting::change_signals()
 // the control of the block section: the one standing with its signals, a new one, none for a section without block signals
 void srk_tool::line_setting::guard_section(section const &found)
 {
-	auto const already{std::find_if(controls.begin(), controls.end(), [&](standing_template const &Control) { return false == Control.values.empty() && ToLower(Control.values[0]) == found.name; })};
+	auto const already{std::ranges::find_if(controls, [&](standing_template const &Control) { return false == Control.values.empty() && ToLower(Control.values[0]) == found.name; })};
 	if (found.guard.empty() && found.wrong_guard.empty())
 	{
 		// guarded by station signals only, once its wrong-track signal is gone
@@ -5165,7 +5165,7 @@ void srk_tool::line_setting::finish(bool const controlled, std::size_t const rem
 	if (count.swapped > 0)
 		tool.m_status += ", " + format(STR_P("%zu given the template of the aspects of its line", "%zu given the templates of the aspects of their lines", count.swapped), count.swapped);
 	tool.m_status += ". " + STR("Ctrl+Z takes it back");
-	if (false == controlled && std::any_of(sections.begin(), sections.end(), [](section const &Found) { return false == Found.guard.empty(); }))
+	if (false == controlled && std::ranges::any_of(sections, [](section const &Found) { return false == Found.guard.empty(); }))
 		tool.m_status += "\n" + format(STR_C("%s isn't in the scenery folder: the block signals won't change their lights"), kControl);
 }
 
@@ -5233,7 +5233,7 @@ void srk_tool::mark_signal(standing_signal const &signal, std::string const &ste
 	auto const travel{travel_of(signal.yaw)};
 	auto const at{station::project(*m_layout, signal.position)};
 	auto const ahead{station::project(*m_layout, signal.position + glm::dvec3{travel.x, 0.0, travel.y} * 5.0)};
-	auto const unfit{std::any_of(m_heads.begin(), m_heads.end(), [&](head_check const &Head) { return Head.instance == signal.instance && (false == Head.fits || false == Head.problems.empty()); })};
+	auto const unfit{std::ranges::any_of(m_heads, [&](head_check const &Head) { return Head.instance == signal.instance && (false == Head.fits || false == Head.problems.empty()); })};
 	m_signal_marks.emplace_back(at, ahead.x > at.x, signal_shown(signal.name, stem), signal.position + glm::dvec3{0.0, signal.kind == "shunt" ? 3.0 : 7.0, 0.0}, unfit);
 	place_mark(m_signal_marks.back(), at);
 	if (signal.kind != "main" && signal.kind != "shunt")
@@ -5503,7 +5503,7 @@ void srk_tool::heads_check::check_shp(head_check &check, std::size_t const index
 		auto const ahead{station::project(layout, signal.position + travel * 10.0).x};
 		if ((along < layout.from && ahead > along) || (along > layout.to && ahead < along))
 			check.shp = kShpBefore;
-		else if (std::any_of(check.routes.begin(), check.routes.end(), [](station::route const &Route) { return Route.next >= 0 && Route.warning < 0; }))
+		else if (std::ranges::any_of(check.routes, [](station::route const &Route) { return Route.next >= 0 && Route.warning < 0; }))
 			check.shp = 0.0;
 	}
 	if (check.shp >= 0.0)
@@ -6335,7 +6335,7 @@ void srk_tool::canvas_plot::label(std::string const &Text, ImU32 const Colour, s
 	for (auto const &place : Places)
 	{
 		ImVec4 const box{place.x - extent.x * 0.5f - 2.0f, place.y - 1.0f, place.x + extent.x * 0.5f + 2.0f, place.y + extent.y + 1.0f};
-		if (std::any_of(placed.begin(), placed.end(), [&](ImVec4 const &Other) { return box.x < Other.z && Other.x < box.z && box.y < Other.w && Other.y < box.w; }))
+		if (std::ranges::any_of(placed, [&](ImVec4 const &Other) { return box.x < Other.z && Other.x < box.z && box.y < Other.w && Other.y < box.w; }))
 			continue;
 		placed.push_back(box);
 		draw->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), IM_COL32(22, 24, 28, 200), 2.0f);
@@ -6460,7 +6460,7 @@ void srk_tool::canvas_plot::line_tooltip() const
 	auto const &row{tool.m_lines[line_hover]};
 	ImGui::BeginTooltip();
 	ImGui::TextUnformatted((format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()) + ", " + (row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number))).c_str());
-	auto const run{std::find_if(row.sections.begin(), row.sections.end(), [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })};
+	auto const run{std::ranges::find_if(row.sections, [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })};
 	if (run != row.sections.end())
 	{
 		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name)), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);

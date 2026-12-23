@@ -1378,7 +1378,7 @@ void editor_mode::selftest_grade_line_bump(std::istringstream &words, double con
 	point.chainage = at;
 	point.elevation = profile::elevation(state.line, point.chainage) + value;
 	auto &points{state.line.points};
-	points.insert(std::lower_bound(points.begin(), points.end(), point.chainage, [](profile::pvi const &Point, double const Chainage) { return Point.chainage < Chainage; }), point);
+	points.insert(std::ranges::lower_bound(points, point.chainage, {}, &profile::pvi::chainage), point);
 	profile_edited();
 	profile_apply(false);
 	WriteLog("SELFTEST gradeline bump: " + state.status + " " + state.error);

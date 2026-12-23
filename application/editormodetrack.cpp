@@ -546,7 +546,7 @@ void editor_mode::restore_snapshot_names(EditorSnapshot const &Snapshot)
 	for (auto const &entry : Snapshot.directives)
 		restored.push_back(entry.first);
 	for (auto const &entry : Snapshot.tracks)
-		if (entry.second.name != entry.first->name() && std::any_of(Snapshot.tracks.begin(), Snapshot.tracks.end(), [&](auto const &Other) { return Other.first != entry.first && Other.second.name == entry.first->name(); }))
+		if (entry.second.name != entry.first->name() && std::ranges::any_of(Snapshot.tracks, [&](auto const &Other) { return Other.first != entry.first && Other.second.name == entry.first->name(); }))
 			editor_track::rename(*entry.first, entry.first->name() + "~", restored);
 	for (auto const &entry : Snapshot.tracks)
 		if (entry.second.name != entry.first->name())
@@ -2212,7 +2212,7 @@ void editor_mode::delete_selected_track()
 			scene::Layers.removed(instance, true);
 			m_history.back().instances.push_back(instance);
 		}
-	if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+	if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 		m_route = {};
 	m_node = nullptr;
 	ui()->set_node(nullptr);
@@ -2479,7 +2479,7 @@ void editor_mode::hidden_gizmo_key_hints(std::vector<key_hint> &hints)
 {
 	auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
 	auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
-	if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
+	if (auto const keys{std::ranges::find_if(hints, named(gizmo_keys()))}; keys != hints.end())
 	{
 		keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
 		if (handles != hints.end())
@@ -2488,7 +2488,7 @@ void editor_mode::hidden_gizmo_key_hints(std::vector<key_hint> &hints)
 	else if (handles != hints.end())
 		*handles = {gizmo_keys(), "bring out the gizmo: move, turn, lengthen, bend by the control vectors"};
 	// with it hidden only the ends of the track are there to drag, the control vectors come out with it
-	if (auto const points{std::find_if(hints.begin(), hints.end(), named("Drag a point"))}; points != hints.end())
+	if (auto const points{std::ranges::find_if(hints, named("Drag a point"))}; points != hints.end())
 		*points = {"Drag an end", "a joint: the neighbours follow; a free end: a new track out of it, with Ctrl it moves"};
 }
 

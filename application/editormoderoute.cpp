@@ -929,7 +929,7 @@ std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::span<TT
 	for (auto *switchtrack : switches)
 	{
 		auto const crossover{crossover_of(*switchtrack)};
-		if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
+		if (false == crossover.has_value() || std::ranges::find(seen, crossover->first) != seen.end())
 			continue;
 		seen.push_back(crossover->first);
 		// the press on this line, the release on the other one
@@ -1387,7 +1387,7 @@ void moveSwitch(SwitchPlacement const &place, editor_track::chain const &Chain, 
 	for (auto const &joint : joints)
 	{
 		rememberState(joint.other, States);
-		if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
+		if (std::ranges::find(changed, joint.other) == changed.end())
 			changed.push_back(joint.other);
 	}
 	// the heights stay, the paths between the switches keep theirs too

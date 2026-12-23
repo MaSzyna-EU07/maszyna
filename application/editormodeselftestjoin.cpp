@@ -1672,7 +1672,7 @@ std::vector<TTrack const *> editor_mode::selftest_laid_since(std::size_t const b
 	std::vector<TTrack const *> laid;
 	for (auto step{before}; step < m_history.size(); ++step)
 		for (auto const *track : m_history[step].created)
-			if (track != nullptr && false == track->m_editorremoved && std::find(laid.begin(), laid.end(), track) == laid.end())
+			if (track != nullptr && false == track->m_editorremoved && std::ranges::find(laid, track) == laid.end())
 				laid.push_back(track);
 	if (false == laid.empty())
 	{
