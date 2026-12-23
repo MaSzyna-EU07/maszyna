@@ -236,6 +236,10 @@ void prepareScreenshot(package_tool::Window &window) {
 		window.Search(*search);
 	if (environment("EU07_PACKAGE_EDIT").has_value())
 		window.BeginEdit();
+	if (auto const text{environment("EU07_PACKAGE_EDIT_TEXT")}; text.has_value()) {
+		window.BeginEdit();
+		window.EditText(*text);
+	}
 	prepareEventsScreenshot(window);
 }
 

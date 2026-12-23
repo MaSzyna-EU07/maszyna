@@ -14,11 +14,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include "model/modelwords.h"
 #include <cmath>
 #include <limits>
 
 #include <algorithm>
 #include <cctype>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
@@ -99,104 +103,102 @@ void TAnimContainer::Finish()
     }
 }
 
+// przesunięcie o krok w stronę docelowego
+void TAnimContainer::shiftStep() {
+
+    auto const dif = vTranslateTo - vTranslation; // wektor w kierunku docelowym
+    // długość wektora potrzebnego przemieszczenia
+    if (double const l2 = glm::length2(dif); l2 >= sq(0.01))
+    { // jeśli do przemieszczenia jest ponad 1cm
+        // jednostkowy wektor kierunku; długość wektora nie jest równa 0, sprawdzane wcześniej, więc wektor normalny będzie zawsze prawidłowy.
+        // przemieszczenie w podanym czasie z daną prędkością
+        if (auto const s = glm::normalize(dif) * (fTranslateSpeed * Timer::GetDeltaTime()); glm::length2(s) < l2) //żeby nie jechało na drugą stronę
+            vTranslation += s;
+        else
+            vTranslation = vTranslateTo; // koniec animacji, "koniec animowania" uruchomi się w następnej klatce
+        return;
+    }
+    // koniec animowania
+    vTranslation = vTranslateTo;
+    fTranslateSpeed = 0.0; // wyłączenie przeliczania wektora
+    if (glm::length2(vTranslation) <= sq(0.01)) // jeśli jest w punkcie początkowym
+        iAnim &= ~2; // wyłączyć zmianę pozycji submodelu
+    if( evDone ) {
+        // wykonanie eventu informującego o zakończeniu
+        simulation::Events.AddToQuery( evDone, nullptr );
+    }
+}
+
+namespace {
+
+// brings the angle closer to the desired one by the step. returns: true if there's more to go
+bool approachAngle( float &Angle, float const Desired, double const Step ) {
+
+    auto const dif { Desired - Angle };
+    if( Step >= std::fabs( dif ) ) {
+        Angle = Desired;
+        return false;
+    }
+    Angle = static_cast<float>( Angle + Step * sign( dif ) );
+    return true;
+}
+
+// the angle without its whole turns
+void dropTurns( float &Angle ) {
+
+    while( Angle >= 360 )
+        Angle -= 360;
+    while( Angle <= -360 )
+        Angle += 360;
+}
+
+} // namespace
+
+// obrót o krok w stronę docelowego
+void TAnimContainer::turnStep() {
+
+    auto const step { std::abs( fRotateSpeed ) * Timer::GetDeltaTime() };
+    bool anim { approachAngle( vRotateAngles.x, vDesiredAngles.x, step ) };
+    anim |= approachAngle( vRotateAngles.y, vDesiredAngles.y, step );
+    anim |= approachAngle( vRotateAngles.z, vDesiredAngles.z, step );
+    // HACK: negative speed allows to work around legacy behaviour, where desired angle > 360 meant permanent rotation
+    if( fRotateSpeed > 0.0 ) {
+        dropTurns( vRotateAngles.x );
+        dropTurns( vRotateAngles.y );
+        dropTurns( vRotateAngles.z );
+    }
+
+    if( vRotateAngles.x == 0.0
+     && vRotateAngles.y == 0.0
+     && vRotateAngles.z == 0.0 ) {
+        iAnim &= ~1; // kąty są zerowe
+    }
+    if (!anim)
+    { // nie potrzeba przeliczać już
+        fRotateSpeed = 0.0;
+        if( evDone ) {
+            // wykonanie eventu informującego o zakończeniu
+            simulation::Events.AddToQuery( evDone, nullptr );
+        }
+    }
+}
+
 // przeliczanie animacji wykonać tylko raz na model
 void TAnimContainer::UpdateModel() {
 
-    if (pSubModel) // pozbyć się tego - sprawdzać wcześniej
-    {
-        if (fTranslateSpeed != 0.0)
-        {
-            auto dif = vTranslateTo - vTranslation; // wektor w kierunku docelowym
-			double l2 = glm::length2(dif); // długość wektora potrzebnego przemieszczenia
-            if (l2 >= sq(0.01))
-            { // jeśli do przemieszczenia jest ponad 1cm
-				auto s = glm::normalize(dif); // jednostkowy wektor kierunku // Długość wektora nie jest równa 0, sprawdzane wcześniej więc wektor normalny będzie zawsze prawidłowy.
-                s = s *
-                    (fTranslateSpeed *
-                     Timer::GetDeltaTime()); // przemieszczenie w podanym czasie z daną prędkością
-                if (glm::length2(s) < l2) //żeby nie jechało na drugą stronę
-                    vTranslation += s;
-                else
-                    vTranslation = vTranslateTo; // koniec animacji, "koniec animowania" uruchomi
-                // się w następnej klatce
-            }
-            else
-            { // koniec animowania
-                vTranslation = vTranslateTo;
-                fTranslateSpeed = 0.0; // wyłączenie przeliczania wektora
-				if (glm::length2(vTranslation) <= sq(0.01)) // jeśli jest w punkcie początkowym
-                    iAnim &= ~2; // wyłączyć zmianę pozycji submodelu
-                if( evDone ) {
-                    // wykonanie eventu informującego o zakończeniu
-                    simulation::Events.AddToQuery( evDone, nullptr );
-                }
-            }
-        }
-        if (fRotateSpeed != 0.0)
-        {
-            bool anim = false;
-            auto dif = vDesiredAngles - vRotateAngles;
-            double s;
-            s = std::abs( fRotateSpeed ) * sign(dif.x) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.x))
-                vRotateAngles.x = vDesiredAngles.x;
-            else
-            {
-                vRotateAngles.x += s;
-                anim = true;
-            }
-            s = std::abs( fRotateSpeed ) * sign(dif.y) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.y))
-                vRotateAngles.y = vDesiredAngles.y;
-            else
-            {
-                vRotateAngles.y += s;
-                anim = true;
-            }
-            s = std::abs( fRotateSpeed ) * sign(dif.z) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.z))
-                vRotateAngles.z = vDesiredAngles.z;
-            else
-            {
-                vRotateAngles.z += s;
-                anim = true;
-            }
-            // HACK: negative speed allows to work around legacy behaviour, where desired angle > 360 meant permanent rotation
-            if( fRotateSpeed > 0.0 ) {
-                while( vRotateAngles.x >= 360 )
-                    vRotateAngles.x -= 360;
-                while( vRotateAngles.x <= -360 )
-                    vRotateAngles.x += 360;
-                while( vRotateAngles.y >= 360 )
-                    vRotateAngles.y -= 360;
-                while( vRotateAngles.y <= -360 )
-                    vRotateAngles.y += 360;
-                while( vRotateAngles.z >= 360 )
-                    vRotateAngles.z -= 360;
-                while( vRotateAngles.z <= -360 )
-                    vRotateAngles.z += 360;
-            }
+    if( pSubModel == nullptr ) { return; } // pozbyć się tego - sprawdzać wcześniej
 
-            if( vRotateAngles.x == 0.0
-             && vRotateAngles.y == 0.0
-             && vRotateAngles.z == 0.0 ) {
-                iAnim &= ~1; // kąty są zerowe
-            }
-            if (!anim)
-            { // nie potrzeba przeliczać już
-                fRotateSpeed = 0.0;
-                if( evDone ) {
-                    // wykonanie eventu informującego o zakończeniu
-                    simulation::Events.AddToQuery( evDone, nullptr );
-                }
-            }
-        }
-        if( fAngleSpeed != 0.f ) {
-            // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
-            fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
-        }
+    if( fTranslateSpeed != 0.0 ) {
+        shiftStep();
     }
-};
+    if( fRotateSpeed != 0.0 ) {
+        turnStep();
+    }
+    if( fAngleSpeed != 0.f ) {
+        // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
+        fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
+    }
+}
 
 void TAnimContainer::PrepareModel()
 { // tutaj zostawić tylko ustawienie submodelu, przeliczanie ma być w UpdateModel()
@@ -312,17 +314,6 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     return pModel != nullptr;
 }
 
-bool
-TAnimModel::is_keyword( std::string const &Token ) const {
-
-    return Token == "endmodel"
-        || Token == "lights"
-        || Token == "lightcolors"
-        || Token == "angles"
-        || Token == "scale"
-        || Token == "notransition";
-}
-
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
@@ -397,73 +388,49 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cPars
 
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
-	std::string name = parser->getToken<std::string>();
-	std::string texture = parser->getToken<std::string>(false);
-    replace_slashes( name );
-    replace_slashes( texture );
-    assign_model( name, texture, ter );
+    // what Load() does with each of the words of the definition, as they are read
+    struct definition_options {
+        TAnimModel &model;
+        cParser const &parser;
+        bool const terrain;
 
-    std::string token;
-    do {
-        token = parser->getToken<std::string>();
-
-        if( token == "lights" ) {
-            auto i{ 0 };
-            while( false == (token = parser->getToken<std::string>()).empty()
-                && false == is_keyword(token) ) {
-
-                if( i < iNumLights ) {
-                    // stan światła jest liczbą z ułamkiem
-                    LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", *parser, logtype::model ) );
-                }
-                ++i;
+        void Model( std::string name, std::string texture ) const {
+            replace_slashes( name );
+            replace_slashes( texture );
+            model.assign_model( name, texture, terrain );
+        }
+        void Light( int const Index, std::string const &Word ) const {
+            if( Index < model.iNumLights ) {
+                // stan światła jest liczbą z ułamkiem
+                model.LightSet( Index, data_number::read_from<float>( Word, model.lsLights[ Index ], "the state of a light", parser, logtype::model ) );
             }
         }
-
-        if( token == "lightcolors" ) {
-            auto i{ 0 };
-            while( false == (token = parser->getToken<std::string>()).empty()
-                && false == is_keyword(token) ) {
-
-                if( i < iNumLights
-                 && token != "-1" ) { // -1 leaves the default color intact
-                    m_lightcolors[i] = light_colour( token, m_lightcolors[ i ], *parser );
-                }
-                ++i;
+        void LightColour( int const Index, std::string const &Word ) const {
+            if( Index < model.iNumLights
+             && Word != "-1" ) { // -1 leaves the default color intact
+                model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], parser );
             }
         }
-
-        if( token == "angles" ) {
-            parser->getTokens( 3 );
-            *parser
-                >> vAngle[ 0 ]
-                >> vAngle[ 1 ]
-                >> vAngle[ 2 ];
+        glm::vec3 &Angles() const {
+            return model.vAngle;
         }
-
-        if( token == "scale" ) {
+        void Scale( glm::vec3 const &Factor ) const {
             // Per-node scale: `scale <x> <y> <z>` (always three tokens, mirroring
             // the `angles` syntax). For uniform scaling, write the same value
             // three times (e.g. `scale 2 2 2`). Combines multiplicatively with
             // any active scale block from the scenariostateserializer (which is
             // applied at deserialize_model time before Load() is called, so
             // m_scale already reflects the outer block when we arrive here).
-            parser->getTokens( 3 );
-            glm::vec3 factor;
-            *parser >> factor.x >> factor.y >> factor.z;
-            if( factor.x > 0.0f && factor.y > 0.0f && factor.z > 0.0f ) {
-                m_scale.x *= factor.x;
-                m_scale.y *= factor.y;
-                m_scale.z *= factor.z;
+            if( Factor.x > 0.0f && Factor.y > 0.0f && Factor.z > 0.0f ) {
+                model.m_scale *= Factor;
             }
         }
-
-        if( token == "notransition" ) {
-            m_transition = false;
+        void NoTransition() const {
+            model.m_transition = false;
         }
-
-    } while( false == token.empty()
-          && token != "endmodel" );
+    };
+    definition_options options{ *this, *parser, ter };
+    model_words::Read( *parser, options );
 
     update_instanceable_flag();
     return true;
@@ -669,6 +636,63 @@ std::shared_ptr<TAnimContainer> TAnimModel::GetContainer(std::string const &Name
 	return AddContainer(Name);
 }
 
+// how long a light of the mode is on and off in each of its periods
+// interpretacja ułamka zależnie od typu
+// case ls_Off: ustalenie czasu migotania, t<1s (f>1Hz), np. 0.1 => t=0.1 (f=10Hz)
+// case ls_On: ustalenie wypełnienia ułamkiem, np. 1.25 => zapalony przez 1/4 okresu
+// case ls_Blink: ustalenie częstotliwości migotania, f<1Hz (t>1s), np. 2.2 => f=0.2Hz (t=5s)
+std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float const Fraction ) const {
+
+    if( Fraction < 0.01f ) {
+        return { fOnTime, fOffTime };
+    }
+    switch( Mode ) {
+        case ls_Off: {
+            return { Fraction * 0.5f, Fraction * 0.5f };
+        }
+        case ls_On: {
+            return { Fraction * ( fOnTime + fOffTime ), ( 1 - Fraction ) * ( fOnTime + fOffTime ) };
+        }
+        case ls_Blink: {
+            return { 0.5f / Fraction, 0.5f / Fraction };
+        }
+        default: {
+            return { fOnTime, fOffTime };
+        }
+    }
+}
+
+// moves the timer and the brightness of a light by the time of the frame
+void TAnimModel::animateLight( int const Light, double const Timedelta, bool const Transition ) {
+
+    float modeintegral;
+    float const modefractional = std::modf( std::abs( lsLights[ Light ] ), &modeintegral );
+    auto const mode = static_cast<TLightState>( modeintegral );
+    if( mode == ls_Dark || mode == ls_Home ) { return; } // light threshold modes don't use timers
+
+    auto const [ ontime, offtime ] { lightPeriod( mode, modefractional ) };
+    // Determine whether the light is currently on and update the timers
+    bool on { mode == ls_On };
+    if( ( mode != ls_Off && mode != ls_On ) || modefractional >= 0.01f ) {
+        float &timer { m_lighttimers[ Light ] };
+        timer = static_cast<float>( fmod( timer + Timedelta, ontime + offtime ) ); // 0..(ontime+offtime)
+        auto const time = static_cast<float>( fmod( timer + ( lsLights[ Light ] > 0.f ? 0.f : 0.5f ), ontime + offtime ) ); // time with correction for phase shift for negative light values
+        on = time < ontime;
+    }
+    // Update the light brightness
+    float &opacity { m_lightopacities[ Light ] };
+    if( on ) {
+        float const transitionontime = std::min( 0.25f, std::min( ontime, offtime ) * 0.95f );
+        opacity = static_cast<float>( opacity + ( Transition ? Timedelta / transitionontime : 1.0 ) ); // increase to max value
+    }
+    else {
+        float const transitionofftime = std::min( 0.45f, std::min( ontime, offtime ) * 0.95f );
+        opacity = static_cast<float>( opacity - ( Transition ? Timedelta / transitionofftime : 1.0 ) ); // reduce to zero
+    }
+    // Clamp the opacity
+    opacity = std::clamp( opacity, 0.f, 1.f );
+}
+
 // przeliczenie animacji - jednorazowo na klatkę
 void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     
@@ -681,50 +705,8 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     // a fade from 1 showed a light that is off as lit for a moment, the first time it came into view
     bool const transition { m_transition && m_lightsanimated };
 
-    // interpretacja ułamka zależnie od typu
-    // case ls_Off: ustalenie czasu migotania, t<1s (f>1Hz), np. 0.1 => t=0.1 (f=10Hz)
-    // case ls_On: ustalenie wypełnienia ułamkiem, np. 1.25 => zapalony przez 1/4 okresu
-    // case ls_Blink: ustalenie częstotliwości migotania, f<1Hz (t>1s), np. 2.2 => f=0.2Hz (t=5s)
-    for (int idx = 0; idx < iNumLights; ++idx) {
-		float modeintegral;
-        const float modefractional = std::modf(std::abs(lsLights[idx]), &modeintegral);
-    	const auto mode = static_cast<TLightState>(modeintegral);
-        if (mode == ls_Dark || mode == ls_Home)
-            continue; // light threshold modes don't use timers
-
-        float &opacity { m_lightopacities[ idx ] };
-        float &timer { m_lighttimers[ idx ] };
-    	// Phase logic
-    	float ontime =
-    		modefractional < 0.01f ? fOnTime :
-    		mode == ls_Off ? modefractional * 0.5f :
-    		mode == ls_On ? modefractional * (fOnTime + fOffTime) :
-    		mode == ls_Blink ? 0.5f / modefractional :
-    		fOnTime; // fallback
-    	float offtime =
-    		modefractional < 0.01f ? fOffTime :
-    		mode == ls_Off ? modefractional * 0.5f :
-    		mode == ls_On ? (1 - modefractional) * (fOnTime + fOffTime) :
-    		mode == ls_Blink ? 0.5f / modefractional :
-    		fOffTime; // fallback
-    	// Determine whether the light is currently on and update the timers
-    	bool on = false;
-    	if ((mode == ls_Off || mode == ls_On) && modefractional < 0.01f)
-    		on = mode == ls_On;
-    	else {
-    		timer = fmod(timer + timedelta, ontime + offtime); // 0..(ontime+offtime)
-			const float time = fmod(timer + ( lsLights[ idx ] > 0.f ? 0.f : 0.5f ), ontime + offtime); // time with correction for phase shift for negative light values
-    		on = time < ontime;
-    	}
-    	// Update the light brightness
-    	const float transitionontime = std::min(0.25f, std::min(ontime, offtime) * 0.95f);
-    	const float transitionofftime = std::min(0.45f, std::min(ontime, offtime) * 0.95f);
-    	if (on)
-    		opacity = static_cast<float>( opacity + ( transition ? timedelta / transitionontime : 1.0 ) ); // increase to max value
-    	else
-    		opacity = static_cast<float>( opacity - ( transition ? timedelta / transitionofftime : 1.0 ) ); // reduce to zero
-    	// Clamp the opacity
-		opacity = std::clamp(opacity, 0.f, 1.f);
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        animateLight( idx, timedelta, transition );
     }
     m_lightsanimated = true;
 
@@ -749,6 +731,66 @@ void TAnimModel::on_season_update() {
 		this->sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }
 
+namespace {
+
+// whether it's dark enough for a light of a threshold mode, with the threshold in the fraction of its state
+bool darkEnough( float const State, TLightState const Mode ) {
+
+    auto const base { static_cast<float>( Mode ) };
+    return Global.fLuminance - std::max( 0.f, Global.Overcast - 1.f ) <= ( State == base ? DefaultDarkThresholdLevel : State - base );
+}
+
+// shows the lit and the dark part of a light faded to its opacity, those there are
+void showFaded( TSubModel *Lit, TSubModel *Dark, float const Opacity ) {
+
+    if( Lit != nullptr ) {
+        Lit->iVisible = Opacity > 0.f;
+        Lit->SetVisibilityLevel( Opacity, true, false );
+    }
+    if( Dark != nullptr ) {
+        Dark->iVisible = Opacity < 1.f;
+        Dark->SetVisibilityLevel( 1.f, true, false );
+    }
+}
+
+} // namespace
+
+// shows the parts of a light in the state it's in
+void TAnimModel::prepareLight( int const Light ) const {
+
+    auto *const lit { LightsOn[ Light ] };
+    auto *const dark { LightsOff[ Light ] };
+    if( auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) }; lightmode < ls_Dark ) {
+        showFaded( lit, dark, m_lightopacities[ Light ] );
+    }
+    else {
+        bool state { false }; // stan światła
+        if( lightmode == ls_Dark ) {
+            // zapalone, gdy ciemno
+            state = darkEnough( lsLights[ Light ], ls_Dark );
+        }
+        else if( lightmode == ls_Home ) {
+            // like ls_dark but off late at night
+            // force the lights off between 1-5am
+            auto const simulationhour { simulation::Time.data().wHour };
+            state = darkEnough( lsLights[ Light ], ls_Home ) && ( simulationhour < 1 || simulationhour >= 5 );
+        }
+        // crude as hell but for test will do :x
+        if( lit != nullptr ) {
+            lit->iVisible = state;
+            // TODO: set visibility for the entire submodel's children as well
+            lit->fVisible = m_lightopacities[ Light ];
+        }
+        if( dark != nullptr ) {
+            dark->iVisible = !state;
+        }
+    }
+    // potentially modify freespot colors
+    if( lit != nullptr ) {
+        lit->SetDiffuseOverride( m_lightcolors[ Light ], true );
+    }
+}
+
 void TAnimModel::RaPrepare()
 { // ustawia światła i animacje we wzorcu modelu przed renderowaniem egzemplarza
 	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty()) || (false == editorPoses.Empty())))
@@ -760,55 +802,7 @@ void TAnimModel::RaPrepare()
 	    on_season_update();
     for (int i = 0; i < iNumLights; ++i)
     {
-        bool state{ false }; // stan światła
-        auto const lightmode { static_cast<int>( std::abs( lsLights[ i ] ) ) };
-        switch( lightmode ) {
-            case ls_On:
-            case ls_Off:
-            case ls_Blink: {
-                if (LightsOn[i]) {
-                    LightsOn[i]->iVisible = m_lightopacities[i] > 0.f;
-                    LightsOn[i]->SetVisibilityLevel( m_lightopacities[i], true, false );
-                }
-                if (LightsOff[i]) {
-                    LightsOff[i]->iVisible = m_lightopacities[i] < 1.f;
-                    LightsOff[i]->SetVisibilityLevel( 1.f, true, false );
-                }
-                break;
-            }
-            case ls_Dark: {
-                // zapalone, gdy ciemno
-                state =
-			        Global.fLuminance - std::max(0.f, Global.Overcast - 1.f) <= (lsLights[i] == static_cast<float>(ls_Dark) ? DefaultDarkThresholdLevel : lsLights[i] - static_cast<float>(ls_Dark));
-                break;
-            }
-            case ls_Home: {
-                // like ls_dark but off late at night
-                auto const simulationhour { simulation::Time.data().wHour };
-                state =
-			        Global.fLuminance - std::max(0.f, Global.Overcast - 1.f) <= (lsLights[i] == static_cast<float>(ls_Home) ? DefaultDarkThresholdLevel : lsLights[i] - static_cast<float>(ls_Home));
-                // force the lights off between 1-5am
-                state = state && (simulationhour < 1 || simulationhour >= 5);
-                break;
-            }
-            default: {
-                break;
-            }
-        }
-        if( lightmode >= ls_Dark ) {
-            // crude as hell but for test will do :x
-            if (LightsOn[i]) {
-                LightsOn[i]->iVisible = state;
-                // TODO: set visibility for the entire submodel's children as well
-                LightsOn[i]->fVisible = m_lightopacities[i];
-            }
-            if (LightsOff[i])
-                LightsOff[i]->iVisible = !state;
-        }
-        // potentially modify freespot colors
-        if( LightsOn[i] ) {
-            LightsOn[i]->SetDiffuseOverride( m_lightcolors[i], true);
-        }
+        prepareLight( i );
     }
     TSubModel::iInstance = reinterpret_cast<std::uintptr_t>( this ); //żeby nie robić cudzych animacji
     // NOTE: scenery models don't pick texture variants of their own, so we clear the seed left by the
@@ -1150,6 +1144,69 @@ TAnimModel::surroundings() const {
     return result;
 }
 
+// the file of the 3d shape the way the definition of the node names it
+std::string
+TAnimModel::exportedModel() const {
+
+    if( pModel == nullptr ) { return "none"; }
+    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
+    if( auto const variant { treegenx::variant_of( ToLower( pModel->NameGet() ) ) }; false == variant.empty() ) {
+        return variant + ".t3d";
+    }
+    auto modelfile { pModel->NameGet() + ".t3d" }; // rainsted requires model file names to include an extension
+    if( modelfile.starts_with( paths::models ) ) {
+        // don't include 'models/' in the path
+        modelfile.erase( 0, std::string_view{ paths::models }.size() );
+    }
+    return modelfile;
+}
+
+// the skin goes out the way it came in. the materials it was turned into can't give it back: they don't tell
+// a set of skins from a single one, a text for a display from no skin at all, or what a texture was to be generated from
+std::string
+TAnimModel::exportedSkin() const {
+
+    if( false == m_skintoken.empty() ) { return m_skintoken; }
+    if( m_materialdata.replacable_skins[ 1 ] == null_handle ) { return "none"; }
+
+    auto texturefile { GfxRenderer->Material( m_materialdata.replacable_skins[ 1 ] )->GetName() };
+    if( texturefile.starts_with( paths::textures ) ) {
+        // don't include 'textures/' in the path
+        texturefile.erase( 0, std::string_view{ paths::textures }.size() );
+    }
+    return texturefile;
+}
+
+// the states of the lights and the colors given to them, the way they're read
+void
+TAnimModel::exportLights( std::ostream &Output ) const {
+
+    // light submodels activation configuration
+    if( iNumLights > 0 ) {
+        Output << "lights ";
+        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
+            Output << lsLights[ lightidx ] << ' ';
+        }
+    }
+    // colors given to the lights; goes right after the lights, the way it's read
+    std::span const colors { m_lightcolors.data(), static_cast<std::size_t>( iNumLights ) };
+    if( std::ranges::none_of( colors, []( glm::vec3 const &Color ) { return Color.r >= 0.f; } ) ) { return; }
+
+    Output << "lightcolors ";
+    for( auto const &color : colors ) {
+        if( color.r < 0.f ) {
+            // the light was left with the color the model gives it
+            Output << "-1 ";
+            continue;
+        }
+        auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
+        Output
+            << std::hex << std::setfill( '0' ) << std::setw( 6 )
+            << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
+            << std::dec << std::setfill( ' ' ) << ' ';
+    }
+}
+
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
@@ -1167,63 +1224,15 @@ TAnimModel::export_as_text_( std::ostream &Output ) const {
         << ( xz_rotation_zero ? vAngle.y : 0.0f ) << ' ';
 
     // 3d shape
-    auto modelfile { (
-        pModel ?
-            pModel->NameGet() + ".t3d" : // rainsted requires model file names to include an extension
-            "none" ) };
-    if( modelfile.find( paths::models ) == 0 ) {
-        // don't include 'models/' in the path
-        modelfile.erase( 0, std::string{ paths::models }.size() );
-    }
-    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
-    if( auto const variant { treegenx::variant_of( ToLower( pModel ? pModel->NameGet() : std::string{} ) ) }; false == variant.empty() ) {
-        modelfile = variant + ".t3d";
-    }
-    Output << modelfile << ' ';
+    Output << exportedModel() << ' ';
     // texture
-    // the skin goes out the way it came in. the materials it was turned into can't give it back: they don't tell
-    // a set of skins from a single one, a text for a display from no skin at all, or what a texture was to be generated from
-    auto texturefile { m_skintoken };
-    if( texturefile.empty() ) {
-        texturefile = (
-            m_materialdata.replacable_skins[ 1 ] != null_handle ?
-                GfxRenderer->Material( m_materialdata.replacable_skins[ 1 ] )->GetName() :
-                "none" );
-        if( texturefile.find( paths::textures ) == 0 ) {
-            // don't include 'textures/' in the path
-            texturefile.erase( 0, std::string{ paths::textures }.size() );
-        }
-    }
-    if( contains( texturefile, ' ' ) ) {
+    if( auto const texturefile { exportedSkin() }; contains( texturefile, ' ' ) ) {
         Output << "\"" << texturefile << "\"" << ' ';
     }
     else {
         Output << texturefile << ' ';
     }
-    // light submodels activation configuration
-    if( iNumLights > 0 ) {
-        Output << "lights ";
-        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
-            Output << lsLights[ lightidx ] << ' ';
-        }
-    }
-    // colors given to the lights; goes right after the lights, the way it's read
-    if( std::any_of( std::begin( m_lightcolors ), std::begin( m_lightcolors ) + iNumLights, []( glm::vec3 const &Color ) { return Color.r >= 0.f; } ) ) {
-        Output << "lightcolors ";
-        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
-            auto const &color { m_lightcolors[ lightidx ] };
-            if( color.r < 0.f ) {
-                // the light was left with the color the model gives it
-                Output << "-1 ";
-                continue;
-            }
-            auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
-            Output
-                << std::hex << std::setfill( '0' ) << std::setw( 6 )
-                << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
-                << std::dec << std::setfill( ' ' ) << ' ';
-        }
-    }
+    exportLights( Output );
     // potential light transition switch
     if( false == m_transition ) {
         Output << "notransition" << ' ';

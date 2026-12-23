@@ -1,0 +1,302 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scratch.h"
+#include "utilities/parser.h"
+#include "world/RailProfileFile.h"
+#include "world/TrackReading.h"
+#include "world/TractionReading.h"
+#include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourceevents.h"
+#include "world/worldsourcerecord.h"
+#include "world/worldsourcetracks.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// the records of the tracks, the spans of the catenary and their power sources (world/worldsourcetracks.h): every kind and attribute
+// made a record whose statement the game's reading (world/TrackReading.h, world/TractionReading.h) takes as the one written
+
+namespace {
+
+using world_source_tracks::PowerSourceType;
+using world_source_tracks::RailProfileType;
+using world_source_tracks::TractionType;
+using world_source_tracks::TrackType;
+
+world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	auto const failure{world_source_record::Make(Type, Statement, "", record)};
+	INFO(Statement);
+	INFO(failure);
+	REQUIRE(failure.empty());
+	auto const checked{world_source_record::Check(record)};
+	INFO(checked);
+	CHECK(checked.empty());
+	auto const again{world_source_record::Statement(record)};
+	INFO(again);
+	world_source_record::Record remade;
+	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
+	CHECK(remade == record);
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	REQUIRE(world_source_record::Read(reader, read).empty());
+	CHECK(reader.Done());
+	CHECK(read == record);
+	return record;
+}
+
+std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	return world_source_record::Make(Type, Statement, "", record);
+}
+
+std::string const path{"0 0 0 0 0 0 0 0 0 0 0 100 0 0 0"};
+std::string const curve{"10.5 1.25 -3 2.5 0 0 33.3 0 0 -33.3 20 1.5 97 0 300"};
+
+} // namespace
+
+TEST_CASE("every kind of a track becomes a record, which gives back a statement the game reads as the one written") {
+	std::vector<std::string> const statements{
+	    "node -1 0 Track_1 track normal 100 1.435 0.25 20 25 0 flat vis Rail_Screw.dds 4 TpB-New.dds 0.2 0.5 1.1 " + path + " endtrack",
+	    "node 1500 0 t2 track normal 100 1.435 0.25 20 25 0 mountains unvis " + curve + " velocity 80 endtrack",
+	    "node -1 0 sw1 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve +
+	        " velocity 40 velocitystraight 100 trackbed sw/bed.dds frogs movablenose blades 7.5 0.16 endtrack",
+	    "node -1 0 road1 track road 50 6 0.5 -1 20 0 flat vis asfalt 10 pobocze 0.2 0.5 1 " + path + " velocity 50 endtrack",
+	    "node -1 0 cross1 track cross 0 6 0.5 -1 20 0 flat vis asfalt 10 pobocze 0.2 0.5 1 " + path + ' ' + curve + " endtrack",
+	    "node -1 0 river1 track river 0 20 0.5 -1 20 0 flat vis woda 10 brzeg 0.5 2 1 " + path + " endtrack",
+	    "node -1 0 trib1 track tributary 0 20 0.5 -1 20 0 flat vis woda 10 brzeg 0.5 2 1 " + path + ' ' + curve + " endtrack",
+	    "node -1 0 turn1 track turn 0 1.435 0.25 20 25 0 flat unvis " + path + " endtrack",
+	    "node -1 0 table1 track table 0 1.435 0.25 20 25 0 bridge unvis " + path + " endtrack",
+	    "node -1 0 t3 track normal 0 1.435 0.25 20 25 128 tunnel unvis " + path +
+	        " event0 ev_a event1 Ev_B event2 ev_c eventall0 ev_d eventall1 ev_e eventall2 ev_f isolated Iso_1 isolated iso_2 angle1 0.5"
+	        " angle2 -0.5 fouling1 Fouling.t3d fouling2 none overhead 0 vradius 2000 railprofile s49 friction cell_f"
+	        " timbermodel Rozjazdy/Timber.e3d none blendrails 1 10 blendballast 2 5.5 blend 3 0 uneven 3 buckle 20 cwr 0"
+	        " bufferstop1 hydraulic bufferstop2 none sleepermodel 0.6 Sleepers/S.e3d none 0 0 -0.1 -0.05 pieces1 2 " + path + ' ' + curve +
+	        " endtrack"};
+	for (auto const &statement : statements)
+		static_cast<void>(made(TrackType(), statement));
+}
+
+TEST_CASE("a track record keeps the case, the numbers by their values, and leaves out the words the game passes over") {
+	auto const record{made(TrackType(), "node -1 0 Tor_A track Normal 100.0 1.4350 0.25 20 25 0 Flat VIS Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                                        " strange velocity 060 endtrack")};
+	// the word left out written in a comment ahead, so that the author still sees it
+	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
+	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
+	                                                       path + " velocity 60 endtrack"));
+	// an invisible track keeps its look out, whatever the word other than vis was
+	auto const hidden{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat invis " + path + " endtrack")};
+	CHECK(world_source_record::Statement(hidden).find(" unvis ") != std::string::npos);
+	auto const references{world_source_record::References(made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path +
+	                                                                             " event1 ev1 isolated iso1 railprofile s49 friction c1 endtrack"))};
+	for (auto const &[refers, name] : std::vector<std::pair<std::string_view, std::string>>{{"event", "ev1"}, {"isolated circuit", "iso1"}, {"rail profile", "s49"}, {"memory cell", "c1"}})
+		CHECK(std::ranges::find(references, std::pair{refers, name}) != references.end());
+}
+
+TEST_CASE("a track the game reads otherwise stays text") {
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t track monorail 0 1.435 0.25 20 25 0 flat unvis " + path + " endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 desert unvis " + path + " endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis 0 0 0 endtrack").empty());
+}
+
+TEST_CASE("an attribute of a track or an entry of a span without a value it takes is refused, as its statement would read on past it") {
+	auto track{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity 40 railprofile s49 endtrack")};
+	CHECK(world_source_record::Check(track).empty());
+	track.values.back().groups[1][4] = world_source_record::AbsentValue();
+	CHECK(world_source_record::Check(track) == "railprofile without a value it takes");
+	auto span{made(TractionType(), "node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 vis"
+	                                   " tension 1000 1200 noy endtraction")};
+	CHECK(world_source_record::Check(span).empty());
+	span.values.back().groups[0][6] = world_source_record::AbsentValue();
+	CHECK(world_source_record::Check(span) == "tension without a value it takes");
+	// noy goes without its end where none is written
+	span.values.back().groups.erase(span.values.back().groups.begin());
+	CHECK(world_source_record::Check(span).empty());
+	// a record of a file of another tool, so made, is refused as it is read
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, track);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).ends_with("railprofile without a value it takes"));
+}
+
+TEST_CASE("the reading of a track stops at its endtrack, and says where the words end before it") {
+	cParser parser{"switch 0 1.435 0.25 15 2 0 flat unvis " + path + ' ' + curve + " velocity 40 pieces2 1 " + path + " endtrack next", cParser::buffer_TEXT};
+	track_reading::Statement statement;
+	CHECK(track_reading::Read(parser, statement));
+	CHECK(statement.paths.size() == 2);
+	REQUIRE(statement.attributes.size() == 2);
+	CHECK(statement.attributes[1].pieces.size() == 1);
+	CHECK(parser.getToken<std::string>() == "next");
+	cParser cut{"normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity endtrack", cParser::buffer_TEXT};
+	track_reading::Statement unfinished;
+	CHECK_FALSE(track_reading::Read(cut, unfinished));
+}
+
+TEST_CASE("a number the game reads through a stream is kept as the number it reads") {
+	// calkowo_v2/v2_drogi.scm: a width written "undefined", which the game reads as 0
+	auto const record{made(TrackType(), "node 800 0 emi_droga18b track road 100.0 undefined 0.85 -1 15 0 Flat vis roadcobblestonegray1 6.0 road-side1 0.2 0.2 0.5 " + path +
+	                                        " velocity 20.0 endtrack")};
+	CHECK(world_source_record::Statement(record).find("road 100 0 0.85 -1 15 0 flat") != std::string::npos);
+}
+
+TEST_CASE("a comment glued to the end word of a statement stays after its record, with its line end") {
+	// linia61/v2_tory.scm: "endtrack//tabor", the statement after it in another region, so the run of the track ends with the line
+	std::string const text{"node -1 0 none_null_17 track normal 0 1.435 0.15 -1 20 0 flat unvis " + path + " velocity 50 endtrack//tabor\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::Pieces(text)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(pieces.size() == 2);
+	CHECK(pieces.front().record.has_value());
+	CHECK(pieces.back().text == "//tabor\n");
+	CHECK(world_source_record::Text(pieces).ends_with("velocity 50 endtrack//tabor\n"));
+}
+
+TEST_CASE("a value the track reads whole with ';' in it is a word of its record, and a statement split by ';' is read as before") {
+	auto const record{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " uneven 1;2;3 buckle 0.5;1 endtrack")};
+	CHECK(world_source_record::Statement(record).ends_with(R"(uneven "1;2;3" buckle "0.5;1" endtrack)"));
+	// where the game splits the words at ';', the record is the one of the words split by spaces
+	auto const split{made(world_source_events::EventType(), "event e1 multiple 0 none;ev1;ev2 endevent")};
+	auto const spaced{made(world_source_events::EventType(), "event e1 multiple 0 none ev1 ev2 endevent")};
+	CHECK(split == spaced);
+	// and where a ';' ends each word, the words split by spaces alone would be as many as the game reads, but not its words
+	auto const ended{made(world_source_events::EventType(), "event e1 multiple 0 none; ev1; ev2; endevent")};
+	CHECK(ended == spaced);
+}
+
+TEST_CASE("a span of the catenary becomes a record, its entries in their order") {
+	std::string const head{"node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 vis"};
+	static_cast<void>(made(TractionType(), head + " endtraction"));
+	auto const record{made(TractionType(), head + " parallel Span_2 type YwsC120-2C rope2 end 1 7.5 50 tension 1500 1000 spread start 0.4 pull 0.25 1"
+	                                              " noy start noy gap messenger 10 12.5 unknown endtraction")};
+	CHECK(world_source_record::Statement(record).ends_with("gap messenger 10 12.5 endtraction"));
+	static_cast<void>(made(TractionType(), "node -1 0 s2 traction none 3000 1000 0.075 al 1 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 1 0 unvis endtraction"));
+	CHECK_FALSE(refused(TractionType(), head + " rope2 begin 1 2 3 endtraction").empty());
+	CHECK_FALSE(refused(TractionType(), head + " parallel endtraction").empty());
+}
+
+TEST_CASE("a power source becomes a record, its mode optional and the words after it passed over") {
+	static_cast<void>(made(PowerSourceType(), "node -1 0 Zasilacz_1 tractionpowersource 0 0 0 3000 0 0.2 4000 1 3 60 end"));
+	static_cast<void>(made(PowerSourceType(), "node -1 0 z2 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 60 recuperation end"));
+	auto const section{made(PowerSourceType(), "node -1 0 z3 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 60 Section some more words end")};
+	CHECK(world_source_record::Statement(section).ends_with("60 section end"));
+	CHECK_FALSE(refused(PowerSourceType(), "node -1 0 z4 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 end").empty());
+	cParser parser{"0 0 0 3000 0 0.2 4000 1 3 60 recuperation end", cParser::buffer_TEXT};
+	traction_reading::PowerSource source;
+	CHECK(traction_reading::ReadPowerSource(parser, source));
+	CHECK(source.mode == "recuperation");
+	CHECK(source.fastFuseRepetition == 3);
+}
+
+TEST_CASE("a parameter of a prefab where a record holds a choice, a flag or a number stays text, not read as the word it stands in for") {
+	std::string const track{"node -1 0 t_(p1) track normal 100 1.435 0.25 20 25 0 "};
+	// the environment, a choice
+	CHECK_FALSE(refused(TrackType(), track + "(p2) unvis " + path + " endtrack").empty());
+	// vis or unvis: the game takes any word but vis for unvis, the include may put vis in its place
+	CHECK_FALSE(refused(TrackType(), track + "flat (p2) " + path + " endtrack").empty());
+	// a number, which the game reads as 0 as it stands
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t1 track normal (p2) 1.435 0.25 20 25 0 flat unvis " + path + " endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), track + "flat unvis " + path + " velocity (p3) endtrack").empty());
+	// an attribute the game passes over as it stands
+	CHECK_FALSE(refused(TrackType(), track + "flat unvis " + path + " (p3) 40 endtrack").empty());
+	std::string const span{"node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 "};
+	// the flag of a visible span
+	CHECK_FALSE(refused(TractionType(), span + "(p1) endtraction").empty());
+	// the end of a rope2, a choice, and an entry the game passes over as it stands
+	CHECK_FALSE(refused(TractionType(), span + "vis rope2 (p1) 1 7.5 50 endtraction").empty());
+	CHECK_FALSE(refused(TractionType(), span + "vis noy (p1) endtraction").empty());
+	// the mode of a power source, a choice the game passes over as it stands
+	CHECK_FALSE(refused(PowerSourceType(), "node -1 0 z2 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 60 (p1) end").empty());
+	// in a name the parameter is a part of the word, which a record holds as it is
+	static_cast<void>(made(TrackType(), track + "flat unvis " + path + " endtrack"));
+	static_cast<void>(made(TractionType(), span + "vis parallel Span_(p1) endtraction"));
+}
+
+TEST_CASE("a number of a track written with an exponent becomes the number the game reads, in its fixed form") {
+	// linia053/tory-s3.scm and many more: a control vector of an exponent, which the record writes in its fixed form
+	auto const record{made(TrackType(), "node 1000 0 none track normal 0.0 1.435 0.25 35.0 20 0 flat vis\n rail_screw_used1 4 tpb-old2 0.2 0.5 1.1\n"
+	                                    "-52.9962 0.2 704.854 0.0 //point 1\n-7.62939e-005 0.0 0.666809 //control vector 1\n"
+	                                    "7.62939e-005 0.0 -0.666809 //control vector 2\n-52.9962 0.2 706.854 0.0 //point 2\n0\nendtrack")};
+	CHECK(world_source_record::Statement(record).find(" -0.0000762939 0 0.666809 0.0000762939 ") != std::string::npos);
+	// where the game reads a whole number, the number of an exponent is read otherwise than its value: it stays text
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t1 track normal 100 1.435 0.25 20 2e1 0 flat unvis " + path + " endtrack").empty());
+}
+
+TEST_CASE("an end of a blend the track hasn't is the game's error in the log, as it was, not a reason to keep the statement text") {
+	static_cast<void>(made(TrackType(), "node -1 0 t1 track normal 100 1.435 0.25 20 25 0 flat unvis " + path + " blend 5 2 endtrack"));
+}
+
+TEST_CASE("a profile of the rails is read from its text as before, and its file of the binary form gives back the same points") {
+	std::string const text{"// S49\n{\n    {{ 0.0975, -0.1490}, { 1.000,  0.000}, {0.00}},\n    {{-0.0275, -0.1490}, {-0.707,  0.707}, {1.00}},\n}\n"
+	                       "{\n    {{ 0.0080, -0.1403}, { 1.000,  0.000}, {0.00}},\n    {{-0.0001, -0.0398}, { 1.000,  0.000}, {1.00}},\n}\n"};
+	cParser input{text, cParser::buffer_TEXT};
+	auto const points{rail_profile::ReadText(input)};
+	REQUIRE(points.size() == 4);
+	CHECK(points[0].x == doctest::Approx(0.0975));
+	CHECK(points[1].normalX == doctest::Approx(-0.707));
+	CHECK(points[3].u == doctest::Approx(1.0));
+	// the text of the points reads back to the very same floats
+	cParser again{rail_profile::Text(points), cParser::buffer_TEXT};
+	CHECK(rail_profile::ReadText(again) == points);
+	// the record of the points, as the game reads the five numbers of each
+	auto const record{made(RailProfileType(), rail_profile::Text(points))};
+	std::vector<rail_profile::Point> fromRecord;
+	REQUIRE(rail_profile::PointsOf(record, fromRecord).empty());
+	CHECK(fromRecord == points);
+	CHECK_FALSE(refused(RailProfileType(), "0 0 1 0 0 0.1 0 1 0").empty());
+	// the file of the binary form
+	auto const bytes{rail_profile::Pack(points)};
+	std::vector<rail_profile::Point> unpacked;
+	REQUIRE(rail_profile::Unpack(bytes, unpacked).empty());
+	CHECK(unpacked == points);
+	CHECK(rail_profile::Pack(unpacked) == bytes);
+	CHECK_FALSE(rail_profile::Unpack(bytes.substr(0, bytes.size() - 1), unpacked).empty());
+	CHECK(rail_profile::StoredName("scenery/", "s49") == "scenery/source/railprofiles/railprofile_s49.eu07");
+}
+
+TEST_CASE("a record of a profile of the rails in a region file is refused, its statement being bare numbers") {
+	test::scratch_folder const folder{"world_source_rail_profile_region"};
+	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, cell + "\n", false, "map/a.scm");
+	package.binary = true;
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
+	// the record of the memory cell swapped for one of a profile
+	auto const bytesOf{[](world_source_record::Record const &Record) {
+		world_source_binary::FieldWriter writer;
+		world_source_record::Write(writer, Record);
+		return std::string{writer.Bytes()};
+	}};
+	auto const cellBytes{bytesOf(made(world_source_events::MemoryCellType(), cell))};
+	auto const at{fields.find(cellBytes)};
+	REQUIRE(at != std::string::npos);
+	fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
+	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {fields}, version)};
+	static_cast<void>(folder.write("package/logic/package.eu07", bytes));
+	std::string text;
+	CHECK(world_source::read(folder.path("package"), text).find("a record of rail profile, which is no statement") != std::string::npos);
+}

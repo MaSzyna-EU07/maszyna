@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/carfollowing.h"
 #include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
@@ -316,6 +317,12 @@ TController::Update( double const Timedelta ) {
 
     update_timers( Timedelta );
     update_logs( Timedelta );
+    // the AI drives a road vehicle no harder than a driver in traffic, whatever force the data gives it; a human driver has
+    // all of it
+    mvControlling->AccelerationCap(
+        ( AIControllFlag() && ( mvControlling->CategoryFlag & 2 ) ) ?
+            car_following::briskAcceleration :
+            0.0 );
 
     auto const reactiontime { std::min( ReactionTime, 2.0 ) };
 
@@ -367,6 +374,7 @@ TController::Update( double const Timedelta ) {
         // the brake pedal of a road vehicle works with the engine stalled, too
         control_braking_force();
     }
+    handRoadDemand();
     SetTimeControllers();
 }
 
@@ -434,6 +442,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         }
         aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
+        mvControlling->AccelerationCap( 0.0 );
         // the limits of the curves without one are the AI's (curveSpeedLimit())
         limitCurves();
         if( aiwasdriving ) {

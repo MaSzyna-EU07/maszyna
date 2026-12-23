@@ -1217,3 +1217,72 @@ TEST_CASE("alignment: the old cant ramp left on the straights beyond a line laid
 		CHECK(ramp == rolls{{0.0, -2.0}, {-2.0, 0.0}});
 	}
 }
+
+TEST_CASE("alignment: a line of ends meeting nearly parallel, thousands of kilometres long, isn't cut into pieces") {
+	// the tangents of the ends 3 km apart meet far over 1000 km away
+	alignment::design design;
+	design.start = {0.0, 0.0, 0.0};
+	design.end = {0.0, 0.0, 3000.0};
+	design.start_direction = heading(0.0);
+	design.end_direction = heading(pi - 0.0015);
+	alignment::vertex vertex;
+	vertex.radius = 500.0;
+	design.vertices = {vertex};
+	auto const line{alignment::compute(design)};
+	REQUIRE(line.length > 2.1e6);
+	REQUIRE(line.length < 5e6);
+	auto const count{static_cast<std::size_t>(std::ceil(line.length / 100.0))};
+	std::vector<std::size_t> intervals{1, 2, 3};
+	CHECK(alignment::pieces(line, design, count, {}, {}, &intervals).empty());
+	CHECK(intervals.empty());
+	// as few pieces as a path may be long are still made
+	auto const longest{alignment::pieces(line, design, 0)};
+	CHECK(longest.size() >= static_cast<std::size_t>(line.length / 400.0));
+	CHECK(longest.size() <= 20000);
+	// with the ends 30 km apart even those would be too many: neither the paths kept between their joints nor the ones between the switches are made
+	design.end = {0.0, 0.0, 30000.0};
+	auto const longer{alignment::compute(design)};
+	REQUIRE(longer.valid);
+	REQUIRE(longer.length > 8e6);
+	std::vector<glm::dvec2> joints;
+	for (auto const chainage : {1000.0, 2000.0}) {
+		auto const at{alignment::evaluate(longer, chainage)};
+		joints.emplace_back(at.position.x, at.position.z);
+	}
+	intervals = {1, 2, 3};
+	CHECK(alignment::pieces_at(longer, design, 3, joints, intervals).empty());
+	CHECK(intervals.empty());
+	intervals = {1, 2, 3};
+	CHECK(alignment::pieces(longer, design, 0, {1000.0, 2000.0}, {1, 1, 1}, &intervals).empty());
+	CHECK(intervals.empty());
+}
+
+TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is refused with a note") {
+	alignment::lay_request request;
+	request.start.direction = heading(0.0);
+	request.curvature = 1.0 / 2000.0;
+	request.target = {3e6, 0.0, 0.0};
+	request.kind = alignment::lay_kind::straight;
+	request.piece_length = 100.0;
+	auto const laid{alignment::lay_on(request)};
+	REQUIRE(laid.has_value());
+	CHECK(laid->length > 2e6);
+	CHECK(laid->pieces.empty());
+	CHECK(laid->note.find("too long") != std::string::npos);
+	// a line which only paths this short make too many of is told so, and is laid with longer ones
+	request.target.x = 2e5;
+	request.piece_length = 5.0;
+	auto const chopped{alignment::lay_on(request)};
+	REQUIRE(chopped.has_value());
+	CHECK(chopped->pieces.empty());
+	CHECK(chopped->note.find("too short") != std::string::npos);
+	request.piece_length = 100.0;
+	auto const whole{alignment::lay_on(request)};
+	REQUIRE(whole.has_value());
+	CHECK_FALSE(whole->pieces.empty());
+	// and nearer it's laid
+	request.target.x = 3000.0;
+	auto const closer{alignment::lay_on(request)};
+	REQUIRE(closer.has_value());
+	CHECK(closer->pieces.size() >= 29);
+}

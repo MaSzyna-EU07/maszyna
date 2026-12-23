@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/Traction.h"
+#include "world/TractionReading.h"
 #include "world/worldimport.h"
 #include "world/catenary_span.h"
 #include "world/tractionsway.h"
@@ -108,12 +109,15 @@ TTraction::TTraction( scene::node_data const &Nodedata ) : basic_node( Nodedata 
 void
 TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
 
-    parser->getTokens( 4 );
-    *parser
-        >> asPowerSupplyName
-        >> NominalVoltage
-        >> MaxCurrent
-        >> fResistivity;
+    // the words of the statement, read as the check of the records of the world source reads them (world/TractionReading.h), then the
+    // span made of them
+    traction_reading::Statement statement;
+    statement.tail.parallel = asParallel;
+    static_cast<void>( traction_reading::Read( *parser, pOrigin, statement ) );
+    asPowerSupplyName = statement.powerSupply;
+    NominalVoltage = statement.voltage;
+    MaxCurrent = statement.current;
+    fResistivity = statement.resistivity;
     if( fResistivity == 0.01f ) {
         // tyle jest w sceneriach [om/km]
         // taka sensowniejsza wartość za http://www.ikolej.pl/fileadmin/user_upload/Seminaria_IK/13_05_07_Prezentacja_Kruczek.pdf
@@ -126,20 +130,18 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     // C120-2C, 2C120-2C, 2C120-2C-1, 2C120-2C-2, 2C120-2C-3, 2C120-2C-4
     // 1=miedziana, rysuje się na zielono albo czerwono
     // 2=aluminiowa, rysuje się na czarno
-         if( auto const material = parser->getToken<std::string>(); material == "none" ) { Material = 0; }
+         if( auto const &material = statement.material; material == "none" ) { Material = 0; }
     else if( material == "al" )   { Material = 2; }
     else                          { Material = 1; }
-    parser->getTokens( 2 );
-    *parser
-        >> WireThickness
-        >> DamageFlag;
-    pPoint1 = LoadPoint( *parser ) + pOrigin;
-    pPoint2 = LoadPoint( *parser ) + pOrigin;
-    pPoint3 = LoadPoint( *parser ) + pOrigin;
-    pPoint4 = LoadPoint( *parser ) + pOrigin;
-    auto const minheight { parser->getToken<double>() };
+    WireThickness = statement.wireThickness;
+    DamageFlag = statement.damage;
+    pPoint1 = statement.points[ 0 ] + pOrigin;
+    pPoint2 = statement.points[ 1 ] + pOrigin;
+    pPoint3 = statement.points[ 2 ] + pOrigin;
+    pPoint4 = statement.points[ 3 ] + pOrigin;
+    auto const minheight { statement.minHeight };
     fHeightDifference = ( pPoint3.y - pPoint1.y + pPoint4.y - pPoint2.y ) * 0.5 - minheight;
-    auto const segmentlength { parser->getToken<double>() };
+    auto const segmentlength { statement.segmentLength };
     iNumSections = segmentlength != 0.0 ? static_cast<int>(glm::length(pPoint1 - pPoint2) / segmentlength) : 0;
     // world.planet: the points onto the body, once the heights and the sections are taken from the scenery. the points of the scenery
     // stay with the span for the catenary, which works out its spans in the axes of the scenery
@@ -151,19 +153,15 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     pPoint2 = world_geometry::scenery_point( pPoint2 );
     pPoint3 = world_geometry::scenery_point( pPoint3 );
     pPoint4 = world_geometry::scenery_point( pPoint4 );
-    parser->getTokens( 2 );
-    *parser
-        >> Wires
-        >> WireOffset;
-    m_visible = parser->getToken<std::string>() == "vis";
+    Wires = statement.wires;
+    WireOffset = statement.wireOffset;
+    m_visible = statement.visible;
 
     // dopiski: "parallel" (jawne wskazanie innego przęsła, na które może przestawić się pantograf), "type" (symbol typu sieci,
     // np. YwsC120-2C; starsze wersje symulatora pomijają ten dopisek), "rope2" (koniec drugiej liny nośnej przy kotwieniu),
     // "tension" (naciąg liny nośnej i przewodów jezdnych w daN inny niż w typie sieci, brakujące ciężary w kotwieniu),
     // "noy start|end" (słup bez Y na końcu przęsła)
-    traction_tail tail;
-    tail.parallel = asParallel;
-    read_traction_tail( *parser, pOrigin, tail );
+    auto const &tail { statement.tail };
     asParallel = tail.parallel;
     // zapamiętane, żeby zapis z edytora ich nie zgubił
     m_tail = tail;

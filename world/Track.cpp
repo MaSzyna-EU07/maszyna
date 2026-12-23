@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 #include "world/TrackRails.h"
 #include "world/TrackCheck.h"
+#include "world/TrackReading.h"
+#include "world/RailProfileFile.h"
 #include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
 #include "world/switchside.h"
@@ -470,14 +472,12 @@ void TTrack::ConnectNextNext(TTrack *pTrack, int typ)
 
 void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
 { // pobranie obiektu trajektorii ruchu
-	double a1;
-	double a2;
-    std::string str;
+    // the words of the statement, read as the check of the records of the world source reads them (world/TrackReading.h), then the
+    // track made of them
+    track_reading::Statement statement;
+    static_cast<void>( track_reading::Read( *parser, statement ) );
     size_t i; //,state; //Ra: teraz już nie ma początkowego stanu zwrotnicy we wpisie
-    std::string token;
-
-    parser->getTokens();
-    *parser >> str; // typ toru
+    std::string str { statement.kind }; // typ toru
 
     if (str == "normal")
     {
@@ -518,7 +518,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     {
         // dopływ: no path of it was ever made, the simulator falling over it as it loaded. a river of its first path now, the
         // second one kept and written back
-        ErrorLog(std::format(R"(Bad track: tributary "{}" in file "{}" (line {}) is drawn and run on as a river of its first path)", m_name, parser->Name(), parser->Line()));
+        ErrorLog(std::format(R"(Bad track: tributary "{}" in file "{}" (line {}) is drawn and run on as a river of its first path)", m_name, statement.file, statement.line));
         eType = tt_Normal;
         iCategoryFlag = 4;
         m_tributary = true;
@@ -527,26 +527,19 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         eType = tt_Unknown; // left out by the loader
     if (Global.iWriteLogEnabled & 4)
         WriteLog(str);
-    parser->getTokens(4);
-    float discard {};
-    *parser
-        >> discard
-        >> fTrackWidth
-        >> fFriction
-        >> fSoundDistance;
+    fTrackWidth = statement.width;
+    fFriction = statement.friction;
+    fSoundDistance = statement.soundDistance;
 	if (eType == tt_Switch)
 	{
 		fSoundDistance = 10.0f;
 	}
     fTrackWidth2 = fTrackWidth; // rozstaw/szerokość w punkcie 2, na razie taka sama
-    parser->getTokens(2);
-    *parser
-        >> iQualityFlag
-        >> iDamageFlag;
+    iQualityFlag = statement.quality;
+    iDamageFlag = statement.damage;
     if (iDamageFlag & 128)
         iAction |= 0x80; // flaga wykolejania z powodu uszkodzenia
-    parser->getTokens();
-    *parser >> str; // environment
+    str = statement.environment; // environment
     if (str == "flat")
         eEnvironment = e_flat;
     else if (str == "mountains" || str == "mountain")
@@ -564,30 +557,23 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         eEnvironment = e_unknown;
         Error( "Unknown track environment: \"" + str + "\"" );
     }
-    parser->getTokens();
-    *parser >> token;
-    m_visible = token.compare("vis") == 0; // visible
+    m_visible = statement.visible; // visible
     if (m_visible)
     {
-        parser->getTokens();
-        *parser >> str; // railtex
+        str = statement.material1; // railtex
         replace_slashes(str);
         m_material1 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
         unloadedMaterials[0] = (m_material1 == null_handle && str != "none") ? str : std::string{};
-        parser->getTokens();
-        *parser >> fTexLength; // tex tile length
+        fTexLength = statement.textureLength; // tex tile length
         if (fTexLength < 0.01)
             fTexLength = 4; // Ra: zabezpiecznie przed zawieszeniem
-        parser->getTokens();
-        *parser >> str; // sub || railtex
+        str = statement.material2; // sub || railtex
         replace_slashes(str);
         m_material2 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
         unloadedMaterials[1] = (m_material2 == null_handle && str != "none") ? str : std::string{};
-        parser->getTokens(3);
-        *parser
-            >> fTexHeight1
-            >> fTexWidth
-            >> fTexSlope;
+        fTexHeight1 = statement.textureHeight;
+        fTexWidth = statement.textureWidth;
+        fTexSlope = statement.textureSlope;
 
         if (iCategoryFlag & 4)
             fTexHeight1 = -fTexHeight1; // rzeki mają wysokość odwrotnie niż drogi
@@ -595,75 +581,43 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     else if (Global.iWriteLogEnabled & 4)
         WriteLog("unvis");
     Init(); // ustawia SwitchExtension
-    // path data
-    // all subtypes contain at least one path
-    m_paths.emplace_back();
-    m_paths.back().deserialize( *parser, pOrigin );
-    switch( eType ) {
-        case tt_Switch:
-        case tt_Cross:
-        case tt_Tributary: {
-            // these subtypes contain additional path
-            m_paths.emplace_back();
-            m_paths.back().deserialize( *parser, pOrigin );
-            break;
-        }
-        default: {
-            break;
-        }
-    }
-    if( m_tributary ) {
-        // the second path of a tributary, kept to be written back
+    // path data: all subtypes contain at least one path, a switch, a crossing and a tributary (kept to be written back) two
+    for( auto const &path : statement.paths ) {
         m_paths.emplace_back();
-        m_paths.back().deserialize( *parser, pOrigin );
+        m_paths.back().place( path, pOrigin );
     }
 
     // optional attributes
-    parser->getTokens();
-    *parser >> token;
-    str = token;
-    while (str != "endtrack")
+    for( auto const &attribute : statement.attributes )
     {
+        str = attribute.keyword;
         if (str == "event0")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events0.emplace_back( token, nullptr );
+            m_events0.emplace_back( attribute.word, nullptr );
         }
         else if (str == "event1")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events1.emplace_back( token, nullptr );
+            m_events1.emplace_back( attribute.word, nullptr );
         }
         else if (str == "event2")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events2.emplace_back( token, nullptr );
+            m_events2.emplace_back( attribute.word, nullptr );
         }
         else if (str == "eventall0")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events0all.emplace_back( token, nullptr );
+            m_events0all.emplace_back( attribute.word, nullptr );
         }
         else if (str == "eventall1")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events1all.emplace_back( token, nullptr );
+            m_events1all.emplace_back( attribute.word, nullptr );
         }
         else if (str == "eventall2")
         {
-            parser->getTokens();
-            *parser >> token;
-            m_events2all.emplace_back( token, nullptr );
+            m_events2all.emplace_back( attribute.word, nullptr );
         }
         else if (str == "velocity")
         {
-            parser->getTokens();
-            *parser >> fVelocity; //*0.28; McZapkie-010602
+            fVelocity = attribute.number; //*0.28; McZapkie-010602
             if (SwitchExtension) // jeśli tor ruchomy
                 if (std::abs(fVelocity) >= 1.0) //żeby zero nie ograniczało dożywotnio
                     // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
@@ -671,7 +625,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         }
         else if (str == "velocitystraight")
         { // the limit of the main path of a switch, world/switchspeed.h
-            auto const velocity { parser->getToken<float>() };
+            auto const velocity { attribute.single };
             if( SwitchExtension && eType == tt_Switch ) {
                 SwitchExtension->straightVelocity = velocity >= 1.f ? velocity : -1.f;
             }
@@ -681,40 +635,15 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         }
         else if (str == "isolated")
         { // obwód izolowany, do którego tor należy
-            parser->getTokens();
-            *parser >> token;
-            Isolated.push_back(TIsolated::Find(token));
+            Isolated.push_back(TIsolated::Find(attribute.word));
         }
-        else if (str == "angle1")
-        { // kąt ścięcia końca od strony 1
+        else if (str == "angle1" || str == "angle2" || str == "fouling1" || str == "fouling2")
+        { // kąt ścięcia końca, wskazanie modelu ukresu w kierunku 1 albo 2
             // NOTE: not used/implemented
-            parser->getTokens();
-            *parser >> a1;
-        }
-        else if (str == "angle2")
-        { // kąt ścięcia końca od strony 2
-          // NOTE: not used/implemented
-            parser->getTokens();
-            *parser >> a2;
-        }
-        else if (str == "fouling1")
-        { // wskazanie modelu ukresu w kierunku 1
-          // NOTE: not used/implemented
-            parser->getTokens();
-            *parser >> token;
-            // nFouling[0]=
-        }
-        else if (str == "fouling2")
-        { // wskazanie modelu ukresu w kierunku 2
-          // NOTE: not used/implemented
-            parser->getTokens();
-            *parser >> token;
-            // nFouling[1]=
         }
         else if (str == "overhead")
         { // informacja o stanie sieci: 0-jazda bezprądowa, >0-z opuszczonym i ograniczeniem prędkości
-            parser->getTokens();
-            *parser >> fOverhead;
+            fOverhead = attribute.single;
             if (fOverhead > 0.0)
                 iAction |= 0x40; // flaga opuszczenia pantografu (tor uwzględniany w skanowaniu jako
             // ograniczenie dla pantografujących)
@@ -722,21 +651,18 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         else if( str == "vradius" ) {
             // y-axis track radius
             // NOTE: not used/implemented
-            parser->getTokens();
-            *parser >> fVerticalRadius;
+            fVerticalRadius = attribute.single;
         }
         else if( str == "trackbed" ) {
             // switch trackbed texture
-            auto const trackbedtexture { parser->getToken<std::string>() };
             if( eType == tt_Switch ) {
-                SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( trackbedtexture );
+                SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( attribute.word );
             }
         }
         else if( str == "railprofile" ) {
             // rail profile
-            auto const railprofile { parser->getToken<std::string>() };
             if( iCategoryFlag == 1 ) {
-                m_profile1 = fetch_track_rail_profile( railprofile );
+                m_profile1 = fetch_track_rail_profile( attribute.word );
             }
         }
         else if( str == "frogs" ) {
@@ -753,27 +679,24 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         }
         else if( str == "blades" ) {
             // blades <heel> <throw>: where the moving blades of the switch end and how far their tips move over, 0: from the shape of the switch
-            auto const heel { parser->getToken<double>() };
-            auto const bladethrow { parser->getToken<double>() };
             if( eType == tt_Switch ) {
-                SwitchExtension->m_bladeheel = std::max( 0.0, heel );
-                SwitchExtension->m_bladethrow = std::max( 0.0, bladethrow );
+                SwitchExtension->m_bladeheel = std::max( 0.0, attribute.number );
+                SwitchExtension->m_bladethrow = std::max( 0.0, attribute.number2 );
             }
         }
         else if( str == "timbermodel" ) {
             // timbermodel <model> <skin>: the model of the timbers under the switch or the crossing the track is part of, put together
             // from its submodels begin, main and end, or drawn whole; skin none: the textures of the model
-            auto modelpath { parser->getToken<std::string>( false ) };
-            auto skinpath { parser->getToken<std::string>( false ) };
+            auto modelpath { attribute.word };
             replace_slashes( modelpath );
             m_timber_model_name = modelpath;
-            m_timber_skin_name = ( skinpath == "none" ? std::string{} : skinpath );
+            m_timber_skin_name = ( attribute.skin == "none" ? std::string{} : attribute.skin );
         }
         else if( str == "blendrails" || str == "blendballast" || str == "blend" ) {
             // blendrails/blendballast <end> <length>: how far from the end 1 (p1), 2 (p2) or 3 (p4 of a switch) the rails or the ballast
             // blend into those of the track joined there, where their textures differ; 0: not at all. blend: both of them
-            auto const end { parser->getToken<int>() };
-            auto const length { static_cast<float>( std::max( 0.0, parser->getToken<double>() ) ) };
+            auto const end { attribute.whole };
+            auto const length { static_cast<float>( std::max( 0.0, attribute.number2 ) ) };
             if( end >= 1 && end <= static_cast<int>( m_blend[ 0 ].size() ) ) {
                 if( str != "blendballast" ) {
                     m_blend[ static_cast<int>( track_blend::kind::rails ) ][ end - 1 ] = length;
@@ -788,33 +711,30 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         }
         else if( str == "uneven" ) {
             // uneven <mm>[;<mm>...]: see TrackUneven.h. The semicolons stay in the token
-            auto const values { parser->getToken<std::string>( false, "\n\r\t " ) };
             if( ( eType == tt_Normal || eType == tt_Switch ) && iCategoryFlag == 1 ) {
-                m_uneven = track_uneven::read_attribute( values, eType == tt_Switch );
+                m_uneven = track_uneven::read_attribute( attribute.word, eType == tt_Switch );
             }
         }
         else if( str == "buckle" ) {
             // buckle <mm>;<m>;<m>[;<side>]: the track buckled by the heat, see TrackBuckle.h
-            auto const values { parser->getToken<std::string>( false, "\n\r\t " ) };
             if( eType == tt_Normal && iCategoryFlag == 1 ) {
-                m_buckledeclared = track_buckle::read_buckle( values );
+                m_buckledeclared = track_buckle::read_buckle( attribute.word );
             }
         }
         else if( str == "cwr" ) {
             // cwr <C>;<grade>[;<worked>]: the welded rail, for the buckling by the temperature
-            auto const values { parser->getToken<std::string>( false, "\n\r\t " ) };
             if( eType == tt_Normal && iCategoryFlag == 1 ) {
-                m_cwr = track_buckle::read_cwr( values );
+                m_cwr = track_buckle::read_cwr( attribute.word );
             }
         }
         else if( str == "bufferstop1" || str == "bufferstop2" ) {
             // bufferstop<n> <kind>[;<a>[;<b>[;<setback>]]]: a buffer stop at the end n of the track, see physics/bufferstop.h.
             // checked once the tracks are joined (path_table::InitBufferStops()); the semicolons stay in the token
-            m_bufferstopattributes[ str.back() - '1' ] = parser->getToken<std::string>( false, "\n\r\t " );
+            m_bufferstopattributes[ str.back() - '1' ] = attribute.word;
         }
         else if( str == "friction" ) {
             // memory cell holding friction value modifiers
-            m_friction.first = parser->getToken<std::string>();
+            m_friction.first = attribute.word;
         }
         else if( str == "sleepermodel" ) {
             // sleepermodel <frequency> <model> <skin> <offsetX> <offsetY> <offsetZ> <ballastZ>
@@ -823,16 +743,8 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
             // - skin:      replacable skin path, or "none" for the model's defaults
             // - offset:    local-space offset applied per-instance (x=left/right, y=forward/back, z=up/down)
             // - ballastZ:  vertical shift applied to the auto-generated trackbed (ballast). negative pushes ballast down.
-            float frequency { 0.f };
-            float offsetx { 0.f };
-            float offsety { 0.f };
-            float offsetz { 0.f };
-            float ballastz { 0.f };
-            parser->getTokens( 1, false ); *parser >> frequency;
-            auto modelpath { parser->getToken<std::string>( false ) };
-            auto skinpath  { parser->getToken<std::string>( false ) };
-            parser->getTokens( 3, false ); *parser >> offsetx >> offsety >> offsetz;
-            parser->getTokens( 1, false ); *parser >> ballastz;
+            auto const frequency { attribute.sleeper[ 0 ] };
+            auto modelpath { attribute.word };
 
             if( frequency <= 0.01f ) {
                 ErrorLog( "Bad track: invalid sleepermodel frequency (" + std::to_string( frequency ) + ") for track \"" + m_name + "\"" );
@@ -842,9 +754,9 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                 m_sleeper_enabled = true;
                 m_sleeper_frequency = frequency;
                 m_sleeper_model_name = modelpath;
-                m_sleeper_skin_name = skinpath;
-                m_sleeper_offset = glm::vec3( offsetx, offsety, offsetz );
-                m_sleeper_ballast_z = ballastz;
+                m_sleeper_skin_name = attribute.skin;
+                m_sleeper_offset = glm::vec3( attribute.sleeper[ 1 ], attribute.sleeper[ 2 ], attribute.sleeper[ 3 ] );
+                m_sleeper_ballast_z = attribute.sleeper[ 4 ];
                 // model and skin are resolved (and instance transforms baked) in build_sleeper_transforms,
                 // called after segment initialisation so the path geometry is final.
             }
@@ -852,11 +764,10 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         else if( str == "pieces1" || str == "pieces2" ) {
             // consecutive parts of a path, kept after the path itself for versions which know only the path
             auto const index { static_cast<std::size_t>( str.back() - '1' ) };
-            auto const count { parser->getToken<int>() };
             std::vector<segment_data> pieces;
-            for( int piece = 0; piece < count; ++piece ) {
+            for( auto const &piece : attribute.pieces ) {
                 pieces.emplace_back();
-                pieces.back().deserialize( *parser, pOrigin );
+                pieces.back().place( piece, pOrigin );
             }
             if( index < m_paths.size() ) {
                 m_paths[ index ].pieces = std::move( pieces );
@@ -867,9 +778,6 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         }
         else
             ErrorLog("Bad track: unknown property: \"" + str + "\" defined for track \"" + m_name + "\"");
-        parser->getTokens();
-        *parser >> token;
-		str = token;
     }
 
     // a switch made sets itself straight with Switch(0), which overwrites fVelocity from SwitchExtension->fVelocity; the velocity read
@@ -3124,7 +3032,6 @@ TTrack::rail_profile( std::string const &Name ) {
 std::pair<std::string, int>
 TTrack::fetch_track_rail_profile( std::string const &Profile ) {
 
-    auto const railprofilepath { std::string( paths::models ) + "tory/railprofile_" };
     auto const railkeyprefix { std::string( "rail_" ) };
 
     if( m_profiles.empty() ) {
@@ -3138,7 +3045,7 @@ TTrack::fetch_track_rail_profile( std::string const &Profile ) {
     }
     // ... and if it fails try to add the profile to the database from a data file
     auto profilehandle { 0 }; // fallback link to default profile if loading it fails
-    if( auto profiledata { deserialize_profile( railprofilepath + Profile ) }; false == profiledata.empty() ) {
+    if( auto profiledata { deserialize_profile( Profile ) }; false == profiledata.empty() ) {
         // if we get the profile data add it to the database and calculate a link to it
         profilehandle = static_cast<int>( m_profiles.size() );
         m_profiles.emplace_back( profiledata );
@@ -3152,10 +3059,9 @@ TTrack::fetch_default_profiles() {
 
     if( false == m_profiles.empty() ) { return; }
 
-    auto const railprofilepath { std::string( paths::models ) + "tory/railprofile_" };
     auto const railkeyprefix { std::string( "rail_" ) };
 
-    m_profiles.emplace_back( deserialize_profile( railprofilepath + "default" ) );
+    m_profiles.emplace_back( deserialize_profile( "default" ) );
         if( m_profiles.back().empty() ) {
             // fallback to prevent utter start failure, supply legacy track profile
             m_profiles.back() = {
@@ -3196,16 +3102,22 @@ TTrack::deserialize_profile( std::string const &Profile ) {
 
     gfx::vertex_array profiledata;
 
-    cParser input { Profile + ".txt", cParser::buffer_FILE };
-
-    while( input.getTokens( 5, true, "\n\r\t ;,{}" ) ) {
+    // the text of the profile; where it isn't there, its file of the binary form the compiler of the world source stored
+    cParser input { std::string( paths::models ) + "tory/railprofile_" + Profile + ".txt", cParser::buffer_FILE };
+    auto points { rail_profile::ReadText( input ) };
+    if( false == points.empty() ) {
+        rail_profile::Note( Profile, points );
+    }
+    else {
+        static_cast<void>( rail_profile::ReadStoredProfile( Profile, points ) );
+    }
+    for( auto const &point : points ) {
         gfx::basic_vertex vertex;
-        input
-            >> vertex.position.x
-            >> vertex.position.y
-            >> vertex.normal.x
-            >> vertex.normal.y
-            >> vertex.texture.s;
+        vertex.position.x = point.x;
+        vertex.position.y = point.y;
+        vertex.normal.x = point.normalX;
+        vertex.normal.y = point.normalY;
+        vertex.texture.s = point.u;
         profiledata.emplace_back( vertex );
     }
 
