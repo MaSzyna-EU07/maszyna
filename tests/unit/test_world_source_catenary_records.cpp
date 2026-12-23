@@ -8,11 +8,13 @@
 #include "world/worldsourcecatenary.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourcerecord.h"
+#include "world_source_records.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -42,56 +44,23 @@ std::string parsed(std::string const &Text) {
 	catenary::suspension_file file;
 	std::vector<std::string> errors;
 	catenary::parse_suspensions(tokensOf(Text), "test", file, errors, false);
-	std::string text{"skin " + file.skin + "\n"};
-	for (auto const &entry : file.entries)
-		text += catenary::write_suspension(entry) + "\n";
-	for (auto const &chain : file.chains)
-		text += catenary::write_chain(chain) + "\n";
-	for (auto const &gantry : file.gantries)
-		text += catenary::write_gantry(gantry) + "\n";
-	for (auto const &anchor : file.anchors)
-		text += catenary::write_anchor(anchor) + "\n";
-	for (auto const &earthing : file.earthings)
-		text += catenary::write_earthing(earthing) + "\n";
-	for (auto const &disconnector : file.disconnectors)
-		text += catenary::write_disconnector(disconnector) + "\n";
-	for (auto const &substation : file.substations)
-		text += catenary::write_substation(substation) + "\n";
+	auto text{std::format("skin {}\n{}", file.skin, world_source_catenary::WrittenEntries(file))};
 	for (auto const &error : errors)
 		text += error + "\n";
 	return text;
 }
 
+// the record of the statement, which has to be made (test::made()), whose statement the reader of the catenary reads to the very entry
 world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
-	INFO(Statement);
-	INFO(failure);
-	REQUIRE(failure.empty());
-	auto const checked{world_source_record::Check(record)};
-	INFO(checked);
-	CHECK(checked.empty());
+	auto record{test::made(Type, Statement)};
 	auto const again{world_source_record::Statement(record)};
 	INFO(again);
 	CHECK(parsed(again) == parsed(Statement));
-	world_source_record::Record remade;
-	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
-	CHECK(remade == record);
-	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, record);
-	world_source_binary::FieldReader reader{fields.Bytes()};
-	world_source_record::Record read;
-	REQUIRE(world_source_record::Read(reader, read).empty());
-	CHECK(reader.Done());
-	CHECK(read == record);
 	return record;
 }
 
 std::string refused(std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	return world_source_record::Make(CatenaryType(), Statement, "", record);
+	return test::refused(CatenaryType(), Statement);
 }
 
 catenary::suspension fullSuspension() {

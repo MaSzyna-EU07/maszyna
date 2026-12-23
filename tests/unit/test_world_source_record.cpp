@@ -8,6 +8,7 @@
 #include "world/worldsourceevents.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world_source_records.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -33,37 +34,8 @@ std::vector<std::string> words_of(std::string const &Statement) {
 	return result;
 }
 
-// the record of the statement, which has to be made; its statement read back gives the same record, and so do its fields
-world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
-	INFO(Statement);
-	INFO(failure);
-	REQUIRE(failure.empty());
-	auto const checked{world_source_record::Check(record)};
-	INFO(checked);
-	CHECK(checked.empty());
-	auto const again{world_source_record::Statement(record)};
-	INFO(again);
-	world_source_record::Record remade;
-	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
-	CHECK(remade == record);
-	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, record);
-	world_source_binary::FieldReader reader{fields.Bytes()};
-	world_source_record::Record read;
-	REQUIRE(world_source_record::Read(reader, read).empty());
-	CHECK(reader.Done());
-	CHECK(read == record);
-	return record;
-}
-
-std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	return world_source_record::Make(Type, Statement, "", record);
-}
+using test::made;
+using test::refused;
 
 } // namespace
 
@@ -208,34 +180,20 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 
 TEST_CASE("a region file of version 7 holds the same fields on any machine, reads back to the same words, and a newer one is refused") {
 	test::scratch_folder const folder{"world_source_record_fields"};
-	world_source::package package;
-	package.file = "map/a.scm";
-	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n//$o a mark\nevent e1 updatevalues 0.5 c1 a 1 2 endevent\nnode 900 0 A1 model 1 2 3 none 3 endmodel\n", false, "map/a.scm");
-	package.binary = true;
-	world_source_checks::Register();
-	world_source_record::MakeRecords(true);
-	auto const written{world_source::write(folder.path("package"), package)};
-	world_source_record::MakeRecords(false);
-	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(written.empty());
-	std::string packed;
-	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
-	std::string fields;
-	std::uint32_t version{0};
-	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
-	CHECK(version == world_source_binary::record_version);
+	std::string const run{"// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n//$o a mark\nevent e1 updatevalues 0.5 c1 a 1 2 endevent\nnode 900 0 A1 model 1 2 3 none 3 endmodel\n"};
+	auto region{test::written_region(folder, run)};
+	CHECK(region.version == world_source_binary::record_version);
 	// integers little-endian, floats by their bits, whatever the compiler and the system
-	CHECK(world_source_prefab::Hash(fields) == 0xCED8'39B7'545B'6433ull);
+	CHECK(world_source_prefab::Hash(region.fields) == 0xCED8'39B7'545B'6433ull);
 	std::string text;
 	REQUIRE(world_source::read(folder.path("package"), text).empty());
-	CHECK(words_of(text) == words_of(package.runs.front().text));
+	CHECK(words_of(text) == words_of(run));
 	CHECK(text.find("//$o a mark\n") != std::string::npos);
 
 	// a build of version 6 refuses it as a newer version than it reads, as this one refuses the next
-	auto newer{packed};
+	auto newer{region.packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find("newer than this build reads (7)") != std::string::npos);
 }
 
 TEST_CASE("a package without events and memory cells is written as before though the writes make records") {

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
@@ -19,6 +20,10 @@ http://mozilla.org/MPL/2.0/.
 // in a scenery and in the files of the catenary, their fields as the keys the game's reader takes them (catenary::parse_suspensions(),
 // world/catenary_suspension.cpp); the default skin of the suspensions of a file (skin <texture>) and the directive of a file of the
 // catenary (catenary <file> endcatenary)
+namespace catenary {
+struct suspension_file;
+}
+
 namespace world_source_catenary {
 
 inline constexpr std::uint32_t catenary_tag{world_cache::four_cc('C', 'A', 'T', 'N')};
@@ -31,5 +36,10 @@ enum class CatenaryForm : std::uint32_t { suspension, chain, gantry, anchor, ear
 world_source_record::Type const &CatenaryType();
 world_source_record::Type const &CatenarySkinType();
 world_source_record::Type const &CatenaryFileType();
+
+// the entries of a file of the catenary as the writers of the editor write them again (catenary::write_suspension() and the others),
+// a line each, the suspensions, then the chains, gantries, anchors, earthings, disconnectors and substations: what a record of an
+// entry is compared by with the statement it is made of
+std::string WrittenEntries(catenary::suspension_file const &file);
 
 } // namespace world_source_catenary

@@ -19,7 +19,6 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <utility>
-#include <utility>
 #include <vector>
 
 #include "world/catenary_suspension.h"
@@ -805,22 +804,7 @@ Parsed parsedEntry(std::vector<std::string> const &words) {
 	catenary::suspension_file file;
 	std::vector<std::string> errors;
 	catenary::parse_suspensions(words, {}, file, errors, false);
-	std::string text{file.skin};
-	for (auto const &entry : file.entries)
-		text += catenary::write_suspension(entry) + "\n";
-	for (auto const &chain : file.chains)
-		text += catenary::write_chain(chain) + "\n";
-	for (auto const &gantry : file.gantries)
-		text += catenary::write_gantry(gantry) + "\n";
-	for (auto const &anchor : file.anchors)
-		text += catenary::write_anchor(anchor) + "\n";
-	for (auto const &earthing : file.earthings)
-		text += catenary::write_earthing(earthing) + "\n";
-	for (auto const &disconnector : file.disconnectors)
-		text += catenary::write_disconnector(disconnector) + "\n";
-	for (auto const &substation : file.substations)
-		text += catenary::write_substation(substation) + "\n";
-	return {std::move(text), errors.empty() ? std::string{} : errors.front()};
+	return {file.skin + WrittenEntries(file), errors.empty() ? std::string{} : errors.front()};
 }
 
 std::string readKeys(Reader &reader, Kind const &kind, std::vector<Value> &values) {
@@ -912,6 +896,25 @@ std::vector<std::string> fileWords(Record const &record) {
 }
 
 } // namespace
+
+std::string WrittenEntries(catenary::suspension_file const &file) {
+	std::string text;
+	for (auto const &entry : file.entries)
+		text += catenary::write_suspension(entry) + "\n";
+	for (auto const &chain : file.chains)
+		text += catenary::write_chain(chain) + "\n";
+	for (auto const &gantry : file.gantries)
+		text += catenary::write_gantry(gantry) + "\n";
+	for (auto const &anchor : file.anchors)
+		text += catenary::write_anchor(anchor) + "\n";
+	for (auto const &earthing : file.earthings)
+		text += catenary::write_earthing(earthing) + "\n";
+	for (auto const &disconnector : file.disconnectors)
+		text += catenary::write_disconnector(disconnector) + "\n";
+	for (auto const &substation : file.substations)
+		text += catenary::write_substation(substation) + "\n";
+	return text;
+}
 
 world_source_record::Type const &CatenaryType() {
 	static world_source_record::Type const type{catenary_tag,           1, "catenary", "node", "suspension chain gantry anchor earthing disconnector substation",
