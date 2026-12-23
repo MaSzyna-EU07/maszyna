@@ -572,12 +572,12 @@ void node_layers::shape(material_handle const Material, source_span const &Span)
 	m_shapes.emplace_back(current, Span, Material, false);
 }
 
-std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Layers)
+std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Chosen)
 {
 	std::pair<std::size_t, std::size_t> result{0, 0};
 	for (auto &shape : m_shapes)
 	{
-		if (shape.erased || false == Materials.contains(shape.material) || (Layers != nullptr && false == Layers->contains(shape.layer)))
+		if (shape.erased || false == Materials.contains(shape.material) || (Chosen != nullptr && false == Chosen->contains(shape.layer)))
 		{
 			continue;
 		}

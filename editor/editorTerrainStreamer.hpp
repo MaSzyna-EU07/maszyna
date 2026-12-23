@@ -284,11 +284,11 @@ class terrain_streamer
 	{
 		enum class kind
 		{
-			pack,
-			chunk,
+			load_pack,
+			load_chunk,
 			mesh
 		};
-		kind type{kind::pack};
+		kind type{kind::load_pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::shared_ptr<heightmap::pack_file const> file;
@@ -304,7 +304,7 @@ class terrain_streamer
 	};
 	struct result
 	{
-		job::kind type{job::kind::pack};
+		job::kind type{job::kind::load_pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::uint32_t generation{0};

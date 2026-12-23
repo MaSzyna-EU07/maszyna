@@ -533,10 +533,10 @@ void terrain_streamer::worker()
 		done.version = task.version;
 		switch (task.type)
 		{
-		case job::kind::pack:
+		case job::kind::load_pack:
 			readPack(task, done);
 			break;
-		case job::kind::chunk:
+		case job::kind::load_chunk:
 		{
 			std::scoped_lock lock{m_filemutex};
 			done.data = task.file->read(task.chunk, &done.error);
@@ -575,7 +575,7 @@ void terrain_streamer::process(result &Result)
 {
 	switch (Result.type)
 	{
-	case job::kind::pack:
+	case job::kind::load_pack:
 	{
 		auto &pack{m_packs[Result.pack]};
 		if (Result.generation != pack.generation)
@@ -593,7 +593,7 @@ void terrain_streamer::process(result &Result)
 		}
 		break;
 	}
-	case job::kind::chunk:
+	case job::kind::load_chunk:
 	{
 		m_loading.erase(Result.chunk);
 		if (auto const pack{m_packs.find(heightmap::pack_of(Result.chunk))}; pack == m_packs.end() || pack->second.generation != Result.generation)
@@ -1048,7 +1048,7 @@ void terrain_streamer::ask_chunk(chunk_key const &Key, double const Distance)
 	{
 		pack.status = pack_state::state::loading;
 		job task;
-		task.type = job::kind::pack;
+		task.type = job::kind::load_pack;
 		task.pack = packkey;
 		task.generation = pack.generation;
 		task.priority = Distance;
@@ -1061,7 +1061,7 @@ void terrain_streamer::ask_chunk(chunk_key const &Key, double const Distance)
 	if (pack.status != pack_state::state::ready || false == pack.file->has(key))
 		return;
 	job task;
-	task.type = job::kind::chunk;
+	task.type = job::kind::load_chunk;
 	task.chunk = key;
 	task.pack = packkey;
 	task.file = pack.file;

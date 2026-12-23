@@ -96,7 +96,7 @@ protected:
         int    minute{ -1 };// calculation will be obtained from the local clock
         int    second{ -1 };
         double utime;		// universal (Greenwich) standard time
-		double timezone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
+		double timeZone;	// time zone, east (west negative). USA:  Mountain = -7, Central = -6, etc.
 		double gmst;		// Greenwich mean sidereal time, hours
 		double lmst;		// local mean sidereal time, degrees
 		double temp;		// ambient dry-bulb temperature, degrees C, used for refraction correction
