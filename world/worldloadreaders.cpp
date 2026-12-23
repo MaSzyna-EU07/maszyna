@@ -15,10 +15,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
+#include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <span>
 
 namespace world_load {
@@ -83,6 +85,66 @@ std::unique_ptr<Statement> readPlacement(std::uint32_t const Form, std::uint32_t
 	return std::make_unique<placement_statement>(Where, Form, values);
 }
 
+// a model instance (world_source_scenery::ModelType()), as deserialize_node() reads its words: the ranges and the place as doubles, the
+// turns and the scales as floats, the name, the model and the colours in lower case, the skin as written
+class model_statement final : public Statement {
+public:
+	model_statement(Origin const &Where, simulation::state_serializer::model_record Model) : Statement{Where}, model{std::move(Model)} {}
+
+	void Make(Context &Load) override {
+		Load.serializer.MakeModel(model, Load.scratchpad, [this]() { return Where().Text(); });
+	}
+	bool Shows() const override { return model.node.name.empty(); }
+
+private:
+	simulation::state_serializer::model_record model;
+};
+
+// the three numbers of an optional group read as floats, or none
+std::optional<glm::vec3> readFloats(Fields &values) {
+	if (false == values.Present())
+		return std::nullopt;
+	auto const x{values.Float()};
+	auto const y{values.Float()};
+	auto const z{values.Float()};
+	return glm::vec3{x, y, z};
+}
+
+std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (Version != 1 || Form != 0)
+		return nullptr;
+	simulation::state_serializer::model_record model;
+	model.node.range_max = Values.Real();
+	model.node.range_min = Values.Real();
+	if (model.node.range_min < 0.0) {
+		// 3d terrain, imported as shapes: the text way
+		return nullptr;
+	}
+	model.node.name = Values.Lowered();
+	if (model.node.name == "none")
+		model.node.name.clear();
+	model.node.type = "model";
+	auto const x{Values.Real()};
+	auto const y{Values.Real()};
+	auto const z{Values.Real()};
+	model.location = {x, y, z};
+	model.angle = Values.Float();
+	model.values.model = Values.Lowered();
+	model.values.skin = Values.Text();
+	if (Values.Present()) {
+		for (auto count{Values.Count()}; count > 0; --count)
+			model.values.lights.push_back(world_source_record::Word(Values.Real()));
+	}
+	if (Values.Present()) {
+		for (auto count{Values.Count()}; count > 0; --count)
+			model.values.colours.emplace_back(Values.Lowered());
+	}
+	model.values.angles = readFloats(Values);
+	model.values.scale = readFloats(Values);
+	model.values.transition = false == Values.Flag();
+	return std::make_unique<model_statement>(Where, std::move(model));
+}
+
 struct listed_reader {
 	std::uint32_t tag{0};
 	Reader read{nullptr};
@@ -91,6 +153,7 @@ struct listed_reader {
 std::span<listed_reader const> readers() {
 	static std::array const listed{
 	    listed_reader{world_source_scenery::placement_tag, &readPlacement},
+	    listed_reader{world_source_scenery::model_tag, &readModel},
 	};
 	return listed;
 }
