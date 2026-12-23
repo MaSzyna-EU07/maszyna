@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cctype>
 #include <cstddef>
 #include <exception>
@@ -29,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 namespace package_tool {
@@ -221,24 +224,30 @@ int scanCommand(std::vector<std::string> const &arguments, std::ostream &out, st
 	return scan.found.empty() && scan.unreadable.empty() ? 0 : 1;
 }
 
-// the text with its comments as spaces: // to the line end, /* to */
+// the text with its comments as spaces, in one pass as the parser reads them: // to the line end, /* to */, either passed over inside
+// the other
 void blankComments(std::string &text) {
-	for (auto at{text.find("//")}; at != std::string::npos; at = text.find("//", at)) {
-		auto const end{std::min(text.find_first_of("\r\n", at), text.size())};
+	std::size_t at{0};
+	while (at + 1 < text.size()) {
+		if (text[at] != '/' || (text[at + 1] != '/' && text[at + 1] != '*')) {
+			++at;
+			continue;
+		}
+		std::size_t end{0};
+		if (text[at + 1] == '/')
+			end = std::min(text.find_first_of("\r\n", at), text.size());
+		else if (auto const close{text.find("*/", at + 2)}; close != std::string::npos)
+			end = close + 2;
+		else
+			end = text.size();
 		std::fill(text.begin() + static_cast<std::ptrdiff_t>(at), text.begin() + static_cast<std::ptrdiff_t>(end), ' ');
-	}
-	for (auto at{text.find("/*")}; at != std::string::npos; at = text.find("/*", at)) {
-		auto const close{text.find("*/", at + 2)};
-		auto const end{close == std::string::npos ? text.size() : close + 2};
-		std::fill(text.begin() + static_cast<std::ptrdiff_t>(at), text.begin() + static_cast<std::ptrdiff_t>(end), ' ');
+		at = end;
 	}
 }
 
-// the first end word of a statement in the text in lower case, as a word of its own; empty where there is none
+// the first end word of a statement (world_source_prefab::IsEndWord()) in the text in lower case, as a word of its own; empty where
+// there is none
 std::string endWordIn(std::string_view const text) {
-	static constexpr std::array<std::string_view, 18> ends{"endevent", "endmemcell", "endtrack",   "endtraction", "endmodel", "endtri",
-	                                                      "endline",  "endsound",   "endtrainset", "enddynamic",  "endisolated", "endterrain",
-	                                                      "endatmo",  "endconfig",  "endcamera",   "endsky",      "endtime",  "endlight"};
 	auto const partOfWord{[](char const letter) { return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_'; }};
 	for (auto at{text.find("end")}; at != std::string_view::npos; at = text.find("end", at + 1)) {
 		if (at > 0 && partOfWord(text[at - 1]))
@@ -246,29 +255,62 @@ std::string endWordIn(std::string_view const text) {
 		auto length{std::size_t{0}};
 		while (at + length < text.size() && partOfWord(text[at + length]))
 			++length;
-		if (auto const word{text.substr(at, length)}; std::ranges::find(ends, word) != ends.end())
+		if (auto const word{text.substr(at, length)}; world_source_prefab::IsEndWord(word))
 			return std::string{word};
 	}
 	return {};
 }
 
+// the texts of a definition of a prefab (its file named by its name): the template of version 6, the pieces of text of the body of
+// one of records
+std::string definitionTexts(fs::path const &file, std::string_view const packed, std::vector<std::string> &texts) {
+	auto const stem{PathText(file.stem())};
+	std::uint64_t name{0};
+	if (auto const [end, error]{std::from_chars(stem.data(), stem.data() + stem.size(), name, 16)}; error != std::errc{} || end != stem.data() + stem.size())
+		return "its file isn't named by the name of a definition";
+	world_source_prefab::Definition definition;
+	if (auto failure{world_source_prefab::Unpack(packed, name, definition)}; false == failure.empty())
+		return failure;
+	if (definition.body.empty()) {
+		texts.push_back(std::move(definition.bytes));
+		return {};
+	}
+	std::vector<world_source_record::Piece> pieces;
+	if (auto failure{world_source_prefab_records::UnpackBody(definition.body, pieces)}; false == failure.empty())
+		return failure;
+	for (auto &piece : pieces) {
+		if (false == piece.record.has_value() && false == piece.instance.has_value())
+			texts.push_back(std::move(piece.text));
+	}
+	return {};
+}
+
+// the texts the file holds as text (world_source::HeldTexts(), definitionTexts()), their comments passed over, searched for an end word
+// of a statement: a statement the file holds as text, not as a record
 void scanFile(fs::path const &file, BinaryText &scan) {
 	std::string bytes;
 	if (false == world_source::ReadBytes(file.string(), bytes) || false == world_source_binary::IsBinary(bytes) || bytes.size() < world_source_binary::header_size)
 		return;
 	auto const type{world_cache::four_cc(bytes[4], bytes[5], bytes[6], bytes[7])};
-	std::string fields;
-	std::uint32_t version{0};
-	if (auto failure{world_source_binary::Unpack(bytes, type, fields, &version)}; false == failure.empty()) {
+	std::vector<std::string> texts;
+	auto failure{type == world_source_prefab::definition_type ? definitionTexts(file, bytes, texts) : world_source::HeldTexts(bytes, texts)};
+	auto const version{world_source_binary::HeaderVersion(bytes, type)};
+	if (failure.empty() && false == version.has_value())
+		failure = "its header can't be read";
+	if (false == failure.empty()) {
 		scan.unreadable.emplace_back(file, std::move(failure));
 		return;
 	}
-	auto const kind{std::format("{} v{}", std::string_view{bytes}.substr(4, 4), version)};
+	auto const kind{std::format("{} v{}", std::string_view{bytes}.substr(4, 4), *version)};
 	++scan.kinds[kind];
-	blankComments(fields);
-	std::ranges::transform(fields, fields.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
-	if (auto word{endWordIn(fields)}; false == word.empty())
-		scan.found.emplace_back(file, kind, std::move(word));
+	for (auto &text : texts) {
+		blankComments(text);
+		std::ranges::transform(text, text.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+		if (auto word{endWordIn(text)}; false == word.empty()) {
+			scan.found.emplace_back(file, kind, std::move(word));
+			return;
+		}
+	}
 }
 
 int convertCommand(std::vector<std::string> arguments, bool const binary, std::ostream &out, std::ostream &errors) {

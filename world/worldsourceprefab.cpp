@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 namespace world_source_prefab {
@@ -33,7 +34,8 @@ namespace {
 
 // the statements of the scenery made of more than one token, with the tokens ending them, as the loader reads them
 // (state_serializer::preview_include() has the same)
-std::string_view node_end(std::string_view const type) {
+// the end words of the nodes by their types, and of the other statements by their keywords
+std::unordered_map<std::string_view, std::string_view> const &node_ends() {
 	static std::unordered_map<std::string_view, std::string_view> const ends{
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"}, {"model", "endmodel"},
@@ -41,18 +43,26 @@ std::string_view node_end(std::string_view const type) {
 	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
 	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
-	auto const found{ends.find(type)};
-	return found == ends.end() ? std::string_view{} : found->second;
+	return ends;
 }
 
-std::string_view statement_end(std::string_view const keyword) {
+std::unordered_map<std::string_view, std::string_view> const &statement_ends() {
 	static std::unordered_map<std::string_view, std::string_view> const ends{
 	    {"event", "endevent"}, {"trainset", "endtrainset"}, {"isolated", "endisolated"}, {"area", "endarea"}, {"assignment", "endassignment"}, {"atmo", "endatmo"},
 	    {"camera", "endcamera"}, {"config", "endconfig"}, {"description", "enddescription"}, {"light", "endlight"}, {"sky", "endsky"}, {"weather", "endweather"},
 	    {"test", "endtest"}, {"time", "endtime"}, {"terrain", "endterrain"}, {"heightmap_terrain", "endheightmap_terrain"}, {"editorterrain", "endeditorterrain"},
 	    {"catenary", "endcatenary"}};
-	auto const found{ends.find(keyword)};
-	return found == ends.end() ? std::string_view{} : found->second;
+	return ends;
+}
+
+std::string_view node_end(std::string_view const type) {
+	auto const found{node_ends().find(type)};
+	return found == node_ends().end() ? std::string_view{} : found->second;
+}
+
+std::string_view statement_end(std::string_view const keyword) {
+	auto const found{statement_ends().find(keyword)};
+	return found == statement_ends().end() ? std::string_view{} : found->second;
 }
 
 bool geometry_type(std::string_view const type) {
@@ -662,6 +672,31 @@ std::string TextUseName(std::string_view const file) {
 	return name;
 }
 
+void CountTextUses(std::string_view const text, Census &counted) {
+	// a word "include" is rare outside the directives: the text of a terrain file isn't parsed for nothing
+	if (std::ranges::search(text, std::string_view{"nclude"}, [](char const left, char const right) { return std::tolower(static_cast<unsigned char>(left)) == right; }).empty())
+		return;
+	Tokens tokens{text};
+	while (tokens.Next()) {
+		if (tokens.Lower() != "include")
+			continue;
+		auto const directive{read_directive(tokens, text, tokens.Begin())};
+		auto const &file{directive.instance.has_value() ? directive.instance->file : directive.file};
+		if (file.empty())
+			counted.unnamedTextUse = true;
+		else
+			counted.textUses.insert(TextUseName(file));
+	}
+}
+
+void CountTextUses(std::string_view const text) {
+	Census counted;
+	CountTextUses(text, counted);
+	std::scoped_lock const lock{census_lock()};
+	census().textUses.merge(counted.textUses);
+	census().unnamedTextUse = census().unnamedTextUse || counted.unnamedTextUse;
+}
+
 Census TakeCensus() {
 	std::scoped_lock const lock{census_lock()};
 	return std::exchange(census(), Census{});
@@ -676,8 +711,12 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	while (tokens.Next()) {
 		auto const keyword{tokens.Lower()};
 		if (keyword != "include") {
-			if (false == skip_statement(tokens, keyword, state, nullptr))
+			auto const statement{tokens.Begin()};
+			if (false == skip_statement(tokens, keyword, state, nullptr)) {
+				// the rest stays text: the templates its directives name are read from their files
+				CountTextUses(text.substr(statement));
 				break;
+			}
 			continue;
 		}
 		auto const begin{tokens.Begin()};
@@ -754,6 +793,15 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 		ErrorLog(std::format(R"(Bad world source: the definition of the prefab "{}" can't be read: {})", file, failure));
 		return false;
 	}
+	// a definition of records holds no text: the text of its records, for every caller (the parser, Export to .scn). one whose records
+	// can't be read (a newer layout) gives none, so that the stored file of the template is tried
+	if (false == read.body.empty()) {
+		if (std::vector<world_source_record::Piece> pieces; false == world_source_prefab_records::UnpackBody(read.body, pieces).empty()) {
+			ErrorLog(std::format(R"(Bad world source: the records of the definition of the prefab "{}" can't be read)", file));
+			return false;
+		}
+		read.bytes = world_source_prefab_records::TextOf(read);
+	}
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
 	bytes = std::move(read.bytes);
@@ -762,6 +810,12 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 		*definitionRead = std::move(read);
 	}
 	return true;
+}
+
+bool IsEndWord(std::string_view const word) {
+	// "end" alone ends a directive and a few nodes: a word too common to tell a statement by
+	auto const ends{[word](auto const &listed) { return std::ranges::any_of(listed, [word](auto const &entry) { return entry.second == word; }); }};
+	return word != "end" && (ends(node_ends()) || ends(statement_ends()));
 }
 
 std::string NotedName(std::string_view const file) {

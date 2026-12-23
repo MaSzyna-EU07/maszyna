@@ -11,6 +11,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -348,4 +349,28 @@ TEST_CASE("the newest version is told by the kind of the file") {
 	CHECK(world_source_binary::NewestVersion(world_source_binary::file_type) == 7);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::index_type) == 5);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::version) == 5);
+}
+
+TEST_CASE("the templates of directives which stay text are counted as text uses, which dropRecordTemplates() keeps the files of") {
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	// after a word the scan of the statements gives up on: the rest of the run stays text, its directives read the files
+	auto const pieces{world_source_prefab::Pieces("oddword 1 2\ninclude tpl/pole.inc Pole_1 end\n")};
+	CHECK(pieces.size() == 1);
+	auto const census{world_source_prefab::TakeCensus()};
+	CHECK(census.textUses.contains(world_source_prefab::TextUseName("tpl/pole.inc")));
+	CHECK_FALSE(census.unnamedTextUse);
+	// the text of a stored file or of a template whose definition is refused: each template named, and one named by a parameter as a
+	// use the census can't tell
+	world_source_prefab::Census counted;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\nINCLUDE TPL\\Base.inc end\n", counted);
+	CHECK(counted.textUses == std::set<std::string>{world_source_prefab::TextUseName("tpl/base.inc")});
+	CHECK_FALSE(counted.unnamedTextUse);
+	world_source_prefab::CountTextUses("include tpl/(p2).inc end\n", counted);
+	CHECK(counted.unnamedTextUse);
+	// no directive: nothing
+	world_source_prefab::Census none;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\n", none);
+	CHECK(none.textUses.empty());
+	CHECK_FALSE(none.unnamedTextUse);
 }

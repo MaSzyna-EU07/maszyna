@@ -2014,6 +2014,100 @@ std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, d
 	return scenarios;
 }
 
+namespace {
+
+// the pieces of text of the runs of the fields of a region file of the version (all of a run's text before version 6), its records and
+// instance records read past
+std::string regionTexts(std::string_view const fields, std::uint32_t const version, std::vector<std::string> &texts) {
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.U8());
+	static_cast<void>(reader.U64());
+	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
+		static_cast<void>(reader.U64());
+		static_cast<void>(reader.Text());
+		if (version < world_source_binary::prefab_version) {
+			texts.emplace_back(reader.Text());
+			continue;
+		}
+		for (auto pieces{reader.U64()}; pieces > 0 && false == reader.Failed(); --pieces) {
+			auto const kind{reader.U8()};
+			if (kind == 0) {
+				texts.emplace_back(reader.Text());
+				continue;
+			}
+			if (kind == world_source_record::record_piece) {
+				world_source_record::Record record;
+				if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
+					return failure;
+				continue;
+			}
+			world_source_prefab::Instance instance;
+			if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(reader, instance, kind == world_source_prefab::typed_instance_piece))
+				return "its fields are broken";
+		}
+	}
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the pieces of text of the fields of a stored file of the version (all of its text before version 7), its records read past
+std::string storedTexts(std::string_view const fields, std::uint32_t const version, std::vector<std::string> &texts) {
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	if (version < world_source_binary::record_version) {
+		texts.emplace_back(reader.Text());
+		return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+	}
+	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
+		auto const kind{reader.U8()};
+		if (kind == 0) {
+			texts.emplace_back(reader.Text());
+			continue;
+		}
+		world_source_record::Record record;
+		if (kind != world_source_record::record_piece && kind != record_lines_piece)
+			return "its fields are broken";
+		if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
+			return failure;
+		if (kind == record_lines_piece) {
+			for (auto places{reader.U32()}; places > 0 && false == reader.Failed(); --places)
+				static_cast<void>(reader.U32());
+		}
+	}
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text parts of the fields of a stored scenario; its packages, records and instance records passed over
+std::string scenarioTexts(std::string_view const fields, std::vector<std::string> &texts) {
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
+		auto const kind{static_cast<stored_part>(reader.U8())};
+		auto const value{reader.Text()};
+		if (kind == stored_part::text)
+			texts.emplace_back(value);
+	}
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+} // namespace
+
+std::string HeldTexts(std::string_view const packed, std::vector<std::string> &texts) {
+	if (packed.size() < world_source_binary::header_size)
+		return "it is too short";
+	auto const type{world_cache::four_cc(packed[4], packed[5], packed[6], packed[7])};
+	if (type != world_source_binary::region_type && type != world_source_binary::file_type && type != world_source_binary::scenario_type)
+		return {};
+	std::string fields;
+	std::uint32_t version{0};
+	if (auto failure{world_source_binary::Unpack(packed, type, fields, &version)}; false == failure.empty())
+		return failure;
+	if (type == world_source_binary::region_type)
+		return regionTexts(fields, version, texts);
+	if (type == world_source_binary::file_type)
+		return storedTexts(fields, version, texts);
+	return scenarioTexts(fields, texts);
+}
+
 bool ReadStoredFile(std::string const &path, std::string &bytes) {
 	std::string packed;
 	if (false == read_file(std::filesystem::path{path}, packed))
