@@ -1154,14 +1154,14 @@ bool TTrack::AssignEvents() {
         { "event1", &m_events1 }, { "eventall1", &m_events1all },
         { "event2", &m_events2 }, { "eventall2", &m_events2all } };
 
-    for( auto &eventsequence : eventsequences ) {
-        for( auto &event : *eventsequence.second ) {
-            event.second = simulation::Events.FindEvent( event.first );
-            if( event.second != nullptr ) {
+    for( auto &[keyword, sequence] : eventsequences ) {
+        for( auto &[eventname, event] : *sequence ) {
+            event = simulation::Events.FindEvent( eventname );
+            if( event != nullptr ) {
                 m_events = true;
             }
             else {
-                ErrorLog( "Bad track: " + ( m_name.empty() ? "unnamed track" : "\"" + m_name + "\"" ) + " can't find assigned event \"" + event.first + "\"" );
+                ErrorLog( "Bad track: " + ( m_name.empty() ? "unnamed track" : "\"" + m_name + "\"" ) + " can't find assigned event \"" + eventname + "\"" );
                 lookupfail = true;
             }
         }
@@ -1171,11 +1171,11 @@ bool TTrack::AssignEvents() {
     if (auto const trackname { name() }; Global.iHiddenEvents & 1
      && false == trackname.empty() ) {
         // jeśli podana jest nazwa torów, można szukać eventów skojarzonych przez nazwę
-        for( auto &eventsequence : eventsequences ) {
-            auto *event = simulation::Events.FindEvent( trackname + ':' + eventsequence.first );
+        for( auto &[keyword, sequence] : eventsequences ) {
+            auto *event = simulation::Events.FindEvent( trackname + ':' + keyword );
             if( event != nullptr ) {
                 // HACK: auto-associated events come with empty lookup string, to avoid including them in the text format export
-                eventsequence.second->emplace_back( "", event );
+                sequence->emplace_back( "", event );
                 m_events = true;
             }
         }
@@ -1199,19 +1199,19 @@ bool TTrack::AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEvent
 
 void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const {
 
-    for( auto const &event : Events ) {
-        if( event.second != nullptr ) {
-            simulation::Events.AddToQuery( event.second, Owner );
+    for( auto const &[eventname, event] : Events ) {
+        if( event != nullptr ) {
+            simulation::Events.AddToQuery( event, Owner );
         }
     }
 }
 
 void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const {
 
-    for( auto const &event : Events ) {
-        if( event.second != nullptr
-         && event.second->m_delay <= Delaylimit ) {
-            simulation::Events.AddToQuery( event.second, Owner );
+    for( auto const &[eventname, event] : Events ) {
+        if( event != nullptr
+         && event->m_delay <= Delaylimit ) {
+            simulation::Events.AddToQuery( event, Owner );
         }
     }
 }
@@ -1272,12 +1272,7 @@ const int numPts = 4;
 
 bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
 { // sprawdzenie, czy pojazd jest przypisany do toru
-    for( auto dynamic : Dynamics ) {
-        if( dynamic == Dynamic ) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of( Dynamics, [ Dynamic ]( TDynamicObject const *dynamic ) { return dynamic == Dynamic; } );
 };
 
 bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
@@ -2892,15 +2887,15 @@ TTrack::export_as_text_( std::ostream &Output ) const {
         { "event1", &m_events1 }, { "eventall1", &m_events1all },
         { "event2", &m_events2 }, { "eventall2", &m_events2all } };
 
-    for( auto &eventsequence : eventsequences ) {
-        for( auto &event : *eventsequence.second ) {
+    for( auto &[keyword, sequence] : eventsequences ) {
+        for( auto &[eventname, event] : *sequence ) {
             // NOTE: actual event name can be potentially different from its cached name, if it was renamed in the editor
             // therefore on export we pull the name from the event itself, if the binding isn't broken
             Output
-                << eventsequence.first << ' '
-                << ( event.second != nullptr ?
-                        event.second->m_name :
-                        event.first )
+                << keyword << ' '
+                << ( event != nullptr ?
+                        event->m_name :
+                        eventname )
                 << ' ';
         }
     }

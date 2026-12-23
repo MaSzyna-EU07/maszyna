@@ -353,12 +353,12 @@ std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Tab
 	}
 	// the regions go in ascending order, so each group is sorted and the groups come by their first region
 	std::map<std::uint64_t, std::vector<std::uint64_t>> groups;
-	for (auto const &entry : parents)
-		groups[root_of(parents, entry.first)].push_back(entry.first);
+	for (auto const &[region, parent] : parents)
+		groups[root_of(parents, region)].push_back(region);
 	std::vector<std::vector<std::uint64_t>> result;
 	result.reserve(groups.size());
-	for (auto &entry : groups)
-		result.push_back(std::move(entry.second));
+	for (auto &[root, regions] : groups)
+		result.push_back(std::move(regions));
 	return result;
 }
 
@@ -1160,8 +1160,8 @@ void renumber_repeated_events(statement_table &Table) {
 		if (Table.statements[index].cachedShapes)
 			leftout.push_back(index);
 	}
-	for (auto &event : Table.repeated_events)
-		event.second -= static_cast<std::uint64_t>(std::ranges::lower_bound(leftout, event.second) - leftout.begin());
+	for (auto &[event, place] : Table.repeated_events)
+		place -= static_cast<std::uint64_t>(std::ranges::lower_bound(leftout, place) - leftout.begin());
 }
 
 void put_blocks(world_cache::file_contents &Contents, std::uint32_t const Tag, std::string_view const Bytes) {

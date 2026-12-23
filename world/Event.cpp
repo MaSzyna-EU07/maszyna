@@ -902,7 +902,7 @@ copyvalues_event::run_() {
         WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
         if( targetcell->Track == nullptr ) { continue; }
         // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
-        auto const location { targetcell->location() };
+        auto const &location { targetcell->location() };
         for( auto vehicle : targetcell->Track->Dynamics ) {
             if( vehicle->Mechanik ) {
                 WriteLog( " Vehicle: [" + vehicle->name() + "]" );
@@ -1635,7 +1635,7 @@ texture_event::init() {
     init_targets( simulation::Instances, "model instance" );
     // optional input data memory cell
     TMemCell *inputcell { nullptr };
-    if( auto const inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
+    if( auto const &inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
         inputcell = simulation::Memory.find( inputcellname );
         if( inputcell == nullptr ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find memory cell \"" + inputcellname + "\"" );

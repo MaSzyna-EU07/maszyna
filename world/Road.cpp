@@ -2263,16 +2263,16 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			// the lanes keep their widths, and so the lines between them keep their distance from where the directions meet
 			auto const from{changing ? anchor_middle : anchor_axis};
 			auto const place{changing ? offset - divide : offset};
-			auto const range{stretch(boundary)};
-			if (changing && range.second - range.first < 1.0)
+			auto const [paintfrom, paintto]{stretch(boundary)};
+			if (changing && paintto - paintfrom < 1.0)
 			{
 				continue;
 			}
 			if (opposite && divided)
 			{
 				// each of the two roadways gets its edge line
-				solid(from, place, inset, 0.5, range.first, range.second);
-				solid(from, place, -inset, -0.5, range.first, range.second);
+				solid(from, place, inset, 0.5, paintfrom, paintto);
+				solid(from, place, -inset, -0.5, paintfrom, paintto);
 				continue;
 			}
 			auto const spread{false == divided ? 0.0 : boundary + 1 < static_cast<std::size_t>(road.backward) ? 0.5 : -0.5};
@@ -2280,19 +2280,19 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			{
 			case change_both:
 			{
-				dashed(from, place, 0.0, spread, range.first, range.second);
+				dashed(from, place, 0.0, spread, paintfrom, paintto);
 				break;
 			}
 			case change_toright:
 			{
-				dashed(from, place, pair, spread, range.first, range.second);
-				solid(from, place, -pair, spread, range.first, range.second);
+				dashed(from, place, pair, spread, paintfrom, paintto);
+				solid(from, place, -pair, spread, paintfrom, paintto);
 				break;
 			}
 			case change_toleft:
 			{
-				solid(from, place, pair, spread, range.first, range.second);
-				dashed(from, place, -pair, spread, range.first, range.second);
+				solid(from, place, pair, spread, paintfrom, paintto);
+				dashed(from, place, -pair, spread, paintfrom, paintto);
 				break;
 			}
 			default:
@@ -2300,12 +2300,12 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				if (opposite)
 				{
 					// traffic going opposite ways is kept apart with a double line
-					solid(from, place, pair, spread, range.first, range.second);
-					solid(from, place, -pair, spread, range.first, range.second);
+					solid(from, place, pair, spread, paintfrom, paintto);
+					solid(from, place, -pair, spread, paintfrom, paintto);
 				}
 				else
 				{
-					solid(from, place, 0.0, spread, range.first, range.second);
+					solid(from, place, 0.0, spread, paintfrom, paintto);
 				}
 				break;
 			}
@@ -3064,45 +3064,45 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		}
 		m_state.arms[number - 1].stopline = true;
 	}
-	for (auto const &entry : medians)
+	for (auto const &[number, width] : medians)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog(std::format("Bad junction: {} has no arm {} to set the median for", label, entry.first));
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the median for", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].median = entry.second;
+		m_state.arms[number - 1].median = width;
 	}
-	for (auto const &entry : crosswalks)
+	for (auto const &[number, length] : crosswalks)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog(std::format("Bad junction: {} has no arm {} to paint a pedestrian crossing at", label, entry.first));
+			ErrorLog(std::format("Bad junction: {} has no arm {} to paint a pedestrian crossing at", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].crosswalk = entry.second;
+		m_state.arms[number - 1].crosswalk = length;
 	}
-	for (auto const &entry : banks)
+	for (auto const &[number, bank] : banks)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog(std::format("Bad junction: {} has no arm {} to set the bank for", label, entry.first));
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the bank for", label, number));
 			continue;
 		}
-		m_state.arms[entry.first - 1].bank = entry.second;
+		m_state.arms[number - 1].bank = bank;
 	}
-	for (auto const &entry : priorities)
+	for (auto const &[number, ruling] : priorities)
 	{
-		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
+		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog(std::format("Bad junction: {} has no arm {} to set the right of way for", label, entry.first));
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the right of way for", label, number));
 			continue;
 		}
-		auto &priority{m_state.arms[entry.first - 1].priority};
-		priority = (entry.second == "main" ? right_of_way::priority : entry.second == "yield" ? right_of_way::yield : entry.second == "stop" ? right_of_way::stop : right_of_way::none);
-		if (entry.second != "main" && entry.second != "yield" && entry.second != "stop" && entry.second != "none")
+		auto &priority{m_state.arms[number - 1].priority};
+		priority = (ruling == "main" ? right_of_way::priority : ruling == "yield" ? right_of_way::yield : ruling == "stop" ? right_of_way::stop : right_of_way::none);
+		if (ruling != "main" && ruling != "yield" && ruling != "stop" && ruling != "none")
 		{
-			ErrorLog("Bad junction: unknown right of way \"" + entry.second + "\" defined for " + label);
+			ErrorLog("Bad junction: unknown right of way \"" + ruling + "\" defined for " + label);
 		}
 	}
 	for (auto const &entry : turns)
@@ -3584,7 +3584,7 @@ void junction_node::create_gates()
 		gate.order->m_location = gate.line;
 		gate.entry->m_events2.emplace_back(gate.order->m_name, gate.order);
 		// ways which get in the way of each other: the ones from other roads which cross it, or lead to the same lane
-		for (std::size_t way = 0; way < gate.ways.size(); ++way)
+		for (auto &way : gate.ways)
 		{
 			for (std::size_t other = 0; other < m_gates.size(); ++other)
 			{
@@ -3594,7 +3594,7 @@ void junction_node::create_gates()
 				}
 				for (std::size_t otherway = 0; otherway < m_gates[other].ways.size(); ++otherway)
 				{
-					auto const &path{gate.ways[way].path};
+					auto const &path{way.path};
 					auto const &otherpath{m_gates[other].ways[otherway].path};
 					auto nearest{std::numeric_limits<double>::max()};
 					for (int first = 0; first <= samples; ++first)
@@ -3606,7 +3606,7 @@ void junction_node::create_gates()
 					}
 					if (nearest < way_clearance)
 					{
-						gate.ways[way].conflicts.emplace_back(other, otherway);
+						way.conflicts.emplace_back(other, otherway);
 					}
 				}
 			}
@@ -3764,9 +3764,9 @@ void junction_node::update(double const Deltatime)
 			{
 				continue;
 			}
-			for (auto const &conflict : gate.ways[way].conflicts)
+			for (auto const &[rival, rivalway] : gate.ways[way].conflicts)
 			{
-				if (conflict.first == Other && (Otherways & (1u << conflict.second)) != 0)
+				if (rival == Other && (Otherways & (1u << rivalway)) != 0)
 				{
 					return true;
 				}
@@ -3905,8 +3905,8 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 	auto const &from{arms[0]};
 	auto const &to{arms[1]};
 	// the way from the first road to the second, which leaves and joins them the way they go
-	auto const p0{from.position};
-	auto const p3{to.position};
+	auto const &p0{from.position};
+	auto const &p3{to.position};
 	auto const span{glm::distance(p0, p3)};
 	if (span < 0.1)
 	{
@@ -4268,11 +4268,11 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 		// triangles are gathered for each material, in the order the materials come up
 		std::vector<std::pair<std::string, std::vector<world_vertex>>> lined;
 		auto const batch = [&lined](std::string const &Material) -> std::vector<world_vertex> & {
-			for (auto &entry : lined)
+			for (auto &[material, triangles] : lined)
 			{
-				if (entry.first == Material)
+				if (material == Material)
 				{
-					return entry.second;
+					return triangles;
 				}
 			}
 			lined.emplace_back(Material, std::vector<world_vertex>{});
@@ -4338,14 +4338,14 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 				}
 			}
 		}
-		for (auto &entry : lined)
+		for (auto &[material, triangles] : lined)
 		{
-			if (entry.second.empty())
+			if (triangles.empty())
 			{
 				continue;
 			}
 			scene::shape_node shape;
-			shape.make_terrain(GfxRenderer->Fetch_Material(entry.first), std::move(entry.second), glm::dvec3{0.0});
+			shape.make_terrain(GfxRenderer->Fetch_Material(material), std::move(triangles), glm::dvec3{0.0});
 			shapes.emplace_back(std::move(shape));
 		}
 	}
