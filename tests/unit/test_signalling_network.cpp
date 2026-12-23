@@ -86,6 +86,23 @@ TEST_CASE("a signal follows the one it names, and its warning disc and repeater 
 	CHECK(shown(signals, "A") == "S13");
 }
 
+TEST_CASE("a head which doesn't tell what the next signal shows isn't held at stop by the one it names")
+{
+	auto signals{station()};
+	// the exit without an orange lamp, as ss3zcbi: it can't show S5
+	auto exit{light("E", SignalKind::main, "zcb")};
+	exit.refersTo = "B";
+	exit.head.dependentOnNext = false;
+	signals.Add(exit);
+	CHECK(shown(signals, "B") == "S1");
+	CHECK(signals.AskByAlias("E", "s2", 0.0));
+	CHECK(shown(signals, "E") == "S2");
+	CHECK(signals.Ask("E", proceed(SpeedLimit::Line()), 1.0));
+	CHECK(shown(signals, "E") == "S2");
+	CHECK(signals.Ask("B", proceed(SpeedLimit::Line()), 2.0));
+	CHECK(shown(signals, "E") == "S2");
+}
+
 TEST_CASE("the events of the templates ask for their aspect, and for an intent where the signal names another")
 {
 	auto signals{station()};

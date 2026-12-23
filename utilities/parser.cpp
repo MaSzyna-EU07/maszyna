@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 
+#include "application/modelview.h"
 #include <algorithm>
 #include <atomic>
 #include <unordered_map>
@@ -174,7 +175,9 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	case buffer_FILE:
 	{
 		// the file is read in one go, tokens are then extracted straight from the memory
-		std::filesystem::path const name{Path + Stream};
+		// a file of the data of a model opened by itself (eu07 -model) is read from there before the game's own
+		auto const own{model_view::InOwnData(Path + Stream)};
+		std::filesystem::path const name{own.empty() ? Path + Stream : own};
 		// read before in the loading of a test run (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{

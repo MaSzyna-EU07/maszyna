@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
+#include "world/worldsourcesignal.h"
 
 namespace world_source_checks {
 
@@ -112,6 +113,17 @@ bool endsAt(cParser &parser, std::string_view const end) {
 template <std::string_view const &End> bool readSection(cParser &parser) {
 	readKeyword(parser);
 	return endsAt(parser, End);
+}
+
+// light, description and test with their words split at the white space alone, as their records keep them (Type::wholeWords): the
+// same end as skip_until() finds, since a record of one has no word whose part between ';' is its end word
+template <std::string_view const &End> bool readWholeSection(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(true, "\n\r\t ")}; false == token.empty(); token = parser.getToken<std::string>(true, "\n\r\t ")) {
+		if (token == End)
+			return atEnd(parser);
+	}
+	return false;
 }
 
 constexpr std::string_view config_end{"endconfig"};
@@ -494,6 +506,15 @@ bool readCatenaryFile(cParser &parser) {
 	return false;
 }
 
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
+}
+
 } // namespace
 
 void Register() {
@@ -512,9 +533,9 @@ void Register() {
 	world_source_record::SetChecker(trainset_end_tag, &readTrainsetEnd);
 	world_source_record::SetChecker(lua_tag, &readLua);
 	world_source_record::SetChecker(camera_tag, &readCamera);
-	world_source_record::SetChecker(light_tag, &readSection<light_end>);
-	world_source_record::SetChecker(description_tag, &readSection<description_end>);
-	world_source_record::SetChecker(test_tag, &readSection<test_end>);
+	world_source_record::SetChecker(light_tag, &readWholeSection<light_end>);
+	world_source_record::SetChecker(description_tag, &readWholeSection<description_end>);
+	world_source_record::SetChecker(test_tag, &readWholeSection<test_end>);
 	world_source_record::SetChecker(trainset_tag, &readTrainset);
 	world_source_record::SetChecker(vehicle_tag, &readVehicle);
 	world_source_record::SetChecker(include_tag, &readInclude);
@@ -532,6 +553,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);
 	world_source_record::SetChecker(world_source_catenary::catenary_file_tag, &readCatenaryFile);
+	world_source_record::SetChecker(world_source_signal::signal_tag, &readSignal);
 }
 
 } // namespace world_source_checks
