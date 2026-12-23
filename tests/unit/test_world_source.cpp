@@ -1790,7 +1790,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	std::string text;
 	CHECK_FALSE(world_source::read(packagefolder, text).empty());
 
-	folder.write("source/map/a.eu07/package.eu07", bytes.substr(0, bytes.size() - 1));
+	folder.write("source/map/a.eu07/package.eu07", std::string_view{bytes}.substr(0, bytes.size() - 1));
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 
 	// a region file of another region than its name says

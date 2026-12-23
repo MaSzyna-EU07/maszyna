@@ -35,7 +35,9 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include <format>
 #include <fstream>
 #include <new>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
@@ -69,9 +71,6 @@ namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
-
-#include <string>
-#include <utilities/Globals.h>
 
 namespace
 {
@@ -320,7 +319,7 @@ int main(int argc, char *argv[])
 		std::_Exit(writeScenarioText(argv[2], argv[3], argv[4]));
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
-	else if (simulation::parse_test_command_line(std::vector<char const *>(argv, argv + argc)).enabled)
+	else if (simulation::parse_test_command_line(std::span<char const *const>(argv, static_cast<std::size_t>(argc))).enabled)
 	{
 		run_test(argc, argv);
 	}
