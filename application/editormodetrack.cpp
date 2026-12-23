@@ -65,9 +65,10 @@ std::string pointCode(editor_track::point_ref const &Point)
 	auto const first{2 * Point.path + 1};
 	switch (Point.kind)
 	{
-	case editor_track::point_kind::start: return std::format("P{}", first);
-	case editor_track::point_kind::end: return std::format("P{}", first + 1);
-	case editor_track::point_kind::control1: return std::format("CV{}", first);
+		using enum editor_track::point_kind;
+	case start: return std::format("P{}", first);
+	case end: return std::format("P{}", first + 1);
+	case control1: return std::format("CV{}", first);
 	default: return std::format("CV{}", first + 1);
 	}
 }
@@ -96,7 +97,8 @@ std::string shared_keys(std::initializer_list<editor_commands::command> Commands
 
 char const *gizmo_keys()
 {
-	static std::string const keys{shared_keys({editor_commands::command::gizmo_translate, editor_commands::command::gizmo_rotate, editor_commands::command::gizmo_scale})};
+	using enum editor_commands::command;
+	static std::string const keys{shared_keys({gizmo_translate, gizmo_rotate, gizmo_scale})};
 	return keys.c_str();
 }
 
@@ -322,8 +324,9 @@ void editor_mode::draw_track_overlay() const
 	ImU32 const vectorcolor = IM_COL32(200, 200, 200, 160);
 	for (int i = 0; m_track_gizmo_on && i < static_cast<int>(track->m_paths.size()); ++i)
 	{
-		projection.line(drawlist, editor_track::point_position(*track, {i, editor_track::point_kind::start}), editor_track::point_position(*track, {i, editor_track::point_kind::control1}), vectorcolor, 1.0f);
-		projection.line(drawlist, editor_track::point_position(*track, {i, editor_track::point_kind::end}), editor_track::point_position(*track, {i, editor_track::point_kind::control2}), vectorcolor, 1.0f);
+		using enum editor_track::point_kind;
+		projection.line(drawlist, editor_track::point_position(*track, {i, start}), editor_track::point_position(*track, {i, control1}), vectorcolor, 1.0f);
+		projection.line(drawlist, editor_track::point_position(*track, {i, end}), editor_track::point_position(*track, {i, control2}), vectorcolor, 1.0f);
 	}
 	for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
 	{
@@ -675,14 +678,15 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 	auto *track{selected_track()};
 	switch (Tab)
 	{
-	case track_tab::turnout:
+		using enum editor_track_tab;
+	case turnout:
 		arm_switch();
 		break;
-	case track_tab::straights:
+	case straights:
 		if (track != nullptr && track->eType == tt_Switch)
 			m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
 		break;
-	case track_tab::route:
+	case route:
 		if (track != nullptr && std::ranges::find(m_route.chain.tracks, track) == m_route.chain.tracks.end())
 		{
 			if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
@@ -691,18 +695,18 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 				m_track_mode_notice = m_route.error.empty() ? std::string{STR_C("The curve can't be read from this path, edit it as a single path")} : m_route.error;
 		}
 		break;
-	case track_tab::profile:
+	case profile:
 		if (track != nullptr && m_profile.route.spans.empty())
 			profile_open_run(*track);
 		break;
-	case track_tab::turntable:
+	case turntable:
 		scan_turntables(false);
 		turntable_read(track);
 		break;
-	case track_tab::signals:
+	case signals:
 		signal_refresh(true);
 		break;
-	case track_tab::catenary:
+	case catenary:
 		catenary_scan();
 		break;
 	default:
@@ -744,14 +748,15 @@ bool editor_mode::track_shortcut(editor_commands::command const Command)
 	}
 	for (auto const &mode : track_modes())
 	{
-		if (mode.command != Command || mode.tab == track_tab::catenary)
+		using enum editor_track_tab;
+		if (mode.command != Command || mode.tab == catenary)
 			continue;
 		// the key of the mode on leaves it
-		auto const on{m_track_tab == mode.tab || (mode.tab == track_tab::straights && track_plan_tab())};
-		auto const leaving{m_track_window_open && on && false == (mode.tab == track_tab::lineside && m_vehicle.tab().open)};
-		show_track_tab(leaving ? track_tab::path : mode.tab);
+		auto const on{m_track_tab == mode.tab || (mode.tab == straights && track_plan_tab())};
+		auto const leaving{m_track_window_open && on && false == (mode.tab == lineside && m_vehicle.tab().open)};
+		show_track_tab(leaving ? path : mode.tab);
 		// the posts open on the hectometre posts, as the button of Posts does, also from the trainset
-		if (mode.tab == track_tab::lineside && false == leaving)
+		if (mode.tab == lineside && false == leaving)
 			m_hekto.tab().expand = true;
 		return true;
 	}
@@ -760,11 +765,12 @@ bool editor_mode::track_shortcut(editor_commands::command const Command)
 
 editor_mode::track_tab editor_mode::plan_tab_for(TTrack const *Track) const
 {
+	using enum editor_track_tab;
 	if (Track == nullptr)
-		return track_plan_tab() ? m_track_tab : track_tab::straights;
+		return track_plan_tab() ? m_track_tab : straights;
 	if (Track->eType == tt_Normal && editor_track::is_supported(*Track) && false == editor_track::is_straight(*Track, m_straights.tolerance))
-		return track_tab::route;
-	return track_tab::straights;
+		return route;
+	return straights;
 }
 
 bool editor_mode::track_busy() const
@@ -781,29 +787,30 @@ std::string editor_mode::track_mode_name() const
 		return STR_C("Select");
 	switch (m_track_tab)
 	{
-	case track_tab::lay: return STR_C("Lay track");
-	case track_tab::turnout: return STR_C("Switch");
-	case track_tab::straights:
+		using enum editor_track_tab;
+	case lay: return STR_C("Lay track");
+	case turnout: return STR_C("Switch");
+	case straights:
 		if (false == m_straights.detour.empty() || m_straights.tool == 2)
 			return STR_C("Plan, straight: S-curve");
 		if (m_straights.tool == 1)
 			return STR_C("Plan, straight: break");
 		return STR_C("Plan, straight");
-	case track_tab::route: return STR_C("Plan, curve");
-	case track_tab::profile: return STR_C("Vertical profile");
-	case track_tab::speed: return STR_C("Speed check");
-	case track_tab::joints: return STR_C("Joints");
-	case track_tab::lineside: return STR_C("Posts along the track");
-	case track_tab::infra: return STR_C("Infrastructure");
-	case track_tab::parallel: return STR_C("Parallel track");
-	case track_tab::signals: return STR_C("Signals");
-	case track_tab::station: return STR_C("Station");
-	case track_tab::station_signals: return STR_C("Station signals");
-	case track_tab::line_block: return STR_C("Line block");
-	case track_tab::kilometrage: return STR_C("Kilometrage");
-	case track_tab::atp: return STR_C("Train protection");
-	case track_tab::turntable: return STR_C("Turntable");
-	case track_tab::catenary: return catenary_mode_name();
+	case route: return STR_C("Plan, curve");
+	case profile: return STR_C("Vertical profile");
+	case speed: return STR_C("Speed check");
+	case joints: return STR_C("Joints");
+	case lineside: return STR_C("Posts along the track");
+	case infra: return STR_C("Infrastructure");
+	case parallel: return STR_C("Parallel track");
+	case signals: return STR_C("Signals");
+	case station: return STR_C("Station");
+	case station_signals: return STR_C("Station signals");
+	case line_block: return STR_C("Line block");
+	case kilometrage: return STR_C("Kilometrage");
+	case atp: return STR_C("Train protection");
+	case turntable: return STR_C("Turntable");
+	case catenary: return catenary_mode_name();
 	default: return STR_C("Select");
 	}
 }
@@ -880,31 +887,32 @@ void editor_mode::find_strip_top()
 
 void editor_mode::render_track_inspector()
 {
+	using enum editor_track_tab;
 	open_track_tools();
 	ui()->set_track(m_track_window_open);
-	ui()->set_track_title(m_track_tab == track_tab::catenary ? STR("Catenary") : std::string{});
+	ui()->set_track_title(m_track_tab == catenary ? STR("Catenary") : std::string{});
 	if (false == m_track_window_open)
 	{
 		// a closed window takes its mode with it; the roads chosen in its place stay chosen (show_track_tab() lets them go)
-		if (m_track_tab != track_tab::path)
+		if (m_track_tab != path)
 		{
 			auto const roads{m_roadtool.window};
-			show_track_tab(track_tab::path);
+			show_track_tab(path);
 			m_roadtool.window = roads;
 		}
 		m_track_window_open = false;
 		return;
 	}
 
-	m_route_tab = m_track_tab != track_tab::path;
+	m_route_tab = m_track_tab != path;
 
 	// the tools of the mode are drawn in the tool options window and the selected path in the inspector, see
 	// render_track_tool_options() and render_track_selection(); the checks list what they find in a window of their own
-	if (m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra)
+	if (m_track_tab == speed || m_track_tab == joints || m_track_tab == infra)
 		render_track_analysis();
 
 	m_profile.strip_top = -1.0f;
-	if (m_track_tab == track_tab::profile && m_track_window_open)
+	if (m_track_tab == profile && m_track_window_open)
 		render_profile_strip();
 	m_srk.render_windows();
 	find_strip_top();
@@ -912,9 +920,10 @@ void editor_mode::render_track_inspector()
 
 void editor_mode::render_track_tool_options()
 {
+	using enum editor_track_tab;
 	auto const *track{selected_track()};
 	// the tools themselves are in the toolbar
-	if (m_track_tab != track_tab::catenary)
+	if (m_track_tab != catenary)
 	{
 		// the catenary is a field of work of its own: no search of the paths there
 		render_track_search();
@@ -925,19 +934,19 @@ void editor_mode::render_track_tool_options()
 	ImGui::PushTextWrapPos(0.0f);
 	switch (m_track_tab)
 	{
-	case track_tab::lay:
+	case lay:
 		render_lay_ui();
 		break;
-	case track_tab::parallel:
+	case parallel:
 		m_parallel.render_options();
 		break;
-	case track_tab::turnout:
+	case turnout:
 		if (track != nullptr && track->eType == tt_Switch)
 			render_turnout_ui();
 		else
 			render_switch_ui();
 		break;
-	case track_tab::straights:
+	case straights:
 	{
 		render_straight_ui();
 		auto const open{ImGui::CollapsingHeader(STR_C("Straights in the scenery"))};
@@ -946,33 +955,33 @@ void editor_mode::render_track_tool_options()
 			render_straights_ui();
 		break;
 	}
-	case track_tab::route:
+	case route:
 		render_route_ui();
 		break;
-	case track_tab::profile: render_profile_body(); break;
-	case track_tab::speed:
-	case track_tab::joints:
-	case track_tab::infra:
+	case profile: render_profile_body(); break;
+	case speed:
+	case joints:
+	case infra:
 		ImGui::TextDisabled("%s", STR_C("What the check finds is listed in its window"));
 		break;
-	case track_tab::lineside: render_lineside_ui(); break;
-	case track_tab::signals:
+	case lineside: render_lineside_ui(); break;
+	case signals:
 		render_signal_selected();
 		render_signal_ui();
 		break;
-	case track_tab::station_signals:
+	case station_signals:
 		// a signal picked from the lists of the check: its card, to set what it lacks right there
 		render_signal_selected();
 		m_srk.render_options();
 		break;
-	case track_tab::station:
-	case track_tab::line_block:
+	case station:
+	case line_block:
 		m_srk.render_options();
 		break;
-	case track_tab::kilometrage: m_km.render_options(); break;
-	case track_tab::atp: m_atp.render_options(); break;
-	case track_tab::catenary: render_catenary_ui(); break;
-	case track_tab::turntable: render_turntable_ui(); break;
+	case kilometrage: m_km.render_options(); break;
+	case atp: m_atp.render_options(); break;
+	case catenary: render_catenary_ui(); break;
+	case turntable: render_turntable_ui(); break;
 	default:
 		render_track_set_ui();
 		render_track_spread_ui();
@@ -2289,11 +2298,12 @@ bool editor_mode::turnout_key_hints(std::vector<key_hint> &hints) const
 	{
 		switch (current_switch_kind())
 		{
-		case switch_kind::connection: hints = {{"Press on a straight", "and drag onto the other track"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}}; break;
-		case switch_kind::slip:
-		case switch_kind::crossing:
+			using enum switch_kind;
+		case connection: hints = {{"Press on a straight", "and drag onto the other track"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}}; break;
+		case slip:
+		case crossing:
 			hints = {{"Press+drag at a crossing", "of two straights"}, {"Press+drag on a straight", "with nothing crossing it: the slip with its crossing track, which goes through the quarter of the cursor"}};
-			if (current_switch_kind() == switch_kind::slip)
+			if (current_switch_kind() == slip)
 				hints.emplace_back("Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)");
 			break;
 		default:
@@ -2432,15 +2442,16 @@ bool editor_mode::plan_key_hints(std::vector<key_hint> &hints) const
 // what the gizmo does with the point of the selected track
 char const *editor_mode::point_gizmo_action(TTrack const *selected) const
 {
+	using enum gizmo_operation;
 	if (false == editor_track::is_end(m_track_point.kind))
 	{
-		if (m_gizmo_op == gizmo_operation::rotate)
+		if (m_gizmo_op == rotate)
 			return "turns the control vector sideways or up, cant at its end, the joined track keeps the tangent";
-		return m_gizmo_op == gizmo_operation::scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
+		return m_gizmo_op == scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
 	}
-	if (m_gizmo_op == gizmo_operation::rotate)
+	if (m_gizmo_op == rotate)
 		return "rings about the point: direction, grade, cant; the joined tracks follow";
-	if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, true) == gizmo_operation::scale)
+	if (m_gizmo_op == scale && selected != nullptr && track_gizmo_operation(*selected, true) == scale)
 		return "lengthens the track at this end, the curve keeps its radius";
 	return "moves the point along the axes";
 }
@@ -2757,14 +2768,15 @@ std::string editor_mode::straight_drag_readout() const
 // the control vector changed with the gizmo
 std::string editor_mode::control_gizmo_readout(TTrack const &Track) const
 {
+	using enum gizmo_operation;
 	auto const &drag{m_track_gizmo_drag};
 	auto const control{editor_track::point_position(Track, m_track_point) - editor_track::point_position(Track, editor_track::end_of(m_track_point))};
 	auto text{format(STR_C("control %.2f m   azimuth %.2f deg"), glm::length(control), azimuth_of(glm::dvec3{0.0}, control))};
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 1)
+	if (drag.operation == rotate && drag.ring == 1)
 		text += format(STR_C("   turned %+.2f deg"), glm::degrees(drag.angle));
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
+	if (drag.operation == rotate && drag.ring == 0)
 		text += format(STR_C("   grade %+.1f per mille"), 1000.0 * grade_of(control) * (glm::dot(level(control), drag.basis[2]) >= 0.0 ? 1.0 : -1.0));
-	if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
+	if (drag.operation == rotate && drag.ring == 2)
 		text += "   " + format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
 	if (drag.fixed != glm::dvec3{})
 		text += "\n" + STR("along the switch");
@@ -2830,12 +2842,13 @@ std::string editor_mode::track_shaping(bool const Joined) const
 {
 	if (false == Joined)
 	{
+		using enum editor_track::layout;
 		std::array const names{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
 		auto text{std::string{STR_C(names[static_cast<int>(m_track_layout)])}};
-		if (m_track_layout == track_layout::arc_straight || m_track_layout == track_layout::straight_arc)
+		if (m_track_layout == arc_straight || m_track_layout == straight_arc)
 			text += format("   R %.0f m", m_lay.radius);
 		// the shape follows the mode of laying, Tab switching it where the laying goes on
-		return text + "\n" + (m_track_layout == track_layout::straight ? STR("Tab while laying: an arc, then a straight") : STR("Ctrl+wheel: radius, Tab while laying: a straight")) +
+		return text + "\n" + (m_track_layout == straight ? STR("Tab while laying: an arc, then a straight") : STR("Ctrl+wheel: radius, Tab while laying: a straight")) +
 		       STR(", Ctrl+Shift+wheel: speed");
 	}
 	auto const &join{m_join_last};

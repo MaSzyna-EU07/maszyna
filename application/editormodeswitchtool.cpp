@@ -143,12 +143,13 @@ std::string editor_mode::switch_template_label(editor_track::switch_template con
 
 editor_mode::switch_kind editor_mode::current_switch_kind() const
 {
+	using enum switch_kind;
 	auto const &tool{m_switch};
 	if (tool.connection >= 0 && false == tool.recognised)
-		return switch_kind::connection;
+		return connection;
 	if (tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) && tool.templates[tool.armed].double_slip)
-		return tool.templates[tool.armed].type == "Skrz" ? switch_kind::crossing : switch_kind::slip;
-	return switch_kind::single;
+		return tool.templates[tool.armed].type == "Skrz" ? crossing : slip;
+	return single;
 }
 
 bool editor_mode::switch_kind_offered(switch_kind const Kind) const
@@ -213,11 +214,12 @@ void editor_mode::render_switch_gestures(switch_kind const kind) const
 	std::vector<std::pair<char const *, char const *>> how;
 	switch (kind)
 	{
-	case switch_kind::slip:
+		using enum switch_kind;
+	case slip:
 		how = {{"Drag on a straight", "the slip with its crossing track, through the quarter of the cursor"}, {"Drag at a crossing", "of two straights at the skos of the slip: it goes there"}, {"Drag on a curve", "bent into it, in a side track only (11.4 pkt 4b)"}};
 		break;
-	case switch_kind::crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
-	case switch_kind::connection:
+	case crossing: how = {{"Drag at a crossing", "of two straights: it goes there"}}; break;
+	case connection:
 		how = {{"Drag", "from a straight onto the other track"}, {"Shift+wheel", "the kind"}, {"Ctrl+wheel", "R of the aligning curve"}};
 		if (tool.connection == static_cast<int>(connection::kind::double_crossover))
 			how.push_back({"Alt+wheel", "where they meet"});

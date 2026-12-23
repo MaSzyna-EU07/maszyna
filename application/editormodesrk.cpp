@@ -229,15 +229,16 @@ std::string limit_text(station::limit const &Limit, std::string const &Stem)
 	auto const name{without_stem(Limit.name, Stem)};
 	switch (Limit.what)
 	{
-	case station::limit::kind::signal:
+		using enum station::limit::kind;
+	case signal:
 		return format(STR_C("signal %s"), name.c_str());
-	case station::limit::kind::fouling:
+	case fouling:
 		return format(STR_C("the fouling point of switch %s"), name.c_str());
-	case station::limit::kind::start:
+	case start:
 		return format(STR_C("the start of switch %s"), name.c_str());
-	case station::limit::kind::buffer:
+	case buffer:
 		return STR_C("the buffer stop");
-	case station::limit::kind::crossing:
+	case crossing:
 		return STR_C("the level crossing");
 	default:
 		return name.empty() ? std::string{STR_C("the joint")} : format(STR_C("the joint by switch %s"), name.c_str());
@@ -913,20 +914,22 @@ double out_of(station::line const &Line)
 
 srk_tool::shp_state srk_tool::head_check::shp_of() const
 {
+	using enum shp_state;
 	if (shp < 0.0)
-		return shp_state::needless;
+		return needless;
 	if (shp_found < 0.0)
-		return shp_short ? shp_state::beyond : shp_state::missing;
-	return std::abs(shp_found - shp) > kShpTolerance ? shp_state::off : shp_state::placed;
+		return shp_short ? beyond : missing;
+	return std::abs(shp_found - shp) > kShpTolerance ? off : placed;
 }
 
 // the block of the lines by their entry signals: A=sbl4,B=semi
 void srk_tool::read_blocks(std::string_view const word, record &entry)
 {
 	auto const block_of = [](std::string_view const Kind) {
+		using enum block_kind;
 		if (Kind == "sbl4")
-			return block_kind::four;
-		return Kind == "sbl" || Kind == "sbl3" ? block_kind::three : block_kind::semi;
+			return four;
+		return Kind == "sbl" || Kind == "sbl3" ? three : semi;
 	};
 	for (std::size_t from = 0; from < word.size();)
 	{
@@ -1460,10 +1463,11 @@ void srk_tool::overlay_drawing::edited_joints() const
 			bar(*tool.m_joint_held, IM_COL32(255, 200, 60, 255), 6.0f);
 		switch (tool.m_joint_target.what)
 		{
-		case joint_target::kind::add:
-		case joint_target::kind::move: bar(tool.m_joint_target.point, IM_COL32(110, 230, 120, 255), 5.0f); break;
-		case joint_target::kind::remove: bar(tool.m_joint_target.point, IM_COL32(255, 90, 80, 255), 7.0f); break;
-		case joint_target::kind::pick: bar(tool.m_joint_target.point, IM_COL32(255, 200, 60, 255), 5.0f); break;
+			using enum joint_target::kind;
+		case add:
+		case move: bar(tool.m_joint_target.point, IM_COL32(110, 230, 120, 255), 5.0f); break;
+		case remove: bar(tool.m_joint_target.point, IM_COL32(255, 90, 80, 255), 7.0f); break;
+		case pick: bar(tool.m_joint_target.point, IM_COL32(255, 200, 60, 255), 5.0f); break;
 		default: break;
 		}
 	}
@@ -1580,9 +1584,10 @@ void srk_tool::render_options()
 	              {format("%.0f m", layout.to - layout.from), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)}});
 	switch (m_part)
 	{
-	case part::station: render_station(); break;
-	case part::signals: render_station_signals(); break;
-	case part::lines: render_line_block(); break;
+		using enum part;
+	case station: render_station(); break;
+	case signals: render_station_signals(); break;
+	case lines: render_line_block(); break;
 	}
 	if (false == m_status.empty())
 		ImGui::TextColored(kDoubtful, "%s", m_status.c_str());
@@ -1958,9 +1963,10 @@ char const *srk_tool::reason_text(block_reason const Why)
 {
 	switch (Why)
 	{
-	case block_reason::hand: return STR_C("set by hand");
-	case block_reason::standing: return STR_C("block signals stand along it");
-	case block_reason::double_track: return STR_C("a double-track line");
+		using enum block_reason;
+	case hand: return STR_C("set by hand");
+	case standing: return STR_C("block signals stand along it");
+	case double_track: return STR_C("a double-track line");
 	default: return STR_C("a single-track line");
 	}
 }
@@ -2455,31 +2461,32 @@ std::string srk_tool::joint_hover(glm::dvec3 const &Point, bool &Valid)
 	auto const joint{hand_joint(Point, why)};
 	if (m_joint_held.has_value())
 	{
+		using enum joint_target::kind;
 		if (standing.has_value() && glm::distance(*standing, *m_joint_held) < 0.05)
 		{
-			m_joint_target = {joint_target::kind::remove, *standing};
+			m_joint_target = {remove, *standing};
 			Valid = true;
 			return STR("Click: take this joint away, the track circuits either side joined");
 		}
 		if (standing.has_value())
 		{
-			m_joint_target = {joint_target::kind::pick, *standing};
+			m_joint_target = {pick, *standing};
 			Valid = true;
 			return STR("Click: take this joint instead");
 		}
 		if (joint.has_value() && glm::distance(joint->point, *m_joint_held) < kJointSnap)
 		{
-			m_joint_target = {joint_target::kind::drop, *m_joint_held};
+			m_joint_target = {drop, *m_joint_held};
 			Valid = true;
 			return STR("Click: let the joint go, it stays where it stands");
 		}
 		if (joint.has_value())
 		{
-			m_joint_target = {joint_target::kind::move, joint->point};
+			m_joint_target = {move, joint->point};
 			Valid = true;
 			return format(STR_C("Click: the joint moved here, %.1f m from where it stood"), glm::distance(joint->point, *m_joint_held));
 		}
-		m_joint_target = {joint_target::kind::drop, *m_joint_held};
+		m_joint_target = {drop, *m_joint_held};
 		Valid = true;
 		return STR("Click: let the joint go, it stays where it stands");
 	}
@@ -2504,13 +2511,14 @@ void srk_tool::joint_click()
 	m_joint_target = {};
 	switch (target.what)
 	{
-	case joint_target::kind::add:
+		using enum joint_target::kind;
+	case add:
 		change_joints(std::nullopt, target.point);
 		break;
-	case joint_target::kind::pick:
+	case pick:
 		m_joint_held = target.point;
 		break;
-	case joint_target::kind::move:
+	case move:
 	{
 		auto const from{*m_joint_held};
 		m_joint_held.reset();
@@ -2518,14 +2526,14 @@ void srk_tool::joint_click()
 			change_joints(from, target.point);
 		break;
 	}
-	case joint_target::kind::remove:
+	case remove:
 		m_joint_held.reset();
 		change_joints(target.point, std::nullopt);
 		break;
-	case joint_target::kind::drop:
+	case drop:
 		m_joint_held.reset();
 		break;
-	case joint_target::kind::none:
+	case none:
 		break;
 	}
 }
@@ -3480,17 +3488,18 @@ struct srk_tool::signal_setting
 // the standing signals by the place of the planned one
 void srk_tool::signal_setting::add_candidates(std::size_t const i, std::vector<std::tuple<double, std::size_t, std::size_t>> &candidates) const
 {
+	using enum station::signal::role;
 	auto const &planned{plan[i]};
 	glm::dvec2 const travel{glm::normalize(glm::dvec2{planned.travel.x, planned.travel.z} + glm::dvec2{1e-12, 0.0})};
 	auto reach{40.0};
-	if (planned.kind == station::signal::role::entry)
+	if (planned.kind == entry)
 		reach = 400.0;
-	else if (planned.kind == station::signal::role::exit)
+	else if (planned.kind == exit)
 		reach = 60.0;
 	for (std::size_t k = 0; k < standing.size(); ++k)
 	{
 		auto const &signal{standing[k]};
-		if ((signal.kind == "shunt") != (planned.kind == station::signal::role::shunting) || (signal.kind != "shunt" && signal.kind != "main") || glm::dot(travel_of(signal.yaw), travel) < 0.87)
+		if ((signal.kind == "shunt") != (planned.kind == shunting) || (signal.kind != "shunt" && signal.kind != "main") || glm::dot(travel_of(signal.yaw), travel) < 0.87)
 			continue;
 		glm::dvec2 const offset{signal.position.x - planned.point.x, signal.position.z - planned.point.z};
 		auto const along{glm::dot(offset, travel)};
@@ -5427,9 +5436,10 @@ void srk_tool::heads_check::find_routes()
 	own.assign(posts.size(), 0);
 	for (std::size_t index = 0; index < posts.size(); ++index)
 	{
-		if (posts[index].kind == role::entry && gap_to(layout, posts[index].point) <= 8.0)
+		using enum station::signal::role;
+		if (posts[index].kind == entry && gap_to(layout, posts[index].point) <= 8.0)
 			own[index] = 1;
-		if (own[index] || posts[index].kind == role::block || posts[index].kind == role::warning)
+		if (own[index] || posts[index].kind == block || posts[index].kind == warning)
 			from.push_back(index);
 	}
 	found = station::routes(posts, from, route_reach(braking));

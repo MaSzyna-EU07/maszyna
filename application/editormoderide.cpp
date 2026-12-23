@@ -704,20 +704,21 @@ void track_ride::selftest_jump(std::istringstream &Words)
 
 editor_selftest_result track_ride::selftest(std::string const &Command, std::istringstream &Words)
 {
+	using enum editor_selftest_result;
 	if (Command == "ride")
 	{
 		selftest_ride(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "ridewalk")
 	{
 		selftest_walk(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "ridejump")
 	{
 		selftest_jump(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideahead")
 	{
@@ -727,18 +728,18 @@ editor_selftest_result track_ride::selftest(std::string const &Command, std::ist
 			WriteLog("SELFTEST rideahead: no switch ahead");
 		else
 			WriteLog(format("SELFTEST rideahead: %s in %.2f m, straight path %d", ahead->name().c_str(), distance, track_ride_walk::switch_path(*ahead, 0)));
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideprobe")
 	{
 		selftest_report("rideprobe");
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "rideleave")
 	{
 		leave();
 		WriteLog("SELFTEST rideleave");
-		return editor_selftest_result::handled;
+		return handled;
 	}
-	return editor_selftest_result::unhandled;
+	return unhandled;
 }
