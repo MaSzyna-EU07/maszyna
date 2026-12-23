@@ -88,30 +88,6 @@ zaoszczędziło by czas ustawiania animacji na modelu wspólnym dla kilku pojazd
 szczególnie dla pojazdów w danej chwili nieruchomych (przy dużym zagęszczeniu
 modeli na stacjach na ogół przewaga jest tych nieruchomych).
 */
-class TAnimValveGear
-{ // współczynniki do animacji parowozu (wartości przykładowe dla Pt47)
-    int iValues; // ilość liczb (wersja):
-    float fKorbowodR; // długość korby (pół skoku tłoka) [m]: 0.35
-    float fKorbowodL; // długość korbowodu [m]: 3.8
-    float fDrazekR; // promień mimośrodu (drążka) [m]: 0.18
-    float fDrazekL; // dł. drążka mimośrodowego [m]: 2.55889
-    float fJarzmoV; // wysokość w pionie osi jarzma od osi koła [m]: 0.751
-    float fJarzmoH; // odległość w poziomie osi jarzma od osi koła [m]: 2.550
-    float fJarzmoR; // promień jarzma do styku z drążkiem [m]: 0.450
-    float fJarzmoA; // kąt mimośrodu względem kąta koła [°]: -96.77416667
-    float fWdzidloL; // długość wodzidła [m]: 2.0
-    float fWahaczH; // długość wahacza (góra) [m]: 0.14
-    float fSuwakH; // wysokość osi suwaka ponad osią koła [m]: 0.62
-    float fWahaczL; // długość wahacza (dół) [m]: 0.84
-    float fLacznikL; // długość łącznika wahacza [m]: 0.75072
-    float fRamieL; // odległość ramienia krzyżulca od osi koła [m]: 0.192
-    float fSuwakL; // odległość środka tłoka/suwaka od osi koła [m]: 5.650
-    // dołożyć parametry drążka nastawnicy
-    // albo nawet zrobić dynamiczną tablicę float[] i w nią pakować wszelkie współczynniki, potem
-    // używać indeksów
-    // współczynniki mogą być wspólne dla 2-4 tłoków, albo każdy tłok może mieć odrębne
-};
-
 class TAnimPant
 { // współczynniki do animacji pantografu
   public:
@@ -189,9 +165,8 @@ public:
     };
     union
     { // parametry animacji
-        TAnimValveGear *pValveGear; // współczynniki do animacji parowozu
-        int dWheelAngle; // wskaźnik na kąt obrotu osi
         TAnimPant *fParamPants; // różne parametry dla animacji
+        int dWheelAngle; // wskaźnik na kąt obrotu osi
     };
     union
     { // wskaźnik na obiekt odniesienia
@@ -389,7 +364,6 @@ private:
     // animacje typu przesuw
     std::array<TSubModel *, 2> smBuforLewy;
     std::array<TSubModel *, 2> smBuforPrawy;
-    TAnimValveGear *pValveGear { nullptr };
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
