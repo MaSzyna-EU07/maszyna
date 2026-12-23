@@ -337,10 +337,7 @@ std::vector<TTrack *> parts_there(switch_store::record const &record)
 
 bool vehicles_on(std::span<TTrack *const> parts)
 {
-	for (auto const *part : parts)
-		if (false == part->Dynamics.empty())
-			return true;
-	return false;
+	return std::ranges::any_of(parts, [](TTrack const *Part) { return false == Part->Dynamics.empty(); });
 }
 
 // where the two tracks cross, the point drawn a little towards the pair of the tracks a single slip joined; Status: why it can't be told
@@ -697,7 +694,7 @@ struct template_short_list
 		if (outside)
 			shown.push_back(Chosen);
 		for (auto const index : shown)
-			if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
+			if (auto const group{group_of(index)}; std::ranges::find(groups, group) == groups.end())
 				groups.push_back(group);
 		std::ranges::sort(groups);
 	}
@@ -736,7 +733,7 @@ template <typename Fitting> std::vector<std::string> whole_groups(std::vector<ed
 		if (Fits(entry))
 		{
 			++rows;
-			if (auto const group{whole_group(entry)}; std::find(wholes.begin(), wholes.end(), group) == wholes.end())
+			if (auto const group{whole_group(entry)}; std::ranges::find(wholes, group) == wholes.end())
 				wholes.push_back(group);
 		}
 	return wholes;
@@ -776,9 +773,9 @@ template <typename Fitting> std::string pick_template_rail(std::vector<editor_tr
 {
 	std::vector<std::string> rails;
 	for (auto const &entry : templates)
-		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::find(rails.begin(), rails.end(), entry.rail) == rails.end())
+		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::ranges::find(rails, entry.rail) == rails.end())
 			rails.push_back(entry.rail);
-	if (std::find(rails.begin(), rails.end(), rail_pick) == rails.end() && false == rails.empty())
+	if (std::ranges::find(rails, rail_pick) == rails.end() && false == rails.empty())
 		rail_pick = rails.front();
 	if (rails.size() > 1)
 	{
@@ -816,7 +813,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		if (Fits(entry) && entry.source == nullptr && (entry.own || entry.rail == rail || entry.rail == "-"))
 			listed.push_back(i);
 	}
-	auto const outside{Chosen >= 0 && Chosen < count && std::find(listed.begin(), listed.end(), Chosen) == listed.end()};
+	auto const outside{Chosen >= 0 && Chosen < count && std::ranges::find(listed, Chosen) == listed.end()};
 	// the speeds on the diverging track the switches of the rail are made for, each picking the switch usual for it
 	auto speeds{usual_speeds(templates, listed)};
 	picked = pick_by_speed(speeds, templates, Chosen);

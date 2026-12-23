@@ -1277,7 +1277,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 		// other under one name before
 		std::vector<std::string> gone;
 		for (auto const &modifier : m_streamer.modifiers())
-			if (modifier.name.starts_with("nmt ") && std::none_of(laid.begin(), laid.end(), [&](heightmap::modifier const &Laid) { return Laid.name == modifier.name; }))
+			if (modifier.name.starts_with("nmt ") && std::ranges::none_of(laid, [&](heightmap::modifier const &Laid) { return Laid.name == modifier.name; }))
 				gone.push_back(modifier.name);
 		m_streamer.remove_modifiers(gone);
 	}
@@ -1360,7 +1360,7 @@ void editor_mode::nmt_area_list(heightmap::chunk_key const &centre)
 		auto const distance = [&centre](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
 		return distance(Left) < distance(Right);
 	});
-	auto const missing{std::count_if(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
+	auto const missing{std::ranges::count_if(area.keys, [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
 	// told only where there's terrain to make: the camera crosses a chunk every few seconds
 	if (missing > 0)
 		WriteLog(format("Editor: NMT - the download area around the camera (chunk %d,%d): %zu chunks in it, %zu with no terrain yet", centre.first, centre.second, area.keys.size(),
@@ -3123,7 +3123,7 @@ void editor_mode::render_nmt_ui()
 		render_nmt_placed(busy);
 	}
 
-	auto const tracks{std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
+	auto const tracks{std::ranges::any_of(simulation::Paths.sequence(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
 	// the progress shown at the step whose button began it
 	auto const tracks_busy{state.stage != nmt_state::automatic::idle || (state.fitting && state.under)};
 	if (tracks)
@@ -3865,7 +3865,7 @@ double editor_mode::nmt_line_fit::rails_near(glm::dvec3 const &Point, double &Di
 
 bool editor_mode::nmt_line_fit::on_other_level(double const Chainage, double const Height) const
 {
-	return std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return std::abs(Chainage - Other.chainage) <= Other.reach && std::abs(Height - Other.height) < kOtherSide; });
+	return std::ranges::any_of(other_levels, [&](other_level const &Other) { return std::abs(Chainage - Other.chainage) <= Other.reach && std::abs(Height - Other.height) < kOtherSide; });
 }
 
 void editor_mode::nmt_line_fit::beside(std::vector<laid_point> const &cell, editor_track::route_sample const &Sample, glm::dvec2 const &along, std::array<std::pair<double, laid_point const *>, 2> &sides) const
@@ -4133,7 +4133,7 @@ void editor_mode::nmt_line_fit::cross_level(crossing const &found) const
 {
 	auto &profile{mode.m_profile};
 	// a track going over or under isn't crossed on the rails
-	if (std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return Other.track == found.track; }))
+	if (std::ranges::any_of(other_levels, [&](other_level const &Other) { return Other.track == found.track; }))
 		return;
 	auto const half{std::min(30.0, kGauge / found.sine + 1.5)};
 	auto firstOffset{std::numeric_limits<double>::max()};
@@ -4208,7 +4208,7 @@ void editor_mode::nmt_line_fit::find_switches() const
 	{
 		if (other == nullptr || other->eType != tt_Switch || other->m_paths.empty() || false == rail(*other))
 			continue;
-		if (std::any_of(profile.route.spans.begin(), profile.route.spans.end(), [&](auto const &Span) { return Span.track == other; }))
+		if (std::ranges::any_of(profile.route.spans, [&](auto const &Span) { return Span.track == other; }))
 			continue;
 		switch_beside(*other);
 	}
@@ -4400,7 +4400,7 @@ void editor_mode::nmt_line_fit::tell_parted() const
 	profile::departure const *worst{nullptr};
 	for (auto const &stretch : parted)
 		if (std::abs(stretch.depth) >= kTold && stretch.to - stretch.from >= kToldLength &&
-		    false == std::any_of(spans.begin(), spans.end(), [&](profile::departure const &Bridge) { return stretch.depth < 0.0 && stretch.from < Bridge.to && stretch.to > Bridge.from; }) &&
+		    false == std::ranges::any_of(spans, [&](profile::departure const &Bridge) { return stretch.depth < 0.0 && stretch.from < Bridge.to && stretch.to > Bridge.from; }) &&
 		    (worst == nullptr || std::abs(stretch.depth) > std::abs(worst->depth)))
 			worst = &stretch;
 	if (worst != nullptr)
@@ -5773,7 +5773,7 @@ void editor_mode::nmt_grade_share::curve_switch(TTrack *track)
 	if (false == bare)
 		return;
 	edit.capture(*track);
-	if (std::find(moved.begin(), moved.end(), track) == moved.end())
+	if (std::ranges::find(moved, track) == moved.end())
 		moved.push_back(track);
 	++curved;
 	std::optional<double> blades; // the paths leave the blades with one grade, the first path tells it

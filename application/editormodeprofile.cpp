@@ -964,7 +964,7 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 	for (auto &entry : m_profiles)
 	{
 		auto route{profile_stored_route(entry)};
-		if (false == route.has_value() || std::none_of(route->spans.begin(), route->spans.end(), [&](editor_track::route_span const &Span) { return Moved.contains(Span.track); }))
+		if (false == route.has_value() || std::ranges::none_of(route->spans, [&](editor_track::route_span const &Span) { return Moved.contains(Span.track); }))
 			continue;
 		state.route = std::move(*route);
 		profile_resample();
@@ -1486,7 +1486,7 @@ void editor_mode::profile_generate_chunk(heightmap::chunk_key const &key, std::v
 			probes.emplace_back(low.x + ix * size / 10.0, profile::elevation(state.line, samples[around.front()].chainage), low.y + iz * size / 10.0);
 	std::vector<char> found;
 	ground_heights(probes, true, &found);
-	if (std::count(found.begin(), found.end(), 1) * 20 > static_cast<long>(probes.size()))
+	if (std::ranges::count(found, 1) * 20 > static_cast<long>(probes.size()))
 	{
 		++skipped;
 		return;
@@ -1736,7 +1736,7 @@ void editor_mode::render_terrain_conversion()
 	render_ground_materials();
 	ImGui::TextWrapped("%s", STR_C("The chunks are painted with the materials of the triangles, up to 8 of them per chunk, added to the palette of the terrain. "
 	                               "Until saved, loading the scenery again takes it all back."));
-	auto const ready{std::any_of(conversion.files.begin(), conversion.files.end(), [](auto const &Source) { return Source.good && Source.chosen; }) && false == conversion.chosen.empty()};
+	auto const ready{std::ranges::any_of(conversion.files, [](auto const &Source) { return Source.good && Source.chosen; }) && false == conversion.chosen.empty()};
 	ImGui::BeginDisabled(false == ready);
 	if (ImGui::Button(STR_C("Convert")))
 	{
@@ -2015,7 +2015,7 @@ std::vector<profile::departure> snapped_bridges(std::vector<profile::departure> 
 	auto bridges{Bridges};
 	for (auto &bridge : bridges)
 		for (auto *end : {&bridge.from, &bridge.to})
-			if (auto const nearest{std::min_element(joints.begin(), joints.end(), [&](double const A, double const B) { return std::abs(A - *end) < std::abs(B - *end); })};
+			if (auto const nearest{std::ranges::min_element(joints, {}, [end](double const Joint) { return std::abs(Joint - *end); })};
 			    nearest != joints.end() && std::abs(*nearest - *end) <= kBridgeSnap)
 				*end = *nearest;
 	return bridges;
@@ -2028,7 +2028,7 @@ std::size_t mark_bridged(editor_track::route const &route, std::vector<profile::
 	std::size_t bridged{0};
 	for (auto const &span : route.spans)
 		if (span.track->eEnvironment != e_bridge && span.track->eEnvironment != e_tunnel
-		    && std::any_of(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
+		    && std::ranges::any_of(bridges, [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
 		{
 			span.track->eEnvironment = e_bridge;
 			++bridged;
@@ -3634,12 +3634,12 @@ void editor_mode::profile_plot::draw_plan() const
 		ImVec2 previous{};
 		bool open{false};
 		float lastx{-1e9f};
-		for (std::size_t i = 0; i < samples.size(); ++i)
+		for (auto const &sample : samples)
 		{
-			auto const x{View.x_of(samples[i].chainage)};
+			auto const x{View.x_of(sample.chainage)};
 			if (x < View.corner.x - 50.0f || x > bottomright.x + 50.0f || (open && x - lastx < 1.0f))
 				continue;
-			ImVec2 const next{x, middle - std::clamp(static_cast<float>(samples[i].curvature * 300.0 * View.strip * 0.4), -View.strip * 0.45f, View.strip * 0.45f)};
+			ImVec2 const next{x, middle - std::clamp(static_cast<float>(sample.curvature * 300.0 * View.strip * 0.4), -View.strip * 0.45f, View.strip * 0.45f)};
 			if (open)
 				Draw.AddLine(previous, next, IM_COL32(120, 190, 255, 255), 1.5f);
 			previous = next;
@@ -3678,7 +3678,7 @@ void editor_mode::profile_canvas_tooltip() const
 	ImGui::Text(STR_C("km %s"), profile::format_chainage(state.hover + state.origin).c_str());
 	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kGradeLine), STR_C("Grade line %.3f m, %+.2f per mille"), designed, profile::grade(state.line, state.hover) * 1000.0);
 	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kTrack), STR_C("Track %.3f m (%+.3f), %+.2f per mille"), existing, existing - designed, editor_track::sampled_grade(samples, state.hover) * 1000.0);
-	auto const next{std::lower_bound(samples.begin(), samples.end(), state.hover, [](editor_track::route_sample const &Sample, double const Value) { return Sample.chainage < Value; })};
+	auto const next{std::ranges::lower_bound(samples, state.hover, {}, &editor_track::route_sample::chainage)};
 	auto const index{static_cast<std::size_t>(std::distance(samples.begin(), std::min(next, std::prev(samples.end()))))};
 	if (index < state.terrain.size() && false == std::isnan(state.terrain[index]))
 	{

@@ -477,7 +477,7 @@ class event_links
 			if (auto const found{m_cells.find(Binding.node)}; found != m_cells.end())
 				result = found->second;
 			if (auto const &name{Binding.node->name()}; result.empty() && name.size() >= 3 && name != "none")
-				for (auto entry{std::lower_bound(m_named.begin(), m_named.end(), name, [](auto const &Entry, std::string const &Name) { return Entry.first < Name; })};
+				for (auto entry{std::ranges::lower_bound(m_named, name, {}, &std::pair<std::string, TMemCell *>::first)};
 				     entry != m_named.end() && entry->first.compare(0, name.size(), name) == 0; ++entry)
 					if (plan_distance(entry->second->location(), Binding.node->location()) <= kCellReach)
 						result.push_back(entry->second);
@@ -528,7 +528,7 @@ class event_links
 		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
 		auto const &name{event->name()};
 		auto const colon{name.rfind(':')};
-		if (colon != std::string::npos && colon > 0 && kinds.count(name.substr(colon + 1)) > 0)
+		if (colon != std::string::npos && colon > 0 && kinds.contains(name.substr(colon + 1)))
 		{
 			auto const track{named.find(name.substr(0, colon))};
 			if (track != named.end())
@@ -541,9 +541,9 @@ class event_links
 		auto const setter{dynamic_cast<updatevalues_event const *>(child) != nullptr || dynamic_cast<copyvalues_event const *>(child) != nullptr};
 		for (auto *target : child->target_nodes()) // NOSONAR
 		{
-			if (models.count(target) > 0 && false == contains(shown, static_cast<scene::basic_node const *>(target)))
+			if (models.contains(target) && false == contains(shown, static_cast<scene::basic_node const *>(target)))
 				shown.push_back(target);
-			else if (setter && cells.count(target) > 0 && false == contains(set, static_cast<TMemCell *>(target)))
+			else if (setter && cells.contains(target) && false == contains(set, static_cast<TMemCell *>(target)))
 				set.push_back(static_cast<TMemCell *>(target));
 		}
 	}
@@ -960,7 +960,7 @@ struct scope_paths
 			return found->second;
 		std::vector<track_area> areas;
 		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
-			if (scope.count(span.track) > 0 && std::none_of(areas.begin(), areas.end(), [&](track_area const &Area) { return Area.track == span.track; }))
+			if (scope.contains(span.track) && std::ranges::none_of(areas, [&](track_area const &Area) { return Area.track == span.track; }))
 				areas.push_back(area_of(*span.track));
 		return threads.emplace(Reader, std::move(areas)).first->second;
 	}
@@ -1473,7 +1473,7 @@ void editor_mode::infra_adopt_object(TTrack &Track, point_object const &object)
 	if (object.reader != nullptr && object.reader != &Track)
 	{
 		auto const spans{editor_track::run_route(*object.reader, 250.0).spans};
-		if (std::none_of(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track == &Track; }))
+		if (std::ranges::none_of(spans, [&](auto const &Span) { return Span.track == &Track; }))
 			return;
 	}
 	if (object.reader == nullptr && object.nearest != &Track)
@@ -1576,7 +1576,7 @@ void editor_mode::track_captured(TTrack const &Track)
 	for (std::size_t index = 0; index < m_bindings.size(); ++index)
 	{
 		auto &binding{m_bindings[index]};
-		if (std::none_of(binding.anchors.begin(), binding.anchors.end(), [&](infra::anchor const &Anchor) { return Anchor.at.track == &Track; }) || false == alive(binding))
+		if (std::ranges::none_of(binding.anchors, [&](infra::anchor const &Anchor) { return Anchor.at.track == &Track; }) || false == alive(binding))
 			continue;
 		// an object moved by hand since it was bound is measured again, as long as the path is the way it was measured. one of a single
 		// point moved away from the track, off its side, doesn't follow it any more: measured along it, it would be taken back to its end
@@ -1758,7 +1758,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 		infra_carry(binding, std::move(*moved), standing, facing);
 	}
 	if (false == dropped.empty())
-		m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [&](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); }), m_bindings.end());
+		std::erase_if(m_bindings, [&](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); });
 }
 
 void editor_mode::track_retired(TTrack &Track)
@@ -2155,7 +2155,7 @@ std::vector<std::size_t> editor_mode::infra_along() const
 	std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
 	std::vector<std::size_t> along;
 	for (std::size_t i = 0; i < m_bindings.size(); ++i)
-		if (false == m_bindings[i].adopted && std::any_of(m_bindings[i].anchors.begin(), m_bindings[i].anchors.end(), [&](infra::anchor const &Anchor) { return tracks.count(Anchor.at.track) > 0; }))
+		if (false == m_bindings[i].adopted && std::ranges::any_of(m_bindings[i].anchors, [&](infra::anchor const &Anchor) { return tracks.contains(Anchor.at.track); }))
 			along.push_back(i);
 	return along;
 }
