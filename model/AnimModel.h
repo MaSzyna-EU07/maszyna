@@ -241,7 +241,6 @@ public:
 	// lista animacji z eventem, które muszą być przeliczane również bez wyświetlania
 	static std::list<std::weak_ptr<TAnimContainer>> acAnimList;
 
-public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
     void prepareLight( int const Light ) const;

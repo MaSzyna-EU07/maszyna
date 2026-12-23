@@ -102,12 +102,10 @@ public:
     int iChild{ 0 };
     int eType{ TP_ROTATOR }; // Ra: modele binarne dają więcej możliwości niż mesh złożony z trójkątów
     int iName{ -1 }; // numer łańcucha z nazwą submodelu, albo -1 gdy anonimowy
-public: // chwilowo
     TAnimType b_Anim{ TAnimType::at_None };
 
 	bool HasAnyVertexUserData() const;
 
-public:
     uint32_t iFlags{ 0x0200 }; // bit 9=1: submodel został utworzony a nie ustawiony na wczytany plik
                 // flagi informacyjne:
 				// bit  0: =1 faza rysowania zależy od wymiennej tekstury 0
@@ -166,10 +164,8 @@ public:
 
 	bool m_rotation_init_done = false;
 
-  public:
     TSubModel *Next { nullptr };
     TSubModel *Child { nullptr };
-public:
     material_handle m_material { null_handle }; // numer tekstury, -1 wymienna, 0 brak
     // index of the top level branch of the model this submodel belongs to. submodels sharing a branch
     // also share the texture variant picked for them, so a multi-mesh load chunk stays consistent
@@ -180,7 +176,6 @@ public:
     float3 v_RotateAxis { 0.0f, 0.0f, 0.0f };
 	float3 v_Angles { 0.0f, 0.0f, 0.0f };
 
-public: // chwilowo
     float3 v_TransVector { 0.0f, 0.0f, 0.0f };
     geometry_data m_geometry { /*this,*/ { 0, 0 }, 0, 0, 0, 0 };
     gfx::vertex_array Vertices;
@@ -226,7 +221,6 @@ public:
     // returns true if the submodel is a smoke emitter attachment point, false otherwise
     bool is_emitter() const;
 
-public:
 	// the state of the walk drawing a model: per thread, as the vulkan renderer walks the passes of the scene on several of them at
 	// once (gfx.vulkan.parallelpasses)
 	static thread_local size_t iInstance; // identyfikator egzemplarza, który aktualnie renderuje model
@@ -338,7 +332,7 @@ public:
     };
     TSubModel *Root { nullptr }; // drzewo submodeli
     uint32_t iFlags { 0 }; // Ra: czy submodele mają przezroczyste tekstury
-public: // Ra: tymczasowo
+    // Ra: publiczne tymczasowo
     gfx::geometrybank_handle m_geometrybank;
     int m_indexcount { 0 };
     int m_vertexcount { 0 }; // ilość wierzchołków
