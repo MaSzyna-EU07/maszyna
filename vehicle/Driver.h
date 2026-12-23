@@ -174,7 +174,6 @@ class TSpeedPos
         flags = {};
         crossRoute = 0; }
 
-  public:
     TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag);
     TSpeedPos(basic_event *event, double dist, double length, DriverOrders order);
     TSpeedPos() = default;
@@ -270,7 +269,6 @@ public:
     using hintpredicate = std::function<bool(float)>; // returns true if action hint can be removed
 
 // methods
-public:
     void Update( double dt ); // uruchamiac przynajmniej raz na sekundę
     void MoveTo( TDynamicObject *to );
     void TakeControl( bool const Aidriver, bool const Forcevehiclecheck = false );
@@ -549,7 +547,6 @@ private:
     int DizelPercentage = 0; // oczekiwane procenty jazdy/hamowania szynobusem
     int DizelPercentage_Speed = 0; // oczekiwane procenty jazdy/hamowania szynobusem w związku z osiąganiem VelDesired
 	double fMedAmax = 0.8; //maximum decceleration when using ep/med brake
-private:
     bool Psyche = false;
     int HelperState = 0; //stan pomocnika maszynisty
     TDynamicObject *pVehicle = nullptr; // pojazd w którym siedzi sterujący

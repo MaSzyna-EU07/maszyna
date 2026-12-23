@@ -264,7 +264,6 @@ public:
     glm::dvec3 m_future_movement;
     glm::dvec3 m_future_wheels_angle;
 
-public:
     // parametry położenia pojazdu dostępne publicznie
     std::string asTrack; // nazwa toru początkowego; wywalić?
     std::string asDestination { "none" }; // dokąd pojazd ma być kierowany "(stacja):(tor)"
@@ -306,7 +305,8 @@ public:
         void deserialize( cParser &Input );
     private:
         bool deserialize_mapping( cParser &Input );
-    } DestinationSign;
+    };
+    destination_data DestinationSign;
     float fShade { 0.0 }; // zacienienie: 0:normalnie, -1:w ciemności, +1:dodatkowe światło (brak koloru?)
     float LoadOffset { 0.f };
     std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> LoadModelOverrides; // potential overrides of default load visualization models
@@ -362,7 +362,7 @@ private:
     void UpdateMirror(TAnim *pAnim) const; // mirror animation
 	void UpdateWiper(TAnim *pAnim) const; // wiper animation
     void toggle_lights(); // switch light levels for registered interior sections
-  private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
+    // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
     std::array<glm::vec3, 2> bogieRot; // Obroty wozkow w/m korpusu
     std::array<TSubModel *, 2> smBogie; // Wyszukiwanie max 2 wozkow
@@ -723,7 +723,6 @@ private:
 	bool btnOn { false }; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
                 // bo ten sam model moze byc jeszcze wykorzystany przez inny obiekt!
 
-  public:
     int iHornWarning { 1 }; // numer syreny do użycia po otrzymaniu sygnału do jazdy
     bool bEnabled { true }; // Ra: wyjechał na portal i ma być usunięty
     int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
@@ -1384,7 +1383,6 @@ public:
 
 // vehicle shaking calculations
 // TBD, TODO: make an object out of it
-public:
 // methods
     // iskrzenie pantografu Index (łuk i iskry przy styku z przewodem), wołane z pętli pantografów
     void pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta );
@@ -1395,27 +1393,31 @@ public:
         glm::vec3 angle_scale { 0.05, 0.0, 0.1 }; // roll, yaw, pitch
 		glm::vec3 jolt_scale{0.2, 0.2, 0.1};
         double jolt_limit { 2.0f };
-    } BaseShake;
+    };
+    baseshake_config BaseShake;
     struct engineshake_config {
         float scale { 2.f };
         float fadein_offset { 1.5f }; // 90 rpm
         float fadein_factor { 0.3f };
         float fadeout_offset { 10.f }; // 600 rpm
         float fadeout_factor { 0.5f };
-    } EngineShake;
+    };
+    engineshake_config EngineShake;
     struct huntingshake_config {
         float scale { 1.f };
         float frequency { 1.f };
         float fadein_begin { 0.f }; // effect start speed in km/h
         float fadein_end { 0.f }; // full effect speed in km/h
-    } HuntingShake;
+    };
+    huntingshake_config HuntingShake;
     float HuntingAngle { 0.f }; // crude approximation of hunting oscillation; current angle of sine wave
     bool IsHunting { false };
     TSpring ShakeSpring;
     struct shake_state {
 		glm::dvec3 velocity{}; // current shaking vector
 		glm::dvec3 offset{}; // overall shake-driven offset from base position
-    } ShakeState;
+    };
+    shake_state ShakeState;
     shake_state ShakeStateBefore; // the state before the last step of update_shake
     // the shake between the last two steps of update_shake: 0 the state before the last step, 1 the state after it.
     // the steps are fixed and the frames aren't, so the camera takes the state at its own moment between the two
