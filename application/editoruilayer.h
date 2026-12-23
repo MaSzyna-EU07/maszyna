@@ -40,6 +40,9 @@ class editor_ui : public ui_layer
 	// updates state of UI elements
 	void update() override;
 	void set_node(scene::basic_node *Node);
+	// eu07 -model: the model alone, the windows of the scenery (its layers, its tree, the node bank) closed for this session; the
+	// menu opens them again, and the layout the editor keeps isn't changed
+	void ShowModelOnly();
 	scene::basic_node *node() const
 	{
 		return m_node;

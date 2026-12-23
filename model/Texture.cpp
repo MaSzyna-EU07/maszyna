@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 #include "model/Texture.h"
 
 #include "application/application.h"
@@ -2257,10 +2258,13 @@ texture_bank::info() const {
 texture_handle
 texture_bank::find_in_databank( std::string const &Texturename ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Texturename,
         Texturename,
         paths::textures + Texturename };
+    // of a model opened by itself (eu07 -model), its own data first
+    auto const own { model_view::OwnPaths( Texturename ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_texturemappings.find( filename ) };
@@ -2275,6 +2279,11 @@ texture_bank::find_in_databank( std::string const &Texturename ) const {
 // checks whether specified file exists.
 std::pair<std::string, std::string>
 texture_bank::find_on_disk( std::string const &Texturename ) {
+
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
+        return own;
+    }
 
     std::vector<std::string> const filenames {
         Global.asCurrentTexturePath + Texturename,

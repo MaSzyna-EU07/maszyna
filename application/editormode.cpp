@@ -640,7 +640,10 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_options(editor_ui::workspace::power, [this]() { render_power_tool_options(); }, [this]() { render_power_selection(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
 	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
-	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() { ui()->model_panel().render_selection(); });
+	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() {
+		if (render_model_view())
+			ui()->model_panel().render_selection();
+	});
 	ui()->set_workspace_bank(editor_ui::workspace::models, [this]() { ui()->model_panel().render_bank(); }, STR("Model"));
 	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
 	ui()->model_panel().place_model = [this](std::string const &File) { place_model_file(File); };
@@ -1808,6 +1811,8 @@ bool editor_mode::update()
     Global.editor_tracks = (current_work_area() == work_area::tracks);
     selftest_step();
     steps.step("selftest");
+    if (false == Global.model_view.empty())
+        update_model_view(Timer::GetDeltaRenderTime());
     thumbnails_trim();
     if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
     {
@@ -9030,13 +9035,16 @@ void editor_mode::place_opening_camera()
     m_opened_at_track = true;
     check_track_names(true);
     restore_saved_camera();
-    if (false == m_saved_camera.has_value())
+    if (false == Global.model_view.empty())
+        open_model_view();
+    else if (false == m_saved_camera.has_value())
     {
         show_first_track();
         if (simulation::Paths.sequence().empty())
             show_empty_origin();
     }
-    m_first_steps_open = EditorSettings.first_steps();
+    // a model opened from Explorer is shown alone, without the tutorial over it
+    m_first_steps_open = EditorSettings.first_steps() && Global.model_view.empty();
 }
 
 void editor_mode::enter()
@@ -9180,6 +9188,8 @@ void editor_mode::erase_model(TAnimModel *model)
         m_node = nullptr;
         m_dragging = false;
     }
+    if (m_model_view.model == model)
+        m_model_view.model = nullptr;
     simulation::State.delete_model(model);
 }
 
