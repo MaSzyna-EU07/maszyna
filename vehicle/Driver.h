@@ -507,6 +507,8 @@ private:
         return ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain) ) && !IsAtPassengerStop ?
             fMinProximityDist + 3.5 :
             0.5 * fMinProximityDist; }
+    // distance to a stop within which the train brakes to a stand, Vel is the present speed in the direction of travel
+    double final_approach_range( double const Vel ) const;
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );

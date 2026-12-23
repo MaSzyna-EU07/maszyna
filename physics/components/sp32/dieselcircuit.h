@@ -14,7 +14,8 @@ http://mozilla.org/MPL/2.0/.
 // (MotorGroups:, groupedmotors/seriesmotorgroups.h) and the relays of their field shunting on the voltage of the alternator (FieldWeakening:,
 // fieldvoltagerelays.h) ("Obsluga i utrzymanie lokomotywy spalinowej serii SP32", vol. 1A). with these sections a
 // diesel-electric takes its current, voltage and force from this circuit: WWList only gives the revolutions of the
-// positions then. the emergency contactor of the circuit takes the excitation off and the engine to idling when a
+// positions then. with RheostaticBrake: the motors brake into their resistors (rheostaticbrake.h), the alternator
+// feeding their fields. the emergency contactor of the circuit takes the excitation off and the engine to idling when a
 // protection acts, until the controller is back at 0.
 // held by sp32::MainCircuit (maincircuit.h), the circuit as physics::Vehicle takes it. the definition in `config`, the
 // state behind queries and operations
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/sp32/fieldregulator.h"
 #include "physics/components/sp32/fieldvoltagerelays.h"
 #include "physics/components/sp32/rectifiedalternator.h"
+#include "physics/components/sp32/rheostaticbrake.h"
 
 namespace physics::sp32
 {
@@ -37,12 +39,13 @@ class DieselElectricCircuit : public GroupedCircuit
 	RectifiedAlternator alternator;
 	FieldRegulator regulator;
 	FieldVoltageRelays voltageRelays;
+	RheostaticBrake brake;
 
 	// the circuit is defined: all its parts are there
 	bool IsDefined() const { return alternator.IsDefined() && groups.IsDefined() && motor.IsDefined() && regulator.IsDefined(); }
 
-	// a step of the whole circuit
-	void Update(Inputs const &in);
+	// a step of the whole circuit; BrakeDemand, the effort of the rheostatic brake asked for, 0 to 1
+	void Update(Inputs const &driven, double brakeDemand);
 
 	// the stage of field shunting
 	int Stage() const { return voltageRelays.Stage(); }
@@ -53,9 +56,14 @@ class DieselElectricCircuit : public GroupedCircuit
 		double regulator{0.0};
 		FieldVoltageRelays::State voltageRelays{};
 		SharedState shared{};
+		RheostaticBrake::State brake{};
 	};
-	State Save() const { return {regulator.Save(), voltageRelays.Save(), SaveShared()}; }
+	State Save() const { return {regulator.Save(), voltageRelays.Save(), SaveShared(), brake.Save()}; }
 	void Restore(State const &saved);
+
+  private:
+	// the motors braking into their resistors: what the last step gave is theirs
+	void stepBrake(Inputs const &in, double demand);
 };
 
 } // namespace physics::sp32

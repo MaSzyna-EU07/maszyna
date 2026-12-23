@@ -31,8 +31,10 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iterator>
+#include <optional>
 #include <ranges>
 
 namespace
@@ -173,6 +175,19 @@ bool out_of_reach(segment_data const &Path, glm::dvec3 const &Point, double cons
 	return glm::distance(world_geometry::plan_xz(start), world_geometry::plan_xz(Point)) > span + Reach;
 }
 
+// true if the path comes within specified distance from specified point, about as high as it is
+bool passes_by(segment_data const &Path, glm::dvec3 const &Point, double const Reach)
+{
+	if (out_of_reach(Path, Point, Reach))
+	{
+		return false;
+	}
+	path_curve const curve{Path};
+	double distance{0.0};
+	auto const t{curve.nearest(Point, distance)};
+	return distance <= Reach && std::abs(height_over(curve.point(t), Point)) <= 3.0;
+}
+
 // an order for the drivers heading for a closed crossing
 using stop_event = road_order;
 
@@ -237,6 +252,131 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 double planar_distance(glm::dvec3 const &Left, glm::dvec3 const &Right)
 {
 	return glm::distance(world_geometry::plan_xz(Left), world_geometry::plan_xz(Right));
+}
+
+// a place on a lane
+struct lane_place
+{
+	TTrack *lane;
+	path_curve curve; // of the lane
+	double station; // distance from its start
+};
+
+// the piece of the road the traffic of the lane comes from: the same lane of the road, not a way through a junction; nullptr if there's none
+TTrack *lane_before(TTrack const &Lane)
+{
+	auto *previous{Lane.trPrev};
+	if (auto const *owner{previous != nullptr ? dynamic_cast<road_node const *>(previous->m_road) : nullptr};
+	    owner == nullptr || previous->m_paths.empty() || previous->trNext != &Lane || std::ranges::find(owner->tracks(), previous) == owner->tracks().end())
+	{
+		return nullptr;
+	}
+	return previous;
+}
+
+// the place specified distance back along the lane, and the pieces of the road before it, from specified one; or the start of the
+// last of these pieces, if they're too short
+lane_place back_along(lane_place Place, double const Distance)
+{
+	double remaining{Distance};
+	for (int guard = 0; guard < 16; ++guard)
+	{
+		if (Place.station >= remaining)
+		{
+			Place.station -= remaining;
+			break;
+		}
+		// it's on the piece before this one, if there's any
+		auto *previous{lane_before(*Place.lane)};
+		if (previous == nullptr)
+		{
+			Place.station = 0.0;
+			break;
+		}
+		remaining -= Place.station;
+		Place.lane = previous;
+		Place.curve = path_curve{previous->m_paths.front()};
+		Place.station = Place.curve.length();
+	}
+	return Place;
+}
+
+// a track a train closes a crossing from, with the distance along the rails from the crossing to its end the way leads in by
+struct rail_reach
+{
+	TTrack *track;
+	double distance; // to the end of the track the way leads in by
+	std::array<double, 2> ends; // for a track of the crossing: to each of its ends, Point1 and Point2; negative for a track led to
+};
+
+// distances along the track from the place nearest to specified point to each of its ends, if it passes within the Reach of the point
+std::optional<std::array<double, 2>> ends_from(TTrack const &Track, glm::dvec3 const &Point, double const Reach)
+{
+	for (auto const &path : Track.m_paths)
+	{
+		if (out_of_reach(path, Point, Reach))
+		{
+			continue;
+		}
+		path_curve const curve{path};
+		double distance{0.0};
+		auto const t{curve.nearest(Point, distance)};
+		if (distance <= Reach && std::abs(height_over(curve.point(t), Point)) <= 3.0)
+		{
+			// the crossing can be anywhere along the track, which can be much longer than the warning distance
+			auto const station{curve.station(t)};
+			return std::array<double, 2>{station, curve.length() - station};
+		}
+	}
+	return std::nullopt;
+}
+
+// the rails passing within the Reach of specified point
+std::vector<rail_reach> rails_across(glm::dvec3 const &Point, double const Reach)
+{
+	std::vector<rail_reach> reached;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
+		{
+			continue;
+		}
+		if (auto const ends{ends_from(*track, Point, Reach)}; ends)
+		{
+			reached.emplace_back(track, 0.0, *ends);
+		}
+	}
+	return reached;
+}
+
+// adds the rails joined with the track number Index of the ones Reached, which start within the Warning distance and aren't there yet
+void reach_onwards(std::vector<rail_reach> &Reached, std::size_t const Index, double const Warning)
+{
+	auto const known = [&Reached](TTrack const *Track) { return std::ranges::any_of(Reached, [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
+	auto const *track{Reached[Index].track};
+	auto const ends{Reached[Index].ends};
+	auto const ofCrossing{ends[0] >= 0.0};
+	double length{0.0};
+	for (auto const &path : track->m_paths)
+	{
+		length = std::max(length, path_curve{path}.length());
+	}
+	// distance from the crossing to the tracks joined at Point1 and at Point2 of this one
+	auto const travelled{Reached[Index].distance + length};
+	std::array<double, 2> const onwards{ofCrossing ? ends[0] : travelled, ofCrossing ? ends[1] : travelled};
+	std::vector<std::pair<TTrack *, int>> neighbours{{track->trPrev, 0}, {track->trNext, 1}};
+	if (track->SwitchExtension != nullptr)
+	{
+		// both ways of a switch count, as the train can come by either
+		neighbours.insert(neighbours.end(), {{track->SwitchExtension->pPrevs[0], 0}, {track->SwitchExtension->pPrevs[1], 0}, {track->SwitchExtension->pNexts[0], 1}, {track->SwitchExtension->pNexts[1], 1}});
+	}
+	for (auto const &[neighbour, end] : neighbours)
+	{
+		if (neighbour != nullptr && (neighbour->iCategoryFlag & 1) != 0 && onwards[end] <= Warning && false == known(neighbour))
+		{
+			Reached.push_back({neighbour, onwards[end], {-1.0, -1.0}});
+		}
+	}
 }
 
 } // namespace
@@ -566,92 +706,88 @@ void roadpoint_node::bind()
 	}
 	switch (m_state.kind)
 	{
-	case kind_type::crossing:
+	using enum kind_type;
+	case crossing:
 	{
 		bind_memcell();
 		bind_crossing();
 		break;
 	}
-	case kind_type::spawn:
+	case spawn:
 	{
-		// the vehicles are put on the lane the point is on
-		double station{0.0};
-		auto *lane{nearest_lane(m_state.position, 3.0, station)};
-		if (lane != nullptr)
-		{
-			m_lanes.emplace_back(lane);
-			// at the very start of a lane which leads from nowhere the vehicle would hang over its end
-			m_offset = (lane->trPrev == nullptr ? std::max(station, 2.0 * front_room) : station);
-		}
+		bind_spawn();
 		break;
 	}
-	case kind_type::crosswalk:
+	case crosswalk:
 	{
-		// the stripes go across the road the point is on
-		double t{0.0};
-		auto const *road{road_under(m_state.position, t)};
-		if (road != nullptr)
-		{
-			auto const &layout{road->definition()};
-			path_curve const axis{layout.axis};
-			m_onroad = true;
-			m_along = axis.direction(t);
-			m_halfwidth = 0.5 * layout.span(t);
-			// the point itself may be off the axis, the stripes aren't
-			auto const centre{axis.point(t)};
-			m_state.position = centre;
-		}
+		bind_crosswalk();
 		break;
 	}
-	case kind_type::despawn:
+	case despawn:
 	{
-		// the vehicles are taken from every lane which passes close enough
-		for (auto const *road : simulation::Roads.sequence())
-		{
-			if (road == nullptr || road->m_editorremoved)
-			{
-				continue;
-			}
-			for (auto *lane : road->tracks())
-			{
-				if (lane == nullptr || lane->m_paths.empty() || out_of_reach(lane->m_paths.front(), m_state.position, m_state.radius))
-				{
-					continue;
-				}
-				path_curve const curve{lane->m_paths.front()};
-				double distance{0.0};
-				auto const t{curve.nearest(m_state.position, distance)};
-				if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
-				{
-					m_lanes.emplace_back(lane);
-				}
-			}
-			// and from the paths which lead the lanes of a piece which gains or loses them from one of its ends to the other
-			for (auto *link : road->links())
-			{
-				if (link == nullptr)
-				{
-					continue;
-				}
-				for (auto const &way : link->m_paths)
-				{
-					if (out_of_reach(way, m_state.position, m_state.radius))
-					{
-						continue;
-					}
-					path_curve const curve{way};
-					double distance{0.0};
-					auto const t{curve.nearest(m_state.position, distance)};
-					if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
-					{
-						m_lanes.emplace_back(link);
-						break;
-					}
-				}
-			}
-		}
+		bind_despawn();
 		break;
 	}
+	}
+}
+
+// the vehicles are put on the lane the point is on
+void roadpoint_node::bind_spawn()
+{
+	double station{0.0};
+	auto *lane{nearest_lane(m_state.position, 3.0, station)};
+	if (lane != nullptr)
+	{
+		m_lanes.emplace_back(lane);
+		// at the very start of a lane which leads from nowhere the vehicle would hang over its end
+		m_offset = (lane->trPrev == nullptr ? std::max(station, 2.0 * front_room) : station);
+	}
+}
+
+// the stripes go across the road the point is on
+void roadpoint_node::bind_crosswalk()
+{
+	double t{0.0};
+	auto const *road{road_under(m_state.position, t)};
+	if (road == nullptr)
+	{
+		return;
+	}
+	auto const &layout{road->definition()};
+	path_curve const axis{layout.axis};
+	m_onroad = true;
+	m_along = axis.direction(t);
+	m_halfwidth = 0.5 * layout.span(t);
+	// the point itself may be off the axis, the stripes aren't
+	auto const centre{axis.point(t)};
+	m_state.position = centre;
+}
+
+// the vehicles are taken from every lane which passes close enough
+void roadpoint_node::bind_despawn()
+{
+	auto const passes = [this](segment_data const &Path) { return passes_by(Path, m_state.position, m_state.radius); };
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+		{
+			continue;
+		}
+		for (auto *lane : road->tracks())
+		{
+			if (lane != nullptr && false == lane->m_paths.empty() && passes(lane->m_paths.front()))
+			{
+				m_lanes.emplace_back(lane);
+			}
+		}
+		// and from the paths which lead the lanes of a piece which gains or loses them from one of its ends to the other
+		for (auto *link : road->links())
+		{
+			if (link != nullptr && std::ranges::any_of(link->m_paths, passes))
+			{
+				m_lanes.emplace_back(link);
+			}
+		}
 	}
 }
 
@@ -700,60 +836,64 @@ void roadpoint_node::bind_memcell()
 // finds the rails of a crossing, and the places the vehicles of each lane are to stop at
 void roadpoint_node::bind_crossing()
 {
+	bind_stops();
+	bind_orders();
+	// rails: the tracks passing between the stop lines, and what leads to them within the warning distance
+	auto reached{rails_across(m_state.position, m_state.clearance)};
+	for (std::size_t idx = 0; idx < reached.size(); ++idx)
+	{
+		reach_onwards(reached, idx, m_state.warning);
+	}
+	for (auto const &entry : reached)
+	{
+		m_rails.emplace_back(entry.track);
+	}
+	bind_queue();
+	close(m_closed);
+}
+
+// finds the places the vehicles of each lane are to stop at
+void roadpoint_node::bind_stops()
+{
 	// the road the crossing is on: the one whose axis passes nearest
 	double where{0.0};
 	auto const *crossed{road_under(m_state.position, where)};
-	if (crossed != nullptr)
+	if (crossed == nullptr)
 	{
-		auto const &layout{crossed->definition()};
-		if (layout.changing())
-		{
-			// NOTE: on such a piece a lane is a string of paths, and may fork; the vehicles are stopped ahead of all that
-			ErrorLog("Bad road point: crossing \"" + m_name + "\" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece");
-		}
-		for (std::size_t idx = 0; idx < layout.lanes.size(); ++idx)
-		{
-			// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself
-			auto *lane{crossed->lane_track(idx, idx >= static_cast<std::size_t>(layout.backward) ? 0 : 1)};
-			if (lane == nullptr || lane->m_paths.empty())
-			{
-				continue;
-			}
-			// the lanes are laid out the way the traffic goes, so the place to stop at is back along the lane from the crossing
-			double distance{0.0};
-			path_curve curve{lane->m_paths.front()};
-			auto station{curve.station(curve.nearest(m_state.position, distance))};
-			double remaining{m_state.clearance};
-			for (int guard = 0; guard < 16; ++guard)
-			{
-				if (station >= remaining)
-				{
-					station -= remaining;
-					break;
-				}
-				// it's on the piece before this one, if there's any: the same lane of the road, not a way through a junction
-				auto *previous{lane->trPrev};
-				auto const *owner{previous != nullptr ? dynamic_cast<road_node const *>(previous->m_road) : nullptr};
-				if (owner == nullptr || previous->m_paths.empty() || previous->trNext != lane || std::find(owner->tracks().begin(), owner->tracks().end(), previous) == owner->tracks().end())
-				{
-					station = 0.0;
-					break;
-				}
-				remaining -= station;
-				lane = previous;
-				curve = path_curve{lane->m_paths.front()};
-				station = curve.length();
-			}
-			auto const t{curve.parameter(station)};
-			stop_data stop;
-			stop.track = lane;
-			stop.position = curve.point(t);
-			stop.direction = curve.direction(t);
-			stop.width = (idx < crossed->definition().lanes.size() ? crossed->definition().lanes[idx].width : crossed->definition().lanewidth);
-			m_stops.emplace_back(stop);
-		}
+		return;
 	}
-	// orders for the drivers. the ones made before are used again, as a driver may still hold on to one
+	auto const &layout{crossed->definition()};
+	if (layout.changing())
+	{
+		// NOTE: on such a piece a lane is a string of paths, and may fork; the vehicles are stopped ahead of all that
+		ErrorLog("Bad road point: crossing \"" + m_name + "\" lies on a piece of road which gains or loses lanes, the vehicles are stopped before that piece");
+	}
+	for (std::size_t idx = 0; idx < layout.lanes.size(); ++idx)
+	{
+		// the path the traffic of the lane gets on the piece by; on a piece which keeps its lanes it's the lane itself
+		auto *lane{crossed->lane_track(idx, idx >= static_cast<std::size_t>(layout.backward) ? 0 : 1)};
+		if (lane == nullptr || lane->m_paths.empty())
+		{
+			continue;
+		}
+		// the lanes are laid out the way the traffic goes, so the place to stop at is back along the lane from the crossing
+		double distance{0.0};
+		path_curve const curve{lane->m_paths.front()};
+		auto const place{back_along({lane, curve, curve.station(curve.nearest(m_state.position, distance))}, m_state.clearance)};
+		auto const t{place.curve.parameter(place.station)};
+		stop_data stop;
+		stop.track = place.lane;
+		stop.position = place.curve.point(t);
+		stop.direction = place.curve.direction(t);
+		stop.width = (idx < crossed->definition().lanes.size() ? crossed->definition().lanes[idx].width : crossed->definition().lanewidth);
+		m_stops.emplace_back(stop);
+	}
+}
+
+// makes the orders for the drivers, one for each stop, and puts them on the lanes
+void roadpoint_node::bind_orders()
+{
+	// the ones made before are used again, as a driver may still hold on to one
 	while (m_events.size() < m_stops.size())
 	{
 		auto *stopEvent{new stop_event()};
@@ -767,73 +907,11 @@ void roadpoint_node::bind_crossing()
 		// lanes are driven from their first point to the second, which is the way events of the second kind are for
 		m_stops[idx].track->m_events2.emplace_back(stopEvent->m_name, stopEvent);
 	}
+}
 
-	// rails: the tracks passing between the stop lines, and what leads to them within the warning distance.
-	// each is reached with the distance along the rails from the crossing to its end the way leads in by
-	struct rail_reach
-	{
-		TTrack *track;
-		double distance; // to the end of the track the way leads in by
-		std::array<double, 2> ends; // for a track of the crossing: to each of its ends, Point1 and Point2; negative for a track led to
-	};
-	std::vector<rail_reach> reached;
-	auto const known = [&reached](TTrack const *Track) { return std::ranges::any_of(reached, [Track](rail_reach const &Entry) { return Entry.track == Track; }); };
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
-		{
-			continue;
-		}
-		for (auto const &path : track->m_paths)
-		{
-			if (out_of_reach(path, m_state.position, m_state.clearance))
-			{
-				continue;
-			}
-			path_curve const curve{path};
-			double distance{0.0};
-			auto const t{curve.nearest(m_state.position, distance)};
-			if (distance <= m_state.clearance && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
-			{
-				// the crossing can be anywhere along the track, which can be much longer than the warning distance
-				auto const station{curve.station(t)};
-				reached.push_back({track, 0.0, {station, curve.length() - station}});
-				break;
-			}
-		}
-	}
-	for (std::size_t idx = 0; idx < reached.size(); ++idx)
-	{
-		auto *track{reached[idx].track};
-		auto const ends{reached[idx].ends};
-		auto const ofCrossing{ends[0] >= 0.0};
-		double length{0.0};
-		for (auto const &path : track->m_paths)
-		{
-			length = std::max(length, path_curve{path}.length());
-		}
-		// distance from the crossing to the tracks joined at Point1 and at Point2 of this one
-		auto const travelled{reached[idx].distance + length};
-		std::array<double, 2> const onwards{ofCrossing ? ends[0] : travelled, ofCrossing ? ends[1] : travelled};
-		std::vector<std::pair<TTrack *, int>> neighbours{{track->trPrev, 0}, {track->trNext, 1}};
-		if (track->SwitchExtension != nullptr)
-		{
-			// both ways of a switch count, as the train can come by either
-			neighbours.insert(neighbours.end(), {{track->SwitchExtension->pPrevs[0], 0}, {track->SwitchExtension->pPrevs[1], 0}, {track->SwitchExtension->pNexts[0], 1}, {track->SwitchExtension->pNexts[1], 1}});
-		}
-		for (auto const &[neighbour, end] : neighbours)
-		{
-			if (neighbour != nullptr && (neighbour->iCategoryFlag & 1) != 0 && onwards[end] <= m_state.warning && false == known(neighbour))
-			{
-				reached.push_back({neighbour, onwards[end], {-1.0, -1.0}});
-			}
-		}
-	}
-	for (auto const &entry : reached)
-	{
-		m_rails.emplace_back(entry.track);
-	}
-	// lanes the vehicles wait on while the crossing is closed: the ones with the stops, and what leads to them
+// lanes the vehicles wait on while the crossing is closed: the ones with the stops, and what leads to them
+void roadpoint_node::bind_queue()
+{
 	for (auto const &stop : m_stops)
 	{
 		auto *lane{stop.track};
@@ -855,7 +933,6 @@ void roadpoint_node::bind_crossing()
 			lane = lane->trPrev;
 		}
 	}
-	close(m_closed);
 }
 
 // lets go of the lanes and the rails
@@ -959,47 +1036,52 @@ void roadpoint_node::prepare()
 	auto const start{kinds > 0 ? std::min(kinds - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(kinds)))) : 0};
 	for (int index = 0; index < m_state.count && kinds > 0; ++index)
 	{
-		auto const &definition{m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]};
-		// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
-		auto *vehicle{new TDynamicObject()};
-		if (auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
-		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")}; length == 0.0)
-		{
-			ErrorLog("Bad road point: vehicle \"" + definition.folder + "/" + definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
-			if (vehicle->MyTrack != nullptr)
-			{
-				vehicle->MyTrack->RemoveDynamicObject(vehicle);
-			}
-			delete vehicle;
-			continue;
-		}
-		if (vehicle->mdModel != nullptr)
-		{
-			for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
-			{
-				simulation::Particles.insert(sourcename, vehicle, offset);
-			}
-		}
-		if (false == simulation::Vehicles.insert(vehicle))
-		{
-			ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
-		}
-		pooled_vehicle entry;
-		entry.vehicle = vehicle;
-		entry.velocity = vehicle->physics->V();
-		m_pool.emplace_back(entry);
-		// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
-		if (vehicle->MyTrack != nullptr)
-		{
-			vehicle->MyTrack->RemoveDynamicObject(vehicle);
-			vehicle->MyTrack = nullptr;
-		}
-		vehicle->bEnabled = false;
+		make_vehicle(basename, m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]);
 	}
 	if (m_pool.empty())
 	{
 		ErrorLog("Bad road point: spawn \"" + m_name + "\" has no vehicles to put on the road");
 	}
+}
+
+// makes the next vehicle of a spawn point, named after the Basename
+void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data const &Definition)
+{
+	// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
+	auto *vehicle{new TDynamicObject()};
+	if (auto const length{vehicle->Init(Basename + ":" + std::to_string(++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
+	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
+	{
+		ErrorLog(std::format("Bad road point: vehicle \"{}/{}\" of spawn \"{}\" couldn't be made", Definition.folder, Definition.type, m_name));
+		if (vehicle->MyTrack != nullptr)
+		{
+			vehicle->MyTrack->RemoveDynamicObject(vehicle);
+		}
+		delete vehicle;
+		return;
+	}
+	if (vehicle->mdModel != nullptr)
+	{
+		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
+		{
+			simulation::Particles.insert(sourcename, vehicle, offset);
+		}
+	}
+	if (false == simulation::Vehicles.insert(vehicle))
+	{
+		ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
+	}
+	pooled_vehicle entry;
+	entry.vehicle = vehicle;
+	entry.velocity = vehicle->physics->V();
+	m_pool.emplace_back(entry);
+	// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
+	if (vehicle->MyTrack != nullptr)
+	{
+		vehicle->MyTrack->RemoveDynamicObject(vehicle);
+		vehicle->MyTrack = nullptr;
+	}
+	vehicle->bEnabled = false;
 }
 
 // true if specified vehicle stands in the line of vehicles held by the crossing
@@ -1127,8 +1209,41 @@ void roadpoint_node::update_spawn(double const Deltatime)
 		// the point was made in the editor, or the scenery was loaded for editing
 		prepare();
 	}
-	// vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
-	// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+	take_stuck(Deltatime);
+	if (m_pool.empty() || m_lanes.empty())
+	{
+		return;
+	}
+	m_timer -= Deltatime;
+	if (m_timer > 0.0)
+	{
+		return;
+	}
+	// not with something in the way
+	auto const *entry{obstructed() ? nullptr : draw_waiting()};
+	if (entry == nullptr)
+	{
+		m_timer = retry_period;
+		return;
+	}
+	auto *vehicle{entry->vehicle};
+	// it comes back the way it was made: whole, at speed, with the driver told to drive on
+	vehicle->bEnabled = true;
+	vehicle->physics->repair_damage();
+	vehicle->physics->SetV(entry->velocity);
+	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->physics->Dim.L, false);
+	if (vehicle->Mechanik != nullptr)
+	{
+		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
+		vehicle->Mechanik->PutCommand("Timetable:", m_state.velocity, 0, nullptr);
+	}
+	m_timer = m_state.interval * (1.0 + m_state.variation * LocalRandom(-1.0, 1.0));
+}
+
+// vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
+// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+void roadpoint_node::take_stuck(double const Deltatime)
+{
 	for (auto &entry : m_pool)
 	{
 		auto *vehicle{entry.vehicle};
@@ -1157,33 +1272,20 @@ void roadpoint_node::update_spawn(double const Deltatime)
 			TDynamicObject::bDynamicRemove = true;
 		}
 	}
-	if (m_pool.empty() || m_lanes.empty())
-	{
-		return;
-	}
-	m_timer -= Deltatime;
-	if (m_timer > 0.0)
-	{
-		return;
-	}
-	// not with something in the way
+}
+
+// true if there's a vehicle where the next one would be put on the road
+bool roadpoint_node::obstructed() const
+{
+	auto const in_the_way = [this](TDynamicObject const *Other) { return Other != nullptr && planar_distance(Other->GetPosition(), m_state.position) < clear_zone; };
 	auto const *lane{m_lanes.front()};
-	for (auto const *track : {lane, static_cast<TTrack const *>(lane->trPrev), static_cast<TTrack const *>(lane->trNext)})
-	{
-		if (track == nullptr)
-		{
-			continue;
-		}
-		for (auto const *other : track->Dynamics)
-		{
-			if (other != nullptr && planar_distance(other->GetPosition(), m_state.position) < clear_zone)
-			{
-				m_timer = retry_period;
-				return;
-			}
-		}
-	}
-	// one of the vehicles which wait, picked at random
+	return std::ranges::any_of(std::array<TTrack const *, 3>{lane, lane->trPrev, lane->trNext},
+	                           [&in_the_way](TTrack const *Track) { return Track != nullptr && std::ranges::any_of(Track->Dynamics, in_the_way); });
+}
+
+// one of the vehicles which wait, picked at random; nullptr if none does
+roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting() const
+{
 	std::vector<pooled_vehicle const *> ready;
 	for (auto const &entry : m_pool)
 	{
@@ -1194,22 +1296,9 @@ void roadpoint_node::update_spawn(double const Deltatime)
 	}
 	if (ready.empty())
 	{
-		m_timer = retry_period;
-		return;
+		return nullptr;
 	}
-	auto const &entry{*ready[std::min(ready.size() - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(ready.size()))))]};
-	auto *vehicle{entry.vehicle};
-	// it comes back the way it was made: whole, at speed, with the driver told to drive on
-	vehicle->bEnabled = true;
-	vehicle->physics->repair_damage();
-	vehicle->physics->SetV(entry.velocity);
-	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->physics->Dim.L, false);
-	if (vehicle->Mechanik != nullptr)
-	{
-		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
-		vehicle->Mechanik->PutCommand("Timetable:", m_state.velocity, 0, nullptr);
-	}
-	m_timer = m_state.interval * (1.0 + m_state.variation * LocalRandom(-1.0, 1.0));
+	return ready[std::min(ready.size() - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(ready.size()))))];
 }
 
 // takes away the road vehicles which got to the point

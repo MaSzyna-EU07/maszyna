@@ -87,6 +87,13 @@ double demand(approach const &Approach, brake_table const *Pneumatictable) {
 	return shaped_demand(velocity, Approach.target, room + 0.1 / 25.92, Approach.gravity, *table);
 }
 
+double fill_run(double const Velocity, bool const Braking) {
+
+	constexpr double filltime{4.0}; // [s] from the handle moved to the train slowing down, as measured on ET21 and SM03
+	constexpr double shunting_pace{10.0}; // [km/h]
+	return (Braking ? std::max(Velocity, shunting_pace) : Velocity) / 3.6 * filltime;
+}
+
 bool stops_where_it_is(double const Velocity, double const Room, double const Gravity) {
 
 	constexpr double walking_pace{5.0}; // [km/h]
