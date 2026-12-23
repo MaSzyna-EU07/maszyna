@@ -138,6 +138,8 @@ void WriteLog(char const *str, logtype const, bool const isError)
 }
 void WriteLog(std::string const &str, logtype const Type) { WriteLog(str.c_str(), Type, false); }
 void ErrorLog(std::string const &str, logtype const Type) { WriteLog(str.c_str(), Type, true); }
+// no test turns the log off
+bool LogMuted() { return false; }
 
 // the commands -------------------------------------------------------------------------------------------------------------
 
