@@ -155,6 +155,7 @@ private:
 	void drawSaveNotes();
 	bool viewShown(View view) const;
 	void drawScript(Area const &area);
+	void selectRegion(std::size_t region);
 	// of a text file: that it can only be viewed, and its conversion
 	void drawTextFileNote(Area const &area);
 	void showStatement(std::string const &words);
