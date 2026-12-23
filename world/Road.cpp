@@ -233,13 +233,14 @@ class road_axis
 
 // lines of a road a corner of a cross-section can be measured from. on a piece which gains or loses lanes the edges
 // and the line the directions meet at move across the axis along the way, each on its own
-enum profile_anchor : int
+enum class profile_anchor : int
 {
 	anchor_axis = 0,
 	anchor_left = 1, // left edge of the lanes
 	anchor_right = 2, // right edge of the lanes
 	anchor_middle = 3 // the line the two directions meet at
 };
+using enum profile_anchor;
 
 // corner of the cross-section of something laid along the road
 struct profile_point
@@ -251,7 +252,7 @@ struct profile_point
 	double spread{0.0}; // how much of the gap between the two directions of the road it's moved by: 0.5 for their left edge, -0.5 for the right one
 	double grow{0.0}; // what the shift changes by along the axis, evenly
 	double sink{0.0}; // what the height changes by along the axis, evenly
-	int anchor{anchor_axis}; // line of the road the corner is measured from, one of profile_anchor
+	profile_anchor anchor{anchor_axis}; // line of the road the corner is measured from
 	double tile{0.0}; // if set the image is laid across the road by where the corner is: its coordinate grows by one for each that many metres from the axis
 };
 
@@ -347,7 +348,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		for (std::size_t idx = 0; idx < pointcount; ++idx)
 		{
 			auto const &point{Profile[idx]};
-			auto const across{lead[point.anchor] + (point.offset * scale + point.shift + point.spread * gap + point.grow * fraction)};
+			auto const across{lead[static_cast<std::size_t>(point.anchor)] + (point.offset * scale + point.shift + point.spread * gap + point.grow * fraction)};
 			Corners[idx] = frame.position + frame.left * across + world_geometry::up_at(frame.position) * (point.height + point.sink * fraction);
 			Textures[idx] = (point.tile > 0.0 ? static_cast<float>(point.texture + across / point.tile) : point.texture);
 		}
@@ -2032,7 +2033,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	// so what's laid along them is measured from them. elsewhere they keep their distance from the axis, and it's measured from the axis
 	auto const changing{road.changing()};
 	// distance of one of these lines from the axis, on a road as wide as its lanes say
-	auto const distance = [halfwidth, divide](int const Line) {
+	auto const distance = [halfwidth, divide](profile_anchor const Line) {
 		switch (Line)
 		{
 		case anchor_left:
@@ -2054,7 +2055,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	if (road.surface != "none")
 	{
 		auto const tile{static_cast<double>(texture_ratio(road.surface)) * texturelength};
-		auto const corner = [&](int const Line, double const Spread) {
+		auto const corner = [&](profile_anchor const Line, double const Spread) {
 			if (changing)
 			{
 				return profile_point{0.0, 0.0, 0.5f, 0.0, Spread, 0.0, 0.0, Line, tile};
@@ -2290,13 +2291,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		// Line, Offset: where the line runs on a road as wide as its lanes say, as a distance from one of the lines of the road,
 		// Shift: how far from there it's kept whatever the width, Spread: which of the roadways it goes with, where the road has two,
 		// From, To: part of the piece it's painted on
-		auto const solid = [&](int const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
+		auto const solid = [&](profile_anchor const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
 			std::vector<profile_point> const line{{Offset, line_lift, 0.f, Shift + 0.5 * line_width, Spread, 0.0, 0.0, Line},
 			                                      {Offset, line_lift, 1.f, Shift - 0.5 * line_width, Spread, 0.0, 0.0, Line}};
 			loft(lines, axis, line, From, To, finer(std::min(step, dash_step)), texturelength, road);
 		};
 		// the dashes are fitted so the gaps at both ends of the road are a half of the regular one, which makes them match the next piece
-		auto const dashed = [&](int const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
+		auto const dashed = [&](profile_anchor const Line, double const Offset, double const Shift, double const Spread, double const From, double const To) {
 			auto const count{std::max(1, static_cast<int>(std::lround(length / dash_period)))};
 			auto const period{length / count};
 			std::vector<profile_point> const line{{Offset, line_lift, 0.f, Shift + 0.5 * line_width, Spread, 0.0, 0.0, Line},

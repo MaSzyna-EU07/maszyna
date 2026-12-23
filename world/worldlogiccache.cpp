@@ -163,8 +163,8 @@ bool get_varint(std::string_view const Bytes, std::size_t &Position, std::uint64
 	for (int shift = 0; shift < 64; shift += 7) {
 		if (Position >= Bytes.size())
 			return false;
-		auto const byte{static_cast<std::uint8_t>(Bytes[Position++])};
-		Value |= static_cast<std::uint64_t>(byte & 0x7F) << shift;
+		std::uint64_t const byte{static_cast<std::uint8_t>(Bytes[Position++])};
+		Value |= (byte & 0x7F) << shift;
 		if ((byte & 0x80) == 0)
 			return true;
 	}
@@ -211,7 +211,7 @@ void put_context(std::string &Output, context const &Context) {
 bool get_context(std::string_view const Bytes, std::size_t &Position, context &Context) {
 	if (Position >= Bytes.size())
 		return false;
-	auto const flags{static_cast<std::uint8_t>(Bytes[Position++])};
+	std::uint32_t const flags{static_cast<std::uint8_t>(Bytes[Position++])};
 	if (flags > 3)
 		return false;
 	Context.has_offset = (flags & 1) != 0;

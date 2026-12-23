@@ -333,7 +333,7 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 // a whole number in groups of 7 bits, the lowest first, the high bit of a byte set where another follows
 void writeVarint(world_source_binary::FieldWriter &fields, std::uint64_t value) {
 	while (value >= 0x80) {
-		fields.U8(static_cast<std::uint8_t>(value & 0x7f) | 0x80);
+		fields.U8(static_cast<std::uint8_t>((value & 0x7f) | 0x80));
 		value >>= 7;
 	}
 	fields.U8(static_cast<std::uint8_t>(value));
@@ -341,8 +341,8 @@ void writeVarint(world_source_binary::FieldWriter &fields, std::uint64_t value) 
 std::uint64_t readVarint(world_source_binary::FieldReader &fields) {
 	std::uint64_t value{0};
 	for (auto shift = 0; shift < 64 && false == fields.Failed(); shift += 7) {
-		auto const byte{fields.U8()};
-		value |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
+		std::uint64_t const byte{fields.U8()};
+		value |= (byte & 0x7f) << shift;
 		if ((byte & 0x80) == 0)
 			return value;
 	}

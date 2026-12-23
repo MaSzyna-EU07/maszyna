@@ -368,7 +368,7 @@ bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
 		instance.parameters.emplace_back(fields.Text());
 	instance.marks = fields.Text();
-	auto const flags{fields.U8()};
+	std::uint32_t const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
 	if ((flags & 1) != 0) {
 		// one between the words: include, the file, each parameter, end

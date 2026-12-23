@@ -57,7 +57,8 @@ constexpr auto options{Listed(Grouping("options", option_members, "the delays af
 
 // the conditions of updatevalues, addvalues and multiple (basic_event::event_conditions::deserialize()), each test in its order
 constexpr std::array<std::string_view, 6> test_words{"trackoccupied", "trackfree", "probability", "propability", "memcompare", "memcompareex"};
-enum test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
+enum class Test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
+using enum Test;
 constexpr std::array condition_members{
     Choosing("test", test_words, "what is tested"),
     Optional(MakeField("probability", FieldKind::real, "of probability: the chance the event runs")),
@@ -270,7 +271,7 @@ void readConditions(Words &words, Value &result) {
 		Group group(condition_members.size(), AbsentValue());
 		group[0] = WholeValue(found - test_words.begin());
 		auto read{true};
-		switch (found - test_words.begin()) {
+		switch (static_cast<Test>(found - test_words.begin())) {
 		case probability:
 		case propability:
 			read = conditionValue(words, group[1], true, {});
@@ -295,7 +296,7 @@ void readConditions(Words &words, Value &result) {
 // the fault of a condition whose values don't go with its test: probability needs its chance, memcompareex its pass and an operator with
 // each value it compares
 std::string conditionFault(Group const &group) {
-	auto const test{std::get<std::int64_t>(group[0].items.front())};
+	auto const test{static_cast<Test>(std::get<std::int64_t>(group[0].items.front()))};
 	if ((test == probability || test == propability) && false == group[1].present)
 		return "a condition of probability without its chance";
 	if (test != memCompareEx)
@@ -328,7 +329,7 @@ void conditionWords(Value const &conditions, std::vector<std::string> &words) {
 		return;
 	words.emplace_back("condition");
 	for (auto const &group : conditions.groups) {
-		auto const test{std::get<std::int64_t>(group[0].items.front())};
+		auto const test{static_cast<Test>(std::get<std::int64_t>(group[0].items.front()))};
 		words.emplace_back(test_words[static_cast<std::size_t>(test)]);
 		auto const either{[&words](Value const &value) { words.push_back(value.present ? world_source_record::Word(value.items.front()) : std::string{"*"}); }};
 		auto const pair{[&words](Value const &operation, Value const &value) {
