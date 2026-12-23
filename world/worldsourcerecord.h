@@ -69,6 +69,9 @@ struct Field {
 	bool optional{false};
 	// a value may be a parameter of a prefab, or a text put together of parameters and words (in a definition of a prefab)
 	bool slots{false};
+	// of a text: what is ahead of a word as written (its line end, the white space, the comments), given back as it is rather than as
+	// a word, so it may hold a quote
+	bool verbatim{false};
 	std::string_view unit{};
 	// of a name: what it names (event, memory cell, track, model, sound, ...), for the references the editors list
 	std::string_view refers{};
@@ -153,6 +156,16 @@ struct Type {
 	// where given, the check of the fields which depend on each other (a value an option needs), after those of each field: the empty
 	// string, or the fault. Words is called only on a record which passes it
 	std::string (*Consistent)(Record const &record){nullptr};
+	// where given, the type reads a statement whole, the comments and the line ends between its words included, and keeps them in its
+	// fields where they belong (ahead of each vehicle of a trainset, so that the marks //$o stay among its lines): ReadLaidOut in place of
+	// Read, with the statement from its first word to past its last, its words dropped by their places as Read has them; LaidOut gives
+	// the statement of a record (without its lead) as the type lays it out, in place of its words with one space between them. Make()
+	// then moves no comment into the lead
+	std::string (*ReadLaidOut)(std::string_view statement, Record &record, std::vector<std::size_t> &dropped){nullptr};
+	std::string (*LaidOut)(Record const &record){nullptr};
+	// the statements nest others or take any word past their head (the vehicles of a trainset, the parameters of an include, the text of
+	// a description): a word which begins a statement inside one doesn't mean its end word is missing (Make())
+	bool nestsStatements{false};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -206,6 +219,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
+// a number word as the game reads it into a double (Whole: into an integer), or a text of parameters of a template put together with
+// words (-(p6), its sentinels as a definition of a prefab is read into records) as that text, which is read once it is put together
+Value NumberValue(std::string_view word, bool whole = false);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
 // or a denormal one (ReadReal())
@@ -237,6 +253,8 @@ std::string NumberWord(Value const &value, std::size_t index, std::size_t &slot)
 // a parameter of a template as the definitions of the prefabs are read into records: in place of (pN) a number no template has, which
 // the game reads as a number and as a word alike, -9876 and N in five digits (N up to 99999)
 std::string SentinelWord(std::uint32_t parameter);
+// a word the loader begins a statement with, or which the parser reads itself (cond, include)
+bool LoaderReads(std::string_view keyword);
 // the word with its sentinels as slots: a parameter for a word which is one, a text of parameters for a word holding them among other
 // letters (-(p6) as -(p6) put in); none for a word without one
 std::optional<Scalar> SlotOfWord(std::string_view word);
@@ -253,6 +271,24 @@ bool QuotedInside(std::string_view word);
 std::string Lowered(std::string_view word);
 // the statement of the record, its lead ahead of it: the words of its type, quoted where they need it, one space between them
 std::string Statement(Record const &record);
+// the same with the line ends of the statement as it was written (Make()): each the place of the word it follows, from 0, once for
+// each line end; where the lines matter (a stored scenario, whose trainsets and marks the starters find by their lines)
+std::string Statement(Record const &record, std::span<std::uint32_t const> lineEnds);
+// whether the line ends of a statement (Statement()) are in their order, as Make() gives them; a stored file or a stored scenario with
+// them otherwise is broken
+bool LineEndsFit(std::span<std::uint32_t const> lineEnds);
+// the word as a statement has it: quoted where the parser would split it or take a part of it for a comment
+std::string Quoted(std::string_view word);
+
+// the words of a statement as the parser gives them, the case kept, each with the text ahead of it (white space and comments), and the
+// text after the last one: false where the parser puts its words elsewhere than the scan finds them
+struct Spelling {
+	std::vector<std::string> words;
+	std::vector<std::string> gaps;
+	std::string tail;
+};
+// Breaks: those of the words, as writtenWords() and the game's reader of the statement split them
+bool Spell(std::string_view statement, Spelling &result, char const *breaks = "\n\r\t ;");
 
 // the record of a statement (its text from its first word to past its last, the lead given apart): the empty string on success, the
 // reason why it stays text otherwise. the statement made again of the fields is read by the game's own parser (the checker of its
@@ -265,8 +301,12 @@ std::string Statement(Record const &record);
 // word as written goes into the lead as a comment too; Replaced, where given, gets each as written, with what the record writes. Such
 // a word is one Canonical of the type makes the same as the record's, a number or end, for any type; never *, none or an empty word,
 // nor a number
+// LineEnds: given, the line ends inside the statement, which Statement() puts back, so that the lead and the statement have the lines
+// they had (a comment moved into the lead brings its own); a comment on a line of the words, whose line end isn't there to take, then
+// keeps the statement text
 std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr,
-                 std::vector<std::string> *dropped = nullptr, std::vector<std::pair<std::string, std::string>> *replaced = nullptr);
+                 std::vector<std::string> *dropped = nullptr, std::vector<std::pair<std::string, std::string>> *replaced = nullptr,
+                 std::vector<std::uint32_t> *lineEnds = nullptr);
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
@@ -291,16 +331,29 @@ struct Piece {
 	std::string text;
 	std::optional<world_source_prefab::Instance> instance;
 	std::optional<Record> record;
+	// of a record: the line ends inside its statement as written (Make()), which Text() puts back; the region files don't keep them
+	std::vector<std::uint32_t> lineEnds{};
 	friend bool operator==(Piece const &, Piece const &) = default;
 };
 // the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,
 // world_source_prefab::Maker()), the statements of the types of records as records (Making()), the rest as text. counted into the census
 // File: the file of the map the text is from, for the notes of the census
 std::vector<Piece> Pieces(std::string_view text, std::string_view file = {});
+// how far a text given to RecordPieces() reaches: a part of its file, which more of it follows (a text between the packages of a stored
+// scenario), or to the end of its file, where an include directive may end without its end word, which the parser reads to the end of
+// the file (cParser::readParameters()): it is made a record with its end word
+enum class TextEnd : std::uint8_t { part, file };
+// where a text given to RecordPieces() begins: in its file after more of it (a package, a directive of a template), maybe in the middle
+// of a line, or at the start of its file
+enum class TextStart : std::uint8_t { part, file };
 // the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
-// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
-std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {});
-// the same, with where each piece is in the text (Places, one a piece, in their order): of a record from the start of its lead to past
+// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
+// which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
+// after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
+// file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
+std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
+// the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
+// their order): of a record from the start of its lead to past
 // the last word of its statement, so that an editor of the text finds its statements as the scan found them
 std::vector<Piece> RecordPieces(std::string_view text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view file = {});
 // the text of the pieces, one after another: what the parser reads
@@ -323,5 +376,8 @@ struct Census {
 	std::size_t replaced{0};
 };
 Census TakeCensus();
+// a census taken counted again, to that since: what is made apart (the templates, world_source_prefab_records::ToRecords()) is counted
+// apart without losing what was counted before
+void AddToCensus(Census const &taken);
 
 } // namespace world_source_record

@@ -11,14 +11,23 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagecommands.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <fstream>
+#include <iterator>
+#include <ranges>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include "tools/package/packagedocument.h"
+#include "utilities/parser.h"
 #include "world/worldsource.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourcerecord.h"
 
 namespace package_tool {
 
@@ -151,6 +160,54 @@ int listEvents(std::vector<std::string> const &arguments, std::ostream &out, std
 	return 0;
 }
 
+// the kinds of the files of the sceneries which hold statements the game reads; the .mat, .fiz, .mmd and the .txt timetables stay text
+constexpr std::array<std::string_view, 5> statementKinds{".scn", ".scm", ".ctr", ".inc", ".txtf"};
+
+// the words the parser reads in the text
+std::size_t parsedWords(std::string const &text) {
+	cParser parser{text, cParser::buffer_TEXT};
+	parser.expandIncludes = false;
+	std::size_t count{0};
+	while (false == parser.getToken<std::string>(false).empty())
+		++count;
+	return count;
+}
+
+// the file into the census of its kind
+void countFile(fs::path const &path, KindCensus &kind) {
+	std::ifstream file{path, std::ios_base::binary};
+	std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::RecordPieces(text, PathText(path), world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	++kind.files;
+	for (auto const &piece : pieces) {
+		if (piece.record.has_value())
+			++kind.records;
+		else
+			kind.words += parsedWords(piece.text);
+	}
+	for (auto const &[statement, count] : census.untyped)
+		kind.left[statement] += count;
+	for (auto const &[reason, count] : census.kept)
+		kind.left[reason] += count;
+	if (std::ranges::count(world_source_record::Text(pieces), '\n') != std::ranges::count(text, '\n'))
+		++kind.lines;
+}
+
+// the census of the files of the statements of the folder and its folders, the text left in them: the exit code 0 where there is none
+int censusCommand(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2)
+		return usage(errors);
+	auto const folder{PathOf(arguments[1])};
+	if (std::error_code error; false == fs::is_directory(folder, error))
+		return fail(errors, std::format("\"{}\" isn't a folder", PathText(folder)));
+	auto const census{CountText(folder)};
+	out << CensusText(census);
+	return std::ranges::all_of(census, [](auto const &kind) { return kind.second.words == 0 && kind.second.lines == 0; }) ? 0 : 1;
+}
+
 int convertCommand(std::vector<std::string> arguments, bool const binary, std::ostream &out, std::ostream &errors) {
 	auto const force{std::erase(arguments, std::string{"--force"}) > 0};
 	if (arguments.size() != 3)
@@ -183,6 +240,40 @@ std::string PackPackage(fs::path const &text, fs::path const &out, bool const fo
 	return convert(text, out, true, force);
 }
 
+TextCensus CountText(fs::path const &folder) {
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	TextCensus census;
+	std::error_code error;
+	fs::recursive_directory_iterator entry{folder, fs::directory_options::skip_permission_denied, error};
+	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+		if (false == entry->is_regular_file(error))
+			continue;
+		auto extension{PathText(entry->path().extension())};
+		std::ranges::transform(extension, extension.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+		if (std::ranges::find(statementKinds, extension) != statementKinds.end())
+			countFile(entry->path(), census[extension]);
+	}
+	return census;
+}
+
+std::string CensusText(TextCensus const &census) {
+	std::string text{"kind\tfiles\trecords\twords left as text\tfiles whose lines differ\n"};
+	std::size_t words{0};
+	for (auto const &[kind, counts] : census) {
+		text += std::format("{}\t{}\t{}\t{}\t{}\n", kind, counts.files, counts.records, counts.words, counts.lines);
+		std::vector<std::pair<std::size_t, std::string_view>> left;
+		for (auto const &[statement, count] : counts.left)
+			left.emplace_back(count, statement);
+		std::ranges::sort(left, std::ranges::greater{});
+		for (auto const &[count, statement] : left)
+			text += std::format("\t{}\t{}\n", count, statement);
+		words += counts.words;
+	}
+	text += std::format("words left as text: {}\n", words);
+	return text;
+}
+
 std::string HelpText() {
 	return "eu07-package: shows and edits the files of the source of the world format of MaSzyna (.eu07; docs/world-format-eu07.md, section 13)\n"
 	       "\n"
@@ -198,6 +289,9 @@ std::string HelpText() {
 	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out, a new or\n"
 	       "                                     an empty one (--force: one which isn't, copied to <out>.previous first)\n"
 	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
+	       "  eu07-package census <folder>       what the records leave as text in the files of the sceneries of the folder and its folders\n"
+	       "                                     (.scn, .scm, .ctr, .inc, .txtf), by kind: the words left and the statements they are in;\n"
+	       "                                     the exit code 0 where none is left\n"
 	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
 	       "  eu07-package --unregister          takes that back\n"
 	       "  eu07-package --help                this text\n"
@@ -224,6 +318,8 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 		return listEvents(arguments, out, errors);
 	if (command == "unpack" || command == "pack")
 		return convertCommand(arguments, command == "pack", out, errors);
+	if (command == "census")
+		return censusCommand(arguments, out, errors);
 	if (command == "--register" || command == "--unregister") {
 		if (auto const failure{command == "--register" ? RegisterAssociation(program) : UnregisterAssociation()}; false == failure.empty())
 			return fail(errors, failure);

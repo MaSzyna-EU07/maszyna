@@ -5,6 +5,7 @@
 #include "world/scenarioindex.h"
 
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <string>
@@ -12,7 +13,8 @@
 #include <vector>
 
 // the index of a scenario for the starters (world/scenarioindex.h): the trainsets of the scenario and of the files it includes with
-// trainsets, as the built-in launcher reads them, the text of those files, and the files the packages of its maps hold
+// trainsets, as the built-in launcher reads them, and the files the packages of its maps hold; the text of those files put back from
+// them for a starter
 
 namespace {
 
@@ -116,11 +118,6 @@ TEST_CASE("the index of a scenario lists its trainsets and those of the files it
 	CHECK(index.scenario == "test.scn");
 	// the files the packages hold, once each, in order
 	CHECK(index.held == std::vector<std::string>{"maps/consists.scm", "maps/track.scm"});
-	// the files of consists, whole, each once, as the scenario names them; not the one gone, nor those with no trainset
-	REQUIRE(index.texts.size() == 1);
-	CHECK(index.texts[0].file == "maps/consists.scm");
-	CHECK(index.texts[0].bytes == consists);
-
 	// the scenario's own trainset first, then those of the file of consists
 	REQUIRE(index.trainsets.size() == 3);
 	auto const &own{index.trainsets[0]};
@@ -147,18 +144,28 @@ TEST_CASE("the index of a scenario lists its trainsets and those of the files it
 	CHECK(index.trainsets[2].offset == -3.f);
 	CHECK(index.trainsets[2].vehicles.empty());
 
-	// the marks and the statements of the scenario file, as written
+	// the marks of the scenario file, as written
 	REQUIRE(index.marks.size() == 8);
 	CHECK(index.marks[0] == scenario_index::Mark{1, "n Test scenario"});
 	CHECK(index.marks[6] == scenario_index::Mark{7, "a"});
 	CHECK(index.marks[7] == scenario_index::Mark{16, "o The train of the player"});
-	CHECK(index.statements == std::vector<scenario_index::Statement>{{8, "time 10:30 06:00 16:30 endtime"},
-	                                                                  {9, "atmo 0.6 0.7 0.7 1000 3000 0.7 0.7 0.6 -1.2 endatmo"},
-	                                                                  {10, "config movelight 172 scenario.weather.temperature 26 endconfig"}});
 
 	// read back from its text, the same
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Parse(scenario_index::Text(index), read).empty());
+	CHECK(read == index);
+	CHECK(scenario_index::Text(index).find("statement\t") == std::string::npos);
+	CHECK(scenario_index::Text(index).find("text\t") == std::string::npos);
+
+	// a starter's text: the statements of the scenario file as written, and the files of consists whole, each once, as the scenario
+	// names them, put back from the files; not those with no trainset. read back, the same index
+	auto const starter{scenario_index::StarterText(index, readFile)};
+	CHECK(starter.find("statement\t8\ttime 10:30 06:00 16:30 endtime\n"
+	                   "statement\t9\tatmo 0.6 0.7 0.7 1000 3000 0.7 0.7 0.6 -1.2 endatmo\n"
+	                   "statement\t10\tconfig movelight 172 scenario.weather.temperature 26 endconfig\n") != std::string::npos);
+	CHECK(starter.ends_with(std::format("text\tmaps/consists.scm\t{}\n{}\n", consists.size(), consists)));
+	CHECK(starter.find("text\t") == starter.rfind("text\t"));
+	REQUIRE(scenario_index::Parse(starter, read).empty());
 	CHECK(read == index);
 }
 
@@ -189,16 +196,35 @@ TEST_CASE("the launcher reads of a file what the index holds of it") {
 	checkScanned(scanner.scenarios[0].trainsets, std::vector<scenario_index::Trainset>(index.trainsets.begin() + 1, index.trainsets.end()));
 }
 
-TEST_CASE("a file of consists that isn't there keeps its text from the index written before") {
+TEST_CASE("a file of consists that isn't there keeps its trainsets from the index written before") {
+	// the index written while the file was there, which the scenario named otherwise then
+	auto const withGone{[](std::string const &name, std::string &bytes) {
+		if (name != "MAPS/Gone.scm")
+			return readFile(name, bytes);
+		bytes = gone;
+		return true;
+	}};
+	std::string renamed{scenario};
+	renamed.replace(renamed.find("maps/gone.scm"), 13, "MAPS\\Gone.scm");
+	auto const before{[&withGone, &renamed](std::string const &name, std::string &bytes) {
+		if (name != "test.scn")
+			return withGone(name, bytes);
+		bytes = renamed;
+		return true;
+	}};
 	scenario_index::Index earlier;
-	earlier.texts.emplace_back("MAPS\\Gone.scm", gone);
+	REQUIRE(scenario_index::Make("test.scn", before, {}, nullptr, earlier).empty());
+	REQUIRE(earlier.trainsets.size() == 4);
+	CHECK(earlier.trainsets[3].file == "MAPS\\Gone.scm");
+
 	scenario_index::Index index;
 	REQUIRE(scenario_index::Make("test.scn", readFile, {}, &earlier, index).empty());
-	REQUIRE(index.texts.size() == 2);
-	CHECK(index.texts[1] == scenario_index::FileText{"maps/gone.scm", gone});
 	REQUIRE(index.trainsets.size() == 4);
 	CHECK(index.trainsets[3].file == "maps/gone.scm");
 	CHECK(index.trainsets[3].name == "gone1");
+	CHECK(index.trainsets[3].vehicles == earlier.trainsets[3].vehicles);
+	// a starter gets no text of it, which can't be read
+	CHECK(scenario_index::StarterText(index, readFile).find("text\tmaps/gone.scm") == std::string::npos);
 
 	// with no scenario file, no index
 	scenario_index::Index none;

@@ -344,6 +344,9 @@ private:
 	// of a stored file: its name and bytes; of a definition of a prefab: its template; of the index and a text: its bytes
 	std::string m_storedName;
 	std::string m_bytes;
+	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
+	// the edited text
+	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
 	std::string m_fileBytes;

@@ -11,6 +11,7 @@
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcetracks.h"
+#include "world_source_records.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -27,36 +28,8 @@ using world_source_tracks::RailProfileType;
 using world_source_tracks::TractionType;
 using world_source_tracks::TrackType;
 
-world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
-	INFO(Statement);
-	INFO(failure);
-	REQUIRE(failure.empty());
-	auto const checked{world_source_record::Check(record)};
-	INFO(checked);
-	CHECK(checked.empty());
-	auto const again{world_source_record::Statement(record)};
-	INFO(again);
-	world_source_record::Record remade;
-	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
-	CHECK(remade == record);
-	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, record);
-	world_source_binary::FieldReader reader{fields.Bytes()};
-	world_source_record::Record read;
-	REQUIRE(world_source_record::Read(reader, read).empty());
-	CHECK(reader.Done());
-	CHECK(read == record);
-	return record;
-}
-
-std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	return world_source_record::Make(Type, Statement, "", record);
-}
+using test::made;
+using test::refused;
 
 std::string const path{"0 0 0 0 0 0 0 0 0 0 0 100 0 0 0"};
 std::string const curve{"10.5 1.25 -3 2.5 0 0 33.3 0 0 -33.3 20 1.5 97 0 300"};
@@ -92,6 +65,27 @@ TEST_CASE("a track record keeps the case, the numbers by their values, and leave
 	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
 	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
 	                                                       path + " velocity 60 endtrack"));
+	// where the line ends are kept (a stored file, a stored scenario), a word left out on a line of its own takes no line with it: the
+	// statements after it stay on their lines
+	world_source_record::MakeRecords(true);
+	for (auto const &text : {"node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                             "\nstrange\nvelocity 060 endtrack\nFirstInit\n",
+	                         std::string{"atmo 0 0 0 500 3000 0.5 0.5 0.5 0.3\nextra\nendatmo\nFirstInit\n"}}) {
+		CAPTURE(text);
+		auto const pieces{world_source_record::RecordPieces(text, {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+		REQUIRE(pieces.front().record.has_value());
+		auto const again{world_source_record::Text(pieces)};
+		CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
+		CHECK(again.ends_with("\nendatmo\nFirstInit\n") == text.ends_with("\nendatmo\nFirstInit\n"));
+		CHECK(again.ends_with("\nvelocity 60 endtrack\nFirstInit\n") == text.ends_with("endtrack\nFirstInit\n"));
+	}
+	// the note of a word left out, on the line of the statement, ends at */: a word which holds it keeps the statement text there
+	auto const ended{world_source_record::RecordPieces("node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                                                       "\nx*/\nvelocity 060 endtrack\n",
+	                                                   {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+	CHECK_FALSE(ended.front().record.has_value());
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
 	// an invisible track keeps its look out, whatever the word other than vis was
 	auto const hidden{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat invis " + path + " endtrack")};
 	CHECK(world_source_record::Statement(hidden).find(" unvis ") != std::string::npos);
@@ -269,22 +263,7 @@ TEST_CASE("a profile of the rails is read from its text as before, and its file 
 TEST_CASE("a record of a profile of the rails in a region file is refused, its statement being bare numbers") {
 	test::scratch_folder const folder{"world_source_rail_profile_region"};
 	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
-	world_source::package package;
-	package.file = "map/a.scm";
-	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, cell + "\n", false, "map/a.scm");
-	package.binary = true;
-	world_source_checks::Register();
-	world_source_record::MakeRecords(true);
-	auto const written{world_source::write(folder.path("package"), package)};
-	world_source_record::MakeRecords(false);
-	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(written.empty());
-	std::string packed;
-	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
-	std::string fields;
-	std::uint32_t version{0};
-	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
+	auto region{test::written_region(folder, cell + "\n")};
 	// the record of the memory cell swapped for one of a profile
 	auto const bytesOf{[](world_source_record::Record const &Record) {
 		world_source_binary::FieldWriter writer;
@@ -292,11 +271,62 @@ TEST_CASE("a record of a profile of the rails in a region file is refused, its s
 		return std::string{writer.Bytes()};
 	}};
 	auto const cellBytes{bytesOf(made(world_source_events::MemoryCellType(), cell))};
-	auto const at{fields.find(cellBytes)};
+	auto const at{region.fields.find(cellBytes)};
 	REQUIRE(at != std::string::npos);
-	fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
-	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {fields}, version)};
+	region.fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
+	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {region.fields}, region.version)};
 	static_cast<void>(folder.write("package/logic/package.eu07", bytes));
 	std::string text;
 	CHECK(world_source::read(folder.path("package"), text).find("a record of rail profile, which is no statement") != std::string::npos);
+}
+
+TEST_CASE("a record of a profile of the rails in a stored scenario is refused too") {
+	test::scratch_folder const folder{"world_source_rail_profile_scenario"};
+	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts, world_source::StoredRecords::made)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields, &version).empty());
+	auto const bytesOf{[](world_source_record::Record const &Record) {
+		world_source_binary::FieldWriter writer;
+		world_source_record::Write(writer, Record);
+		return std::string{writer.Bytes()};
+	}};
+	auto const profileBytes{bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5"))};
+	std::string text;
+	REQUIRE(world_source::ReadStoredFile(stored, text));
+	// the parts written again, the record of the memory cell swapped for one of a profile
+	world_source_binary::FieldReader reader{fields};
+	world_source_binary::FieldWriter again;
+	again.Text(reader.Text());
+	auto const count{reader.U64()};
+	again.U64(count);
+	// the record of the memory cell, the last record part (2): one of a profile in its place, with no line ends
+	std::vector<std::pair<std::uint8_t, std::string>> parts;
+	for (std::uint64_t index = 0; index < count; ++index) {
+		auto const kind{reader.U8()};
+		parts.emplace_back(kind, reader.Text());
+	}
+	REQUIRE(std::ranges::count_if(parts, [](auto const &Part) { return Part.first == 2; }) == 2);
+	auto const last{std::ranges::find_if(parts.rbegin(), parts.rend(), [](auto const &Part) { return Part.first == 2; })};
+	world_source_binary::FieldWriter value;
+	value.Bytes() = profileBytes;
+	value.U32(0);
+	last->second = value.Bytes();
+	for (auto const &[kind, value] : parts) {
+		again.U8(kind);
+		again.Text(value);
+	}
+	REQUIRE(reader.Done());
+	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));
+	CHECK_FALSE(world_source::ReadStoredFile(stored, text));
 }

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <exception>
 #include <format>
+#include <fstream>
 #include <memory>
 #include <thread>
 
@@ -98,6 +99,20 @@ bool IsBinary(std::string_view const bytes) {
 
 bool IsKind(std::string_view const bytes, std::uint32_t const type) {
 	return bytes.size() >= 8 && true == IsBinary(bytes) && get(bytes, 4, 4) == type;
+}
+
+std::optional<std::uint32_t> HeaderVersion(std::string_view const bytes, std::uint32_t const type) {
+	if (bytes.size() < 12 || false == IsKind(bytes, type))
+		return std::nullopt;
+	return static_cast<std::uint32_t>(get(bytes, 8, 4));
+}
+
+std::optional<std::uint32_t> FileHeaderVersion(std::filesystem::path const &file, std::uint32_t const type) {
+	std::ifstream input{file, std::ios_base::binary};
+	std::string header(header_size, '\0');
+	if (false == input.read(header.data(), static_cast<std::streamsize>(header.size())).good())
+		return std::nullopt;
+	return HeaderVersion(header, type);
 }
 
 std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &parts, std::uint32_t const fileVersion) {
