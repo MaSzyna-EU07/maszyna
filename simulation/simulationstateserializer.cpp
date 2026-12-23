@@ -1613,8 +1613,22 @@ add_model_referrers( name_set &Referred ) {
     }
 }
 
+// whether a file the load depends on can hold a word of the scenery: not a model, nor the terrain, nor one that isn't there (an
+// include not found, the forms of a model besides the one it's made of)
+bool
+scenery_text_file( std::string const &Name ) {
+
+    auto const extension { ToLower( std::filesystem::path { Name }.extension().string() ) };
+    constexpr std::array skipped { ".t3d", ".e3d", ".ng3d", ".sbt", ".txtf", ".tch", ".yaml" };
+    if( std::ranges::find( skipped, extension ) != skipped.end() ) {
+        return false;
+    }
+    std::error_code error;
+    return std::filesystem::is_regular_file( FileOnDisk( Name ), error );
+}
+
 // the model instances which would be of the surroundings but for their name go there when nothing refers to the name: nothing of the
-// logic (referred_names(), add_model_referrers()), no other word of the files of the scenario but that of their own statement, and no
+// logic (referred_names(), add_model_referrers()), no other word of the text files of the scenario but that of their own statement, and no
 // Lua script, by the whole name or by a literal it may be built of. a repeated name, or one the files don't hold as it is (made of the
 // parameters of a template), stays with the logic. the name stays in the statement. returns: how many went there
 std::size_t
@@ -1636,6 +1650,9 @@ unreferred_models( deserializer_state &Loading, std::vector<std::string> const &
     }
     std::string bytes;
     for( auto const &file : Files ) {
+        if( false == scenery_text_file( file ) ) {
+            continue;
+        }
         if( false == read_scenery_file( file, bytes ) ) {
             // what can't be read may refer to any of them
             return 0;
@@ -1716,7 +1733,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( unwritten );
         return;
     }
-    if( auto const placed { unreferred_models( Loading, Files ) }; placed > 0 ) {
+    if( false == Loading.namedmodels.empty() ) {
+        auto const placed { unreferred_models( Loading, Files ) };
         WriteLog( std::format( "World source: {} of {} named model instances which nothing refers to go into the surroundings", placed, Loading.namedmodels.size() ) );
     }
     auto const settings { world_source::MapSettings() };
