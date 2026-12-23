@@ -1125,6 +1125,8 @@ set(CORE_SOURCES
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
+# the image of a Python screen, read from the memory of Pillow
+"scripting/pythonimage.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
