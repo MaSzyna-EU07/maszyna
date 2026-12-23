@@ -182,8 +182,8 @@ struct stream_tile {
     std::vector<TAnimModel *> named;
     bool asked { false }; // its file is being read
     bool loaded { false }; // made, being made, or read to be made: what the camera asked for
-    // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here:
-    // its statements stay read, as nothing reads them anew
+    // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here.
+    // its file is read again as the camera comes, as a tile's is: its statements read stay in memory only while it's made
     bool logic { false };
 };
 
@@ -429,9 +429,7 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
         // what was put into the scene now isn't a statement of the scenery file (scene::basic_region::note_insert)
         Region->take_insert();
         if( false == done ) { return; }
-        if( false == tile.logic ) {
-            tile.region.reset();
-        }
+        tile.region.reset();
         tile.run = 0;
         tile.statement = 0;
         tile.counted = 0;
@@ -490,9 +488,7 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
     drop_named( Chunks, tile );
     tile.loaded = false;
     stream.loaded[ Index ] = false;
-    if( false == tile.logic ) {
-        tile.region.reset();
-    }
+    tile.region.reset();
     tile.run = 0;
     tile.statement = 0;
     tile.counted = 0;
@@ -514,11 +510,6 @@ void ask_tile( surroundings_stream &Stream, std::size_t const Index ) {
     auto &tile { Stream.tiles[ Index ] };
     tile.loaded = true;
     Stream.loaded[ Index ] = true;
-    if( tile.logic ) {
-        // read with the scenery: to be made at once
-        Stream.making.push_back( Index );
-        return;
-    }
     tile.asked = true;
     Stream.reader.ask( Index, tile.package, tile.file );
 }
@@ -531,28 +522,18 @@ void make_ring( chunk_state &Chunks, glm::dvec3 const &Camera ) {
     for( auto const index : ask.drop ) {
         drop_stream_tile( Chunks, index );
     }
-    // the regions of the logic are read already: the files of the tiles are read, then made in the order asked
-    std::vector<std::size_t> files;
     for( auto const index : ask.load ) {
         auto &tile { stream.tiles[ index ] };
         tile.loaded = true;
         stream.loaded[ index ] = true;
-        if( false == tile.logic ) {
-            files.push_back( index );
-        }
     }
-    std::vector<std::unique_ptr<world_load::ReadRegion>> read( files.size() );
+    std::vector<std::unique_ptr<world_load::ReadRegion>> read( ask.load.size() );
     worker_pool pool { std::chrono::microseconds { 0 } };
-    pool.run( files.size(), worker_pool::capacity(), [ &stream, &files, &read ]( std::size_t const Index ) {
-        auto const &tile { stream.tiles[ files[ Index ] ] };
+    pool.run( ask.load.size(), worker_pool::capacity(), [ &stream, &ask, &read ]( std::size_t const Index ) {
+        auto const &tile { stream.tiles[ ask.load[ Index ] ] };
         read[ Index ] = world_load::ReadRegionFile( tile.package, tile.file ); } );
     for( std::size_t index = 0; index < read.size(); ++index ) {
-        accept_read( stream, files[ index ], std::move( read[ index ] ) );
-    }
-    for( auto const index : ask.load ) {
-        if( stream.tiles[ index ].logic ) {
-            stream.making.push_back( index );
-        }
+        accept_read( stream, ask.load[ index ], std::move( read[ index ] ) );
     }
     // the files asked before, of the tiles the camera still wants
     stream.reader.finish();
@@ -582,7 +563,7 @@ void update_stream( chunk_state &Chunks ) {
         drop_stream_tile( Chunks, index );
     }
     for( auto const index : ask.load ) {
-        if( false == stream.tiles[ index ].logic && stream.reader.pending() >= reads_asked ) { continue; }
+        if( stream.reader.pending() >= reads_asked ) { break; }
         ask_tile( stream, index );
     }
     auto const now { std::chrono::steady_clock::now() };
@@ -700,7 +681,6 @@ void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
         unit.package = region->package;
         unit.file = region->file;
         unit.logic = true;
-        unit.region = std::move( region );
         stream.middles.push_back( ofplane ? world_geometry::to_metres( world_geometry::plane_tile_centre( tile ) ) : glm::dvec3 { 0.0 } );
         stream.sides.push_back( ofplane ? logic_side : everywhere_side );
         stream.loaded.push_back( false );

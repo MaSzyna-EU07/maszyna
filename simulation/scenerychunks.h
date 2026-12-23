@@ -65,9 +65,9 @@ void finish_chunks( std::string const &File );
 bool stream_surroundings();
 // the tiles of the surroundings of a package made from its records: Package its folder, Files the names of their files in it
 void add_surroundings( std::string const &Package, std::vector<std::string> const &Files );
-// the regions of the logic of a package made from its records but for what of them only shows (world_load::Part::logic): their
-// statements which only show are made as the camera comes near, with what places them, and the models of the tiles among them let go of
-// as it leaves. the regions with nothing which only shows are let go of now
+// the regions of the logic of a package made from its records but for what of them only shows (world_load::Part::logic): their files
+// are read again as the camera comes near, as those of the tiles are, and their statements which only show made, with what places them;
+// the models of the tiles among them are let go of as it leaves. only their names are kept, of those with anything which only shows
 void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions );
 // once the scenery has loaded: the tiles of the ring around the camera read and made, before the first frame. Serializer makes their
 // statements, now and as the camera moves
