@@ -482,16 +482,16 @@ void editor_mode::sweep_delete(sweep_node &Sweep)
 
 void editor_mode::restore_sweeps(EditorSnapshot &Snapshot)
 {
-	for (auto &entry : Snapshot.sweeps)
+	for (auto &[sweep, definition] : Snapshot.sweeps)
 	{
-		auto current{entry.first->definition()};
-		entry.first->define(entry.second);
-		entry.first->mark_dirty();
+		auto current{sweep->definition()};
+		sweep->define(definition);
+		sweep->mark_dirty();
 		// a line lengthened or laid along another track: its pieces counted anew, so the links keep to them
-		auto const repieced{false == same_pieces(current.pieces, entry.second.pieces)};
-		entry.second = std::move(current);
+		auto const repieced{false == same_pieces(current.pieces, definition.pieces)};
+		definition = std::move(current);
 		if (repieced)
-			sweep_relink(*entry.first);
+			sweep_relink(*sweep);
 	}
 	for (auto *sweep : Snapshot.sweeps_toggled)
 	{
@@ -678,16 +678,16 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		auto const &path{link.track->m_paths[link.path]};
 		entry->second.pieces[link.piece] = link.reversed ? reversed(path) : path;
 	}
-	for (auto &entry : states)
+	for (auto const &[sweep, definition] : states)
 	{
-		if (entry.second == entry.first->definition())
+		if (definition == sweep->definition())
 			continue;
-		entry.first->define(entry.second);
-		entry.first->mark_dirty();
+		sweep->define(definition);
+		sweep->mark_dirty();
 	}
-	for (auto &entry : states)
+	for (auto const &[changedsweep, definition] : states)
 	{
-		auto *sweep{entry.first};
+		auto *sweep{changedsweep};
 		if (false == sweep->bridge())
 			continue;
 		sweep->mark_dirty();
@@ -2553,9 +2553,8 @@ void editor_mode::render_bend_nearby(TTrack const *Track)
 		return;
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", Track != nullptr ? STR_C("Bent models by this track:") : STR_C("Bent models nearby:"));
-	for (auto const &entry : listed)
+	for (auto const &[innerSweep, distance] : listed)
 	{
-		auto *innerSweep{entry.first};
 		ImGui::PushID(innerSweep);
 		if (ImGui::Selectable(format("%s  %s, %.0f m", innerSweep->name().c_str(), innerSweep->definition().model.c_str(), innerSweep->end() - innerSweep->start()).c_str(), false))
 		{

@@ -286,22 +286,22 @@ void itemproperties_panel::update(scene::basic_node *Node)
 		                                                                                         {"ev1", &subnode->m_events1}, {"ev1all", &subnode->m_events1all},
 		                                                                                         {"ev2", &subnode->m_events2}, {"ev2all", &subnode->m_events2all}};
 
-		for (auto const &eventsequence : eventsequences)
+		for (auto const &[eventkey, events] : eventsequences)
 		{
 
-			if (eventsequence.second->empty())
+			if (events->empty())
 			{
 				continue;
 			}
 
-			textline += (textline.empty() ? "" : "\n") + eventsequence.first + ": [";
-			for (auto const &event : *eventsequence.second)
+			textline += (textline.empty() ? "" : "\n") + eventkey + ": [";
+			for (auto const &[eventname, event] : *events)
 			{
 				if (textline.back() != '[')
 				{
 					textline += ", ";
 				}
-				textline += event.second != nullptr ? data_name_to_utf8(event.second->m_name) : event.first + STR_C(" (missing)");
+				textline += event != nullptr ? data_name_to_utf8(event->m_name) : eventname + STR_C(" (missing)");
 			}
 			textline += "] ";
 		}
@@ -884,21 +884,21 @@ void nodebank_panel::index_previews()
 	m_previewfolder = std::filesystem::is_directory(editor_previews::folder, error);
 	// entries with the same model and skin are numbered in the order of the file, the way the generator numbers them
 	std::set<std::string, std::less<>> taken;
-	for (auto const &entry : m_nodebank)
+	for (auto const &[label, definition] : m_nodebank)
 	{
-		if (entry.second->empty())
+		if (definition->empty())
 		{
 			continue;
 		}
-		auto const path{editor_previews::entry_preview_path(*entry.second)};
+		auto const path{editor_previews::entry_preview_path(*definition)};
 		if (path.empty())
 		{
 			continue;
 		}
 		auto const name{editor_previews::variant(path, taken)};
 		taken.insert(name);
-		m_previewpaths[entry.second.get()] = name + ".png";
-		m_templatepreviews.try_emplace(*entry.second, name + ".png");
+		m_previewpaths[definition.get()] = name + ".png";
+		m_templatepreviews.try_emplace(*definition, name + ".png");
 	}
 }
 
@@ -1498,9 +1498,9 @@ std::vector<std::string const *> nodebank_panel::set_entries(model_set_ref const
 		// the templates grouped as group_names() lists the groups: a header opens the next group
 		int group{0};
 		bool started{false};
-		for (auto const &entry : m_nodebank)
+		for (auto const &[label, definition] : m_nodebank)
 		{
-			if (entry.second->empty())
+			if (definition->empty())
 			{
 				if (started)
 					++group;
@@ -1509,7 +1509,7 @@ std::vector<std::string const *> nodebank_panel::set_entries(model_set_ref const
 			}
 			started = true;
 			if (group == Ref.id)
-				entries.push_back(entry.second.get());
+				entries.push_back(definition.get());
 			else if (group > Ref.id)
 				break;
 		}
@@ -1801,10 +1801,10 @@ bool nodebank_panel::node_selected() const
 std::vector<std::string> nodebank_panel::group_names() const
 {
 	std::vector<std::string> names;
-	for (auto const &entry : m_nodebank)
+	for (auto const &[label, definition] : m_nodebank)
 	{
-		if (entry.second->empty())
-			names.emplace_back(entry.first);
+		if (definition->empty())
+			names.emplace_back(label);
 		else if (names.empty())
 			names.emplace_back(STR_C("(ungrouped)")); // templates listed before the first header
 	}
@@ -1908,9 +1908,9 @@ std::pair<char const *, scene::layer_item> const layer_itemlabels[] = {{"models"
 std::string layer_content(scene::basic_layer const &Layer)
 {
 	std::string content;
-	for (auto const &itemlabel : layer_itemlabels)
+	for (auto const &[itemname, itemkind] : layer_itemlabels)
 	{
-		auto const count{Layer.items[static_cast<std::size_t>(itemlabel.second)]};
+		auto const count{Layer.items[static_cast<std::size_t>(itemkind)]};
 		if (count > 0)
 		{
 			content += (content.empty() ? "" : "\n") + std::string{STR_C(itemlabel.first)} + ": " + std::to_string(count);

@@ -1414,8 +1414,8 @@ bool editor_mode::road_lead::junctions_shared() const
 		return std::ranges::any_of(Branch.changes, [Road](std::pair<road_node *, road_node::state> const &Change) { return Change.first == Road; }) ||
 		       std::ranges::find(Branch.removed, Road) != Branch.removed.end();
 	};
-	for (auto const &change : plan.start.changes)
-		shared = shared || touches(plan.end, change.first);
+	for (auto const &[road, state] : plan.start.changes)
+		shared = shared || touches(plan.end, road);
 	for (auto const *road : plan.start.removed)
 		shared = shared || touches(plan.end, road);
 	return shared;
@@ -2141,9 +2141,9 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 		arm.bank.set = true;
 		for (int end = 0; end < 2; ++end)
 		{
-			auto const reach{bank_reach(edges[end], outwards[end])};
-			arm.bank.width[end] = reach.first;
-			arm.bank.drop[end] = reach.second;
+			auto const [width, drop]{bank_reach(edges[end], outwards[end])};
+			arm.bank.width[end] = width;
+			arm.bank.drop[end] = drop;
 		}
 	}
 	junction_apply(Junction, state);
@@ -2173,10 +2173,10 @@ void editor_mode::road_bank_side(road_node::state &State, int const Side) const
 		auto edge{State.point(t) + across * (0.5 * State.span(t) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
 		if (sided && data.type == road_node::side_type::sidewalk)
 			edge.y += State.kerbheight;
-		auto const reach{bank_reach(edge, across)};
+		auto const [width, drop]{bank_reach(edge, across)};
 		State.banks[Side].set = true;
-		State.banks[Side].width[end] = reach.first;
-		State.banks[Side].drop[end] = reach.second;
+		State.banks[Side].width[end] = width;
+		State.banks[Side].drop[end] = drop;
 	}
 }
 
@@ -2205,8 +2205,8 @@ void editor_mode::road_bank_to_ground()
 		changes.emplace_back(road, state);
 	}
 	editor_road::record record;
-	for (auto const &change : changes)
-		record.roads.emplace_back(change.first, change.first->definition());
+	for (auto const &[road, state] : changes)
+		record.roads.emplace_back(road, road->definition());
 	editor_road::apply(changes);
 	push_road_snapshot(std::move(record));
 	road_select(tool.selected);
@@ -2304,30 +2304,30 @@ bool editor_mode::road_points_apply(std::vector<std::pair<road_node *, road_node
 	}
 	editor_road::record record;
 	std::string reason;
-	for (auto const &change : Changes)
+	for (auto const &[road, state] : Changes)
 	{
-		if (false == editor_road::can_edit(*change.first, &reason))
+		if (false == editor_road::can_edit(*road, &reason))
 		{
-			tool.status = cannot_change(change.first->name(), reason);
+			tool.status = cannot_change(road->name(), reason);
 			return false;
 		}
-		record.roads.emplace_back(change.first, change.first->definition());
+		record.roads.emplace_back(road, road->definition());
 	}
-	for (auto const &change : Junctions)
+	for (auto const &[junction, state] : Junctions)
 	{
-		if (false == editor_road::can_edit(*change.first, &reason))
+		if (false == editor_road::can_edit(*junction, &reason))
 		{
-			tool.status = cannot_change(change.first->name(), reason);
+			tool.status = cannot_change(junction->name(), reason);
 			return false;
 		}
-		record.junctions.emplace_back(change.first, change.first->definition());
+		record.junctions.emplace_back(junction, junction->definition());
 	}
 	editor_road::apply(Changes);
 	editor_road::apply(Junctions);
 	// junctions the changed pieces lead to are made for the roads as they are now
 	std::string notes;
-	for (auto const &change : Changes)
-		editor_road::settle(*change.first, record, notes);
+	for (auto const &[road, state] : Changes)
+		editor_road::settle(*road, record, notes);
 	push_road_snapshot(std::move(record));
 	tool.status = format(STR_C("Pieces changed: %d, Ctrl+Z takes it back"), static_cast<int>(Changes.size()));
 	if (false == notes.empty())
@@ -2357,15 +2357,15 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 	std::vector<std::pair<junction_node *, junction_node::state>> junctions;
 	for (std::size_t index = 0; index < tool.points.size(); ++index)
 	{
-		for (auto const &arm : editor_road::arms_at(tool.points[index]))
+		for (auto const &[junction, arm] : editor_road::arms_at(tool.points[index]))
 		{
-			auto entry{std::ranges::find_if(junctions, [&arm](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == arm.first; })};
+			auto entry{std::ranges::find_if(junctions, [wanted = junction](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == wanted; })};
 			if (entry == junctions.end())
 			{
-				junctions.emplace_back(arm.first, arm.first->definition());
+				junctions.emplace_back(junction, junction->definition());
 				entry = std::prev(junctions.end());
 			}
-			entry->second.arms[arm.second].position.y = Heights[index];
+			entry->second.arms[arm].position.y = Heights[index];
 		}
 	}
 	if (false == road_points_apply(changes, junctions))
@@ -2493,8 +2493,8 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 
 	// what the roads are like now is what the opposite operation brings back
 	EditorSnapshot current{Snapshot};
-	for (auto &entry : current.roads.roads)
-		entry.second = entry.first->definition();
+	for (auto &[entryFirst, entrySecond] : current.roads.roads)
+		entrySecond = entryFirst->definition();
 	for (auto &[entryFirst, entrySecond] : current.roads.junctions)
 		entrySecond = entryFirst->definition();
 	for (auto &[entryFirst, entrySecond] : current.roads.points)
@@ -3986,8 +3986,8 @@ void editor_mode::road_overlay::draw_dragging() const
 	auto const target{drag_target(tool.dragfrom, tool.mouse)};
 	if (glm::distance(target, tool.dragfrom) >= kDragMinimum)
 	{
-		for (auto const &change : drag_changes(tool.dragfrom, target))
-			drawpath(change.second.axis, kSelectedColor, 2.5f, is_curved(change.second.axis) ? 24 : 1);
+		for (auto const &[road, state] : drag_changes(tool.dragfrom, target))
+			drawpath(state.axis, kSelectedColor, 2.5f, is_curved(state.axis) ? 24 : 1);
 		drawpoint(target, kSelectedColor, 6.0f, true);
 		drawpoint(target, kSelectedColor, 11.0f, false);
 	}

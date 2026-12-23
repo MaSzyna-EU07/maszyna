@@ -321,15 +321,15 @@ bool joints_tool::joints_model()
 		else if (std::abs(differences[i]) > std::abs(differences[found->second]))
 			found->second = i;
 	}
-	for (auto const &entry : worst)
+	for (auto const &[path, index] : worst)
 	{
-		auto const &place{state.places[entry.second]};
+		auto const &place{state.places[index]};
 		joint_issue issue;
 		issue.type = kind::model;
 		issue.track = place.track;
 		issue.point = {place.path, editor_track::point_kind::start};
 		issue.position = place.position;
-		issue.value = differences[entry.second];
+		issue.value = differences[index];
 		state.issues.push_back(issue);
 	}
 	state.places.clear();
@@ -477,9 +477,9 @@ void joints_tool::live_update()
 		checked.insert(track);
 		for (auto const &path : track->m_paths)
 			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				for (auto const &connection : editor_track::connected_points(*track, path.points[index]))
-					if (rail(*connection.first))
-						checked.insert(connection.first);
+				for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(*track, path.points[index]))
+					if (rail(*neighbour))
+						checked.insert(neighbour);
 	}
 	live.pending.clear();
 	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });

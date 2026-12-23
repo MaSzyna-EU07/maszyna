@@ -180,8 +180,8 @@ void lay_all_sleepers()
 			parts += instances.size();
 	}
 	auto slowest{0.0};
-	for (auto const &sectiontime : sectiontimes)
-		slowest = std::max(slowest, sectiontime.second);
+	for (auto const &[section, sectiontime] : sectiontimes)
+		slowest = std::max(slowest, sectiontime);
 	WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
 	    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
 }

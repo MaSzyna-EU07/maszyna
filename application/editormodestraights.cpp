@@ -778,8 +778,8 @@ void editor_mode::drag_straight_to(glm::dvec3 const &handled)
 		update_curve_fit(state.preview_start, state.preview_end);
 		return;
 	}
-	for (auto const &entry : state.drag_states)
-		editor_track::apply(*entry.first, entry.second);
+	for (auto const &[track, before] : state.drag_states)
+		editor_track::apply(*track, before);
 	editor_track::move_straights(state.drag_lines, ends);
 	m_track_dirty = true;
 	commit_track_drag(false);
@@ -1039,10 +1039,10 @@ struct reshaped_straight
 	{
 		for (auto *track : splitcreated)
 			editor_track::retire(*track);
-		for (auto const &entry : splitstates)
+		for (auto const &[track, before] : splitstates)
 		{
-			editor_track::apply(*entry.first, entry.second);
-			editor_track::commit({entry.first});
+			editor_track::apply(*track, before);
+			editor_track::commit({track});
 		}
 	}
 
@@ -1144,8 +1144,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	{
 		if (false == m_route.chain.switches.empty())
 			m_route.error = STR_C("The curve would run through a switch");
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
 		editor_track::commit(tracks);
 		reshaped.undo_split();
 		state.status = refused(m_route.error);
@@ -1155,8 +1155,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	route_update();
 	if (false == m_route.result.valid)
 	{
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
+		for (auto const &[track, before] : states)
+			editor_track::apply(*track, before);
 		editor_track::commit(tracks);
 		reshaped.undo_split();
 		state.status = refused(m_route.result.errors.empty() ? STR_C("The curve can't be fitted") : m_route.result.errors.front());
@@ -1180,8 +1180,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	created.insert(created.begin(), reshaped.splitcreated.begin(), reshaped.splitcreated.end());
 	{
 		auto changed{created};
-		for (auto const &entry : states)
-			changed.push_back(entry.first);
+		for (auto const &[track, before] : states)
+			changed.push_back(track);
 		digitize_drawn(changed);
 	}
 	push_track_snapshot(std::move(states), std::move(created));
