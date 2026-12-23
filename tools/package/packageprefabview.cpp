@@ -159,8 +159,8 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 		return;
 	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
 	static_cast<void>(ShowBody(*m_instanceBody));
-	if (m_values.size() < info.definition->parameters)
-		m_values.resize(info.definition->parameters);
+	if (m_values.size() < info.parameters.size())
+		m_values.resize(info.parameters.size());
 }
 
 void PrefabView::Select(Document const &document, std::string_view const file) {

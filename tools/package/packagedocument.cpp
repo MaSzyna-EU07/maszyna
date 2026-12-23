@@ -608,6 +608,8 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	// a package of records keeps the directives it stands for as records too: no text of them to show
 	if (false == HoldsRecords())
 		m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
+	// the definitions its instance records name, not those of a package read before (world_source_prefab::Noted(), one for the process)
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(folder), m_package)}; false == failure.empty()) {
 		m_problem = std::format("the package can't be read whole: {}", failure);
 		m_readOnly = m_problem;
@@ -1001,6 +1003,8 @@ std::string Document::changedOnDisk() const {
 	if (m_kind != FileKind::package)
 		return bytesIfThere(m_path) == m_fileBytes ? std::string{} : std::string{changed};
 	world_source::package current;
+	// read right before the save, which names the definitions noted by this read
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
 	// what the pieces read are made of, not the text they give

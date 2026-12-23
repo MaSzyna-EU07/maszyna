@@ -26855,8 +26855,8 @@ msgid "The object can't be deleted: {}"
 msgstr "Nie można usunąć obiektu: {}"
 
 msgctxt "eu07-package"
-msgid "The object is deleted, not saved yet (Ctrl+S)."
-msgstr "Usunięto obiekt, jeszcze nie zapisano (Ctrl+S)."
+msgid "The object is deleted with the comments ahead of it, not saved yet (Ctrl+S)."
+msgstr "Obiekt usunięty razem z komentarzem przed nim, jeszcze nie zapisano (Ctrl+S)."
 
 msgctxt "eu07-package"
 msgid "Add an object"

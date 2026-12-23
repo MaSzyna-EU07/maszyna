@@ -85,6 +85,9 @@ struct EventCaller {
 void ScanText(std::string_view text, std::vector<EventStatement> &events, std::vector<NodeMention> &nodes);
 // whether the text ends inside a comment to the end of the line (//), so that a text after it on the same line would be one with it
 bool EndsInLineComment(std::string_view text);
+// the end of the word the parser read from Begin to End in the text (cParser::TokenBegin(), TokenEnd()): before a comment glued to it
+// (endevent// note), which the parser counts in the token with its line end, so that the comment stays with what follows
+std::size_t WordEnd(std::string_view text, std::size_t begin, std::size_t end);
 
 // the statement read by the game's parser, as the scenery loads it
 EventCheck CheckEvent(std::string_view statement);

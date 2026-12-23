@@ -81,6 +81,10 @@ std::size_t insertionPoint(std::string_view const text) {
 	return end;
 }
 
+bool separating(char const letter) {
+	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
+}
+
 } // namespace
 
 std::vector<EventSource> Document::runSources() const {
@@ -179,8 +183,7 @@ void Document::separate(std::vector<world_source_record::Piece> const &pieces, s
 	std::string before;
 	for (auto at{place}; at > 0 && before.empty(); --at)
 		before = world_source_record::Text({pieces[at - 1]});
-	auto const apart{[](char const letter) { return std::string_view{" \t\r\n;"}.find(letter) != std::string_view::npos; }};
-	auto const joined{false == before.empty() && false == apart(before.back()) && (record.lead.empty() || false == apart(record.lead.front()))};
+	auto const joined{false == before.empty() && false == separating(before.back()) && (record.lead.empty() || false == separating(record.lead.front()))};
 	if (joined || (EndsInLineComment(before) && false == record.lead.starts_with('\n') && false == record.lead.starts_with("\r\n")))
 		record.lead.insert(0, "\n");
 }
@@ -391,7 +394,7 @@ std::string Document::checkedRecord(std::size_t const run, world_source_record::
 		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
 	// as the game reads it: this record alone, with no other text (the end word or an include as the value of a field)
 	auto const read{piecesOf(bytes)};
-	if (std::ranges::count_if(read, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) != 1
+	if (std::ranges::count_if(read, [&record](world_source_record::Piece const &piece) { return piece.record.has_value() && piece.record->type == record.type; }) != 1
 	    || std::ranges::any_of(read, [](world_source_record::Piece const &piece) { return piece.instance.has_value() || GameReads(piece.text); }))
 		return "a value of it would end the statement early, or start another one";
 	warnings = UnknownReferences(record);
@@ -447,8 +450,8 @@ std::string Document::EditRecord(std::size_t const record, world_source_record::
 	auto text{runText(entry.source)};
 	if (auto const after{std::string_view{text}.substr(entry.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
 		bytes += '\n';
-	// the statement apart from the one before it, where its comments and its line end were taken away
-	if (auto const apart{std::string_view{" \t\r\n;"}}; entry.begin > 0 && apart.find(text[entry.begin - 1]) == std::string_view::npos && (bytes.empty() || apart.find(bytes.front()) == std::string_view::npos))
+	// the statement apart from the one before it, where its lead was empty or was taken away
+	if (entry.begin > 0 && false == separating(text[entry.begin - 1]) && (bytes.empty() || false == separating(bytes.front())))
 		bytes.insert(0, "\n");
 	text.replace(entry.begin, entry.end - entry.begin, bytes);
 	setRun(entry.source, std::move(text));
@@ -508,7 +511,11 @@ std::string Document::DeleteRecord(std::size_t const record) {
 		return {};
 	}
 	auto text{runText(entry.source)};
-	auto const [begin, end]{lineOf(text, entry.begin, entry.end)};
+	// the same here, where the comments are those of the text ahead of it and not some of its own put there
+	auto const &lead{entry.record.lead};
+	auto const kept{ofLineBefore(lead)};
+	auto const first{text.compare(entry.begin, kept, lead, 0, kept) == 0 ? entry.begin + kept : entry.begin};
+	auto const [begin, end]{lineOf(text, first, entry.end)};
 	text.erase(begin, end - begin);
 	setRun(entry.source, std::move(text));
 	return {};

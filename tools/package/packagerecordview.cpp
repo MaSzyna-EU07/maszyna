@@ -1262,7 +1262,7 @@ std::optional<ViewStatus> RecordView::Delete(Document &document) {
 	if (auto const failure{document.DeleteRecord(*m_selected)}; false == failure.empty())
 		return ViewStatus{std::format("The object can't be deleted: {}", failure), true};
 	Reset();
-	return ViewStatus{"The object is deleted, not saved yet (Ctrl+S).", false};
+	return ViewStatus{"The object is deleted with the comments ahead of it, not saved yet (Ctrl+S).", false};
 }
 
 std::optional<ViewStatus> RecordView::Draw(Document &document, Area const &area) {

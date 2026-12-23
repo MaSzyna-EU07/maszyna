@@ -2158,7 +2158,9 @@ it reads and writes exactly what the game does. It is built with the game on Win
   directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
   form of the parameters of its template, each with its name, its type, its value and where the template uses it (the lines with
   its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
-  only, with the text it expands to; applied, the directive is written again with the values, one space between its words. The
+  only, with the text it expands to; applied, the directive is written again with the values, one space between its words; a
+  value with a break, a quote or a comment anywhere in it, or the word `end`, is refused. A template which includes another one gets
+  no definition when it is made from its file, only from the store of the prefabs. The
   definitions: the templates of the package, the definition of the one selected made into records (above, "Definitions as
   records"): its parameters, added, taken away, named, typed and given a value for none, and its records in the form of the
   records with their slots; saved as a new definition into the store of the prefabs. "Where used" lists the instances of the
@@ -2174,14 +2176,18 @@ it reads and writes exactly what the game does. It is built with the game on Win
   one with a choice first as a row with what the choice takes (`UseOf()`), a place as a row of its three coordinates, a form with
   larger groups in parts with headings, a list of vertices as a table of a row a vertex and a column a number, a fault of a field
   under it (`CheckField()`); and in the definition of a prefab, in each field which may hold one, its slot: a parameter (`(pN)`) or a
-  text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
+  text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own; it takes white space
+  and closed comments only, a `//` comment given its line end.
   The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
   by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
   another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their
-  words. Its statement (`Statement()`) is shown, read only. Applied, the statement of the fields replaces the bytes of the record
-  alone in its run (its lead and statement, found again in the text by the end word of its statement), a new one goes into the last
-  run of the logic ahead of the lines closing its transformation, a deleted one takes its line with it; each is an edit of its
-  run, saved as any. In a package of version 7 the list, the edits and the save work on the records themselves, the pieces of the
+  words. Its statement (`Statement()`) is shown, read only. Applied, the statement is read back as the load reads it: one record of
+  its type and nothing around it but white space and comments, or it isn't taken (a value with an end word or `include` in it). It
+  replaces the bytes of the record alone in its run (its lead and statement, found again in the text by the end word of its
+  statement, a comment glued to the end word left to what follows), apart from the statement before it by a line end where its lead
+  is empty; a new one goes into the last run of the logic ahead of the lines closing its transformation; a deleted one takes its
+  line and the comments ahead of it, but not what stands on the line of the statement before it. Another object, another view or
+  another file while the form isn't applied asks first. Each is an edit of its run, saved as any. In a package of version 7 the list, the edits and the save work on the records themselves, the pieces of the
   runs (`world_source::run::pieces`): the other pieces keep their bytes, and nothing is looked for in a text.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
   package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;

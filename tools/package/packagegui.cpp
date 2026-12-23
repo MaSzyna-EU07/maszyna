@@ -1007,6 +1007,9 @@ void Window::drawCloseQuestion() {
 	ImGui::SameLine();
 	if (PlainButton("Don't save")) {
 		m_document.Revert();
+		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}

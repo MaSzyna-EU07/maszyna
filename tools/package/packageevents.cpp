@@ -248,6 +248,19 @@ void ScanText(std::string_view const text, std::vector<EventStatement> &events, 
 	}
 }
 
+std::size_t WordEnd(std::string_view const text, std::size_t const begin, std::size_t const end) {
+	auto const token{text.substr(begin, end - begin)};
+	if (token.starts_with('"')) {
+		// a quoted word ends at its closing quote
+		auto const close{token.find('"', 1)};
+		return close == std::string_view::npos ? end : begin + close + 1;
+	}
+	auto own{token.size()};
+	for (auto const opening : {std::string_view{"//"}, std::string_view{"/*"}})
+		own = std::min(own, token.find(opening));
+	return begin + std::min(own, token.find_first_of(" \t\r\n;"));
+}
+
 bool EndsInLineComment(std::string_view const text) {
 	TextEnd ending;
 	static_cast<void>(wordsOf(text, &ending));
