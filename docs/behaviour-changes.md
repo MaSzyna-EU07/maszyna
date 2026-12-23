@@ -776,6 +776,11 @@ existing data.
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
   and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
+- **`.ktx` textures and png, jpg and bmp files which hold another format no longer load** (#1143). Of `.ktx` files only
+  the ETC2 ones with alpha were ever read; the file is now passed over, so the texture comes from the next of its formats
+  (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
+  (psd), a Radiance one (hdr) or a pnm renamed to it is reported as a bad texture. Notices: authors of add-ons outside the
+  game's data, which has none of these. Needs: textures saved as `.ktx2`, `.dds` or a real `.png`.
 
 ## Editor
 
