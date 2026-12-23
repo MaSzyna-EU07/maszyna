@@ -1202,10 +1202,15 @@ jobs:
       - name: Install macOS dependencies
         run: brew install ninja ccache libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
 
-      # the compiler cache (ccache): see .github/actions/ccache-restore. The version of Apple's Clang is in the key
+      # the compiler cache (ccache): see .github/actions/ccache-restore. The key has the build of Apple Clang, not only the
+      # 21.0.0 of -dumpversion: another Xcode may change nothing but the build, and ccache tells the compilers apart by the
+      # file of c++, which is the same xcrun shim for each Xcode. Clang refuses a precompiled header made by another build
       - name: Compiler cache key
         id: ccache-key
-        run: echo "key=ccache-macos-arm64-clang$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(clang --version | sed -n '1s/.*(clang-\([0-9.]*\)).*/\1/p')"
+          test -n "$VERSION"
+          echo "key=ccache-macos-arm64-clang$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Restore the compiler cache
         uses: ./.github/actions/ccache-restore
