@@ -96,6 +96,10 @@ bool IsBinary(std::string_view const bytes) {
 	return bytes.size() >= 4 && get(bytes, 0, 4) == file_magic;
 }
 
+bool IsKind(std::string_view const bytes, std::uint32_t const type) {
+	return bytes.size() >= 8 && true == IsBinary(bytes) && get(bytes, 4, 4) == type;
+}
+
 std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &parts, std::uint32_t const fileVersion) {
 	std::vector<std::size_t> starts;
 	std::size_t total{0};

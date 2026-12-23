@@ -37,6 +37,87 @@ using geometry::signed_angle;
 double const kParallelReach{5000.0}; // m each way along the line
 std::array const kSpacings = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
 
+// -1 over the row above the line, 1 over the one below it
+int row_pointed(float const Y, float const top, float const row)
+{
+	if (Y < top + row)
+		return -1;
+	return Y >= top + row * 2.0f ? 1 : 0;
+}
+
+// the drawing of the sides, where its parts lie
+struct side_picture
+{
+	void track(float const Y, ImU32 const Colour, bool const Dashed) const;
+	void label_at(int const Row, char const *Label, bool const Lit) const;
+	void draw_side(int const side, bool const chosen, ImU32 const accent, double const Spacing) const;
+
+	ImDrawList *list;
+	ImVec2 top;
+	float font;
+	float row;
+	float middle; // of the line
+	float pad;
+	float column; // width of the labels
+	float left; // the ends of the tracks
+	float right;
+	float gauge;
+	std::array<char const *, 3> labels;
+};
+
+// a track as two rails, sleepers under the solid ones
+void side_picture::track(float const Y, ImU32 const Colour, bool const Dashed) const
+{
+	// the sleepers a whole number of pixels apart, never less than one
+	auto const sleeper{std::max(1.0f, std::round(font * 0.9f))};
+	if (false == Dashed)
+		for (int k = 0; left + font * 0.3f + sleeper * static_cast<float>(k) < right; ++k)
+		{
+			auto const x{left + font * 0.3f + sleeper * static_cast<float>(k)};
+			list->AddLine(ImVec2(x, Y - gauge * 0.95f), ImVec2(x, Y + gauge * 0.95f), (Colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 2.0f);
+		}
+	for (auto const rail : {Y - gauge * 0.5f, Y + gauge * 0.5f})
+	{
+		if (false == Dashed)
+		{
+			list->AddLine(ImVec2(left, rail), ImVec2(right, rail), Colour, 1.5f);
+			continue;
+		}
+		for (int k = 0; left + font * static_cast<float>(k) < right; ++k)
+		{
+			auto const x{left + font * static_cast<float>(k)};
+			list->AddLine(ImVec2(x, rail), ImVec2(std::min(right, x + font * 0.55f), rail), Colour, 1.0f);
+		}
+	}
+}
+
+void side_picture::label_at(int const Row, char const *Label, bool const Lit) const
+{
+	auto const size{ImGui::CalcTextSize(Label)};
+	list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (Row + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
+}
+
+void side_picture::draw_side(int const side, bool const chosen, ImU32 const accent, double const Spacing) const
+{
+	auto const y{middle + side * row};
+	track(y, chosen ? accent : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f), false == chosen);
+	label_at(side < 0 ? 0 : 2, labels[side < 0 ? 0 : 2], chosen);
+	if (false == chosen)
+		return;
+	// the spacing, axis to axis
+	auto const x{std::round(left + (right - left) * 0.62f)};
+	ImU32 const dimension{IM_COL32(255, 210, 60, 255)};
+	list->AddLine(ImVec2(x, middle), ImVec2(x, y), dimension, 1.5f);
+	list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + side * 6.0f), ImVec2(x + 3.0f, middle + side * 6.0f), dimension);
+	list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - side * 6.0f), ImVec2(x + 3.0f, y - side * 6.0f), dimension);
+	char text[32];
+	std::snprintf(text, sizeof(text), "%.2f m", Spacing);
+	auto const size{ImGui::CalcTextSize(text)};
+	ImVec2 const at{x + 6.0f, std::round((middle + y) * 0.5f - size.y * 0.5f)};
+	list->AddRectFilled(ImVec2(at.x - 3.0f, at.y), ImVec2(at.x + size.x + 3.0f, at.y + size.y), ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+	list->AddText(at, dimension, text);
+}
+
 // the side of the new track as a picture: three rows, the new track on the left of the line, the line with its direction,
 // the new track on the right; the side chosen drawn with the spacing marked, the other faint. a click on a row chooses its side
 bool side_picker(int &Side, double const Spacing)
@@ -51,7 +132,7 @@ bool side_picker(int &Side, double const Spacing)
 	auto const hovered{ImGui::IsItemHovered()};
 	auto const mouse{ImGui::GetIO().MousePos};
 	auto const middle{std::round(top.y + row * 1.5f)};
-	auto const pointed{hovered ? (mouse.y < top.y + row ? -1 : mouse.y >= top.y + row * 2.0f ? 1 : 0) : 0};
+	auto const pointed{hovered ? row_pointed(mouse.y, top.y, row) : 0};
 	bool changed{false};
 	if (ImGui::IsItemClicked() && pointed != 0 && pointed != Side)
 	{
@@ -72,61 +153,15 @@ bool side_picker(int &Side, double const Spacing)
 	auto const left{top.x + pad + column + pad};
 	auto const right{bottom.x - pad * 2.0f};
 	auto const gauge{std::round(font * 0.36f)};
-	// a track as two rails, sleepers under the solid ones
-	auto const track = [&](float const Y, ImU32 const Colour, bool const Dashed) {
-		// the sleepers a whole number of pixels apart, never less than one
-		auto const sleeper{std::max(1.0f, std::round(font * 0.9f))};
-		if (false == Dashed)
-			for (int k = 0; left + font * 0.3f + sleeper * static_cast<float>(k) < right; ++k)
-			{
-				auto const x{left + font * 0.3f + sleeper * static_cast<float>(k)};
-				list->AddLine(ImVec2(x, Y - gauge * 0.95f), ImVec2(x, Y + gauge * 0.95f), (Colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 2.0f);
-			}
-		for (auto const rail : {Y - gauge * 0.5f, Y + gauge * 0.5f})
-		{
-			if (false == Dashed)
-			{
-				list->AddLine(ImVec2(left, rail), ImVec2(right, rail), Colour, 1.5f);
-				continue;
-			}
-			for (int k = 0; left + font * static_cast<float>(k) < right; ++k)
-			{
-				auto const x{left + font * static_cast<float>(k)};
-				list->AddLine(ImVec2(x, rail), ImVec2(std::min(right, x + font * 0.55f), rail), Colour, 1.0f);
-			}
-		}
-	};
+	side_picture const picture{list, top, font, row, middle, pad, column, left, right, gauge, labels};
 	auto const line{ImGui::GetColorU32(ImGuiCol_Text, 0.85f)};
-	track(middle, line, false);
+	picture.track(middle, line, false);
 	auto const arrow{std::round(font * 0.45f)};
 	list->AddTriangleFilled(ImVec2(right + pad * 1.2f, middle), ImVec2(right + pad * 0.2f - arrow * 0.4f, middle - arrow), ImVec2(right + pad * 0.2f - arrow * 0.4f, middle + arrow), line);
-	auto const label_at = [&](int const Row, char const *Label, bool const Lit) {
-		auto const size{ImGui::CalcTextSize(Label)};
-		list->AddText(ImVec2(top.x + pad + column - size.x, std::round(top.y + row * (Row + 0.5f) - size.y * 0.5f)), ImGui::GetColorU32(Lit ? ImGuiCol_Text : ImGuiCol_TextDisabled), Label);
-	};
-	label_at(1, labels[1], false);
+	picture.label_at(1, labels[1], false);
 	auto const accent{family_colour(0)};
 	for (auto const side : {-1, 1})
-	{
-		auto const y{middle + side * row};
-		auto const chosen{side == Side};
-		track(y, chosen ? accent : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f), false == chosen);
-		label_at(side < 0 ? 0 : 2, labels[side < 0 ? 0 : 2], chosen);
-		if (false == chosen)
-			continue;
-		// the spacing, axis to axis
-		auto const x{std::round(left + (right - left) * 0.62f)};
-		ImU32 const dimension{IM_COL32(255, 210, 60, 255)};
-		list->AddLine(ImVec2(x, middle), ImVec2(x, y), dimension, 1.5f);
-		list->AddTriangleFilled(ImVec2(x, middle), ImVec2(x - 3.0f, middle + side * 6.0f), ImVec2(x + 3.0f, middle + side * 6.0f), dimension);
-		list->AddTriangleFilled(ImVec2(x, y), ImVec2(x - 3.0f, y - side * 6.0f), ImVec2(x + 3.0f, y - side * 6.0f), dimension);
-		char text[32];
-		std::snprintf(text, sizeof(text), "%.2f m", Spacing);
-		auto const size{ImGui::CalcTextSize(text)};
-		ImVec2 const at{x + 6.0f, std::round((middle + y) * 0.5f - size.y * 0.5f)};
-		list->AddRectFilled(ImVec2(at.x - 3.0f, at.y), ImVec2(at.x + size.x + 3.0f, at.y + size.y), ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
-		list->AddText(at, dimension, text);
-	}
+		picture.draw_side(side, side == Side, accent, Spacing);
 	if (hovered)
 		ImGui::SetTooltip("%s", pointed != 0 && pointed != Side ? STR_C("A click: the new track on this side") : STR_C("Left and right as seen along the line, the way the arrow points"));
 	return changed;
@@ -227,11 +262,10 @@ TTrack *parallel_tool::parallel_target() const
 	return set.back() != set.front() ? set.back() : nullptr;
 }
 
-void parallel_tool::parallel_update()
+// the offset between the tracks of the pair, taken over by the tool when another pair gets selected
+void parallel_tool::parallel_measure(TTrack *track, TTrack *target)
 {
 	auto &tool{m_parallel};
-	auto *track{parallel_source()};
-	auto *target{parallel_target()};
 	if (track != tool.pair_src || target != tool.pair_dst)
 	{
 		tool.pair_src = track;
@@ -247,27 +281,16 @@ void parallel_tool::parallel_update()
 	}
 	else if (track != nullptr && target != nullptr)
 		tool.measured = std::abs(lateral_of(*track, *target));
+}
 
-	if (track == tool.built_for && tool.spacing == tool.built_spacing && tool.side == tool.built_side && tool.scope == tool.built_scope && m_history.history_revision() == tool.built_history)
-		return;
-	tool.built_for = track;
-	tool.built_spacing = tool.spacing;
-	tool.built_side = tool.side;
-	tool.built_scope = tool.scope;
-	tool.built_history = m_history.history_revision();
-	tool.pieces.clear();
-	tool.styles.clear();
-	tool.length = 0.0;
-	tool.error.clear();
-	if (track == nullptr)
-		return;
-	if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
-	{
-		tool.error = STR_C("A switch has no line of its own: select a plain path");
-		return;
-	}
+namespace
+{
+
+// the paths the new track goes along, each as it runs along the line
+std::vector<std::pair<TTrack *, segment_data>> sources_of(TTrack *track, int const scope)
+{
 	std::vector<std::pair<TTrack *, segment_data>> sources;
-	if (tool.scope == 1)
+	if (scope == 1)
 	{
 		editor_track::chain run;
 		std::string error;
@@ -277,23 +300,30 @@ void parallel_tool::parallel_update()
 	}
 	if (sources.empty())
 		sources.emplace_back(track, track->m_paths.front());
-	auto const offset{tool.spacing * tool.side};
-	// the joints are moved once, along the mean direction of the paths meeting there, so the new paths meet too
-	std::vector<glm::dvec3> joints;
-	for (std::size_t k = 0; k <= sources.size(); ++k)
-	{
-		bool const first{k == 0};
-		bool const last{k == sources.size()};
-		auto const &before{sources[last ? k - 1 : (first ? 0 : k - 1)].second};
-		auto const &after{sources[last ? k - 1 : k].second};
-		auto const point{first ? after.points[segment_data::point::start] : before.points[segment_data::point::end]};
-		glm::dvec2 heading{first ? direction(after, false) : last ? direction(before, true) : direction(before, true) + direction(after, false)};
-		heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
-		auto const roll{first ? after.rolls[0] : last ? before.rolls[1] : 0.5f * (before.rolls[1] + after.rolls[0])};
-		glm::dvec2 const left{-heading.y, heading.x};
-		auto const planar{plan_of(point) + left * offset};
-		joints.emplace_back(planar.x, point.y - offset * std::tan(glm::radians(static_cast<double>(roll))), planar.y);
-	}
+	return sources;
+}
+
+// the place of a joint, moved aside from where the paths before and after it meet
+glm::dvec3 joint_place(segment_data const &before, segment_data const &after, bool const first, bool const last, double const offset)
+{
+	auto const point{first ? after.points[segment_data::point::start] : before.points[segment_data::point::end]};
+	glm::dvec2 heading{first ? direction(after, false) : direction(before, true)};
+	if (false == first && false == last)
+		heading += direction(after, false);
+	heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
+	auto roll{first ? after.rolls[0] : before.rolls[1]};
+	if (false == first && false == last)
+		roll = 0.5f * (before.rolls[1] + after.rolls[0]);
+	glm::dvec2 const left{-heading.y, heading.x};
+	auto const planar{plan_of(point) + left * offset};
+	return {planar.x, point.y - offset * std::tan(glm::radians(static_cast<double>(roll))), planar.y};
+}
+
+} // namespace
+
+void parallel_tool::parallel_lay(std::vector<std::pair<TTrack *, segment_data>> const &sources, std::vector<glm::dvec3> const &joints, double const offset)
+{
+	auto &tool{m_parallel};
 	for (std::size_t i = 0; i < sources.size(); ++i)
 	{
 		auto const &source{sources[i].second};
@@ -321,6 +351,46 @@ void parallel_tool::parallel_update()
 		tool.pieces.push_back(piece);
 		tool.styles.push_back(sources[i].first);
 	}
+}
+
+void parallel_tool::parallel_update()
+{
+	auto &tool{m_parallel};
+	auto *track{parallel_source()};
+	auto *target{parallel_target()};
+	parallel_measure(track, target);
+
+	if (track == tool.built_for && tool.spacing == tool.built_spacing && tool.side == tool.built_side && tool.scope == tool.built_scope && m_history.history_revision() == tool.built_history)
+		return;
+	tool.built_for = track;
+	tool.built_spacing = tool.spacing;
+	tool.built_side = tool.side;
+	tool.built_scope = tool.scope;
+	tool.built_history = m_history.history_revision();
+	tool.pieces.clear();
+	tool.styles.clear();
+	tool.length = 0.0;
+	tool.error.clear();
+	if (track == nullptr)
+		return;
+	if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
+	{
+		tool.error = STR_C("A switch has no line of its own: select a plain path");
+		return;
+	}
+	auto const sources{sources_of(track, tool.scope)};
+	auto const offset{tool.spacing * tool.side};
+	// the joints are moved once, along the mean direction of the paths meeting there, so the new paths meet too
+	std::vector<glm::dvec3> joints;
+	for (std::size_t k = 0; k <= sources.size(); ++k)
+	{
+		bool const first{k == 0};
+		bool const last{k == sources.size()};
+		auto const &before{sources[first ? 0 : k - 1].second};
+		auto const &after{sources[last ? k - 1 : k].second};
+		joints.push_back(joint_place(before, after, first, last, offset));
+	}
+	parallel_lay(sources, joints, offset);
 }
 
 void parallel_tool::parallel_build()

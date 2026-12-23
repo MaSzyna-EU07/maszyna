@@ -1,0 +1,127 @@
+each kind: 8 vehicles, 8 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made spawn:1: cars driverless-skin driverless on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:1, [driverless]
+  spawn:1 put on street0:1
+  spawn:1 taken off street0:1
+  made spawn:2: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [star]
+  spawn:2 put on street0:1
+  spawn:2 taken off street0:1
+  made spawn:3: cars smoky-skin smoky on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:3, [smoky]
+  spawn:3 put on street0:1
+  exhaust of spawn:3 at 0.5 3 1
+  fan of spawn:3 at 0 3.5 0
+  spawn:3 taken off street0:1
+  made spawn:4: cars driverless-skin driverless on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:4, [driverless]
+  spawn:4 put on street0:1
+  spawn:4 taken off street0:1
+  made spawn:5: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:5, [star]
+  spawn:5 put on street0:1
+  spawn:5 taken off street0:1
+  made spawn:6: cars smoky-skin smoky on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:6, [smoky]
+  spawn:6 put on street0:1
+  exhaust of spawn:6 at 0.5 3 1
+  fan of spawn:6 at 0 3.5 0
+  spawn:6 taken off street0:1
+  made spawn:7: cars driverless-skin driverless on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:7, [driverless]
+  spawn:7 put on street0:1
+  spawn:7 taken off street0:1
+  made spawn:8: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:8, [star]
+  spawn:8 put on street0:1
+  spawn:8 taken off street0:1
+the name taken: 2 vehicles, 2 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made spawn:1: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:1, [star]
+  spawn:1 put on street0:1
+  error: Bad road point: vehicle name "spawn:1" made for spawn "spawn" is taken already
+  spawn:1 taken off street0:1
+  made spawn:2: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:2, [star]
+  spawn:2 put on street0:1
+  error: Bad road point: vehicle name "spawn:2" made for spawn "spawn" is taken already
+  spawn:2 taken off street0:1
+some which can't be made: 2 vehicles, 2 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made spawn:1: cars broken-skin broken on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:1, [broken]
+  spawn:1 put on street0:1
+  error: Bad road point: vehicle "cars/broken" of spawn "spawn" couldn't be made
+  spawn:1 taken off street0:1
+  made spawn:2: cars missing-skin missing on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "spawn" couldn't be made
+  made spawn:3: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:3, [star]
+  spawn:3 put on street0:1
+  spawn:3 taken off street0:1
+  made spawn:4: cars broken-skin broken on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 2 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:4, [broken]
+  spawn:4 put on street0:1
+  error: Bad road point: vehicle "cars/broken" of spawn "spawn" couldn't be made
+  spawn:4 taken off street0:1
+  made spawn:5: cars missing-skin missing on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "spawn" couldn't be made
+  made spawn:6: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for spawn:6, [star]
+  spawn:6 put on street0:1
+  spawn:6 taken off street0:1
+none which can be made: 0 vehicles, 0 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made other:1: cars broken-skin broken on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for other:1, [broken]
+  other:1 put on street0:1
+  error: Bad road point: vehicle "cars/broken" of spawn "other" couldn't be made
+  other:1 taken off street0:1
+  made other:2: cars missing-skin missing on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  error: Bad road point: vehicle "cars/missing" of spawn "other" couldn't be made
+  made other:3: cars broken-skin broken on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 1 of "sand"
+  log: ------------------------------------------------------
+  log: init default physic values for other:3, [broken]
+  other:3 put on street0:1
+  error: Bad road point: vehicle "cars/broken" of spawn "other" couldn't be made
+  other:3 taken off street0:1
+  error: Bad road point: spawn "other" has no vehicles to put on the road
+none listed: 0 vehicles, 0 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  error: Bad road point: spawn "third" has no vehicles to put on the road
+on no lane: 0 vehicles, 0 waiting, spawn at -40 0 30, open, 0 rails, cell none, lanes:
+  error: Bad road point: spawn "fourth" isn't on a lane of a road, there's nowhere to put its vehicles
+on no lane, asked again: 0 vehicles, 0 waiting, spawn at -40 0 30, open, 0 rails, cell none, lanes:
+once: 1 vehicles, 1 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made fifth:1: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for fifth:1, [star]
+  fifth:1 put on street0:1
+  fifth:1 taken off street0:1
+once, asked again: 1 vehicles, 1 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+removed: 0 vehicles, 0 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes:
+with no name: 2 vehicles, 2 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes: street0:1
+  made roadspawn1:1: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for roadspawn1:1, [star]
+  roadspawn1:1 put on street0:1
+  roadspawn1:1 taken off street0:1
+  made roadspawn1:2: cars star-skin star on street0:1 at 62.49999 with headdriver at 50 km/h, train "", 0 of ""
+  log: ------------------------------------------------------
+  log: init default physic values for roadspawn1:2, [star]
+  roadspawn1:2 put on street0:1
+  roadspawn1:2 taken off street0:1
+not a spawn point: 0 vehicles, 0 waiting, despawn at -40 0 0, open, 0 rails, cell none, lanes:
+left out: 0 vehicles, 0 waiting, spawn at -40 0 1, open, 0 rails, cell none, lanes:

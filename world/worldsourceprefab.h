@@ -107,6 +107,11 @@ struct Definition {
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
 
+// the word which ends a node of the type, and a statement of the keyword, as the loader reads them (both in lower case); empty for
+// one the scan of the statements doesn't know
+std::string_view NodeEnd(std::string_view type);
+std::string_view StatementEnd(std::string_view keyword);
+
 // FNV-1a of 64 bits of the bytes
 std::uint64_t Hash(std::string_view bytes);
 // the name of a definition: the hash of the bytes of its template and of the names of the definitions of the templates it includes, so

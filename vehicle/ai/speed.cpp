@@ -561,6 +561,19 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
     }
 }
 
+double
+TController::final_approach_range( double const Vel ) const {
+
+    if( ( false == is_train() )
+     || ( false == OrderCurrentGet().HasAny( DriverOrder::shunt ) )
+     || ( false == occupied->brakes.independentValve->Time )
+     || ( Obstacle.distance < 50 ) ) { // approaching another vehicle it coasts, see below
+        return fMaxProximityDist;
+    }
+    // shunting, the range is some 10 m, which at 10 km/h is run before a brake worked by time acts
+    return fMaxProximityDist + braking_curve::fill_run( Vel, occupied->brakes.IndependentPosition() > 0.0 );
+}
+
 // the final approach to a stop, inside the proximity range: Vel is the present speed in the direction of travel
 void
 TController::adjust_desired_speed_for_final_approach( double const Vel ) {
@@ -650,7 +663,7 @@ TController::adjust_desired_speed_for_target_speed( double const Range ) {
                   // keeps the braking curve below right up to where it begins, or the train would stop braking
                   // (and even take power) that far out
                   && ( VelNext == 0.0 )
-                  && ( ActualProximityDist < fMaxProximityDist ) ) {
+                  && ( ActualProximityDist < final_approach_range( vel ) ) ) {
                 // jedzie szybciej, niż trzeba na końcu ActualProximityDist, ale jeszcze jest daleko
                 // jak minął już maksymalny dystans po prostu hamuj (niski stopień)
                 // ma stanąć, a jest w drodze hamowania albo ma jechać

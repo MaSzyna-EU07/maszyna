@@ -1,0 +1,256 @@
+large ones, merged by the material
+attached
+  log: Terrain file "piece.btf": 1 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius -1, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (-0.5 -0.25)
+      (60 1 20) (0 1 0) (1.5 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+      (210 1 20) (0 1 0) (-0.5 -0.25)
+      (260 1 20) (0 1 0) (1.5 0)
+      (210 2 80) (0 1 0) (0.5 1.25)
+    rock of file 0, range 0 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius -1, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+      (310 1 20) (0 1 0) (-0.5 -0.25)
+      (360 1 20) (0 1 0) (1.5 0)
+      (310 2 80) (0 1 0) (0.5 1.25)
+with the new switches, attached
+  log: Terrain file "piece.btf": 1 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius -1, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (-0.5 -0.25)
+      (60 1 20) (0 1 0) (1.5 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+      (210 1 20) (0 1 0) (-0.5 -0.25)
+      (260 1 20) (0 1 0) (1.5 0)
+      (210 2 80) (0 1 0) (0.5 1.25)
+    rock of file 0, range 0 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius -1, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+      (310 1 20) (0 1 0) (-0.5 -0.25)
+      (360 1 20) (0 1 0) (1.5 0)
+      (310 2 80) (0 1 0) (0.5 1.25)
+small, far and seen through
+attached
+  log: Terrain file "piece.btf": 1 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 90601, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+   cell 0, radius 176.776703
+   opaque:
+    grass of file 0, range 0 90000, centre 26.666667 1.333333 40, radius 43.338463, from 125 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (-0.5 -0.25)
+      (60 1 20) (0 1 0) (1.5 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+    grass of file 0, range 100 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius 43.338463, from 125 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (210 1 20) (0 1 0) (-0.5 -0.25)
+      (260 1 20) (0 1 0) (1.5 0)
+      (210 2 80) (0 1 0) (0.5 1.25)
+   cell 1, radius 176.776703
+   translucent:
+    lake@, seen through of file 0, range 0 1.7976931348623157e+308, centre 326.666667 1.333333 40, radius 43.338463, from 375 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (310 1 20) (0 1 0) (-0.5 -0.25)
+      (360 1 20) (0 1 0) (1.5 0)
+      (310 2 80) (0 1 0) (0.5 1.25)
+with the new switches, attached
+  log: Terrain file "piece.btf": 1 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 90601, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+   cell 0, radius 176.776703
+   opaque:
+    grass of file 0, range 0 90000, centre 26.666667 1.333333 40, radius 43.338463, from 125 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (-0.5 -0.25)
+      (60 1 20) (0 1 0) (1.5 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+    grass of file 0, range 100 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius 43.338463, from 125 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (210 1 20) (0 1 0) (-0.5 -0.25)
+      (260 1 20) (0 1 0) (1.5 0)
+      (210 2 80) (0 1 0) (0.5 1.25)
+   cell 1, radius 176.776703
+   translucent:
+    lake@, seen through of file 0, range 0 1.7976931348623157e+308, centre 326.666667 1.333333 40, radius 43.338463, from 375 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (310 1 20) (0 1 0) (-0.5 -0.25)
+      (360 1 20) (0 1 0) (1.5 0)
+      (310 2 80) (0 1 0) (0.5 1.25)
+kept off the edges of the image
+attached
+  log: Terrain file "piece.btf": 1 section(s), 3 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    clamps of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0.001 -0.25)
+      (60 1 20) (0 1 0) (0.999 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+    clampt of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 0.001)
+      (160 1 20) (0 1 0) (1.5 0.001)
+      (110 2 80) (0 1 0) (0.5 0.999)
+    clamps_clampt of file 0, range 0 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (210 1 20) (0 1 0) (0.001 0.001)
+      (260 1 20) (0 1 0) (0.999 0.001)
+      (210 2 80) (0 1 0) (0.5 0.999)
+with the new switches, attached
+  log: Terrain file "piece.btf": 1 section(s), 3 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    clamps of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0.001 -0.25)
+      (60 1 20) (0 1 0) (0.999 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+    clampt of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 0.001)
+      (160 1 20) (0 1 0) (1.5 0.001)
+      (110 2 80) (0 1 0) (0.5 0.999)
+    clamps_clampt of file 0, range 0 1.7976931348623157e+308, centre 226.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (210 1 20) (0 1 0) (0.001 0.001)
+      (260 1 20) (0 1 0) (0.999 0.001)
+      (210 2 80) (0 1 0) (0.5 0.999)
+of an old switch
+attached
+  log: Terrain file "piece.btf": 1 section(s), 2 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    rozkrz34r150-tpd1 of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (-0.5 -0.25)
+      (60 1 20) (0 1 0) (1.5 0)
+      (10 2 80) (0 1 0) (0.5 1.25)
+    grass of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+with the new switches, attached
+  log: Terrain file "piece.btf": 1 section(s), 2 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 126.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (110 1 20) (0 1 0) (-0.5 -0.25)
+      (160 1 20) (0 1 0) (1.5 0)
+      (110 2 80) (0 1 0) (0.5 1.25)
+with no normals
+attached
+  log: Terrain file "piece.btf": 1 section(s), 1 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 -0.999861 0.016664) (-0.5 -0.25)
+      (60 1 20) (0 -0.999861 0.016664) (1.5 0)
+      (10 2 80) (0 -0.999861 0.016664) (0.5 1.25)
+with the new switches, attached
+  log: Terrain file "piece.btf": 1 section(s), 1 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 -0.999861 0.016664) (-0.5 -0.25)
+      (60 1 20) (0 -0.999861 0.016664) (1.5 0)
+      (10 2 80) (0 -0.999861 0.016664) (0.5 1.25)
+two sections
+attached
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0 0)
+      (60 1 20) (0 1 0) (1 0)
+      (10 2 80) (0 1 0) (0 1)
+  section at 1500 500, radius 707.106812, 0 blocks to load
+   whole:
+    rock of file 0, range 0 1.7976931348623157e+308, centre 1726.666667 0 36.666667, radius 37.267799, from 1500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1710 0 20) (0 1 0) (0 0)
+      (1760 0 20) (0 1 0) (1 0)
+      (1710 0 70) (0 1 0) (0 1)
+   cell 2, radius 176.776703
+   opaque:
+    rock of file 0, range 2500 40000, centre 1535 0.833333 45, radius 35.600014, from 1625 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1510 0 20) (0 1 0) (0 0)
+      (1560 0 20) (0 1 0) (1 0)
+      (1510 0 70) (0 1 0) (0 1)
+      (1510 0 70) (0 1 0) (0 1)
+      (1560 0 20) (0 1 0) (1 0)
+      (1560 5 70) (0 1 0) (1 1)
+with the new switches, attached
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s)
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass of file 0, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (10 1 20) (0 1 0) (0 0)
+      (60 1 20) (0 1 0) (1 0)
+      (10 2 80) (0 1 0) (0 1)
+  section at 1500 500, radius 707.106812, 0 blocks to load
+   whole:
+    rock of file 0, range 0 1.7976931348623157e+308, centre 1726.666667 0 36.666667, radius 37.267799, from 1500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1710 0 20) (0 1 0) (0 0)
+      (1760 0 20) (0 1 0) (1 0)
+      (1710 0 70) (0 1 0) (0 1)
+   cell 2, radius 176.776703
+   opaque:
+    rock of file 0, range 2500 40000, centre 1535 0.833333 45, radius 35.600014, from 1625 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+      (1510 0 20) (0 1 0) (0 0)
+      (1560 0 20) (0 1 0) (1 0)
+      (1510 0 70) (0 1 0) (0 1)
+      (1510 0 70) (0 1 0) (0 1)
+      (1560 0 20) (0 1 0) (1 0)
+      (1560 5 70) (0 1 0) (1 1)
+nothing
+attached
+  log: Terrain file "piece.btf": 0 section(s), 0 triangle(s)
+with the new switches, attached
+  log: Terrain file "piece.btf": 0 section(s), 0 triangle(s)
+left for later
+  log: Terrain file "piece.btf": 2 section(s), 4 triangle(s), loaded when needed
+  section at 500 500, radius 707.106812, 1 blocks to load
+  section at 1500 500, radius 707.106812, 1 blocks to load
+loaded
+  section at 500 500, radius 707.106812, 0 blocks to load
+   whole:
+    grass, drawn of file 2, range 0 1.7976931348623157e+308, centre 26.666667 1.333333 40, radius 43.338463, from 500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+  section at 1500 500, radius 707.106812, 0 blocks to load
+   whole:
+    rock, drawn of file 2, range 0 1.7976931348623157e+308, centre 1726.666667 0 36.666667, radius 37.267799, from 1500 0 500
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+   cell 2, radius 176.776703
+   opaque:
+    rock, drawn of file 2, range 2500 40000, centre 1535 0.833333 45, radius 35.600014, from 1625 0 125
+      colours (0.8 0.8 0.8 1) (0.2 0.2 0.2 1) (0 0 0 1)
+with no file

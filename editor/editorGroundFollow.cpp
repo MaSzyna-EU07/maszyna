@@ -239,6 +239,112 @@ double measure(std::vector<segment_data> const &Pieces, ends const &Ends, bed_qu
 	return total;
 }
 
+// the plan of the pieces as a line of short chords, each point of it with its chainage
+struct PlanLine
+{
+	std::vector<glm::dvec2> points;
+	std::vector<double> chainages;
+
+	double chainageOf(glm::dvec2 const &Point) const;
+};
+
+PlanLine planLine(std::vector<segment_data> const &Pieces, std::vector<double> const &Lengths)
+{
+	PlanLine line;
+	double from{0.0};
+	for (std::size_t i = 0; i < Pieces.size(); ++i)
+	{
+		bezier const curve{Pieces[i]};
+		auto const steps{std::max(4, static_cast<int>(std::ceil(Lengths[i] / kStep)))};
+		for (int j = (i == 0 ? 0 : 1); j <= steps; ++j)
+		{
+			line.points.push_back(plan_of(curve.point(curve.parameter(Lengths[i] * j / steps))));
+			line.chainages.push_back(from + Lengths[i] * j / steps);
+		}
+		from += Lengths[i];
+	}
+	return line;
+}
+
+// the chainage of the place of the line the nearest to the point
+double PlanLine::chainageOf(glm::dvec2 const &Point) const
+{
+	auto best{std::numeric_limits<double>::max()};
+	double chainage{0.0};
+	for (std::size_t i = 0; i + 1 < points.size(); ++i)
+	{
+		auto const chord{points[i + 1] - points[i]};
+		auto const length2{glm::dot(chord, chord)};
+		auto const t{length2 > 1e-18 ? std::clamp(glm::dot(Point - points[i], chord) / length2, 0.0, 1.0) : 0.0};
+		auto const offset{Point - (points[i] + chord * t)};
+		if (auto const distance2{glm::dot(offset, offset)}; distance2 < best)
+		{
+			best = distance2;
+			chainage = chainages[i] + (chainages[i + 1] - chainages[i]) * t;
+		}
+	}
+	return chainage;
+}
+
+// the heights of the points followed, at their chainages along the track
+struct FollowedLine
+{
+	std::vector<double> knots;
+	std::vector<double> heights;
+	double grade0;
+	double grade1;
+
+	std::size_t stretchOf(double const Chainage, double const Middle) const;
+	double at(double const Chainage, double const Middle, double &Grade) const;
+};
+
+// the stretch the chainage is on; at a knot itself the one Middle is on, for the grade of the piece there. A piece not cut at a knot
+// too near its end lies on two stretches, each of its ends on its own
+std::size_t FollowedLine::stretchOf(double const Chainage, double const Middle) const
+{
+	auto const last{knots.size() - 1};
+	std::size_t stretch{0};
+	while (stretch + 1 < last && Chainage > knots[stretch + 1] + 1e-6)
+		++stretch;
+	if (stretch + 1 < last && std::abs(Chainage - knots[stretch + 1]) <= 1e-6 && Middle > knots[stretch + 1])
+		++stretch;
+	return stretch;
+}
+
+// the height at the chainage on its stretch
+double FollowedLine::at(double const Chainage, double const Middle, double &Grade) const
+{
+	auto const last{knots.size() - 1};
+	auto const stretch{stretchOf(Chainage, Middle)};
+	auto const span{knots[stretch + 1] - knots[stretch]};
+	auto const even{(heights[stretch + 1] - heights[stretch]) / span};
+	auto const from{stretch == 0 && false == std::isnan(grade0) ? grade0 : even};
+	auto const to{stretch + 1 == last && false == std::isnan(grade1) ? grade1 : even};
+	// a cubic of Hermite, a straight grade where both ends keep the even one
+	auto const t{std::clamp((Chainage - knots[stretch]) / span, 0.0, 1.0)};
+	auto const t2{t * t};
+	auto const t3{t2 * t};
+	Grade = ((6.0 * t2 - 6.0 * t) * heights[stretch] + (3.0 * t2 - 4.0 * t + 1.0) * from * span + (6.0 * t - 6.0 * t2) * heights[stretch + 1] + (3.0 * t2 - 2.0 * t) * to * span) / span;
+	return (2.0 * t3 - 3.0 * t2 + 1.0) * heights[stretch] + (t3 - 2.0 * t2 + t) * from * span + (3.0 * t2 - 2.0 * t3) * heights[stretch + 1] + (t3 - t2) * to * span;
+}
+
+// the knots: the ends, and between them the points in their order along the track, none too near the one before
+FollowedLine followedLine(PlanLine const &Plan, std::vector<glm::dvec3> const &Points, ends const &Ends, double const Total)
+{
+	FollowedLine line{{0.0}, {Ends.height0}, Ends.grade0, Ends.grade1};
+	for (auto const &point : Points)
+	{
+		auto const chainage{Plan.chainageOf(plan_of(point))};
+		if (chainage < line.knots.back() + 1.0 || chainage > Total - 1.0)
+			continue;
+		line.knots.push_back(chainage);
+		line.heights.push_back(point.y);
+	}
+	line.knots.push_back(Total);
+	line.heights.push_back(Ends.height1);
+	return line;
+}
+
 } // namespace
 
 void knot_line::refresh()
@@ -378,79 +484,13 @@ void follow_points(std::vector<segment_data> &Pieces, std::vector<glm::dvec3> co
 		total += lengths.emplace_back(bezier{piece}.plan_length(256));
 	if (total < 1e-3)
 		return;
-	// the plan of the pieces as a line of short chords, each point of it with its chainage
-	std::vector<glm::dvec2> line;
-	std::vector<double> chainages;
-	{
-		double from{0.0};
-		for (std::size_t i = 0; i < Pieces.size(); ++i)
-		{
-			bezier const curve{Pieces[i]};
-			auto const steps{std::max(4, static_cast<int>(std::ceil(lengths[i] / kStep)))};
-			for (int j = (i == 0 ? 0 : 1); j <= steps; ++j)
-			{
-				line.push_back(plan_of(curve.point(curve.parameter(lengths[i] * j / steps))));
-				chainages.push_back(from + lengths[i] * j / steps);
-			}
-			from += lengths[i];
-		}
-	}
-	auto const chainage_of = [&](glm::dvec2 const &Point) {
-		auto best{std::numeric_limits<double>::max()};
-		double chainage{0.0};
-		for (std::size_t i = 0; i + 1 < line.size(); ++i)
-		{
-			auto const chord{line[i + 1] - line[i]};
-			auto const length2{glm::dot(chord, chord)};
-			auto const t{length2 > 1e-18 ? std::clamp(glm::dot(Point - line[i], chord) / length2, 0.0, 1.0) : 0.0};
-			auto const offset{Point - (line[i] + chord * t)};
-			if (auto const distance2{glm::dot(offset, offset)}; distance2 < best)
-			{
-				best = distance2;
-				chainage = chainages[i] + (chainages[i + 1] - chainages[i]) * t;
-			}
-		}
-		return chainage;
-	};
-	// the knots: the ends, and between them the points in their order along the track, none too near the one before
-	std::vector knots{0.0};
-	std::vector<double> heights{Ends.height0};
-	for (auto const &point : Points)
-	{
-		auto const chainage{chainage_of(plan_of(point))};
-		if (chainage < knots.back() + 1.0 || chainage > total - 1.0)
-			continue;
-		knots.push_back(chainage);
-		heights.push_back(point.y);
-	}
-	knots.push_back(total);
-	heights.push_back(Ends.height1);
-	auto const last{knots.size() - 1};
-	// the height at the chainage on its stretch; at a knot itself on the one Middle is on, for the grade of the piece there. A piece
-	// not cut at a knot too near its end lies on two stretches, each of its ends on its own
-	auto const at = [&](double const Chainage, double const Middle, double &Grade) {
-		std::size_t stretch{0};
-		while (stretch + 1 < last && Chainage > knots[stretch + 1] + 1e-6)
-			++stretch;
-		if (stretch + 1 < last && std::abs(Chainage - knots[stretch + 1]) <= 1e-6 && Middle > knots[stretch + 1])
-			++stretch;
-		auto const span{knots[stretch + 1] - knots[stretch]};
-		auto const even{(heights[stretch + 1] - heights[stretch]) / span};
-		auto const from{stretch == 0 && false == std::isnan(Ends.grade0) ? Ends.grade0 : even};
-		auto const to{stretch + 1 == last && false == std::isnan(Ends.grade1) ? Ends.grade1 : even};
-		// a cubic of Hermite, a straight grade where both ends keep the even one
-		auto const t{std::clamp((Chainage - knots[stretch]) / span, 0.0, 1.0)};
-		auto const t2{t * t};
-		auto const t3{t2 * t};
-		Grade = ((6.0 * t2 - 6.0 * t) * heights[stretch] + (3.0 * t2 - 4.0 * t + 1.0) * from * span + (6.0 * t - 6.0 * t2) * heights[stretch + 1] + (3.0 * t2 - 2.0 * t) * to * span) / span;
-		return (2.0 * t3 - 3.0 * t2 + 1.0) * heights[stretch] + (t3 - 2.0 * t2 + t) * from * span + (3.0 * t2 - 2.0 * t3) * heights[stretch + 1] + (t3 - t2) * to * span;
-	};
+	auto const line{followedLine(planLine(Pieces, lengths), Points, Ends, total)};
 	std::vector<std::pair<double, double>> spans;
-	auto result{cut(Pieces, lengths, std::vector<double>(knots.begin() + 1, knots.end() - 1), spans)};
+	auto result{cut(Pieces, lengths, std::vector<double>(line.knots.begin() + 1, line.knots.end() - 1), spans)};
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
 		auto const middle{(spans[i].first + spans[i].second) * 0.5};
-		lift(result[i], spans[i], [&at, middle](double const Chainage, double &Grade) { return at(Chainage, middle, Grade); });
+		lift(result[i], spans[i], [&line, middle](double const Chainage, double &Grade) { return line.at(Chainage, middle, Grade); });
 	}
 	Pieces = std::move(result);
 }
