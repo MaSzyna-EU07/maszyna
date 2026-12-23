@@ -1,0 +1,371 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "scene/scene.h"
+#include "utilities/parser.h"
+#include "utilities/utilities.h"
+#include "world/Event.h"
+#include "world/MemCellReading.h"
+#include "world/launcherwords.h"
+#include "world/worldload.h"
+#include "world/worldloadlogic.h"
+#include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourceevents.h"
+#include "world/worldsourcerecord.h"
+#include "world/worldsourcescenery.h"
+
+#include <cstdlib>
+#include <format>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// the logic of version 8 read from its records (world/worldloadlogic.h): an event, a memory cell, an event launcher and a sound made of
+// their record are the same, field by field, as made of their text, for every form of every type of the events
+
+// the lines logged while capture is on, kept by the engine stubs (engine_stubs.cpp)
+void unit_tests_log_capture(bool Enabled);
+std::vector<std::string> unit_tests_logged_lines();
+
+// the serializer the records are put into the simulation with: the tests make the objects without it
+void world_load_logic::AddEvent(world_load::Context &, basic_event *Event) {
+	delete Event;
+}
+void world_load_logic::AddMemoryCell(world_load::Context &, scene::node_data const &, MemCellWords const &, world_load::Origin const &) {
+	// no simulation
+}
+void world_load_logic::AddLauncher(world_load::Context &, scene::node_data const &, glm::dvec3 const &, launcher_words::Definition const &,
+                                   world_load::Origin const &) {
+	// no simulation
+}
+void world_load_logic::AddSound(world_load::Context &, scene::node_data const &, glm::dvec3 const &, std::string const &, world_load::Origin const &) {
+	// no simulation
+}
+
+// the fields of an event, each on a line of its own, of its kind too: a friend of the events
+struct EventFieldsForTest {
+	static std::string Fields(basic_event const &Event);
+
+private:
+	using conditions = basic_event::event_conditions;
+	static std::string ConditionFields(conditions const &Conditions);
+	static std::string InputFields(input_event const &Event);
+	static std::string KindFields(basic_event const &Event);
+	static std::string MoreKindFields(basic_event const &Event);
+};
+
+namespace {
+
+// a number as its shortest form, which reads back to the same bits; nan for NaN
+template <typename Number_> std::string number(Number_ const Value) {
+	return std::format("{}", Value);
+}
+
+std::string nodeName(std::tuple<std::string, scene::basic_node *> const &Node) {
+	return std::get<std::string>(Node);
+}
+
+} // namespace
+
+std::string EventFieldsForTest::ConditionFields(conditions const &Conditions) {
+	return std::format("conditions: flags {} probability {} text {} value1 {} value2 {} operators {} {} {} pass {} else {}\n", Conditions.flags,
+	                   number(Conditions.probability), Conditions.memcompare_text, number(Conditions.memcompare_value1), number(Conditions.memcompare_value2),
+	                   static_cast<int>(Conditions.memcompare_text_operator), static_cast<int>(Conditions.memcompare_value1_operator),
+	                   static_cast<int>(Conditions.memcompare_value2_operator), static_cast<int>(Conditions.memcompare_pass), Conditions.has_else);
+}
+
+std::string EventFieldsForTest::InputFields(input_event const &Event) {
+	auto const &input{Event.m_input};
+	return std::format("input: flags {} text {} value1 {} value2 {} source {} location {} {} {} command {}\n", input.flags, input.data_text,
+	                   number(input.data_value_1), number(input.data_value_2), nodeName(input.data_source), number(input.location.x),
+	                   number(input.location.y), number(input.location.z), static_cast<int>(input.command_type));
+}
+
+std::string EventFieldsForTest::Fields(basic_event const &Event) {
+	auto fields{std::format("name {} type {} ignored {} passive {} delay {} random {} departure {}\n", Event.m_name, Event.type(), Event.m_ignored,
+	                        Event.m_passive, number(Event.m_delay), number(Event.m_delayrandom), number(Event.m_delaydeparture))};
+	for (auto const &target : Event.m_targets)
+		fields += std::format("target {}\n", nodeName(target));
+	if (auto const *input{dynamic_cast<input_event const *>(&Event)}; input != nullptr)
+		fields += InputFields(*input);
+	return fields + KindFields(Event);
+}
+
+std::string EventFieldsForTest::KindFields(basic_event const &Event) {
+	if (auto const *update{dynamic_cast<updatevalues_event const *>(&Event)}; update != nullptr)
+		return ConditionFields(update->m_conditions);
+	if (auto const *multiple{dynamic_cast<multi_event const *>(&Event)}; multiple != nullptr) {
+		auto fields{ConditionFields(multiple->m_conditions)};
+		for (auto const &child : multiple->m_children)
+			fields += std::format("child {} {}\n", std::get<std::string>(child), std::get<bool>(child));
+		return fields;
+	}
+	if (auto const *sound{dynamic_cast<sound_event const *>(&Event)}; sound != nullptr) {
+		auto fields{std::format("sound: mode {} channel {}\n", sound->m_soundmode, sound->m_soundradiochannel)};
+		for (auto const &target : sound->m_sounds)
+			fields += std::format("sound {}\n", std::get<std::string>(target));
+		return fields;
+	}
+	if (auto const *texture{dynamic_cast<texture_event const *>(&Event)}; texture != nullptr)
+		return std::format("texture: index {} skin {} cell {}\n", texture->m_skinindex, texture->m_skin, nodeName(texture->m_input.data_source));
+	if (auto const *animation{dynamic_cast<animation_event const *>(&Event)}; animation != nullptr) {
+		auto const &parameters{animation->m_animationparams};
+		return std::format("animation: type {} submodel {} file {} bytes {} parameters {} {} {} {}\n", animation->m_animationtype,
+		                   animation->m_animationsubmodel, animation->m_animationfilename, animation->m_animationfiledata.size(), number(parameters[0]),
+		                   number(parameters[1]), number(parameters[2]), number(parameters[3]));
+	}
+	if (auto const *lights{dynamic_cast<lights_event const *>(&Event)}; lights != nullptr) {
+		std::string fields{"lights:"};
+		for (auto const state : lights->m_lights)
+			fields += ' ' + number(state);
+		return fields + '\n';
+	}
+	return MoreKindFields(Event);
+}
+
+std::string EventFieldsForTest::MoreKindFields(basic_event const &Event) {
+	if (auto const *point{dynamic_cast<switch_event const *>(&Event)}; point != nullptr)
+		return std::format("switch: state {} rate {} delay {}\n", point->m_switchstate, number(point->m_switchmoverate), number(point->m_switchmovedelay));
+	if (auto const *track{dynamic_cast<track_event const *>(&Event)}; track != nullptr)
+		return std::format("velocity {}\n", number(track->m_velocity));
+	if (auto const *disconnector{dynamic_cast<disconnector_event const *>(&Event)}; disconnector != nullptr)
+		return std::format("disconnector {}\n", disconnector->m_state);
+	if (auto const *buckle{dynamic_cast<buckle_event const *>(&Event)}; buckle != nullptr) {
+		auto const &declared{buckle->m_buckle};
+		return std::format("buckle: amplitude {} length {} centre {} side {}\n", number(declared.amplitude), number(declared.length),
+		                   number(declared.centre), declared.side);
+	}
+	if (auto const *voltage{dynamic_cast<voltage_event const *>(&Event)}; voltage != nullptr)
+		return std::format("voltage {}\n", number(voltage->m_voltage));
+	if (auto const *visible{dynamic_cast<visible_event const *>(&Event)}; visible != nullptr)
+		return std::format("visible {}\n", visible->m_visible);
+	if (auto const *friction{dynamic_cast<friction_event const *>(&Event)}; friction != nullptr)
+		return std::format("friction {}\n", number(friction->m_friction));
+	if (auto const *message{dynamic_cast<message_event const *>(&Event)}; message != nullptr)
+		return std::format("message {}\n", message->m_message);
+	return {};
+}
+
+namespace {
+
+// the lines logged while capture is on, and capture turned on or off
+std::vector<std::string> logged(bool const Start) {
+	auto lines{unit_tests_logged_lines()};
+	unit_tests_log_capture(Start);
+	return lines;
+}
+
+// the statement of the record of the statement, as the load of version 8 reads it: the record made, written, and its fields read by
+// the reader of its type
+std::unique_ptr<world_load::Statement> fromRecord(world_source_record::Type const &Type, world_load::Reader const Reader, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	auto const failure{world_source_record::Make(Type, Statement, "", record)};
+	INFO(Statement);
+	INFO(failure);
+	REQUIRE(failure.empty());
+	world_source_binary::FieldWriter written;
+	world_source_record::Write(written, record);
+	world_source_binary::FieldReader fields{written.Bytes()};
+	static_cast<void>(fields.U32());
+	auto const version{fields.U32()};
+	auto const form{fields.U32()};
+	static_cast<void>(fields.Text());
+	std::string const values{fields.Text()};
+	REQUIRE_FALSE(fields.Failed());
+	world_load::Fields read{values};
+	world_load::Origin const where;
+	auto statement{Reader(form, version, read, where)};
+	REQUIRE(statement != nullptr);
+	CHECK_FALSE(read.Failed());
+	return statement;
+}
+
+// the event of the text, as state_serializer::deserialize_event() reads it after the keyword, and what it logged
+std::string fromText(std::string const &Statement, std::vector<std::string> &Log) {
+	logged(true);
+	cParser parser{Statement, cParser::buffer_TEXT};
+	parser.getTokens();
+	scene::scratch_data scratchpad;
+	std::unique_ptr<basic_event> const event{make_event(parser, scratchpad)};
+	REQUIRE(event != nullptr);
+	event->deserialize(parser, scratchpad);
+	CHECK(parser.peek() == "endevent");
+	Log = logged(false);
+	return EventFieldsForTest::Fields(*event);
+}
+
+void checkEvent(std::string const &Statement) {
+	INFO(Statement);
+	std::vector<std::string> textLog;
+	auto const text{fromText(Statement, textLog)};
+	auto const statement{fromRecord(world_source_events::EventType(), &world_load_logic::ReadEvent, Statement)};
+	logged(true);
+	std::unique_ptr<basic_event> const event{world_load_logic::EventOf(*statement)};
+	auto const recordLog{logged(false)};
+	REQUIRE(event != nullptr);
+	CHECK(EventFieldsForTest::Fields(*event) == text);
+	CHECK(recordLog == textLog);
+}
+
+} // namespace
+
+TEST_CASE("an event made of its record is the one made of its text, for every form of every type") {
+	std::vector<std::string> const statements{
+	    // updatevalues and addvalues: the text and the values or *, the tests of the condition, the options after them
+	    "event ev1 updatevalues 0.5 Cell1 SetVelocity 40 * endevent",
+	    "event ev2 updatevalues 0 cell1|cell2,cell3 * * * endevent",
+	    "event ev3 updatevalues 1 cell1 Text 1 2 condition trackoccupied trackfree probability 0.25 memcompare Abc * 3 endevent",
+	    "event ev4 addvalues 0 cell1 * 1 * condition memcompareex any == Abc > 1.5 * randomdelay 2 departuredelay 3 endevent",
+	    "event ev5 updatevalues 0 cell1 Text * * condition propability 0.5 memcompareex none != Xyz * <= -2 endevent",
+	    "event ev6 updatevalues 0 none Text 1 1 departuredelay 5 randomdelay 1 endevent",
+	    // copyvalues and whois with what they may leave out, getvalues and logvalues
+	    "event c1 copyvalues 0 cell1 Cell2 3 endevent",
+	    "event c2 copyvalues 0 cell1 cell2 endevent",
+	    "event c3 copyvalues 0 cell1 endevent",
+	    "event w1 whois 0 cell1 4 endevent",
+	    "event w2 whois 0 cell1 endevent",
+	    "event g1 getvalues 0 cell1 endevent",
+	    "event l1 logvalues 0 cell1 endevent",
+	    // putvalues: the commands the game knows and one it doesn't, the values or none
+	    "event p1 putvalues 0 none 10 20 30 PassengerStopPoint:Abc#1 5 none endevent",
+	    "event p2 putvalues 0 none 1 2 3 SetVelocity 40 0 endevent",
+	    "event p3 putvalues 0 none 1 2 3 ShuntVelocity none none endevent",
+	    "event p4 putvalues 0 none 1 2 3 OutsideStation 0 0 endevent",
+	    "event p5 putvalues 0 none 1 2 3 CabSignal 1 2 endevent",
+	    "event p6 putvalues 0 none 1 2 3 SignalAreaEnd 0 0 endevent",
+	    "event p7 putvalues 0 none 1 2 3 RoadVelocity 30 0 endevent",
+	    "event p8 putvalues 0 none 1 2 3 SectionVelocity 30 0 endevent",
+	    "event p9 putvalues 0 none 1 2 3 PointVelocity 30 0 endevent",
+	    "event p10 putvalues 0 none 1 2 3 Change_direction 1 0 endevent",
+	    // multiple: the events with else between them, one ignored, an else at the end, the condition
+	    "event m1 multiple 0 none ev1 ev2 else ev3 endevent",
+	    "event m2 multiple 0 track1 ev1 else ev2 else condition trackfree endevent",
+	    "event m3 multiple 0 none none_x ev1 endevent",
+	    "event m4 multiple 0 none ev1 else endevent",
+	    "event m5 multiple 0 cell1 ev1 condition memcompare * 1 * endevent",
+	    // switch with the rate and the delay or without
+	    "event s1 switch 0 sw1 1 endevent",
+	    "event s2 switch 0.5 sw1 0 0.2 endevent",
+	    "event s3 switch 0 sw1 1 0.2 0.5 endevent",
+	    "event t1 trackvel 0 tr1 40 endevent",
+	    // trackbuckle with what it may leave out, and an amplitude past its limit
+	    "event b1 trackbuckle 0 tr1 20 endevent",
+	    "event b2 trackbuckle 0 tr1 20 15 endevent",
+	    "event b3 trackbuckle 0 tr1 20 15 7 endevent",
+	    "event b4 trackbuckle 0 tr1 20 15 7 -1 endevent",
+	    "event b5 trackbuckle 0 tr1 99999 0.5 7 1 endevent",
+	    "event d1 disconnector 0 dc1 open endevent",
+	    "event d2 disconnector 0 dc1 closed endevent",
+	    "event d3 disconnector 0 dc1 earthed endevent",
+	    "event so1 sound 0 snd1 1 endevent",
+	    "event so2 sound 0 snd1|snd2 -1 3 endevent",
+	    // texture: the index as the t3d gives it, and the cell or none
+	    "event tx1 texture 0 model1 2 Skin.dds cell1 endevent",
+	    "event tx2 texture 0 model1 -3 skin none endevent",
+	    "event tx3 texture 0 model1 7 skin none endevent",
+	    // animation of every kind, the clip and the channel with and without their value
+	    "event a1 animation 0 model1 rotate Sub 0 0 90 10 endevent",
+	    "event a2 animation 0 model1 translate Sub 0 1 0 2 endevent",
+	    "event a3 animation 0 model1 digital Sub 1 2 3 4 endevent",
+	    "event a4 animation 0 model1 clip Clip1 1.5 endevent",
+	    "event a5 animation 0 model1 clip Clip1 endevent",
+	    "event a6 animation 0 model1 channel Chan 0.25 endevent",
+	    "event a7 animation 0 model1 channel Chan endevent",
+	    "event a8 animation 0 model1 Missing.vmd Sub 1 2 3 4 endevent",
+	    "event li1 lights 0 model1 1 0 0.5 endevent",
+	    "event li2 lights 0 model1 1 0 1 0 1 0 1 0 endevent",
+	    "event v1 voltage 0 ps1 3000 endevent",
+	    "event vi1 visible 0 model1 0 endevent",
+	    "event vi2 visible 0 model1 1 endevent",
+	    "event f1 friction 0 none 0.5 endevent",
+	    "event me1 message 0 none Hello World endevent",
+	    // a name the game ignores
+	    "event none_x trackvel 0 tr1 40 endevent"};
+	for (auto const &statement : statements)
+		checkEvent(statement);
+}
+
+TEST_CASE("a memory cell made of its record is the one made of its text") {
+	std::vector<std::string> const statements{"node 100 0 Cell1 memcell 1 2 3 SetVelocity 40 0 none endmemcell",
+	                                          "node -1 0 cell2 memcell 1.5 -2 3e2 Some_Text 1 2 Track1 endmemcell"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		cParser parser{statement, cParser::buffer_TEXT};
+		scene::node_data node;
+		parser.getTokens(5);
+		std::string keyword;
+		parser >> keyword >> node.range_max >> node.range_min >> node.name >> node.type;
+		auto const words{ReadMemCellWords(parser)};
+		auto const read{fromRecord(world_source_events::MemoryCellType(), &world_load_logic::ReadMemoryCell, statement)};
+		auto const &recordWords{world_load_logic::CellWordsOf(*read)};
+		auto const &recordNode{world_load_logic::NodeOf(*read)};
+		CHECK(recordNode.range_max == node.range_max);
+		CHECK(recordNode.range_min == node.range_min);
+		CHECK(recordNode.name == node.name);
+		CHECK(recordWords.center == words.center);
+		CHECK(recordWords.text == words.text);
+		CHECK(recordWords.value1 == words.value1);
+		CHECK(recordWords.value2 == words.value2);
+		CHECK(recordWords.track == words.track);
+		CHECK(recordWords.ended == words.ended);
+	}
+}
+
+TEST_CASE("an event launcher made of its record is the one made of its text") {
+	std::vector<std::string> const statements{
+	    "node 0 0 L1 eventlauncher 1 2 3 10 a 0 Ev1 end",
+	    "node 0 0 l2 eventlauncher 1 2 3 -1 none 1230 ev1 ev2 end",
+	    "node 0 0 l3 eventlauncher 1 2 3 25 radio_call1 -60 ev1 condition Cell1 Text 1 * end",
+	    "node 0 0 l4 eventlauncher 1 2 3 25 none 0 ev1 none condition cell1 * * 2.5 traintriggered end",
+	    "node 0 0 l5 eventlauncher 1 2 3 0 65 0 ev1 traintriggered end"};
+	for (auto const &statement : statements) {
+		INFO(statement);
+		cParser parser{statement, cParser::buffer_TEXT};
+		scene::node_data node;
+		parser.getTokens(5);
+		std::string keyword;
+		parser >> keyword >> node.range_max >> node.range_min >> node.name >> node.type;
+		glm::dvec3 place;
+		parser.getTokens(3);
+		parser >> place.x >> place.y >> place.z;
+		auto const definition{launcher_words::Read(parser)};
+		auto const read{fromRecord(world_source_scenery::LauncherType(), &world_load_logic::ReadLauncher, statement)};
+		auto const &recorded{world_load_logic::LauncherOf(*read)};
+		CHECK(world_load_logic::NodeOf(*read).name == node.name);
+		CHECK(world_load_logic::PlaceOf(*read) == place);
+		CHECK(recorded.radius == definition.radius);
+		CHECK(recorded.key == definition.key);
+		CHECK(recorded.time == definition.time);
+		CHECK(recorded.event1 == definition.event1);
+		CHECK(recorded.event2 == definition.event2);
+		CHECK(recorded.condition == definition.condition);
+		CHECK(recorded.cell == definition.cell);
+		CHECK(recorded.text == definition.text);
+		CHECK(atof(recorded.value1.c_str()) == atof(definition.value1.c_str()));
+		CHECK((recorded.value1 == "*") == (definition.value1 == "*"));
+		CHECK(atof(recorded.value2.c_str()) == atof(definition.value2.c_str()));
+		CHECK((recorded.value2 == "*") == (definition.value2 == "*"));
+		CHECK(recorded.trainTriggered == definition.trainTriggered);
+	}
+}
+
+TEST_CASE("a sound made of its record has the place and the file of its text") {
+	std::string const statement{"node 500 0 Snd1 sound 1 2 3 Sounds\\Bell.WAV endsound"};
+	cParser parser{statement, cParser::buffer_TEXT};
+	scene::node_data node;
+	parser.getTokens(5);
+	std::string keyword;
+	parser >> keyword >> node.range_max >> node.range_min >> node.name >> node.type;
+	glm::dvec3 place;
+	parser.getTokens(3);
+	parser >> place.x >> place.y >> place.z;
+	auto const file{deserialize_random_set(parser, "\n\r\t ,;")};
+	auto const read{fromRecord(world_source_scenery::SoundType(), &world_load_logic::ReadSound, statement)};
+	CHECK(world_load_logic::NodeOf(*read).name == node.name);
+	CHECK(world_load_logic::NodeOf(*read).range_max == node.range_max);
+	CHECK(world_load_logic::PlaceOf(*read) == place);
+	CHECK(world_load_logic::SoundFileOf(*read) == file);
+}
