@@ -1127,7 +1127,7 @@ public:
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };
-    inline double Roll() {
+    inline double Roll() const {
         return Axle1.GetRoll() + Axle0.GetRoll(); }
     inline glm::dvec3 VectorFront() const {
         return vFront; };
@@ -1419,7 +1419,7 @@ public:
         update( double dt, int iter );
     // legacy method, checks for presence and height of traction wire for specified vehicle
     void
-        update_traction( TDynamicObject *Vehicle );
+        update_traction( TDynamicObject *Vehicle ) const;
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
@@ -1453,7 +1453,7 @@ public:
     // the editor changed the rail tracks in place (moved, reshaped, connected or retired one): the fouling zones of the flank
     // contacts and the crossing zones of the road collisions are made anew at the next update
     void
-        tracks_changed();
+        tracks_changed() const;
     // the level crossings of the road collisions, none before the first update made them or without the road collisions
     RoadZones const *
         CrossingZones() const;

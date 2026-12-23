@@ -40,14 +40,15 @@ inline constexpr double watch_share{0.8};
 // Share: the greatest current of a group of motors by the setting of its relay; Rate: how fast it changes [1/s].
 // a vehicle without such relays has the share 0 and goes up as before
 constexpr step by_current(double const Share, double const Rate) {
+	using enum step;
 	auto const ahead{Share >= watch_share ? Share + std::max(0.0, Rate) * lookahead : Share};
 	if (Share >= back_share || ahead >= 1.0) {
-		return step::down;
+		return down;
 	}
 	if (Share >= hold_share || ahead >= back_share) {
-		return step::hold;
+		return hold;
 	}
-	return step::up;
+	return up;
 }
 
 // the ammeter as the driver watches it: the share of the current and how fast it rises, look after look

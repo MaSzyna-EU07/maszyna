@@ -583,8 +583,8 @@ void TController::traceRouteEnd( RouteTraceState const &state ) {
     }
 }
 
-void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
-{ // skanowanie trajektorii na odległość (fDistance) od (pVehicle) w kierunku przodu składu i
+void TController::TableTraceRoute(double fDistance, TDynamicObject *scannedVehicle)
+{ // skanowanie trajektorii na odległość (fDistance) od (scannedVehicle) w kierunku przodu składu i
     // uzupełnianie tabelki
 
     TTrack *pTrack{ nullptr }; // zaczynamy od ostatniego analizowanego toru
@@ -595,7 +595,7 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
 
     if (iTableDirection != iDirection ) {
         // jeśli zmiana kierunku, zaczynamy od toru ze wskazanym pojazdem
-        traceRouteStart( state, pVehicle );
+        traceRouteStart( state, scannedVehicle );
     }
     else {
         if( false == traceRouteContinue( state ) ) { return; }

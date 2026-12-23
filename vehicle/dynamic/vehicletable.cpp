@@ -1623,7 +1623,7 @@ vehicle_table::log_foul_vehicles() const {
 }
 
 void
-vehicle_table::tracks_changed() {
+vehicle_table::tracks_changed() const {
 
     if( m_flankzones != nullptr ) {
         m_flankzones->invalidate();
@@ -2266,7 +2266,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
-vehicle_table::update_traction( TDynamicObject *Vehicle ) {
+vehicle_table::update_traction( TDynamicObject *Vehicle ) const {
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
 	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)

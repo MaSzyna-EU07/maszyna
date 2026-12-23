@@ -714,7 +714,7 @@ private:
     std::vector<basic_event *> CheckTrackEvent( TTrack const *Track, double const fDirection ) const;
     void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
-    void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
+    void TableTraceRoute( double fDistance, TDynamicObject *scannedVehicle );
     void TableCheck( double fDistance );
     // the parts of TableTraceRoute() and TableCheck()
     struct RouteTraceState;
