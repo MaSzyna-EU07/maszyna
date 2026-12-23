@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <string>
 #include <variant>
 #include <vector>
@@ -90,17 +91,27 @@ TEST_CASE("a statement whose record would lose a parameter, in a flag or a choic
 	                          "event (p2)_log logvalues 0 (p2) endevent\n"};
 	auto const body{world_source_prefab_records::MakeBody(definitionOf(flagged))};
 	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(body.pieces.size() == 3);
-	CHECK(body.pieces.front().text == "event (p2)_show visible 0 (p2) (p1) endevent\nevent (p2)_set disconnector 0.5 (p2) (p1) endevent");
-	CHECK(body.pieces[1].record.has_value());
-	CHECK(body.pieces.back().text == "\n");
+	// the first two as their text, the third a record; however the white space between them falls into pieces
+	std::string kept;
+	std::vector<std::string> records;
+	for (auto const &piece : body.pieces) {
+		if (piece.record.has_value())
+			records.push_back(world_source_record::Statement(*piece.record));
+		else if (records.empty())
+			kept += piece.text;
+		else
+			CHECK(piece.text.find_first_not_of(" \t\r\n") == std::string::npos);
+	}
+	CHECK(kept.substr(0, kept.find_last_not_of(" \t\r\n") + 1) == "event (p2)_show visible 0 (p2) (p1) endevent\nevent (p2)_set disconnector 0.5 (p2) (p1) endevent");
+	REQUIRE(records.size() == 1);
+	CHECK(records.front().find("logvalues") != std::string::npos);
 	for (std::vector<std::string> const &values : {std::vector<std::string>{"1", "sw"}, std::vector<std::string>{"0", "sw"}, std::vector<std::string>{"open", "d"}})
 		CHECK(tokensOf(world_source_prefab_records::Instantiate(body, values), values) == tokensOf(flagged, values));
 	// the parameter in the type's word of a record of its own: the type is only known with the value
 	auto const chosen{world_source_prefab_records::MakeBody(definitionOf("event e (p1) 0 none endevent\n"))};
 	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(chosen.pieces.size() == 1);
-	CHECK(chosen.pieces.front().text == "event e (p1) 0 none endevent\n");
+	CHECK(std::ranges::none_of(chosen.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }));
+	CHECK(world_source_prefab_records::TemplateBytes(chosen) == "event e (p1) 0 none endevent\n");
 }
 
 TEST_CASE("the declared parameters have names, types and values for an instance without one, and go into the name of the definition") {
