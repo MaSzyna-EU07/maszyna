@@ -2441,12 +2441,13 @@ void editor_mode::lay_trim()
 void editor_mode::lay_switch_mode()
 {
 	auto &tool{m_lay};
-	tool.mode = tool.mode == lay_mode::straights ? lay_mode::curve : lay_mode::straights;
-	m_track_layout = tool.mode == lay_mode::curve ? track_layout::arc_straight : track_layout::straight;
-	if (tool.mode == lay_mode::curve)
+	using enum lay_mode;
+	tool.mode = tool.mode == straights ? curve : straights;
+	m_track_layout = tool.mode == curve ? track_layout::arc_straight : track_layout::straight;
+	if (tool.mode == curve)
 		first_step_done(first_step::trace);
-	tool.status = tool.mode == lay_mode::curve ? STR("Curve: click points along the middle of the track, the curve ends at the last one. Tab: back to the straights")
-	                                           : STR("Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo");
+	tool.status = tool.mode == curve ? STR("Curve: click points along the middle of the track, the curve ends at the last one. Tab: back to the straights")
+	                                  : STR("Straights: each point clicked is a bend of the straights, eased with a large curve. Tab: a curve traced on the photo");
 	tool.status_time = ImGui::GetTime();
 }
 

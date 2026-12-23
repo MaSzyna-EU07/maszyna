@@ -2154,28 +2154,29 @@ void editor_mode::render_terrain_ui()
 
 void editor_mode::render_terrain_tool_panel()
 {
+    using enum terrain_tool;
     switch (m_terrain_tool)
     {
-    case terrain_tool::none:
+    case none:
         ImGui::TextWrapped("%s", STR_C("Select: LMB picks the models, as in the surroundings. The settings of a terrain tool show here once it's chosen in the toolbar."));
         break;
-    case terrain_tool::chunks:
+    case chunks:
         render_terrain_chunks_panel();
         break;
-    case terrain_tool::spacing:
+    case spacing:
         render_terrain_spacing_panel();
         break;
-    case terrain_tool::paint:
+    case paint:
         render_terrain_brush_panel();
         render_terrain_materials_panel();
         break;
-    case terrain_tool::grass:
+    case grass:
         render_terrain_brush_panel();
         ImGui::SeparatorText(STR_C("Grass"));
         render_grass_path_ui();
         render_grass_ui();
         break;
-    case terrain_tool::holes:
+    case holes:
         render_terrain_brush_panel();
         ImGui::SeparatorText(STR_C("Holes"));
         ImGui::TextWrapped("%s", STR_C("Openings in the ground for the portals of tunnels, cuttings under bridges and the like. "
@@ -2183,18 +2184,18 @@ void editor_mode::render_terrain_tool_panel()
                                        "the brush stays on the ground also over an opening. An area outlined with the Fill tool can be cut or closed in the Fill section."));
         ImGui::TextDisabled("%s", STR_C("The holes follow the ground every metre (every grid point of finer chunks), whatever the drawn grid"));
         break;
-    case terrain_tool::fill:
+    case fill:
         // the material of the fill is chosen in the palette
         render_terrain_materials_panel();
         render_terrain_fill_panel();
         break;
-    case terrain_tool::fields:
+    case fields:
         // the material of the field is chosen in the palette
         render_terrain_materials_panel();
         ImGui::SeparatorText(STR_C("Fields"));
         render_fields_ui();
         break;
-    case terrain_tool::water:
+    case water:
         render_terrain_water_panel();
         break;
     default:
@@ -7208,21 +7209,22 @@ editor_mode::work_area editor_mode::current_work_area() const
 int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 {
 	// a colour of its own for each work mode, brighter on the dark panels: the accents say where one is
+	using enum work_area;
 	switch (Area)
 	{
-	case work_area::surroundings:
+	case surroundings:
 		return Dark ? 0x2bc49b : 0x12866a;
-	case work_area::tracks:
+	case tracks:
 		return Dark ? 0x5b82ff : 0x2a55e5;
-	case work_area::roads:
+	case roads:
 		return Dark ? 0xff8a45 : 0xe0601a;
-	case work_area::terrain:
+	case terrain:
 		return Dark ? 0x86c447 : 0x4f8a1f;
-	case work_area::catenary:
+	case catenary:
 		return Dark ? 0xb48cff : 0x7447d1;
-	case work_area::power:
+	case power:
 		return Dark ? 0xf2c230 : 0xb08300;
-	case work_area::models:
+	case models:
 		return Dark ? 0xf06292 : 0xc2185b;
 	default:
 		break;

@@ -1946,12 +1946,13 @@ void editor_mode::render_property_row(std::vector<TTrack *> const &Tracks, std::
 	ImGui::PushID(property.key);
 	ImGui::BeginDisabled(property.off);
 	render_property_label(Tracks, i);
+	using enum field;
 	switch (property.kind)
 	{
-	case field::choice: render_property_choice(Tracks, i); break;
-	case field::check: render_property_check(Tracks, i); break;
-	case field::texture: render_property_texture(Tracks, i); break;
-	case field::slider: render_property_slider(Tracks, i); break;
+	case choice: render_property_choice(Tracks, i); break;
+	case check: render_property_check(Tracks, i); break;
+	case texture: render_property_texture(Tracks, i); break;
+	case slider: render_property_slider(Tracks, i); break;
 	default: render_property_text(Tracks, i); break;
 	}
 	ImGui::EndDisabled();

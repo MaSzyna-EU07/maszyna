@@ -89,11 +89,13 @@ double snapped_cant(double const Roll0, double const Roll)
 
 editor_mode::gizmo_operation editor_mode::track_gizmo_operation(TTrack const &Track, bool const Pointmode) const
 {
-	if (m_gizmo_op == gizmo_operation::translate || (Pointmode && false == editor_track::is_end(m_track_point.kind)))
+	using enum gizmo_operation;
+	if (m_gizmo_op == translate || (Pointmode && false == editor_track::is_end(m_track_point.kind)))
 		return m_gizmo_op;
-	if (m_gizmo_op == gizmo_operation::rotate)
-		return gizmo_operation::rotate;
-	return editor_track::stretch_end(Track, Pointmode ? m_track_point : editor_track::point_ref{}).has_value() ? gizmo_operation::scale : gizmo_operation::translate;
+	if (m_gizmo_op == rotate)
+		return rotate;
+	auto const point{Pointmode ? m_track_point : editor_track::point_ref{}};
+	return editor_track::stretch_end(Track, point).has_value() ? scale : translate;
 }
 
 glm::mat4 editor_mode::track_gizmo_frame(TTrack const &Track, bool const Pointmode, gizmo_operation const Operation) const

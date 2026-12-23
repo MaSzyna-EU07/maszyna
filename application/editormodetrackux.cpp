@@ -1172,15 +1172,16 @@ bool editor_mode::straight_tool_intent(track_intent &intent, glm::dvec3 const &g
 bool editor_mode::switch_slide_intent(track_intent &intent) const
 {
 	using kind = track_intent::kind;
-	if ((m_track_tab == track_tab::turnout || m_track_tab == track_tab::path) && m_hover.track != nullptr && switch_slides(*m_hover.track))
+	using enum editor_track_tab;
+	if ((m_track_tab == turnout || m_track_tab == path) && m_hover.track != nullptr && switch_slides(*m_hover.track))
 	{
 		intent.track = m_hover.track;
 		intent.path = m_hover.path;
 		intent.position = m_hover.point;
 		// one bent into a curve slides along the curve
 		if (auto const bent{m_hover.track->eType == tt_Switch && m_hover.track->m_paths.size() == 2 && geometry::has_controls(m_hover.track->m_paths.front())}; bent)
-			return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the curve" : "Click: edit this switch, drag: slide it along the curve");
-		return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the straight" : "Click: edit this switch, drag: slide it along the straight");
+			return offer_click(intent, kind::switch_slide, m_track_tab == path ? "Click: select this switch, drag: slide it along the curve" : "Click: edit this switch, drag: slide it along the curve");
+		return offer_click(intent, kind::switch_slide, m_track_tab == path ? "Click: select this switch, drag: slide it along the straight" : "Click: edit this switch, drag: slide it along the straight");
 	}
 	return false;
 }
@@ -1251,17 +1252,18 @@ bool editor_mode::hover_intent(track_intent &intent) const
 	intent.track = m_hover.track;
 	intent.path = m_hover.path;
 	intent.position = m_hover.point;
+	using enum editor_track_tab;
 	switch (m_track_tab)
 	{
-	case track_tab::straights:
-	case track_tab::route: return offer_click(intent, kind::select, m_hover.track->eType != tt_Switch && editor_track::is_straight(*m_hover.track, m_straights.tolerance) ? "Click: the whole straight through this track" : "Click: the curve of this track with its straights");
-	case track_tab::turnout:
+	case straights:
+	case route: return offer_click(intent, kind::select, m_hover.track->eType != tt_Switch && editor_track::is_straight(*m_hover.track, m_straights.tolerance) ? "Click: the whole straight through this track" : "Click: the curve of this track with its straights");
+	case turnout:
 		if (m_hover.track->eType == tt_Switch)
 			return offer_click(intent, kind::select, "Click: edit this switch");
 		return offer_click(intent, kind::select, m_switch.armed < 0 ? "Click: choose this track, then the type of the switch" : "Click: choose this track, then press and drag on it for the switch");
-	case track_tab::profile: return offer_click(intent, kind::select, "Click: the grade line of the whole line through this track; Shift: the route between the tracks");
-	case track_tab::lineside: return offer_click(intent, kind::select, "Click: the line the posts go along");
-	case track_tab::parallel: return offer_click(intent, kind::select, "Click: the straight the new track goes beside");
+	case profile: return offer_click(intent, kind::select, "Click: the grade line of the whole line through this track; Shift: the route between the tracks");
+	case lineside: return offer_click(intent, kind::select, "Click: the line the posts go along");
+	case parallel: return offer_click(intent, kind::select, "Click: the straight the new track goes beside");
 	default: return offer_click(intent, kind::select, "Click: select");
 	}
 }
