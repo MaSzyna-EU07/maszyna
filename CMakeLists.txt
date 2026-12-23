@@ -1212,6 +1212,8 @@ set(CORE_SOURCES
 "world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and the names of files its files give, made into paths inside the folder of the sceneries alone
+"world/worldsourcepaths.cpp"
 # and its binary form, deterministic and packed
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates

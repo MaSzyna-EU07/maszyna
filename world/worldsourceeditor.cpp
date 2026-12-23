@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/scenarioindex.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcepatch.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 
 namespace world_source_editor {
@@ -109,6 +110,15 @@ std::string writeText(std::filesystem::path const &path, std::string_view const 
 	if (error || false == WriteFileWhole(path, text))
 		return std::format(R"(the file "{}" can't be written)", path.generic_string());
 	return {};
+}
+
+// the text of a file of the sceneries (its name in their folder, as a package or a record gives it) into the folder of an export, in that
+// folder alone
+std::string exportText(std::filesystem::path const &target, std::string const &name, std::string_view const text) {
+	auto const path{world_source_paths::In(target, name)};
+	if (false == path.has_value())
+		return std::format(R"(the file "{}" isn't written, its name leads out of the folder of the export)", name);
+	return writeText(*path, text);
 }
 
 // what the indexes of the scenarios of the folder of the sceneries list, folded (folded()), and the folders of the packages beside them
@@ -611,7 +621,7 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 	++files;
 	for (auto const &[folder, package] : m_packages) {
 		for (auto const &[layer, text] : ExportLayers(package)) {
-			if (auto const failure{writeText(target / relative(m_sceneryFolder, layer), text)}; false == failure.empty())
+			if (auto const failure{exportText(target, relative(m_sceneryFolder, layer), text)}; false == failure.empty())
 				return failure;
 			++files;
 		}
@@ -626,7 +636,7 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + name, [](std::string const &path) { return FileOnDisk(path); }, bytes)
 		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
 			return std::format(R"(the stored file of "{}" can't be read)", name);
-		if (auto const failure{writeText(target / relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
+		if (auto const failure{exportText(target, relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
 			return failure;
 		++files;
 	}
