@@ -88,11 +88,12 @@ connection::line line_through(TTrack const &Switch)
 
 char const *editor_mode::connection_name(int const Kind)
 {
+	using enum connection::kind;
 	switch (static_cast<connection::kind>(Kind))
 	{
-	case connection::kind::double_crossover: return STR_C("Double crossover");
-	case connection::kind::scissors: return STR_C("Scissors crossover");
-	case connection::kind::ladder: return STR_C("Switch ladder");
+	case double_crossover: return STR_C("Double crossover");
+	case scissors: return STR_C("Scissors crossover");
+	case ladder: return STR_C("Switch ladder");
 	default: return STR_C("Crossover");
 	}
 }

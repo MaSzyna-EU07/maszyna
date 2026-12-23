@@ -1654,12 +1654,13 @@ namespace {
 constexpr float coupler_pick_radius { 10.f };
 
 std::string_view coupler_type_name( TCouplerType const Type ) {
+    using enum TCouplerType;
     switch( Type ) {
-        case TCouplerType::Articulated: { return "articulated"; }
-        case TCouplerType::Bare: { return "bare"; }
-        case TCouplerType::Chain: { return "chain"; }
-        case TCouplerType::Screw: { return "screw"; }
-        case TCouplerType::Automatic: { return "automatic"; }
+        case Articulated: { return "articulated"; }
+        case Bare: { return "bare"; }
+        case Chain: { return "chain"; }
+        case Screw: { return "screw"; }
+        case Automatic: { return "automatic"; }
         default: { return "none"; }
     }
 }

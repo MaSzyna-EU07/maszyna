@@ -101,42 +101,45 @@ std::tuple<TTrack const *, int, int> key_of(TTrack const *Track, editor_track::p
 
 char const *kind_name(kind const Kind)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Kind)
 	{
-	case kind::gap: return "gap";
-	case kind::step: return "step";
-	case kind::kink: return "kink";
-	case kind::cant: return "cant jump";
-	case kind::grade: return "grade break";
-	case kind::model: return "off the terrain model";
+	case gap: return "gap";
+	case step: return "step";
+	case kink: return "kink";
+	case cant: return "cant jump";
+	case grade: return "grade break";
+	case model: return "off the terrain model";
 	default: return "free end";
 	}
 }
 
 std::string value_text(joints_tool::joint_issue const &Issue)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Issue.type)
 	{
-	case kind::gap: return format("%.3f m", Issue.value);
-	case kind::step: return format("%.1f mm", Issue.value * 1000.0);
-	case kind::kink: return format("%.3f\xc2\xb0", Issue.value);
-	case kind::cant: return format("%.1f mm", Issue.value);
-	case kind::grade: return format("%.1f \xe2\x80\xb0", Issue.value);
-	case kind::model: return format("%+.2f m", Issue.value);
+	case gap: return format("%.3f m", Issue.value);
+	case step: return format("%.1f mm", Issue.value * 1000.0);
+	case kink: return format("%.3f\xc2\xb0", Issue.value);
+	case cant: return format("%.1f mm", Issue.value);
+	case grade: return format("%.1f \xe2\x80\xb0", Issue.value);
+	case model: return format("%+.2f m", Issue.value);
 	default: return "-";
 	}
 }
 
 ImU32 kind_colour(kind const Kind)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Kind)
 	{
-	case kind::gap: return IM_COL32(255, 70, 60, 235);
-	case kind::step: return IM_COL32(255, 140, 50, 230);
-	case kind::kink: return IM_COL32(255, 190, 60, 225);
-	case kind::cant: return IM_COL32(200, 120, 255, 225);
-	case kind::grade: return IM_COL32(90, 200, 255, 220);
-	case kind::model: return IM_COL32(70, 200, 190, 235);
+	case gap: return IM_COL32(255, 70, 60, 235);
+	case step: return IM_COL32(255, 140, 50, 230);
+	case kink: return IM_COL32(255, 190, 60, 225);
+	case cant: return IM_COL32(200, 120, 255, 225);
+	case grade: return IM_COL32(90, 200, 255, 220);
+	case model: return IM_COL32(70, 200, 190, 235);
 	default: return IM_COL32(200, 200, 200, 200);
 	}
 }

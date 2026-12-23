@@ -714,12 +714,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &
 		// lights, parts or elements
 		std::string name;
 		words >> name;
-		using model_tool = eu07m_model_panel::tool;
-		auto tool{model_tool::lights};
+		using enum eu07m_model_panel::tool;
+		auto tool{lights};
 		if (name == "parts")
-			tool = model_tool::parts;
+			tool = parts;
 		else if (name == "elements")
-			tool = model_tool::elements;
+			tool = elements;
 		ui()->model_panel().choose_tool(tool);
 		WriteLog("SELFTEST modeltool " + name);
 		return selftest_result::handled;

@@ -3061,14 +3061,15 @@ bool editor_mode::render_road_surface_type(road_node::state &State)
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::Combo(STR_C("Road type"), &surfacetype, surfacetypes.data(), 2))
 	{
+		using enum road_surface_type;
 		auto const previous{State.surfacetype};
-		State.surfacetype = (surfacetype == 1 ? road_surface_type::dirt : road_surface_type::paved);
+		State.surfacetype = (surfacetype == 1 ? dirt : paved);
 		if (State.surfacetype != previous)
 		{
 			// a surface left as the other type has it goes with the type, a surface picked by hand stays
 			if (State.surface == road_surface::default_material(previous))
 				State.surface = road_surface::default_material(State.surfacetype);
-			if (State.surfacetype == road_surface_type::dirt && State.markings == road_node::marking_colour::white)
+			if (State.surfacetype == dirt && State.markings == road_node::marking_colour::white)
 				State.markings = road_node::marking_colour::none;
 			road_surface_type_changed(State);
 			changed = true;
