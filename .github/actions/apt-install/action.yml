@@ -106,7 +106,7 @@ runs:
           [ -e "$deb" ] || continue
           if id="$(dpkg-deb --show --showformat='${Package}=${Version}' "$deb" 2> /dev/null)" \
             && sha="$(sha256sum < "$deb" | cut -d' ' -f1)" \
-            && apt-cache show "$id" 2> /dev/null | grep -qxF "SHA256: $sha"; then
+            && apt-cache show "$id" 2> /dev/null | grep -xF "SHA256: $sha" > /dev/null; then
             continue
           fi
           echo "::warning::Cached file $(basename "$deb") isn't in the package index, deleted"
