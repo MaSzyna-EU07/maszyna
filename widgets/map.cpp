@@ -334,7 +334,7 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 #endif
 
 	if (Global.iMultisampling)
-		m_fb->blit_from(m_msaa_fb.get(), surface_size.x, surface_size.y, GL_COLOR_BUFFER_BIT, GL_COLOR_ATTACHMENT0);
+		m_fb->blit_from(m_msaa_fb.get(), static_cast<int>(surface_size.x), static_cast<int>(surface_size.y), GL_COLOR_BUFFER_BIT, GL_COLOR_ATTACHMENT0);
 
 	gl::framebuffer::unbind();
 	gl::program::unbind();
@@ -586,8 +586,8 @@ void ui::map_panel::render_contents()
 		ImGui::ImageButton("##map",
 						   (ImTextureID)(intptr_t)(m_tex->id),
 						   surface_size_im,
-						   ImVec2(0, surface_size.y / fb_size),
-						   ImVec2(surface_size.x / fb_size, 0),
+						   ImVec2(0, surface_size.y / static_cast<float>(fb_size)),
+						   ImVec2(surface_size.x / static_cast<float>(fb_size), 0),
 						   ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
 						   ImVec4(1.0f, 1.0f, 1.0f, Global.UIBgOpacity));
 		ImGui::PopStyleVar();
@@ -602,7 +602,7 @@ void ui::map_panel::render_contents()
 		if (const ImGuiIO &io = ImGui::GetIO(); io.MouseWheel != 0.0f)
 		{
 			float prev_zoom = zoom;
-			zoom *= std::pow(2.0, io.MouseWheel);
+			zoom = static_cast<float>(zoom * std::pow(2.0, io.MouseWheel));
 			float x = zoom / prev_zoom;
 
 			glm::vec4 corrected = glm::inverse(aspect_transform) * glm::vec4(ndc_pos.x, 0.0f, ndc_pos.y, 1.0f);
@@ -797,7 +797,7 @@ void ui::semaphore_window::render_content()
 		if (displayname.size() < 2)
 			continue;
 
-		displayname[1] = std::toupper(displayname[1]);
+		displayname[1] = static_cast<char>(std::toupper(displayname[1]));
 
 		if (ImGui::Button(displayname.c_str()))
 		{

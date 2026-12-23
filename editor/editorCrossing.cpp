@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace crossing
 {
@@ -23,7 +24,7 @@ glm::dvec3 const kUp{0.0, 1.0, 0.0};
 glm::ivec3 const kSteel{70, 78, 72};
 glm::ivec3 const kRubber{35, 35, 35};
 glm::ivec3 const kRust{96, 58, 40};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 // m the edge of a hole lies inside a solid part from its face to the ground: the mask of the holes is a metre or so fine,
 // its edge may lie half a metre either way of where it's asked to
 double constexpr kInset{0.45};

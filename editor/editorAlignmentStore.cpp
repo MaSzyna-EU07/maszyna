@@ -88,7 +88,7 @@ void sample(record &Record)
 	auto const to{std::clamp(Record.kept_to(), from, Record.result.length)};
 	auto const count{static_cast<std::size_t>(std::ceil((to - from) / kStep))};
 	for (std::size_t i = 0; i <= count; ++i)
-		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + i * kStep)).position));
+		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + static_cast<double>(i) * kStep)).position));
 	Record.high = Record.samples.empty() ? glm::dvec2{0.0} : Record.samples.front();
 	Record.low = Record.high;
 	for (auto const &point : Record.samples)

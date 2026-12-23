@@ -51,7 +51,7 @@ std::uint32_t read32(std::uint8_t const *P)
 
 std::uint16_t read16(std::uint8_t const *P)
 {
-	return static_cast<std::uint16_t>(P[0] | (P[1] << 8));
+	return static_cast<std::uint16_t>(static_cast<std::uint32_t>(P[0]) | (static_cast<std::uint32_t>(P[1]) << 8));
 }
 
 // the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares

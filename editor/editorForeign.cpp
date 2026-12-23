@@ -731,18 +731,19 @@ class geotiff_reader
 	bool read(raster &Out);
 
   private:
+	std::uint32_t byte_of(std::size_t const At) const { return m_data[At]; }
 	std::uint32_t u16(std::size_t const At) const
 	{
 		if (At + 2 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (m_data[At + 1] << 8) : (m_data[At] << 8) | m_data[At + 1];
+		return m_little ? byte_of(At) | (byte_of(At + 1) << 8) : (byte_of(At) << 8) | byte_of(At + 1);
 	}
 	std::uint32_t u32(std::size_t const At) const
 	{
 		if (At + 4 > m_data.size())
 			return 0;
-		return m_little ? m_data[At] | (m_data[At + 1] << 8) | (m_data[At + 2] << 16) | (static_cast<std::uint32_t>(m_data[At + 3]) << 24) :
-		                  (static_cast<std::uint32_t>(m_data[At]) << 24) | (m_data[At + 1] << 16) | (m_data[At + 2] << 8) | m_data[At + 3];
+		return m_little ? byte_of(At) | (byte_of(At + 1) << 8) | (byte_of(At + 2) << 16) | (byte_of(At + 3) << 24) :
+		                  (byte_of(At) << 24) | (byte_of(At + 1) << 16) | (byte_of(At + 2) << 8) | byte_of(At + 3);
 	}
 	static std::uint64_t bytes_at(std::uint8_t const *Bytes, int const Size, bool const Little)
 	{
