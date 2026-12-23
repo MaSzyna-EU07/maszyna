@@ -89,6 +89,22 @@ TEST_CASE("a track record keeps the case, the numbers by their values, and leave
 	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
 	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
 	                                                       path + " velocity 60 endtrack"));
+	// where the line ends are kept (a stored file, a stored scenario), a word left out on a line of its own takes no line with it: the
+	// statements after it stay on their lines
+	world_source_record::MakeRecords(true);
+	for (auto const &text : {"node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                             "\nstrange\nvelocity 060 endtrack\nFirstInit\n",
+	                         std::string{"atmo 0 0 0 500 3000 0.5 0.5 0.5 0.3\nextra\nendatmo\nFirstInit\n"}}) {
+		CAPTURE(text);
+		auto const pieces{world_source_record::RecordPieces(text, {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+		REQUIRE(pieces.front().record.has_value());
+		auto const again{world_source_record::Text(pieces)};
+		CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
+		CHECK(again.ends_with("\nendatmo\nFirstInit\n") == text.ends_with("\nendatmo\nFirstInit\n"));
+		CHECK(again.ends_with("\nvelocity 60 endtrack\nFirstInit\n") == text.ends_with("endtrack\nFirstInit\n"));
+	}
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
 	// an invisible track keeps its look out, whatever the word other than vis was
 	auto const hidden{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat invis " + path + " endtrack")};
 	CHECK(world_source_record::Statement(hidden).find(" unvis ") != std::string::npos);

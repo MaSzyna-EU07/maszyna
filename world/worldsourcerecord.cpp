@@ -431,11 +431,12 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 // words. the empty string if it is, the fault otherwise
 // a text kept as written holds only what the game reads past: white space, comments and the editor's marks, no word the parser gives,
 // and leaves the word after it to be read: a word written right after it comes back alone (not a line comment without its line end,
-// nor a block comment left open, which would take the word in)
+// nor a block comment or a quote left open, which would take the word in)
 bool onlyPassedOver(std::string const &text) {
-	cParser parser{text + "w", cParser::buffer_TEXT};
+	// two words, so that an open quote, which would take the first in, shows too
+	cParser parser{text + "w v", cParser::buffer_TEXT};
 	parser.expandIncludes = false;
-	return parser.getToken<std::string>(false) == "w" && parser.getToken<std::string>(false).empty();
+	return parser.getToken<std::string>(false) == "w" && parser.getToken<std::string>(false) == "v" && parser.getToken<std::string>(false).empty();
 }
 
 std::string checkScalar(Field const &field, Scalar const &value) {
@@ -1178,6 +1179,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	for (auto place{dropped.rbegin()}; place != dropped.rend(); ++place) {
 		if (*place < original.tokens.size())
 			original.tokens.erase(original.tokens.begin() + static_cast<std::ptrdiff_t>(*place));
+	}
+	// the line ends are numbered by the words as written: each after as many fewer words as are left out up to its place, so that a line
+	// end after a word left out stays, after the word before it
+	if (lineEnds != nullptr) {
+		for (auto &place : *lineEnds)
+			place -= static_cast<std::uint32_t>(std::ranges::count_if(dropped, [place](std::size_t const word) { return word <= place; }));
 	}
 	auto const made{readByGame(checker, statementWords(record))};
 	if (false == made.ended)

@@ -189,6 +189,8 @@ TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahe
 		CHECK_FALSE(world_source_record::Check(edited).empty());
 		lead = world_source_record::TextValue("\n/* open ");
 		CHECK_FALSE(world_source_record::Check(edited).empty());
+		lead = world_source_record::TextValue("\n\"open ");
+		CHECK_FALSE(world_source_record::Check(edited).empty());
 	}
 	SUBCASE("a vehicle added to its list, the statement is read as the game reads one written so") {
 		auto edited{record};
