@@ -96,6 +96,8 @@ struct Row {
 	// the colour of the text, that of the interface for none
 	ImVec4 colour{0.f, 0.f, 0.f, 0.f};
 	float indent{0.f};
+	// the colour of the detail, the faint one for none
+	ImVec4 detailColour{0.f, 0.f, 0.f, 0.f};
 };
 // the height of a row, for the clipper of the lists and their scrolling
 float RowHeight();

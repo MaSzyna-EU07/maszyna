@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <random>
 #include <set>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 #include "utilities/parser.h"
@@ -338,6 +339,48 @@ constexpr int recordWrites{static_cast<int>(world_source_binary::record_version)
 
 } // namespace
 
+bool HoldsStatements(std::string_view const name) {
+	auto const extension{world_source_record::Lowered(name.substr(std::min(name.rfind('.'), name.size())))};
+	return extension == ".scn" || extension == ".scm" || extension == ".ctr" || extension == ".inc";
+}
+
+std::string WithLineEndsOf(std::string_view const original, std::string_view const text) {
+	// the end of each line of the original by what the line holds: true for "\r\n"; one written with both has none
+	std::unordered_map<std::string_view, std::optional<bool>> ends;
+	std::size_t both{0};
+	std::size_t lines{0};
+	for (std::size_t begin = 0; begin < original.size();) {
+		auto const end{original.find('\n', begin)};
+		if (end == std::string_view::npos)
+			break;
+		auto const long_{end > begin && original[end - 1] == '\r'};
+		auto const [line, added]{ends.try_emplace(original.substr(begin, end - begin - (long_ ? 1 : 0)), long_)};
+		if (false == added && line->second != long_)
+			line->second.reset();
+		both += long_ ? 1 : 0;
+		++lines;
+		begin = end + 1;
+	}
+	if (both == 0)
+		return std::string{text};
+	auto const usual{both * 2 >= lines};
+	std::string result;
+	result.reserve(text.size() + lines);
+	for (std::size_t begin = 0; begin < text.size();) {
+		auto const end{text.find('\n', begin)};
+		if (end == std::string_view::npos) {
+			result += text.substr(begin);
+			break;
+		}
+		auto const line{text.substr(begin, end - begin)};
+		auto const known{ends.find(line)};
+		result += line;
+		result += (known == ends.end() ? usual : known->second.value_or(usual)) ? "\r\n" : "\n";
+		begin = end + 1;
+	}
+	return result;
+}
+
 bool GameReads(std::string_view const text) {
 	cParser words{std::string{text}, cParser::buffer_TEXT};
 	words.expandIncludes = false;
@@ -465,7 +508,8 @@ std::string Document::open(fs::path const &path) {
 		return {};
 	}
 	m_kind = FileKind::text;
-	m_readOnly = "not a file of the source of the world format this tool writes";
+	if (false == HoldsStatements(PathText(path.filename())))
+		m_readOnly = "not a file of the source of the world format this tool writes";
 	return {};
 }
 
@@ -594,6 +638,11 @@ void Document::openPrefab(std::string const &bytes) {
 		return;
 	}
 	m_bytes = world_source_prefab_records::TextOf(definition);
+	for (auto const &declaration : world_source_prefab_records::BodyOf(definition).parameters) {
+		m_declared.resize(std::max<std::size_t>(m_declared.size(), declaration.number));
+		if (declaration.number > 0)
+			m_declared[declaration.number - 1] = shown(declaration.name);
+	}
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
 	m_firstNode = 1;
 	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
@@ -1069,6 +1118,8 @@ std::string Document::saveFile() {
 		return saveIndex();
 	case railProfile:
 		return saveRailProfile();
+	case text:
+		return saveText();
 	default:
 		return "this file isn't written by this tool";
 	}
@@ -1149,6 +1200,143 @@ std::string Document::saveStored() {
 	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
+}
+
+std::string Document::saveText() {
+	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+		return failure;
+	if (false == WriteFileWhole(m_path, *m_fileEdit))
+		return restoredAfter(std::format("\"{}\" can't be written", PathText(m_path)), {{m_path, m_fileBytes}});
+	return {};
+}
+
+std::vector<std::size_t> Document::RegionRuns(std::size_t const region) const {
+	if (m_kind != FileKind::region)
+		return m_regions[region].runs;
+	std::vector<std::size_t> runs;
+	for (auto const &node : m_nodes) {
+		if (node.type == NodeType::run)
+			runs.push_back(node.index);
+	}
+	return runs;
+}
+
+std::vector<ScriptRun> Document::RegionScript(std::size_t const region) const {
+	std::vector<ScriptRun> runs;
+	auto const all{RegionRuns(region)};
+	for (auto const &node : m_nodes) {
+		if (node.type != NodeType::run || std::ranges::find(all, node.index) == all.end())
+			continue;
+		auto text{NodeText(node)};
+		std::erase(text, '\r');
+		auto const layer{m_kind == FileKind::region ? m_regionFile.runs[node.index].layer : m_package.runs[node.index].layer};
+		auto const file{layer.substr(layer.find_last_of('/') + 1)};
+		runs.emplace_back(layer.empty() ? std::format("the scenario, part {}", node.index) : std::format("from the file {}, part {}", shown(file), node.index), std::move(text));
+	}
+	return runs;
+}
+
+std::string Document::EditRegionScript(std::size_t const region, std::vector<std::string> const &texts) {
+	auto const all{RegionRuns(region)};
+	if (texts.size() != all.size())
+		return "a heading of a part of the map is missing";
+	std::size_t run{0};
+	for (auto const &node : m_nodes) {
+		if (node.type != NodeType::run || std::ranges::find(all, node.index) == all.end())
+			continue;
+		auto const &text{texts[run++]};
+		auto now{NodeText(node)};
+		std::erase(now, '\r');
+		if (now == text)
+			continue;
+		if (auto failure{Edit(node, text)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
+std::size_t Document::shownLength(std::size_t const run, std::size_t const place) const {
+	std::string_view const text{runText(run)};
+	auto ahead{std::string{text.substr(0, place)}};
+	if (false == IsDataUtf8(text))
+		ahead = Cp1250ToUtf8(ahead);
+	return ahead.size() - static_cast<std::size_t>(std::ranges::count(ahead, '\r'));
+}
+
+std::size_t Document::ScriptPlace(std::size_t const record) const {
+	auto const &entry{Records().Records()[record]};
+	return shownLength(entry.source, entry.end - std::min<std::size_t>(entry.end, 1));
+}
+
+std::optional<std::size_t> Document::RecordAt(std::size_t const run, std::size_t const place) const {
+	auto const &records{Records().Records()};
+	auto const ofRun{std::ranges::equal_range(records, run, {}, &RecordEntry::source)};
+	// the first one which ends past the place
+	auto const found{std::ranges::partition_point(ofRun, [this, run, place](RecordEntry const &entry) { return shownLength(run, entry.end) <= place; })};
+	if (found == ofRun.end() || shownLength(run, found->begin) > place)
+		return std::nullopt;
+	return static_cast<std::size_t>(&*found - records.data());
+}
+
+std::string Document::TemplateName() const {
+	std::uint64_t name{0};
+	auto const stem{PathText(m_path.stem())};
+	if (m_kind != FileKind::prefab || std::from_chars(stem.data(), stem.data() + stem.size(), name, 16).ec != std::errc{})
+		return {};
+	// the store is <sceneries>/source/prefabs/, the packages are beside it
+	std::error_code error;
+	fs::recursive_directory_iterator entry{m_path.parent_path().parent_path(), fs::directory_options::skip_permission_denied, error};
+	for (; false == static_cast<bool>(error) && entry != fs::recursive_directory_iterator{}; entry.increment(error)) {
+		std::string bytes;
+		if (false == entry->is_regular_file(error) || entry->path().extension() != ".eu07" || false == readBytes(entry->path(), bytes))
+			continue;
+		// a definition names those its text includes
+		std::uint64_t other{0};
+		auto const otherStem{PathText(entry->path().stem())};
+		if (world_source_prefab::Definition definition; entry->path().parent_path() == m_path.parent_path() &&
+		                                                std::from_chars(otherStem.data(), otherStem.data() + otherStem.size(), other, 16).ec == std::errc{} &&
+		                                                world_source_prefab::Unpack(bytes, other, definition).empty()) {
+			if (auto const nested{std::ranges::find(definition.nested, name, &world_source_prefab::Nested::definition)}; nested != definition.nested.end())
+				return shown(nested->file);
+			continue;
+		}
+		world_source::StoredRegion region;
+		if (false == world_source::ReadStoredRegion(bytes, region).empty()) {
+			// a stored file or a scenario: the templates its text includes
+			if (std::string text; world_source::ReadStoredFile(native(entry->path()), text)) {
+				EventSource const source{.text = text};
+				for (auto const &instance : ScanInstances({source})) {
+					if (FindTemplate(m_path.parent_path().parent_path().parent_path(), instance.file).name == name)
+						return shown(instance.file);
+				}
+			}
+			continue;
+		}
+		for (auto const &run : region.runs) {
+			for (auto const &piece : run.pieces) {
+				if (piece.piece.instance.has_value() && piece.piece.instance->definition == name)
+					return shown(piece.piece.instance->file);
+			}
+		}
+	}
+	return {};
+}
+
+bool Document::HoldsScript() const {
+	if (m_problem.empty() && m_kind == FileKind::prefab)
+		return true;
+	return m_problem.empty() && ((m_kind == FileKind::text && HoldsStatements(PathText(m_path.filename()))) || (m_kind == FileKind::stored && HoldsStatements(m_storedName)));
+}
+
+std::string Document::ScriptText() const {
+	auto text{NodeText(m_nodes.back())};
+	std::erase(text, '\r');
+	return text;
+}
+
+std::string Document::EditScript(std::string_view const text) {
+	auto const original{IsDataUtf8(m_bytes) ? m_bytes : Cp1250ToUtf8(m_bytes)};
+	return Edit(m_nodes.back(), WithLineEndsOf(original, text));
 }
 
 std::string Document::saveIndex() {

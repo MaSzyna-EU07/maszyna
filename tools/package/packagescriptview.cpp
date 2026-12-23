@@ -1,0 +1,915 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "tools/package/packagescriptview.h"
+
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <charconv>
+#include <cmath>
+#include <format>
+#include <iterator>
+#include <ranges>
+#include <tuple>
+#include <utility>
+
+#include "application/uistyle.h"
+#include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
+#include "tools/package/imguitext.h"
+#include "tools/package/packagetexts.h"
+
+namespace package_tool {
+
+namespace {
+
+using namespace std::chrono_literals;
+
+// typing within the time is undone in one step
+constexpr auto oneEdit{900ms};
+// the checks wait for a pause of the typing, then take a part of each frame
+constexpr auto pauseOfTyping{180ms};
+constexpr auto checksOfFrame{6ms};
+constexpr std::size_t mostEdits{2000};
+
+ImVec4 colourOf(WordClass const word) {
+	auto const dark{CurrentLook().Dark()};
+	switch (word) {
+	case WordClass::keyword:
+		return ui_style::Colour(ui_style::blue.On(dark));
+	case WordClass::type:
+		return ui_style::Colour(ui_style::violet.On(dark));
+	case WordClass::name:
+		return ui_style::Colour(ui_style::teal.On(dark));
+	case WordClass::number:
+		return ui_style::Colour(ui_style::orange.On(dark));
+	case WordClass::attribute:
+		return ui_style::Colour(ui_style::gold.On(dark));
+	case WordClass::file:
+		return ui_style::Colour(ui_style::leaf.On(dark));
+	case WordClass::parameter:
+		return SlotColour();
+	case WordClass::quoted:
+		return FineColour();
+	default:
+		return ImGui::GetStyleColorVec4(ImGuiCol_Text);
+	}
+}
+
+ImVec4 severityColour(Severity const severity) {
+	if (severity == Severity::error)
+		return ErrorColour();
+	return severity == Severity::warning ? WarningColour() : QuietColour();
+}
+
+// what the proposal does: "insert endevent", "multipel -> multiple", "remove none"
+std::string fixText(Script const &script, ScriptFix const &fix) {
+	auto const trimmed{[](std::string_view text) {
+		auto const begin{std::min(text.find_first_not_of(" \t"), text.size())};
+		text.remove_prefix(begin);
+		return std::string{text.substr(0, text.find_last_not_of(" \t") + 1)};
+	}};
+	auto const before{trimmed(std::string_view{script.Text()}.substr(fix.begin, fix.end - fix.begin))};
+	auto const now{trimmed(fix.text)};
+	if (before.empty())
+		return now.empty() ? Text("insert a space") : Format("insert \"{}\"", now);
+	return now.empty() ? Format("remove \"{}\"", before) : Format("\"{}\" to \"{}\"", before, now);
+}
+
+// the text drawn over the input: one piece after another along its lines, each in its colour
+class Pen {
+public:
+	Pen(Script const &script, ImDrawList &list, ImVec2 const origin, ImVec4 const &clip) : m_script{script}, m_list{list}, m_origin{origin}, m_clip{clip}, m_height{ImGui::GetTextLineHeight()} {}
+
+	// where the place is on the screen
+	ImVec2 At(std::size_t const place) {
+		auto const line{m_script.LineOf(place)};
+		if (line != m_line || place < m_place) {
+			m_line = line;
+			m_place = m_script.LineStart(line);
+			m_x = 0.f;
+		}
+		m_x += width(m_place, place);
+		m_place = place;
+		return {m_origin.x + m_x, m_origin.y + static_cast<float>(line) * m_height};
+	}
+	void Write(std::size_t begin, std::size_t const end, ImVec4 const &colour) {
+		auto const &text{m_script.Text()};
+		while (begin < end) {
+			auto const lineEnd{std::min(text.find('\n', begin), end)};
+			if (lineEnd > begin) {
+				if (auto const position{At(begin)}; position.x < m_clip.z && position.y < m_clip.w && position.y + m_height > m_clip.y)
+					m_list.AddText(position, ImGui::GetColorU32(colour), text.data() + begin, text.data() + lineEnd);
+			}
+			begin = lineEnd + 1;
+		}
+	}
+	// a word of the window's own after the place, which isn't of the text
+	void Note(std::size_t const place, std::string const &note) {
+		auto const position{At(place)};
+		auto colour{QuietColour()};
+		colour.w *= .75f;
+		m_list.AddText({position.x + Scaled(28.f), position.y}, ImGui::GetColorU32(colour), note.c_str());
+	}
+	// a wave under the words, on the first of their lines
+	void Underline(std::size_t const begin, std::size_t end, ImVec4 const &colour) {
+		auto const &text{m_script.Text()};
+		end = std::min({end, text.find('\n', begin), text.size()});
+		auto const from{At(begin)};
+		auto const to{std::max(At(end).x, from.x + Scaled(6.f))};
+		auto const step{Scaled(2.f)};
+		auto const bottom{from.y + m_height - Scaled(1.f)};
+		auto up{false};
+		for (auto x{from.x}; x < std::min(to, m_clip.z); x += step) {
+			m_list.AddLine({x, up ? bottom - step : bottom}, {x + step, up ? bottom : bottom - step}, ImGui::GetColorU32(colour), Scaled(1.2f));
+			up = false == up;
+		}
+	}
+
+private:
+	Script const &m_script;
+	ImDrawList &m_list;
+	ImVec2 m_origin;
+	ImVec4 m_clip;
+	float m_height;
+	std::size_t m_line{static_cast<std::size_t>(-1)};
+	std::size_t m_place{0};
+	float m_x{0.f};
+
+	float width(std::size_t const begin, std::size_t const end) const {
+		auto const *const text{m_script.Text().data()};
+		return begin >= end ? 0.f : ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, 0.f, text + begin, text + end).x;
+	}
+};
+
+// a mark on its line: a heading of a fragment, or what is folded
+void drawMark(ImDrawList &list, ImVec2 const corner, ShownScript::Mark const &mark, float const right) {
+	auto const height{ImGui::GetTextLineHeight()};
+	auto const label{(mark.heading ? std::string{} : std::string{"+  "}) + mark.label};
+	auto const width{ImGui::CalcTextSize(label.c_str()).x};
+	auto const colour{mark.heading ? ui_style::Colour(ui_style::blue.On(CurrentLook().Dark())) : ImGui::GetStyleColorVec4(ImGuiCol_Text)};
+	auto back{colour};
+	back.w = mark.heading ? .16f : .09f;
+	list.AddRectFilled({corner.x - Scaled(4.f), corner.y}, {mark.heading ? right : corner.x + width + Scaled(8.f), corner.y + height}, ImGui::GetColorU32(back), Scaled(4.f));
+	list.AddText(corner, ImGui::GetColorU32(colour), label.c_str());
+}
+
+// the number of the parameter a word at the place begins with, (p4); 0 for none
+std::size_t parameterAt(std::string_view const text, std::size_t const place) {
+	std::size_t number{0};
+	auto const digits{text.substr(std::min(place + 2, text.size()), 6)};
+	return std::from_chars(digits.data(), digits.data() + digits.size(), number).ec == std::errc{} ? number : 0;
+}
+
+// the parameters of the line with their names, where it has several one after another and nothing says which is which: "p2: x   p3: y"
+std::string parameterNames(std::string_view const line, std::vector<std::string> const &names) {
+	std::string shown;
+	std::vector<std::size_t> seen;
+	for (auto place{line.find("(p")}; place != std::string_view::npos; place = line.find("(p", place + 1)) {
+		auto const number{parameterAt(line, place)};
+		if (number == 0 || number > names.size() || names[number - 1].empty() || std::ranges::find(seen, number) != seen.end())
+			continue;
+		seen.push_back(number);
+		shown += std::format("{}p{}: {}", shown.empty() ? "" : "   ", number, names[number - 1]);
+	}
+	return seen.size() > 1 && false == line.starts_with("//") ? shown : std::string{};
+}
+
+// what each line of a statement laid out is, at the end of the line
+void drawLabels(Script const &script, Pen &pen, ScriptPart const &part, std::size_t const first, std::size_t const last) {
+	constexpr std::size_t mostWords{400};
+	if (part.words.size() > mostWords)
+		return;
+	auto const lines{LinesOf(script, part)};
+	for (std::size_t line = 0; line < lines.size(); ++line) {
+		auto const next{line + 1 < lines.size() ? lines[line + 1].word : part.words.size()};
+		auto const end{part.begin + part.words[next - 1].end};
+		auto const lineEnd{std::min(script.Text().find('\n', end), script.Text().size())};
+		auto const alone{std::string_view{script.Text()}.substr(end, lineEnd - end).find_first_not_of(" \t") == std::string_view::npos};
+		auto const begin{part.begin + part.words[lines[line].word].begin};
+		auto const lineBegin{begin == 0 ? std::string::npos : script.Text().rfind('\n', begin - 1)};
+		auto const from{lineBegin == std::string::npos ? 0 : lineBegin + 1};
+		auto const starts{std::string_view{script.Text()}.substr(from, begin - from).find_first_not_of(" \t") == std::string_view::npos};
+		if (false == lines[line].label.empty() && alone && starts && end >= first && end < last)
+			pen.Note(end, lines[line].label);
+	}
+}
+
+} // namespace
+
+void ScriptView::SetText(std::string text) {
+	m_shown = {};
+	m_parameters.clear();
+	setShown(std::move(text));
+}
+
+void ScriptView::SetRuns(std::vector<ScriptRun> const &runs, bool const anew) {
+	m_parameters.clear();
+	setShown(m_shown.Show(runs, anew));
+}
+
+void ScriptView::GoToRun(std::size_t run) {
+	auto const &text{m_script.Text()};
+	for (auto place{text.find("/*\x01")}; place != std::string::npos; place = text.find("/*\x01", place + 1)) {
+		auto const mark{m_shown.MarkAt(text, place)};
+		if (false == mark.has_value() || false == mark->first->heading)
+			continue;
+		if (run-- == 0) {
+			m_cursor = place;
+			m_top = place;
+			return;
+		}
+	}
+}
+
+void ScriptView::GoToWritten(ShownScript::WrittenPlace const &place) {
+	if (auto const found{m_shown.ShownAt(m_script, place)}; found.has_value())
+		GoTo(*found, *found);
+}
+
+// what the mark at the place stands for in its place; an undo folds it again
+void ScriptView::openMark(std::size_t const place) {
+	auto const mark{m_shown.MarkAt(m_script.Text(), place)};
+	if (false == mark.has_value() || mark->first->heading)
+		return;
+	ScriptChange change{place, m_script.Text().substr(place, mark->second), {}};
+	change.inserted = m_shown.Opened(*mark->first);
+	auto const wasChanged{m_changed};
+	m_undo.push_back({{change}, place, {}});
+	m_redo.clear();
+	replace(change);
+	replaced(place);
+	// what is written stays the same
+	m_changed = wasChanged;
+}
+
+bool ScriptView::OpenFirstFold() {
+	auto const &text{m_script.Text()};
+	for (auto place{text.find("/*\x01")}; place != std::string::npos; place = text.find("/*\x01", place + 1)) {
+		if (auto const mark{m_shown.MarkAt(text, place)}; mark.has_value() && false == mark->first->heading) {
+			openMark(place);
+			return true;
+		}
+	}
+	return false;
+}
+
+void ScriptView::setShown(std::string text) {
+	m_script.SetText(std::move(text));
+	m_buffer = m_script.Text();
+	m_undo.clear();
+	m_redo.clear();
+	m_changed = false;
+	m_cursor = 0;
+	m_goTo.reset();
+	m_problem.reset();
+	m_problems.clear();
+	m_problemsOf = 0;
+	m_reload = true;
+	m_typed = {};
+	m_keptMark = false;
+	m_linesOf = 0;
+	refreshProblems();
+}
+
+std::size_t ScriptView::CheckAll() {
+	m_script.CheckAll();
+	refreshProblems();
+	return m_errors;
+}
+
+void ScriptView::GoTo(std::size_t const begin, std::size_t const end) {
+	m_goTo = {begin, end};
+	m_scroll = true;
+}
+
+void ScriptView::GoToProblem(std::size_t const problem) {
+	if (problem >= m_problems.size())
+		return;
+	m_problem = problem;
+	m_scrollList = true;
+	GoTo(m_problems[problem].begin, m_problems[problem].end);
+}
+
+void ScriptView::Fix(std::size_t const problem) {
+	if (problem < m_problems.size() && m_problems[problem].fix.has_value())
+		take({*m_problems[problem].fix});
+}
+
+void ScriptView::FixAlike(std::size_t const problem) {
+	if (problem >= m_problems.size())
+		return;
+	auto const kind{KindOf(m_problems[problem])};
+	std::vector<ScriptFix> fixes;
+	for (auto const &each : m_problems) {
+		if (each.fix.has_value() && KindOf(each) == kind)
+			fixes.push_back(*each.fix);
+	}
+	take(fixes);
+}
+
+// the proposals taken from the last one in the text on, so that the places of the others stay
+void ScriptView::take(std::vector<ScriptFix> const &fixes) {
+	if (fixes.empty())
+		return;
+	Edit edit{{}, m_cursor, {}};
+	for (auto const &[begin, end, text] : fixes | std::views::reverse) {
+		edit.changes.emplace_back(begin, m_script.Text().substr(begin, end - begin), text);
+		replace(edit.changes.back());
+	}
+	m_undo.push_back(std::move(edit));
+	m_redo.clear();
+	m_problem.reset();
+	replaced(fixes.front().begin + fixes.front().text.size());
+}
+
+std::vector<ScriptView::Found> ScriptView::findAll(std::size_t const begin, std::size_t const end) const {
+	auto const lower{[](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; }};
+	auto const same{[lower](char const one, char const other) { return lower(one) == lower(other); }};
+	std::vector<Found> found;
+	auto const search{[this, &found, &same](std::string_view const text, std::size_t const from) {
+		for (auto at{std::search(text.begin(), text.end(), m_query.begin(), m_query.end(), same)}; at != text.end(); at = std::search(at + 1, text.end(), m_query.begin(), m_query.end(), same))
+			found.emplace_back(from + static_cast<std::size_t>(at - text.begin()), false);
+	}};
+	std::string_view const all{m_script.Text()};
+	auto from{begin};
+	for (auto place{m_shown.Empty() ? std::string_view::npos : all.find("/*\x01", begin)}; place < end; place = all.find("/*\x01", std::max(from, place + 1))) {
+		auto const mark{m_shown.MarkAt(all, place)};
+		if (false == mark.has_value())
+			continue;
+		search(all.substr(from, place - from), from);
+		from = place + mark->second;
+		std::string_view const inside{mark->first->text};
+		if (false == mark->first->heading && std::search(inside.begin(), inside.end(), m_query.begin(), m_query.end(), same) != inside.end())
+			found.emplace_back(place, true);
+	}
+	search(all.substr(from, end - std::min(from, end)), from);
+	return found;
+}
+
+void ScriptView::FindNext(bool const back) {
+	m_notFound = false;
+	if (m_query.empty())
+		return;
+	auto found{findAll(0, m_script.Text().size())};
+	m_notFound = found.empty();
+	if (m_notFound)
+		return;
+	// the first one from the cursor on, or the last one before the one selected, whose end the cursor is at; from the other end after that
+	auto const cursor{back ? m_cursor - std::min(m_cursor, m_query.size()) : m_cursor};
+	auto const next{std::ranges::lower_bound(found, cursor, {}, &Found::place)};
+	auto at{found.front()};
+	if (back)
+		at = next == found.begin() ? found.back() : *std::prev(next);
+	else if (next != found.end())
+		at = *next;
+	// what is folded opens until the find is in the text shown
+	while (at.folded) {
+		auto const before{m_script.Text().size()};
+		auto const size{m_shown.MarkAt(m_script.Text(), at.place)->second};
+		openMark(at.place);
+		found = findAll(at.place, at.place + size + m_script.Text().size() - before);
+		if (found.empty())
+			return;
+		at = back ? found.back() : found.front();
+	}
+	GoTo(at.place, at.place + m_query.size());
+}
+
+std::size_t ScriptView::FileLineOf(std::size_t const place) const {
+	auto line{std::min(m_script.LineOf(place), m_fileLines.size() - 1)};
+	while (line > 0 && m_fileLines[line] == 0)
+		--line;
+	return m_fileLines[line];
+}
+
+void ScriptView::GoToLine(std::size_t const line) {
+	// a group opens to its statements, and one of them to its lines
+	constexpr auto mostOpened{3};
+	for (auto opened = 0; opened <= mostOpened; ++opened) {
+		std::size_t shown{0};
+		std::optional<std::size_t> after;
+		for (std::size_t each = 0; each < m_fileLines.size() && false == after.has_value(); ++each) {
+			if (m_fileLines[each] > line)
+				after = each;
+			else if (m_fileLines[each] != 0)
+				shown = each;
+		}
+		auto const begin{m_script.LineStart(shown)};
+		auto const end{std::min(m_script.Text().find('\n', begin), m_script.Text().size())};
+		auto const place{std::string_view{m_script.Text()}.substr(begin, end - begin).find("/*\x01")};
+		auto const mark{place == std::string_view::npos ? std::nullopt : m_shown.MarkAt(m_script.Text(), begin + place)};
+		if (opened == mostOpened || false == mark.has_value() || mark->first->heading) {
+			GoTo(begin, begin);
+			return;
+		}
+		openMark(begin + place);
+	}
+}
+
+void ScriptView::drawGoToLine() {
+	if (std::exchange(m_askLine, false)) {
+		m_line.clear();
+		ImGui::OpenPopup("##line");
+	}
+	if (false == ImGui::BeginPopup("##line"))
+		return;
+	ImGui::TextUnformatted(Text("Go to the line"));
+	if (ImGui::IsWindowAppearing())
+		ImGui::SetKeyboardFocusHere();
+	ImGui::SetNextItemWidth(Scaled(160.f));
+	if (InputText("##number", m_line, ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue)) {
+		std::size_t line{0};
+		if (std::from_chars(m_line.data(), m_line.data() + m_line.size(), line).ec == std::errc{} && line > 0)
+			GoToLine(line);
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+int ScriptView::callback(ImGuiInputTextCallbackData *const data) {
+	auto &view{*static_cast<ScriptView *>(data->UserData)};
+	if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+		view.m_buffer.resize(static_cast<std::size_t>(data->BufTextLen));
+		data->Buf = view.m_buffer.data();
+		return 0;
+	}
+	if (view.m_goTo.has_value()) {
+		auto const length{data->BufTextLen};
+		data->SelectionStart = std::min(static_cast<int>(view.m_goTo->first), length);
+		data->SelectionEnd = std::min(static_cast<int>(view.m_goTo->second), length);
+		data->CursorPos = data->SelectionEnd;
+		view.m_goTo.reset();
+	}
+	view.m_cursor = static_cast<std::size_t>(data->CursorPos);
+	return 0;
+}
+
+// what was typed: the script read again where it changed, and the edit kept to be undone
+void ScriptView::changed() {
+	auto change{m_script.Edit(m_buffer)};
+	if (change.Empty())
+		return;
+	m_keptMark = false == m_shown.KeepsMarks(m_script.Text(), change);
+	if (m_keptMark) {
+		// a part of a mark means nothing: the edit is taken back
+		replace({change.begin, change.inserted, change.removed});
+		replaced(change.begin);
+		return;
+	}
+	auto const now{std::chrono::steady_clock::now()};
+	m_changed = true;
+	m_problem.reset();
+	m_redo.clear();
+	// letters typed one after another, or taken away so, are one edit
+	if (false == m_undo.empty() && m_undo.back().changes.size() == 1 && now - m_typed < oneEdit) {
+		auto &last{m_undo.back().changes.front()};
+		// a letter, of up to four bytes: what comes in whole (the clipboard) is an edit of its own
+		if (change.removed.empty() && change.begin == last.begin + last.inserted.size() && change.inserted.size() <= 4 && change.inserted != "\n") {
+			last.inserted += change.inserted;
+			m_typed = now;
+			return;
+		}
+		if (change.inserted.empty() && last.inserted.empty() && change.begin + change.removed.size() == last.begin) {
+			last.removed.insert(0, change.removed);
+			last.begin = change.begin;
+			m_typed = now;
+			return;
+		}
+	}
+	m_typed = now;
+	auto const before{change.begin + change.removed.size()};
+	m_undo.push_back({{std::move(change)}, before, now});
+	if (m_undo.size() > mostEdits)
+		m_undo.erase(m_undo.begin());
+}
+
+void ScriptView::replace(ScriptChange const &change) {
+	m_script.Replace(change.begin, change.begin + change.removed.size(), change.inserted);
+}
+
+void ScriptView::replaced(std::size_t const cursor) {
+	refreshProblems();
+	m_buffer = m_script.Text();
+	m_reload = true;
+	m_changed = true;
+	m_typed = {};
+	GoTo(cursor, cursor);
+}
+
+void ScriptView::undo() {
+	if (m_undo.empty())
+		return;
+	auto edit{std::move(m_undo.back())};
+	m_undo.pop_back();
+	for (auto const &[begin, removed, inserted] : edit.changes | std::views::reverse)
+		replace({begin, inserted, removed});
+	m_problem.reset();
+	replaced(edit.cursor);
+	m_redo.push_back(std::move(edit));
+}
+
+void ScriptView::redo() {
+	if (m_redo.empty())
+		return;
+	auto edit{std::move(m_redo.back())};
+	m_redo.pop_back();
+	for (auto const &change : edit.changes)
+		replace(change);
+	m_problem.reset();
+	replaced(edit.changes.back().begin + edit.changes.back().inserted.size());
+	m_undo.push_back(std::move(edit));
+}
+
+bool ScriptView::shown(ScriptProblem const &problem) const {
+	if (problem.severity == Severity::error)
+		return m_showErrors;
+	return problem.severity == Severity::warning ? m_showWarnings : m_showNotes;
+}
+
+void ScriptView::refreshProblems() {
+	if (m_linesOf != m_script.Revision()) {
+		m_linesOf = m_script.Revision();
+		m_fileLines = m_shown.FileLines(m_script);
+	}
+	if (m_problemsOf == m_script.Checks())
+		return;
+	m_problemsOf = m_script.Checks();
+	m_problems = m_script.Problems();
+	m_errors = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::error, &ScriptProblem::severity));
+	m_warnings = static_cast<std::size_t>(std::ranges::count(m_problems, Severity::warning, &ScriptProblem::severity));
+	m_notes = m_problems.size() - m_errors - m_warnings;
+	if (m_problem.has_value() && *m_problem >= m_problems.size())
+		m_problem.reset();
+}
+
+void ScriptView::keys(bool const readOnly) {
+	auto const &io{ImGui::GetIO()};
+	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
+		m_focusSearch = true;
+	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G, false))
+		m_askLine = true;
+	if (ImGui::IsKeyPressed(ImGuiKey_F3, true))
+		FindNext(io.KeyShift);
+	if (ImGui::IsKeyPressed(ImGuiKey_F8, true) && false == m_listed.empty()) {
+		auto const count{m_listed.size()};
+		// the first one after the cursor, or before it, among those listed
+		auto const place{m_problem.has_value() ? std::ranges::lower_bound(m_listed, *m_problem) - m_listed.begin()
+		                                       : std::ranges::upper_bound(m_listed, m_cursor, {}, [this](std::size_t const problem) { return m_problems[problem].begin; }) - m_listed.begin()};
+		auto const at{static_cast<std::size_t>(place)};
+		auto const next{(m_problem.has_value() ? at + 1 : at) % count};
+		GoToProblem(m_listed[io.KeyShift ? (at + count - 1) % count : next]);
+	}
+	if (readOnly || false == io.KeyCtrl)
+		return;
+	if (ImGui::IsKeyPressed(ImGuiKey_Z, true))
+		io.KeyShift ? redo() : undo();
+	else if (ImGui::IsKeyPressed(ImGuiKey_Y, true))
+		redo();
+	else if (ImGui::IsKeyPressed(ImGuiKey_Period, false) && m_problem.has_value())
+		Fix(*m_problem);
+}
+
+void ScriptView::Draw(std::string const &kind, std::string const &name, bool const readOnly, Area const &area) {
+	auto const paused{std::chrono::steady_clock::now() - m_typed > pauseOfTyping};
+	m_checking = false == (paused && m_script.Check(m_script.Parts().empty() ? 0 : std::min(m_cursor, m_script.Text().size()), checksOfFrame));
+	refreshProblems();
+	// with nothing wrong the list is one line
+	Area text{area};
+	Area problems{area};
+	if (m_problems.empty()) {
+		auto const line{ImGui::GetFontSize() + 2.f * ImGui::GetStyle().WindowPadding.y};
+		text.size.y = area.size.y - line - ImGui::GetStyle().ItemSpacing.y;
+		problems.size.y = line;
+		problems.min.y = area.min.y + area.size.y - line;
+	}
+	else
+		std::tie(text, problems) = SplitRows("##scriptsplit", area, m_textShare, Scaled(110.f));
+	BeginIsland("script", text, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	keys(readOnly);
+	drawHeading(kind, name);
+	drawGoToLine();
+	drawParameters();
+	drawText(readOnly);
+	EndIsland();
+	drawProblems(problems);
+}
+
+void ScriptView::drawHeading(std::string const &kind, std::string const &name) {
+	auto const search{Scaled(260.f)};
+	auto const top{ImGui::GetCursorPosY()};
+	Heading(kind, name, {}, search);
+	auto const below{ImGui::GetCursorPosY()};
+	ImGui::SetCursorPos({ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - search, top});
+	ImGui::SetNextItemWidth(search);
+	if (std::exchange(m_focusSearch, false))
+		ImGui::SetKeyboardFocusHere();
+	if (InputTextHint("##search", Text("Search (Ctrl+F, F3 for the next)"), m_query, ImGuiInputTextFlags_EnterReturnsTrue))
+		FindNext(ImGui::GetIO().KeyShift);
+	if (m_notFound) {
+		ImGui::SetCursorPosX(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - search);
+		ImGui::TextColored(WarningColour(), "%s", Text("not found"));
+	}
+	ImGui::SetCursorPosY(std::max(below, top + ImGui::GetFrameHeightWithSpacing()));
+}
+
+// what the parameters of a template are, once, above it
+void ScriptView::drawParameters() const {
+	std::string all;
+	for (std::size_t number = 0; number < m_parameters.size(); ++number)
+		all += std::format("{}p{}: {}", all.empty() ? "" : "     ", number + 1, m_parameters[number].empty() ? Text("not told by its place") : m_parameters[number].c_str());
+	if (false == all.empty())
+		Wrapped(QuietColour(), all);
+}
+
+void ScriptView::drawText(bool const readOnly) {
+	PushMono();
+	auto const digits{std::max<std::size_t>(std::to_string(FileLineOf(m_script.Text().size())).size(), 3)};
+	auto const numbers{ImGui::CalcTextSize("0").x * static_cast<float>(digits) + Scaled(22.f)};
+	auto const corner{ImGui::GetCursorScreenPos()};
+	auto const bar{Scaled(12.f)};
+	ImGui::SetCursorScreenPos({corner.x + numbers, corner.y});
+	auto const id{ImGui::GetID("##script")};
+	auto *const state{ImGui::GetInputTextState(id)};
+	if (std::exchange(m_reload, false) && state != nullptr && ImGui::GetActiveID() == id)
+		state->ReloadUserBufAndKeepSelection();
+	if (m_goTo.has_value() && ImGui::GetActiveID() != id) {
+		// SetKeyboardFocusHere() counts as the key Tab, which an input taking tabs into its text doesn't answer
+		ImGui::ActivateItemByID(id);
+		ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+	}
+	// Escape would take the text back to what it was when the typing began
+	ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##keep"), ImGuiInputFlags_LockThisFrame);
+	auto constexpr flags{ImGuiInputTextFlags_AllowTabInput | ImGuiInputTextFlags_NoUndoRedo | ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_CallbackAlways};
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{0.f, 0.f, 0.f, 0.f});
+	auto const typed{ImGui::InputTextMultiline("##script", m_buffer.data(), m_buffer.capacity() + 1, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y - bar},
+	                                           flags | (readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None), &ScriptView::callback, this)};
+	ImGui::PopStyleColor();
+	if (typed)
+		changed();
+	// what is folded goes to the clipboard as it is
+	if (auto const &io{ImGui::GetIO()}; false == m_shown.Empty() && io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_C, false) || ImGui::IsKeyPressed(ImGuiKey_X, false))) {
+		if (auto const *const copied{ImGui::GetClipboardText()}; copied != nullptr && std::string_view{copied}.find('\x01') != std::string_view::npos)
+			ImGui::SetClipboardText(m_shown.Expanded(copied).c_str());
+	}
+	for (auto *const child : ImGui::GetCurrentWindow()->DC.ChildWindows) {
+		if (child->ChildId != id)
+			continue;
+		auto const active{ImGui::GetActiveID() == id};
+		if (m_top.has_value()) {
+			ImGui::SetScrollY(child, static_cast<float>(m_script.LineOf(*m_top)) * ImGui::GetTextLineHeight());
+			m_top.reset();
+		}
+		if (m_goTo.has_value() && false == active)
+			m_cursor = m_goTo->second;
+		if (m_scroll) {
+			m_scroll = false;
+			auto const line{static_cast<float>(m_script.LineOf(std::min(m_cursor, m_script.Text().size()))) * ImGui::GetTextLineHeight()};
+			auto const height{child->InnerRect.GetHeight()};
+			if (line < child->Scroll.y + ImGui::GetTextLineHeight() || line > child->Scroll.y + height - 3.f * ImGui::GetTextLineHeight())
+				ImGui::SetScrollY(child, std::max(0.f, line - height * .35f));
+		}
+		drawSideways(*child, id, bar);
+		drawOver(*child, state != nullptr ? state->Scroll.x : 0.f, active);
+		drawNumbers(*child, numbers);
+	}
+	ImGui::PopFont();
+}
+
+// the lines longer than the view: the bar below it, and the wheel with Shift. the input keeps how far it is moved, and follows the cursor
+void ScriptView::drawSideways(ImGuiWindow const &text, ImGuiID const id, float const height) {
+	if (m_longestOf != m_script.Revision()) {
+		m_longestOf = m_script.Revision();
+		m_longest = 0;
+		for (std::size_t line = 0; line < m_script.Lines(); ++line)
+			m_longest = std::max(m_longest, (line + 1 < m_script.Lines() ? m_script.LineStart(line + 1) : m_script.Text().size() + 1) - m_script.LineStart(line));
+	}
+	auto *const state{ImGui::GetInputTextState(id)};
+	auto const visible{text.InnerRect.GetWidth()};
+	auto const whole{static_cast<float>(m_longest + 2) * ImGui::CalcTextSize("0").x + 2.f * ImGui::GetStyle().FramePadding.x};
+	if (state == nullptr || whole <= visible)
+		return;
+	if (auto const &io{ImGui::GetIO()}; io.KeyShift && io.MouseWheel != 0.f && text.InnerRect.Contains(io.MousePos))
+		state->Scroll.x -= io.MouseWheel * ImGui::GetFontSize() * 5.f;
+	state->Scroll.x = std::clamp(state->Scroll.x, 0.f, whole - visible);
+	auto moved{static_cast<ImS64>(state->Scroll.x)};
+	ImRect const bar{text.Pos.x, text.Pos.y + text.Size.y + Scaled(2.f), text.Pos.x + text.Size.x, text.Pos.y + text.Size.y + height};
+	if (ImGui::ScrollbarEx(bar, ImGui::GetID("##sideways"), ImGuiAxis_X, &moved, static_cast<ImS64>(visible), static_cast<ImS64>(whole), ImDrawFlags_RoundCornersAll))
+		state->Scroll.x = static_cast<float>(moved);
+}
+
+// the words in their colours, what is wrong underlined, the cursor: over the text of the input, which is drawn clear
+void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const active) {
+	auto const &style{ImGui::GetStyle()};
+	auto const height{ImGui::GetTextLineHeight()};
+	auto clip{text.InnerClipRect};
+	clip.Min.y += style.FramePadding.y * .5f;
+	ImVec2 const origin{text.DC.CursorStartPos.x + style.FramePadding.x - scrolled, text.DC.CursorStartPos.y + style.FramePadding.y};
+	auto const lineAt{[this, &origin, height](float const y) { return static_cast<std::size_t>(std::clamp((y - origin.y) / height, 0.f, static_cast<float>(m_script.Lines() - 1))); }};
+	auto const first{m_script.LineStart(lineAt(clip.Min.y))};
+	auto const lastLine{lineAt(clip.Max.y)};
+	auto const last{lastLine + 1 < m_script.Lines() ? m_script.LineStart(lastLine + 1) : m_script.Text().size()};
+	auto &list{*text.DrawList};
+	list.PushClipRect(clip.Min, clip.Max, false);
+	Pen pen{m_script, list, origin, clip.ToVec4()};
+	auto const mouse{ImGui::GetIO().MousePos};
+	auto const inText{ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && clip.Contains(mouse)};
+	std::optional<std::size_t> opened;
+	// what is between the words: comments, and the marks as their labels
+	auto const writeGap{[this, &pen, &list, &opened, &mouse, inText, height, &clip](std::size_t from, std::size_t const to) {
+		auto const &all{m_script.Text()};
+		for (auto place{m_shown.Empty() ? std::string::npos : all.find("/*\x01", from)}; place < to; place = all.find("/*\x01", from)) {
+			pen.Write(from, place, QuietColour());
+			from = place + 1;
+			auto const mark{m_shown.MarkAt(all, place)};
+			if (false == mark.has_value())
+				continue;
+			from = place + mark->second;
+			auto const corner{pen.At(place)};
+			drawMark(list, corner, *mark->first, clip.Max.x);
+			if (false == mark->first->heading && inText && mouse.y >= corner.y && mouse.y < corner.y + height && mouse.x >= corner.x) {
+				ImGui::SetTooltip("%s", Text("Click to open it; Ctrl+Z folds it again."));
+				if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f)
+					opened = place;
+			}
+		}
+		pen.Write(from, to, QuietColour());
+	}};
+	// the names of the parameters of a template, at the end of the lines which have them
+	for (auto line{m_script.LineOf(first)}; false == m_parameters.empty() && line <= lastLine; ++line) {
+		auto const begin{m_script.LineStart(line)};
+		auto const end{std::min(m_script.Text().find('\n', begin), m_script.Text().size())};
+		if (auto const names{parameterNames(std::string_view{m_script.Text()}.substr(begin, end - begin), m_parameters)}; false == names.empty())
+			pen.Note(end, names);
+	}
+	auto const &parts{m_script.Parts()};
+	for (auto index{m_script.PartAt(first)}; index < parts.size() && parts[index].begin < last; ++index) {
+		auto const &part{parts[index]};
+		auto const from{first > part.begin ? static_cast<std::uint32_t>(first - part.begin) : 0u};
+		WordClasses classes{m_script, part};
+		auto word{static_cast<std::size_t>(std::ranges::lower_bound(part.words, from, {}, &ScriptWord::end) - part.words.begin())};
+		auto at{std::max(part.begin, first)};
+		for (; word < part.words.size() && part.begin + part.words[word].begin < last; ++word) {
+			auto const &[begin, end]{part.words[word]};
+			writeGap(at, part.begin + begin);
+			pen.Write(std::max(part.begin + begin, first), part.begin + end, colourOf(classes.Of(word)));
+			if (auto const written{m_script.Word(part, word)}; inText && false == m_parameters.empty() && written.find("(p") != std::string_view::npos) {
+				auto const number{parameterAt(written, written.find("(p"))};
+				auto const corner{pen.At(part.begin + begin)};
+				if (number > 0 && number <= m_parameters.size() && false == m_parameters[number - 1].empty() && mouse.y >= corner.y && mouse.y < corner.y + height && mouse.x >= corner.x && mouse.x < pen.At(part.begin + end).x)
+					ImGui::SetTooltip("p%d: %s", static_cast<int>(number), m_parameters[number - 1].c_str());
+			}
+			at = std::max(at, part.begin + end);
+		}
+		// what is ahead of the next word, which may be below what is shown
+		writeGap(at, std::min(word == part.words.size() ? part.end : part.begin + part.words[word].begin, last));
+		drawLabels(m_script, pen, part, first, last);
+	}
+	for (auto problem{std::ranges::lower_bound(m_problems, first, {}, &ScriptProblem::begin)}; problem != m_problems.end() && problem->begin < last; ++problem) {
+		if (false == shown(*problem))
+			continue;
+		auto const end{std::min({problem->end, m_script.Text().find('\n', problem->begin), m_script.Text().size()})};
+		pen.Underline(problem->begin, problem->end, severityColour(problem->severity));
+		auto const corner{pen.At(problem->begin)};
+		if (inText && mouse.y >= corner.y && mouse.y < corner.y + height && mouse.x >= corner.x && mouse.x < std::max(pen.At(end).x, corner.x + Scaled(6.f)))
+			ImGui::SetTooltip("%s", Message(problem->message).c_str());
+	}
+	if (auto const *const state{ImGui::GetInputTextState(text.ChildId)}; active && state != nullptr && (state->CursorAnim <= 0.f || std::fmod(state->CursorAnim, 1.2f) <= .8f)) {
+		auto const cursor{pen.At(std::min(m_cursor, m_script.Text().size()))};
+		list.AddLine({std::trunc(cursor.x) + .5f, cursor.y + .5f}, {std::trunc(cursor.x) + .5f, cursor.y + height - .5f}, ImGui::GetColorU32(ImGuiCol_Text), Scaled(1.2f));
+	}
+	list.PopClipRect();
+	if (opened.has_value())
+		openMark(*opened);
+}
+
+void ScriptView::drawNumbers(ImGuiWindow const &text, float const width) const {
+	auto const height{ImGui::GetTextLineHeight()};
+	auto const top{text.DC.CursorStartPos.y + ImGui::GetStyle().FramePadding.y};
+	auto clip{text.InnerClipRect};
+	clip.Min.y += ImGui::GetStyle().FramePadding.y * .5f;
+	auto &list{*ImGui::GetWindowDrawList()};
+	list.PushClipRect({clip.Min.x - width, clip.Min.y}, clip.Max, true);
+	auto const cursorLine{m_script.LineOf(std::min(m_cursor, m_script.Text().size()))};
+	auto line{static_cast<std::size_t>(std::max((clip.Min.y - top) / height, 0.f))};
+	auto problem{line < m_script.Lines() ? std::ranges::lower_bound(m_problems, m_script.LineStart(line), {}, &ScriptProblem::begin) : m_problems.end()};
+	for (; line < m_script.Lines(); ++line) {
+		auto const y{top + static_cast<float>(line) * height};
+		if (y > clip.Max.y)
+			break;
+		auto const fileLine{line < m_fileLines.size() ? m_fileLines[line] : 0};
+		auto const number{fileLine == 0 ? std::string{} : std::to_string(fileLine)};
+		auto const right{clip.Min.x - Scaled(8.f)};
+		list.AddText({right - ImGui::CalcTextSize(number.c_str()).x, y}, line == cursorLine ? ImGui::GetColorU32(ImGuiCol_Text) : ImGui::GetColorU32(QuietColour()), number.c_str());
+		// a dot for the worst of the line
+		auto const next{line + 1 < m_script.Lines() ? m_script.LineStart(line + 1) : m_script.Text().size() + 1};
+		std::optional<Severity> worst;
+		for (; problem != m_problems.end() && problem->begin < next; ++problem) {
+			if (shown(*problem))
+				worst = std::min(worst.value_or(problem->severity), problem->severity);
+		}
+		if (worst.has_value())
+			list.AddCircleFilled({clip.Min.x - width + Scaled(6.f), y + height * .5f}, Scaled(3.f), ImGui::GetColorU32(severityColour(*worst)));
+	}
+	list.PopClipRect();
+}
+
+void ScriptView::drawProblems(Area const &area) {
+	BeginIsland("problems", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	if (m_problems.empty()) {
+		m_listed.clear();
+		ImGui::TextColored(m_checking ? QuietColour() : FineColour(), "%s", Text(m_checking ? "Checking..." : "No problems"));
+		EndIsland();
+		return;
+	}
+	auto counts{Format("errors: {}, warnings: {}", m_errors, m_warnings)};
+	if (m_notes > 0)
+		counts += Format(", notes: {}", m_notes);
+	if (m_checking)
+		counts += std::string{"  "} + Text("(still checking)");
+	// those like the one chosen, which one click puts right with it
+	std::size_t alike{0};
+	if (m_problem.has_value() && m_problems[*m_problem].fix.has_value()) {
+		auto const kind{KindOf(m_problems[*m_problem])};
+		alike = static_cast<std::size_t>(std::ranges::count_if(m_problems, [&kind](ScriptProblem const &problem) { return problem.fix.has_value() && KindOf(problem) == kind; }));
+	}
+	constexpr std::array<char const *, 1> labels{"Put all alike right"};
+	auto fixAlike{false};
+	HeadingWithButtons(Text("Problems"), counts, {}, labels, [&labels, &fixAlike, alike]() {
+		ImGui::BeginDisabled(alike < 2);
+		if (MainButton(labels.front(), alike > 1))
+			fixAlike = true;
+		ImGui::EndDisabled();
+		Describe(labels.front(), "Takes the proposals of all the problems of the same kind as the one chosen. One undo takes them back.", alike > 1 ? nullptr : "Choose a problem of which there are several with a proposal.");
+	});
+	if (m_problems.size() > 1 || m_notes > 0) {
+		Tick("Errors", m_showErrors);
+		ImGui::SameLine();
+		Tick("Warnings", m_showWarnings);
+		if (m_notes > 0) {
+			ImGui::SameLine();
+			Tick("Notes", m_showNotes);
+		}
+	}
+	m_listed.clear();
+	for (std::size_t problem = 0; problem < m_problems.size(); ++problem) {
+		if (shown(m_problems[problem]))
+			m_listed.push_back(problem);
+	}
+	std::optional<std::size_t> scrollTo;
+	if (std::exchange(m_scrollList, false) && m_problem.has_value()) {
+		if (auto const place{std::ranges::find(m_listed, *m_problem)}; place != m_listed.end())
+			scrollTo = static_cast<std::size_t>(place - m_listed.begin());
+	}
+	BeginRows("rows");
+	std::optional<std::size_t> clicked;
+	std::optional<std::size_t> fixed;
+	DrawRows(m_listed.size(), scrollTo, [this, &clicked, &fixed](std::size_t const row) {
+		auto const index{m_listed[row]};
+		auto const &problem{m_problems[index]};
+		Row shown{.text = std::format("{}   {}", FileLineOf(problem.begin), Message(problem.message)), .colour = severityColour(problem.severity)};
+		if (problem.fix.has_value()) {
+			shown.detail = fixText(m_script, *problem.fix);
+			shown.detailColour = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab);
+		}
+		auto const corner{ImGui::GetCursorScreenPos()};
+		auto const width{ImGui::GetContentRegionAvail().x};
+		if (problem.fix.has_value())
+			ImGui::SetNextItemAllowOverlap();
+		if (SelectableRow(static_cast<int>(index), shown, m_problem == index))
+			clicked = index;
+		if (false == problem.fix.has_value())
+			return;
+		// the proposal at the right end of the row, one click for this problem alone
+		auto const after{ImGui::GetCursorScreenPos()};
+		auto const room{std::min(ImGui::CalcTextSize(shown.detail.c_str()).x + Scaled(20.f), width * .5f)};
+		ImGui::SetCursorScreenPos({corner.x + width - room, corner.y});
+		ImGui::PushID(static_cast<int>(index));
+		if (ImGui::InvisibleButton("##fix", ImVec2{room, RowHeight()}))
+			fixed = index;
+		if (ImGui::IsItemHovered()) {
+			ImGui::GetWindowDrawList()->AddRect({corner.x + width - room, corner.y}, {corner.x + width, corner.y + RowHeight()}, ImGui::GetColorU32(ImGuiCol_SliderGrab), ImGui::GetStyle().FrameRounding);
+			ImGui::SetTooltip("%s", Format("Put it right: {} (line {})", shown.detail, FileLineOf(problem.begin)).c_str());
+		}
+		ImGui::PopID();
+		ImGui::SetCursorScreenPos(after);
+	});
+	EndRows();
+	EndIsland();
+	if (fixed.has_value())
+		Fix(*fixed);
+	else if (fixAlike && m_problem.has_value())
+		FixAlike(*m_problem);
+	else if (clicked.has_value())
+		GoToProblem(*clicked);
+}
+
+} // namespace package_tool

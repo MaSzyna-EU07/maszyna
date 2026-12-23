@@ -44,7 +44,7 @@ struct NewestScratch {
 std::string const logicText{"// the events of the station\n"
                             "event Ev_Open multiple 0 none Ev_Set // the first of them\n Ev_Log endevent\n"
                             "event Ev_Set updatevalues 1.50 Cell_A \"two words\" 1 2 endevent\n"
-                            "area 1 2 3 endarea // nothing the game knows\n"
+                            "event Ev_None nosuchtype 0 none endevent // nothing the game knows\n"
                             "event Ev_Log logvalues 0 Cell_A endevent\n"};
 std::string const firstText{"rotate 0 90.0 0\n// the cell\nnode -1 0 Cell_A memcell 10 0 20 text 1 2 none endmemcell\n"
                             "node 1000 0 Track_A track normal 100 1.435 0.2 20 10 0 flat unvis\n0.0 0.0 0.0 0.0\n0 0 0\n0 0 0\n0.0 0.0 100.0 0.0\n0\nevent1 Ev_Open\nendtrack\nrotate 0 0 0\n"};

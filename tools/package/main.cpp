@@ -359,6 +359,22 @@ void prepareScreenshot(package_tool::Window &window) {
 		window.EditText(*text);
 	if (auto const point{environment("EU07_PACKAGE_PROFILE_POINT")}; point.has_value())
 		window.Profile().Select(static_cast<std::size_t>(std::atoi(point->c_str())));
+	if (environment("EU07_PACKAGE_SCRIPT").has_value()) {
+		window.ShowScriptOf(*environment("EU07_PACKAGE_SCRIPT"));
+		window.TextScript().CheckAll();
+	}
+	if (auto const problem{environment("EU07_PACKAGE_SCRIPT_PROBLEM")}; problem.has_value())
+		window.TextScript().GoToProblem(static_cast<std::size_t>(std::atoi(problem->c_str())));
+	if (environment("EU07_PACKAGE_SCRIPT_OPEN").has_value()) {
+		window.TextScript().OpenFirstFold();
+		window.TextScript().OpenFirstFold();
+	}
+	if (auto const line{environment("EU07_PACKAGE_SCRIPT_LINE")}; line.has_value())
+		window.TextScript().GoToLine(static_cast<std::size_t>(std::atoi(line->c_str())));
+	if (auto const query{environment("EU07_PACKAGE_SCRIPT_SEARCH")}; query.has_value()) {
+		window.TextScript().Search(*query);
+		window.TextScript().FindNext(false);
+	}
 	if (auto const piece{environment("EU07_PACKAGE_PIECE")}; piece.has_value())
 		window.Structure().SelectPiece(static_cast<std::size_t>(std::atoi(piece->c_str())));
 	prepareEventsScreenshot(window);

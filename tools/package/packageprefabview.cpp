@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagescriptshown.h"
 #include "tools/package/packagetexts.h"
 #include "world/worldsourceprefabrecords.h"
 
@@ -99,14 +100,23 @@ template <typename RecordAt_> void drawRecordRows(std::size_t const count, Recor
 }
 
 // a row of the table of the parameters of a definition; true if its cross was clicked
-bool drawDeclaration(world_source_prefab::Declaration &declaration) {
+bool drawDeclaration(world_source_prefab::Declaration &declaration, std::string const &guess) {
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextColored(SlotColour(), "(p%u)", declaration.number);
 	ImGui::TableSetColumnIndex(1);
-	ImGui::SetNextItemWidth(-FLT_MIN);
-	InputTextHint("##name", Text("no name"), declaration.name, ImGuiInputTextFlags_None);
+	auto const guessed{declaration.name.empty() && false == guess.empty()};
+	auto const *const take{Text("take")};
+	ImGui::SetNextItemWidth(guessed ? -(ImGui::CalcTextSize(take).x + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemSpacing.x) : -FLT_MIN);
+	InputTextHint("##name", guessed ? (guess + "?").c_str() : Text("no name"), declaration.name, ImGuiInputTextFlags_None);
+	if (guessed) {
+		ImGui::SameLine();
+		if (QuietButton("take"))
+			declaration.name = guess;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", Format("Names the parameter \"{}\", as where it stands in the template says.", guess).c_str());
+	}
 	ImGui::TableSetColumnIndex(2);
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	typeCombo(declaration.type);
@@ -125,6 +135,14 @@ bool drawDeclaration(world_source_prefab::Declaration &declaration) {
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", Format("Removes the parameter. Objects which use it keep their (p{}).", declaration.number).c_str());
 	return removed;
+}
+
+// whether the file is the one of the name in small letters: its whole path, or the name of the file, with its extension or without
+bool isNamed(std::string_view const file, std::string_view const name) {
+	auto const path{world_source_record::Lowered(file)};
+	auto const last{path.find_last_of("/\\")};
+	auto const own{std::string_view{path}.substr(last == std::string::npos ? 0 : last + 1)};
+	return path == name || own == name || own.substr(0, own.rfind('.')) == name;
 }
 
 } // namespace
@@ -159,6 +177,7 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 		return;
 	m_instanceBody = world_source_prefab_records::BodyOf(*info.definition);
 	static_cast<void>(ShowBody(*m_instanceBody));
+	m_instanceGuesses = ParameterNames(info.definition->bytes);
 	if (m_values.size() < info.parameters.size())
 		m_values.resize(info.parameters.size());
 }
@@ -166,7 +185,9 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 void PrefabView::Select(Document const &document, std::string_view const file) {
 	auto const part{world_source_record::Lowered(file)};
 	auto const &instances{document.Prefabs().Instances()};
-	auto const found{std::ranges::find_if(instances, [&part](InstanceEntry const &entry) { return world_source_record::Lowered(entry.file).find(part) != std::string::npos; })};
+	auto found{std::ranges::find_if(instances, [&part](InstanceEntry const &entry) { return isNamed(entry.file, part); })};
+	if (found == instances.end())
+		found = std::ranges::find_if(instances, [&part](InstanceEntry const &entry) { return world_source_record::Lowered(entry.file).find(part) != std::string::npos; });
 	if (found == instances.end())
 		return;
 	selectInstance(document, static_cast<std::size_t>(found - instances.begin()));
@@ -268,19 +289,23 @@ void PrefabView::drawMode() {
 void PrefabView::SelectTemplate(Document const &document, std::string_view const file) {
 	auto const part{world_source_record::Lowered(file)};
 	auto const &files{document.Prefabs().Files()};
-	auto const found{std::ranges::find_if(files, [&part](std::string const &each) { return world_source_record::Lowered(each).find(part) != std::string::npos; })};
+	auto found{std::ranges::find_if(files, [&part](std::string const &each) { return isNamed(each, part); })};
+	if (found == files.end())
+		found = std::ranges::find_if(files, [&part](std::string const &each) { return world_source_record::Lowered(each).find(part) != std::string::npos; });
 	m_template = found == files.end() ? std::string{} : *found;
 	m_body.reset();
 	m_saved.reset();
 	m_uses.reset();
 	m_chosen.clear();
 	m_bodyRecord = 0;
+	m_guesses.clear();
 	if (m_template.empty())
 		return;
 	if (auto const &info{document.Prefabs().Template(m_template)}; info.definition.has_value()) {
 		m_originalBody = world_source_prefab_records::BodyOf(*info.definition);
 		m_cp1250 = ShowBody(m_originalBody);
 		m_body = m_originalBody;
+		m_guesses = ParameterNames(info.definition->bytes);
 	}
 	m_chosen.assign(document.Prefabs().Instances().size(), 0);
 }
@@ -426,7 +451,8 @@ void PrefabView::drawDeclarations() {
 	std::optional<std::size_t> removed;
 	for (std::size_t row = 0; row < parameters.size(); ++row) {
 		ImGui::PushID(static_cast<int>(row));
-		if (drawDeclaration(parameters[row]))
+		auto const number{static_cast<std::size_t>(parameters[row].number)};
+		if (drawDeclaration(parameters[row], number > 0 && number <= m_guesses.size() ? m_guesses[number - 1] : std::string{}))
 			removed = row;
 		ImGui::PopID();
 	}
@@ -655,8 +681,8 @@ void PrefabView::drawParameter(Document const &document, TemplateInfo const &inf
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextColored(SlotColour(), "(p%zu)", row + 1);
 	ImGui::SameLine();
-	if (declared.name.empty())
-		ImGui::TextDisabled("%s", Text("no name"));
+	if (auto const guessed{row < m_instanceGuesses.size() && false == m_instanceGuesses[row].empty()}; declared.name.empty())
+		ImGui::TextDisabled("%s", guessed ? (m_instanceGuesses[row] + "?").c_str() : Text("no name"));
 	else
 		ImGui::TextUnformatted(declared.name.c_str());
 	ImGui::TableSetColumnIndex(1);

@@ -84,7 +84,7 @@ void drawRow(ImVec2 const position, float const width, Row const &row) {
 		auto const room{std::max((right - left) * .2f, right - left - textWidth - 2.f * pad)};
 		auto const detailWidth{std::min(ImGui::CalcTextSize(row.detail.c_str()).x, room)};
 		ImVec2 const at{right - detailWidth, y};
-		ImGui::PushStyleColor(ImGuiCol_Text, QuietColour());
+		ImGui::PushStyleColor(ImGuiCol_Text, row.detailColour.w > 0.f ? row.detailColour : QuietColour());
 		ImGui::RenderTextEllipsis(&list, at, {right, y + ImGui::GetFontSize()}, right, right, row.detail.c_str(), nullptr, nullptr);
 		ImGui::PopStyleColor();
 		right = at.x - pad;
