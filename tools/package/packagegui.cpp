@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagegui.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <format>
@@ -18,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packageprofileview.h"
 
 namespace package_tool {
 
@@ -59,8 +61,10 @@ void Window::Open(std::filesystem::path const &path) {
 	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
-	m_showEvents = false;
+	m_view = View::text;
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	for (std::size_t node = 0; node < m_document.Nodes().size(); ++node) {
 		if (auto const &item{m_document.Nodes()[node]}; item.type == NodeType::regionFile)
@@ -71,13 +75,38 @@ void Window::Open(std::filesystem::path const &path) {
 	Select(m_document.FirstNode());
 }
 
-void Window::ShowEvents(bool const show) {
-	m_showEvents = show && holdsEvents(m_document);
+void Window::showView(View const view) {
+	m_view = holdsEvents(m_document) ? view : View::text;
 	m_editing = false;
 	// what one view changed shows in the other: the text of the node with the edits of the events, the events with the edits of the
 	// text, whose places among the events may have moved
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	refreshText();
+}
+
+void Window::ShowEvents(bool const show) {
+	showView(show ? View::events : View::text);
+}
+
+void Window::ShowRecords(bool const show) {
+	showView(show ? View::records : View::text);
+}
+
+void Window::ShowPrefabs(bool const show) {
+	showView(show ? View::prefabs : View::text);
+}
+
+std::string Window::pendingView() const {
+	using enum View;
+	if (m_view == events && m_eventView.Pending(m_document))
+		return "the statement in the view of the events isn't applied";
+	if (m_view == records && m_recordView.Pending())
+		return "the record in the form isn't applied";
+	if (m_view == prefabs && m_prefabView.Pending())
+		return "the values of the instance aren't applied";
+	return {};
 }
 
 void Window::ApplyEvent() {
@@ -188,8 +217,8 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (m_showEvents && m_eventView.Pending(m_document)) {
-		setStatus("Not saved: the statement in the view of the events isn't applied: apply it or cancel it first.", true);
+	if (auto const pending{pendingView()}; false == pending.empty()) {
+		setStatus(std::format("Not saved: {}: apply it or cancel it first.", pending), true);
 		return;
 	}
 	if (false == m_document.Dirty())
@@ -203,6 +232,8 @@ void Window::save() {
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	std::copy_n(expanded.begin(), std::min(expanded.size(), m_expanded.size()), m_expanded.begin());
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	if (m_document.Nodes().empty()) {
 		m_opened = false;
 		setStatus("Saved, but the file can't be shown again.", true);
@@ -221,7 +252,7 @@ void Window::save() {
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
-	if (false == m_document.Dirty()) {
+	if (false == m_document.Dirty() && pendingView().empty()) {
 		Open(path);
 		return;
 	}
@@ -230,7 +261,7 @@ void Window::RequestOpen(std::filesystem::path const &path) {
 }
 
 bool Window::RequestClose() {
-	if (m_closeConfirmed || false == m_document.Dirty())
+	if (m_closeConfirmed || (false == m_document.Dirty() && pendingView().empty()))
 		return true;
 	m_askClose = true;
 	return false;
@@ -258,9 +289,14 @@ void Window::Draw() {
 		auto const statusHeight{ImGui::GetFrameHeightWithSpacing()};
 		// the panes end above the status line: a child in a cell of a table would take the height of the window
 		m_panesBottom = ImGui::GetCursorScreenPos().y + ImGui::GetContentRegionAvail().y - statusHeight;
-		if (m_showEvents) {
-			ImGui::BeginChild("eventsview", ImVec2{0.f, -statusHeight});
-			Report(m_eventView.Draw(m_document, m_panesBottom));
+		if (m_view != View::text) {
+			ImGui::BeginChild("packageview", ImVec2{0.f, -statusHeight});
+			if (m_view == View::events)
+				Report(m_eventView.Draw(m_document, m_panesBottom));
+			else if (m_view == View::records)
+				Report(m_recordView.Draw(m_document, m_panesBottom));
+			else
+				Report(m_prefabView.Draw(m_document, m_panesBottom));
 			ImGui::EndChild();
 		}
 		else if (ImGui::BeginTable("panes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2{0.f, -statusHeight})) {
@@ -275,12 +311,13 @@ void Window::Draw() {
 		}
 	}
 	else {
-		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario), or open one "
+		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario, a profile of the rails), or open one "
 		                   "with eu07-package <file>.");
 		ImGui::SetCursorPosY(ImGui::GetWindowHeight() - ImGui::GetFrameHeightWithSpacing());
 	}
 	drawStatus();
 	drawCloseQuestion();
+	drawViewQuestion();
 	ImGui::End();
 }
 
@@ -292,6 +329,8 @@ void Window::drawToolbar() {
 	if (ImGui::Button("Revert")) {
 		m_document.Revert();
 		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		m_editing = false;
 		refreshText();
 		setStatus("The edits are dropped.", false);
@@ -299,10 +338,13 @@ void Window::drawToolbar() {
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	if (m_opened && holdsEvents(m_document)) {
-		auto show{m_showEvents};
-		if (ImGui::Checkbox("Events", &show))
-			ShowEvents(show);
-		ImGui::SameLine();
+		auto view{static_cast<int>(m_view)};
+		constexpr std::array<char const *, 4> names{"Text", "Events", "Records", "Prefabs"};
+		for (std::size_t index = 0; index < names.size(); ++index) {
+			if (ImGui::RadioButton(names[index], &view, static_cast<int>(index)))
+				requestView(static_cast<View>(view));
+			ImGui::SameLine();
+		}
 	}
 	if (m_opened)
 		ImGui::TextUnformatted(PathText(m_document.Path()).c_str());
@@ -389,20 +431,32 @@ void Window::drawTextPane() {
 		ImGui::TextColored(quietColour, "not found");
 	else
 		ImGui::Text("%zu of %zu%s", m_match + 1, m_matches.size(), m_matches.size() == matchLimit ? "+" : "");
+	if (m_document.Kind() == FileKind::railProfile && node.type == NodeType::file)
+		DrawRailProfile(m_document.ProfilePoints(), std::min(320.f, paneHeight() * .5f));
 	if (m_editing)
 		drawEditor();
 	else
 		drawTextLines();
 }
 
+void Window::EditText(std::string_view const text) {
+	if (false == m_editing)
+		return;
+	m_editBuffer = text;
+	takeEdit();
+}
+
+void Window::takeEdit() {
+	if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
+		setStatus(std::format("The edit isn't taken: {}", failure), true);
+	else
+		setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
+	refreshText();
+}
+
 void Window::drawEditor() {
-	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
-		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
-			setStatus(std::format("The edit isn't taken: {}", failure), true);
-		else
-			setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
-		refreshText();
-	}
+	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput))
+		takeEdit();
 }
 
 void Window::drawTextLines() {
@@ -451,20 +505,59 @@ void Window::drawCloseQuestion() {
 	if (false == ImGui::BeginPopupModal("Edits not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
+	if (auto const pending{pendingView()}; false == pending.empty())
+		ImGui::TextColored(errorColour, "Also %s: nothing is saved until it is applied or cancelled; Don't save drops it.", pending.c_str());
 	if (ImGui::Button("Save")) {
 		save();
-		answerQuestion(false == m_document.Dirty());
+		// a form not applied keeps the save from happening (save()): the window stays, with the form and the edits
+		answerQuestion(false == m_document.Dirty() && pendingView().empty());
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Don't save")) {
 		m_document.Revert();
+		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel")) {
 		m_pendingOpen.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+void Window::requestView(View const view) {
+	if (view == m_view)
+		return;
+	if (pendingView().empty()) {
+		showView(view);
+		return;
+	}
+	m_askedView = view;
+	m_askView = true;
+}
+
+void Window::drawViewQuestion() {
+	if (m_askView) {
+		ImGui::OpenPopup("Form not applied");
+		m_askView = false;
+	}
+	if (false == ImGui::BeginPopupModal("Form not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::Text("%s. Drop it and change the view?", pendingView().c_str());
+	if (ImGui::Button("Drop it")) {
+		if (m_askedView.has_value())
+			showView(*m_askedView);
+		m_askedView.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Keep editing")) {
+		m_askedView.reset();
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::EndPopup();

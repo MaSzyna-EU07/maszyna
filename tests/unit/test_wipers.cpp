@@ -357,6 +357,47 @@ TEST_CASE("wipers: the handle moves a pneumatic wiper without its air out and ba
 	CHECK_FALSE(wipers.IsReturning(0));
 }
 
+TEST_CASE("wipers: a dragged handle takes a pneumatic wiper without its air to its position, and leaves it there") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.manualStrokeTime = 1.0;
+	physics::WiperSupply const noair{1, true, 0.0};
+	wipers.DragHandle(0, 0.4);
+	run(wipers, noair, 0.2, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.2).epsilon(0.05)); // no faster than a stroke in ManualTime
+	CHECK_FALSE(wipers.IsReturning(0));
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == 0.4); // there, and no farther
+	CHECK(wipers.Position(1) == 0.0);
+	wipers.DragHandle(0, 0.1); // dragged back
+	run(wipers, noair, 1.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	CHECK(wipers.IsReturning(0));
+	wipers.DragHandle(0, std::nullopt); // let go: it stays
+	run(wipers, noair, 3.0, 0.01);
+	CHECK(wipers.Position(0) == doctest::Approx(0.1));
+	wipers.DragHandle(0, 1.7); // beyond the end: to the end
+	run(wipers, noair, 2.0, 0.01);
+	CHECK(wipers.Position(0) == 1.0);
+}
+
+TEST_CASE("wipers: a dragged handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
+	auto electric{wipersOf(physics::WiperDrive::electric)};
+	electric.DragHandle(0, 0.5);
+	run(electric, cab1, 1.0);
+	CHECK(electric.Position(0) == 0.0);
+
+	auto pneumaticWipers{wipersOf(physics::WiperDrive::pneumatic)};
+	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
+	pneumaticWipers.StepSelector(1);
+	reference.StepSelector(1);
+	pneumaticWipers.DragHandle(0, 0.5);
+	for (auto step{0}; step < 200; ++step) {
+		pneumaticWipers.Update(cab1, 0.02);
+		reference.Update(cab1, 0.02);
+		REQUIRE(pneumaticWipers.Position(0) == reference.Position(0));
+	}
+}
+
 TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic one its air drives") {
 	auto electric{wipersOf(physics::WiperDrive::electric)};
 	electric.HoldHandle(0, true);
@@ -427,6 +468,117 @@ TEST_CASE("wipers: with CabWipers the channels follow the wipers of the cab, ali
 	CHECK(cab->wipers.config.cabWipers == 2);
 	vehicle without{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}}))};
 	CHECK(without->wipers.config.cabWipers == 0);
+}
+
+TEST_CASE("wipers: ReducerMax of WiperList gives pneumatic wipers a reducer, opened fully as the vehicle is placed") {
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}, {"3", "1.0", "0.0", "0.5"}}))
+	                .set("WiperList", "Drive", "Pneumatic")
+	                .set("WiperList", "MinPress", 1.5)
+	                .set("WiperList", "ReducerMax", 5.0)};
+	CHECK(cab->wipers.config.reducerMaxPressure == 5.0);
+	CHECK(cab->wipers.HasReducer());
+	CHECK(cab->wipers.ReducerSetting(0) == 1.0);
+
+	vehicle electric{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}})).set("WiperList", "ReducerMax", 5.0)};
+	CHECK_FALSE(electric->wipers.HasReducer()); // only the air goes through a reducer
+	vehicle without{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}})).set("WiperList", "Drive", "Pneumatic")};
+	CHECK_FALSE(without->wipers.HasReducer());
+
+	// a reducer giving no more than MinPress counts as none: the wipers go at the speed of their rows on the main reservoir
+	vehicle low{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}}))
+	                .set("WiperList", "Drive", "Pneumatic")
+	                .set("WiperList", "MinPress", 5.0)
+	                .set("WiperList", "ReducerMax", 5.0)};
+	CHECK_FALSE(low->wipers.HasReducer());
+	CHECK(low->wipers.DrivePressure(0, 8.0) == 8.0);
+	CHECK(low->wipers.StrokeSlowdown(low->wipers.DrivePressure(0, 8.0)) == 1.0);
+}
+
+TEST_CASE("wipers: the reducer sets the pressure of the air, and the pressure the speed of the strokes") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.minPressure = 1.5;
+	wipers.config.reducerMaxPressure = 5.0;
+	// the knob spans the pressures the wiper works at: closed no air, opened a little the least that moves it (1.85 bar), fully
+	// open the full outlet; never above the main reservoir
+	wipers.SetReducer(0, 0.0);
+	CHECK(wipers.DrivePressure(0, 8.0) == 0.0);
+	wipers.SetReducer(0, 0.001);
+	CHECK(wipers.DrivePressure(0, 8.0) == doctest::Approx(1.85).epsilon(0.002));
+	CHECK(wipers.StrokeSlowdown(wipers.DrivePressure(0, 8.0)) == doctest::Approx(10.0).epsilon(0.02)); // it moves, slowest
+	wipers.SetReducer(0, 0.5);
+	CHECK(wipers.DrivePressure(0, 8.0) == doctest::Approx(3.425));
+	CHECK(wipers.DrivePressure(0, 2.0) == 2.0);
+	wipers.SetReducer(0, 1.7);
+	CHECK(wipers.ReducerSetting(0) == 1.0);
+	CHECK(wipers.DrivePressure(0, 8.0) == 5.0);
+	// the stroke of the row at the full outlet, twice as long at half the pressure over MinPress, still under a tenth of it
+	CHECK(wipers.StrokeSlowdown(5.0) == 1.0);
+	CHECK(wipers.StrokeSlowdown(3.25) == doctest::Approx(2.0));
+	CHECK(wipers.StrokeSlowdown(1.85) == doctest::Approx(10.0));
+	CHECK(wipers.StrokeSlowdown(1.8) == 0.0);
+	CHECK(wipers.StrokeSlowdown(1.0) == 0.0);
+}
+
+TEST_CASE("wipers: a pneumatic wiper strokes slower with the reducer turned down, and stands with it closed") {
+	auto timeToEnd = [](double const setting) {
+		auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+		wipers.config.minPressure = 1.5;
+		wipers.config.reducerMaxPressure = 5.0;
+		wipers.SetReducer(0, setting);
+		wipers.StepSelector(3); // 0.5 s a stroke at the full outlet, after 0.5 s parked
+		auto seconds{0.0};
+		while (wipers.Position(0) < 1.0 && seconds < 20.0) {
+			wipers.Update(cab1, 0.01);
+			seconds += 0.01;
+		}
+		return seconds;
+	};
+	CHECK(timeToEnd(1.0) == doctest::Approx(1.0).epsilon(0.03)); // 0.5 s parked and 0.5 s out, as without a reducer
+	CHECK(timeToEnd(1.4 / 3.15) == doctest::Approx(1.5).epsilon(0.03)); // 3.25 bar: the stroke twice as long
+	CHECK(timeToEnd(0.0) >= 20.0);
+
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.minPressure = 1.5;
+	wipers.config.reducerMaxPressure = 5.0;
+	wipers.StepSelector(3);
+	run(wipers, cab1, 0.8);
+	auto const position{wipers.Position(0)};
+	REQUIRE(position > 0.0);
+	REQUIRE(position < 1.0);
+	wipers.SetReducer(0, 0.0); // the air cut off by the reducer: it stops where it is, as a pneumatic wiper does
+	run(wipers, cab1, 2.0);
+	CHECK(wipers.Position(0) == position);
+}
+
+TEST_CASE("wipers: each wiper has a reducer of its own") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.minPressure = 1.5;
+	wipers.config.reducerMaxPressure = 5.0;
+	wipers.SetReducer(1, 0.0); // the second closed, the first open fully
+	CHECK(wipers.DrivePressure(0, 8.0) == 5.0);
+	CHECK(wipers.DrivePressure(1, 8.0) == 0.0);
+	wipers.StepSelector(3); // all of them, 0.5 s a stroke after 0.5 s parked
+	run(wipers, cab1, 0.8);
+	CHECK(wipers.Position(0) > 0.0);
+	CHECK(wipers.Position(1) == 0.0);
+}
+
+TEST_CASE("wipers: a pneumatic wiper without a reducer strokes at the speed of its row at any pressure above MinPress") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.minPressure = 3.0;
+	wipers.SetReducer(0, 0.1); // no reducer: the knob changes nothing
+	CHECK(wipers.StrokeSlowdown(3.1) == 1.0);
+	CHECK(wipers.DrivePressure(0, 6.0) == 6.0);
+}
+
+TEST_CASE("wipers: a snapshot keeps the setting of the reducer") {
+	auto wipers{wipersOf(physics::WiperDrive::pneumatic)};
+	wipers.config.reducerMaxPressure = 5.0;
+	wipers.SetReducer(0, 0.3);
+	auto const snapshot{wipers.TakeSnapshot()};
+	wipers.SetReducer(0, 1.0);
+	wipers.RestoreSnapshot(snapshot);
+	CHECK(wipers.ReducerSetting(0) == doctest::Approx(0.3));
 }
 
 TEST_CASE("wipers: a wiper the model doesn't have stands parked") {

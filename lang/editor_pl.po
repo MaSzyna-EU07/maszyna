@@ -9515,6 +9515,24 @@ msgstr[0] "Usunięty %zu zdublowany słupek hektometrowy, Ctrl+Z go przywraca"
 msgstr[1] "Usunięte %zu zdublowane słupki hektometrowe, Ctrl+Z je przywraca"
 msgstr[2] "Usuniętych %zu zdublowanych słupków hektometrowych, Ctrl+Z je przywraca"
 
+msgid "%zu hectometre post removed, Ctrl+Z brings it back"
+msgid_plural "%zu hectometre posts removed, Ctrl+Z brings them back"
+msgstr[0] "Usunięty %zu słupek hektometrowy, Ctrl+Z go przywraca"
+msgstr[1] "Usunięte %zu słupki hektometrowe, Ctrl+Z je przywraca"
+msgstr[2] "Usuniętych %zu słupków hektometrowych, Ctrl+Z je przywraca"
+
+msgid "Remove the posts of this line"
+msgstr "Usuń słupki tej linii"
+
+msgid "Removes the hectometre posts along this line, as far each way as they are checked: those standing where this tool puts them with the settings above, and the others with no other track nearer to them, also those not placed with this tool. The posts of other lines stay. One step of undo"
+msgstr "Usuwa słupki hektometrowe wzdłuż tej linii, tak daleko w każdą stronę, jak są sprawdzane: stojące tam, gdzie to narzędzie stawia je przy ustawieniach powyżej, i pozostałe, do których żaden inny tor nie ma bliżej, także te postawione bez tego narzędzia. Słupki innych linii zostają. Jeden krok cofania"
+
+msgid "No hectometre posts of this line to remove"
+msgstr "Nie ma słupków hektometrowych tej linii do usunięcia"
+
+msgid "The hectometre posts can't be removed: their layer is locked or its file can't be written"
+msgstr "Słupków hektometrowych nie można usunąć: ich warstwa jest zablokowana albo nie da się zapisać jej pliku"
+
 msgid "%zu hectometre post placed, Ctrl+Z takes it back"
 msgid_plural "%zu hectometre posts placed, Ctrl+Z takes them back"
 msgstr[0] "Postawiony %zu słupek hektometrowy, Ctrl+Z go usuwa"
@@ -10426,6 +10444,12 @@ msgstr "krzywe przejściowe %.0f / %.0f m"
 
 msgid "No room for the transition curves of the norms, the track is laid without them"
 msgstr "Brak miejsca na krzywe przejściowe wg norm, tor ułożony bez nich"
+
+msgid "The line of %.0f km is too long to be laid"
+msgstr "Linia o długości %.0f km jest za długa, nie da się jej ułożyć"
+
+msgid "Paths of %.0f m are too short for a line of %.0f km, lay it with longer ones"
+msgstr "Tory po %.0f m są za krótkie dla linii o długości %.0f km, ułóż ją z dłuższych"
 
 msgid "No room to ramp the cant of %.0f mm the track ends with, the track is laid without transition curves"
 msgstr "Brak miejsca, żeby zejść z przechyłką %.0f mm z końca toru, tor ułożony bez krzywych przejściowych"
@@ -26053,6 +26077,9 @@ msgstr "{} przeniesiona do Kosza"
 
 msgid "The scenery couldn't be moved to the recycle bin: {}"
 msgstr "Nie udało się przenieść scenerii do Kosza: {}"
+
+msgid "can't read the list of the files waiting for a version"
+msgstr "nie można odczytać listy plików czekających na wersję"
 
 msgid "can't copy \"{}\" into the journal"
 msgstr "nie można skopiować \"{}\" do dziennika"

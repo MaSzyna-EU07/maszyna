@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #ifndef EDITOR_FOREIGN_STANDALONE
 #include "stdafx.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #endif
 #include "editor/editorForeign.hpp"
 #include "editor/editorKruger.hpp"
@@ -558,7 +559,7 @@ void write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 			return;
 		}
 	}
-	fs::rename(temporary, Path, fault);
+	RenameHeld(temporary, Path, fault);
 	if (fault)
 		fs::remove(temporary, fault);
 }

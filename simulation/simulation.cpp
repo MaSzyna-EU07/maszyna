@@ -517,11 +517,11 @@ void state_manager::process_commands() {
 		}
 
 		if (commanddata.command == user_command::setlight) {
-			int light = static_cast<int>(std::round(commanddata.param1));
-			float state = static_cast<float>(commanddata.param2);
-			TAnimModel *model = simulation::Instances.find(commanddata.payload);
-			if (model)
-				model->LightSet(light, state);
+			// checked before it's made a whole number: one which isn't a number, or is beyond an int, can't be
+			auto const light{std::round(commanddata.param1)};
+			auto const state{static_cast<float>(commanddata.param2)};
+			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr && light >= 0.0 && light < iMaxNumLights)
+				model->LightSet(static_cast<int>(light), state);
 		}
 
 		if ((commanddata.command == user_command::setdatetime) && Global.ClockLocked) {

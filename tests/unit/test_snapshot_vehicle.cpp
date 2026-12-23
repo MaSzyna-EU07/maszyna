@@ -532,6 +532,28 @@ TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
 
+TEST_CASE("snapshot: the settings of the reducers of the wipers come back")
+{
+	auto const reducedwipers{definition::fiz("4e_v1/4e")
+	                              .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                              .set("WiperList", "Size", 2)
+	                              .set("WiperList", "Drive", "Pneumatic")
+	                              .set("WiperList", "MinPress", 1.5)
+	                              .set("WiperList", "ReducerMax", 5.0)};
+	vehicle first{reducedwipers};
+	first->wipers.SetReducer(0, 0.25);
+	first->wipers.SetReducer(1, 0.0);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{reducedwipers};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->wipers.ReducerSetting(0) == doctest::Approx(0.25));
+	CHECK(second->wipers.ReducerSetting(1) == 0.0);
+	CHECK(second->wipers.ReducerSetting(2) == 1.0);
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
 TEST_CASE("snapshot: a load which can't be one is refused")
 {
 	snapshot::take_refusals();

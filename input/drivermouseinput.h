@@ -29,6 +29,10 @@ public:
     // to any position between its ends (MaSzyna-EU07/maszyna#62)
     void
         bind_universal( int const Index, universal_drag::direction const Drag, float const Position );
+    // binds the slider to a control which the mouse drags in the Drag direction from its Position to any position between its
+    // ends, posting Command with the position (the handles on the drives of the wipers, the knobs of their reducers)
+    void
+        BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position );
     void
         release();
     // returns whether the value changed

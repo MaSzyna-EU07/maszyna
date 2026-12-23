@@ -447,65 +447,17 @@ class event_links
   public:
 	event_links()
 	{
-		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
-				named.emplace(track->name(), track);
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			for (auto const *sequence : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
-				for (auto const &entry : *sequence)
-					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
-		}
-		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		read_tracks();
 		std::unordered_set<scene::basic_node const *> models(simulation::Instances.sequence().begin(), simulation::Instances.sequence().end());
 		std::unordered_set<scene::basic_node const *> cells(simulation::Memory.sequence().begin(), simulation::Memory.sequence().end());
 		for (auto *event : simulation::Events.sequence())
 		{
 			if (event == nullptr)
 				continue;
-			auto const &name{event->name()};
-			auto const colon{name.rfind(':')};
-			if (colon != std::string::npos && colon > 0 && kinds.count(name.substr(colon + 1)) > 0)
-			{
-				auto const track{named.find(name.substr(0, colon))};
-				if (track != named.end())
-					read(track->second, event, true);
-			}
-			auto const *multi{dynamic_cast<multi_event const *>(event)};
-			if (multi == nullptr)
-				continue;
-			std::vector<scene::basic_node const *> shown;
-			std::vector<TMemCell *> set;
-			for (auto *child : multi->children())
-			{
-				auto const setter{dynamic_cast<updatevalues_event const *>(child) != nullptr || dynamic_cast<copyvalues_event const *>(child) != nullptr};
-				for (auto *target : child->target_nodes()) // NOSONAR
-				{
-					if (models.count(target) > 0 && false == contains(shown, static_cast<scene::basic_node const *>(target)))
-						shown.push_back(target);
-					else if (setter && cells.count(target) > 0 && false == contains(set, static_cast<TMemCell *>(target)))
-						set.push_back(static_cast<TMemCell *>(target));
-				}
-			}
-			if (shown.size() > 4 || set.size() > 4)
-				continue;
-			for (auto const *model : shown)
-				for (auto *cell : set)
-					if (plan_distance(model->location(), cell->location()) <= kCellReach && false == contains(m_cells[model], cell))
-						m_cells[model].push_back(cell);
+			read_named(event);
+			link_shown(event, models, cells);
 		}
-		for (auto *cell : simulation::Memory.sequence())
-		{
-			if (cell == nullptr)
-				continue;
-			if (cell->m_instance != 0)
-				m_included[cell->m_instance].push_back(cell);
-			if (false == cell->name().empty() && cell->name() != "none")
-				m_named.emplace_back(cell->name(), cell);
-		}
+		add_cells();
 		std::ranges::sort(m_named, [](auto const &A, auto const &B) { return A.first < B.first; });
 	}
 	std::vector<TMemCell *> cells_of(infra::binding const &Binding) const
@@ -553,6 +505,78 @@ class event_links
 
   private:
 	static constexpr double kCellReach{60.0};
+	using node_set = std::unordered_set<scene::basic_node const *>;
+	// the paths by their names, for the events written loose
+	std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
+
+	void read_tracks()
+	{
+		for (auto *track : simulation::Paths.sequence())
+			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
+				named.emplace(track->name(), track);
+		for (auto *track : simulation::Paths.sequence())
+		{
+			if (track == nullptr || track->m_editorremoved)
+				continue;
+			for (auto const *sequence : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
+				for (auto const &entry : *sequence)
+					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
+		}
+	}
+	// the event written loose as <path>:event<n>
+	void read_named(basic_event *event)
+	{
+		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		auto const &name{event->name()};
+		auto const colon{name.rfind(':')};
+		if (colon != std::string::npos && colon > 0 && kinds.count(name.substr(colon + 1)) > 0)
+		{
+			auto const track{named.find(name.substr(0, colon))};
+			if (track != named.end())
+				read(track->second, event, true);
+		}
+	}
+	// the models and the memory cells an event of a multiple one works on
+	static void targets_of(basic_event const *child, node_set const &models, node_set const &cells, std::vector<scene::basic_node const *> &shown, std::vector<TMemCell *> &set)
+	{
+		auto const setter{dynamic_cast<updatevalues_event const *>(child) != nullptr || dynamic_cast<copyvalues_event const *>(child) != nullptr};
+		for (auto *target : child->target_nodes()) // NOSONAR
+		{
+			if (models.count(target) > 0 && false == contains(shown, static_cast<scene::basic_node const *>(target)))
+				shown.push_back(target);
+			else if (setter && cells.count(target) > 0 && false == contains(set, static_cast<TMemCell *>(target)))
+				set.push_back(static_cast<TMemCell *>(target));
+		}
+	}
+	// the models a multiple event shows with the memory cells it sets
+	void link_shown(basic_event const *event, node_set const &models, node_set const &cells)
+	{
+		auto const *multi{dynamic_cast<multi_event const *>(event)};
+		if (multi == nullptr)
+			return;
+		std::vector<scene::basic_node const *> shown;
+		std::vector<TMemCell *> set;
+		for (auto *child : multi->children())
+			targets_of(child, models, cells, shown, set);
+		if (shown.size() > 4 || set.size() > 4)
+			return;
+		for (auto const *model : shown)
+			for (auto *cell : set)
+				if (plan_distance(model->location(), cell->location()) <= kCellReach && false == contains(m_cells[model], cell))
+					m_cells[model].push_back(cell);
+	}
+	void add_cells()
+	{
+		for (auto *cell : simulation::Memory.sequence())
+		{
+			if (cell == nullptr)
+				continue;
+			if (cell->m_instance != 0)
+				m_included[cell->m_instance].push_back(cell);
+			if (false == cell->name().empty() && cell->name() != "none")
+				m_named.emplace_back(cell->name(), cell);
+		}
+	}
 	void read(TTrack *Track, basic_event *Event, bool const Loose)
 	{
 		std::vector pending{Event};
@@ -637,22 +661,40 @@ struct bindable_objects
 
 	bindable_objects()
 	{
+		add_paths();
+		add_models();
+		add_logic();
+		add_includes();
+	}
+	void add_paths()
+	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (auto const &path : track->m_paths)
 					paths.add(path.points[segment_data::point::start], track);
+	}
+	// the models and the traction
+	void add_models()
+	{
 		for (auto *model : simulation::Instances.sequence())
 			if (model != nullptr && false == model->from_template() && model->Model() != nullptr)
 				models.add(model->location(), model);
 		for (auto *piece : simulation::Traction.sequence())
 			if (piece != nullptr && false == piece->from_template())
 				traction.add(piece->pPoint1, piece);
+	}
+	// the memory cells and the event launchers
+	void add_logic()
+	{
 		for (auto *memcell : simulation::Memory.sequence())
 			if (memcell != nullptr && false == memcell->from_template())
 				logic.add(memcell->location(), memcell);
 		for (auto *launcher : simulation::Events.launchers())
 			if (launcher != nullptr && false == launcher->from_template())
 				logic.add(launcher->location(), launcher);
+	}
+	void add_includes()
+	{
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
 			include_place place;
@@ -662,27 +704,9 @@ struct bindable_objects
 	}
 };
 
-// format of the lines, coordinates in the space of the file:
-//   <kind> <category> <x y z of the object> <file or name, - if none> <turns 0/1> <anchor count> { <path> <start x y z> <end x y z> }
-// the object is the model, the include (position from its parameters), the traction piece (its first point), the memory
-// cell or the event launcher found at the location; the anchors name the paths by their ends
-std::optional<infra::binding> read_binding(std::string const &Text, scene::layer_context const &Context, bindable_objects const &Objects)
+// the object of the kind named found at the location, into the binding; false when there's none
+bool find_object(std::string_view const kindname, glm::dvec3 const &location, std::string const &key, double const tolerance, bindable_objects const &Objects, infra::binding &binding)
 {
-	double const tolerance{0.05};
-	std::istringstream line{Text};
-	std::string kindname;
-	std::string key;
-	int group{0};
-	int turns{0};
-	int count{0};
-	glm::dvec3 location;
-	line >> kindname >> group >> location.x >> location.y >> location.z >> key >> turns >> count;
-	if (line.fail() || count < 1 || count > 4)
-		return std::nullopt;
-	location = Context.to_world(location);
-	infra::binding binding;
-	binding.group = static_cast<infra::category>(std::clamp(group, 0, static_cast<int>(infra::category::environment)));
-	binding.turns = (turns != 0);
 	auto found{false};
 	if (kindname == infra::name(infra::kind::model))
 	{
@@ -715,30 +739,59 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 		if ((found = node.has_value()))
 			binding.node = *node;
 	}
+	return found;
+}
+
+// an anchor of the binding read from its line; false when no path has its ends there
+bool read_anchor(std::istringstream &line, scene::layer_context const &Context, bindable_objects const &Objects, double const tolerance, std::vector<glm::dvec3> const &points, int const i, infra::binding &binding)
+{
+	int path{0};
+	glm::dvec3 start;
+	glm::dvec3 end;
+	line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
+	start = Context.to_world(start);
+	end = Context.to_world(end);
+	auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
+		return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
+		       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
+		       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
+	})};
+	if (line.fail() || false == track.has_value())
+		return false;
+	auto const &point{points[std::min<std::size_t>(i, points.size() - 1)]};
+	binding.anchors.push_back(infra::make_anchor(*track, path, point));
+	return true;
+}
+
+// format of the lines, coordinates in the space of the file:
+//   <kind> <category> <x y z of the object> <file or name, - if none> <turns 0/1> <anchor count> { <path> <start x y z> <end x y z> }
+// the object is the model, the include (position from its parameters), the traction piece (its first point), the memory
+// cell or the event launcher found at the location; the anchors name the paths by their ends
+std::optional<infra::binding> read_binding(std::string const &Text, scene::layer_context const &Context, bindable_objects const &Objects)
+{
+	double const tolerance{0.05};
+	std::istringstream line{Text};
+	std::string kindname;
+	std::string key;
+	int group{0};
+	int turns{0};
+	int count{0};
+	glm::dvec3 location;
+	line >> kindname >> group >> location.x >> location.y >> location.z >> key >> turns >> count;
+	if (line.fail() || count < 1 || count > 4)
+		return std::nullopt;
+	location = Context.to_world(location);
+	infra::binding binding;
+	binding.group = static_cast<infra::category>(std::clamp(group, 0, static_cast<int>(infra::category::environment)));
+	binding.turns = (turns != 0);
+	auto found{find_object(kindname, location, key, tolerance, Objects, binding)};
 	std::vector<glm::dvec3> points;
 	std::optional<double> yaw;
 	if (false == found || false == object_points(binding, points, yaw))
 		return std::nullopt;
 	for (int i = 0; i < count && found; ++i)
 	{
-		int path{0};
-		glm::dvec3 start;
-		glm::dvec3 end;
-		line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
-		start = Context.to_world(start);
-		end = Context.to_world(end);
-		auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
-			return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
-			       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
-			       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
-		})};
-		if (line.fail() || false == track.has_value())
-		{
-			found = false;
-			break;
-		}
-		auto const &point{points[std::min<std::size_t>(i, points.size() - 1)]};
-		binding.anchors.push_back(infra::make_anchor(*track, path, point));
+		found = read_anchor(line, Context, Objects, tolerance, points, i, binding);
 	}
 	if (false == found || binding.anchors.size() != points.size())
 		return std::nullopt;
@@ -891,6 +944,231 @@ int editor_mode::infra_bound_count() const
 	return static_cast<int>(std::ranges::count_if(m_bindings, [](infra::binding const &Binding) { return false == Binding.adopted; }));
 }
 
+namespace
+{
+
+// the paths of the scope: an index of them, their names and the parts of them along the run of a path which reads an object
+struct scope_paths
+{
+	track_index index;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
+	std::unordered_set<TTrack const *> scope;
+	std::unordered_map<TTrack *, std::vector<track_area>> threads;
+
+	std::vector<track_area> const &thread_of(TTrack *Reader)
+	{
+		auto found{threads.find(Reader)};
+		if (found != threads.end())
+			return found->second;
+		std::vector<track_area> areas;
+		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
+			if (scope.count(span.track) > 0 && std::none_of(areas.begin(), areas.end(), [&](track_area const &Area) { return Area.track == span.track; }))
+				areas.push_back(area_of(*span.track));
+		return threads.emplace(Reader, std::move(areas)).first->second;
+	}
+};
+
+} // namespace
+
+// the objects standing by the paths of the scope being looked for
+struct editor_mode::infra_recognition
+{
+	editor_mode &mode;
+	infra_window &state;
+	double const corridor;
+
+	// an object looked at: the points which define it, the place of the scope nearest to it
+	struct finding
+	{
+		infra::binding Binding;
+		double Reach;
+		std::vector<glm::dvec3> points{};
+		infra_candidate candidate{};
+		infra::station geometric{};
+		bool nearby{false};
+	};
+
+	static void take_reader(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found, infra::station &station);
+	bool bind_read(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found);
+	static bool bind_nearest(scope_paths const &paths, finding &found);
+	void add(scope_paths &paths, event_links const &links, infra::binding Binding, std::string_view const Reason, double const Reach);
+	void add_models(scope_paths &paths, event_links const &links);
+	void add_includes(scope_paths &paths, event_links const &links);
+	void add_traction(scope_paths &paths, event_links const &links);
+	void add_logic(scope_paths &paths, event_links const &links);
+};
+
+// of the paths reading the object the one whose run passes the nearest to it, station: the place on it
+void editor_mode::infra_recognition::take_reader(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found, infra::station &station)
+{
+	auto best{-1.0};
+	for (auto const &reader : readers)
+	{
+		infra::station at;
+		if (auto const &thread{paths.thread_of(reader.track)}; false == nearest_beside(thread, found.points.front(), std::max(found.Reach, 25.0), at))
+			continue;
+		auto const distance{plan_distance(infra::frame_at(at).point, found.points.front())};
+		if (best < 0.0 || distance < best)
+		{
+			best = distance;
+			station = at;
+			found.candidate.reader = reader.track;
+			found.candidate.event = reader.event;
+			found.candidate.cell = reader.cell;
+			found.candidate.loose = reader.loose;
+		}
+	}
+}
+
+// the object bound to the path which reads it; false when that one is elsewhere
+bool editor_mode::infra_recognition::bind_read(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found)
+{
+	infra::station station;
+	take_reader(paths, readers, found, station);
+	if (found.candidate.reader == nullptr)
+	{
+		state.elsewhere += found.nearby ? 1 : 0;
+		return false;
+	}
+	if (auto const &thread{paths.thread_of(found.candidate.reader)}; found.nearby && found.geometric.track != station.track && std::ranges::none_of(thread, [&](track_area const &Area) { return Area.track == found.geometric.track; }))
+	{
+		found.candidate.nearer = found.geometric.track;
+		found.candidate.nearer_foot = infra::frame_at(found.geometric).point;
+	}
+	found.Binding.anchors.push_back(infra::make_anchor(station, found.points.front()));
+	if (found.Binding.group == infra::category::other && found.Binding.type != infra::kind::memcell)
+		found.Binding.group = infra::category::signal;
+	return true;
+}
+
+// the points of the object bound to the paths nearest to them; false when one of them has none
+bool editor_mode::infra_recognition::bind_nearest(scope_paths const &paths, finding &found)
+{
+	for (auto const &point : found.points)
+	{
+		infra::station station;
+		if (false == paths.index.nearest(point, found.Reach, station))
+			return false;
+		found.Binding.anchors.push_back(infra::make_anchor(station, point));
+	}
+	return true;
+}
+
+void editor_mode::infra_recognition::add(scope_paths &paths, event_links const &links, infra::binding Binding, std::string_view const Reason, double const Reach)
+{
+	finding found{std::move(Binding), Reach};
+	std::optional<double> yaw;
+	if (false == object_points(found.Binding, found.points, yaw))
+		return;
+	auto const cells{found.points.size() == 1 ? links.cells_of(found.Binding) : std::vector<TMemCell *>{}};
+	auto const readers{links.readers_of(cells)};
+	found.nearby = paths.index.nearest(found.points.front(), Reach, found.geometric);
+	if (false == readers.empty())
+	{
+		if (false == bind_read(paths, readers, found))
+			return;
+	}
+	else
+	{
+		if (false == bind_nearest(paths, found))
+			return;
+		found.candidate.unread = (false == cells.empty() && found.Binding.type != infra::kind::memcell && found.Binding.group == infra::category::signal);
+	}
+	if (std::abs(found.Binding.anchors.front().height) > 40.0)
+		return;
+	found.Binding.turns = yaw.has_value() && found.Binding.type != infra::kind::traction;
+	if (found.Binding.turns)
+		found.Binding.yaw = turn_of(found.Binding, *yaw);
+	found.Binding.label = object_label(found.Binding);
+	found.candidate.offset = found.Binding.anchors.front().offset;
+	found.candidate.reason = Reason;
+	auto const *existing{mode.infra_find(found.Binding)};
+	found.candidate.bound = (existing != nullptr && false == existing->adopted);
+	found.candidate.chosen = (false == found.candidate.bound && found.Binding.group != infra::category::other && found.Binding.group != infra::category::environment);
+	found.candidate.binding = std::move(found.Binding);
+	state.read += found.candidate.reader != nullptr ? 1 : 0;
+	state.overruled += found.candidate.nearer != nullptr ? 1 : 0;
+	state.unread += found.candidate.unread ? 1 : 0;
+	state.candidates.push_back(std::move(found.candidate));
+}
+
+void editor_mode::infra_recognition::add_models(scope_paths &paths, event_links const &links)
+{
+	for (auto *model : simulation::Instances.sequence())
+	{
+		// models of the includes follow along with their include
+		if (model == nullptr || model->from_template() || model->Model() == nullptr)
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::model;
+		binding.node = model;
+		binding.group = infra::classify(model->Model()->NameGet() + ' ' + model->name(), state.rules);
+		add(paths, links, binding, binding.group == infra::category::other ? STR("nearby, no rule matches the file name") : STR("the file name matches a rule"), corridor);
+	}
+}
+
+void editor_mode::infra_recognition::add_includes(scope_paths &paths, event_links const &links)
+{
+	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
+	{
+		include_place place;
+		if (false == include_place_of(handle, place))
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::include;
+		binding.include = handle;
+		// the kind the description of the template names, else by the rules
+		if (auto const named{infra::category_named(place.category)})
+		{
+			binding.group = *named;
+			add(paths, links, binding, STR("the description of the template says what it is"), corridor);
+			continue;
+		}
+		binding.group = infra::classify(place.file + ' ' + place.description, state.rules);
+		add(paths, links, binding, binding.group == infra::category::other ? STR("nearby, no rule matches the template or its description") : STR("the template or its description matches a rule"), corridor);
+	}
+}
+
+void editor_mode::infra_recognition::add_traction(scope_paths &paths, event_links const &links)
+{
+	for (auto *piece : simulation::Traction.sequence())
+	{
+		if (piece == nullptr || piece->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::traction;
+		binding.node = piece;
+		binding.group = infra::category::catenary;
+		add(paths, links, binding, STR("wire over the track"), corridor);
+	}
+}
+
+// the memory cells and the event launchers
+void editor_mode::infra_recognition::add_logic(scope_paths &paths, event_links const &links)
+{
+	for (auto *memcell : simulation::Memory.sequence())
+	{
+		if (memcell == nullptr || memcell->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::memcell;
+		binding.node = memcell;
+		binding.group = infra::category::logic;
+		auto const named{false == memcell->asTrackName.empty() && paths.names.contains(memcell->asTrackName)};
+		add(paths, links, binding, named ? format(STR_C("names the path %s"), memcell->asTrackName.c_str()) : STR("nearby"), named ? std::max(corridor, 50.0) : corridor);
+	}
+	for (auto *launcher : simulation::Events.launchers())
+	{
+		if (launcher == nullptr || launcher->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::launcher;
+		binding.node = launcher;
+		binding.group = infra::category::logic;
+		add(paths, links, binding, STR("nearby"), corridor);
+	}
+}
+
 void editor_mode::infra_recognize()
 {
 	auto &state{m_infra};
@@ -909,165 +1187,21 @@ void editor_mode::infra_recognize()
 	state.overruled = 0;
 	state.unread = 0;
 	state.elsewhere = 0;
-	track_index index;
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
-	std::unordered_set<TTrack const *> const scope(state.tracks.begin(), state.tracks.end());
+	scope_paths paths;
+	paths.scope.insert(state.tracks.begin(), state.tracks.end());
 	for (auto *track : state.tracks)
 	{
-		index.add(*track);
+		paths.index.add(*track);
 		if (false == track->name().empty() && track->name() != "none")
-			names.insert(track->name());
+			paths.names.insert(track->name());
 	}
 	Live.refresh();
 	event_links const links;
-	std::unordered_map<TTrack *, std::vector<track_area>> threads;
-	auto const thread_of = [&](TTrack *Reader) -> std::vector<track_area> const & {
-		auto found{threads.find(Reader)};
-		if (found != threads.end())
-			return found->second;
-		std::vector<track_area> areas;
-		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
-			if (scope.count(span.track) > 0 && std::none_of(areas.begin(), areas.end(), [&](track_area const &Area) { return Area.track == span.track; }))
-				areas.push_back(area_of(*span.track));
-		return threads.emplace(Reader, std::move(areas)).first->second;
-	};
-
-	auto const corridor{static_cast<double>(state.corridor)};
-	auto const add = [&](infra::binding Binding, std::string_view const Reason, double const Reach) {
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == object_points(Binding, points, yaw))
-			return;
-		infra_candidate candidate;
-		auto const cells{points.size() == 1 ? links.cells_of(Binding) : std::vector<TMemCell *>{}};
-		auto const readers{links.readers_of(cells)};
-		infra::station geometric;
-		auto const nearby{index.nearest(points.front(), Reach, geometric)};
-		if (false == readers.empty())
-		{
-			auto best{-1.0};
-			infra::station station;
-			for (auto const &reader : readers)
-			{
-				infra::station at;
-				auto const &thread{thread_of(reader.track)};
-				if (false == nearest_beside(thread, points.front(), std::max(Reach, 25.0), at))
-					continue;
-				auto const distance{plan_distance(infra::frame_at(at).point, points.front())};
-				if (best < 0.0 || distance < best)
-				{
-					best = distance;
-					station = at;
-					candidate.reader = reader.track;
-					candidate.event = reader.event;
-					candidate.cell = reader.cell;
-					candidate.loose = reader.loose;
-				}
-			}
-			if (candidate.reader == nullptr)
-			{
-				state.elsewhere += nearby ? 1 : 0;
-				return;
-			}
-			auto const &thread{thread_of(candidate.reader)};
-			if (nearby && geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == geometric.track; }))
-			{
-				candidate.nearer = geometric.track;
-				candidate.nearer_foot = infra::frame_at(geometric).point;
-			}
-			Binding.anchors.push_back(infra::make_anchor(station, points.front()));
-			if (Binding.group == infra::category::other && Binding.type != infra::kind::memcell)
-				Binding.group = infra::category::signal;
-		}
-		else
-		{
-			for (auto const &point : points)
-			{
-				infra::station station;
-				if (false == index.nearest(point, Reach, station))
-					return;
-				Binding.anchors.push_back(infra::make_anchor(station, point));
-			}
-			candidate.unread = (false == cells.empty() && Binding.type != infra::kind::memcell && Binding.group == infra::category::signal);
-		}
-		if (std::abs(Binding.anchors.front().height) > 40.0)
-			return;
-		Binding.turns = yaw.has_value() && Binding.type != infra::kind::traction;
-		if (Binding.turns)
-			Binding.yaw = turn_of(Binding, *yaw);
-		Binding.label = object_label(Binding);
-		candidate.offset = Binding.anchors.front().offset;
-		candidate.reason = Reason;
-		auto const *existing{infra_find(Binding)};
-		candidate.bound = (existing != nullptr && false == existing->adopted);
-		candidate.chosen = (false == candidate.bound && Binding.group != infra::category::other && Binding.group != infra::category::environment);
-		candidate.binding = std::move(Binding);
-		state.read += candidate.reader != nullptr ? 1 : 0;
-		state.overruled += candidate.nearer != nullptr ? 1 : 0;
-		state.unread += candidate.unread ? 1 : 0;
-		state.candidates.push_back(std::move(candidate));
-	};
-
-	for (auto *model : simulation::Instances.sequence())
-	{
-		// models of the includes follow along with their include
-		if (model == nullptr || model->from_template() || model->Model() == nullptr)
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::model;
-		binding.node = model;
-		binding.group = infra::classify(model->Model()->NameGet() + ' ' + model->name(), state.rules);
-		add(binding, binding.group == infra::category::other ? STR("nearby, no rule matches the file name") : STR("the file name matches a rule"), corridor);
-	}
-	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
-	{
-		include_place place;
-		if (false == include_place_of(handle, place))
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::include;
-		binding.include = handle;
-		// the kind the description of the template names, else by the rules
-		if (auto const named{infra::category_named(place.category)})
-		{
-			binding.group = *named;
-			add(binding, STR("the description of the template says what it is"), corridor);
-			continue;
-		}
-		binding.group = infra::classify(place.file + ' ' + place.description, state.rules);
-		add(binding, binding.group == infra::category::other ? STR("nearby, no rule matches the template or its description") : STR("the template or its description matches a rule"), corridor);
-	}
-	for (auto *piece : simulation::Traction.sequence())
-	{
-		if (piece == nullptr || piece->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::traction;
-		binding.node = piece;
-		binding.group = infra::category::catenary;
-		add(binding, STR("wire over the track"), corridor);
-	}
-	for (auto *memcell : simulation::Memory.sequence())
-	{
-		if (memcell == nullptr || memcell->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::memcell;
-		binding.node = memcell;
-		binding.group = infra::category::logic;
-		auto const named{false == memcell->asTrackName.empty() && names.count(memcell->asTrackName) > 0};
-		add(binding, named ? format(STR_C("names the path %s"), memcell->asTrackName.c_str()) : STR("nearby"), named ? std::max(corridor, 50.0) : corridor);
-	}
-	for (auto *launcher : simulation::Events.launchers())
-	{
-		if (launcher == nullptr || launcher->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::launcher;
-		binding.node = launcher;
-		binding.group = infra::category::logic;
-		add(binding, STR("nearby"), corridor);
-	}
+	infra_recognition recognition{*this, state, static_cast<double>(state.corridor)};
+	recognition.add_models(paths, links);
+	recognition.add_includes(paths, links);
+	recognition.add_traction(paths, links);
+	recognition.add_logic(paths, links);
 	std::ranges::stable_sort(state.candidates, [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
 	state.status = format(STR_C("%d object(s) found along %d path(s)"), static_cast<int>(state.candidates.size()), static_cast<int>(state.tracks.size()));
 	if (state.elsewhere > 0)
@@ -1175,6 +1309,196 @@ void editor_mode::infra_buffer(infra::binding const &Binding, bool const Refresh
 	m_infra_buffer.push_back(infra_state_of(Binding));
 }
 
+namespace
+{
+
+using event_reader_map = std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>>;
+
+void add_event_readers(TTrack *track, event_reader_map &readers)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(*track, list))
+			if (false == event.first.empty())
+				readers.emplace(ToLower(event.first), track);
+}
+
+} // namespace
+
+// the point objects which go with the paths being gathered
+struct editor_mode::point_gathering
+{
+	using plan_cells = std::map<std::pair<long long, long long>, std::vector<std::size_t>>;
+
+	editor_mode const &mode;
+	std::vector<point_object> &objects;
+	std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers{};
+	// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
+	// to it, which can be another one
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
+	std::vector<std::pair<point_object, std::string>> marks;
+	std::vector<double> nearest{};
+
+	void add(scene::instance_handle const handle);
+	bool sort_in(include_place const &place, point_object &object, std::string &read);
+	void add_marks();
+	static long long key(double const Value);
+	void find_nearest();
+	void nearest_in_cells(TTrack *track, plan_cells const &cells);
+	void take_nearer(TTrack *track, track_area const &area, std::size_t const i);
+};
+
+// the group of the include and the event a path reads it by; false when it doesn't go with the paths
+bool editor_mode::point_gathering::sort_in(include_place const &place, point_object &object, std::string &read)
+{
+	static auto const rules{infra::default_rules()};
+	auto const file{ToLower(place.file)};
+	if (auto const *signal{mode.signal_template_of(place.file)}; signal != nullptr)
+	{
+		object.group = infra::category::signal;
+		read = signal->read.empty() ? std::string{} : editor_includes::substitute(signal->read, place.values);
+		signal_reads[ToLower(place.values.front())] = read;
+	}
+	else if (file == kResonatorFile)
+	{
+		object.group = infra::category::equipment;
+		read = place.values.front() + "_shp";
+	}
+	else if (file == kControlFile)
+		object.group = infra::category::logic;
+	else
+	{
+		auto const named{infra::category_named(place.category)};
+		object.group = named.has_value() ? *named : infra::classify(place.file + ' ' + place.description, rules);
+		if (object.group != infra::category::signal && object.group != infra::category::sign)
+			return false;
+	}
+	return true;
+}
+
+void editor_mode::point_gathering::add(scene::instance_handle const handle)
+{
+	include_place place;
+	if (false == include_place_of(handle, place) || place.values.empty() || false == scene::Layers.removable(handle))
+		return;
+	point_object object;
+	object.include = handle;
+	object.location = include_location(place);
+	if (mode.indicator_template_of(place.file) != nullptr)
+	{
+		object.group = infra::category::sign;
+		marks.emplace_back(std::move(object), ToLower(place.values.front()));
+		return;
+	}
+	std::string read;
+	if (false == sort_in(place, object, read))
+		return;
+	if (false == read.empty())
+		if (auto const reader{readers.find(ToLower(read))}; reader != readers.end())
+			object.reader = reader->second;
+	objects.push_back(std::move(object));
+}
+
+void editor_mode::point_gathering::add_marks()
+{
+	// one whose signal no path reads is left where it is
+	for (auto &[object, name] : marks)
+		if (auto const read{signal_reads.find(name)}; read != signal_reads.end() && false == read->second.empty())
+			if (auto const reader{readers.find(ToLower(read->second))}; reader != readers.end())
+			{
+				object.reader = reader->second;
+				objects.push_back(std::move(object));
+			}
+}
+
+long long editor_mode::point_gathering::key(double const Value)
+{
+	auto constexpr cell{200.0};
+	return static_cast<long long>(std::floor(Value / cell));
+}
+
+// the track the nearest to the object so far
+void editor_mode::point_gathering::take_nearer(TTrack *track, track_area const &area, std::size_t const i)
+{
+	auto &object{objects[i]};
+	if (plan_distance(object.location, area.centre) > area.radius + nearest[i])
+		return;
+	infra::station station;
+	bool interior;
+	auto const distance{infra::project(*track, object.location, station, interior)};
+	if (distance < nearest[i] && beside(station, object.location, interior))
+	{
+		nearest[i] = distance;
+		object.nearest = track;
+	}
+}
+
+void editor_mode::point_gathering::nearest_in_cells(TTrack *track, plan_cells const &cells)
+{
+	auto const area{area_of(*track)};
+	auto const reach{area.radius + kAdoptReach};
+	for (auto x = key(area.centre.x - reach); x <= key(area.centre.x + reach); ++x)
+		for (auto z = key(area.centre.z - reach); z <= key(area.centre.z + reach); ++z)
+		{
+			auto const found{cells.find({x, z})};
+			if (found == cells.end())
+				continue;
+			for (auto const i : found->second)
+				take_nearer(track, area, i);
+		}
+}
+
+// the path nearest to each one no path reads, the objects by cells of the plan
+void editor_mode::point_gathering::find_nearest()
+{
+	plan_cells cells;
+	for (std::size_t i = 0; i < objects.size(); ++i)
+		if (objects[i].reader == nullptr)
+			cells[{key(objects[i].location.x), key(objects[i].location.z)}].push_back(i);
+	nearest.assign(objects.size(), kAdoptReach);
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
+			continue;
+		nearest_in_cells(track, cells);
+	}
+}
+
+// the object of the plan bound to the track, when it goes with it
+void editor_mode::infra_adopt_object(TTrack &Track, point_object const &object)
+{
+	infra::binding binding;
+	binding.type = infra::kind::include;
+	binding.include = object.include;
+	if (infra_find(binding) != nullptr)
+		return;
+	// of the line of the track: read by it or by a path of its run, else nearest to it; not one of the track alongside
+	if (object.reader != nullptr && object.reader != &Track)
+	{
+		auto const spans{editor_track::run_route(*object.reader, 250.0).spans};
+		if (std::none_of(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track == &Track; }))
+			return;
+	}
+	if (object.reader == nullptr && object.nearest != &Track)
+		return;
+	infra::station station;
+	bool interior;
+	if (infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
+		return;
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	if (false == object_points(binding, points, yaw) || points.empty())
+		return;
+	binding.group = object.group;
+	binding.anchors.push_back(infra::make_anchor(station, points.front()));
+	binding.turns = yaw.has_value() && object.group != infra::category::logic;
+	if (binding.turns)
+		binding.yaw = turn_of(binding, *yaw);
+	binding.label = object_label(binding);
+	binding.adopted = true;
+	binding.measured = points.front();
+	m_bindings.push_back(std::move(binding));
+}
+
 void editor_mode::infra_adopt(TTrack &Track)
 {
 	auto const revision{history_revision()};
@@ -1183,143 +1507,62 @@ void editor_mode::infra_adopt(TTrack &Track)
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
 		m_point_objects.clear();
-		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers;
+		point_gathering gathering{*this, m_point_objects};
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
-				for (int list = 0; list < 6; ++list)
-					for (auto const &event : editor_track::events(*track, list))
-						if (false == event.first.empty())
-							readers.emplace(ToLower(event.first), track);
-		static auto const rules{infra::default_rules()};
-		// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
-		// to it, which can be another one
-		std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
-		std::vector<std::pair<point_object, std::string>> marks;
+				add_event_readers(track, gathering.readers);
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
-		{
-			include_place place;
-			if (false == include_place_of(handle, place) || place.values.empty() || false == scene::Layers.removable(handle))
-				continue;
-			point_object object;
-			object.include = handle;
-			object.location = include_location(place);
-			auto const file{ToLower(place.file)};
-			if (indicator_template_of(place.file) != nullptr)
-			{
-				object.group = infra::category::sign;
-				marks.emplace_back(std::move(object), ToLower(place.values.front()));
-				continue;
-			}
-			auto const *signal{signal_template_of(place.file)};
-			std::string read;
-			if (signal != nullptr)
-			{
-				object.group = infra::category::signal;
-				read = signal->read.empty() ? std::string{} : editor_includes::substitute(signal->read, place.values);
-				signal_reads[ToLower(place.values.front())] = read;
-			}
-			else if (file == kResonatorFile)
-			{
-				object.group = infra::category::equipment;
-				read = place.values.front() + "_shp";
-			}
-			else if (file == kControlFile)
-				object.group = infra::category::logic;
-			else
-			{
-				auto const named{infra::category_named(place.category)};
-				object.group = named.has_value() ? *named : infra::classify(place.file + ' ' + place.description, rules);
-				if (object.group != infra::category::signal && object.group != infra::category::sign)
-					continue;
-			}
-			if (false == read.empty())
-				if (auto const reader{readers.find(ToLower(read))}; reader != readers.end())
-					object.reader = reader->second;
-			m_point_objects.push_back(std::move(object));
-		}
-		// one whose signal no path reads is left where it is
-		for (auto &[object, name] : marks)
-			if (auto const read{signal_reads.find(name)}; read != signal_reads.end() && false == read->second.empty())
-				if (auto const reader{readers.find(ToLower(read->second))}; reader != readers.end())
-				{
-					object.reader = reader->second;
-					m_point_objects.push_back(std::move(object));
-				}
-		// the path nearest to each one no path reads, the objects by cells of the plan
-		auto constexpr cell{200.0};
-		auto const key = [&](double const Value) { return static_cast<long long>(std::floor(Value / cell)); };
-		std::map<std::pair<long long, long long>, std::vector<std::size_t>> cells;
-		for (std::size_t i = 0; i < m_point_objects.size(); ++i)
-			if (m_point_objects[i].reader == nullptr)
-				cells[{key(m_point_objects[i].location.x), key(m_point_objects[i].location.z)}].push_back(i);
-		std::vector nearest(m_point_objects.size(), kAdoptReach);
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
-				continue;
-			auto const area{area_of(*track)};
-			auto const reach{area.radius + kAdoptReach};
-			for (auto x = key(area.centre.x - reach); x <= key(area.centre.x + reach); ++x)
-				for (auto z = key(area.centre.z - reach); z <= key(area.centre.z + reach); ++z)
-				{
-					auto const found{cells.find({x, z})};
-					if (found == cells.end())
-						continue;
-					for (auto const i : found->second)
-					{
-						auto &object{m_point_objects[i]};
-						if (plan_distance(object.location, area.centre) > area.radius + nearest[i])
-							continue;
-						infra::station station;
-						bool interior;
-						auto const distance{infra::project(*track, object.location, station, interior)};
-						if (distance < nearest[i] && beside(station, object.location, interior))
-						{
-							nearest[i] = distance;
-							object.nearest = track;
-						}
-					}
-				}
-		}
+			gathering.add(handle);
+		gathering.add_marks();
+		gathering.find_nearest();
 	}
 	auto const area{area_of(Track)};
 	for (auto const &object : m_point_objects)
 	{
 		if (plan_distance(object.location, area.centre) > area.radius + kAdoptReach)
 			continue;
-		infra::binding binding;
-		binding.type = infra::kind::include;
-		binding.include = object.include;
-		if (infra_find(binding) != nullptr)
-			continue;
-		// of the line of the track: read by it or by a path of its run, else nearest to it; not one of the track alongside
-		if (object.reader != nullptr && object.reader != &Track)
-		{
-			auto const spans{editor_track::run_route(*object.reader, 250.0).spans};
-			if (std::none_of(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track == &Track; }))
-				continue;
-		}
-		if (object.reader == nullptr && object.nearest != &Track)
-			continue;
-		infra::station station;
-		bool interior;
-		if (infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
-			continue;
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == object_points(binding, points, yaw) || points.empty())
-			continue;
-		binding.group = object.group;
-		binding.anchors.push_back(infra::make_anchor(station, points.front()));
-		binding.turns = yaw.has_value() && object.group != infra::category::logic;
-		if (binding.turns)
-			binding.yaw = turn_of(binding, *yaw);
-		binding.label = object_label(binding);
-		binding.adopted = true;
-		binding.measured = points.front();
-		m_bindings.push_back(std::move(binding));
+		infra_adopt_object(Track, object);
 	}
 }
+
+namespace
+{
+
+// the anchor of a point moved by hand measured again; true when the point is away from the track, off its side; single: the object has
+// one point only
+bool measured_away(infra::binding const &binding, infra::anchor &anchor, TTrack const &Track, glm::dvec3 const &point, bool const single)
+{
+	if (anchor.at.track != &Track || anchor.at.path >= static_cast<int>(Track.m_paths.size()))
+		return false;
+	auto const &path{Track.m_paths[anchor.at.path]};
+	if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
+		return false;
+	if (auto placed{anchor}; glm::distance(infra::place(placed), point) <= 0.01)
+		return false;
+	infra::station station;
+	bool interior{false};
+	if (auto const reach{binding.adopted ? kAdoptReach : kBoundReach}; single && (infra::project(*anchor.at.track, point, station, interior) > reach || false == beside(station, point, interior)))
+		return true;
+	anchor = infra::make_anchor(anchor.at.track, anchor.at.path, point);
+	return false;
+}
+
+// the anchors of the object on the track measured again where it was moved by hand; true when it was moved away from the track
+bool moved_away(infra::binding &binding, TTrack const &Track, std::vector<glm::dvec3> &points)
+{
+	std::optional<double> yaw;
+	auto away{false};
+	if (object_points(binding, points, yaw) && points.size() == binding.anchors.size())
+	{
+		for (std::size_t i = 0; i < points.size() && false == away; ++i)
+			away = measured_away(binding, binding.anchors[i], Track, points[i], points.size() == 1);
+		if (false == away && binding.turns && yaw.has_value() && binding.anchors.front().at.track == &Track)
+			binding.yaw = turn_of(binding, *yaw);
+	}
+	return away;
+}
+
+} // namespace
 
 void editor_mode::track_captured(TTrack const &Track)
 {
@@ -1343,33 +1586,7 @@ void editor_mode::track_captured(TTrack const &Track)
 		// an object moved by hand since it was bound is measured again, as long as the path is the way it was measured. one of a single
 		// point moved away from the track, off its side, doesn't follow it any more: measured along it, it would be taken back to its end
 		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		auto away{false};
-		if (object_points(binding, points, yaw) && points.size() == binding.anchors.size())
-		{
-			for (std::size_t i = 0; i < points.size() && false == away; ++i)
-			{
-				auto &anchor{binding.anchors[i]};
-				if (anchor.at.track != &Track || anchor.at.path >= static_cast<int>(Track.m_paths.size()))
-					continue;
-				auto const &path{Track.m_paths[anchor.at.path]};
-				if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
-					continue;
-				auto placed{anchor};
-				if (glm::distance(infra::place(placed), points[i]) <= 0.01)
-					continue;
-				infra::station station;
-				bool interior{false};
-				auto const reach{binding.adopted ? kAdoptReach : kBoundReach};
-				if (points.size() == 1 && (infra::project(const_cast<TTrack &>(Track), points[i], station, interior) > reach || false == beside(station, points[i], interior)))
-					away = true;
-				else
-					anchor = infra::make_anchor(anchor.at.track, anchor.at.path, points[i]);
-			}
-			if (false == away && binding.turns && yaw.has_value() && binding.anchors.front().at.track == &Track)
-				binding.yaw = turn_of(binding, *yaw);
-		}
-		if (away)
+		if (auto const away{moved_away(binding, Track, points)}; away)
 		{
 			WriteLog("Editor: " + binding.label + " moved away from track " + Track.name() + ", it doesn't follow it any more");
 			gone.push_back(index);
@@ -1380,6 +1597,127 @@ void editor_mode::track_captured(TTrack const &Track)
 		infra_buffer(binding, true);
 	}
 	infra_unbind(std::move(gone));
+}
+
+namespace
+{
+
+// the paths which may take the objects of the ones changed over: those changed first, then all of the scenery
+struct taking_over
+{
+	std::vector<track_area> areas;
+	std::optional<std::vector<track_area>> everywhere;
+
+	explicit taking_over(std::vector<TTrack *> const &Tracks)
+	{
+		for (auto *track : Tracks)
+			if (false == track->m_editorremoved)
+				areas.push_back(area_of(*track));
+	}
+	bool take_over(glm::dvec3 const &Foot, infra::station &Station)
+	{
+		if (nearest_beside(areas, Foot, 30.0, Station))
+			return true;
+		if (false == everywhere.has_value())
+		{
+			everywhere.emplace();
+			for (auto *track : simulation::Paths.sequence())
+				if (track != nullptr && false == track->m_editorremoved && editor_track::is_supported(*track))
+					everywhere->push_back(area_of(*track));
+		}
+		// only a path running where the old one did, not the one alongside
+		return nearest_beside(*everywhere, Foot, 1.0, Station);
+	}
+};
+
+bool on_changed(infra::binding const &binding, std::vector<TTrack *> const &Tracks)
+{
+	return std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
+		return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
+	});
+}
+
+// the object isn't where it was measured; standing, facing: how it stands
+bool moved_since(infra::binding const &binding, std::vector<glm::dvec3> &standing, std::optional<double> &facing)
+{
+	return false == object_points(binding, standing, facing) || standing.empty() || glm::distance(standing.front(), binding.measured) > 0.01;
+}
+
+// the anchor on the path as it is now, or on the one which took over; false when there's none
+bool carry_anchor(infra::binding &moved, infra::anchor &anchor, std::vector<TTrack *> const &Tracks, taking_over &over)
+{
+	auto *track{anchor.at.track};
+	if (false == track->m_editorremoved && false == contains(Tracks, track))
+		return true;
+	// the object goes square to the new axis from the point of the old one, so a shift of the track carries it
+	// sideways rather than along; its own path goes first, then the ones which took over
+	infra::station station;
+	auto found{false};
+	if (false == track->m_editorremoved && anchor.at.path < static_cast<int>(track->m_paths.size()))
+	{
+		double s;
+		bool interior;
+		auto const distance{infra::project(track->m_paths[anchor.at.path], anchor.foot, s, interior)};
+		station = {track, anchor.at.path, s};
+		found = (distance <= 30.0 && beside(station, anchor.foot, interior));
+	}
+	if (false == found && false == over.take_over(anchor.foot, station))
+		return false;
+	auto const offset{anchor.offset};
+	auto const height{anchor.height};
+	// a path taking the object over may run the other way: the object stays on its side, turned as it was
+	auto const before{plan_of(anchor.end - anchor.start)};
+	anchor = infra::make_anchor(station, anchor.foot);
+	auto const reversed{glm::length(before) > 1e-6 && glm::dot(before, infra::frame_at(anchor.at).forward) < 0.0};
+	anchor.offset = reversed ? -offset : offset;
+	anchor.height = height;
+	if (reversed && &anchor == &moved.anchors.front())
+		moved.yaw = clamp_circular(moved.yaw + 180.0);
+	return true;
+}
+
+// the binding on the paths as they are now; none when no path took it over
+std::optional<infra::binding> carried_binding(infra::binding const &binding, std::vector<TTrack *> const &Tracks, taking_over &over)
+{
+	auto moved{binding};
+	for (auto &anchor : moved.anchors)
+		if (false == carry_anchor(moved, anchor, Tracks, over))
+			return std::nullopt;
+	return moved;
+}
+
+} // namespace
+
+// the object of the binding moved to where its paths carried it; standing, facing: how an adopted one stands
+void editor_mode::infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing)
+{
+	if (binding.adopted)
+	{
+		// where nothing moved, the directive stays as it is written
+		auto const there{infra::place(moved.anchors.front())};
+		auto const turned{facing.has_value() && moved.turns ? std::abs(clamp_circular(infra::heading(infra::frame_at(moved.anchors.front().at).forward) + moved.yaw - *facing + 180.0) - 180.0) : 0.0};
+		if (glm::distance(there, standing.front()) < 0.005 && turned < 0.01)
+		{
+			moved.lost = false;
+			binding = std::move(moved);
+			return;
+		}
+	}
+	infra_buffer(binding, false);
+	moved.lost = false;
+	binding = std::move(moved);
+	infra_move(binding);
+	m_infra_carried.emplace(binding.node, binding.include);
+	if (binding.adopted)
+	{
+		std::vector<glm::dvec3> points;
+		std::optional<double> yaw;
+		if (object_points(binding, points, yaw) && false == points.empty())
+			binding.measured = points.front();
+	}
+	for (auto &entry : m_infra_buffer)
+		if (entry.saved.same(binding))
+			entry.moved = true;
 }
 
 void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
@@ -1398,77 +1736,23 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	if (m_bindings.empty())
 		return;
 	Live.refresh();
-	std::vector<track_area> areas;
-	for (auto *track : Tracks)
-		if (false == track->m_editorremoved)
-			areas.push_back(area_of(*track));
 	// paths which took over may have been committed before the old ones were retired
-	std::optional<std::vector<track_area>> everywhere;
-	auto const take_over = [&](glm::dvec3 const &Foot, infra::station &Station) {
-		if (nearest_beside(areas, Foot, 30.0, Station))
-			return true;
-		if (false == everywhere.has_value())
-		{
-			everywhere.emplace();
-			for (auto *track : simulation::Paths.sequence())
-				if (track != nullptr && false == track->m_editorremoved && editor_track::is_supported(*track))
-					everywhere->push_back(area_of(*track));
-		}
-		// only a path running where the old one did, not the one alongside
-		return nearest_beside(*everywhere, Foot, 1.0, Station);
-	};
+	taking_over over{Tracks};
 	std::vector<scene::instance_handle> dropped;
 	for (auto &binding : m_bindings)
 	{
-		auto const affected{std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
-			return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
-		})};
-		if (false == affected || false == alive(binding))
+		if (false == on_changed(binding, Tracks) || false == alive(binding))
 			continue;
 		std::vector<glm::dvec3> standing;
 		std::optional<double> facing;
-		if (binding.adopted && (false == object_points(binding, standing, facing) || standing.empty() || glm::distance(standing.front(), binding.measured) > 0.01))
+		if (binding.adopted && moved_since(binding, standing, facing))
 		{
 			// moved by another tool while its track was being changed: it stays where that put it, bound again with the next change
 			dropped.push_back(binding.include);
 			continue;
 		}
-		auto moved{binding};
-		auto lost{false};
-		for (auto &anchor : moved.anchors)
-		{
-			auto *track{anchor.at.track};
-			if (false == track->m_editorremoved && false == contains(Tracks, track))
-				continue;
-			// the object goes square to the new axis from the point of the old one, so a shift of the track carries it
-			// sideways rather than along; its own path goes first, then the ones which took over
-			infra::station station;
-			auto found{false};
-			if (false == track->m_editorremoved && anchor.at.path < static_cast<int>(track->m_paths.size()))
-			{
-				double s;
-				bool interior;
-				auto const distance{infra::project(track->m_paths[anchor.at.path], anchor.foot, s, interior)};
-				station = {track, anchor.at.path, s};
-				found = (distance <= 30.0 && beside(station, anchor.foot, interior));
-			}
-			if (false == found && false == take_over(anchor.foot, station))
-			{
-				lost = true;
-				break;
-			}
-			auto const offset{anchor.offset};
-			auto const height{anchor.height};
-			// a path taking the object over may run the other way: the object stays on its side, turned as it was
-			auto const before{plan_of(anchor.end - anchor.start)};
-			anchor = infra::make_anchor(station, anchor.foot);
-			auto const reversed{glm::length(before) > 1e-6 && glm::dot(before, infra::frame_at(anchor.at).forward) < 0.0};
-			anchor.offset = reversed ? -offset : offset;
-			anchor.height = height;
-			if (reversed && &anchor == &moved.anchors.front())
-				moved.yaw = clamp_circular(moved.yaw + 180.0);
-		}
-		if (lost)
+		auto moved{carried_binding(binding, Tracks, over)};
+		if (false == moved.has_value())
 		{
 			if (binding.adopted)
 				dropped.push_back(binding.include);
@@ -1476,33 +1760,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 				binding.lost = true;
 			continue;
 		}
-		if (binding.adopted)
-		{
-			// where nothing moved, the directive stays as it is written
-			auto const there{infra::place(moved.anchors.front())};
-			auto const turned{facing.has_value() && moved.turns ? std::abs(clamp_circular(infra::heading(infra::frame_at(moved.anchors.front().at).forward) + moved.yaw - *facing + 180.0) - 180.0) : 0.0};
-			if (glm::distance(there, standing.front()) < 0.005 && turned < 0.01)
-			{
-				moved.lost = false;
-				binding = std::move(moved);
-				continue;
-			}
-		}
-		infra_buffer(binding, false);
-		moved.lost = false;
-		binding = std::move(moved);
-		infra_move(binding);
-		m_infra_carried.emplace(binding.node, binding.include);
-		if (binding.adopted)
-		{
-			std::vector<glm::dvec3> points;
-			std::optional<double> yaw;
-			if (object_points(binding, points, yaw) && false == points.empty())
-				binding.measured = points.front();
-		}
-		for (auto &entry : m_infra_buffer)
-			if (entry.saved.same(binding))
-				entry.moved = true;
+		infra_carry(binding, std::move(*moved), standing, facing);
 	}
 	if (false == dropped.empty())
 		m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [&](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); }), m_bindings.end());
@@ -1730,45 +1988,31 @@ void editor_mode::render_infra_search()
 
 }
 
-void editor_mode::render_infra_candidates()
+// the candidate goes through the filter chosen
+bool editor_mode::infra_shown(infra_candidate const &Candidate) const
+{
+	auto const &state{m_infra};
+	switch (state.filter)
+	{
+	case 1: return Candidate.reader != nullptr;
+	case 2: return Candidate.nearer != nullptr;
+	case 3: return Candidate.unread;
+	default: return true;
+	}
+}
+
+// the candidates shown ticked or unticked, of one group or of all of them
+void editor_mode::infra_choose(std::optional<infra::category> const Group, bool const Chosen)
+{
+	for (auto &candidate : m_infra.candidates)
+		if ((false == Group.has_value() || candidate.binding.group == *Group) && infra_shown(candidate))
+			candidate.chosen = Chosen && false == candidate.bound;
+}
+
+void editor_mode::render_infra_filter()
 {
 	auto &state{m_infra};
-	auto &candidates{state.candidates};
-	ImVec4 const readcolour{0.45f, 0.85f, 1.f, 1.f};
-	ImVec4 const warncolour{1.f, 0.75f, 0.3f, 1.f};
-	auto const shown = [&](infra_candidate const &Candidate) {
-		switch (state.filter)
-		{
-		case 1: return Candidate.reader != nullptr;
-		case 2: return Candidate.nearer != nullptr;
-		case 3: return Candidate.unread;
-		default: return true;
-		}
-	};
-	auto const choose = [&](std::optional<infra::category> const Group, bool const Chosen) {
-		for (auto &candidate : candidates)
-			if ((false == Group.has_value() || candidate.binding.group == *Group) && shown(candidate))
-				candidate.chosen = Chosen && false == candidate.bound;
-	};
-	state.hovered = -1;
-	if (candidates.empty())
-		return;
-	int chosen{0};
-	for (auto const &candidate : candidates)
-		chosen += candidate.chosen ? 1 : 0;
-	ImGui::SameLine();
-	if (ImGui::Button(format(STR_C("Bind the chosen (%d)"), chosen).c_str()))
-		infra_bind_chosen();
-	item_tooltip("Binds the objects ticked to their paths: they follow the changes of the track from now on");
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("All")))
-		choose({}, true);
-	item_tooltip("Ticks all the objects shown that aren't bound yet");
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("None")))
-		choose({}, false);
-	item_tooltip("Unticks all the objects shown");
-
+	auto const &candidates{state.candidates};
 	if (state.read > 0 || state.unread > 0)
 	{
 		std::array const labels{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
@@ -1781,6 +2025,118 @@ void editor_mode::render_infra_candidates()
 		              {2, labels[2].c_str(), "By the distance alone these would go to the wrong thread. Check them in 3D: the dashed line goes to the nearer path"},
 		              {3, labels[3].c_str(), "The signal has a memory cell, but no event of a path reads it: the vehicles won't see it.\nBound to the nearest path"}});
 	}
+}
+
+std::string editor_mode::infra_candidate_text(infra_candidate const &candidate)
+{
+	auto const &anchor{candidate.binding.anchors.front()};
+	std::string text{format(STR_C("%s, %s\n%.2f m %s of the axis, %.2f m above the rail top\n%s"), infra::name(candidate.binding.type), anchor.at.track != nullptr ? anchor.at.track->name().c_str() : "-", std::abs(candidate.offset),
+	                        candidate.offset >= 0.0 ? STR_C("on the left") : STR_C("on the right"), anchor.height, candidate.reason.c_str())};
+	if (candidate.reader != nullptr)
+		text += format(STR_C("\nRead by the path %s: event %s, getvalues of the memory cell %s"), candidate.reader->name().c_str(), candidate.event.c_str(), candidate.cell.c_str()) +
+		        (candidate.loose ? STR(" (written loose, the path takes it by the name)") : std::string{});
+	if (candidate.nearer != nullptr)
+		text += format(STR_C("\nThe path %s is nearer, but it doesn't read the object"), candidate.nearer->name().c_str());
+	if (candidate.unread)
+		text += STR("\nNo path reads the memory cell of the signal");
+	text += STR("\nClick to look at it");
+	return text;
+}
+
+void editor_mode::render_infra_candidate(int const i)
+{
+	auto &state{m_infra};
+	auto &candidate{state.candidates[i]};
+	ImVec4 const readcolour{0.45f, 0.85f, 1.f, 1.f};
+	ImVec4 const warncolour{1.f, 0.75f, 0.3f, 1.f};
+	auto const &anchor{candidate.binding.anchors.front()};
+	ImGui::PushID(i);
+	if (candidate.bound)
+		ImGui::TextDisabled("%s", STR_C("[bound]"));
+	else
+	{
+		ImGui::Checkbox("##chosen", &candidate.chosen);
+		item_tooltip("Ticked: bound to its path by Bind the chosen");
+	}
+	ImGui::SameLine();
+	if (ImGui::Selectable(candidate.binding.label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(candidate.binding.label.c_str()).x, 0.f)) && anchor.at.track != nullptr)
+		focus_track(*anchor.at.track, anchor.at.path, anchor.foot);
+	if (ImGui::IsItemHovered())
+	{
+		state.hovered = i;
+		ImGui::SetTooltip("%s", infra_candidate_text(candidate).c_str());
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled("%s %+.1f m", infra::name(candidate.binding.type), candidate.offset);
+	if (candidate.reader != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(readcolour, STR_C("read by %s"), candidate.reader->name().c_str());
+	}
+	if (candidate.nearer != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(warncolour, STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
+	}
+	if (candidate.unread)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(warncolour, "%s", STR_C("not read"));
+	}
+	ImGui::PopID();
+}
+
+// a group of the candidates, those shown in it the rows
+void editor_mode::render_infra_group(infra::category const group, std::vector<int> const &rows)
+{
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
+	auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
+	ImGui::PopStyleColor();
+	item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
+	ImGui::SameLine();
+	if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
+		infra_choose(group, true);
+	item_tooltip("Ticks the objects of this group shown that aren't bound yet");
+	ImGui::SameLine();
+	if (ImGui::SmallButton((std::string{STR_C("none##g")} + infra::name(group)).c_str()))
+		infra_choose(group, false);
+	item_tooltip("Unticks the objects of this group shown");
+	if (false == open)
+		return;
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(rows.size()));
+	while (clipper.Step())
+	{
+		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+			render_infra_candidate(rows[row]);
+	}
+	ImGui::TreePop();
+}
+
+void editor_mode::render_infra_candidates()
+{
+	auto &state{m_infra};
+	auto const &candidates{state.candidates};
+	state.hovered = -1;
+	if (candidates.empty())
+		return;
+	int chosen{0};
+	for (auto const &candidate : candidates)
+		chosen += candidate.chosen ? 1 : 0;
+	ImGui::SameLine();
+	if (ImGui::Button(format(STR_C("Bind the chosen (%d)"), chosen).c_str()))
+		infra_bind_chosen();
+	item_tooltip("Binds the objects ticked to their paths: they follow the changes of the track from now on");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("All")))
+		infra_choose({}, true);
+	item_tooltip("Ticks all the objects shown that aren't bound yet");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("None")))
+		infra_choose({}, false);
+	item_tooltip("Unticks all the objects shown");
+
+	render_infra_filter();
 
 	ImGui::BeginChild("##infracandidates", ImVec2(0.f, 260.f), true);
 	std::vector<int> rows;
@@ -1788,82 +2144,39 @@ void editor_mode::render_infra_candidates()
 	{
 		rows.clear();
 		for (int i = 0; i < static_cast<int>(candidates.size()); ++i)
-			if (candidates[i].binding.group == group && shown(candidates[i]))
+			if (candidates[i].binding.group == group && infra_shown(candidates[i]))
 				rows.push_back(i);
 		if (rows.empty())
 			continue;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
-		auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
-		ImGui::PopStyleColor();
-		item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
-		ImGui::SameLine();
-		if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
-			choose(group, true);
-		item_tooltip("Ticks the objects of this group shown that aren't bound yet");
-		ImGui::SameLine();
-		if (ImGui::SmallButton((std::string{STR_C("none##g")} + infra::name(group)).c_str()))
-			choose(group, false);
-		item_tooltip("Unticks the objects of this group shown");
-		if (false == open)
-			continue;
-		ImGuiListClipper clipper;
-		clipper.Begin(static_cast<int>(rows.size()));
-		while (clipper.Step())
-		{
-			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				auto const i{rows[row]};
-				auto &candidate{candidates[i]};
-				auto const &anchor{candidate.binding.anchors.front()};
-				ImGui::PushID(i);
-				if (candidate.bound)
-					ImGui::TextDisabled("%s", STR_C("[bound]"));
-				else
-				{
-					ImGui::Checkbox("##chosen", &candidate.chosen);
-					item_tooltip("Ticked: bound to its path by Bind the chosen");
-				}
-				ImGui::SameLine();
-				if (ImGui::Selectable(candidate.binding.label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(candidate.binding.label.c_str()).x, 0.f)) && anchor.at.track != nullptr)
-					focus_track(*anchor.at.track, anchor.at.path, anchor.foot);
-				if (ImGui::IsItemHovered())
-				{
-					state.hovered = i;
-					std::string text{format(STR_C("%s, %s\n%.2f m %s of the axis, %.2f m above the rail top\n%s"), infra::name(candidate.binding.type), anchor.at.track != nullptr ? anchor.at.track->name().c_str() : "-", std::abs(candidate.offset),
-					                        candidate.offset >= 0.0 ? STR_C("on the left") : STR_C("on the right"), anchor.height, candidate.reason.c_str())};
-					if (candidate.reader != nullptr)
-						text += format(STR_C("\nRead by the path %s: event %s, getvalues of the memory cell %s"), candidate.reader->name().c_str(), candidate.event.c_str(), candidate.cell.c_str()) +
-						        (candidate.loose ? STR(" (written loose, the path takes it by the name)") : std::string{});
-					if (candidate.nearer != nullptr)
-						text += format(STR_C("\nThe path %s is nearer, but it doesn't read the object"), candidate.nearer->name().c_str());
-					if (candidate.unread)
-						text += STR("\nNo path reads the memory cell of the signal");
-					text += STR("\nClick to look at it");
-					ImGui::SetTooltip("%s", text.c_str());
-				}
-				ImGui::SameLine();
-				ImGui::TextDisabled("%s %+.1f m", infra::name(candidate.binding.type), candidate.offset);
-				if (candidate.reader != nullptr)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(readcolour, STR_C("read by %s"), candidate.reader->name().c_str());
-				}
-				if (candidate.nearer != nullptr)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(warncolour, STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
-				}
-				if (candidate.unread)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(warncolour, "%s", STR_C("not read"));
-				}
-				ImGui::PopID();
-			}
-		}
-		ImGui::TreePop();
+		render_infra_group(group, rows);
 	}
 	ImGui::EndChild();
+}
+
+// the objects bound to the paths of the scope
+std::vector<std::size_t> editor_mode::infra_along() const
+{
+	auto const scope{infra_scope()};
+	std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
+	std::vector<std::size_t> along;
+	for (std::size_t i = 0; i < m_bindings.size(); ++i)
+		if (false == m_bindings[i].adopted && std::any_of(m_bindings[i].anchors.begin(), m_bindings[i].anchors.end(), [&](infra::anchor const &Anchor) { return tracks.count(Anchor.at.track) > 0; }))
+			along.push_back(i);
+	return along;
+}
+
+void editor_mode::render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const
+{
+	auto const &binding{m_bindings[index]};
+	ImGui::PushID(static_cast<int>(index));
+	if (ImGui::SmallButton(STR_C("unbind")))
+		unbind = index;
+	item_tooltip("This object stops following the track; it stays where it stands");
+	ImGui::SameLine();
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
+	ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");
+	ImGui::PopStyleColor();
+	ImGui::PopID();
 }
 
 void editor_mode::render_infra_bound()
@@ -1872,12 +2185,7 @@ void editor_mode::render_infra_bound()
 	item_tooltip("The objects bound to the paths of the scope, to be unbound");
 	if (open)
 	{
-		auto const scope{infra_scope()};
-		std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
-		std::vector<std::size_t> along;
-		for (std::size_t i = 0; i < m_bindings.size(); ++i)
-			if (false == m_bindings[i].adopted && std::any_of(m_bindings[i].anchors.begin(), m_bindings[i].anchors.end(), [&](infra::anchor const &Anchor) { return tracks.count(Anchor.at.track) > 0; }))
-				along.push_back(i);
+		auto along{infra_along()};
 		ImGui::Text(STR_C("%d of %d"), static_cast<int>(along.size()), infra_bound_count());
 		if (false == along.empty())
 		{
@@ -1896,19 +2204,7 @@ void editor_mode::render_infra_bound()
 		while (clipper.Step())
 		{
 			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				auto const index{along[row]};
-				auto const &binding{m_bindings[index]};
-				ImGui::PushID(static_cast<int>(index));
-				if (ImGui::SmallButton(STR_C("unbind")))
-					unbind = index;
-				item_tooltip("This object stops following the track; it stays where it stands");
-				ImGui::SameLine();
-				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
-				ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");
-				ImGui::PopStyleColor();
-				ImGui::PopID();
-			}
+				render_infra_bound_row(along[row], unbind);
 		}
 		ImGui::EndChild();
 		if (unbind)
@@ -1917,82 +2213,111 @@ void editor_mode::render_infra_bound()
 	}
 }
 
+// what draw_infra_overlay() draws with
+struct editor_mode::infra_sketch
+{
+	infra_window const &state;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 const camera{GfxRenderer->Camera_Position()};
+
+	void draw(infra::binding const &Binding, ImU32 const Colour, float const Size) const;
+	static glm::dvec3 object(infra_candidate const &Candidate);
+	void dashed(glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) const;
+	void candidate_drawn(int const i) const;
+	void outline(TTrack const *Track, ImU32 const Colour, float const Width) const;
+	void hovered_drawn() const;
+};
+
+void editor_mode::infra_sketch::draw(infra::binding const &Binding, ImU32 const Colour, float const Size) const
+{
+	if (Binding.anchors.empty() || glm::distance(Binding.anchors.front().foot, camera) > 2000.0)
+		return;
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	if (false == alive(Binding) || false == object_points(Binding, points, yaw))
+		return;
+	for (std::size_t i = 0; i < points.size() && i < Binding.anchors.size(); ++i)
+	{
+		auto anchor{Binding.anchors[i]};
+		auto const foot{infra::frame_at(anchor.at).point};
+		projection.line(drawlist, foot, points[i], Colour, 1.5f);
+	}
+	ImVec2 screen;
+	if (projection.project(points.front(), screen))
+		drawlist->AddCircleFilled(screen, Size, Colour);
+}
+
+glm::dvec3 editor_mode::infra_sketch::object(infra_candidate const &Candidate)
+{
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	return object_points(Candidate.binding, points, yaw) ? points.front() : Candidate.binding.anchors.front().foot;
+}
+
+void editor_mode::infra_sketch::dashed(glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) const
+{
+	auto const steps{std::clamp(static_cast<int>(glm::distance(From, To) / 0.5), 2, 40)};
+	for (int k = 0; k < steps; k += 2)
+		projection.line(drawlist, glm::mix(From, To, static_cast<double>(k) / steps), glm::mix(From, To, static_cast<double>(k + 1) / steps), Colour, 2.f);
+}
+
+void editor_mode::infra_sketch::candidate_drawn(int const i) const
+{
+	auto const &candidate{state.candidates[i]};
+	if (candidate.nearer != nullptr && alive(candidate.binding) && glm::distance(candidate.nearer_foot, camera) <= 2000.0)
+	{
+		auto const point{object(candidate)};
+		ImVec2 screen;
+		if (projection.project(point, screen))
+			drawlist->AddCircle(screen, i == state.hovered ? 13.f : 8.f, IM_COL32(255, 190, 70, 230), 16, 2.f);
+		if (i == state.hovered)
+			dashed(point, candidate.nearer_foot, IM_COL32(255, 190, 70, 230));
+	}
+	if (candidate.bound)
+		return;
+	draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), i == state.hovered ? 9.f : (candidate.chosen ? 5.f : 3.f));
+}
+
+void editor_mode::infra_sketch::outline(TTrack const *Track, ImU32 const Colour, float const Width) const
+{
+	if (Track == nullptr || Track->m_editorremoved)
+		return;
+	for (auto const &path : Track->m_paths)
+	{
+		bezier const curve{path};
+		auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
+		auto previous{curve.point(0.0)};
+		for (int k = 1; k <= count; ++k)
+		{
+			auto const next{curve.point(static_cast<double>(k) / count)};
+			projection.line(drawlist, previous, next, Colour, Width);
+			previous = next;
+		}
+	}
+}
+
+// the paths of the candidate under the cursor: the one it's bound to and the one reading it
+void editor_mode::infra_sketch::hovered_drawn() const
+{
+	auto const &candidate{state.candidates[state.hovered]};
+	outline(candidate.binding.anchors.front().at.track, IM_COL32(255, 255, 255, 200), 3.f);
+	if (candidate.reader != candidate.binding.anchors.front().at.track)
+		outline(candidate.reader, IM_COL32(110, 215, 255, 220), 3.f);
+}
+
 void editor_mode::draw_infra_overlay() const
 {
 	auto const &state{m_infra};
 	if (false == state.open || false == state.show)
 		return;
 	Live.refresh();
-	screen_projection const projection;
-	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const camera{GfxRenderer->Camera_Position()};
-	auto const draw = [&](infra::binding const &Binding, ImU32 const Colour, float const Size) {
-		if (Binding.anchors.empty() || glm::distance(Binding.anchors.front().foot, camera) > 2000.0)
-			return;
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == alive(Binding) || false == object_points(Binding, points, yaw))
-			return;
-		for (std::size_t i = 0; i < points.size() && i < Binding.anchors.size(); ++i)
-		{
-			auto anchor{Binding.anchors[i]};
-			auto const foot{infra::frame_at(anchor.at).point};
-			projection.line(drawlist, foot, points[i], Colour, 1.5f);
-		}
-		ImVec2 screen;
-		if (projection.project(points.front(), screen))
-			drawlist->AddCircleFilled(screen, Size, Colour);
-	};
+	infra_sketch const sketch{state};
 	for (auto const &binding : m_bindings)
 		if (false == binding.adopted)
-			draw(binding, binding.lost ? overlay_color::invalid : IM_COL32(90, 230, 110, 220), 3.5f);
-	auto const object = [&](infra_candidate const &Candidate) {
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		return object_points(Candidate.binding, points, yaw) ? points.front() : Candidate.binding.anchors.front().foot;
-	};
-	auto const dashed = [&](glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) {
-		auto const steps{std::clamp(static_cast<int>(glm::distance(From, To) / 0.5), 2, 40)};
-		for (int k = 0; k < steps; k += 2)
-			projection.line(drawlist, glm::mix(From, To, static_cast<double>(k) / steps), glm::mix(From, To, static_cast<double>(k + 1) / steps), Colour, 2.f);
-	};
+			sketch.draw(binding, binding.lost ? overlay_color::invalid : IM_COL32(90, 230, 110, 220), 3.5f);
 	for (int i = 0; i < static_cast<int>(state.candidates.size()); ++i)
-	{
-		auto const &candidate{state.candidates[i]};
-		if (candidate.nearer != nullptr && alive(candidate.binding) && glm::distance(candidate.nearer_foot, camera) <= 2000.0)
-		{
-			auto const point{object(candidate)};
-			ImVec2 screen;
-			if (projection.project(point, screen))
-				drawlist->AddCircle(screen, i == state.hovered ? 13.f : 8.f, IM_COL32(255, 190, 70, 230), 16, 2.f);
-			if (i == state.hovered)
-				dashed(point, candidate.nearer_foot, IM_COL32(255, 190, 70, 230));
-		}
-		if (candidate.bound)
-			continue;
-		draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), i == state.hovered ? 9.f : (candidate.chosen ? 5.f : 3.f));
-	}
+		sketch.candidate_drawn(i);
 	if (state.hovered >= 0 && state.hovered < static_cast<int>(state.candidates.size()))
-	{
-		auto const &candidate{state.candidates[state.hovered]};
-		auto const outline = [&](TTrack const *Track, ImU32 const Colour, float const Width) {
-			if (Track == nullptr || Track->m_editorremoved)
-				return;
-			for (auto const &path : Track->m_paths)
-			{
-				bezier const curve{path};
-				auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
-				auto previous{curve.point(0.0)};
-				for (int k = 1; k <= count; ++k)
-				{
-					auto const next{curve.point(static_cast<double>(k) / count)};
-					projection.line(drawlist, previous, next, Colour, Width);
-					previous = next;
-				}
-			}
-		};
-		outline(candidate.binding.anchors.front().at.track, IM_COL32(255, 255, 255, 200), 3.f);
-		if (candidate.reader != candidate.binding.anchors.front().at.track)
-			outline(candidate.reader, IM_COL32(110, 215, 255, 220), 3.f);
-	}
+		sketch.hovered_drawn();
 }

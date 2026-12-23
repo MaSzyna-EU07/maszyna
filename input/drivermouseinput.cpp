@@ -153,6 +153,21 @@ mouse_slider::bind_universal( int const Index, universal_drag::direction const D
 }
 
 void
+mouse_slider::BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position ) {
+
+    m_command = Command;
+    m_universal.reset();
+    m_universaldrag.emplace( Drag, Position );
+    m_value = m_universaldrag->position();
+    m_valuerange = 1.0;
+    m_analogue = true;
+    m_invertrange = false;
+    // as for a universal: the cursor is hidden for the drag and put back where it was when the drag ends
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
 mouse_slider::release() {
 
     m_command = user_command::none;
@@ -474,6 +489,40 @@ drivermouse_input::button( int const Button, int const Action ) {
                             }
                             m_slider.bind_universal( *universal, drag, simulation::Train->universal_position( *universal ) );
                             return;
+                        }
+                        // the handle on the drive of a wiper with drag: in its definition is dragged to any position of the
+                        // wiper, and stays there; without it, it is held as before
+                        if( mousecommand >= wiper1handle && mousecommand <= wiper4handle ) {
+                            auto const wiper { static_cast<int>( mousecommand ) - static_cast<int>( wiper1handle ) };
+                            if( auto const handledrag { simulation::Train->WiperHandleDragDirection( wiper ) };
+                                handledrag != universal_drag::direction::none ) {
+                                mousecommand = none;
+                                if( false == pickwaiting ) {
+                                    // the button was let go before the handle was found under the cursor: nothing to drag
+                                    return;
+                                }
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1handleset ) + wiper ),
+                                    handledrag,
+                                    simulation::Train->WiperHandlePosition( wiper ) );
+                                return;
+                            }
+                        }
+                        // the knob of the reducer of a wiper with drag: is dragged to any setting, else turned while held
+                        if( mousecommand >= wiper1reducerincrease && mousecommand <= wiper4reducerincrease ) {
+                            auto const wiper { static_cast<int>( mousecommand ) - static_cast<int>( wiper1reducerincrease ) };
+                            if( auto const knobdrag { simulation::Train->WiperReducerDragDirection( wiper ) };
+                                knobdrag != universal_drag::direction::none ) {
+                                mousecommand = none;
+                                if( false == pickwaiting ) {
+                                    return;
+                                }
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1reducerset ) + wiper ),
+                                    knobdrag,
+                                    simulation::Train->WiperReducerSetting( wiper ) );
+                                return;
+                            }
                         }
                     }
 
@@ -1303,6 +1352,18 @@ drivermouse_input::default_bindings() {
         { "wiper4drive:",{
 			wiper4handle,
 			none } },
+        { "wiper1reducer:",{
+			wiper1reducerincrease,
+			wiper1reducerdecrease } },
+        { "wiper2reducer:",{
+			wiper2reducerincrease,
+			wiper2reducerdecrease } },
+        { "wiper3reducer:",{
+			wiper3reducerincrease,
+			wiper3reducerdecrease } },
+        { "wiper4reducer:",{
+			wiper4reducerincrease,
+			wiper4reducerdecrease } },
 
     };
 }

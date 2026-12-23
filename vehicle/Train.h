@@ -186,6 +186,14 @@ class TTrain {
     std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
+    // the direction the mouse drags the handle on the drive of Wiper in (drag: of its wiperNdrive:), none if the handle is
+    // only held; and the position of the wiper the drag starts from, 0 parked .. 1 at the far end
+    universal_drag::direction WiperHandleDragDirection( int const Wiper ) const;
+    float WiperHandlePosition( int const Wiper ) const;
+    // the direction the mouse drags the knob of the reducer of Wiper in (drag: of its wiperNreducer:), none if it is only
+    // turned while held; and its setting, 0 closed .. 1 its full outlet
+    universal_drag::direction WiperReducerDragDirection( int const Wiper ) const;
+    float WiperReducerSetting( int const Wiper ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
     // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
@@ -240,6 +248,8 @@ class TTrain {
     void updateBrakeControllers();
     void updateCabSwitches( bool const lowvoltagepower );
     void updateWiperGauges();
+    // the knobs of the reducers of the wipers turned for as long as they are held (wiperNreducerincrease / decrease)
+    void turnWiperReducers(double dt);
     void stepWiperSwitch(int wiper, int delta);
     void updateHeatingAndInstrumentLights();
     void updateButtons();
@@ -304,6 +314,16 @@ class TTrain {
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
     void update_sounds( double const Deltatime );
+    void updateIndependentBrakeSounds( double const Deltatime );
+    void updateFv4aSounds();
+    void updateDriverValveSounds();
+    void updateBlocksSound();
+    void updateSpeedSounds();
+    void updateRainSound();
+    void updateHaslerSound();
+    void updatePoweredSounds();
+    void stopPoweredSounds();
+    void switchAlerterBuzzer( bool const State );
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
@@ -332,6 +352,10 @@ class TTrain {
 	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandleset(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerincrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerdecrease(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperreducerset(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );
@@ -693,6 +717,7 @@ public: // reszta może by?publiczna
     TGauge ggWiperSw; // przelacznik wycieraczek
     std::array<TGauge, physics::Wipers::controlCount> wiperSwitchGauges; // wiperN_sw: the switches of the wipers of their own
     std::array<TGauge, physics::Wipers::controlCount> wiperCutOffGauges; // wiperNcutoff_sw: the cut-off valves of the wipers
+    std::array<TGauge, physics::Wipers::controlCount> wiperReducerGauges; // wiperNreducer: the knobs of the reducer valves of pneumatic wipers
     std::array<TGauge, physics::Wipers::controlCount> wiperDriveGauges; // wiperNdrive: the handles on the drives of the wipers
 
     TGauge ggMaxCurrentCtrl;
@@ -1037,6 +1062,7 @@ private:
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
+    std::array<int, physics::Wipers::controlCount> wiperReducerChanges{}; // the way each knob is turned: 1 open, -1 close, 0 let go
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
     float fConverterTimer{0.0f}; // how long the converter of the controlled vehicle runs [s], for its overload relay

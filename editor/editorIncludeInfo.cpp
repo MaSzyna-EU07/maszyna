@@ -530,7 +530,7 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 	{
 		std::filesystem::copy_file(filepath, filepath + ".bak", error);
 	}
-	std::filesystem::rename(filepath + ".tmp", filepath, error);
+	RenameHeld(filepath + ".tmp", filepath, error);
 	if (error)
 	{
 		Error = format(STR_C("can't replace file \"%s\": %s"), File.c_str(), error.message().c_str());

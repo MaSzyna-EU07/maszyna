@@ -21,6 +21,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packageevents.h"
+#include "tools/package/packageprefabs.h"
+#include "tools/package/packagerecords.h"
+#include "world/RailProfileFile.h"
 #include "world/worldsource.h"
 
 // a file of the source of the world format opened by eu07-package (docs/world-format-eu07.md, section 13): what it holds, as the tree
@@ -39,6 +42,8 @@ enum class FileKind {
 	scenarioIndex,
 	// a definition of a prefab (ESPF) in the store of the prefabs, source/prefabs/<name>.eu07: shown, the load of the game writes it
 	prefab,
+	// a profile of the rails (ERPF), source/railprofiles/railprofile_<name>.eu07: its points as text, edited as such, with a preview
+	railProfile,
 	// a file of the binary form of another kind, or of a newer version this build can't read
 	otherBinary,
 	// any other text
@@ -164,6 +169,40 @@ public:
 	std::string AddEvent(std::string_view statement, std::vector<std::string> &warnings, std::size_t &added);
 	std::string DeleteEvent(std::size_t event);
 
+	// the points of a profile of the rails, as edited; none of another file, or where the text of the edit doesn't read to points
+	std::vector<rail_profile::Point> ProfilePoints() const;
+
+	// the records of a package, in the texts of its runs as edited (none of another file): its statements of the types of records
+	// (world/worldsourcerecord.h), each made into its fields by the game's own reading
+	RecordIndex const &Records() const;
+	// the record with its words as the window shows them (UTF-8)
+	world_source_record::Record ShownRecord(std::size_t record) const;
+	// the names the record refers to which no record, event or node of the package has, as the window shows them
+	std::vector<std::string> UnknownReferences(world_source_record::Record const &record) const;
+	// what has the name in the package (the window's text of it): the kind of its record, "event", the type of its node; empty for
+	// nothing, where the schema's word for what a field refers to is all there is
+	std::string NamedKind(std::string_view name) const;
+	// what names the record apart from the records which refer to it (RecordIndex::Referrers()): the nodes with its name among their
+	// words, the include directives with it among their parameters, the events which aren't records; each once
+	std::vector<EventCaller> OtherCallers(std::size_t record) const;
+	// the record replaced by the one edited (its words as the window has them), a new one added, the record taken away: an edit of the
+	// run it is in, as the events are (EditEvent()). a record is taken only when its fields are as its form has them and the game's
+	// reading of its type reads its statement to the end (world_source_record::Check()); the statement made of the fields
+	// (world_source_record::Statement()) replaces the bytes of the record alone. a name no record, event or node of the package has
+	// gives a warning. return the empty string on success, the reason why nothing changed otherwise
+	std::string EditRecord(std::size_t record, world_source_record::Record const &edited, std::vector<std::string> &warnings);
+	std::string AddRecord(world_source_record::Record const &record, std::vector<std::string> &warnings, std::size_t &added);
+	std::string DeleteRecord(std::size_t record);
+
+	// the instances of the templates of a package (its include directives, the instance records of a package of version 6) with the
+	// definitions of their templates, from the store of the prefabs of its folder of sceneries or the files of the templates there
+	PrefabIndex const &Prefabs() const;
+	// the values of the parameters of the instance replaced: an edit of the run its directive is in, its directive written anew with
+	// one space between its words. returns the empty string on success, the reason why nothing changed otherwise
+	std::string EditInstance(std::size_t instance, std::vector<std::string> const &parameters);
+	// the folder of the sceneries the package is in, empty for none
+	std::filesystem::path SceneryFolder() const;
+
 	// the description of the file: its kind, the header of the binary form, what the package file says
 	std::string Describe() const;
 	// the text of the file for a diff: the description and the text a package stands for, the runs of a region with their marks, the
@@ -175,6 +214,7 @@ private:
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	void openRailProfile(std::string const &bytes);
 	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
 	std::string const &originalRun(std::size_t index) const;
@@ -189,6 +229,7 @@ private:
 	std::string savePackage();
 	std::string saveStored();
 	std::string saveIndex();
+	std::string saveRailProfile();
 	std::string describePackage() const;
 	std::string describeOpenedRegion() const;
 	std::string const &runText(std::size_t index) const;
@@ -198,6 +239,10 @@ private:
 	void setRun(std::size_t run, std::string text);
 	// the statement in the encoding of the run, checked; the reason why it isn't taken otherwise
 	std::string checkedStatement(std::size_t run, std::string_view statement, std::string &bytes, std::vector<std::string> &warnings) const;
+	// the statement of the record in the encoding of the run, checked; the reason why it isn't taken otherwise
+	std::string checkedRecord(std::size_t run, world_source_record::Record const &record, std::string &bytes, std::vector<std::string> &warnings) const;
+	// the texts of the runs as edited, for the indexes of the events and of the records
+	std::vector<EventSource> runSources() const;
 
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
@@ -233,7 +278,11 @@ private:
 	// the files whose first copy of the session was made
 	std::set<std::filesystem::path> m_backedUp;
 	// the events of the runs as edited, made when asked after an edit
-	mutable std::optional<EventIndex> m_events;
+	mutable std::optional<EventIndex> m_events; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the records of the runs as edited, made when asked after an edit
+	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the instances of the templates of the runs as edited, made when asked after an edit
+	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 };
 
 } // namespace package_tool

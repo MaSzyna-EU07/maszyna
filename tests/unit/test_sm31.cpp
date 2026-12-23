@@ -542,25 +542,28 @@ TEST_CASE("sm31 generator: standing, notched up a notch a second, the current fo
 		loco->DirectionForward();
 	}
 	hold_speed(driven, 0.5, 5.0, {}, rig);
-	double highest{0.0};
-	std::array<double, 16> current_at{}; // at the whole seconds
-	auto const watch{[&loco, &highest, &current_at](double const Time) {
-		highest = std::max(highest, loco->Im);
-		if (auto const second{static_cast<std::size_t>(std::lround(Time * 100.0))}; second % 100 == 0 && second / 100 < current_at.size()) {
-			current_at[second / 100] = loco->Im;
+	struct trace {
+		double highest{0.0};
+		std::array<double, 16> at{}; // the whole seconds
+		void take(double const Time, double const Current) {
+			highest = std::max(highest, Current);
+			if (auto const second{static_cast<std::size_t>(std::lround(Time * 100.0))}; second % 100 == 0 && second / 100 < at.size()) {
+				at[second / 100] = Current;
+			}
 		}
-	}};
+	};
+	trace current;
 	// the model: position 11 at 11 s, 3124 A at 12 s, 3150 A at 14 s (k3_transients.csv)
 	for (int second = 0; second < 16; ++second) {
 		if (second < 11) {
 			loco->IncMainCtrl(1);
 		}
-		hold_speed(driven, 0.5, 1.0, [&watch, second](double const Time) { watch(second + Time); }, rig);
+		hold_speed(driven, 0.5, 1.0, [&loco, &current, second](double const Time) { current.take(second + Time, loco->Im); }, rig);
 	}
-	MESSAGE("standing: ", current_at[11], " A at 11 s, ", current_at[12], " A at 12 s, ", current_at[14], " A at 14 s, highest ", highest, " A");
+	MESSAGE("standing: ", current.at[11], " A at 11 s, ", current.at[12], " A at 12 s, ", current.at[14], " A at 14 s, highest ", current.highest, " A");
 	REQUIRE(loco->IsMainCtrlMaxPowerPos());
-	CHECK(current_at[14] >= 0.95 * loco->Im);
-	CHECK(highest <= loco->ImaxLo());
+	CHECK(current.at[14] >= 0.95 * loco->Im);
+	CHECK(current.highest <= loco->ImaxLo());
 }
 
 TEST_CASE("sm31 generator: at 40 km/h from full power to position 6 the load regulator lags, then settles") {

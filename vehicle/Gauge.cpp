@@ -613,7 +613,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
 /*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
 */	    		std::string n( "000000000" + std::to_string( static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
-            do { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
+            while( sm != nullptr ) { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
                 if( sm->pName.size()
                  && std::isdigit(sm->pName[0]) ) {
                     sm->SetRotate(
@@ -621,7 +621,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
                         static_cast<float>(-36.0 * ( n[ '0' + 9 - sm->pName[ 0 ] ] - '0' )) );
                 }
                 sm = sm->NextGet();
-            } while( sm );
+            }
             break;
         }
         default: {

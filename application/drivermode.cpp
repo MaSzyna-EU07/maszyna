@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/signals.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
@@ -451,6 +452,8 @@ void driver_mode::enter()
 	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
 	crashdump::SetPhase(crashdump::Phase::firstFrame);
 	crashdump::SetVehicle(Global.local_start_vehicle);
+	// no position of the cursor is known yet: the first one isn't taken for a move
+	m_cursorcentred = false;
 
 	TDynamicObject const *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
@@ -570,6 +573,8 @@ void driver_mode::on_cursor_pos(double const Horizontal, double const Vertical)
 	// give the ui first shot at the input processing...
 	if (true == m_userinterface->on_cursor_pos(Horizontal, Vertical))
 	{
+		// the cursor moves on from where it is, not from (0, 0)
+		m_cursorcentred = false;
 		return;
 	}
 
@@ -577,6 +582,13 @@ void driver_mode::on_cursor_pos(double const Horizontal, double const Vertical)
 	{
 		// in regular view mode keep cursor on screen
 		Application.set_cursor_pos(0, 0);
+		// a position is the move from (0, 0), where the cursor is put back after each one; the first position isn't a move, the
+		// cursor was wherever it was before
+		if (false == m_cursorcentred)
+		{
+			m_cursorcentred = true;
+			return;
+		}
 	}
 	// give the potential event recipient a shot at it, in the virtual z order
 	m_input.mouse.move(Horizontal, Vertical);
@@ -733,6 +745,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
+	simulation::Signals.Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();

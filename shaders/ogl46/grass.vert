@@ -27,7 +27,8 @@ layout(location = 14) uniform vec4 grass_shape[4];
 layout(location = 18) uniform vec4 grass_share;
 // the colour of each kind dried out (linear rgb), and how much it follows the seasons
 layout(location = 19) uniform vec4 grass_dry[4];
-// the time of the year: x: how dry the grass is, y: how fresh (spring), z: how grown (share of the height)
+// the time of the year: x: how dry the grass is, y: how fresh (spring), z: how grown (share of the height); w: 1 with
+// gfx.grass.shade, the blades shaded by the sward
 layout(location = 23) uniform vec4 grass_season;
 // the plants of the kinds: colour of the head (linear rgb) and the archetype; length, width, droop and awns of the head;
 // translucency, sheen; the distances of the kind (as grass_lod) and the power of the share its blades grow wider by

@@ -317,7 +317,7 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	auto const multiplier{std::max(0.f, Global.gfx_grass_density)};
 
 	auto const season{GrassSeason(simulation::Time.year_day())};
-	m_frame.season = glm::vec4{season.x, season.y, season.z, 0.f};
+	m_frame.season = glm::vec4{season.x, season.y, season.z, Global.gfx_grass_shade ? 1.f : 0.f};
 	// the wind sways the blades along it, harder in the gusts
 	auto const wind{glm::vec3{simulation::Environment.wind()}};
 	auto const windspeed{glm::length(glm::vec2{wind.x, wind.z})};

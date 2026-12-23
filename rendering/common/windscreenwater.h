@@ -72,6 +72,9 @@ class windscreen_water
 	bool wants_glass_requests();
 	// the materials let go of their slots, the glasses forgotten (the storage stays as it is, unused)
 	void release();
+	// the textures of the masks of the wipers of the glasses changed (gfx::wiper_rubber::Masks put a mask worked out from the
+	// rubbers of the blades in, or gave the materials their textures back): the masks the materials have now baked again
+	void masks_changed();
 	std::string info() const;
 
   protected:
