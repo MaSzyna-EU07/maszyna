@@ -1,3 +1,12 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #pragma once
 
 #include <cstdint>
@@ -18,12 +27,26 @@ struct remote_vehicle_desc
 	std::string type_name;
 	bool reversed{false};
 	double length{0.0};
+
+	bool operator==(remote_vehicle_desc const &) const = default;
+};
+
+// where an axle of a remote vehicle stands: the track, the way of a switch it is on (TTrackFollower::Path()), the distance along
+// the path and the direction it faces on it
+struct RemoteAxle
+{
+	std::string track;
+	int path{0};
+	double distance{0.0};
+	double direction{1.0};
 };
 
 struct remote_vehicle_state
 {
 	std::string name;
 	std::string track;
+	// none, or both: the front axle (Axle0) and the rear one
+	std::vector<RemoteAxle> axles;
 	glm::dvec3 pos{0.0, 0.0, 0.0};
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
@@ -63,13 +86,6 @@ struct mp_player_snapshot
 	std::vector<remote_vehicle_state> state;
 };
 
-struct mp_light_entry
-{
-	std::string model;
-	int index{0};
-	float level{0.0f};
-};
-
 struct mp_server_message
 {
 	std::string type;
@@ -83,6 +99,7 @@ struct mp_server_message
 	std::string event_name;
 	std::string model;
 	std::string sound;
+	std::string what; // of a rejected message, the type of the one refused
 	bool muted{false};
 	bool active{false};
 	bool need_track_map{false};
@@ -91,9 +108,9 @@ struct mp_server_message
 	float level{0.0f};
 	int call{3};
 	int channel{1};
+	// the number the server gave a dispatcher's event or light, 0 if none
+	std::int64_t seq{0};
 	glm::dvec3 pos{0.0, 0.0, 0.0};
-	std::vector<std::string> synced_events;
-	std::vector<mp_light_entry> synced_lights;
 	std::vector<std::string> rejected_vehicles;
 	std::vector<mp_player_snapshot> players;
 	std::vector<remote_vehicle_desc> consist;
@@ -102,6 +119,8 @@ struct mp_server_message
 
 std::string ensure_utf8(std::string_view input);
 bool is_safe_relative_path(std::string_view path);
+// the lights of a model a dispatcher can set (TAnimModel, iMaxNumLights)
+constexpr int dispatcherLightCount{8};
 bool is_finite_vec3(glm::dvec3 const &v) noexcept;
 bool orthonormalize_basis(glm::dvec3 &front, glm::dvec3 &up, glm::dvec3 &left) noexcept;
 glm::dvec3 extrapolate_position(glm::dvec3 const &pos, glm::dvec3 const &front, double signed_vel_kmh, double extrap_dt) noexcept;

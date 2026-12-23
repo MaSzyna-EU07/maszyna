@@ -1,9 +1,21 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #include "stdafx.h"
 #include "network/mp_protocol.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <string_view>
 #include <nlohmann/json.hpp>
 
 #ifdef _WIN32
@@ -149,12 +161,60 @@ bool read_double(nlohmann::json const &obj, char const *key, double &out)
 	return true;
 }
 
-bool read_float(nlohmann::json const &obj, char const *key, float &out)
+// a number of the field clamped to Min..Max, as the server's validator (server/src/protocol.js) clamps it: no value out of range,
+// nor a double too large for a float, reaches the vehicle
+bool read_clamped_double(nlohmann::json const &obj, char const *key, double &out, double const min, double const max)
 {
 	double val = 0.0;
 	if (!read_double(obj, key, val)) return false;
+	out = std::clamp(val, min, max);
+	return true;
+}
+
+bool read_clamped_float(nlohmann::json const &obj, char const *key, float &out, double const min, double const max)
+{
+	double val = 0.0;
+	if (!read_clamped_double(obj, key, val, min, max)) return false;
 	out = static_cast<float>(val);
 	return true;
+}
+
+bool read_clamped_int(nlohmann::json const &obj, char const *key, int &out, int const min, int const max)
+{
+	double val = 0.0;
+	if (!read_clamped_double(obj, key, val, min, max)) return false;
+	out = static_cast<int>(std::trunc(val));
+	return true;
+}
+
+// the number the server gave a dispatcher's message: a positive integer
+void read_seq(nlohmann::json const &obj, std::int64_t &out)
+{
+	auto const it = obj.find("seq");
+	if (it == obj.end() || !it->is_number_integer()) return;
+	if (auto const val = it->get<std::int64_t>(); val > 0) out = val;
+}
+
+bool read_axle(nlohmann::json const &item, RemoteAxle &out)
+{
+	if (!item.is_object()) return false;
+	if (!read_string(item, "track", out.track, 256) || out.track.empty()) return false;
+	if (!read_int(item, "path", out.path) || out.path < 0 || out.path > 7) return false;
+	if (!read_double(item, "dist", out.distance) || out.distance < 0.0 || out.distance > 100000.0) return false;
+	int direction = 0;
+	if (!read_int(item, "dir", direction) || (direction != -1 && direction != 1)) return false;
+	out.direction = direction;
+	return true;
+}
+
+// both axles, or none when the field is missing or malformed
+std::vector<RemoteAxle> read_axles(nlohmann::json const &obj)
+{
+	auto const it = obj.find("axles");
+	if (it == obj.end() || !it->is_array() || it->size() != 2) return {};
+	std::vector<RemoteAxle> axles(2);
+	if (!read_axle((*it)[0], axles[0]) || !read_axle((*it)[1], axles[1])) return {};
+	return axles;
 }
 
 bool read_vec3(nlohmann::json const &obj, char const *key, glm::dvec3 &out)
@@ -188,7 +248,7 @@ std::vector<remote_vehicle_desc> parse_consist_array(nlohmann::json const &arr)
 		read_string(item, "skin", desc.skin, 256);
 		read_string(item, "typename", desc.type_name, 256);
 		read_bool(item, "reversed", desc.reversed);
-		read_double(item, "length", desc.length);
+		read_clamped_double(item, "length", desc.length, 0.0, 200.0);
 		if (!is_safe_relative_path(desc.basedir) || !is_safe_relative_path(desc.type_name))
 		{
 			continue;
@@ -222,27 +282,27 @@ std::vector<remote_vehicle_state> parse_state_array(nlohmann::json const &arr)
 		}
 		read_string(item, "name", st.name, 256);
 		read_string(item, "track", st.track, 256);
-		read_double(item, "vel", st.vel);
-		st.vel = std::clamp(st.vel, -500.0, 500.0);
+		st.axles = read_axles(item);
+		read_clamped_double(item, "vel", st.vel, -500.0, 500.0);
 		read_bool(item, "pant_front", st.pant_front);
 		read_bool(item, "pant_rear", st.pant_rear);
-		read_int(item, "lights_front", st.lights_front);
-		read_int(item, "lights_rear", st.lights_rear);
+		read_clamped_int(item, "lights_front", st.lights_front, 0, 65535);
+		read_clamped_int(item, "lights_rear", st.lights_rear, 0, 65535);
 		read_bool(item, "high_beam", st.high_beam);
 		read_bool(item, "dim_headlights", st.dim_headlights);
 		read_bool(item, "headlights_a_off", st.headlights_a_off);
 		read_bool(item, "headlights_b_off", st.headlights_b_off);
-		read_int(item, "cab_active", st.cab_active);
-		read_float(item, "interior_light", st.interior_light);
+		read_clamped_int(item, "cab_active", st.cab_active, -2, 2);
+		read_clamped_float(item, "interior_light", st.interior_light, 0.0, 10.0);
 		read_bool(item, "compartment_lights", st.compartment_lights);
-		read_float(item, "door_left", st.door_left);
-		read_float(item, "door_right", st.door_right);
+		read_clamped_float(item, "door_left", st.door_left, 0.0, 1000.0);
+		read_clamped_float(item, "door_right", st.door_right, 0.0, 1000.0);
 		read_bool(item, "door_left_opening", st.door_left_opening);
 		read_bool(item, "door_left_closing", st.door_left_closing);
 		read_bool(item, "door_right_opening", st.door_right_opening);
 		read_bool(item, "door_right_closing", st.door_right_closing);
 		read_bool(item, "door_locked", st.door_locked);
-		read_int(item, "horn", st.horn);
+		read_clamped_int(item, "horn", st.horn, 0, 10);
 		read_bool(item, "converter", st.converter);
 		read_bool(item, "compressor", st.compressor);
 		read_bool(item, "pant_comp", st.pant_comp);
@@ -250,6 +310,22 @@ std::vector<remote_vehicle_state> parse_state_array(nlohmann::json const &arr)
 		out.push_back(std::move(st));
 	}
 	return out;
+}
+
+// a name Windows opens as a device whatever folder it is in: CON, PRN, AUX, NUL, COM1-9, LPT1-9, with an extension or without
+bool is_device_name(std::string_view segment)
+{
+	std::string_view const stem = segment.substr(0, segment.find('.'));
+	std::string upper;
+	for (char const c : stem)
+	{
+		upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+	}
+	if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL")
+	{
+		return true;
+	}
+	return upper.size() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")) && upper[3] >= '1' && upper[3] <= '9';
 }
 
 } // namespace
@@ -288,13 +364,10 @@ bool is_safe_relative_path(std::string_view path)
 	{
 		return false;
 	}
-	if (path.size() >= 2 && std::isalpha(static_cast<unsigned char>(path[0])) && path[1] == ':')
-	{
-		return false;
-	}
 	for (unsigned char const c : path)
 	{
-		if (c == '\0' || c < 0x20 || c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*')
+		// ':' also makes a drive letter or an alternate data stream on Windows
+		if (c < 0x20 || c == ':' || c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*')
 		{
 			return false;
 		}
@@ -304,7 +377,7 @@ bool is_safe_relative_path(std::string_view path)
 	{
 		size_t const slash = path.find_first_of("/\\", start);
 		std::string_view const seg = (slash == std::string_view::npos) ? path.substr(start) : path.substr(start, slash - start);
-		if (seg == ".." || seg == ".")
+		if (seg == ".." || seg == "." || is_device_name(seg))
 		{
 			return false;
 		}
@@ -418,39 +491,6 @@ std::optional<mp_server_message> parse_server_message(std::string_view text)
 		read_string(msg, "login", out.login, 128);
 		read_string(msg, "scenery", out.scenery, 256);
 
-		if (auto const ev_it = msg.find("syncedEvents"); ev_it != msg.end() && ev_it->is_array())
-		{
-			for (auto const &ev : *ev_it)
-			{
-				if (ev.is_string() && ev.get_ref<std::string const &>().size() <= 256)
-				{
-					out.synced_events.push_back(ev.get<std::string>());
-				}
-			}
-		}
-		if (auto const l_it = msg.find("syncedLights"); l_it != msg.end() && l_it->is_object())
-		{
-			for (auto const &[model_name, indices] : l_it->items())
-			{
-				if (model_name.size() > 256 || !indices.is_object()) continue;
-				for (auto const &[idx_str, lvl] : indices.items())
-				{
-					if (!lvl.is_number()) continue;
-					double const level_d = lvl.get<double>();
-					if (!std::isfinite(level_d)) continue;
-					try
-					{
-						size_t pos_idx = 0;
-						int const idx = std::stoi(idx_str, &pos_idx);
-						if (pos_idx == idx_str.size())
-						{
-							out.synced_lights.push_back({model_name, idx, static_cast<float>(level_d)});
-						}
-					}
-					catch (...) {}
-				}
-			}
-		}
 		if (auto const p_it = msg.find("players"); p_it != msg.end() && p_it->is_array())
 		{
 			for (auto const &p : *p_it)
@@ -476,6 +516,12 @@ std::optional<mp_server_message> parse_server_message(std::string_view text)
 
 	if (out.type == "auth_error" || out.type == "kicked" || out.type == "chat_error")
 	{
+		read_string(msg, "reason", out.reason, 512);
+		return out;
+	}
+	if (out.type == "rejected")
+	{
+		read_string(msg, "what", out.what, 64);
 		read_string(msg, "reason", out.reason, 512);
 		return out;
 	}
@@ -539,13 +585,17 @@ std::optional<mp_server_message> parse_server_message(std::string_view text)
 	if (out.type == "dispatcher_event")
 	{
 		if (!read_string(msg, "event", out.event_name, 256) || out.event_name.empty()) return std::nullopt;
+		// queueevent reads "event%vehicle": a name with % would run the event with any vehicle as its activator
+		if (out.event_name.find('%') != std::string::npos) return std::nullopt;
+		read_seq(msg, out.seq);
 		return out;
 	}
 	if (out.type == "dispatcher_light")
 	{
 		if (!read_string(msg, "model", out.model, 256) || out.model.empty()) return std::nullopt;
-		if (!read_int(msg, "index", out.index)) return std::nullopt;
-		if (!read_float(msg, "level", out.level)) return std::nullopt;
+		if (!read_int(msg, "index", out.index) || out.index < 0 || out.index >= dispatcherLightCount) return std::nullopt;
+		if (!read_clamped_float(msg, "level", out.level, 0.0, 10.0)) return std::nullopt;
+		read_seq(msg, out.seq);
 		return out;
 	}
 	if (out.type == "radio_call")

@@ -1140,12 +1140,31 @@ public:
     // the vehicle of another player of a multiplayer session (vehicle/dynamic/remote.cpp)
     void set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
     void apply_remote_state(network::remote_vehicle_state const &st);
-    void update_remote_track(TTrack *target_track);
-    void reset_remote_axles();
     void update_remote(double dt);
     void stop_remote_sounds();
+    // the places of the front axle (Axle0) and the rear one (vehicle/dynamic/trackplace.cpp)
+    std::array<AxlePlace, 2> AxlePlaces() const {
+        return { Axle0.Where(), Axle1.Where() }; }
+    // puts the axles at the Places, counted in on their tracks and out of those they were on, with no event set off and no
+    // switch thrown, the vehicle on the list of the track of its leading axle and its physics where its body is. returns:
+    // false if an axle can't be put there, the axles are then off the tracks
+    bool PlaceAxles( std::array<AxlePlace, 2> const &Places );
+    // takes the axles off their tracks, counted out of them, and the vehicle off the list of its track
+    void LiftAxles();
+    // takes the vehicle out of the scenery for a while, its axles counted out (LiftAxles()) and its places kept; it isn't
+    // removed (vehicle_table::erase_disabled() passes it by) and keeps its driver and its lights. Show() brings it back there
+    void Hide();
+    bool Show();
+    // Show() at the Places rather than where it was hidden
+    bool ShowAt( std::array<AxlePlace, 2> const &Places ) {
+        hiddenPlaces = Places;
+        return Show(); }
+    bool IsHidden() const {
+        return hidden; }
 private:
     void move_remote_pantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
+    bool hidden { false };
+    std::array<AxlePlace, 2> hiddenPlaces {};
 public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
     void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );

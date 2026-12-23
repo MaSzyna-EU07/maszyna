@@ -834,7 +834,8 @@ vehicle_table::leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse ) {
         return;
     }
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( m_items[ index ]->is_remote_mp ) {
+        // only those on the tracks: the marks keep physics.parallelupdate off, the disabled ones the loops go past anyway
+        if( m_items[ index ]->is_remote_mp && m_items[ index ]->bEnabled ) {
             Coarse[ index ] = kinematicIdle;
             m_positions[ index ] = m_items[ index ]->GetPosition();
         }
@@ -2344,7 +2345,8 @@ vehicle_table::erase_disabled() {
     // go through the list and retrieve vehicles scheduled for removal...
     type_sequence disabledvehicles;
     for( auto *vehicle : m_items ) {
-        if( false == vehicle->bEnabled ) {
+        // a hidden vehicle comes back (TDynamicObject::Hide()), it isn't removed
+        if( false == vehicle->bEnabled && false == vehicle->IsHidden() ) {
             disabledvehicles.emplace_back( vehicle );
         }
     }
@@ -2366,13 +2368,14 @@ vehicle_table::erase_disabled() {
 
         auto *vehicle { *vehicleiter };
 
-        if( true == vehicle->bEnabled ) {
+        if( true == vehicle->bEnabled || true == vehicle->IsHidden() ) {
             ++vehicleiter;
         }
         else {
             // the distance the vehicle ran goes in the odometer store now, it doesn't depend on the vehicle being
-            // kept on the list until the next save (eu07/maszyna#72)
-            if( vehicle->physics != nullptr ) {
+            // kept on the list until the next save (eu07/maszyna#72); not that of another player's vehicle, whose name is new
+            // in every session
+            if( vehicle->physics != nullptr && false == vehicle->is_remote_mp ) {
                 odometer::record( odometer::states(), vehicle->name(), vehicle->physics->HasDriverCab(), vehicle->physics->Odometer );
             }
             if( vehicle->MyTrack != nullptr

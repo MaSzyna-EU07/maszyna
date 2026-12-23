@@ -270,9 +270,12 @@ drivingaid_panel::render_contents() {
                     p.login.c_str(),
                     p.consist_label.empty() ? "-" : p.consist_label.c_str());
             }
-            if (!p.missing_vehicles.empty()) {
-                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "  Brak taboru lokalnie: %s", p.missing_vehicles.front().c_str());
+            for (auto const &missing : p.missing_vehicles) {
+                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "  Brak taboru lokalnie: %s", missing.c_str());
             }
+        }
+        for (auto const &refused : mp.refused_vehicles()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s %s", STR_C("Taken by another player, the others don't see it:"), refused.c_str());
         }
     }
 }

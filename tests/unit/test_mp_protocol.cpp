@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <limits>
+#include <string>
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
@@ -27,6 +28,15 @@ TEST_CASE("mp_protocol: is_safe_relative_path validates paths")
 	CHECK_FALSE(network::is_safe_relative_path("../secret"));
 	CHECK_FALSE(network::is_safe_relative_path("pkp/../../secret"));
 	CHECK_FALSE(network::is_safe_relative_path("pkp//eu07"));
+	// ':' anywhere (a drive, an alternate data stream) and the device names of Windows, with an extension or without
+	CHECK_FALSE(network::is_safe_relative_path("pkp/eu07:stream"));
+	CHECK_FALSE(network::is_safe_relative_path("CON"));
+	CHECK_FALSE(network::is_safe_relative_path("pkp/nul.txt"));
+	CHECK_FALSE(network::is_safe_relative_path("com1"));
+	CHECK_FALSE(network::is_safe_relative_path("radio/LPT9.wav"));
+	CHECK(network::is_safe_relative_path("pkp/console"));
+	CHECK(network::is_safe_relative_path("com10/eu07"));
+	CHECK(network::is_safe_relative_path("pkp/com0"));
 }
 
 TEST_CASE("mp_protocol: orthonormalize_basis handles degenerate and valid axes")
@@ -97,6 +107,87 @@ TEST_CASE("mp_protocol: parse_server_message drops malformed and unsafe messages
 	REQUIRE(rejected->rejected_vehicles.size() == 1);
 	CHECK(rejected->rejected_vehicles[0] == "EU07-1");
 	CHECK(rejected->reason == "Taken");
+}
+
+TEST_CASE("mp_protocol: a dispatcher's light only of the lights a model has")
+{
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_light","model":"s1","index":-20,"level":1.0})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_light","model":"s1","index":-1,"level":1.0})").has_value());
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_light","model":"s1","index":8,"level":1.0})").has_value());
+	auto const light = network::parse_server_message(R"({"type":"dispatcher_light","model":"s1","index":7,"level":1e300,"seq":12})");
+	REQUIRE(light.has_value());
+	CHECK(light->index == 7);
+	CHECK(light->level == doctest::Approx(10.0));
+	CHECK(light->seq == 12);
+}
+
+TEST_CASE("mp_protocol: a dispatcher's event names no activator")
+{
+	CHECK_FALSE(network::parse_server_message(R"({"type":"dispatcher_event","event":"sw1_plus%EU07-424"})").has_value());
+	auto const event = network::parse_server_message(R"({"type":"dispatcher_event","event":"sw1_plus","seq":3})");
+	REQUIRE(event.has_value());
+	CHECK(event->event_name == "sw1_plus");
+	CHECK(event->seq == 3);
+	auto const unnumbered = network::parse_server_message(R"({"type":"dispatcher_event","event":"sw1_plus","seq":-4})");
+	REQUIRE(unnumbered.has_value());
+	CHECK(unnumbered->seq == 0);
+}
+
+TEST_CASE("mp_protocol: the axles of a vehicle, both or none")
+{
+	auto const placed = network::parse_server_message(
+	    R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],)"
+	    R"("axles":[{"track":"t1","path":1,"dist":12.5,"dir":-1},{"track":"t0","path":0,"dist":3,"dir":1}]}]})");
+	REQUIRE(placed.has_value());
+	REQUIRE(placed->states.size() == 1);
+	auto const &axles = placed->states[0].axles;
+	REQUIRE(axles.size() == 2);
+	CHECK(axles[0].track == "t1");
+	CHECK(axles[0].path == 1);
+	CHECK(axles[0].distance == doctest::Approx(12.5));
+	CHECK(axles[0].direction == doctest::Approx(-1.0));
+	CHECK(axles[1].track == "t0");
+
+	// malformed: the vehicle stays, without its axles
+	for (char const *axles_json : {R"([{"track":"t1","path":0,"dist":1,"dir":1}])",
+	                                R"([{"track":"t1","path":8,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
+	                                R"([{"track":"t1","path":0,"dist":-1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
+	                                R"([{"track":"t1","path":0,"dist":1,"dir":0},{"track":"t0","path":0,"dist":1,"dir":1}])",
+	                                R"([{"track":"","path":0,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])"})
+	{
+		auto const text = std::string(R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],"axles":)") +
+		                  axles_json + "}]}";
+		auto const parsed = network::parse_server_message(text);
+		REQUIRE(parsed.has_value());
+		REQUIRE(parsed->states.size() == 1);
+		CHECK(parsed->states[0].axles.empty());
+	}
+}
+
+TEST_CASE("mp_protocol: the values of a vehicle are clamped to the ranges of the server")
+{
+	auto const state = network::parse_server_message(
+	    R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],)"
+	    R"("door_left":1e30,"door_right":-5,"interior_light":1e300,"lights_front":70000,"lights_rear":-3,"cab_active":9,"horn":99,"vel":1e9}]})");
+	REQUIRE(state.has_value());
+	REQUIRE(state->states.size() == 1);
+	auto const &st = state->states[0];
+	CHECK(st.door_left == doctest::Approx(1000.0f));
+	CHECK(st.door_right == doctest::Approx(0.0f));
+	CHECK(st.interior_light == doctest::Approx(10.0f));
+	CHECK(st.lights_front == 65535);
+	CHECK(st.lights_rear == 0);
+	CHECK(st.cab_active == 2);
+	CHECK(st.horn == 10);
+	CHECK(st.vel == doctest::Approx(500.0));
+}
+
+TEST_CASE("mp_protocol: a message the server refused")
+{
+	auto const rejected = network::parse_server_message(R"({"type":"rejected","what":"dispatcher_event","reason":"rate"})");
+	REQUIRE(rejected.has_value());
+	CHECK(rejected->what == "dispatcher_event");
+	CHECK(rejected->reason == "rate");
 }
 
 TEST_CASE("mp_websocket: RFC 6455 Sec-WebSocket-Accept verification")

@@ -66,6 +66,7 @@ http://mozilla.org/MPL/2.0/.
 #endif
 
 #include "rendering/common/watersurroundings.h"
+#include "network/mp_websocket.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -1861,6 +1862,14 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			std::cerr << "--host requires --login \"nick\" (password can be given via --pass-file, EU07_MP_PASS, or in-game)" << std::endl;
 			return -1;
 		}
+		if (Global.multiplayer.use_tls && !network::mp_websocket::TlsSupported())
+		{
+			// a host other than this machine given without ws:// is taken as wss://
+			std::cerr << "--host: this build has no TLS for wss:// (a host given without a scheme is wss:// unless it is local); use ws:// with a "
+			             "server on this machine or a build with TLS"
+			          << std::endl;
+			return -1;
+		}
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();
@@ -2344,7 +2353,10 @@ bool eu07_application::init_network()
 {
 	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
 	{
+		// cleared, so that the session of --host starts and the loading doesn't wait for the old network
 		ErrorLog("Multiplayer (--host) cannot run alongside network.server / network.client; disabling legacy network.");
+		Global.network_servers.clear();
+		Global.network_client.reset();
 	}
 	else if (!Global.network_servers.empty() || Global.network_client)
 	{

@@ -14,9 +14,9 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "network/mp_protocol.h"
 #include "physics/vehicle.h"
+#include "simulation/fixedstep.h"
 #include "utilities/glmHelpers.h"
 #include "utilities/utilities.h"
-#include "world/Track.h"
 
 #include <algorithm>
 
@@ -33,6 +33,8 @@ void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 cons
     {
         return;
     }
+    // for the temporal anti-aliasing, which otherwise takes the moving vehicle for a standing one; none for a jump
+    SetDrawnMovement(simulation::fixed_step::drawn_movement(vPosition, pos));
     vPosition = pos;
     vFront = f;
     vUp = u;
@@ -47,6 +49,11 @@ void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 cons
     double const half_axle = fAxleDist * 0.5;
     Axle0.pPosition = vPosition + vFront * half_axle;
     Axle1.pPosition = vPosition - vFront * half_axle;
+    // the gaps between the couplers and the searches for neighbours go by it
+    if (physics)
+    {
+        physics->SetLoc({-vPosition.x, vPosition.z, vPosition.y});
+    }
 }
 
 void TDynamicObject::apply_remote_state(network::remote_vehicle_state const &st)
@@ -78,53 +85,6 @@ void TDynamicObject::apply_remote_state(network::remote_vehicle_state const &st)
     HeadlightsAoff = st.headlights_a_off;
     HeadlightsBoff = st.headlights_b_off;
     set_interior_light_level(st.interior_light);
-}
-
-void TDynamicObject::update_remote_track(TTrack *target_track)
-{
-    if (!target_track || target_track == MyTrack)
-    {
-        return;
-    }
-    int const axles = std::max(2, iNumAxles);
-    // Increment new track first so shared isolated sections do not briefly drop to zero
-    target_track->AxleCounter(+axles, this);
-    if (MyTrack != nullptr)
-    {
-        MyTrack->AxleCounter(-axles, this);
-        if (MyTrack->CheckDynamicObject(this))
-        {
-            MyTrack->RemoveDynamicObject(this);
-        }
-    }
-    MyTrack = nullptr;
-    target_track->AddDynamicObject(this);
-}
-
-void TDynamicObject::reset_remote_axles()
-{
-    if (TTrack *t0 = Axle0.GetTrack(); t0 != nullptr)
-    {
-        t0->AxleCounter(-1, this);
-    }
-    if (TTrack *t1 = Axle1.GetTrack(); t1 != nullptr)
-    {
-        t1->AxleCounter(-1, this);
-    }
-    Axle0.Reset();
-    Axle1.Reset();
-    if (MyTrack != nullptr)
-    {
-        if (is_remote_mp)
-        {
-            MyTrack->AxleCounter(-std::max(2, iNumAxles), this);
-        }
-        if (MyTrack->CheckDynamicObject(this))
-        {
-            MyTrack->RemoveDynamicObject(this);
-        }
-        MyTrack = nullptr;
-    }
 }
 
 // the arms of the pantograph of another player's vehicle, up or down as it was sent, and the sound when that changes
@@ -198,7 +158,7 @@ void TDynamicObject::update_remote(double dt)
     {
         toggle_lights();
     }
-    RenderSounds();
+    // the sounds are played by TTrack::RenderDynSounds() with those of the other vehicles on the track
 }
 
 void TDynamicObject::stop_remote_sounds()

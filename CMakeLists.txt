@@ -282,6 +282,7 @@ set(SOURCES
 "vehicle/dynamic/neighbours.cpp"
 "vehicle/dynamic/offtrack.cpp"
 "vehicle/dynamic/remote.cpp"
+"vehicle/dynamic/trackplace.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"

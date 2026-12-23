@@ -1,11 +1,20 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
 #pragma once
 
 #include <glm/glm.hpp>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
@@ -16,12 +25,6 @@ class TTrack;
 namespace network
 {
 
-struct shadowed_vehicle_entry
-{
-	TDynamicObject *vehicle{nullptr};
-	TTrack *original_track{nullptr};
-};
-
 struct remote_player
 {
 	std::string id;
@@ -30,7 +33,12 @@ struct remote_player
 	std::vector<TDynamicObject *> vehicles;
 	std::vector<std::string> vehicle_names;
 	std::vector<std::string> missing_vehicles;
-	std::vector<shadowed_vehicle_entry> shadowed_scenery;
+	// the vehicles of this scenery the player drives, hidden here while they do (TDynamicObject::Hide())
+	std::vector<TDynamicObject *> shadowed_scenery;
+	// where the track of each vehicle sent without the places of its axles was looked for last
+	std::vector<glm::dvec3> searchedAt;
+	// a vehicle which found no track is spawned again when this runs out
+	double respawnDelay{0.0};
 	std::vector<remote_vehicle_state> prev_state;
 	std::vector<remote_vehicle_state> target_state;
 	std::vector<remote_vehicle_state> rendered_state;
@@ -92,6 +100,10 @@ public:
 	void send_radio_call(int call_num, int channel, glm::dvec3 const &pos);
 	void send_radio_stop(int channel, glm::dvec3 const &pos);
 	void send_radio_msg(std::string const &sound_name, int channel, glm::dvec3 const &pos);
+	// whether the vehicle is of the consist the player drives here
+	bool is_local_vehicle(TDynamicObject const *v) const;
+	// the vehicles of the player's consist the server gave to another player
+	std::vector<std::string> const &refused_vehicles() const noexcept { return m_refusedVehicles; }
 	std::vector<chat_message> const &chat_messages() const noexcept { return m_chat_messages; }
 	bool consume_chat_scroll() noexcept;
 
@@ -104,7 +116,9 @@ private:
 	void handle_json_message(std::string const &text);
 	void handle_auth_ok(mp_server_message const &msg);
 	void handle_player_state(mp_server_message const &msg);
-	void flush_pending_dispatcher_state();
+	void handle_radio(mp_server_message const &msg);
+	void add_system_message(std::string text);
+	void apply_dispatcher_changes();
 	void send_auth();
 	void send_local_consist_if_changed();
 	void send_local_state();
@@ -113,7 +127,11 @@ private:
 	void send_track_map_if_needed();
 	void spawn_remote_consist(remote_player &rp);
 	void despawn_remote_consist(remote_player &rp);
+	void hide_claimed_scenery(remote_player &rp);
+	TDynamicObject *take_remote_vehicle(remote_player &rp, std::vector<TDynamicObject *> &previous, remote_vehicle_desc const &desc, remote_vehicle_state const &st);
+	void park_remote_vehicle(TDynamicObject *v);
 	void update_remote_players(double dt);
+	void update_remote_player(remote_player &rp, double dt);
 
 	mp_websocket m_ws;
 	bool m_running{false};
@@ -138,9 +156,22 @@ private:
 	std::vector<TDynamicObject const *> m_last_consist_ptrs;
 	std::unordered_map<std::string, remote_player> m_remote_players;
 	std::vector<chat_message> m_chat_messages;
-	std::vector<std::string> m_pending_synced_events;
-	std::vector<mp_light_entry> m_pending_synced_lights;
-	std::unordered_set<std::string> m_applied_synced_events;
+	// an event or a light of the dispatcher, kept in order until the scenery is ready to run it
+	struct DispatcherChange
+	{
+		bool isLight{false};
+		std::string name;
+		int index{0};
+		float level{0.0f};
+		std::int64_t seq{0};
+	};
+	std::vector<DispatcherChange> m_dispatcherQueue;
+	// the number of the last change of the dispatcher run here, for the server to send those after it on a reconnect
+	std::int64_t m_lastAppliedSeq{0};
+	std::vector<std::string> m_refusedVehicles;
+	// the vehicles of the other players taken off the tracks, to be used again for one of the same kind
+	std::vector<TDynamicObject *> m_vehiclePool;
+	int m_spawnedCount{0};
 };
 
 } // namespace network
