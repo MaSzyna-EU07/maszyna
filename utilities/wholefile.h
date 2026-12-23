@@ -24,7 +24,8 @@ struct whole_file
 
 // reads the whole file with one large read. a file stream reads a file which isn't in the system's cache yet from a
 // hard disk in small pieces, slower (2026-11, .e3d files of a scenario: about 24 MB/s against 38 MB/s for one read).
-// a file which can't be opened or is empty gives no data; a read which stops early gives what was read
+// a file which can't be opened or is empty gives no data, nor does what isn't a regular file (a folder); a read which
+// stops early gives what was read
 whole_file read_whole_file(std::string const &Path);
 
 // a file opened for reads of its parts, each with one unbuffered read, as read_whole_file() reads the whole

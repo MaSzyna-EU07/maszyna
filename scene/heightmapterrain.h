@@ -105,6 +105,13 @@ struct chunk_data
 	double height_at(double const X, double const Z) const;
 	// as above, from provided heights of the grid points of the chunk
 	double height_in(std::vector<float> const &Heights, double const X, double const Z) const;
+	// a grid point of the triangle height_in() reads a height from, and its share in that height
+	struct TrianglePoint
+	{
+		glm::dvec2 at{0.0}; // x, z
+		double weight{0.0};
+	};
+	std::array<TrianglePoint, 3> TriangleAt(double X, double Z) const;
 	bool contains(double const X, double const Z) const;
 	// a flat chunk of specified spacing at specified height, covered with the first material of the palette
 	static std::shared_ptr<chunk_data> make_flat(chunk_key const &Key, float const Spacing, float const Height);
@@ -338,18 +345,26 @@ struct manifest
 std::size_t constexpr patches_inline{200};
 // smooth noise of -1..1 in waves of about Scale metres, the same at the same place every time; Channel gives another one
 double natural_noise(double X, double Z, double Scale, int Channel);
-// a probe of SlopeKeptAlong(): the height of the ground there and, where it is known, the place in the world
+// a place the ground of a probe is made of
+struct SlopeCorner
+{
+	double outside{0.0}; // metres out of the edge of the formation
+	glm::dvec2 at{0.0}; // x, z
+	double weight{1.0}; // its share in the ground of the probe
+};
+// a probe of SlopeKeptAlong(): the height of the ground there and, where they are known, the places it is made of: the grid points
+// of the triangle it was read from (chunk_data::TriangleAt), or the probe itself where its ground is exact
 struct SlopeProbe
 {
 	double ground{0.0};
-	std::optional<glm::dvec2> at; // x, z
+	std::vector<SlopeCorner> corners;
 };
 // how far out of the edge of the formation the ground keeps to the slopes of the modifier along a ray: the farthest of Step,
 // 2 Step, ... (Steps of them) at which the ground lies within Tolerance of the slope as modifier_shape::evaluate() shapes it, the
 // bend into the formation and the soft foot included; 0 if not at the first. Fill: an embankment, the slope going down from
-// Formation. Probe gives the ground at an offset out of the edge, nothing where there is none. The natural shape of the modifier
-// is judged by its noise at the place of the probe, where the probe gives it, and anywhere between the gentlest and the steepest
-// slope it lets be where it doesn't
+// Formation. Probe gives the ground at an offset out of the edge, nothing where there is none. The slope is taken at the corners of
+// the probe and interpolated as its ground is, where the probe gives them; where it doesn't, the slope at the offset itself, the
+// natural shape anywhere between the gentlest and the steepest it lets be
 double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
                       std::function<std::optional<SlopeProbe>(double)> const &Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);

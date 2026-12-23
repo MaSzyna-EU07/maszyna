@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "model/t3dusers.h"
 
@@ -16,7 +17,7 @@ namespace {
 // a folder of the game in the build folder, with T3D files which include one another, removed when the test is over
 class game_folder {
   public:
-	game_folder() : m_root{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "t3dusers_game"} {
+	game_folder() : m_root{test::scratch_path("t3dusers_game")} {
 		std::filesystem::remove_all(m_root);
 		write("dynamic/c/parts.t3d", "Parent: none\nType: Mesh\nName: part\n");
 		write("dynamic/a/base.t3d", "include dynamic/c/parts.t3d end\nParent: none\n");

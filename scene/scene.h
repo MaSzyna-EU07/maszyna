@@ -159,6 +159,9 @@ struct scratch_data {
 
     std::string name;
     std::string terrain_name;
+    // the maps of the scenario are read from the packages of the source of the world format where they're current (world.source,
+    // world.source.read), which hold the geometry a binary terrain file would stand in for
+    bool worldSource { false };
 
     bool initialized { false };
 	bool time_initialized { false };

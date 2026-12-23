@@ -17,14 +17,43 @@ void physics::sp32::DieselElectricCircuit::Restore(State const &saved)
 	regulator.Restore(saved.regulator);
 	voltageRelays.Restore(saved.voltageRelays);
 	RestoreShared(saved.shared);
+	brake.Restore(saved.brake);
 }
 
-void physics::sp32::DieselElectricCircuit::Update(Inputs const &in)
+// the alternator feeds the fields of all the motors in series, the armatures of each group work on its resistor
+void physics::sp32::DieselElectricCircuit::stepBrake(Inputs const &in, double const demand)
 {
-	if (false == IsDefined() || in.dt <= 0.0)
+	brake.Update(
+	    RheostaticBrake::Inputs{
+	        .demand = demand,
+	        // the switch of the groups of motors on I + II, the excitation of the alternator there
+	        .allowed = in.engineRevolutions > 0.0 && false == in.excitationCut && false == IsIdleForced() && std::ranges::none_of(in.groupsOut, [](bool const out) { return out; }),
+	        .omega = in.motorOmega,
+	        .dt = in.dt,
+	    },
+	    groups, motor);
+	if (false == brake.IsBraking())
 	{
 		return;
 	}
+	last.current = brake.FieldCurrent();
+	last.voltage = brake.FieldVoltage(groups, motor);
+	for (std::size_t index = 0; index < groups.Motors(); ++index)
+	{
+		last.moments[index] = brake.Moment(index);
+	}
+	shaftPower = alternator.ShaftPower(last.voltage, last.current);
+}
+
+void physics::sp32::DieselElectricCircuit::Update(Inputs const &driven, double const brakeDemand)
+{
+	if (false == IsDefined() || driven.dt <= 0.0)
+	{
+		return;
+	}
+	// the time relays of the change between driving and braking keep the line contactors open
+	auto in{driven};
+	in.contactors = in.contactors && false == brake.HoldsTraction();
 	beginStep(in, regulator.config.firstPosition);
 	auto const holdsLoad{in.position >= regulator.config.firstPosition};
 	regulator.Update(FieldRegulator::Inputs{
@@ -49,4 +78,5 @@ void physics::sp32::DieselElectricCircuit::Update(Inputs const &in)
 		    .dt = in.dt,
 		});
 	}
+	stepBrake(in, brakeDemand);
 }

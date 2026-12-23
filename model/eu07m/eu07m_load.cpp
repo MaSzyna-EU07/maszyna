@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/wholefile.h"
 
 #include <glm/gtc/quaternion.hpp>
-#include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <array>
@@ -217,7 +216,7 @@ void submodel_builder::transform(std::uint32_t const Index, TSubModel &Submodel)
 		return;
 	}
 	Submodel.iMatrix = static_cast<int>(m_matrices.size());
-	m_matrices.emplace_back(glm::value_ptr(m_transforms[Index]));
+	m_matrices.emplace_back(m_transforms[Index]);
 }
 
 void submodel_builder::reportUndrawnPrimitives(std::uint32_t const Index) {
@@ -852,7 +851,7 @@ TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, s
 void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
 	if (Submodel.fMatrix == nullptr)
 		Submodel.fMatrix = m_editormatrices.emplace_back(std::make_unique<float4x4>()).get();
-	*Submodel.fMatrix = float4x4(glm::value_ptr(Local));
+	*Submodel.fMatrix = float4x4(Local);
 	Submodel.iFlags |= 0x8000;
 	submodels_changed();
 }

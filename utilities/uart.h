@@ -4,6 +4,7 @@
 #include "input/command.h"
 #include "utilities/stringhash.h"
 class cParser;
+class TTrain;
 #include <unordered_map>
 
 extern const char* const uart_baudrates_list[];
@@ -100,6 +101,13 @@ private:
     void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
     void find_ports();
+    // the parts of poll()
+    void applySelection( uart_status &Status );
+    bool receive();
+    void synchronize();
+    void postPins( std::array<std::uint8_t, 16> const &Packet ) const;
+    void postLevers( std::array<std::uint8_t, 16> const &Packet ) const;
+    void sendState( TTrain const &Train );
 
 // members
     sp_port *port = nullptr;

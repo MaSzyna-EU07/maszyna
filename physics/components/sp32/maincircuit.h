@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 // the main circuit of the SP32 as physics::Vehicle takes it (dieselelectricmaincircuit.h): its sections of the .fiz
 // (Alternator:, AlternatorLimit:, TractionMotor:, MotorGroups:, FieldRegulator:, LoadSchedule:, FieldWeakening:,
-// EmergencyContactor:), its step by what the vehicle gives it, and its record of a snapshot. the circuit itself is
+// EmergencyContactor:, RheostaticBrake:), its step by what the vehicle gives it, and its record of a snapshot. the circuit itself is
 // dieselcircuit.h
 
 #pragma once
@@ -43,15 +43,23 @@ class MainCircuit final : public ModelMainCircuit<MainCircuit, DieselElectricCir
 
 	void Update(Inputs const &in) override;
 
+	// braking, the ammeters of the groups show the currents of their resistors, the others that of the fields
+	double GreatestMotorCurrent() const override;
+	double AmmeterCurrent(int ammeter) const override;
+	bool HasOwnDynamicBrake() const override { return circuit.brake.IsDefined(); }
+	bool IsOwnDynamicBrakeOn() const override { return circuit.brake.IsBraking(); }
+
 	std::vector<double> SaveNumbers() const override;
 	Numbers NumbersOf(std::span<double const> numbers) const override;
 	void RestoreNumbers(std::span<double const> numbers) override;
 
 	// the numbers of its state in a snapshot: the regulator, the relays of the field shunting (the stage, the time since
 	// it changed, the time the voltage has been low), then those the models write alike (groupedmaincircuit.h), and
-	// what its last step gave
+	// what its last step gave; after them the time relays of the rheostatic brake, which a snapshot of a build without
+	// that brake doesn't have
 	static constexpr std::size_t ownScalars{4};
 	static constexpr std::size_t stateSize{ownScalars + sharedSize};
+	static constexpr std::size_t brakeSize{2};
 
   protected:
 	int scheduledPosition(Inputs const &in) const override;

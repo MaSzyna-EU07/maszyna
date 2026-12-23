@@ -1,0 +1,247 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "tools/package/packageevents.h"
+#include "world/RailProfileFile.h"
+#include "world/worldsource.h"
+
+// a file of the source of the world format opened by eu07-package (docs/world-format-eu07.md, section 13): what it holds, as the tree
+// and the texts the window shows, and the edits of the texts of its runs, of a stored file and of the index of a scenario, saved
+// through the game's own writers (world/worldsource.h, world/scenarioindex.h)
+namespace package_tool {
+
+enum class FileKind {
+	// a package: its package file of either form, with the folder of its regions
+	package,
+	// a file of a region of the binary form away from its package
+	region,
+	// a stored file (ESFL)
+	stored,
+	// the index of a scenario (*.scenario.eu07)
+	scenarioIndex,
+	// a definition of a prefab (ESPF) in the store of the prefabs, source/prefabs/<name>.eu07: shown, the load of the game writes it
+	prefab,
+	// a profile of the rails (ERPF), source/railprofiles/railprofile_<name>.eu07: its points as text, edited as such, with a preview
+	railProfile,
+	// a file of the binary form of another kind, or of a newer version this build can't read
+	otherBinary,
+	// any other text
+	text
+};
+
+// the 24 bytes ahead of the fields of a file of the binary form (world/worldsourcebinary.h)
+struct BinaryHeader {
+	std::string magic;
+	std::string kind;
+	std::uint32_t version{0};
+	std::uint32_t flags{0};
+	std::uint64_t fieldsSize{0};
+	std::uint64_t fileSize{0};
+};
+// the header of the bytes, none if they aren't of the binary form
+std::optional<BinaryHeader> ReadBinaryHeader(std::string_view bytes);
+
+// what a node of the tree stands for
+enum class NodeType {
+	// what the package file says
+	header,
+	// the text of the scenario the package stands for
+	standsFor,
+	// a file of a region of the package, or the file of a region opened alone: the text of its runs
+	regionFile,
+	// a run of a region
+	run,
+	// the file a stored file holds, the index, a text
+	file
+};
+
+struct Node {
+	NodeType type{NodeType::file};
+	int depth{0};
+	std::string label;
+	// a run: its place in the order of the package (or among the runs of a region opened alone); a region file: its place in
+	// Document::Regions()
+	std::size_t index{0};
+};
+
+// a region file of a package, as the package file lists it, and its runs
+struct RegionEntry {
+	std::string name;
+	bool surroundings{false};
+	std::uint64_t region{0};
+	std::vector<std::size_t> runs;
+	std::optional<BinaryHeader> binary;
+};
+
+// the text of a byte string for the window: UTF-8 as it is, other bytes taken as Windows-1250 (the files of the sceneries written
+// before UTF-8), each byte to a character and back, so that the bytes come back as they were
+bool IsUtf8(std::string_view bytes);
+// whether the bytes of a data file are its text in UTF-8, by the game's rule (data_text_to_utf8()): valid UTF-8 without a letter of
+// U+0180 to U+07FF, which two capitals of Windows-1250 in a row (D3 AF, "ÓŻ") make and the texts of the data files don't have
+bool IsDataUtf8(std::string_view bytes);
+std::string Cp1250ToUtf8(std::string_view bytes);
+// false if the text has a character Windows-1250 hasn't
+bool Utf8ToCp1250(std::string_view text, std::string &bytes);
+// the file which keeps the key of the run of the package in the folder (world_source::KeyFile()), where the folder is in the folder
+// source/ of a folder of sceneries; empty otherwise
+std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
+// the path for a person to read, in UTF-8 with / between its parts whatever the system
+std::string PathText(std::filesystem::path const &path);
+
+class Document {
+public:
+	// opens the file (or the folder of a package). returns the empty string on success, the reason why it can't be opened otherwise
+	std::string Open(std::filesystem::path const &path);
+
+	FileKind Kind() const { return m_kind; }
+	std::filesystem::path const &Path() const { return m_path; }
+	// the folder of the package, of a package
+	std::filesystem::path const &Folder() const { return m_folder; }
+	std::vector<Node> const &Nodes() const { return m_nodes; }
+	std::vector<RegionEntry> const &Regions() const { return m_regions; }
+	// the node the file opened stands for: the file of a region opened in its package
+	std::size_t FirstNode() const { return m_firstNode; }
+	// why the file is read only, empty if its texts can be edited (a package of a newer version, one which couldn't be read whole,
+	// a file the writer of this build doesn't write the same, ...)
+	std::string const &ReadOnly() const { return m_readOnly; }
+
+	// the bytes of the node, edited or not: a run, the file, a region file with the mark of each run, the description of the header
+	std::string NodeBytes(Node const &node) const;
+	// the text of the node to show (UTF-8)
+	std::string NodeText(Node const &node) const;
+	// whether the text of the node is shown from Windows-1250
+	bool NodeIsCp1250(Node const &node) const;
+	// why the node can't be edited, empty if it can
+	std::string NodeReadOnly(Node const &node) const;
+	// the node edited: its text as the window has it (UTF-8). returns the empty string on success, the reason why the text can't be
+	// taken otherwise (a character Windows-1250 hasn't)
+	std::string Edit(Node const &node, std::string_view text);
+	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
+	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdits.empty(); }
+	bool Edited(Node const &node) const;
+	void Revert();
+	// writes the edits: the package through world_source::write() (the files of the regions edited and the package file, its key
+	// cleared as the editor's patch clears it), a stored file through world_source::StoreFile(), the index through scenario_index::
+	// Write(). refuses while an edit isn't taken, when the file changed on the disk since it was opened, and an edit of a run the
+	// text form couldn't hold (a line of the mark of the runs, the last line end taken away). the first copy of each file replaced in
+	// the session is kept (a package's beside its folder, as <folder>.backup/<file>.bak, so that no backup is taken for a package;
+	// another file's as <file>.bak), and the files are put back when the write fails. returns the empty string on success, the reason why nothing was written otherwise
+	std::string Save();
+	// whether the files of the map of the package are there, from which a compile of the scenario makes the package anew
+	bool MapFilesThere() const;
+
+	// the events of a package, in the texts of its runs as edited (none of another file), read by the game's parser of the events
+	EventIndex const &Events() const;
+	// where the run is: its number and its file (of a region, of a tile of the surroundings)
+	std::string RunLabel(std::size_t run) const;
+	// the statement of the event as the window shows it (UTF-8), in the encoding of its run as it was opened
+	std::string EventText(std::size_t event) const;
+	// a name of the texts of the package (an event, a node) as the window shows it (UTF-8)
+	std::string ShownName(std::string_view bytes) const;
+	// the statement of the event replaced, a new one added, the event taken away: an edit of the run the event is in, saved as any.
+	// a statement is taken only when the game's parser takes it (CheckEvent()); a name it refers to that no event or node of the
+	// package has gives a warning, as it may be in another package. a new event goes into the run of the first node it names, or
+	// into the last run of the logic of the package, as the scenery editor puts a new node at the end of a map file, ahead of the
+	// lines which close the origin and the scale of the run (endscale, endorigin). an edit keeps the place of the event among the
+	// events; a new one's place is given (Added). return the empty string on success, the reason why nothing changed otherwise
+	std::string EditEvent(std::size_t event, std::string_view statement, std::vector<std::string> &warnings);
+	std::string AddEvent(std::string_view statement, std::vector<std::string> &warnings, std::size_t &added);
+	std::string DeleteEvent(std::size_t event);
+
+	// the points of a profile of the rails, as edited; none of another file, or where the text of the edit doesn't read to points
+	std::vector<rail_profile::Point> ProfilePoints() const;
+
+	// the description of the file: its kind, the header of the binary form, what the package file says
+	std::string Describe() const;
+	// the text of the file for a diff: the description and the text a package stands for, the runs of a region with their marks, the
+	// bytes of a stored file, the text of the index
+	std::string Cat() const;
+
+private:
+	std::string open(std::filesystem::path const &path);
+	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
+	std::string openBinary(std::string const &bytes);
+	void openPrefab(std::string const &bytes);
+	void openRailProfile(std::string const &bytes);
+	void openStoredScenario(std::string const &bytes);
+	void addRunNodes(std::size_t region);
+	std::string const &originalRun(std::size_t index) const;
+	std::string runReadOnly(std::size_t index) const;
+	std::string checkRunEdits() const;
+	bool isCp1250(std::string_view bytes) const;
+	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
+	std::string changedOnDisk() const;
+	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
+	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
+	std::string saveFile();
+	std::string savePackage();
+	std::string saveStored();
+	std::string saveIndex();
+	std::string saveRailProfile();
+	std::string describePackage() const;
+	std::string describeOpenedRegion() const;
+	std::string const &runText(std::size_t index) const;
+	// the reason why the run can't take an edit, empty if it can
+	std::string runEditRefusal(std::size_t run) const;
+	// the run edited to the text (the edit dropped when it is the original)
+	void setRun(std::size_t run, std::string text);
+	// the statement in the encoding of the run, checked; the reason why it isn't taken otherwise
+	std::string checkedStatement(std::size_t run, std::string_view statement, std::string &bytes, std::vector<std::string> &warnings) const;
+
+	FileKind m_kind{FileKind::text};
+	std::filesystem::path m_path;
+	std::filesystem::path m_folder;
+	std::vector<Node> m_nodes;
+	std::size_t m_firstNode{0};
+	// of a package opened by one of its region files: that region, whose file the description and the text are of
+	std::optional<std::size_t> m_openedRegion;
+	std::string m_readOnly;
+	std::string m_problem;
+	std::optional<BinaryHeader> m_binary;
+
+	// of a package: what its package file says, and the package read whole (its runs); of a region opened alone: its runs
+	world_source::PackageFile m_packageFile;
+	world_source::package m_package;
+	std::vector<RegionEntry> m_regions;
+	world_source::RegionFile m_regionFile;
+	// the edited texts of the runs, by their places in the order of the package (or among the runs of a region opened alone)
+	std::map<std::size_t, std::string> m_runEdits;
+
+	// of a definition of a prefab: what it is made of, as the description lists it
+	std::string m_prefabFacts;
+	// of a stored file: its name and bytes; of a definition of a prefab: its template; of the index and a text: its bytes
+	std::string m_storedName;
+	std::string m_bytes;
+	std::optional<std::string> m_fileEdit;
+	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
+	std::string m_fileBytes;
+	// the encoding a text of ASCII takes edited: that of the package (Windows-1250 unless its texts are of UTF-8)
+	bool m_cp1250Default{true};
+	// why the edits of the nodes weren't taken (by the type and the place of the node), until an edit of the node is taken
+	std::map<std::pair<NodeType, std::size_t>, std::string> m_refusedEdits;
+	// the files whose first copy of the session was made
+	std::set<std::filesystem::path> m_backedUp;
+	// the events of the runs as edited, made when asked after an edit
+	mutable std::optional<EventIndex> m_events; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+};
+
+} // namespace package_tool

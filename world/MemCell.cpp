@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/MemCell.h"
+#include "world/MemCellReading.h"
 
 #include "simulation/simulation.h"
 #include "vehicle/Driver.h"
@@ -106,22 +107,14 @@ TCommandType TMemCell::CommandCheck()
 
 bool TMemCell::Load(cParser *parser)
 {
-    std::string token;
-    parser->getTokens( 6, false );
-    *parser
-        >> m_area.center.x
-        >> m_area.center.y
-        >> m_area.center.z
-        >> szText
-        >> fValue1
-        >> fValue2;
-    parser->getTokens();
-    *parser >> token;
-    if (token != "none") // gdy różne od "none"
-        asTrackName = token; // sprawdzane przez IsEmpty()
-    parser->getTokens();
-    *parser >> token;
-    if (token != "endmemcell")
+    auto const words { ReadMemCellWords( *parser ) };
+    m_area.center = words.center;
+    szText = words.text;
+    fValue1 = words.value1;
+    fValue2 = words.value2;
+    if (words.track != "none") // gdy różne od "none"
+        asTrackName = words.track; // sprawdzane przez IsEmpty()
+    if (false == words.ended)
         Error("endmemcell statement missing");
     CommandCheck();
     return true;

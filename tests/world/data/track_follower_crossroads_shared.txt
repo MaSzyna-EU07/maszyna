@@ -1,0 +1,1595 @@
+another axle on 1, from 0 by 1: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road1
+another axle on -1, from 0 by -2: on way 0 going -1 at 33.902667, then on road0 going -1 at 13.902667
+another axle on 1, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -1, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 1, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -1, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 2, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -2, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 2, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -2, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 2, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -2, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 3, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -3, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 3, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -3, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 3, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -3, from 0 by -2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 4, from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going -1 at 5.731717
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on -4, from 0 by -2: on way 0 going -1 at 2.731717, then on road2 going 1 at 2.439232
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on 4, from 0 by 1: on way -4 going -1 at 14.268283, then on road2 going 1 at 5.731717
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on -4, from 0 by -2: on way 0 going -1 at 2.731717, then on road2 going 1 at 2.439232
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on 4, from 0 by 1: on way -4 going -1 at 14.268283, then on road2 going 1 at 5.731717
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on -4, from 0 by -2: on way 0 going -1 at 2.731717, then on road2 going 1 at 2.439232
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on 0, from 0 by 1: on way 1 going 1 at 0.560768, then on road1 going -1 at 39.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road1
+another axle on 0, from 0 by -2: on way 0 going -1 at 36.341899, then on road0 going -1 at 16.341899
+another axle on 0, from 0 by 1: on way 0 going -1 at 13.341899, then on crossing going 1 at 6.658101
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 0, from 0 by -2: on way 0 going -1 at 3.658101, then on crossing going 1 at 16.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 0, from 0 by 1: on way 0 going -1 at 13.341899, then on crossing going 1 at 6.658101
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 0, from 0 by -2: on way 0 going -1 at 3.658101, then on crossing going 1 at 16.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 6, from 0 by 1: on way 0 going -1 at 13.341899, then on crossing going 1 at 6.658101
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -6, from 0 by -2: on way 0 going -1 at 3.658101, then on crossing going 1 at 16.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 6, from 0 by 1: on way 0 going -1 at 13.341899, then on crossing going 1 at 6.658101
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -6, from 0 by -2: on way 0 going -1 at 3.658101, then on crossing going 1 at 16.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 6, from 0 by 1: on way 0 going -1 at 13.341899, then on crossing going 1 at 6.658101
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on -6, from 0 by -2: on way 0 going -1 at 3.658101, then on crossing going 1 at 16.341899
+  second taken off road0
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+another axle on 1, from 1 by 1: on way -1 going -1 at 0.560768, then on road0 going 1 at 19.439232
+  second taken off road1
+  second put on road0
+another axle on -1, from 1 by -2: on way 0 going 1 at 2.536566, then on road0 going 1 at 22.536566
+  second taken off road1
+  second put on road0
+another axle on 1, from 1 by 1: on way 0 going 1 at 5.633899, then on road0 going 1 at 25.633899
+  second taken off road1
+  second put on road0
+another axle on -1, from 1 by -2: on way 0 going 1 at 8.731233, then on road0 going 1 at 28.731233
+another axle on 1, from 1 by 1: on way 0 going 1 at 11.828566, then on road0 going 1 at 31.828566
+another axle on -1, from 1 by -2: on way 0 going 1 at 14.925899, then on road0 going 1 at 34.925899
+another axle on 2, from 1 by 1: on way 0 going 1 at 18.023233, then on road0 going 1 at 38.023233
+another axle on -2, from 1 by -2: on way 0 going 1 at 21.120566, then on road0:end going 1 at 1.120566
+  second taken off road1
+  second put on road0:end
+another axle on 2, from 1 by 1: on way -1 going -1 at 15.7821, then on road0 going 1 at 4.2179
+  second taken off road1
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road0
+another axle on -2, from 1 by -2: on way -1 going -1 at 12.684767, then on road0 going 1 at 7.315233
+  second taken off road1
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road0
+another axle on 2, from 1 by 1: on way -1 going -1 at 9.587433, then on road0 going 1 at 10.412567
+another axle on -2, from 1 by -2: on way -1 going -1 at 6.4901, then on road0 going 1 at 13.5099
+another axle on 3, from 1 by 1: on way 0 going 1 at 1.693886, then on road2 going 1 at 21.693886
+another axle on -3, from 1 by -2: on way 0 going 1 at 9.877871, then on road2 going 1 at 29.877871
+another axle on 3, from 1 by 1: on way 0 going 1 at 18.061857, then on road2 going 1 at 38.061857
+another axle on -3, from 1 by -2: on way 0 going 1 at 26.245842, then on road2:end going 1 at 6.245842
+  second taken off road1
+  track made at the end 1 of road2
+  second put on road2:end
+another axle on 3, from 1 by 1: on way 3 going 1 at 9.245842, then on road2 going 1 at 14.429828
+another axle on -3, from 1 by -2: on way 0 going 1 at 2.613813, then on road2 going 1 at 22.613813
+another axle on 4, from 1 by 1: on way 0 going 1 at 5.711147, then on road0 going 1 at 25.711147
+another axle on -4, from 1 by -2: on way 0 going 1 at 8.80848, then on road0 going 1 at 28.80848
+another axle on 4, from 1 by 1: on way 0 going 1 at 11.905814, then on road0 going 1 at 31.905814
+another axle on -4, from 1 by -2: on way 0 going 1 at 15.003147, then on road0 going 1 at 35.003147
+another axle on 4, from 1 by 1: on way 0 going 1 at 18.100481, then on road0 going 1 at 38.100481
+another axle on -4, from 1 by -2: on way 0 going 1 at 21.197814, then on road0:end going 1 at 1.197814
+  second taken off road1
+  second put on road0:end
+another axle on 0, from 1 by 1: on way -1 going -1 at 15.704852, then on road0 going 1 at 4.295148
+  second taken off road1
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road0
+another axle on 0, from 1 by -2: on way -1 going -1 at 12.607519, then on road0 going 1 at 7.392481
+  second taken off road1
+  second asked for its way across crossing
+  crossing forced to 0 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road0
+another axle on 0, from 1 by 1: on way -1 going -1 at 9.510185, then on road0 going 1 at 10.489815
+another axle on 0, from 1 by -2: on way -1 going -1 at 6.412852, then on road0 going 1 at 13.587148
+another axle on 0, from 1 by 1: on way -1 going -1 at 3.315518, then on road0 going 1 at 16.684482
+another axle on 0, from 1 by -2: on way -1 going -1 at 0.218185, then on road0 going 1 at 19.781815
+another axle on 6, from 1 by 1: on way 0 going -1 at 29.897963, then on road3 going -1 at 9.897963
+another axle on -6, from 1 by -2: on way 0 going -1 at 39.781815, then on road3 going -1 at 19.781815
+another axle on 6, from 1 by 1: on way 0 going -1 at 29.897963, then on road3 going -1 at 9.897963
+another axle on -6, from 1 by -2: on way 0 going -1 at 39.781815, then on road3 going -1 at 19.781815
+another axle on 6, from 1 by 1: on way 0 going -1 at 29.897963, then on road3 going -1 at 9.897963
+another axle on -6, from 1 by -2: on way 0 going -1 at 39.781815, then on road3 going -1 at 19.781815
+another axle on 1, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -1, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 1, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -1, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 1, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -1, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 2, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -2, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 2, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -2, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 2, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going 1 at 3.218185
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -2, from 2 by -2: on way 0 going -1 at 0.218185, then on crossing going 1 at 19.781815
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 3, from 2 by 1: on way 0 going -1 at 16.781815, then on crossing going -1 at 11.59783
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 2 by nobody
+  second put on crossing
+another axle on -3, from 2 by -2: on way 0 going -1 at 8.59783, then on crossing going -1 at 3.413844
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 2 by nobody
+  second put on crossing
+another axle on 3, from 2 by 1: on way 0 going -1 at 0.413844, then on road1 going -1 at 35.229858
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 2 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road1
+another axle on -3, from 2 by -2: on way 0 going -1 at 32.229858, then on road2 going -1 at 12.229858
+  second taken off road2
+  second put on road2
+another axle on 3, from 2 by 1: on way 0 going -1 at 9.229858, then on crossing going -1 at 4.045873
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 2 by nobody
+  second put on crossing
+another axle on -3, from 2 by -2: on way 0 going -1 at 1.045873, then on road1 going -1 at 35.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 2 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road1
+another axle on 4, from 2 by 1: on way 0 going -1 at 32.861887, then on road2 going -1 at 12.861887
+  second taken off road2
+  second put on road2
+another axle on -4, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on 4, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on -4, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on 4, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on -4, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 3 by nobody
+  second put on crossing
+another axle on 0, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 0, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 0, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 0, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 0, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 0, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 6, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -6, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 6, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -6, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 6, from 2 by 1: on way 0 going -1 at 7.138113, then on crossing going 1 at 12.861887
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on -6, from 2 by -2: on way 0 going -1 at 9.861887, then on crossing going 1 at 10.138113
+  second taken off road2
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+another axle on 1, from 3 by 1: on way -2 going -1 at 6.837058, then on road2 going 1 at 13.162942
+  second taken off road3
+  second put on road2
+another axle on -1, from 3 by -2: on way -2 going -1 at 3.812228, then on road2 going 1 at 16.187772
+  second taken off road3
+  second put on road2
+another axle on 1, from 3 by 1: on way -2 going -1 at 0.787399, then on road2 going 1 at 19.212601
+  second taken off road3
+  second put on road2
+another axle on -1, from 3 by -2: on way 0 going 1 at 2.23743, then on road2 going 1 at 22.23743
+  second taken off road3
+  second put on road2
+another axle on 1, from 3 by 1: on way 0 going 1 at 5.26226, then on road2 going 1 at 25.26226
+  second taken off road3
+  second put on road2
+another axle on -1, from 3 by -2: on way 0 going 1 at 8.287089, then on road2 going 1 at 28.287089
+another axle on 2, from 3 by 1: on way 0 going 1 at 11.311919, then on road2 going 1 at 31.311919
+another axle on -2, from 3 by -2: on way 0 going 1 at 14.336748, then on road2 going 1 at 34.336748
+another axle on 2, from 3 by 1: on way 0 going 1 at 17.361578, then on road2 going 1 at 37.361578
+another axle on -2, from 3 by -2: on way 0 going 1 at 20.386407, then on road2:end going 1 at 0.386407
+  second taken off road3
+  second put on road2:end
+another axle on 2, from 3 by 1: on way -2 going -1 at 16.588763, then on road2 going 1 at 3.411237
+  second taken off road3
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on -2, from 3 by -2: on way -2 going -1 at 13.563934, then on road2 going 1 at 6.436066
+  second taken off road3
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on 3, from 3 by 1: on way -2 going -1 at 10.539104, then on road2 going 1 at 9.460896
+another axle on -3, from 3 by -2: on way -2 going -1 at 7.514275, then on road2 going 1 at 12.485725
+another axle on 3, from 3 by 1: on way -2 going -1 at 4.489445, then on road2 going 1 at 15.510555
+another axle on -3, from 3 by -2: on way -2 going -1 at 1.464616, then on road2 going 1 at 18.535384
+another axle on 3, from 3 by 1: on way 0 going 1 at 1.560213, then on road2 going 1 at 21.560213
+another axle on -3, from 3 by -2: on way 0 going 1 at 4.585043, then on road2 going 1 at 24.585043
+another axle on 4, from 3 by 1: on way 0 going 1 at 7.609872, then on road2 going 1 at 27.609872
+another axle on -4, from 3 by -2: on way 0 going 1 at 10.634702, then on road2 going 1 at 30.634702
+another axle on 4, from 3 by 1: on way 0 going 1 at 13.659531, then on road2 going 1 at 33.659531
+another axle on -4, from 3 by -2: on way 0 going 1 at 16.684361, then on road2 going 1 at 36.684361
+another axle on 4, from 3 by 1: on way 0 going 1 at 19.70919, then on road2 going 1 at 39.70919
+another axle on -4, from 3 by -2: on way 0 going 1 at 22.73402, then on road2:end going 1 at 2.73402
+  second taken off road3
+  second put on road2:end
+another axle on 0, from 3 by 1: on way -2 going -1 at 14.241151, then on road2 going 1 at 5.758849
+  second taken off road3
+  second asked for its way across crossing
+  crossing forced to 1 by nobody
+  second put on crossing
+  second taken off crossing
+  second put on road2
+another axle on 0, from 3 by -2: on way -2 going -1 at 11.216321, then on road2 going 1 at 8.783679
+another axle on 0, from 3 by 1: on way -2 going -1 at 8.191492, then on road2 going 1 at 11.808508
+another axle on 0, from 3 by -2: on way -2 going -1 at 5.166662, then on road2 going 1 at 14.833338
+another axle on 0, from 3 by 1: on way -2 going -1 at 2.141833, then on road2 going 1 at 17.858167
+another axle on 0, from 3 by -2: on way 0 going 1 at 0.882996, then on road2 going 1 at 20.882996
+another axle on 6, from 3 by 1: on way 0 going -1 at 28.796782, then on road1 going -1 at 8.796782
+another axle on -6, from 3 by -2: on way 6 going 1 at 11.796782, then on road1 going -1 at 20.882996
+another axle on 6, from 3 by 1: on way 0 going -1 at 28.796782, then on road1 going -1 at 8.796782
+another axle on -6, from 3 by -2: on way 6 going 1 at 11.796782, then on road1 going -1 at 20.882996
+another axle on 6, from 3 by 1: on way 0 going -1 at 28.796782, then on road1 going -1 at 8.796782
+another axle on -6, from 3 by -2: on way 6 going 1 at 11.796782, then on road1 going -1 at 20.882996
+probe from 0 by -6: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by -5: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by -4: on way -4 going -1 at 11.829051, then on road2 going 1 at 8.170949
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 14.829051 to 11.829051
+  passed crossing from 11.829051 to 0
+  passed road2 from 0 to 8.170949
+probe from 0 by -3: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by -2: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by -1: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 0: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 1: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 2: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 3: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 4: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 5: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 0 by 6: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+  passed road1 from 40 to 36.902667
+probe from 1 by -6: on way -6 going -1 at 9.679778, then on road3 going -1 at 29.679778
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 12.679778 to 9.679778
+  passed crossing from 9.679778 to 0
+  passed road3 from 40 to 29.679778
+probe from 1 by -5: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -4: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -3: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -2: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -1: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 0: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 1: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 2: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 3: on way 3 going 1 at 3, then on road2 going 1 at 8.183986
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 0 to 3
+  passed crossing from 3 to 14.816014
+  passed road2 from 0 to 8.183986
+probe from 1 by 4: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 5: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 6: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 2 by -6: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -5: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -4: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -3: on way -3 going -1 at 11.816014, then on road1 going -1 at 31.816014
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 14.816014 to 11.816014
+  passed crossing from 11.816014 to 0
+  passed road1 from 40 to 31.816014
+probe from 2 by -2: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -1: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 0: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 1: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 2: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 3: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 4: on way 4 going 1 at 3, then on road0 going 1 at 8.170949
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 14.829051
+  passed road0 from 0 to 8.170949
+probe from 2 by 5: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 6: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 3 by -6: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by -5: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by -4: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by -3: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by -2: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by -1: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 0: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 1: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 2: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 3: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 4: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 5: on way -2 going -1 at 16.975171, then on road2 going 1 at 3.024829
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road2
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+  passed road2 from 0 to 3.024829
+probe from 3 by 6: on way 6 going 1 at 3, then on road1 going -1 at 29.679778
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road1
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 0 to 3
+  passed crossing from 3 to 12.679778
+  passed road1 from 40 to 29.679778
+probe from 0 by -6: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by -5: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by -4: on way -4 going -1 at 11.829051, then failed crossing going -1 at 11.829051
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 14.829051 to 11.829051
+  passed crossing from 11.829051 to 0
+probe from 0 by -3: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by -2: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by -1: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 0: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 1: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 2: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 3: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 4: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 5: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 0 by 6: on way 1 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road0
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road0 from 0 to 5
+  passed road0 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.902667
+probe from 1 by -6: on way -6 going -1 at 9.679778, then on road3 going -1 at 29.679778
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 12.679778 to 9.679778
+  passed crossing from 9.679778 to 0
+  passed road3 from 40 to 29.679778
+probe from 1 by -5: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -4: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -3: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -2: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by -1: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 0: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 1: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 2: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 3: on way 3 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 0 to 3
+  passed crossing from 3 to 14.816014
+probe from 1 by 4: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 5: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 1 by 6: on way -1 going -1 at 16.902667, then on road0 going 1 at 3.097333
+  second taken off road1
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road1 from 0 to 35
+  passed road1 from 35 to 40
+  passed crossing from 19.902667 to 16.902667
+  passed crossing from 16.902667 to 0
+  passed road0 from 0 to 3.097333
+probe from 2 by -6: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -5: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -4: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -3: on way -3 going -1 at 11.816014, then failed crossing going -1 at 11.816014
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 14.816014 to 11.816014
+  passed crossing from 11.816014 to 0
+probe from 2 by -2: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by -1: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 0: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 1: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 2: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 3: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 4: on way 4 going 1 at 3, then on road0 going 1 at 8.170949
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road0
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 14.829051
+  passed road0 from 0 to 8.170949
+probe from 2 by 5: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 2 by 6: on way 2 going 1 at 3, then on road3 going -1 at 36.975171
+  second taken off road2
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  second put on road3
+  passed road2 from 0 to 5
+  passed road2 from 5 to 0
+  passed crossing from 0 to 3
+  passed crossing from 3 to 19.975171
+  passed road3 from 40 to 36.975171
+probe from 3 by -6: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by -5: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by -4: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by -3: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by -2: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by -1: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 0: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 1: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 2: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 3: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 4: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 5: on way -2 going -1 at 16.975171, then failed crossing going -1 at 16.975171
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 19.975171 to 16.975171
+  passed crossing from 16.975171 to 0
+probe from 3 by 6: on way 6 going 1 at 3, then failed crossing going 1 at 3
+  second taken off road3
+  second asked for its way across crossing
+  second put on crossing
+  second taken off crossing
+  passed road3 from 0 to 35
+  passed road3 from 35 to 40
+  passed crossing from 0 to 3
+  passed crossing from 3 to 12.679778

@@ -44,6 +44,11 @@ bool GrassKindDrawn(gfx::grass_kind const &Kind, float const Crops);
 // the blades over their roots, dried out and greened up as the blades of grass_plant.glsl are on average, the heads of a crop
 glm::vec3 FarGrassColour(gfx::grass_kind const &Kind, glm::vec3 const &Season);
 
+// the share of the colour of a field of blades of grass seen from afar which gfx.grass.shade leaves: what a blade reflects of
+// the colour of its kind and the shade of the sward at the height the field is seen at, as grass_plant.glsl has them
+// (GRASS_SHADE_ALBEDO, GRASS_SHADE_LEAVES) for a sward painted fully
+float GrassShade();
+
 // the grass painted on a chunk of the heightmap terrain, for the ground beyond the reach of the blades (gfx.grass.far)
 struct far_grass_paint
 {
@@ -66,6 +71,7 @@ struct far_grass_frame
 	float crops{1.f}; // gfx.grass.crops
 	float density{1.f}; // gfx.grass.density
 	bool light{false}; // gfx.grass.light: the grasses have more blades (grassLightDensity)
+	bool shade{false}; // gfx.grass.shade: the blades of grass are shaded by the sward (GrassShade())
 	bool operator==(far_grass_frame const &) const = default;
 };
 

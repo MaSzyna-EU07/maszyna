@@ -155,6 +155,79 @@ bool sampled_chainage(std::vector<editor_track::route_sample> const &Samples, gl
 
 }
 
+// a kept design begun with the ends of its route; none when they can't be read
+std::optional<editor_mode::stored_profile> editor_mode::profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer)
+{
+	stored_profile entry;
+	entry.layer = layer;
+	glm::dvec3 start;
+	glm::dvec3 end;
+	glm::dvec3 middle;
+	line >> entry.length >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z >> middle.x >> middle.y >> middle.z;
+	if (line.fail())
+		return std::nullopt;
+	entry.start = context.to_world(start);
+	entry.end = context.to_world(end);
+	entry.middle = context.to_world(middle);
+	return entry;
+}
+
+// a line of a kept design after its first one
+void editor_mode::profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry)
+{
+	auto const height = [&context](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
+	std::string word;
+	if (keyword == "speed")
+	{
+		int start{1};
+		int end{1};
+		line >> entry.line.speed >> word >> entry.origin >> word >> start >> end;
+		entry.line.join_start = (start != 0);
+		entry.line.join_end = (end != 0);
+	}
+	else if (keyword == "norms")
+	{
+		auto &norms{entry.line.norms};
+		line >> norms.grade_max >> norms.grade_switch_max >> norms.radius_factor >> norms.radius_min >> norms.curve_threshold >> norms.element_min >> norms.fixed_tolerance;
+	}
+	else if (keyword == "departure")
+		line >> entry.departure;
+	else if (keyword == "point")
+	{
+		profile::pvi point;
+		int automatic{0};
+		line >> point.chainage >> point.elevation >> point.radius >> automatic;
+		if (line.fail())
+			return;
+		point.elevation = height(point.elevation);
+		point.automatic = (automatic != 0);
+		entry.line.points.push_back(point);
+	}
+}
+
+// a line of the layer with a kept design; current: the design being read
+void editor_mode::profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current)
+{
+	std::istringstream line{text};
+	std::string keyword;
+	line >> keyword;
+	if (keyword == "profile")
+	{
+		current = profile_read_start(line, context, layer);
+		return;
+	}
+	if (false == current.has_value())
+		return;
+	auto &entry{*current};
+	profile_read_line(line, keyword, context, entry);
+	if (keyword == "end")
+	{
+		if (entry.line.points.size() >= 2 && entry.length > 0.0)
+			m_profiles.push_back(entry);
+		current.reset();
+	}
+}
+
 // format of the lines, coordinates in the space of the file:
 //   profile <route length> <start x y z> <end x y z> <middle x y z>
 //   speed <km/h> origin <chainage of the start> join <start 0/1> <end 0/1>
@@ -170,72 +243,40 @@ void editor_mode::profile_library_load()
 	for (auto const layer : scene::Layers.marked_layers(kProfileMark))
 	{
 		auto const &context{scene::Layers.layer(layer).context_insert()};
-		auto const height = [&](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
 		std::optional<stored_profile> current;
 		for (auto const &text : scene::Layers.marked(layer, kProfileMark))
-		{
-			std::istringstream line{text};
-			std::string keyword;
-			line >> keyword;
-			if (keyword == "profile")
-			{
-				stored_profile entry;
-				entry.layer = layer;
-				glm::dvec3 start;
-				glm::dvec3 end;
-				glm::dvec3 middle;
-				line >> entry.length >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z >> middle.x >> middle.y >> middle.z;
-				if (line.fail())
-				{
-					current.reset();
-					continue;
-				}
-				entry.start = context.to_world(start);
-				entry.end = context.to_world(end);
-				entry.middle = context.to_world(middle);
-				current = entry;
-				continue;
-			}
-			if (false == current.has_value())
-				continue;
-			auto &entry{*current};
-			std::string word;
-			if (keyword == "speed")
-			{
-				int start{1};
-				int end{1};
-				line >> entry.line.speed >> word >> entry.origin >> word >> start >> end;
-				entry.line.join_start = (start != 0);
-				entry.line.join_end = (end != 0);
-			}
-			else if (keyword == "norms")
-			{
-				auto &norms{entry.line.norms};
-				line >> norms.grade_max >> norms.grade_switch_max >> norms.radius_factor >> norms.radius_min >> norms.curve_threshold >> norms.element_min >> norms.fixed_tolerance;
-			}
-			else if (keyword == "departure")
-				line >> entry.departure;
-			else if (keyword == "point")
-			{
-				profile::pvi point;
-				int automatic{0};
-				line >> point.chainage >> point.elevation >> point.radius >> automatic;
-				if (line.fail())
-					continue;
-				point.elevation = height(point.elevation);
-				point.automatic = (automatic != 0);
-				entry.line.points.push_back(point);
-			}
-			else if (keyword == "end")
-			{
-				if (entry.line.points.size() >= 2 && entry.length > 0.0)
-					m_profiles.push_back(entry);
-				current.reset();
-			}
-		}
+			profile_read_text(text, context, layer, current);
 	}
 	if (false == m_profiles.empty())
 		WriteLog(std::format("Editor: {} vertical profile design(s) read from the scenery", m_profiles.size()), logtype::generic);
+}
+
+// the lines of the grade lines kept in the layer
+std::vector<std::string> editor_mode::profile_library_lines(scene::layer_handle const layer) const
+{
+	auto const &context{scene::Layers.layer(layer).context_insert()};
+	auto const local = [&context](glm::dvec3 const &Point) {
+		auto const point{context.to_local(Point)};
+		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
+	};
+	std::vector<std::string> lines;
+	for (auto const &entry : m_profiles)
+	{
+		if (entry.layer != layer)
+			continue;
+		if (lines.empty())
+			lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
+		lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
+		lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
+		auto const &norms{entry.line.norms};
+		lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
+		if (entry.departure >= 0.0)
+			lines.push_back(format("departure %.4f", entry.departure));
+		for (auto const &point : entry.line.points)
+			lines.push_back(format("point %.4f %.4f %.1f %d", point.chainage, context.to_local({0.0, point.elevation, 0.0}).y, point.radius, point.automatic ? 1 : 0));
+		lines.emplace_back("end");
+	}
+	return lines;
 }
 
 void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
@@ -246,29 +287,7 @@ void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
 	{
 		if (false == scene::Layers.valid(layer))
 			continue;
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		auto const local = [&](glm::dvec3 const &Point) {
-			auto const point{context.to_local(Point)};
-			return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-		};
-		std::vector<std::string> lines;
-		for (auto const &entry : m_profiles)
-		{
-			if (entry.layer != layer)
-				continue;
-			if (lines.empty())
-				lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
-			lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
-			lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
-			auto const &norms{entry.line.norms};
-			lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
-			if (entry.departure >= 0.0)
-				lines.push_back(format("departure %.4f", entry.departure));
-			for (auto const &point : entry.line.points)
-				lines.push_back(format("point %.4f %.4f %.1f %d", point.chainage, context.to_local({0.0, point.elevation, 0.0}).y, point.radius, point.automatic ? 1 : 0));
-			lines.emplace_back("end");
-		}
-		scene::Layers.mark(layer, kProfileMark, std::move(lines));
+		scene::Layers.mark(layer, kProfileMark, profile_library_lines(layer));
 	}
 }
 
@@ -330,6 +349,39 @@ void editor_mode::fitted_load()
 		}
 }
 
+namespace
+{
+
+// the layer the mark of the track goes to
+scene::layer_handle fitted_layer(TTrack const &track)
+{
+	scene::layer_handle layer{null_handle};
+	if (false == scene::Layers.empty())
+	{
+		layer = scene::Layers.resolve(track.layer());
+		if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))
+			layer = scene::Layers.active();
+	}
+	return layer;
+}
+
+} // namespace
+
+// the marks of the layer written again; standing: the tracks there are, with their shapes
+void editor_mode::fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const
+{
+	std::vector<std::string> lines;
+	for (auto const &[key, mark] : m_fitted)
+	{
+		if (mark.layer != layer || false == standing.contains(key))
+			continue;
+		if (lines.empty())
+			lines.emplace_back("# the tracks whose grade line was fitted in the track editor, with their shape then; the simulation skips these lines");
+		lines.push_back(format("fitted %s %016llx%s", key.first.c_str(), static_cast<unsigned long long>(mark.shape), mark.hand ? " hand" : ""));
+	}
+	scene::Layers.mark(layer, kFittedMark, std::move(lines));
+}
+
 void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand)
 {
 	fitted_load();
@@ -338,13 +390,7 @@ void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Han
 	{
 		if (track == nullptr || track->m_editorremoved || track->name().empty())
 			continue;
-		scene::layer_handle layer{null_handle};
-		if (false == scene::Layers.empty())
-		{
-			layer = scene::Layers.resolve(track->layer());
-			if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))
-				layer = scene::Layers.active();
-		}
+		auto const layer{fitted_layer(*track)};
 		// a mark of the name in another layer leaves it when it's written again
 		for (auto found{m_fitted.lower_bound({track->name(), 0})}; found != m_fitted.end() && found->first.first == track->name(); ++found)
 			if (found->second.layer != layer)
@@ -366,16 +412,7 @@ void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Han
 	{
 		if (false == scene::Layers.valid(layer))
 			continue;
-		std::vector<std::string> lines;
-		for (auto const &[key, mark] : m_fitted)
-		{
-			if (mark.layer != layer || false == standing.contains(key))
-				continue;
-			if (lines.empty())
-				lines.emplace_back("# the tracks whose grade line was fitted in the track editor, with their shape then; the simulation skips these lines");
-			lines.push_back(format("fitted %s %016llx%s", key.first.c_str(), static_cast<unsigned long long>(mark.shape), mark.hand ? " hand" : ""));
-		}
-		scene::Layers.mark(layer, kFittedMark, std::move(lines));
+		fitted_mark_layer(layer, standing);
 	}
 }
 
@@ -437,174 +474,267 @@ bool editor_mode::profile_restore()
 	return true;
 }
 
-// the designs kept for routes lying along this one, as the lines the tracks were fitted with one by one: their points carried
-// over to the chainage of this route, straight between them where none lies, as over a switch none of them runs through
-bool editor_mode::profile_restore_parts()
+// the designs kept for the routes along this one, being put together
+struct editor_mode::profile_joining
 {
-	auto &state{m_profile};
-	auto const &samples{state.samples};
-	if (samples.size() < 2)
-		return false;
-	auto const locate = [&](glm::dvec3 const &Point, double &Chainage) { return sampled_chainage(samples, Point, Chainage); };
-	auto const length{state.route.length};
-	// the direction of the route at the chainage, in the plan
-	auto const heading = [&](double const Chainage) {
-		auto const a{editor_track::sampled_position(samples, std::max(0.0, Chainage - 1.0))};
-		auto const b{editor_track::sampled_position(samples, std::min(length, Chainage + 1.0))};
-		return glm::dvec2{b.x - a.x, b.z - a.z};
-	};
-	std::vector<profile::pvi> points;
+	struct part;
+
+	editor_mode const &mode;
+	profile_state const &state;
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	double const length{state.route.length};
+	std::vector<profile::pvi> points{};
 	std::size_t parts{0};
 	std::size_t retaken{0};
 	// the ends of this route inside a kept design take their heights from it
 	std::optional<double> start;
 	std::optional<double> end;
-	// the newer designs first: where two lie over the same stretch, the one kept later is the one meant
-	std::vector<std::pair<double, double>> covered;
-	auto const taken = [&](double const Chainage) { return std::any_of(covered.begin(), covered.end(), [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; }); };
-	for (auto entries{m_profiles.rbegin()}; entries != m_profiles.rend(); ++entries)
-	{
-		auto const &entry{*entries};
-		// the design laid over this route at least in part: one of its ends on it, the route running on towards the other
-		double a{0.0};
-		double b{0.0};
-		auto const first{locate(entry.start, a)};
-		auto const last{locate(entry.end, b)};
-		if (false == first && false == last)
-			continue;
-		double origin;
-		double direction;
-		double scale{1.0};
-		if (first && last)
-		{
-			// the route between the ends of the design got longer or shorter, as when a track of it was moved: the points go along
-			scale = std::abs(b - a) / std::max(1.0, entry.length);
-			if (scale < 0.8 || scale > 1.25)
-				continue;
-			direction = b >= a ? 1.0 : -1.0;
-			origin = a;
-		}
-		else
-		{
-			auto const anchor{first ? a : b};
-			auto const towards{first ? entry.end - entry.start : entry.start - entry.end};
-			auto const along{glm::dot(heading(anchor), glm::dvec2{towards.x, towards.z})};
-			if (std::abs(along) < 1e-9)
-				continue;
-			// the chainage of the design grows along the route or against it
-			direction = (along > 0.0) == first ? 1.0 : -1.0;
-			origin = first ? a : b - direction * entry.length;
-		}
-		auto const local = [&](double const Chainage) { return (Chainage - origin) * direction / scale; };
-		// the stretch of this route over the paths of the design, from where it meets it: off it, as past the switch where this
-		// route turns away, the design says nothing
-		auto const extent_low{std::min(origin, origin + direction * entry.length * scale)};
-		auto const extent_high{std::max(origin, origin + direction * entry.length * scale)};
-		auto low{extent_low};
-		auto high{extent_high};
-		if (auto const own{profile_stored_route(entry)})
-		{
-			std::set<std::pair<TTrack const *, int>> paths;
-			for (auto const &span : own->spans)
-				paths.emplace(span.track, span.path);
-			auto const &spans{state.route.spans};
-			auto const on = [&](std::size_t const Index) { return paths.contains({spans[Index].track, spans[Index].path}); };
-			auto const anchor{first ? a : b};
-			std::optional<std::size_t> at;
-			for (std::size_t i = 0; i < spans.size(); ++i)
-				if (on(i) && anchor >= spans[i].from - 0.3 && anchor <= spans[i].to + 0.3)
-				{
-					at = i;
-					break;
-				}
-			if (false == at.has_value())
-				continue;
-			auto left{*at};
-			auto right{*at};
-			while (left > 0 && on(left - 1))
-				--left;
-			while (right + 1 < spans.size() && on(right + 1))
-				++right;
-			low = std::max(low, spans[left].from);
-			high = std::min(high, spans[right].to);
-		}
-		auto const inside = [&](double const Chainage) { return Chainage > 0.25 && Chainage < length - 0.25 && Chainage >= low - 0.25 && Chainage <= high + 0.25; };
-		// where the track was changed since the design was applied to it, by the gizmo or by dragging its points, the track holds:
-		// the design gives way there to the line read from the track
-		std::vector<std::pair<double, double>> stale;
-		if (entry.departure >= 0.0 && entry.departure <= kApplied)
-		{
-			for (auto const &sample : samples)
-			{
-				if (sample.chainage < low - 0.25 || sample.chainage > high + 0.25)
-					continue;
-				auto const designed{profile::elevation(entry.line, std::clamp(local(sample.chainage), 0.0, entry.length))};
-				if (std::abs(designed - sample.position.y) <= kStale)
-					continue;
-				if (false == stale.empty() && sample.chainage - stale.back().second <= kStaleMargin)
-					stale.back().second = sample.chainage;
-				else
-					stale.emplace_back(sample.chainage, sample.chainage);
-			}
-			for (auto &stretch : stale)
-			{
-				stretch.first = std::max(low, stretch.first - kStaleMargin);
-				stretch.second = std::min(high, stretch.second + kStaleMargin);
-			}
-		}
-		auto const changed = [&](double const Chainage) { return std::any_of(stale.begin(), stale.end(), [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; }); };
-		for (auto point : entry.line.points)
-		{
-			point.chainage = origin + direction * point.chainage * scale;
-			point.joint = false;
-			if (inside(point.chainage) && false == taken(point.chainage) && false == changed(point.chainage))
-				points.push_back(point);
-		}
-		for (auto const &stretch : stale)
-		{
-			std::vector<double> chainages;
-			std::vector<double> elevations;
-			std::vector<double> grades;
-			for (auto const &sample : samples)
-				if (sample.chainage >= stretch.first - 1e-6 && sample.chainage <= stretch.second + 1e-6)
-				{
-					chainages.push_back(sample.chainage);
-					elevations.push_back(sample.position.y);
-					grades.push_back(sample.grade);
-				}
-			if (chainages.size() < 2)
-				continue;
-			profile::recognition options;
-			options.minimum_length = 5.0;
-			options.detail = kStale;
-			for (auto point : profile::recognize(chainages, elevations, grades, options).points)
-			{
-				point.joint = false;
-				if (point.chainage >= 0.0 && point.chainage <= length && false == taken(point.chainage))
-					points.push_back(point);
-			}
-			++retaken;
-		}
-		// where this route turns off the design, its height there: between two designs the line goes straight, over the switches.
-		// where it runs on past the end of the design, onto track laid since, the break gets the vertical curve of the limits
-		for (auto const edge : {low, high})
-			if (edge > 0.5 && edge < length - 0.5 && false == taken(edge) && false == changed(edge))
-			{
-				profile::pvi point;
-				point.chainage = edge;
-				point.elevation = profile::elevation(entry.line, std::clamp(local(edge), 0.0, entry.length));
-				point.automatic = std::abs(edge - (edge == low ? extent_low : extent_high)) < 0.5;
-				points.push_back(point);
-			}
-		if (false == start.has_value() && false == changed(0.0) && local(0.0) >= -0.25 && local(0.0) <= entry.length + 0.25)
-			start = profile::elevation(entry.line, std::clamp(local(0.0), 0.0, entry.length));
-		if (false == end.has_value() && false == changed(length) && local(length) >= -0.25 && local(length) <= entry.length + 0.25)
-			end = profile::elevation(entry.line, std::clamp(local(length), 0.0, entry.length));
-		covered.emplace_back(low, high);
-		++parts;
-	}
-	if (parts == 0)
+	std::vector<std::pair<double, double>> covered{};
+
+	bool locate(glm::dvec3 const &Point, double &Chainage) const;
+	glm::dvec2 heading(double const Chainage) const;
+	bool taken(double const Chainage) const;
+	void add(stored_profile const &entry);
+	std::vector<profile::pvi> joined_points();
+};
+
+// a kept design over this route
+struct editor_mode::profile_joining::part
+{
+	profile_joining &whole;
+	stored_profile const &entry;
+	std::vector<editor_track::route_sample> const &samples{whole.samples};
+	double const length{whole.length};
+	// the design laid over this route at least in part: one of its ends on it, the route running on towards the other
+	double a{0.0};
+	double b{0.0};
+	bool first{false};
+	double origin{0.0};
+	double direction{1.0};
+	double scale{1.0};
+	double extent_low{0.0};
+	double extent_high{0.0};
+	double low{0.0};
+	double high{0.0};
+	// where the track was changed since the design was applied to it, by the gizmo or by dragging its points, the track holds:
+	// the design gives way there to the line read from the track
+	std::vector<std::pair<double, double>> stale;
+
+	bool lay();
+	bool follow();
+	double local(double const Chainage) const;
+	bool inside(double const Chainage) const;
+	bool changed(double const Chainage) const;
+	void find_stale();
+	void carry_points();
+	void read_again(std::pair<double, double> const &stretch);
+	void add_edges();
+	void take_ends();
+};
+
+bool editor_mode::profile_joining::locate(glm::dvec3 const &Point, double &Chainage) const
+{
+	return sampled_chainage(samples, Point, Chainage);
+}
+
+// the direction of the route at the chainage, in the plan
+glm::dvec2 editor_mode::profile_joining::heading(double const Chainage) const
+{
+	auto const a{editor_track::sampled_position(samples, std::max(0.0, Chainage - 1.0))};
+	auto const b{editor_track::sampled_position(samples, std::min(length, Chainage + 1.0))};
+	return glm::dvec2{b.x - a.x, b.z - a.z};
+}
+
+bool editor_mode::profile_joining::taken(double const Chainage) const
+{
+	return std::ranges::any_of(covered, [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; });
+}
+
+// the chainage of the design on the route; false when it isn't over it
+bool editor_mode::profile_joining::part::lay()
+{
+	first = whole.locate(entry.start, a);
+	auto const last{whole.locate(entry.end, b)};
+	if (false == first && false == last)
 		return false;
+	if (first && last)
+	{
+		// the route between the ends of the design got longer or shorter, as when a track of it was moved: the points go along
+		scale = std::abs(b - a) / std::max(1.0, entry.length);
+		if (scale < 0.8 || scale > 1.25)
+			return false;
+		direction = b >= a ? 1.0 : -1.0;
+		origin = a;
+	}
+	else
+	{
+		auto const anchor{first ? a : b};
+		auto const towards{first ? entry.end - entry.start : entry.start - entry.end};
+		auto const along{glm::dot(whole.heading(anchor), glm::dvec2{towards.x, towards.z})};
+		if (std::abs(along) < 1e-9)
+			return false;
+		// the chainage of the design grows along the route or against it
+		direction = (along > 0.0) == first ? 1.0 : -1.0;
+		origin = first ? a : b - direction * entry.length;
+	}
+	return true;
+}
+
+double editor_mode::profile_joining::part::local(double const Chainage) const
+{
+	return (Chainage - origin) * direction / scale;
+}
+
+// the stretch of this route over the paths of the design, from where it meets it: off it, as past the switch where this
+// route turns away, the design says nothing
+bool editor_mode::profile_joining::part::follow()
+{
+	extent_low = std::min(origin, origin + direction * entry.length * scale);
+	extent_high = std::max(origin, origin + direction * entry.length * scale);
+	low = extent_low;
+	high = extent_high;
+	if (auto const own{whole.mode.profile_stored_route(entry)})
+	{
+		std::set<std::pair<TTrack const *, int>> paths;
+		for (auto const &span : own->spans)
+			paths.emplace(span.track, span.path);
+		auto const &spans{whole.state.route.spans};
+		auto const on = [&paths, &spans](std::size_t const Index) { return paths.contains({spans[Index].track, spans[Index].path}); };
+		auto const anchor{first ? a : b};
+		std::optional<std::size_t> at;
+		for (std::size_t i = 0; i < spans.size(); ++i)
+			if (on(i) && anchor >= spans[i].from - 0.3 && anchor <= spans[i].to + 0.3)
+			{
+				at = i;
+				break;
+			}
+		if (false == at.has_value())
+			return false;
+		auto left{*at};
+		auto right{*at};
+		while (left > 0 && on(left - 1))
+			--left;
+		while (right + 1 < spans.size() && on(right + 1))
+			++right;
+		low = std::max(low, spans[left].from);
+		high = std::min(high, spans[right].to);
+	}
+	return true;
+}
+
+bool editor_mode::profile_joining::part::inside(double const Chainage) const
+{
+	return Chainage > 0.25 && Chainage < length - 0.25 && Chainage >= low - 0.25 && Chainage <= high + 0.25;
+}
+
+bool editor_mode::profile_joining::part::changed(double const Chainage) const
+{
+	return std::ranges::any_of(stale, [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; });
+}
+
+void editor_mode::profile_joining::part::find_stale()
+{
+	if (entry.departure >= 0.0 && entry.departure <= kApplied)
+	{
+		for (auto const &sample : samples)
+		{
+			if (sample.chainage < low - 0.25 || sample.chainage > high + 0.25)
+				continue;
+			auto const designed{profile::elevation(entry.line, std::clamp(local(sample.chainage), 0.0, entry.length))};
+			if (std::abs(designed - sample.position.y) <= kStale)
+				continue;
+			if (false == stale.empty() && sample.chainage - stale.back().second <= kStaleMargin)
+				stale.back().second = sample.chainage;
+			else
+				stale.emplace_back(sample.chainage, sample.chainage);
+		}
+		for (auto &stretch : stale)
+		{
+			stretch.first = std::max(low, stretch.first - kStaleMargin);
+			stretch.second = std::min(high, stretch.second + kStaleMargin);
+		}
+	}
+}
+
+void editor_mode::profile_joining::part::carry_points()
+{
+	for (auto point : entry.line.points)
+	{
+		point.chainage = origin + direction * point.chainage * scale;
+		point.joint = false;
+		if (inside(point.chainage) && false == whole.taken(point.chainage) && false == changed(point.chainage))
+			whole.points.push_back(point);
+	}
+}
+
+// the points of a stretch changed since, read from the track
+void editor_mode::profile_joining::part::read_again(std::pair<double, double> const &stretch)
+{
+	std::vector<double> chainages;
+	std::vector<double> elevations;
+	std::vector<double> grades;
+	for (auto const &sample : samples)
+		if (sample.chainage >= stretch.first - 1e-6 && sample.chainage <= stretch.second + 1e-6)
+		{
+			chainages.push_back(sample.chainage);
+			elevations.push_back(sample.position.y);
+			grades.push_back(sample.grade);
+		}
+	if (chainages.size() < 2)
+		return;
+	profile::recognition options;
+	options.minimum_length = 5.0;
+	options.detail = kStale;
+	for (auto point : profile::recognize(chainages, elevations, grades, options).points)
+	{
+		point.joint = false;
+		if (point.chainage >= 0.0 && point.chainage <= length && false == whole.taken(point.chainage))
+			whole.points.push_back(point);
+	}
+	++whole.retaken;
+}
+
+// where this route turns off the design, its height there: between two designs the line goes straight, over the switches.
+// where it runs on past the end of the design, onto track laid since, the break gets the vertical curve of the limits
+void editor_mode::profile_joining::part::add_edges()
+{
+	for (auto const edge : {low, high})
+		if (edge > 0.5 && edge < length - 0.5 && false == whole.taken(edge) && false == changed(edge))
+		{
+			profile::pvi point;
+			point.chainage = edge;
+			point.elevation = profile::elevation(entry.line, std::clamp(local(edge), 0.0, entry.length));
+			point.automatic = std::abs(edge - (edge == low ? extent_low : extent_high)) < 0.5;
+			whole.points.push_back(point);
+		}
+}
+
+// the heights of the ends of this route inside the design
+void editor_mode::profile_joining::part::take_ends()
+{
+	if (false == whole.start.has_value() && false == changed(0.0) && local(0.0) >= -0.25 && local(0.0) <= entry.length + 0.25)
+		whole.start = profile::elevation(entry.line, std::clamp(local(0.0), 0.0, entry.length));
+	if (false == whole.end.has_value() && false == changed(length) && local(length) >= -0.25 && local(length) <= entry.length + 0.25)
+		whole.end = profile::elevation(entry.line, std::clamp(local(length), 0.0, entry.length));
+}
+
+void editor_mode::profile_joining::add(stored_profile const &entry)
+{
+	part design{*this, entry};
+	if (false == design.lay() || false == design.follow())
+		return;
+	design.find_stale();
+	design.carry_points();
+	for (auto const &stretch : design.stale)
+		design.read_again(stretch);
+	design.add_edges();
+	design.take_ends();
+	covered.emplace_back(design.low, design.high);
+	++parts;
+}
+
+std::vector<profile::pvi> editor_mode::profile_joining::joined_points()
+{
 	std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
 	std::vector<profile::pvi> line;
 	for (auto point : points)
@@ -624,7 +754,23 @@ bool editor_mode::profile_restore_parts()
 		line.back().chainage = length;
 	line.front().radius = 0.0;
 	line.back().radius = 0.0;
-	state.line.points = std::move(line);
+	return line;
+}
+
+// the designs kept for routes lying along this one, as the lines the tracks were fitted with one by one: their points carried
+// over to the chainage of this route, straight between them where none lies, as over a switch none of them runs through
+bool editor_mode::profile_restore_parts()
+{
+	auto &state{m_profile};
+	if (auto const &samples{state.samples}; samples.size() < 2)
+		return false;
+	profile_joining joining{*this, state};
+	// the newer designs first: where two lie over the same stretch, the one kept later is the one meant
+	for (auto entries{m_profiles.rbegin()}; entries != m_profiles.rend(); ++entries)
+		joining.add(*entries);
+	if (joining.parts == 0)
+		return false;
+	state.line.points = joining.joined_points();
 	state.selected = -1;
 	state.changed = false;
 	profile_check();
@@ -634,9 +780,9 @@ bool editor_mode::profile_restore_parts()
 		profile_recognize();
 		return true;
 	}
-	state.status = format(STR_C("Design put together from %zu designs kept for the routes along this one, largest departure from the track %.3f m"), parts, state.departure);
-	if (retaken > 0)
-		state.status += format(STR_C("; %zu stretches changed on the track since read from it again"), retaken);
+	state.status = format(STR_C("Design put together from %zu designs kept for the routes along this one, largest departure from the track %.3f m"), joining.parts, state.departure);
+	if (joining.retaken > 0)
+		state.status += format(STR_C("; %zu stretches changed on the track since read from it again"), joining.retaken);
 	return true;
 }
 
@@ -716,30 +862,40 @@ void editor_mode::profile_forget()
 	state.status = format(STR_C("The design will be removed from %s on save"), scene::Layers.layer(layer).name.c_str());
 }
 
+namespace
+{
+
+// the track into the result, once, when one of its paths ends at the point
+void add_touching(TTrack *track, glm::dvec3 const &Point, std::vector<TTrack *> &result)
+{
+	for (auto const &path : track->m_paths)
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+			if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0 && std::ranges::find(result, track) == result.end())
+				result.push_back(track);
+}
+
+std::vector<TTrack *> tracks_touching(glm::dvec3 const &Point)
+{
+	std::vector<TTrack *> result;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
+			continue;
+		add_touching(track, Point, result);
+	}
+	return result;
+}
+
+} // namespace
+
 std::optional<editor_track::route> editor_mode::profile_stored_route(stored_profile const &Entry, TTrack **From, TTrack **To) const
 {
-	auto const touching = [](glm::dvec3 const &Point) {
-		std::vector<TTrack *> result;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
-				continue;
-			for (auto const &path : track->m_paths)
-				for (auto const index : {segment_data::point::start, segment_data::point::end})
-					if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0)
-					{
-						if (std::find(result.begin(), result.end(), track) == result.end())
-							result.push_back(track);
-					}
-		}
-		return result;
-	};
-	for (auto *from : touching(Entry.start))
-		for (auto *to : touching(Entry.end))
+	for (auto *from : tracks_touching(Entry.start))
+		for (auto *to : tracks_touching(Entry.end))
 		{
 			// the route of the fewest paths, or where the design was laid along another, the one as long through its middle; the length of
 			// a route comes with its samples
-			auto const fits = [&](editor_track::route &Route) {
+			auto const fits = [&Entry](editor_track::route &Route) {
 				auto const samples{editor_track::sample_route(Route, 1.0)};
 				return false == samples.empty() && std::abs(Route.length - Entry.length) <= 0.5 && plan_distance(samples.front().position, Entry.start) <= 0.1 && plan_distance(editor_track::sampled_position(samples, Route.length * 0.5), Entry.middle) <= 0.5;
 			};
@@ -756,15 +912,50 @@ std::optional<editor_track::route> editor_mode::profile_stored_route(stored_prof
 	return std::nullopt;
 }
 
+// the line of a kept design laid anew onto the tracks of the route as they lie now
+profile::line editor_mode::profile_refit_line(profile::line const &Line) const
+{
+	double constexpr kTolerance{0.01}; // m
+	double constexpr kReach{100.0}; // m, however far a track is, it's what the line keeps to
+	double constexpr kSteepest{50.0}; // per mille, as the lines are fitted to the terrain, past the limit of the norms
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	// the tracks are no ground with structures to go past: the line keeps to all of them, as steep as they are, as sharply bent as
+	// on a hump the line was fitted to
+	std::vector<double> chainages;
+	std::vector<double> heights;
+	for (auto const &sample : samples)
+	{
+		chainages.push_back(sample.chainage);
+		heights.push_back(sample.position.y);
+	}
+	std::vector const tolerances(samples.size(), kTolerance * 0.5);
+	std::vector const reaches(samples.size(), kReach);
+	profile::ground_fit options;
+	options.tolerance = kTolerance;
+	options.grade_max = kSteepest;
+	options.humps = profile::humps(chainages, heights, state.context, kTolerance);
+	options.hump_radius = 300.0;
+	return profile::fit_ground(chainages, heights, state.context, Line, options, tolerances, reaches);
+}
+
+// the errors the design would have laid anew; before: how far it was off the tracks
+void editor_mode::profile_tell_unfitted(stored_profile const &entry, double const before) const
+{
+	auto const &state{m_profile};
+	std::string errors;
+	for (auto const &issue : state.issues)
+		if (issue.error)
+			errors += " | " + issue.text;
+	WriteLog(format("Editor: vertical profile - the design of %.0f m from %.1f %.1f, %.3f m off the tracks moved, can't be laid onto them anew without an error, it stays as it was%s", state.route.length, entry.start.x, entry.start.z, before, errors.c_str()), logtype::generic);
+}
+
 std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unordered_set<TTrack const *> const &Moved)
 {
 	// the designs were applied to the tracks one line at a time, the grade lines shared moved the tracks after them: a design left as
 	// it was parts from them, and a profile opened over them reads the stretches changed from the track again, a polyline bending
 	// wherever it falls, on the switches too. Each is laid anew onto the tracks as they lie now, as a line is onto the ground, within a
 	// centimetre and to the norms; one which can't be without an error stays as it was
-	double constexpr kTolerance{0.01}; // m
-	double constexpr kReach{100.0}; // m, however far a track is, it's what the line keeps to
-	double constexpr kSteepest{50.0}; // per mille, as the lines are fitted to the terrain, past the limit of the norms
 	profile_library_load();
 	auto &state{m_profile};
 	auto const show_model{state.show_model};
@@ -788,23 +979,7 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 		if (state.departure <= kStale && false == has_errors(state.issues))
 			continue;
 		auto const before{state.departure};
-		// the tracks are no ground with structures to go past: the line keeps to all of them, as steep as they are, as sharply bent as
-		// on a hump the line was fitted to
-		std::vector<double> chainages;
-		std::vector<double> heights;
-		for (auto const &sample : samples)
-		{
-			chainages.push_back(sample.chainage);
-			heights.push_back(sample.position.y);
-		}
-		std::vector const tolerances(samples.size(), kTolerance * 0.5);
-		std::vector const reaches(samples.size(), kReach);
-		profile::ground_fit options;
-		options.tolerance = kTolerance;
-		options.grade_max = kSteepest;
-		options.humps = profile::humps(chainages, heights, state.context, kTolerance);
-		options.hump_radius = 300.0;
-		auto line{profile::fit_ground(chainages, heights, state.context, entry.line, options, tolerances, reaches)};
+		auto line{profile_refit_line(entry.line)};
 		if (line.points.size() < 2)
 			continue;
 		state.line = std::move(line);
@@ -812,11 +987,7 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 		if (has_errors(state.issues))
 		{
 			++failed;
-			std::string errors;
-			for (auto const &issue : state.issues)
-				if (issue.error)
-					errors += " | " + issue.text;
-			WriteLog(format("Editor: vertical profile - the design of %.0f m from %.1f %.1f, %.3f m off the tracks moved, can't be laid onto them anew without an error, it stays as it was%s", state.route.length, entry.start.x, entry.start.z, before, errors.c_str()), logtype::generic);
+			profile_tell_unfitted(entry, before);
 			continue;
 		}
 		++refitted;
@@ -989,22 +1160,11 @@ void editor_mode::profile_take(editor_track::route Route, TTrack *From, TTrack *
 	profile_fit_view();
 }
 
-void editor_mode::profile_resample()
+// the depth of the trackbed under the samples of the route
+void editor_mode::profile_resample_beds()
 {
 	auto &state{m_profile};
-	state.samples = editor_track::sample_route(state.route, 1.0);
 	auto const &samples{state.samples};
-	state.terrain.assign(samples.size(), std::numeric_limits<double>::quiet_NaN());
-	std::vector<glm::dvec3> points;
-	points.reserve(samples.size());
-	for (auto const &sample : samples)
-		points.push_back(sample.position);
-	std::vector<char> found;
-	auto const heights{ground_heights(points, true, &found)};
-	for (std::size_t i = 0; i < samples.size(); ++i)
-		if (found[i] != 0)
-			state.terrain[i] = heights[i];
-	profile_sample_model();
 	state.beds.assign(samples.size(), 0.0);
 	std::vector<char> bedless(samples.size(), 0);
 	std::vector<double> own;
@@ -1026,12 +1186,13 @@ void editor_mode::profile_resample()
 			if (bedless[i] != 0)
 				state.beds[i] = own[own.size() / 2];
 	}
+}
 
-	auto &context{state.context};
-	context = {};
-	context.length = state.route.length;
-	if (samples.empty())
-		return;
+// the switches on the route
+void editor_mode::profile_zone_switches()
+{
+	auto const &state{m_profile};
+	auto &context{m_profile.context};
 	std::optional<switch_store::record> open;
 	for (auto const &span : state.route.spans)
 	{
@@ -1052,46 +1213,84 @@ void editor_mode::profile_resample()
 			open.reset();
 		}
 	}
-	// where the rails of the route lie on timbers shared with another track, at a switch, a crossover, a crossing, the grade
-	// doesn't break nor does a vertical curve reach: the timbers carry both tracks in one plane
+}
+
+// where the rails of the route lie on timbers shared with another track, at a switch, a crossover, a crossing, the grade
+// doesn't break nor does a vertical curve reach: the timbers carry both tracks in one plane
+void editor_mode::profile_zone_timbers()
+{
+	auto const &state{m_profile};
+	auto &context{m_profile.context};
+	auto const before{context.switches.size()};
+	for (auto const &span : state.route.spans)
 	{
-		auto const before{context.switches.size()};
-		for (auto const &span : state.route.spans)
+		auto const length{span.track->eType == tt_Switch ? span.track->SwitchExtension->Segments[span.path]->GetLength() : span.track->Segment->GetLength()};
+		if (length < 1e-6)
+			continue;
+		auto const scale{(span.to - span.from) / length};
+		for (auto const &zone : track_sleepers::shared_zones(*span.track, span.path))
 		{
-			auto const length{span.track->eType == tt_Switch ? span.track->SwitchExtension->Segments[span.path]->GetLength() : span.track->Segment->GetLength()};
-			if (length < 1e-6)
-				continue;
-			auto const scale{(span.to - span.from) / length};
-			for (auto const &zone : track_sleepers::shared_zones(*span.track, span.path))
-			{
-				auto const a{span.forward ? span.from + zone.first * scale : span.to - zone.second * scale};
-				auto const b{span.forward ? span.from + zone.second * scale : span.to - zone.first * scale};
-				// the stretches of a switch on the route are its own zone already
-				auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
-				if (false == inside && b - a > 0.1)
-					context.switches.emplace_back(a, b, STR("shared timbers"));
-			}
+			auto const a{span.forward ? span.from + zone.first * scale : span.to - zone.second * scale};
+			auto const b{span.forward ? span.from + zone.second * scale : span.to - zone.first * scale};
+			// the stretches of a switch on the route are its own zone already
+			auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
+			if (false == inside && b - a > 0.1)
+				context.switches.emplace_back(a, b, STR("shared timbers"));
 		}
-		std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
 	}
+	std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
+}
+
+namespace
+{
+
+// a joined end on a switch inherits its height and grade from the switch, which lies in one plane
+std::string inherited_line(bool const Joined, TTrack const *adjoining, int const path, bool const entered, double const Elevation, double const Grade)
+{
+	if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
+		return std::string{};
+	auto const switchRecord{switch_store::named(*adjoining)};
+	auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
+	return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
+}
+
+} // namespace
+
+void editor_mode::profile_resample()
+{
+	auto &state{m_profile};
+	state.samples = editor_track::sample_route(state.route, 1.0);
+	auto const &samples{state.samples};
+	state.terrain.assign(samples.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector<glm::dvec3> points;
+	points.reserve(samples.size());
+	for (auto const &sample : samples)
+		points.push_back(sample.position);
+	std::vector<char> found;
+	auto const heights{ground_heights(points, true, &found)};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (found[i] != 0)
+			state.terrain[i] = heights[i];
+	profile_sample_model();
+	profile_resample_beds();
+
+	auto &context{state.context};
+	context = {};
+	context.length = state.route.length;
+	if (samples.empty())
+		return;
+	profile_zone_switches();
+	profile_zone_timbers();
 	context.start_elevation = samples.front().position.y;
 	context.end_elevation = samples.back().position.y;
 	TTrack *adjoining{nullptr};
 	int path{0};
 	bool entered{false};
-	// a joined end on a switch inherits its height and grade from the switch, which lies in one plane
-	auto const inherits = [&](bool const Joined, double const Elevation, double const Grade) {
-		if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
-			return std::string{};
-		auto const switchRecord{switch_store::named(*adjoining)};
-		auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
-		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
-	};
 	context.start_joined = editor_track::adjoining_grade(state.route, false, context.start_grade, &adjoining, &path, &entered);
-	state.start_inherits = inherits(context.start_joined, context.start_elevation, context.start_grade);
+	state.start_inherits = inherited_line(context.start_joined, adjoining, path, entered, context.start_elevation, context.start_grade);
 	adjoining = nullptr;
 	context.end_joined = editor_track::adjoining_grade(state.route, true, context.end_grade, &adjoining, &path, &entered);
-	state.end_inherits = inherits(context.end_joined, context.end_elevation, context.end_grade);
+	state.end_inherits = inherited_line(context.end_joined, adjoining, path, entered, context.end_elevation, context.end_grade);
 	profile_check();
 }
 
@@ -1224,14 +1423,12 @@ bool editor_mode::profile_own_bed(TTrack const &Track)
 	return Track.fTexHeight1 - Track.fTexHeightOffset > kNoBed;
 }
 
-std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<double, double>> const &Beds, double const Reach)
+namespace
 {
-	auto &state{m_profile};
-	auto &works{state.earthworks};
-	auto const &samples{state.samples};
-	if (samples.empty() || false == ensure_terrain())
-		return {0, 0};
-	auto const size{heightmap::chunk_size};
+
+// the chunks of the terrain within the reach of the samples of the route
+std::set<heightmap::chunk_key> chunks_along(std::vector<editor_track::route_sample> const &samples, double const Reach)
+{
 	std::set<heightmap::chunk_key> keys;
 	for (auto const &sample : samples)
 	{
@@ -1242,108 +1439,105 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 			for (auto z = low.second; z <= high.second; ++z)
 				keys.insert({x, z});
 	}
-	auto const cells{heightmap::cells_for(m_terrain_spacing)};
-	auto const cellsize{size / cells};
-	auto const side{static_cast<std::size_t>(cells) + 1};
-	int made{0};
-	int skipped{0};
-	for (auto const &key : keys)
-	{
-		if (m_streamer.exists(key))
-			continue;
-		auto const low{heightmap::chunk_corner(key)};
-		glm::dvec2 const middle{low + glm::dvec2{size * 0.5}};
-		std::vector<std::size_t> around;
-		for (std::size_t i = 0; i < samples.size(); ++i)
-			if (std::abs(samples[i].position.x - middle.x) <= size * 0.5 + Reach && std::abs(samples[i].position.z - middle.y) <= size * 0.5 + Reach)
-				around.push_back(i);
-		if (around.empty())
-			continue;
-		// where the scenery has its own ground, the chunk isn't made: the two would cover each other
-		std::vector<glm::dvec3> probes;
-		for (int iz = 1; iz < 10; ++iz)
-			for (int ix = 1; ix < 10; ++ix)
-				probes.emplace_back(low.x + ix * size / 10.0, profile::elevation(state.line, samples[around.front()].chainage), low.y + iz * size / 10.0);
-		std::vector<char> found;
-		ground_heights(probes, true, &found);
-		if (std::count(found.begin(), found.end(), 1) * 20 > static_cast<long>(probes.size()))
-		{
-			++skipped;
-			continue;
-		}
-		// the ground of the chunk: the ground under the nearest point of the route, or the formation there
-		std::vector<float> heights(side * side);
-		for (std::size_t iz = 0; iz < side; ++iz)
-			for (std::size_t ix = 0; ix < side; ++ix)
-			{
-				glm::dvec3 const point{low.x + static_cast<double>(ix) * cellsize, 0.0, low.y + static_cast<double>(iz) * cellsize};
-				auto best{around.front()};
-				auto distance{std::numeric_limits<double>::max()};
-				for (auto const i : around)
-				{
-					auto const d{plan_distance(point, samples[i].position)};
-					if (d < distance)
-					{
-						distance = d;
-						best = i;
-					}
-				}
-				heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
-			}
-		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
-			auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
-			auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
-			return heights[iz * side + ix];
-		})};
-		if (false == added)
-			continue;
-		works.generated.push_back(key);
-		++made;
-	}
-	return {made, skipped};
+	return keys;
 }
 
-void editor_mode::profile_shape_ground()
+// the sample nearest to the point in the plan, of those of the indices around
+std::size_t nearest_sample(std::vector<editor_track::route_sample> const &samples, std::vector<std::size_t> const &around, glm::dvec3 const &point)
+{
+	auto best{around.front()};
+	auto distance{std::numeric_limits<double>::max()};
+	for (auto const i : around)
+	{
+		auto const d{plan_distance(point, samples[i].position)};
+		if (d < distance)
+		{
+			distance = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+} // namespace
+
+// a chunk of the terrain made under the route, unless it's there already or the scenery has its own ground there; counted in made and
+// skipped
+void editor_mode::profile_generate_chunk(heightmap::chunk_key const &key, std::vector<std::pair<double, double>> const &Beds, double const Reach, int &made, int &skipped)
 {
 	auto &state{m_profile};
 	auto &works{state.earthworks};
 	auto const &samples{state.samples};
-	if (samples.size() < 2 || state.line.points.size() < 2)
+	auto const size{heightmap::chunk_size};
+	auto const cells{heightmap::cells_for(m_terrain_spacing)};
+	auto const cellsize{size / cells};
+	auto const side{static_cast<std::size_t>(cells) + 1};
+	if (m_streamer.exists(key))
 		return;
-	if (false == ensure_terrain())
+	auto const low{heightmap::chunk_corner(key)};
+	glm::dvec2 const middle{low + glm::dvec2{size * 0.5}};
+	std::vector<std::size_t> around;
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (std::abs(samples[i].position.x - middle.x) <= size * 0.5 + Reach && std::abs(samples[i].position.z - middle.y) <= size * 0.5 + Reach)
+			around.push_back(i);
+	if (around.empty())
+		return;
+	// where the scenery has its own ground, the chunk isn't made: the two would cover each other
+	std::vector<glm::dvec3> probes;
+	for (int iz = 1; iz < 10; ++iz)
+		for (int ix = 1; ix < 10; ++ix)
+			probes.emplace_back(low.x + ix * size / 10.0, profile::elevation(state.line, samples[around.front()].chainage), low.y + iz * size / 10.0);
+	std::vector<char> found;
+	ground_heights(probes, true, &found);
+	if (std::count(found.begin(), found.end(), 1) * 20 > static_cast<long>(probes.size()))
 	{
-		state.error = STR_C("The heightmap terrain can't be opened");
+		++skipped;
 		return;
 	}
-	auto const slope{std::max(0.1, works.slope)};
-	std::vector<std::pair<double, double>> beds(samples.size(), {works.depth, works.half_width});
-	if (works.from_ballast)
-		for (std::size_t i = 0; i < samples.size(); ++i)
-			if (samples[i].span < state.route.spans.size())
-				if (auto const *track{state.route.spans[samples[i].span].track}; track != nullptr)
-					beds[i] = profile_ballast(*track);
-	double widest{0.0};
-	for (auto const &bed : beds)
-		widest = std::max(widest, bed.second);
-	auto const reach{widest + works.reach};
-	works.generated.clear();
-	auto const generated{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
+	// the ground of the chunk: the ground under the nearest point of the route, or the formation there
+	std::vector<float> heights(side * side);
+	for (std::size_t iz = 0; iz < side; ++iz)
+		for (std::size_t ix = 0; ix < side; ++ix)
+		{
+			glm::dvec3 const point{low.x + static_cast<double>(ix) * cellsize, 0.0, low.y + static_cast<double>(iz) * cellsize};
+			auto const best{nearest_sample(samples, around, point)};
+			heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
+		}
+	auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
+		auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
+		auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
+		return heights[iz * side + ix];
+	})};
+	if (false == added)
+		return;
+	works.generated.push_back(key);
+	++made;
+}
 
-	// the shaping is a modifier of the terrain: the formation along the axis of the route, followed by the ground
-	// around it. shaped again, the route replaces its modifier, and the terrain follows the new grade line
-	heightmap::modifier modifier;
-	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
-	modifier.name = "route " + name(state.from) + " - " + name(state.to);
-	modifier.slope = slope;
-	modifier.reach = works.reach;
-	modifier.rounding = std::max(0.0, works.rounding);
-	std::vector<heightmap::corridor_point> points;
-	points.reserve(samples.size());
-	for (std::size_t i = 0; i < samples.size(); ++i)
-		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
-	// the points the line between their neighbours passes within a few millimetres of are left out
+std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<double, double>> const &Beds, double const Reach)
+{
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	if (samples.empty() || false == ensure_terrain())
+		return {0, 0};
+	auto const keys{chunks_along(samples, Reach)};
+	int made{0};
+	int skipped{0};
+	for (auto const &key : keys)
+	{
+		profile_generate_chunk(key, Beds, Reach, made, skipped);
+	}
+	return {made, skipped};
+}
+
+namespace
+{
+
+// the points the line between their neighbours passes within a few millimetres of are left out
+void add_bends(std::vector<heightmap::corridor_point> const &points, std::vector<heightmap::corridor_point> &kept)
+{
 	double constexpr tolerance{0.005};
-	modifier.points.push_back(points.front());
+	kept.push_back(points.front());
 	std::size_t anchor{0};
 	for (std::size_t next = 2; next < points.size(); ++next)
 	{
@@ -1363,10 +1557,61 @@ void editor_mode::profile_shape_ground()
 		if (false == straight)
 		{
 			anchor = next - 1;
-			modifier.points.push_back(points[anchor]);
+			kept.push_back(points[anchor]);
 		}
 	}
-	modifier.points.push_back(points.back());
+	kept.push_back(points.back());
+}
+
+} // namespace
+
+// the formation at the samples of the route by the ballast of its paths: how deep under the grade line it lies, and half its width
+void editor_mode::profile_ballast_formations(std::vector<std::pair<double, double>> &beds) const
+{
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (samples[i].span < state.route.spans.size())
+			if (auto const *track{state.route.spans[samples[i].span].track}; track != nullptr)
+				beds[i] = profile_ballast(*track);
+}
+
+void editor_mode::profile_shape_ground()
+{
+	auto &state{m_profile};
+	auto &works{state.earthworks};
+	auto const &samples{state.samples};
+	if (samples.size() < 2 || state.line.points.size() < 2)
+		return;
+	if (false == ensure_terrain())
+	{
+		state.error = STR_C("The heightmap terrain can't be opened");
+		return;
+	}
+	auto const slope{std::max(0.1, works.slope)};
+	std::vector<std::pair<double, double>> beds(samples.size(), {works.depth, works.half_width});
+	if (works.from_ballast)
+		profile_ballast_formations(beds);
+	double widest{0.0};
+	for (auto const &bed : beds)
+		widest = std::max(widest, bed.second);
+	auto const reach{widest + works.reach};
+	works.generated.clear();
+	auto const generated{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
+
+	// the shaping is a modifier of the terrain: the formation along the axis of the route, followed by the ground
+	// around it. shaped again, the route replaces its modifier, and the terrain follows the new grade line
+	heightmap::modifier modifier;
+	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
+	modifier.name = "route " + name(state.from) + " - " + name(state.to);
+	modifier.slope = slope;
+	modifier.reach = works.reach;
+	modifier.rounding = std::max(0.0, works.rounding);
+	std::vector<heightmap::corridor_point> points;
+	points.reserve(samples.size());
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
+	add_bends(points, modifier.points);
 
 	double fill{0.0};
 	double cut{0.0};
@@ -1414,45 +1659,41 @@ void editor_mode::profile_restore_ground()
 	state.status = restored > 0 ? STR_C("The terrain is back as it was before the shaping") : STR_C("The shaping of the terrain is gone already");
 }
 
-void editor_mode::render_terrain_conversion()
+void editor_mode::render_conversion_offer()
 {
 	auto &conversion{m_ground_conversion};
-	ImGui::PushID("ground_conversion");
-	if (false == conversion.open)
+	if (ImGui::Button(STR_C("Convert the terrain files to heightmap terrain...")))
 	{
-		if (ImGui::Button(STR_C("Convert the terrain files to heightmap terrain...")))
-		{
-			conversion.open = true;
-			load_ground_files();
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Replaces the triangles of the terrain files of the scenery (terrain directive, .txtf/.btf) with heightmap terrain\n"
-			                              "of the same shape, painted with their materials; the files lose these triangles on save"));
-		if (false == conversion.status.empty())
-			ImGui::TextWrapped("%s", conversion.status.c_str());
-		ImGui::PopID();
-		return;
+		conversion.open = true;
+		load_ground_files();
 	}
-	if (conversion.files.empty())
-		ImGui::TextWrapped("%s", STR_C("The scenery has no terrain files: no terrain directive names a .txtf or .btf file"));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Replaces the triangles of the terrain files of the scenery (terrain directive, .txtf/.btf) with heightmap terrain\n"
+		                              "of the same shape, painted with their materials; the files lose these triangles on save"));
+	if (false == conversion.status.empty())
+		ImGui::TextWrapped("%s", conversion.status.c_str());
+}
+
+void editor_mode::render_ground_file(std::size_t const index)
+{
+	auto &source{m_ground_conversion.files[index]};
+	ImGui::PushID(static_cast<int>(index));
+	ImGui::BeginDisabled(false == source.good);
+	ImGui::Checkbox(source.file.c_str(), &source.chosen);
+	ImGui::EndDisabled();
+	item_tooltip("Converts the triangles of this file; a file which couldn't be read can't be chosen");
+	ImGui::SameLine();
+	if (source.good)
+		ImGui::TextDisabled(source.text ? STR_C("(text, %zu triangles)") : STR_C("(binary, %zu triangles)"), source.count);
 	else
-		ImGui::TextUnformatted(STR_C("Terrain files of the scenery:"));
-	for (std::size_t index = 0; index < conversion.files.size(); ++index)
-	{
-		auto &source{conversion.files[index]};
-		ImGui::PushID(static_cast<int>(index));
-		ImGui::BeginDisabled(false == source.good);
-		ImGui::Checkbox(source.file.c_str(), &source.chosen);
-		ImGui::EndDisabled();
-		item_tooltip("Converts the triangles of this file; a file which couldn't be read can't be chosen");
-		ImGui::SameLine();
-		if (source.good)
-			ImGui::TextDisabled(source.text ? STR_C("(text, %zu triangles)") : STR_C("(binary, %zu triangles)"), source.count);
-		else
-			ImGui::TextDisabled("(%s)", source.message.c_str());
-		ImGui::PopID();
-	}
-	// the materials of the chosen files
+		ImGui::TextDisabled("(%s)", source.message.c_str());
+	ImGui::PopID();
+}
+
+// the materials of the chosen files
+void editor_mode::render_ground_materials()
+{
+	auto &conversion{m_ground_conversion};
 	std::vector<std::size_t> counts(conversion.names.size(), 0);
 	for (auto const &source : conversion.files)
 		if (source.good && source.chosen)
@@ -1476,6 +1717,27 @@ void editor_mode::render_terrain_conversion()
 		item_tooltip("The triangles of this material are the ground and become heightmap terrain; the others stay in the files as they are");
 		ImGui::PopID();
 	}
+}
+
+void editor_mode::render_terrain_conversion()
+{
+	auto &conversion{m_ground_conversion};
+	ImGui::PushID("ground_conversion");
+	if (false == conversion.open)
+	{
+		render_conversion_offer();
+		ImGui::PopID();
+		return;
+	}
+	if (conversion.files.empty())
+		ImGui::TextWrapped("%s", STR_C("The scenery has no terrain files: no terrain directive names a .txtf or .btf file"));
+	else
+		ImGui::TextUnformatted(STR_C("Terrain files of the scenery:"));
+	for (std::size_t index = 0; index < conversion.files.size(); ++index)
+	{
+		render_ground_file(index);
+	}
+	render_ground_materials();
 	ImGui::TextWrapped("%s", STR_C("The chunks are painted with the materials of the triangles, up to 8 of them per chunk, added to the palette of the terrain. "
 	                               "Until saved, loading the scenery again takes it all back."));
 	auto const ready{std::any_of(conversion.files.begin(), conversion.files.end(), [](auto const &Source) { return Source.good && Source.chosen; }) && false == conversion.chosen.empty()};
@@ -1499,6 +1761,39 @@ void editor_mode::render_terrain_conversion()
 		conversion.materials = {};
 	}
 	ImGui::PopID();
+}
+
+// the terrain shaped to the grade line and taken back
+void editor_mode::render_profile_shaping()
+{
+	auto const &state{m_profile};
+	auto const &works{state.earthworks};
+	if (has_errors(state.issues))
+		ImGui::TextDisabled("%s", STR_C("Correct the errors of the grade line first"));
+	else
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
+		if (ImGui::Button(STR_C("Shape the terrain"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f)))
+			profile_shape_ground();
+		item_tooltip("Makes the formation and the slopes along the route in the heightmap terrain.\nThey're kept as a modifier of the terrain, which follows the grade line when you shape it again; the triangles and models of the scenery stay as they are");
+		ImGui::PopStyleColor(2);
+	}
+	if (false == works.modifier.empty() || false == works.generated.empty())
+	{
+		if (ImGui::Button(STR_C("Restore the terrain"), ImVec2(-FLT_MIN, 0.0f)))
+			profile_restore_ground();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Removes the modifier of the route, and takes away the terrain the shaping made"));
+	}
+	if (m_streamer.active())
+	{
+		// the terrain tools take the tool options window over, the profile stays open under them
+		if (ImGui::Button(STR_C("Sculpting...")))
+			terrain_workspace(true);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Opens the terrain tools: raising, lowering and smoothing with a brush"));
+	}
 }
 
 void editor_mode::render_profile_earthworks()
@@ -1563,32 +1858,7 @@ void editor_mode::render_profile_earthworks()
 	works.half_width = std::clamp(works.half_width, 0.5, 30.0);
 	works.slope = std::clamp(works.slope, 0.1, 10.0);
 	works.reach = std::clamp(works.reach, 1.0, 200.0);
-	if (has_errors(state.issues))
-		ImGui::TextDisabled("%s", STR_C("Correct the errors of the grade line first"));
-	else
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
-		if (ImGui::Button(STR_C("Shape the terrain"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f)))
-			profile_shape_ground();
-		item_tooltip("Makes the formation and the slopes along the route in the heightmap terrain.\nThey're kept as a modifier of the terrain, which follows the grade line when you shape it again; the triangles and models of the scenery stay as they are");
-		ImGui::PopStyleColor(2);
-	}
-	if (false == works.modifier.empty() || false == works.generated.empty())
-	{
-		if (ImGui::Button(STR_C("Restore the terrain"), ImVec2(-FLT_MIN, 0.0f)))
-			profile_restore_ground();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Removes the modifier of the route, and takes away the terrain the shaping made"));
-	}
-	if (m_streamer.active())
-	{
-		// the terrain tools take the tool options window over, the profile stays open under them
-		if (ImGui::Button(STR_C("Sculpting...")))
-			terrain_workspace(true);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Opens the terrain tools: raising, lowering and smoothing with a brush"));
-	}
+	render_profile_shaping();
 	ImGui::TreePop();
 }
 
@@ -1737,6 +2007,77 @@ void editor_mode::profile_frame_view()
 	fly_to(centre - right * (shift.x * pixel) + above * (shift.y * pixel), look, distance, 0.35);
 }
 
+namespace
+{
+
+// the bridges with their ends brought to the joints of the paths and the cuts near them
+std::vector<profile::departure> snapped_bridges(std::vector<profile::departure> const &Bridges, std::vector<double> const &cuts, std::vector<double> const &ends)
+{
+	double constexpr kBridgeSnap{1.0}; // m
+	auto joints{cuts};
+	joints.insert(joints.end(), ends.begin(), ends.end());
+	auto bridges{Bridges};
+	for (auto &bridge : bridges)
+		for (auto *end : {&bridge.from, &bridge.to})
+			if (auto const nearest{std::min_element(joints.begin(), joints.end(), [&](double const A, double const B) { return std::abs(A - *end) < std::abs(B - *end); })};
+			    nearest != joints.end() && std::abs(*nearest - *end) <= kBridgeSnap)
+				*end = *nearest;
+	return bridges;
+}
+
+// the paths of the route over the bridges set to their environment; returns how many
+std::size_t mark_bridged(editor_track::route const &route, std::vector<profile::departure> const &bridges)
+{
+	double constexpr kBridgeEnd{0.5}; // m
+	std::size_t bridged{0};
+	for (auto const &span : route.spans)
+		if (span.track->eEnvironment != e_bridge && span.track->eEnvironment != e_tunnel
+		    && std::any_of(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
+		{
+			span.track->eEnvironment = e_bridge;
+			++bridged;
+		}
+	return bridged;
+}
+
+} // namespace
+
+// what the grade line applied did to the paths, for the status
+void editor_mode::profile_tell_applied(std::vector<editor_track::height_gap> const &gaps, std::size_t const changed, std::size_t const added, std::size_t const bridged)
+{
+	auto &state{m_profile};
+	state.status = format(STR_P("Grade line applied: %zu path changed, %zu added, largest departure %.3f m", "Grade line applied: %zu paths changed, %zu added, largest departure %.3f m", changed), changed, added, state.departure);
+	if (false == scene::Layers.empty())
+		state.status += STR_C("\nThe paths and the design (//$p lines) go to the scenery files on save");
+	if (bridged > 0)
+		state.status += format(STR_P("\nOver a bridge or a viaduct: %zu path", "\nOver a bridge or a viaduct: %zu paths", bridged), bridged);
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const closed{std::ranges::count_if(gaps, [](auto const &Gap) { return Gap.closed; })};
+	if (closed > 0)
+		state.status += STR_C("\nPaths off the route brought to its height:");
+	for (auto const &gap : gaps)
+		if (gap.closed)
+			state.status += format(STR_C("\n  %s at %s: %+.3f m"), name(gap.neighbour).c_str(), name(gap.track).c_str(), -gap.gap);
+	if (closed < static_cast<long>(gaps.size()))
+		state.status += STR_C("\nSwitch ends off the adjoining paths, which can't be changed here:");
+	for (auto const &gap : gaps)
+		if (false == gap.closed)
+			state.status += format("\n  %s -> %s: %+.3f m", name(gap.track).c_str(), name(gap.neighbour).c_str(), gap.gap);
+}
+
+// the tracks across the crossovers and those sharing the grade line gone with the route; before: the samples of it before the change
+void editor_mode::profile_follow_beside(std::vector<editor_track::route_sample> const &before)
+{
+	auto &state{m_profile};
+	// the tracks on the other side of the crossovers of the route go up and down with it
+	auto const followed{follow_crossovers(before)};
+	if (followed > 0)
+		state.status += format(STR_C("\nThe tracks across %zu crossover(s) followed the change"), followed);
+	// a line fitted to the terrain model goes by itself: the ones sharing its grade line are worked out after them all
+	if (auto const beside{state.fitting ? std::size_t{0} : grade_line_follow(before)}; beside > 0)
+		state.status += format(STR_P("\nThe common grade line: %zu track beside went with the route", "\nThe common grade line: %zu tracks beside went with the route", beside), beside);
+}
+
 void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departure> const &Bridges, double const Fewest)
 {
 	auto &state{m_profile};
@@ -1778,38 +2119,22 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 			double constexpr kNoChange{0.001}; // m
 			return std::abs(changed_at(Cut - kCutNear)) < kNoChange && std::abs(changed_at(Cut + kCutNear)) < kNoChange;
 		});
-	auto const height_at = [&](double const Chainage) { return edit_only ? editor_track::sampled_elevation(before, Chainage) + changed_at(Chainage) : profile::elevation(line, Chainage); };
-	auto const grade_at = [&](double const Chainage) { return edit_only ? editor_track::sampled_grade(before, Chainage) + profile::grade(line, Chainage) - profile::grade(read_line, Chainage) : profile::grade(line, Chainage); };
+	auto const height_at = [&before, &line, &changed_at, edit_only](double const Chainage) { return edit_only ? editor_track::sampled_elevation(before, Chainage) + changed_at(Chainage) : profile::elevation(line, Chainage); };
+	auto const grade_at = [&before, &line, &read_line, edit_only](double const Chainage) { return edit_only ? editor_track::sampled_grade(before, Chainage) + profile::grade(line, Chainage) - profile::grade(read_line, Chainage) : profile::grade(line, Chainage); };
 	// the paths are cut only at the breaks they can't go over keeping to the line within a hair: one cut there, by a joint, or by
 	// another cut, would leave a sliver of a track, the line applied again leaving more of them by the first, the ballast mapped
 	// on each from its start. A path just laid keeps to it as closely as Fewest
 	double constexpr kFollow{0.002}; // m
 	cuts = profile::fewest_breaks(cuts, ends, Fewest > 0.0 ? Fewest : kFollow, height_at, grade_at);
 	// a bridge ends at a joint or a break of the line by its abutment rather than leave a sliver of a path there
-	double constexpr kBridgeSnap{1.0}; // m
-	auto joints{cuts};
-	joints.insert(joints.end(), ends.begin(), ends.end());
-	auto bridges{Bridges};
-	for (auto &bridge : bridges)
-		for (auto *end : {&bridge.from, &bridge.to})
-			if (auto const nearest{std::min_element(joints.begin(), joints.end(), [&](double const A, double const B) { return std::abs(A - *end) < std::abs(B - *end); })};
-			    nearest != joints.end() && std::abs(*nearest - *end) <= kBridgeSnap)
-				*end = *nearest;
+	auto const bridges{snapped_bridges(Bridges, cuts, ends)};
 	for (auto const &bridge : bridges)
 		cuts.insert(cuts.end(), {bridge.from, bridge.to});
 	std::ranges::sort(cuts);
 	auto const gaps{editor_track::apply_profile(
 	    state.route, height_at, grade_at, cuts, states, created)};
 	// the paths over a bridge sound and light as on one, and get no formation; within what a cut too near an end leaves on
-	double constexpr kBridgeEnd{0.5}; // m
-	std::size_t bridged{0};
-	for (auto const &span : state.route.spans)
-		if (span.track->eEnvironment != e_bridge && span.track->eEnvironment != e_tunnel
-		    && std::any_of(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
-		{
-			span.track->eEnvironment = e_bridge;
-			++bridged;
-		}
+	auto const bridged{mark_bridged(state.route, bridges)};
 	auto const changed{states.size()};
 	auto const added{created.size()};
 	state.created = created;
@@ -1834,41 +2159,16 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.to = state.route.spans.back().track;
 	profile_resample();
 	profile_store();
-	state.status = format(STR_P("Grade line applied: %zu path changed, %zu added, largest departure %.3f m", "Grade line applied: %zu paths changed, %zu added, largest departure %.3f m", changed), changed, added, state.departure);
-	if (false == scene::Layers.empty())
-		state.status += STR_C("\nThe paths and the design (//$p lines) go to the scenery files on save");
-	if (bridged > 0)
-		state.status += format(STR_P("\nOver a bridge or a viaduct: %zu path", "\nOver a bridge or a viaduct: %zu paths", bridged), bridged);
-	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const closed{std::ranges::count_if(gaps, [](auto const &Gap) { return Gap.closed; })};
-	if (closed > 0)
-		state.status += STR_C("\nPaths off the route brought to its height:");
-	for (auto const &gap : gaps)
-		if (gap.closed)
-			state.status += format(STR_C("\n  %s at %s: %+.3f m"), name(gap.neighbour).c_str(), name(gap.track).c_str(), -gap.gap);
-	if (closed < static_cast<long>(gaps.size()))
-		state.status += STR_C("\nSwitch ends off the adjoining paths, which can't be changed here:");
-	for (auto const &gap : gaps)
-		if (false == gap.closed)
-			state.status += format("\n  %s -> %s: %+.3f m", name(gap.track).c_str(), name(gap.neighbour).c_str(), gap.gap);
-	// the tracks on the other side of the crossovers of the route go up and down with it
-	auto const followed{follow_crossovers(before)};
-	if (followed > 0)
-		state.status += format(STR_C("\nThe tracks across %zu crossover(s) followed the change"), followed);
-	// a line fitted to the terrain model goes by itself: the ones sharing its grade line are worked out after them all
-	if (auto const beside{state.fitting ? std::size_t{0} : grade_line_follow(before)}; beside > 0)
-		state.status += format(STR_P("\nThe common grade line: %zu track beside went with the route", "\nThe common grade line: %zu tracks beside went with the route", beside), beside);
+	profile_tell_applied(gaps, changed, added, bridged);
+	profile_follow_beside(before);
 	if (Terrain)
 		profile_follow_terrain(static_cast<std::size_t>(m_track_edits - edits));
 	WriteLog("Editor: vertical profile - " + state.status, logtype::generic);
 }
 
-void editor_mode::profile_follow_terrain(std::size_t const Edits)
+// the tracks changed by the last Edits steps of the history which changed tracks
+std::vector<TTrack *> editor_mode::profile_tracks_changed(std::size_t const Edits) const
 {
-	auto &state{m_profile};
-	// the heightmap terrain the scenery has; the ground of a scenery without it stays as it is
-	if (false == m_streamer.active() || Edits == 0)
-		return;
 	std::vector<TTrack *> tracks;
 	std::size_t found{0};
 	for (auto step{m_history.rbegin()}; step != m_history.rend() && found < Edits; ++step)
@@ -1884,6 +2184,16 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	std::erase(tracks, nullptr);
 	std::ranges::sort(tracks);
 	tracks.erase(std::ranges::unique(tracks).begin(), tracks.end());
+	return tracks;
+}
+
+void editor_mode::profile_follow_terrain(std::size_t const Edits)
+{
+	auto &state{m_profile};
+	// the heightmap terrain the scenery has; the ground of a scenery without it stays as it is
+	if (false == m_streamer.active() || Edits == 0)
+		return;
+	auto const tracks{profile_tracks_changed(Edits)};
 	if (tracks.empty())
 		return;
 	// the route shaped by the earthworks of the profile keeps its modifier, shaped again to the new grade line; the tracks
@@ -1891,7 +2201,7 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
 	auto const route{"route " + name(state.from) + " - " + name(state.to)};
 	auto const &modifiers{m_streamer.modifiers()};
-	auto const has = [&](std::string const &Name) { return std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
+	auto const has = [&modifiers](std::string const &Name) { return std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
 	auto const shaped{has(route) || (false == state.earthworks.modifier.empty() && has(state.earthworks.modifier))};
 	auto const own{std::ranges::any_of(tracks, [&](TTrack const *Track) {
 		return false == Track->name().empty() && std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == "nmt " + Track->name() || Modifier.name.starts_with("nmt " + Track->name() + " "); });
@@ -1992,6 +2302,48 @@ void editor_mode::render_profile_body()
 	render_profile_earthworks();
 }
 
+// the tabs beside the plot: the point selected, all of them, the remarks
+void editor_mode::render_profile_tabs()
+{
+	auto &state{m_profile};
+	if (ImGui::BeginTabBar("##profiletabs"))
+	{
+		// a click on a point in the plot brings its tab forward, a click on the state of the grade line the remarks
+		bool const picked{state.selected >= 0 && state.selected != state.shown};
+		state.shown = state.selected;
+		bool const point_tab{ImGui::BeginTabItem(STR_C("Point"), nullptr, picked ? ImGuiTabItemFlags_SetSelected : 0)};
+		item_tooltip("The point of the grade line selected in the plot: its place, height, grades and vertical curve");
+		if (point_tab)
+		{
+			render_profile_point();
+			ImGui::EndTabItem();
+		}
+		bool const points_tab{ImGui::BeginTabItem(format("%s (%zu)###profilepoints", STR_C("Points"), state.line.points.size()).c_str())};
+		item_tooltip("All the points of the grade line; a click selects one");
+		if (points_tab)
+		{
+			ImGui::BeginChild("##profilepointlist");
+			render_profile_points();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		bool const errors{has_errors(state.issues)};
+		if (false == state.issues.empty())
+			ImGui::PushStyleColor(ImGuiCol_Text, errors ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
+		bool const remarks{ImGui::BeginTabItem(format("%s (%zu)###profileremarks", STR_C("Remarks"), state.issues.size()).c_str(), nullptr, state.show_remarks ? ImGuiTabItemFlags_SetSelected : 0)};
+		item_tooltip("What of the grade line is beyond the limits: the errors in red, the warnings in yellow");
+		state.show_remarks = false;
+		if (false == state.issues.empty())
+			ImGui::PopStyleColor();
+		if (remarks)
+		{
+			render_profile_issues();
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+}
+
 void editor_mode::render_profile_strip()
 {
 	profile_follow_edits();
@@ -2030,42 +2382,7 @@ void editor_mode::render_profile_strip()
 			ImGui::EndChild();
 			ImGui::SameLine();
 			ImGui::BeginChild("##profileside", ImVec2(0.0f, 0.0f), false);
-			if (ImGui::BeginTabBar("##profiletabs"))
-			{
-				// a click on a point in the plot brings its tab forward, a click on the state of the grade line the remarks
-				bool const picked{state.selected >= 0 && state.selected != state.shown};
-				state.shown = state.selected;
-				bool const point_tab{ImGui::BeginTabItem(STR_C("Point"), nullptr, picked ? ImGuiTabItemFlags_SetSelected : 0)};
-				item_tooltip("The point of the grade line selected in the plot: its place, height, grades and vertical curve");
-				if (point_tab)
-				{
-					render_profile_point();
-					ImGui::EndTabItem();
-				}
-				bool const points_tab{ImGui::BeginTabItem(format("%s (%zu)###profilepoints", STR_C("Points"), state.line.points.size()).c_str())};
-				item_tooltip("All the points of the grade line; a click selects one");
-				if (points_tab)
-				{
-					ImGui::BeginChild("##profilepointlist");
-					render_profile_points();
-					ImGui::EndChild();
-					ImGui::EndTabItem();
-				}
-				bool const errors{has_errors(state.issues)};
-				if (false == state.issues.empty())
-					ImGui::PushStyleColor(ImGuiCol_Text, errors ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
-				bool const remarks{ImGui::BeginTabItem(format("%s (%zu)###profileremarks", STR_C("Remarks"), state.issues.size()).c_str(), nullptr, state.show_remarks ? ImGuiTabItemFlags_SetSelected : 0)};
-				item_tooltip("What of the grade line is beyond the limits: the errors in red, the warnings in yellow");
-				state.show_remarks = false;
-				if (false == state.issues.empty())
-					ImGui::PopStyleColor();
-				if (remarks)
-				{
-					render_profile_issues();
-					ImGui::EndTabItem();
-				}
-				ImGui::EndTabBar();
-			}
+			render_profile_tabs();
 			ImGui::EndChild();
 		}
 	}
@@ -2224,6 +2541,27 @@ void editor_mode::render_profile_source()
 	}
 }
 
+// how many errors and warnings the grade line has, and how far it's from the track
+void editor_mode::render_profile_findings() const
+{
+	auto const &state{m_profile};
+	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
+	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
+	ImGui::PushTextWrapPos(0.0f);
+	auto const good{IM_COL32(100, 230, 100, 255)};
+	ImGui::BeginGroup();
+	metric_tiles({{format("%d", static_cast<int>(errors)), STR_C("errors"), errors > 0 ? IM_COL32(255, 100, 80, 255) : good},
+	              {format("%d", static_cast<int>(warnings)), STR_C("warnings"), warnings > 0 ? IM_COL32(255, 200, 80, 255) : good},
+	              {format("%.3f m", state.departure), STR_C("off the track"), ImGui::GetColorU32(ImGuiCol_Text)}});
+	ImGui::EndGroup();
+	item_tooltip("From the track, To the ground and Apply to the scenery are over the plot of the strip");
+	if (errors + warnings > 0)
+		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
+	else
+		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+	ImGui::PopTextWrapPos();
+}
+
 bool editor_mode::render_profile_parameters()
 {
 	auto &state{m_profile};
@@ -2302,21 +2640,7 @@ bool editor_mode::render_profile_parameters()
 		ImGui::TextDisabled(STR_C("Required R for %.0f km/h: %.0f m"), line.speed, profile::required_radius(line));
 		ImGui::TreePop();
 	}
-	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
-	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
-	ImGui::PushTextWrapPos(0.0f);
-	auto const good{IM_COL32(100, 230, 100, 255)};
-	ImGui::BeginGroup();
-	metric_tiles({{format("%d", static_cast<int>(errors)), STR_C("errors"), errors > 0 ? IM_COL32(255, 100, 80, 255) : good},
-	              {format("%d", static_cast<int>(warnings)), STR_C("warnings"), warnings > 0 ? IM_COL32(255, 200, 80, 255) : good},
-	              {format("%.3f m", state.departure), STR_C("off the track"), ImGui::GetColorU32(ImGuiCol_Text)}});
-	ImGui::EndGroup();
-	item_tooltip("From the track, To the ground and Apply to the scenery are over the plot of the strip");
-	if (errors + warnings > 0)
-		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
-	else
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
-	ImGui::PopTextWrapPos();
+	render_profile_findings();
 	return changed;
 }
 
@@ -2352,124 +2676,185 @@ void editor_mode::render_profile_issues()
 	ImGui::EndChild();
 }
 
+namespace
+{
+
+bool drag_point_field(char const *Label, double &Value, float const Speed, char const *Format)
+{
+	field_row(Label);
+	ImGui::PushID(Label);
+	auto const edited{ImGui::DragScalar("##value", ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
+	ImGui::PopID();
+	return edited;
+}
+
+char const *bend_kind(double const Change)
+{
+	return Change > 0.0 ? STR_C("sag") : STR_C("crest");
+}
+
+} // namespace
+
+// the fields of the point selected
+struct editor_mode::profile_point_fields
+{
+	profile_state &state;
+	int const index;
+	std::vector<profile::pvi> &points{state.line.points};
+	profile::pvi &point{points[index]};
+	int const count{static_cast<int>(points.size())};
+	bool const end{index == 0 || index == count - 1};
+	bool const locked{end_locked(state.line, state.context, index)};
+	bool changed{false};
+
+	void render();
+	void place();
+	void grades();
+	void radius();
+	void radius_tooltip() const;
+	void add_after();
+};
+
+void editor_mode::profile_point_fields::render()
+{
+	ImGui::Text(STR_C("Point %d"), index + 1);
+	ImGui::SameLine();
+	ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), locked ? STR_C(", joined to the adjoining track") : end ? STR_C(", end of the route") : "");
+	if (begin_fields("##profilepoint", 0.45f))
+	{
+		place();
+		grades();
+		if (false == end)
+			radius();
+		ImGui::EndTable();
+	}
+}
+
+// the chainage and the elevation
+void editor_mode::profile_point_fields::place()
+{
+	if (auto chainage{point.chainage + state.origin}; false == end && drag_point_field("Chainage (m)", chainage, 0.5f, "%.2f"))
+	{
+		point.chainage = std::clamp(chainage - state.origin, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
+		changed = true;
+	}
+	if (false == end)
+		item_tooltip("Where along the route the point lies, in m; it stays at least 0.5 m from the points beside it");
+	if (locked)
+	{
+		field_row("Elevation (m)");
+		ImGui::Text("%.3f", point.elevation);
+	}
+	else
+	{
+		changed |= drag_point_field("Elevation (m)", point.elevation, 0.01f, "%.3f");
+		item_tooltip("The height of the grade line at this point, in m");
+	}
+}
+
+// the grades before and after
+void editor_mode::profile_point_fields::grades()
+{
+	if (index > 0 && false == locked)
+	{
+		if (auto grade{profile::grade_after(state.line, index - 1) * 1000.0}; drag_point_field("Grade before (per mille)", grade, 0.05f, "%+.2f"))
+		{
+			point.elevation = points[index - 1].elevation + grade / 1000.0 * (point.chainage - points[index - 1].chainage);
+			changed = true;
+		}
+		item_tooltip("The grade from the point before up to this one, in per mille; changed, this point goes up or down");
+	}
+	if (index + 1 < count)
+	{
+		if (auto grade{profile::grade_after(state.line, index) * 1000.0}; drag_point_field("Grade after (per mille)", grade, 0.05f, "%+.2f"))
+		{
+			points[index + 1].elevation = point.elevation + grade / 1000.0 * (points[index + 1].chainage - point.chainage);
+			changed = true;
+		}
+		item_tooltip("The grade from this point to the next one, in per mille; changed, the next point goes up or down");
+	}
+}
+
+void editor_mode::profile_point_fields::radius_tooltip() const
+{
+	auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
+	auto const tangent{point.radius * std::abs(change) / 2000.0};
+	auto text{std::string{STR_C("The radius of the vertical curve which rounds off the break of the grade here")} + "\n" + format(STR_C("Change of grade %+.2f per mille, %s"), change, bend_kind(change))};
+	if (point.radius > 0.0)
+		text += "\n" + format(STR_C("Tangent T %.2f m, sagitta f %.3f m"), tangent, tangent * tangent / (2.0 * point.radius));
+	ImGui::SetTooltip("%s", text.c_str());
+}
+
+void editor_mode::profile_point_fields::radius()
+{
+	field_row("Vertical curve R (m)");
+	auto const box{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(STR_C("auto")).x};
+	ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - box - ImGui::GetStyle().ItemSpacing.x));
+	if (ImGui::DragScalar("##pointradius", ImGuiDataType_Double, &point.radius, 10.0f, nullptr, nullptr, "%.0f"))
+	{
+		point.automatic = false;
+		changed = true;
+	}
+	if (ImGui::IsItemHovered())
+		radius_tooltip();
+	point.radius = std::max(0.0, point.radius);
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("auto"), &point.automatic);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("R follows the limits: the required radius where the change of grade needs a curve; 0: no curve"));
+}
+
+// a point halfway to the next one
+void editor_mode::profile_point_fields::add_after()
+{
+	if (index + 1 < count && ImGui::Button(STR_C("Add a point after")))
+	{
+		profile::pvi inserted;
+		inserted.chainage = (point.chainage + points[index + 1].chainage) * 0.5;
+		inserted.elevation = (point.elevation + points[index + 1].elevation) * 0.5;
+		points.insert(points.begin() + index + 1, inserted);
+		state.selected = index + 1;
+		changed = true;
+	}
+	if (index + 1 < count)
+		item_tooltip("Adds a point halfway between this one and the next");
+}
+
+// the joint with the adjoining track, which the tool places itself
+void editor_mode::render_profile_joint() const
+{
+	auto const &state{m_profile};
+	auto const &points{state.line.points};
+	auto const index{state.selected};
+	auto const &point{points[index]};
+	auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
+	ImGui::Text(STR_C("Point %d: joint with the adjoining track"), index + 1);
+	ImGui::Text(STR_C("km %s   H %.3f m   R %.0f m"), profile::format_chainage(point.chainage + state.origin).c_str(), point.elevation, point.radius);
+	ImGui::Text(STR_C("Grade %+.2f -> %+.2f per mille (%s)"), profile::grade_after(state.line, index - 1) * 1000.0, profile::grade_after(state.line, index) * 1000.0, bend_kind(change));
+	ImGui::TextWrapped("%s", STR_C("Placed automatically, moves with the neighbouring point; untick the joining in the tool options to edit the end freely"));
+}
+
 void editor_mode::render_profile_point()
 {
 	auto &state{m_profile};
-	auto &points{state.line.points};
-	bool changed{false};
-	auto const count{static_cast<int>(points.size())};
-	if (state.selected >= count)
+	auto const &points{state.line.points};
+	if (auto const count{static_cast<int>(points.size())}; state.selected >= count)
 		state.selected = -1;
-	auto const drag = [](char const *Label, double &Value, float const Speed, char const *Format) {
-		field_row(Label);
-		ImGui::PushID(Label);
-		auto const edited{ImGui::DragScalar("##value", ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
-		ImGui::PopID();
-		return edited;
-	};
-	auto const kind_of = [](double const Change) { return Change > 0.0 ? STR_C("sag") : STR_C("crest"); };
 	if (state.selected < 0)
 	{
 		ImGui::TextWrapped("%s", STR_C("No point selected. Click a point of the grade line in the plot, or double click the line to add one."));
 	}
 	else if (points[state.selected].joint)
 	{
-		auto const index{state.selected};
-		auto const &point{points[index]};
-		auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
-		ImGui::Text(STR_C("Point %d: joint with the adjoining track"), index + 1);
-		ImGui::Text(STR_C("km %s   H %.3f m   R %.0f m"), profile::format_chainage(point.chainage + state.origin).c_str(), point.elevation, point.radius);
-		ImGui::Text(STR_C("Grade %+.2f -> %+.2f per mille (%s)"), profile::grade_after(state.line, index - 1) * 1000.0, profile::grade_after(state.line, index) * 1000.0, kind_of(change));
-		ImGui::TextWrapped("%s", STR_C("Placed automatically, moves with the neighbouring point; untick the joining in the tool options to edit the end freely"));
+		render_profile_joint();
 	}
 	else
 	{
 		auto const index{state.selected};
-		auto &point{points[index]};
-		bool const end{index == 0 || index == count - 1};
-		bool const locked{end_locked(state.line, state.context, index)};
-		ImGui::Text(STR_C("Point %d"), index + 1);
-		ImGui::SameLine();
-		ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), locked ? STR_C(", joined to the adjoining track") : end ? STR_C(", end of the route") : "");
-		if (begin_fields("##profilepoint", 0.45f))
-		{
-			auto chainage{point.chainage + state.origin};
-			if (false == end && drag("Chainage (m)", chainage, 0.5f, "%.2f"))
-			{
-				point.chainage = std::clamp(chainage - state.origin, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
-				changed = true;
-			}
-			if (false == end)
-				item_tooltip("Where along the route the point lies, in m; it stays at least 0.5 m from the points beside it");
-			if (locked)
-			{
-				field_row("Elevation (m)");
-				ImGui::Text("%.3f", point.elevation);
-			}
-			else
-			{
-				changed |= drag("Elevation (m)", point.elevation, 0.01f, "%.3f");
-				item_tooltip("The height of the grade line at this point, in m");
-			}
-			if (index > 0 && false == locked)
-			{
-				auto grade{profile::grade_after(state.line, index - 1) * 1000.0};
-				if (drag("Grade before (per mille)", grade, 0.05f, "%+.2f"))
-				{
-					point.elevation = points[index - 1].elevation + grade / 1000.0 * (point.chainage - points[index - 1].chainage);
-					changed = true;
-				}
-				item_tooltip("The grade from the point before up to this one, in per mille; changed, this point goes up or down");
-			}
-			if (index + 1 < count)
-			{
-				auto grade{profile::grade_after(state.line, index) * 1000.0};
-				if (drag("Grade after (per mille)", grade, 0.05f, "%+.2f"))
-				{
-					points[index + 1].elevation = point.elevation + grade / 1000.0 * (points[index + 1].chainage - point.chainage);
-					changed = true;
-				}
-				item_tooltip("The grade from this point to the next one, in per mille; changed, the next point goes up or down");
-			}
-			if (false == end)
-			{
-				field_row("Vertical curve R (m)");
-				auto const box{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(STR_C("auto")).x};
-				ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - box - ImGui::GetStyle().ItemSpacing.x));
-				if (ImGui::DragScalar("##pointradius", ImGuiDataType_Double, &point.radius, 10.0f, nullptr, nullptr, "%.0f"))
-				{
-					point.automatic = false;
-					changed = true;
-				}
-				if (ImGui::IsItemHovered())
-				{
-					auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
-					auto const tangent{point.radius * std::abs(change) / 2000.0};
-					auto text{std::string{STR_C("The radius of the vertical curve which rounds off the break of the grade here")} + "\n" + format(STR_C("Change of grade %+.2f per mille, %s"), change, kind_of(change))};
-					if (point.radius > 0.0)
-						text += "\n" + format(STR_C("Tangent T %.2f m, sagitta f %.3f m"), tangent, tangent * tangent / (2.0 * point.radius));
-					ImGui::SetTooltip("%s", text.c_str());
-				}
-				point.radius = std::max(0.0, point.radius);
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("auto"), &point.automatic);
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("R follows the limits: the required radius where the change of grade needs a curve; 0: no curve"));
-			}
-			ImGui::EndTable();
-		}
-		if (index + 1 < count && ImGui::Button(STR_C("Add a point after")))
-		{
-			profile::pvi inserted;
-			inserted.chainage = (point.chainage + points[index + 1].chainage) * 0.5;
-			inserted.elevation = (point.elevation + points[index + 1].elevation) * 0.5;
-			points.insert(points.begin() + index + 1, inserted);
-			state.selected = index + 1;
-			changed = true;
-		}
-		if (index + 1 < count)
-			item_tooltip("Adds a point halfway between this one and the next");
-		if (false == end)
+		profile_point_fields fields{state, index};
+		fields.render();
+		fields.add_after();
+		if (false == fields.end)
 		{
 			ImGui::SameLine();
 			if (ImGui::Button(STR_C("Remove  Del")))
@@ -2479,9 +2864,9 @@ void editor_mode::render_profile_point()
 			}
 			item_tooltip("Removes this point from the grade line");
 		}
+		if (fields.changed)
+			profile_edited();
 	}
-	if (changed)
-		profile_edited();
 }
 
 void editor_mode::render_profile_points()
@@ -2646,6 +3031,31 @@ void editor_mode::render_profile_toolbar()
 	item_tooltip("Moves the plot to the part of the route where the camera is, its zoom kept");
 }
 
+// what's dragged in the plot told by the mouse
+void editor_mode::profile_drag_tooltip() const
+{
+	auto const &state{m_profile};
+	auto const &points{state.line.points};
+	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
+	{
+		auto const index{state.dragging};
+		ImGui::BeginTooltip();
+		ImGui::Text(STR_C("Point %d"), index + 1);
+		ImGui::Text(STR_C("km %s   H %.3f m"), profile::format_chainage(points[index].chainage + state.origin).c_str(), points[index].elevation);
+		if (index > 0)
+			ImGui::Text(STR_C("before %+.2f per mille"), profile::grade_after(state.line, index - 1) * 1000.0);
+		if (index + 1 < static_cast<int>(points.size()))
+			ImGui::Text(STR_C("after %+.2f per mille"), profile::grade_after(state.line, index) * 1000.0);
+		ImGui::EndTooltip();
+	}
+	else if (state.curve_grip > 0 && state.curve_grip < static_cast<int>(points.size()))
+	{
+		ImGui::BeginTooltip();
+		ImGui::Text("R %.0f m", points[state.curve_grip].radius);
+		ImGui::EndTooltip();
+	}
+}
+
 void editor_mode::render_profile_canvas(float const Height)
 {
 	auto &state{m_profile};
@@ -2711,25 +3121,7 @@ void editor_mode::render_profile_canvas(float const Height)
 	}
 	ImGui::Dummy(ImVec2(size.x, hintrow));
 
-	auto const &points{state.line.points};
-	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
-	{
-		auto const index{state.dragging};
-		ImGui::BeginTooltip();
-		ImGui::Text(STR_C("Point %d"), index + 1);
-		ImGui::Text(STR_C("km %s   H %.3f m"), profile::format_chainage(points[index].chainage + state.origin).c_str(), points[index].elevation);
-		if (index > 0)
-			ImGui::Text(STR_C("before %+.2f per mille"), profile::grade_after(state.line, index - 1) * 1000.0);
-		if (index + 1 < static_cast<int>(points.size()))
-			ImGui::Text(STR_C("after %+.2f per mille"), profile::grade_after(state.line, index) * 1000.0);
-		ImGui::EndTooltip();
-	}
-	else if (state.curve_grip > 0 && state.curve_grip < static_cast<int>(points.size()))
-	{
-		ImGui::BeginTooltip();
-		ImGui::Text("R %.0f m", points[state.curve_grip].radius);
-		ImGui::EndTooltip();
-	}
+	profile_drag_tooltip();
 }
 
 void editor_mode::profile_fit_exaggeration(profile_view const &View)
@@ -2788,41 +3180,61 @@ void editor_mode::profile_navigate(profile_view const &View, bool const Hovered)
 	}
 }
 
-bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hovered)
+// the edit of the plot by the mouse
+struct editor_mode::profile_canvas_editing
 {
-	auto &state{m_profile};
-	auto &line{state.line};
-	auto &points{line.points};
+	profile_state &state;
+	profile_view const &View;
+	bool const Hovered;
+	profile::line &line{state.line};
+	std::vector<profile::pvi> &points{state.line.points};
 	ImGuiIO const &io{ImGui::GetIO()};
 	ImVec2 const mouse{io.MousePos};
-
-	auto const hit_point = [&]() {
-		int hit{-1};
-		float best{64.0f};
-		for (int i = 0; i < static_cast<int>(points.size()); ++i)
-		{
-			if (points[i].joint)
-				continue;
-			if (auto const distance{View.mouse_distance2(points[i].chainage, points[i].elevation)}; distance < best)
-			{
-				best = distance;
-				hit = i;
-			}
-		}
-		return hit;
-	};
-	auto const hit_grip = [&]() {
-		for (auto const &c : profile::curves(line))
-		{
-			if (points[c.point].joint)
-				continue;
-			auto const chainage{points[c.point].chainage};
-			if (View.mouse_distance2(chainage, profile::elevation(line, chainage)) < 64.0f)
-				return static_cast<int>(c.point);
-		}
-		return -1;
-	};
 	bool changed{false};
+
+	int hit_point() const;
+	int hit_grip() const;
+	void look() const;
+	void press() const;
+	void insert_point();
+	void drag_point();
+	void move_point();
+	void drag_grip();
+};
+
+int editor_mode::profile_canvas_editing::hit_point() const
+{
+	int hit{-1};
+	float best{64.0f};
+	for (int i = 0; i < static_cast<int>(points.size()); ++i)
+	{
+		if (points[i].joint)
+			continue;
+		if (auto const distance{View.mouse_distance2(points[i].chainage, points[i].elevation)}; distance < best)
+		{
+			best = distance;
+			hit = i;
+		}
+	}
+	return hit;
+}
+
+int editor_mode::profile_canvas_editing::hit_grip() const
+{
+	for (auto const &c : profile::curves(line))
+	{
+		if (points[c.point].joint)
+			continue;
+		auto const chainage{points[c.point].chainage};
+		if (View.mouse_distance2(chainage, profile::elevation(line, chainage)) < 64.0f)
+			return static_cast<int>(c.point);
+	}
+	return -1;
+}
+
+// what's under the mouse, and the cursor telling it
+void editor_mode::profile_canvas_editing::look() const
+{
 	bool const busy{state.dragging >= 0 || state.curve_grip >= 0 || state.panning};
 	state.hover_point = Hovered && false == busy ? hit_point() : -1;
 	state.hover_grip = Hovered && false == busy && state.hover_point < 0 ? hit_grip() : -1;
@@ -2838,6 +3250,11 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 		ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
 	else if (state.hover_point >= 0 || state.hover_line)
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+}
+
+// what's under the mouse taken with the button pressed
+void editor_mode::profile_canvas_editing::press() const
+{
 	if (Hovered && ImGui::IsMouseClicked(0))
 	{
 		auto const point{hit_point()};
@@ -2860,6 +3277,11 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 		else
 			state.selected = -1;
 	}
+}
+
+// a point put on the line with a double click
+void editor_mode::profile_canvas_editing::insert_point()
+{
 	if (Hovered && ImGui::IsMouseDoubleClicked(0) && state.dragging < 0 && state.curve_grip < 0 && points.size() >= 2)
 	{
 		auto const chainage{View.chainage_of(mouse.x)};
@@ -2876,6 +3298,28 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 			changed = true;
 		}
 	}
+}
+
+// the point dragged to the mouse
+void editor_mode::profile_canvas_editing::move_point()
+{
+	auto const index{state.dragging};
+	auto &point{points[index]};
+	bool const end{index == 0 || index + 1 == static_cast<int>(points.size())};
+	auto const incoming{index > 0 ? profile::grade_after(line, index - 1) : 0.0};
+	if (false == end && false == io.KeyCtrl)
+		point.chainage = std::clamp(std::round((View.chainage_of(mouse.x) + state.drag_grab.x) * 100.0) / 100.0, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
+	if (end_locked(line, state.context, index))
+		;
+	else if (io.KeyShift && index > 0)
+		point.elevation = points[index - 1].elevation + incoming * (point.chainage - points[index - 1].chainage);
+	else
+		point.elevation = std::round((View.height_of(mouse.y) + state.drag_grab.y) * 1000.0) / 1000.0;
+	changed = true;
+}
+
+void editor_mode::profile_canvas_editing::drag_point()
+{
 	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
 	{
 		// a click selects the point, it moves only when dragged, by as much as the mouse went
@@ -2884,23 +3328,15 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 			state.dragging = -1;
 		else if (state.drag_moved)
 		{
-			auto const index{state.dragging};
-			auto &point{points[index]};
-			bool const end{index == 0 || index + 1 == static_cast<int>(points.size())};
-			auto const incoming{index > 0 ? profile::grade_after(line, index - 1) : 0.0};
-			if (false == end && false == io.KeyCtrl)
-				point.chainage = std::clamp(std::round((View.chainage_of(mouse.x) + state.drag_grab.x) * 100.0) / 100.0, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
-			if (end_locked(line, state.context, index))
-				;
-			else if (io.KeyShift && index > 0)
-				point.elevation = points[index - 1].elevation + incoming * (point.chainage - points[index - 1].chainage);
-			else
-				point.elevation = std::round((View.height_of(mouse.y) + state.drag_grab.y) * 1000.0) / 1000.0;
-			changed = true;
+			move_point();
 		}
 	}
 	else
 		state.dragging = -1;
+}
+
+void editor_mode::profile_canvas_editing::drag_grip()
+{
 	if (state.curve_grip > 0 && state.curve_grip + 1 < static_cast<int>(points.size()))
 	{
 		// a click on the grip leaves the radius as it is
@@ -2917,21 +3353,56 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 	}
 	else
 		state.curve_grip = -1;
-	if ((Hovered || ImGui::IsWindowFocused()) && state.selected > 0 && state.selected + 1 < static_cast<int>(points.size()) && false == points[state.selected].joint && ImGui::IsKeyPressed(ImGuiKey_Delete))
-		profile_remove_point(state.selected);
-	return changed;
 }
 
-void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw) const
+bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hovered)
 {
-	auto const &state{m_profile};
-	auto const &line{state.line};
-	auto const &points{line.points};
-	auto const &samples{state.samples};
-	auto const bottomright{View.bottom_right()};
-	auto const plottop{View.plot_top()};
-	auto const plotbottom{View.plot_bottom()};
+	auto &state{m_profile};
+	profile_canvas_editing edit{state, View, Hovered};
+	edit.look();
+	edit.press();
+	edit.insert_point();
+	edit.drag_point();
+	edit.drag_grip();
+	if (auto const &points{state.line.points}; (Hovered || ImGui::IsWindowFocused()) && state.selected > 0 && state.selected + 1 < static_cast<int>(points.size()) && false == points[state.selected].joint && ImGui::IsKeyPressed(ImGuiKey_Delete))
+		profile_remove_point(state.selected);
+	return edit.changed;
+}
 
+// what draw_profile_canvas() draws with
+struct editor_mode::profile_plot
+{
+	profile_state const &state;
+	profile_view const &View;
+	ImDrawList &Draw;
+	profile::line const &line{state.line};
+	std::vector<profile::pvi> const &points{state.line.points};
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	ImVec2 const bottomright{View.bottom_right()};
+	float const plottop{View.plot_top()};
+	float const plotbottom{View.plot_bottom()};
+	double const heightstep{nice_step(View.vertical * 45.0)};
+	double const firsth{std::floor(View.height_of(plotbottom) / heightstep) * heightstep};
+
+	void draw_grid() const;
+	void draw_shared(profile::context::zone const &zone, float const left, float const right) const;
+	void draw_zones() const;
+	void draw_inherited() const;
+	template <typename Height_>
+	void polyline(Height_ const &Height, ImU32 const Colour, float const Thickness) const;
+	void fill_terrain() const;
+	void draw_measured() const;
+	void draw_line() const;
+	void draw_grades() const;
+	void draw_curves() const;
+	void draw_point(int const i) const;
+	void draw_heights() const;
+	void draw_issues() const;
+	void draw_plan() const;
+};
+
+void editor_mode::profile_plot::draw_grid() const
+{
 	auto const step{nice_step(View.across * 110.0)};
 	auto const firsts{std::ceil((state.view_from + state.origin) / step) * step - state.origin};
 	for (int i = 0; firsts + i * step <= state.view_to; ++i)
@@ -2941,40 +3412,51 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		Draw.AddLine(ImVec2(x, plottop), ImVec2(x, plotbottom), kGrid);
 		Draw.AddText(ImVec2(x + 3.0f, View.corner.y + 2.0f), kLabel, profile::format_chainage(s + state.origin).c_str());
 	}
-	auto const heightstep{nice_step(View.vertical * 45.0)};
-	auto const firsth{std::floor(View.height_of(plotbottom) / heightstep) * heightstep};
 	for (int i = 0; firsth + i * heightstep <= View.height_of(plottop); ++i)
 	{
 		auto const y{View.y_of(firsth + i * heightstep)};
 		Draw.AddLine(ImVec2(View.corner.x, y), ImVec2(bottomright.x, y), kGrid);
 	}
+}
+
+void editor_mode::profile_plot::draw_shared(profile::context::zone const &zone, float const left, float const right) const
+{
+	// the timbers shared with another track, past a switch or at a crossing: drawn with their bounds, nothing
+	// breaks the grade over them
+	Draw.PushClipRect(ImVec2(left, plottop), ImVec2(right, plotbottom), true);
+	auto const height{plotbottom - plottop};
+	for (int k = 0; left - height + 8.0f * static_cast<float>(k) < right; ++k)
+	{
+		auto const x{left - height + 8.0f * static_cast<float>(k)};
+		Draw.AddLine(ImVec2(x, plotbottom), ImVec2(x + height, plottop), kShared, 1.5f);
+	}
+	Draw.PopClipRect();
+	Draw.AddLine(ImVec2(left, plottop), ImVec2(left, plotbottom), kSharedEdge, 1.0f);
+	Draw.AddLine(ImVec2(right, plottop), ImVec2(right, plotbottom), kSharedEdge, 1.0f);
+	if (right - left > 4.0f)
+		Draw.AddText(ImVec2(left + 2.0f, plotbottom - 32.0f), kSharedEdge, zone.name.c_str());
+}
+
+void editor_mode::profile_plot::draw_zones() const
+{
 	for (auto const &zone : state.context.switches)
 	{
 		auto const left{View.x_of(zone.from)};
 		auto const right{std::max(View.x_of(zone.to), left + 2.0f)};
 		if (zone.name == STR("shared timbers"))
 		{
-			// the timbers shared with another track, past a switch or at a crossing: drawn with their bounds, nothing
-			// breaks the grade over them
-			Draw.PushClipRect(ImVec2(left, plottop), ImVec2(right, plotbottom), true);
-			auto const height{plotbottom - plottop};
-			for (int k = 0; left - height + 8.0f * static_cast<float>(k) < right; ++k)
-			{
-				auto const x{left - height + 8.0f * static_cast<float>(k)};
-				Draw.AddLine(ImVec2(x, plotbottom), ImVec2(x + height, plottop), kShared, 1.5f);
-			}
-			Draw.PopClipRect();
-			Draw.AddLine(ImVec2(left, plottop), ImVec2(left, plotbottom), kSharedEdge, 1.0f);
-			Draw.AddLine(ImVec2(right, plottop), ImVec2(right, plotbottom), kSharedEdge, 1.0f);
-			if (right - left > 4.0f)
-				Draw.AddText(ImVec2(left + 2.0f, plotbottom - 32.0f), kSharedEdge, zone.name.c_str());
+			draw_shared(zone, left, right);
 			continue;
 		}
 		Draw.AddRectFilled(ImVec2(left, plottop), ImVec2(right, plotbottom), kSwitch);
 		if (right - left > 20.0f || View.across < 0.5)
 			Draw.AddText(ImVec2(left + 2.0f, plotbottom - 16.0f), kSwitchLabel, zone.name.c_str());
 	}
-	// the ends which inherit the grade line from a switch, said where they are
+}
+
+// the ends which inherit the grade line from a switch, said where they are
+void editor_mode::profile_plot::draw_inherited() const
+{
 	if (false == state.start_inherits.empty())
 	{
 		auto const x{View.x_of(0.0)};
@@ -2988,79 +3470,97 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		Draw.AddLine(ImVec2(x, plottop), ImVec2(x, plotbottom), kSwitchLabel, 2.0f);
 		Draw.AddText(ImVec2(x - 4.0f - ImGui::CalcTextSize(text.c_str()).x, plottop + 34.0f), kSwitchLabel, text.c_str());
 	}
+}
 
-	auto const polyline = [&](auto const &Height, ImU32 const Colour, float const Thickness) {
-		ImVec2 previous{};
-		bool open{false};
-		float lastx{-1e9f};
-		for (std::size_t i = 0; i < samples.size(); ++i)
+// a line over the samples, broken where there's no height
+template <typename Height_>
+void editor_mode::profile_plot::polyline(Height_ const &Height, ImU32 const Colour, float const Thickness) const
+{
+	ImVec2 previous{};
+	bool open{false};
+	float lastx{-1e9f};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+	{
+		auto const x{View.x_of(samples[i].chainage)};
+		auto const h{Height(i)};
+		if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
 		{
-			auto const x{View.x_of(samples[i].chainage)};
-			auto const h{Height(i)};
-			if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
-			{
-				open = false;
-				continue;
-			}
-			if (open && x - lastx < 1.0f && i + 1 < samples.size())
-				continue;
-			ImVec2 const next{x, View.y_of(h)};
-			if (open)
-				Draw.AddLine(previous, next, Colour, Thickness);
-			previous = next;
-			lastx = x;
-			open = true;
+			open = false;
+			continue;
 		}
-	};
+		if (open && x - lastx < 1.0f && i + 1 < samples.size())
+			continue;
+		ImVec2 const next{x, View.y_of(h)};
+		if (open)
+			Draw.AddLine(previous, next, Colour, Thickness);
+		previous = next;
+		lastx = x;
+		open = true;
+	}
+}
+
+void editor_mode::profile_plot::fill_terrain() const
+{
+	auto const fill{(kTerrain & 0x00FFFFFFu) | 0x30000000u};
+	float lastx{-1e9f};
+	ImVec2 previous{};
+	bool open{false};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+	{
+		auto const x{View.x_of(samples[i].chainage)};
+		auto const h{state.terrain[i]};
+		if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
+		{
+			open = false;
+			continue;
+		}
+		if (open && x - lastx < 2.0f && i + 1 < samples.size())
+			continue;
+		ImVec2 const next{x, std::min(View.y_of(h), plotbottom)};
+		if (open)
+			Draw.AddQuadFilled(previous, next, ImVec2(next.x, plotbottom), ImVec2(previous.x, plotbottom), fill);
+		previous = next;
+		lastx = x;
+		open = true;
+	}
+}
+
+// the ground and the track, as they are
+void editor_mode::profile_plot::draw_measured() const
+{
 	if (state.show_terrain)
 	{
-		auto const fill{(kTerrain & 0x00FFFFFFu) | 0x30000000u};
-		float lastx{-1e9f};
-		ImVec2 previous{};
-		bool open{false};
-		for (std::size_t i = 0; i < samples.size(); ++i)
-		{
-			auto const x{View.x_of(samples[i].chainage)};
-			auto const h{state.terrain[i]};
-			if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
-			{
-				open = false;
-				continue;
-			}
-			if (open && x - lastx < 2.0f && i + 1 < samples.size())
-				continue;
-			ImVec2 const next{x, std::min(View.y_of(h), plotbottom)};
-			if (open)
-				Draw.AddQuadFilled(previous, next, ImVec2(next.x, plotbottom), ImVec2(previous.x, plotbottom), fill);
-			previous = next;
-			lastx = x;
-			open = true;
-		}
-		polyline([&state](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
+		fill_terrain();
+		polyline([this](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
 		// the formation under the grade line, which is what meets the ground
-		polyline([&](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
+		polyline([this](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
 	}
 	if (state.show_model && state.model.size() == samples.size())
-		polyline([&state](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
+		polyline([this](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
 	if (state.show_track)
-		polyline([&samples](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+		polyline([this](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+}
 
+void editor_mode::profile_plot::draw_line() const
+{
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 		Draw.AddLine(ImVec2(View.x_of(points[i].chainage), View.y_of(points[i].elevation)), ImVec2(View.x_of(points[i + 1].chainage), View.y_of(points[i + 1].elevation)), kTangents, 1.0f);
+	auto const from{std::max(points.front().chainage, View.chainage_of(View.corner.x))};
+	auto const to{std::min(points.back().chainage, View.chainage_of(bottomright.x))};
+	ImVec2 previous{View.x_of(from), View.y_of(profile::elevation(line, from))};
+	auto const firstx{previous.x};
+	for (int i = 1; firstx + 2.0f * i <= View.x_of(to) + 2.0f; ++i)
 	{
-		auto const from{std::max(points.front().chainage, View.chainage_of(View.corner.x))};
-		auto const to{std::min(points.back().chainage, View.chainage_of(bottomright.x))};
-		ImVec2 previous{View.x_of(from), View.y_of(profile::elevation(line, from))};
-		auto const firstx{previous.x};
-		for (int i = 1; firstx + 2.0f * i <= View.x_of(to) + 2.0f; ++i)
-		{
-			auto const x{firstx + 2.0f * i};
-			auto const chainage{std::min(to, View.chainage_of(x))};
-			ImVec2 const next{View.x_of(chainage), View.y_of(profile::elevation(line, chainage))};
-			Draw.AddLine(previous, next, kGradeLine, 2.5f);
-			previous = next;
-		}
+		auto const x{firstx + 2.0f * i};
+		auto const chainage{std::min(to, View.chainage_of(x))};
+		ImVec2 const next{View.x_of(chainage), View.y_of(profile::elevation(line, chainage))};
+		Draw.AddLine(previous, next, kGradeLine, 2.5f);
+		previous = next;
 	}
+}
+
+void editor_mode::profile_plot::draw_grades() const
+{
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 	{
 		auto const middle{(points[i].chainage + points[i + 1].chainage) * 0.5};
@@ -3073,6 +3573,10 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			continue;
 		plot_label(Draw, ImVec2(x - size.x * 0.5f, View.y_of(profile::elevation(line, middle)) - size.y - 10.0f), kGradeLine, text);
 	}
+}
+
+void editor_mode::profile_plot::draw_curves() const
+{
 	for (auto const &c : profile::curves(line))
 	{
 		for (auto const at : {c.start, c.end})
@@ -3088,33 +3592,45 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			Draw.AddCircle(grip, 10.0f, overlay_color::highlight, 12, 2.0f);
 		plot_label(Draw, ImVec2(grip.x + 8.0f, grip.y + 6.0f), overlay_color::grip, format("R %.0f", points[c.point].radius));
 	}
-	for (int i = 0; i < static_cast<int>(points.size()); ++i)
-	{
-		ImVec2 const at{View.x_of(points[i].chainage), View.y_of(points[i].elevation)};
-		bool const lit{i == state.hover_point || i == state.dragging};
-		auto const radius{lit ? 7.0f : 5.5f};
-		if (i == 0 || i + 1 == static_cast<int>(points.size()))
-			Draw.AddRectFilled(ImVec2(at.x - radius, at.y - radius), ImVec2(at.x + radius, at.y + radius), IM_COL32(70, 140, 255, 255));
-		else if (points[i].joint)
-			Draw.AddQuadFilled(ImVec2(at.x, at.y - radius), ImVec2(at.x + radius, at.y), ImVec2(at.x, at.y + radius), ImVec2(at.x - radius, at.y), IM_COL32(90, 210, 230, 255));
-		else
-			Draw.AddCircleFilled(at, radius, overlay_color::marked);
-		if (i == state.selected)
-			Draw.AddCircle(at, 11.0f, overlay_color::highlight, 16, 2.5f);
-		else if (lit)
-			Draw.AddCircle(at, 11.0f, IM_COL32(255, 255, 255, 160), 16, 1.5f);
-		// the heights only where they're asked for, the numbers of the points always
-		auto const text{i == state.selected || lit ? format("%d   H %.3f", i + 1, points[i].elevation) : std::to_string(i + 1)};
-		plot_label(Draw, ImVec2(at.x + 8.0f, at.y - 22.0f), overlay_color::marked, text);
-	}
-	// heights along the left edge, over everything else
+}
+
+void editor_mode::profile_plot::draw_point(int const i) const
+{
+	ImVec2 const at{View.x_of(points[i].chainage), View.y_of(points[i].elevation)};
+	bool const lit{i == state.hover_point || i == state.dragging};
+	auto const radius{lit ? 7.0f : 5.5f};
+	if (i == 0 || i + 1 == static_cast<int>(points.size()))
+		Draw.AddRectFilled(ImVec2(at.x - radius, at.y - radius), ImVec2(at.x + radius, at.y + radius), IM_COL32(70, 140, 255, 255));
+	else if (points[i].joint)
+		Draw.AddQuadFilled(ImVec2(at.x, at.y - radius), ImVec2(at.x + radius, at.y), ImVec2(at.x, at.y + radius), ImVec2(at.x - radius, at.y), IM_COL32(90, 210, 230, 255));
+	else
+		Draw.AddCircleFilled(at, radius, overlay_color::marked);
+	if (i == state.selected)
+		Draw.AddCircle(at, 11.0f, overlay_color::highlight, 16, 2.5f);
+	else if (lit)
+		Draw.AddCircle(at, 11.0f, IM_COL32(255, 255, 255, 160), 16, 1.5f);
+	// the heights only where they're asked for, the numbers of the points always
+	auto const text{i == state.selected || lit ? format("%d   H %.3f", i + 1, points[i].elevation) : std::to_string(i + 1)};
+	plot_label(Draw, ImVec2(at.x + 8.0f, at.y - 22.0f), overlay_color::marked, text);
+}
+
+void editor_mode::profile_plot::draw_heights() const
+{
 	for (int i = 0; firsth + i * heightstep <= View.height_of(plottop); ++i)
 		plot_label(Draw, ImVec2(View.corner.x + 4.0f, View.y_of(firsth + i * heightstep) - 8.0f), kLabel, format("%.1f", firsth + i * heightstep));
+}
+
+void editor_mode::profile_plot::draw_issues() const
+{
 	for (auto const &issue : state.issues)
 	{
 		auto const x{View.x_of(issue.chainage)};
 		Draw.AddTriangleFilled(ImVec2(x - 5.0f, plottop), ImVec2(x + 5.0f, plottop), ImVec2(x, plottop + 8.0f), issue.error ? kError : kWarning);
 	}
+}
+
+void editor_mode::profile_plot::draw_plan() const
+{
 	if (state.show_plan && false == samples.empty())
 	{
 		auto const middle{plotbottom + View.strip * 0.5f};
@@ -3137,6 +3653,24 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		}
 		Draw.AddText(ImVec2(View.corner.x + 4.0f, plotbottom + 1.0f), kLabel, STR_C("plan: curvature (up: left)"));
 	}
+}
+
+void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw) const
+{
+	profile_plot const plot{m_profile, View, Draw};
+	plot.draw_grid();
+	plot.draw_zones();
+	plot.draw_inherited();
+	plot.draw_measured();
+	plot.draw_line();
+	plot.draw_grades();
+	plot.draw_curves();
+	for (int i = 0; i < static_cast<int>(plot.points.size()); ++i)
+		plot.draw_point(i);
+	// heights along the left edge, over everything else
+	plot.draw_heights();
+	plot.draw_issues();
+	plot.draw_plan();
 }
 
 void editor_mode::profile_canvas_tooltip() const
@@ -3164,14 +3698,31 @@ void editor_mode::profile_canvas_tooltip() const
 	ImGui::EndTooltip();
 }
 
-void editor_mode::draw_profile_overlay() const
+// what draw_profile_overlay() draws with
+struct editor_mode::profile_sketch
 {
-	auto const &state{m_profile};
-	if (false == state.open || state.samples.size() < 2)
-		return;
-	screen_projection const projection;
+	profile_state const &state;
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	std::vector<profile::pvi> const &points{state.line.points};
+	std::vector<profile::curve> const curves{profile::curves(state.line)};
+	screen_projection const projection{};
 	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const &samples{state.samples};
+	glm::dvec3 const eye{Global.pCamera.Pos};
+	static double constexpr labels_range{1500.0};
+
+	void draw_route() const;
+	void draw_beside() const;
+	glm::dvec3 on_line(double const Chainage) const;
+	void label(glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) const;
+	void draw_straights() const;
+	void draw_curve(profile::curve const &curve) const;
+	void draw_points() const;
+	void draw_hovered() const;
+};
+
+// the track and the grade line where it parts from it
+void editor_mode::profile_sketch::draw_route() const
+{
 	glm::dvec3 previous{samples.front().position};
 	glm::dvec3 designedprevious{previous.x, profile::elevation(state.line, 0.0), previous.z};
 	for (std::size_t i = 1; i < samples.size(); ++i)
@@ -3186,31 +3737,38 @@ void editor_mode::draw_profile_overlay() const
 		previous = next;
 		designedprevious = designed;
 	}
+}
+
+void editor_mode::profile_sketch::draw_beside() const
+{
 	// the tracks sharing the grade line that go with the route
 	if (state.whole_grade_line)
 		for (auto const *track : state.beside)
 			for (auto const &path : track->m_paths)
 				projection.line(drawlist, path.points[segment_data::point::start], path.points[segment_data::point::end], IM_COL32(70, 170, 255, 200), 2.0f);
-	// the grade line told in the view: the grades of its straight stretches, the ranges of its vertical curves, its points
-	glm::dvec3 const eye{Global.pCamera.Pos};
-	double constexpr labels_range{1500.0};
-	auto const on_line = [&](double const Chainage) {
-		auto position{editor_track::sampled_position(samples, Chainage)};
-		position.y = profile::elevation(state.line, Chainage);
-		return position;
-	};
-	auto const label = [&](glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) {
-		ImVec2 screen;
-		if (glm::distance(At, eye) > labels_range || false == projection.project(At + glm::dvec3{0.0, 1.5, 0.0}, screen))
-			return;
-		auto const size{ImGui::CalcTextSize(Text.c_str())};
-		ImVec2 const corner{screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f};
-		drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 8.0f, corner.y + size.y + 4.0f), IM_COL32(20, 20, 24, 190), 3.0f);
-		drawlist->AddText(ImVec2(corner.x + 4.0f, corner.y + 2.0f), Colour, Text.c_str());
-	};
-	auto const &points{state.line.points};
-	auto const curves{profile::curves(state.line)};
-	// the straight stretches between the curves
+}
+
+glm::dvec3 editor_mode::profile_sketch::on_line(double const Chainage) const
+{
+	auto position{editor_track::sampled_position(samples, Chainage)};
+	position.y = profile::elevation(state.line, Chainage);
+	return position;
+}
+
+void editor_mode::profile_sketch::label(glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) const
+{
+	ImVec2 screen;
+	if (glm::distance(At, eye) > labels_range || false == projection.project(At + glm::dvec3{0.0, 1.5, 0.0}, screen))
+		return;
+	auto const size{ImGui::CalcTextSize(Text.c_str())};
+	ImVec2 const corner{screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f};
+	drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 8.0f, corner.y + size.y + 4.0f), IM_COL32(20, 20, 24, 190), 3.0f);
+	drawlist->AddText(ImVec2(corner.x + 4.0f, corner.y + 2.0f), Colour, Text.c_str());
+}
+
+// the straight stretches between the curves
+void editor_mode::profile_sketch::draw_straights() const
+{
 	for (std::size_t k = 0; k + 1 < points.size(); ++k)
 	{
 		auto from{points[k].chainage};
@@ -3227,27 +3785,32 @@ void editor_mode::draw_profile_overlay() const
 		auto const grade{(points[k + 1].elevation - points[k].elevation) / std::max(1e-6, points[k + 1].chainage - points[k].chainage) * 1000.0};
 		label(on_line((from + to) * 0.5), format("%+.2f o/oo  L %.0f m", grade, points[k + 1].chainage - points[k].chainage), kGradeLine);
 	}
-	// the vertical curves: their range along the track, the ends marked, the radius at the point
-	for (auto const &curve : curves)
+}
+
+// a vertical curve: its range along the track, the ends marked, the radius at the point
+void editor_mode::profile_sketch::draw_curve(profile::curve const &curve) const
+{
+	glm::dvec3 previouscurve{on_line(curve.start)};
+	auto const steps{std::max(2, static_cast<int>((curve.end - curve.start) / 2.0))};
+	for (int s = 1; s <= steps; ++s)
 	{
-		glm::dvec3 previouscurve{on_line(curve.start)};
-		auto const steps{std::max(2, static_cast<int>((curve.end - curve.start) / 2.0))};
-		for (int s = 1; s <= steps; ++s)
-		{
-			auto const next{on_line(curve.start + (curve.end - curve.start) * s / steps)};
-			projection.line(drawlist, previouscurve, next, kTangents, 5.0f);
-			previouscurve = next;
-		}
-		for (auto const end : {curve.start, curve.end})
-		{
-			auto const at{on_line(end)};
-			auto const sample{editor_track::sampled_position(samples, std::min(state.route.length, end + 0.5)) - editor_track::sampled_position(samples, std::max(0.0, end - 0.5))};
-			glm::dvec2 across{-sample.z, sample.x};
-			across = glm::length(across) > 1e-9 ? glm::normalize(across) * 2.0 : glm::dvec2{2.0, 0.0};
-			projection.line(drawlist, at - glm::dvec3{across.x, 0.0, across.y}, at + glm::dvec3{across.x, 0.0, across.y}, kTangents, 2.0f);
-		}
-		label(on_line(points[curve.point].chainage) + glm::dvec3{0.0, 1.2, 0.0}, format("R %.0f  T %.1f m", points[curve.point].radius, curve.tangent), kTangents);
+		auto const next{on_line(curve.start + (curve.end - curve.start) * s / steps)};
+		projection.line(drawlist, previouscurve, next, kTangents, 5.0f);
+		previouscurve = next;
 	}
+	for (auto const end : {curve.start, curve.end})
+	{
+		auto const at{on_line(end)};
+		auto const sample{editor_track::sampled_position(samples, std::min(state.route.length, end + 0.5)) - editor_track::sampled_position(samples, std::max(0.0, end - 0.5))};
+		glm::dvec2 across{-sample.z, sample.x};
+		across = glm::length(across) > 1e-9 ? glm::normalize(across) * 2.0 : glm::dvec2{2.0, 0.0};
+		projection.line(drawlist, at - glm::dvec3{across.x, 0.0, across.y}, at + glm::dvec3{across.x, 0.0, across.y}, kTangents, 2.0f);
+	}
+	label(on_line(points[curve.point].chainage) + glm::dvec3{0.0, 1.2, 0.0}, format("R %.0f  T %.1f m", points[curve.point].radius, curve.tangent), kTangents);
+}
+
+void editor_mode::profile_sketch::draw_points() const
+{
 	for (int i = 0; i < static_cast<int>(points.size()); ++i)
 	{
 		auto const position{on_line(points[i].chainage)};
@@ -3259,10 +3822,30 @@ void editor_mode::draw_profile_overlay() const
 		if (glm::distance(position, eye) <= labels_range * 0.5)
 			drawlist->AddText(ImVec2(screen.x + 8.0f, screen.y - 2.0f), overlay_color::marked, format("km %s, %.2f m", profile::format_chainage(points[i].chainage + state.origin).c_str(), points[i].elevation).c_str());
 	}
+}
+
+void editor_mode::profile_sketch::draw_hovered() const
+{
 	if (state.hover >= 0.0 && state.hover <= state.route.length)
 	{
 		ImVec2 screen;
 		if (projection.project(editor_track::sampled_position(samples, state.hover), screen))
 			drawlist->AddCircle(screen, 12.0f, IM_COL32(255, 255, 255, 230), 16, 2.5f);
 	}
+}
+
+void editor_mode::draw_profile_overlay() const
+{
+	auto const &state{m_profile};
+	if (false == state.open || state.samples.size() < 2)
+		return;
+	profile_sketch const sketch{state};
+	sketch.draw_route();
+	sketch.draw_beside();
+	// the grade line told in the view: the grades of its straight stretches, the ranges of its vertical curves, its points
+	sketch.draw_straights();
+	for (auto const &curve : sketch.curves)
+		sketch.draw_curve(curve);
+	sketch.draw_points();
+	sketch.draw_hovered();
 }

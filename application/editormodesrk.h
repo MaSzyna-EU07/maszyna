@@ -18,7 +18,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -383,14 +385,33 @@ class srk_tool final : public editor_tool
 	std::string m_numbering_confirm;
 
 	void load();
+	// a station as its line in the file of the layer keeps it, the lists of its lines and of its joints
+	static void read_blocks(std::string_view const word, record &entry);
+	static void read_ways(std::string_view const word, record &entry);
+	static void read_joints(std::string_view const word, record &entry);
+	static void read_record(std::istringstream &words, record &entry);
+	static std::string blocks_text(record const &entry);
+	static std::string ways_text(record const &entry);
+	static std::string joints_text(record const &entry);
 	void open(TTrack &Track);
 	void refresh();
 	record &record_of_open();
 	std::string title() const;
+	// what draw_overlay() draws, part by part
+	struct overlay_drawing;
 	void render_found();
 	// the station as the Station tool set it, for the other tools; Line: the line and the km needed
 	void render_summary(bool const Line);
 	void render_station();
+	// parts of render_station(): a field of its table, Set given what was typed, and the rows of the table; the joints edited by hand,
+	// the number of the track selected
+	template <typename Setter>
+	void station_text(char const *Label, char const *Id, std::string_view const Value, char const *Hint, Setter const &Set, bool const Ascii = false);
+	void render_station_names(record const *entry);
+	void render_station_km(record const *entry);
+	bool render_station_speed();
+	void render_station_joints();
+	void render_track_number();
 	void render_switches();
 	void render_station_signals();
 	void render_line_block();
@@ -398,19 +419,44 @@ class srk_tool final : public editor_tool
 	// the SHP resonators of the signals checked: the button placing the missing ones and how many stand
 	void render_shp();
 	void render_canvas(float const Height);
+	// the schematic as render_canvas() draws it
+	struct canvas_plot;
 	void fit_view(float const Width, float const Height);
 	void find_all();
 	// the switches numbered along the station and named after its code; one step of the history
 	void number_switches();
+	// parts of number_switches(): what can't be renamed, the events that would lose a switch, the renames, the objects naming a switch
+	bool names_allowed(std::vector<std::pair<TTrack *, std::string>> &names, std::unordered_set<TTrack const *> const &own);
+	bool numbering_confirmed(std::vector<std::pair<TTrack *, std::string>> const &names, std::string const &code);
+	static void rename_in_store(std::vector<std::pair<TTrack *, std::string>> const &names, std::vector<station::unit> const &units, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before);
+	std::vector<std::pair<scene::instance_handle, std::vector<std::string>>> objects_following(std::vector<std::pair<TTrack *, std::string>> const &names) const;
+	static std::size_t number_in_store(std::vector<station::unit> const &units);
 	// the station cut at the joints of its track circuits and the circuits named; one step of the history
 	void set_circuits();
+	// parts of set_circuits(): the joints changed by hand, what can't be cut or changed, the cuts, the names and the tracks of the circuits
+	void apply_hand_joints(std::vector<station::joint> &planned) const;
+	bool circuits_allowed(std::vector<station::joint> const &planned);
+	static void cut_joints(std::vector<station::joint> const &planned, std::vector<glm::dvec3> &points, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> &created);
+	static std::vector<std::string> names_held(std::vector<station::circuit> const &circuits, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
+	static void name_track(std::string &name, std::string number, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
+	static void put_in_circuit(std::vector<TTrack *> const &tracks, std::string const &name, std::unordered_set<TTrack const *> &captured, std::vector<std::pair<TTrack *, editor_track::state>> &before);
+	std::size_t name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::span<TTrack *const> const created) const;
 	// the track circuits as the tracks have them, for the schematic
 	void survey();
+	// parts of survey(): the circuits by their paths, their marks, the joints between them
+	void add_to_circuit(std::size_t const index, std::string const &stem, std::vector<double> &weights);
+	void near_circuit(std::size_t const path, circuit_mark &mark, double &nearest, glm::dvec2 &on) const;
+	void place_circuit(std::size_t const index, double const weight, std::string const &stem);
+	void survey_joints();
 	// the signals placed where the station has none and the standing ones named, the circuits before the entry signals set too; one
 	// step of the history
 	void set_signals();
+	// what set_signals() works out step by step
+	struct signal_setting;
 	// the signals standing by the station, for the schematic
 	void survey_signals();
+	void place_mark(signal_mark &mark, glm::dvec2 const &at) const;
+	void mark_signal(standing_signal const &signal, std::string const &stem, std::vector<station::signal> &stops);
 	// the lengths of the station tracks, the signals given by them
 	void measure(std::vector<station::signal> const &Signals);
 	// km/h, the highest of the speeds the tracks of the open station are set to, 0 while none is
@@ -421,14 +467,24 @@ class srk_tool final : public editor_tool
 	double braking_of_open() const;
 	// the lights of the signals checked against the routes of their trains and the places of the signals they tell of
 	void check_heads(std::vector<standing_signal> const &Standing);
+	// what check_heads() works out step by step
+	struct heads_check;
 	void render_heads();
 	// of a signal in the list: in its tooltip how its template fits, in its row its aspects or its lights
 	static void render_head_fit(head_check const &Head);
 	static void render_head_aspects(head_check const &Head);
+	void render_head_route(head_check const &head, std::size_t const k, double const line) const;
+	static void render_head_shp(head_check const &head);
+	void render_head_tooltip(head_check const &head, double const line) const;
+	static void render_head_state(head_check const &head);
+	void render_head_row(std::size_t const index, double const line);
 	// the signals given the templates whose lights fit their routes; one step of the history
 	void fit_heads();
 	// the lengths of the station tracks as the list of the tracks gives them, the useful ones each way
 	void render_lengths();
+	void show_length(station::lengths const &track);
+	static void render_length_tooltip(station::lengths const &track, std::array<char const *, 2> const &ways, std::string const &stem);
+	void render_length_row(std::size_t const index, std::array<char const *, 2> const &ways, std::string const &stem);
 	// the lengths as a table to paste into a spreadsheet, a line a track, the columns parted by tabs
 	std::string lengths_table() const;
 	// of the lengths, the one of the station track the track is a part of, -1 for none
@@ -436,6 +492,8 @@ class srk_tool final : public editor_tool
 	// the signals of the lines out of the station: on a double-track line the block signals to the next station and the block
 	// sections between them, on a single-track one a warning disc before the entry signal; one step of the history
 	void set_lines(block_edit const *Edit = nullptr);
+	// what set_lines() works out step by step
+	struct line_setting;
 	// the lines out of the open station from its entry signals standing, Entries: the signals of the plan they begin at, Owners:
 	// the standing ones; false with the reason while it has none
 	bool lines_of_open(std::vector<standing_signal> const &Standing, std::vector<station::line> &Lines, std::vector<station::signal> &Entries, std::vector<std::size_t> &Owners, std::string &Problem) const;
@@ -456,8 +514,37 @@ class srk_tool final : public editor_tool
 	double line_braking(station::line const &Line) const;
 	// the lines out of the open station, for the panel
 	void survey_lines(std::vector<standing_signal> const &Standing);
+	// parts of survey_lines(): the signals, the warning discs and the track circuits along a line, the signals of the other block
+	static bool on_line(station::line const &Line, glm::dvec3 const &Point);
+	bool add_line_signals(line_row &row, station::line const &line, std::vector<standing_signal> const &Standing, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> const &guards) const;
+	void add_line_discs(line_row &row, std::vector<station::line> const &lines, station::line const &line, std::vector<standing_signal> const &Standing) const;
+	std::vector<std::pair<double, double>> add_line_sections(line_row &row, station::line const &line) const;
+	void count_leftovers(std::size_t const index, std::vector<standing_signal> const &Standing);
 	void render_lines();
+	static char const *reason_text(block_reason const Why);
+	static char const *block_text(block_kind const Kind);
+	void set_block(line_row const &Row, std::optional<block_kind> const Kind);
+	void set_ways(line_row const &Row, std::optional<bool> const Both);
+	static void render_line_tooltip(line_row const &row);
+	void render_line_name(line_row const &row);
+	static void render_line_next(line_row const &row);
+	bool render_line_automatic(line_row const &row);
+	bool render_line_kind(line_row const &row);
+	std::vector<line_row const *> automatic_lines() const;
+	void render_line_ways(bool &changed);
+	// parts of boundary_hover(): the line under the mouse, why no boundary can stand there, the boundary standing, the signals of a new one
+	int line_at(glm::dvec3 const &Point, double &at) const;
+	static std::string boundary_refused(line_row const &row, double const at);
+	static std::vector<std::pair<double, std::string>>::const_iterator near_stop(line_row const &Row, double const Distance);
+	std::pair<double, double> boundary_between(line_row const &row, double const at) const;
+	void post_at(station::line const &Way, double const Distance, std::string const &Name);
+	std::string free_name(std::string const &Base) const;
+	void place_boundary(std::size_t const index, double const distance);
 	void survey_problems(std::vector<standing_signal> const &Standing);
+	bool by_open(glm::dvec3 const &Point) const;
+	void check_line_end(line_row const &row, station::line const &line);
+	static void circuits_of(TTrack const &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &circuits);
+	static std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits_named();
 	void render_problems();
 	// the signals no track reads read by the tracks they stand by, the lines with tracks in no block section set again; a step of
 	// the history each
@@ -466,6 +553,8 @@ class srk_tool final : public editor_tool
 	// signal and a warning disc, at an exit signal onto a line of the automatic block, the track cut where none of its joints lies
 	// within 5 m, its event put on the track the trains run into there; one step of the history
 	void set_shp();
+	// what set_shp() works out step by step
+	struct shp_setting;
 	// the names of the switches and the circuits of the open station begin with it, empty while it has no code
 	std::string stem_of_open() const;
 	// the km at the chainage of the open station: of the kilometrage of its line, else of its record, else of its switches; false
@@ -480,4 +569,39 @@ class srk_tool final : public editor_tool
 	bool station_tracks(std::vector<station::numbered> &Tracks, std::unordered_set<TTrack const *> &Inside) const;
 	// the circuits of the station track of the track renamed after another number; one step of the history
 	void renumber_track(TTrack const &Track, std::string const &Number);
+
+	// selftest(): a function for each of its commands
+	void selftest_open(std::istringstream &Words);
+	void selftest_number(std::istringstream &Words);
+	void selftest_circuits();
+	void selftest_track(std::istringstream &Words);
+	void selftest_signals();
+	void selftest_lines();
+	void selftest_lengths(std::istringstream &Words);
+	void selftest_heads(std::istringstream &Words);
+	void selftest_shp();
+	void selftest_block(std::istringstream &Words);
+	void selftest_joint(std::istringstream &Words);
+	void selftest_boundary(std::istringstream &Words);
+	void selftest_fit(std::istringstream &Words);
+	void selftest_draw(std::istringstream &Words);
+	void selftest_check();
+	void selftest_fix();
+	void selftest_drawing(std::istringstream &Words) const;
+	void selftest_strip(std::istringstream &Words);
+	void selftest_stations();
+	void selftest_set(std::istringstream &Words);
+	// parts of the commands: a signal of srkheads with its routes, a line of srkblock set and listed, the point of a click of srkjoint
+	// and what came of it, the open station of srkcheck, the paths of a circuit of srkdrawing
+	static std::string routes_listed(head_check const &head);
+	static void selftest_head(head_check const &head);
+	void selftest_block_kind(std::string const &entry, std::string_view const kind);
+	void selftest_block_ways(std::string const &entry, std::string_view const ways);
+	static void selftest_line(line_row const &row);
+	void selftest_joint_log(std::string const &Label, bool const Valid);
+	void selftest_joint_list() const;
+	std::optional<glm::dvec3> selftest_joint_on_track(std::map<std::string, std::string, std::less<>> const &values) const;
+	std::optional<glm::dvec3> selftest_joint_point(std::map<std::string, std::string, std::less<>> const &values) const;
+	void selftest_check_open();
+	void selftest_drawing_circuit(std::map<std::string, std::string, std::less<>> const &values) const;
 };
