@@ -41,14 +41,6 @@ int anchorNumber(std::array<std::string_view, 5> const &names, std::string_view 
 	return found != names.end() ? static_cast<int>(found - names.begin()) : 0;
 }
 
-// returns: whether the property is one of those given by their names alone
-bool readFlag(std::string_view const property, Statement &output) {
-	auto const found{std::ranges::find(flag_properties, property, &FlagProperty::name)};
-	if (found == flag_properties.end())
-		return false;
-	output.*(found->member) = found->value;
-	return true;
-}
 
 void readParameters(cParser &input, std::vector<std::string> &parameters) {
 	int count{0};
@@ -107,13 +99,21 @@ bool readPlaceProperty(cParser &input, std::string_view const property, Statemen
 
 } // namespace
 
+bool SetFlag(std::string_view const Property, Statement &Output) {
+	auto const found{std::ranges::find(flag_properties, Property, &FlagProperty::name)};
+	if (found == flag_properties.end())
+		return false;
+	Output.*(found->member) = found->value;
+	return true;
+}
+
 bool Read(cParser &Input, Statement &Output) {
 	Output = Statement{};
 	Output.model = Input.getToken<std::string>();
 	Output.skin = Input.getToken<std::string>();
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "endsweep") {
-		if (false == readFlag(token, Output) && false == readModelProperty(Input, token, Output) && false == readPlaceProperty(Input, token, Output))
+		if (false == SetFlag(token, Output) && false == readModelProperty(Input, token, Output) && false == readPlaceProperty(Input, token, Output))
 			Output.unknown.push_back(token);
 		token = Input.getToken<std::string>();
 	}

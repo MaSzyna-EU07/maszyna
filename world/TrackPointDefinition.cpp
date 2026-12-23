@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -38,13 +40,18 @@ glm::dvec3 readVector(cParser &Input)
 }
 
 // the name of a cell or a track, none for empty
-std::string readName(cParser &Input)
+std::string nameOf(std::string Name)
 {
-	auto name{Input.getToken<std::string>()};
-	if (name == "none")
-		name.clear();
-	return name;
+	if (Name == "none")
+		Name.clear();
+	return Name;
 }
+
+// the properties of the model, a vector each
+constexpr std::array<std::string_view, 3> kModelProperties{"offset", "rotation", "scale"};
+
+// the properties of a word each
+constexpr std::array<std::string_view, 10> kWordProperties{"track", "memcell", "signal", "event", "eventalong", "eventagainst", "facing", "system", "kind", "eventif"};
 
 // the model block, after its keyword. returns: the token it ended with, endmodel unless the entry ended first
 std::string readModel(cParser &Input, TrackPointModel &Model, std::vector<std::string> &Problems)
@@ -56,12 +63,8 @@ std::string readModel(cParser &Input, TrackPointModel &Model, std::vector<std::s
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "endmodel" && token != "endtrackpoint")
 	{
-		if (token == "offset")
-			Model.offset = readVector(Input);
-		else if (token == "rotation")
-			Model.rotation = readVector(Input);
-		else if (token == "scale")
-			Model.scale = readVector(Input);
+		if (std::ranges::find(kModelProperties, token) != kModelProperties.end())
+			SetTrackPointModelProperty(Model, token, readVector(Input));
 		else
 			Problems.emplace_back(std::format("unknown property of its model: \"{}\"", token));
 		token = Input.getToken<std::string>();
@@ -74,43 +77,8 @@ std::string readModel(cParser &Input, TrackPointModel &Model, std::vector<std::s
 // a property of the entry, after its keyword. returns: false once the entry ended within it
 bool readProperty(cParser &Input, std::string const &Token, TrackPointDefinition &Definition, std::vector<std::string> &Problems)
 {
-	if (Token == "track")
-		Definition.track = readName(Input);
-	else if (Token == "facing")
-	{
-		auto const name{Input.getToken<std::string>()};
-		if (auto const facing{TrackPointFacingNamed(name)}; facing.has_value())
-			Definition.facing = *facing;
-		else
-			Problems.emplace_back(std::format("unknown facing \"{}\"", name));
-	}
-	else if (Token == "system")
-	{
-		auto const name{Input.getToken<std::string>()};
-		if (auto const system{physics::AtpSystemNamed(name)}; system.has_value())
-			Definition.system = *system;
-		else
-			Problems.emplace_back(std::format("unknown system \"{}\"", name));
-	}
-	else if (Token == "kind")
-		Definition.kind = Input.getToken<std::string>();
-	else if (Token == "memcell")
-		Definition.memcell = readName(Input);
-	else if (Token == "signal")
-		Definition.signal = readName(Input);
-	else if (Token == "event")
-		Definition.event = readName(Input);
-	else if (Token == "eventalong")
-		Definition.eventAlong = readName(Input);
-	else if (Token == "eventagainst")
-		Definition.eventAgainst = readName(Input);
-	else if (Token == "eventif")
-	{
-		auto const when{Input.getToken<std::string>()};
-		if (when != "any" && when != "read")
-			Problems.emplace_back(std::format("unknown condition of its events \"{}\"", when));
-		Definition.eventIfRead = when == "read";
-	}
+	if (std::ranges::find(kWordProperties, Token) != kWordProperties.end())
+		SetTrackPointProperty(Definition, Token, Input.getToken<std::string>(), Problems);
 	else if (Token == "data")
 	{
 		auto key{Input.getToken<std::string>()};
@@ -143,6 +111,54 @@ std::string vectorText(glm::dvec3 const &Vector)
 }
 
 } // namespace
+
+void SetTrackPointProperty(TrackPointDefinition &Definition, std::string_view const Property, std::string Word, std::vector<std::string> &Problems)
+{
+	if (Property == "track")
+		Definition.track = nameOf(std::move(Word));
+	else if (Property == "facing")
+	{
+		if (auto const facing{TrackPointFacingNamed(Word)}; facing.has_value())
+			Definition.facing = *facing;
+		else
+			Problems.emplace_back(std::format("unknown facing \"{}\"", Word));
+	}
+	else if (Property == "system")
+	{
+		if (auto const system{physics::AtpSystemNamed(Word)}; system.has_value())
+			Definition.system = *system;
+		else
+			Problems.emplace_back(std::format("unknown system \"{}\"", Word));
+	}
+	else if (Property == "kind")
+		Definition.kind = std::move(Word);
+	else if (Property == "memcell")
+		Definition.memcell = nameOf(std::move(Word));
+	else if (Property == "signal")
+		Definition.signal = nameOf(std::move(Word));
+	else if (Property == "event")
+		Definition.event = nameOf(std::move(Word));
+	else if (Property == "eventalong")
+		Definition.eventAlong = nameOf(std::move(Word));
+	else if (Property == "eventagainst")
+		Definition.eventAgainst = nameOf(std::move(Word));
+	else if (Property == "eventif")
+	{
+		if (Word != "any" && Word != "read")
+			Problems.emplace_back(std::format("unknown condition of its events \"{}\"", Word));
+		Definition.eventIfRead = Word == "read";
+	}
+}
+
+void SetTrackPointModelProperty(TrackPointModel &Model, std::string_view const Property, glm::dvec3 const &Value)
+{
+	if (Property == "offset")
+		Model.offset = Value;
+	else if (Property == "rotation")
+		Model.rotation = Value;
+	else if (Property == "scale")
+		Model.scale = Value;
+}
 
 std::string_view TrackPointFacingName(TrackPointFacing const Facing)
 {

@@ -38,6 +38,12 @@ bool TTractionPowerSource::Load(cParser *parser) {
     // the words of the statement, read as the check of the records of the world source reads them (world/TractionReading.h)
     traction_reading::PowerSource source;
     static_cast<void>( traction_reading::ReadPowerSource( *parser, source ) );
+    Load( source );
+    return true;
+}
+
+void TTractionPowerSource::Load(traction_reading::PowerSource const &source) {
+
     m_area.center = source.location;
     NominalVoltage = source.voltage;
     VoltageFrequency = source.frequency;
@@ -62,8 +68,7 @@ bool TTractionPowerSource::Load(cParser *parser) {
         // http://www.ikolej.pl/fileadmin/user_upload/Seminaria_IK/13_05_07_Prezentacja_Kruczek.pdf
 		InternalRes = 0.2;
 	}
-    return true;
-};
+}
 
 bool TTractionPowerSource::Update(double dt)
 { // powinno być wykonane raz na krok fizyki

@@ -1220,6 +1220,8 @@ set(CORE_SOURCES
 "world/worldsourcescenery.cpp"
 # the load of a scenario of version 8 straight from its records into the objects, the text way shared by type
 "world/worldload.cpp"
+# the fields of the records of the tracks, the catenary and the isolated circuits read into what the game's readers read of their text
+"world/worldloadtracks.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew

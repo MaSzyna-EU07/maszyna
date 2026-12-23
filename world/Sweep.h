@@ -22,6 +22,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "model/materialdata.h"
 
+namespace sweep_reading
+{
+struct Statement;
+}
+
 namespace scene
 {
 struct scratch_data;
@@ -92,6 +97,8 @@ class sweep_node : public scene::basic_node
 	explicit sweep_node(scene::node_data const &Nodedata);
 
 	void import_from(cParser &Input, glm::dvec3 const &Offset);
+	// the sweep laid out of the words of its statement as read (sweep_reading::Read()), from the text or from its record alike
+	void import_from(sweep_reading::Statement const &Read, glm::dvec3 const &Offset);
 	void define(state const &State);
 	state const &definition() const
 	{

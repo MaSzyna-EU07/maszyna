@@ -54,7 +54,12 @@ struct Statement {
 	std::vector<track_reading::Path> pieces;
 	// the words the loader passes over, which it logs as unknown properties
 	std::vector<std::string> unknown;
+
+	bool operator==(Statement const &) const = default;
 };
+
+// sets the property given by its name alone (flip, mirror, tilt, noface, widen, platform); false for another
+bool SetFlag(std::string_view const Property, Statement &Output);
 
 // reads the sweep up to its endsweep. false where the words end before it
 bool Read(cParser &Input, Statement &Output);

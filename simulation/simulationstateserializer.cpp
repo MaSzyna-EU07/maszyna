@@ -37,6 +37,9 @@ http://mozilla.org/MPL/2.0/.
 #include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
 #include "world/TractionPower.h"
+#include "world/TractionReading.h"
+#include "world/TrackReading.h"
+#include "world/SweepReading.h"
 #include "world/catenary_scene.h"
 #include "world/catenary_arcing.h"
 #include "world/Road.h"
@@ -235,6 +238,11 @@ double vehicle_length( std::string const &Folder, std::string const &Type ) {
 
     physics::Vehicle probe( 0.0, Type, Type, 0 );
     return probe.LoadFIZ( paths::dynamic + Folder + "/" ) ? probe.Dim.L : 0.0;
+}
+
+// the origin the statements are read in: the top of the stack of the origins, none outside any
+glm::dvec3 offsetOf( scene::scratch_data const &Scratchpad ) {
+    return Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() };
 }
 
 // with world.regions the statement of a catenary stays with the whole package, loaded at the start and never let go of, rather than
@@ -3269,15 +3277,23 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 void
 state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
-    ++m_isolatedread;
     // first parameter specifies name of parent piece...
-    auto token { Input.getToken<std::string>() };
-    auto *groupowner { TIsolated::Find( token ) };
+    auto const name { Input.getToken<std::string>() };
+    // ...followed by list of its tracks
+    std::vector<std::string> tracks;
+    for( auto token { Input.getToken<std::string>() }; false == token.empty() && token != "endisolated"; token = Input.getToken<std::string>() ) {
+        tracks.push_back( token );
+    }
+    LoadIsolated( name, tracks );
+}
+
+void
+state_serializer::LoadIsolated( std::string const &Name, std::vector<std::string> const &Tracks ) {
+    ++m_isolatedread;
+    auto *groupowner { TIsolated::Find( Name ) };
     // the regions of its tracks, for the logic cache being recorded
     std::vector<std::uint64_t> regions;
-    // ...followed by list of its tracks
-    while( false == (token = Input.getToken<std::string>()).empty()
-        && token != "endisolated" ) {
+    for( auto const &token : Tracks ) {
         auto *track { simulation::Paths.find( token ) };
         if( track != nullptr ) {
             track->AddIsolated( groupowner );
@@ -3810,20 +3826,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     else if( nodedata.type == "track" ) {
 
-        std::unique_ptr<TTrack> made { deserialize_path( Input, Scratchpad, nodedata ) };
-        if( made->eType == tt_Unknown ) {
-            // with no path made it can't be joined nor drawn, and nothing could run on it: it goes with its holder
-            ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in {} left out)", made->name(), Input.Place(inputline)) );
-            return;
-        }
-        // from here on the scene owns it
-        auto *path { made.release() };
-        // duplicates of named tracks are currently experimentally allowed
-        if( false == insert_named( simulation::Paths, path ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track name "{}" defined in {})", path->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), path );
-        simulation::Region->insert_and_register( path );
+        track_reading::Statement statement;
+        static_cast<void>( track_reading::Read( Input, statement ) );
+        auto const *path { LoadTrack( statement, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
+        if( path == nullptr ) { return; }
         scene::Layers.track( path, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "road" ) {
@@ -3870,16 +3876,12 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     else if( nodedata.type == "sweep" ) {
 
-        auto *sweep { new sweep_node( nodedata ) };
-        sweep->import_from(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == insert_named( simulation::Sweeps, sweep ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sweep name "{}" defined in {})", sweep->name(), Input.Place(inputline)));
+        sweep_reading::Statement statement;
+        static_cast<void>( sweep_reading::Read( Input, statement ) );
+        for( auto const &token : statement.unknown ) {
+            ErrorLog( "Bad sweep: unknown property \"" + token + "\" of \"" + nodedata.name + "\" in file \"" + Input.Name() + "\"" );
         }
-        scene::Groups.insert( scene::Groups.handle(), sweep );
+        auto const *sweep { LoadSweep( statement, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
         scene::Layers.track( sweep, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "junction" ) {
@@ -3930,16 +3932,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
     }
     else if( nodedata.type == "trackpoint" ) {
         // a point of the train protection on a track: an SHP resonator, a balise
-        auto *point { new TrackPoint( nodedata ) };
-        point->ImportFrom(
-            Input,
-            ( Scratchpad.location.offset.empty() ?
-                glm::dvec3 { 0.0 } :
-                glm::dvec3 { Scratchpad.location.offset.top() } ) );
-        if( false == simulation::TrackPoints.insert( point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track point name "{}" defined in {})", point->name(), Input.Place(inputline)));
-        }
-        scene::Groups.insert( scene::Groups.handle(), point );
+        std::vector<std::string> problems;
+        auto definition { ReadTrackPoint( Input, problems ) };
+        auto const *point { LoadTrackPoint( std::move( definition ), problems, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "powerline" ) {
@@ -3988,30 +3983,25 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
     }
     else if( nodedata.type == "traction" ) {
-
-        auto *traction { deserialize_traction( Input, Scratchpad, nodedata ) };
         // traction loading is optional
-        if( traction == nullptr ) { return; }
-
-        if( false == insert_named( simulation::Traction, traction ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate traction piece name "{}" defined in {})", traction->name(), Input.Place(inputline)));
+        if( false == Global.bLoadTraction ) {
+            skip_until( Input, "endtraction" );
+            return;
         }
-        scene::Groups.insert( scene::Groups.handle(), traction );
-        simulation::Region->insert_and_register( traction );
+        traction_reading::Statement statement;
+        static_cast<void>( traction_reading::Read( Input, offsetOf( Scratchpad ), statement ) );
+        auto const *traction { LoadTraction( statement, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) };
         scene::Layers.track( traction, { sourcebegin, Input.TokenEnd() } );
     }
     else if( nodedata.type == "tractionpowersource" ) {
-
-        auto *powersource { deserialize_tractionpowersource( Input, Scratchpad, nodedata ) };
         // traction loading is optional
-        if( powersource == nullptr ) { return; }
-
-        if( false == insert_named( simulation::Powergrid, powersource ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power grid source name "{}" defined in {})", powersource->name(), Input.Place(inputline)));
+        if( false == Global.bLoadTraction ) {
+            skip_until( Input, "end" );
+            return;
         }
-        // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
-        // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
-        // the export of the scenery goes through as well
+        traction_reading::PowerSource source;
+        static_cast<void>( traction_reading::ReadPowerSource( Input, source ) );
+        static_cast<void>( LoadPowerSource( source, nodedata, Scratchpad, [ &Input, inputline ]() { return Input.Place( inputline ); } ) );
     }
     else if( nodedata.type == "model"
           && nodedata.range_min < 0.0
@@ -4978,51 +4968,100 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
 
 // creates path and its wrapper, restoring class data from provided stream
 TTrack *
-state_serializer::deserialize_path( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+state_serializer::LoadTrack( track_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
 
-    // TODO: refactor track and wrapper classes and their de/serialization. do offset and rotation after deserialization is done
-    auto *track = new TTrack( Nodedata );
-    auto const offset { (
-        Scratchpad.location.offset.empty() ?
-            glm::dvec3 { 0.0 } :
-            glm::dvec3 {
-                Scratchpad.location.offset.top().x,
-                Scratchpad.location.offset.top().y,
-                Scratchpad.location.offset.top().z } ) };
-    track->Load( &Input, offset );
-
-    return track;
+    auto made { std::make_unique<TTrack>( Nodedata ) };
+    made->Load( Statement, offsetOf( Scratchpad ) );
+    if( made->eType == tt_Unknown ) {
+        // with no path made it can't be joined nor drawn, and nothing could run on it: it goes with its holder
+        ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in {} left out)", made->name(), Place() ) );
+        return nullptr;
+    }
+    // from here on the scene owns it
+    auto *path { made.release() };
+    // duplicates of named tracks are currently experimentally allowed
+    if( false == insert_named( simulation::Paths, path ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate track name "{}" defined in {})", path->name(), Place() ) );
+    }
+    scene::Groups.insert( scene::Groups.handle(), path );
+    simulation::Region->insert_and_register( path );
+    return path;
 }
 
 TTraction *
-state_serializer::deserialize_traction( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+state_serializer::LoadTraction( traction_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
 
-    if( false == Global.bLoadTraction ) {
-        skip_until( Input, "endtraction" );
-        return nullptr;
+    // traction loading is optional
+    if( false == Global.bLoadTraction ) { return nullptr; }
+    auto *traction { new TTraction( Nodedata ) };
+    traction->Load( Statement, offsetOf( Scratchpad ) );
+    if( false == insert_named( simulation::Traction, traction ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate traction piece name "{}" defined in {})", traction->name(), Place() ) );
     }
-    // TODO: refactor track and wrapper classes and their de/serialization. do offset and rotation after deserialization is done
-    auto *traction = new TTraction( Nodedata );
-    auto offset = Scratchpad.location.offset.empty() ? glm::dvec3() : Scratchpad.location.offset.top();
-    traction->Load( &Input, offset );
-
+    scene::Groups.insert( scene::Groups.handle(), traction );
+    simulation::Region->insert_and_register( traction );
     return traction;
 }
 
 TTractionPowerSource *
-state_serializer::deserialize_tractionpowersource( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+state_serializer::LoadPowerSource( traction_reading::PowerSource const &Source, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
 
-    if( false == Global.bLoadTraction ) {
-        skip_until( Input, "end" );
-        return nullptr;
-    }
-
-    auto *powersource = new TTractionPowerSource( Nodedata );
-    powersource->Load( &Input );
+    // traction loading is optional
+    if( false == Global.bLoadTraction ) { return nullptr; }
+    auto *powersource { new TTractionPowerSource( Nodedata ) };
+    powersource->Load( Source );
     // adjust location
     powersource->location( transform( powersource->location(), Scratchpad ) );
-
+    if( false == insert_named( simulation::Powergrid, powersource ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate power grid source name "{}" defined in {})", powersource->name(), Place() ) );
+    }
+    // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
+    // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
+    // the export of the scenery goes through as well
     return powersource;
+}
+
+sweep_node *
+state_serializer::LoadSweep( sweep_reading::Statement const &Statement, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
+    auto *sweep { new sweep_node( Nodedata ) };
+    sweep->import_from( Statement, offsetOf( Scratchpad ) );
+    if( false == insert_named( simulation::Sweeps, sweep ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate sweep name "{}" defined in {})", sweep->name(), Place() ) );
+    }
+    scene::Groups.insert( scene::Groups.handle(), sweep );
+    return sweep;
+}
+
+TrackPoint *
+state_serializer::LoadTrackPoint( TrackPointDefinition Definition, std::vector<std::string> const &Problems, scene::node_data const &Nodedata, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
+    auto *point { new TrackPoint( Nodedata ) };
+    point->ImportFrom( std::move( Definition ), Problems, offsetOf( Scratchpad ) );
+    if( false == simulation::TrackPoints.insert( point ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate track point name "{}" defined in {})", point->name(), Place() ) );
+    }
+    scene::Groups.insert( scene::Groups.handle(), point );
+    return point;
+}
+
+void
+state_serializer::LoadCatenary( std::vector<std::string> const &Tokens, std::string const &File, scene::scratch_data &Scratchpad ) {
+
+    auto const offset { offsetOf( Scratchpad ) };
+    std::array<double, 3> const shift { offset.x, offset.y, offset.z };
+    catenary_scene_entry( Tokens, File, shift.data() );
+    package_wide_catenary();
+}
+
+void
+state_serializer::LoadCatenaryFile( std::string const &Filename, scene::scratch_data &Scratchpad ) {
+
+    // the points of the file are in the origin the directive stands in
+    auto const offset { offsetOf( Scratchpad ) };
+    std::array<double, 3> const shift { offset.x, offset.y, offset.z };
+    catenary_scene_load( Filename, shift.data() );
+    package_wide_catenary();
 }
 
 TMemCell *

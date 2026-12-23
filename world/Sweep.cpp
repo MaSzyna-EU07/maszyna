@@ -847,7 +847,12 @@ void sweep_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		ErrorLog("Bad sweep: unknown property \"" + token + "\" of \"" + m_name + "\" in file \"" + Input.Name() + "\"");
 	}
-	m_state = state_of(read, Offset);
+	import_from(read, Offset);
+}
+
+void sweep_node::import_from(sweep_reading::Statement const &Read, glm::dvec3 const &Offset)
+{
+	m_state = state_of(Read, Offset);
 	rebuild_samples();
 }
 

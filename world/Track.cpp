@@ -476,6 +476,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     // track made of them
     track_reading::Statement statement;
     static_cast<void>( track_reading::Read( *parser, statement ) );
+    Load( statement, pOrigin );
+}
+
+void TTrack::Load(track_reading::Statement const &statement, glm::dvec3 const &pOrigin)
+{
     size_t i; //,state; //Ra: teraz już nie ma początkowego stanu zwrotnicy we wpisie
     std::string str { statement.kind }; // typ toru
 

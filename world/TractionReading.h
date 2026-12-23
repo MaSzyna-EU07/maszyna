@@ -39,6 +39,8 @@ struct Statement {
     float wireOffset {};
     bool visible { false };
     traction_tail tail;
+
+    bool operator==( Statement const & ) const = default;
 };
 
 // reads the span up to its endtraction; Origin, the origin of the scenery, moves the points of its tail (rope2). false where the words
@@ -83,6 +85,8 @@ struct PowerSource {
     double slowFuseTime { 60.0 };
     // the word after the numbers, which says what it is: recuperation, section, or anything else for a plain source
     std::string mode;
+
+    bool operator==( PowerSource const & ) const = default;
 };
 
 // reads the power source up to its end, the words after its mode passed over. false where the words end before it
