@@ -2065,11 +2065,11 @@ TEST_CASE("a package of the binary form keeps the directives of templates as ins
 		auto const files{files_of(after)};
 		CHECK(files == files_of(folder.path(std::format("again/{}", index))));
 		CHECK(files.size() == old.size());
-		auto const records{std::ranges::count_if(files, [](auto const &File) { return version_of(File.second) == world_source_binary::prefab_version; })};
-		// the package file and the regions of the templates are of version 6 in the package of the map with the templates, the package
+		auto const records{std::ranges::count_if(files, [](auto const &File) { return version_of(File.second) == world_source_binary::prefab_record_version; })};
+		// the package file and the regions of the templates are of version 8 in the package of the map with the templates, the package
 		// of the other map holds none
 		auto const templated{package.file == folder.path() + "map/a.scm"};
-		CHECK(version_of(files.at("package.eu07")) == (templated ? world_source_binary::prefab_version : world_source_binary::first_version));
+		CHECK(version_of(files.at("package.eu07")) == (templated ? world_source_binary::prefab_record_version : world_source_binary::first_version));
 		CHECK((templated ? records >= 2 : records == 0));
 		// the same runs, the same text in place of the includes
 		world_source::package frombefore;

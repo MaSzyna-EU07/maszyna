@@ -46,8 +46,8 @@ inline constexpr std::uint32_t record_version{7};
 inline constexpr std::uint32_t prefab_record_version{8};
 inline constexpr std::uint32_t version{prefab_record_version};
 // the newest version this build writes a file of the kind (its four letters) in, where it holds what that version brought: a package,
-// a region and a definition of a prefab 8 (typed values of instances, definitions as records), a stored scenario and a stored file 7
-// (records), the others, which no version changed, 5
+// a region and a definition of a prefab 8 (typed values of instances, definitions as records), a stored scenario and a stored
+// file 7 (records), the others, which no version changed, 5
 constexpr std::uint32_t NewestVersion(std::uint32_t const type) {
 	if (type == package_type || type == region_type || type == world_cache::four_cc('E', 'S', 'P', 'F'))
 		return prefab_record_version;

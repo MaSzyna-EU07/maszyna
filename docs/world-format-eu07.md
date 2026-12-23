@@ -1813,6 +1813,40 @@ byte as before. `world/worldsourceprefab.h`.
   template not there. eu07-package writes an edited definition into the store (`source/prefabs/<name>.eu07`), and the instances
   pointed to it name its template `<file>~<name><extension>` (`tpl/cell~0123456789abcdef.inc`), a name which only the records of
   a package of version 6 or newer give a definition to; the other instances keep the definition they had.
+- **The definitions as records** (version 8 of `ESPF`). A definition whose every statement is a record (its other pieces only
+  comments and white space) keeps no text of its template: in place of the bytes the definition holds the hash of the text it was
+  made of, then its body, piece by piece:
+
+  | Field | Type |
+  | --- | --- |
+  | source | uint64, the hash of the text of the template (`Hash()`) |
+  | body: length | uint64, then the bytes below |
+  | count | uint32 |
+  | each: kind | uint8: 0 text, 1 a record |
+  | text | text (kind 0) |
+  | record | the layout of a record (kind 1), its slots holding the parameters, then the line ends of its statement: uint32 count, uint32 each |
+
+  then the declarations as in version 7. Its name stays the hash of its text (the source), so the instances which named the
+  definition of the text name this one too. The game and eu07-package make the instances of the records directly; the parser, with
+  `world.prefab.records no`, and the text views read the text made again of the records (`world_source_prefab_records::TextOf()`),
+  the same words as the template's. A compile makes the records once (`MakeBody()`) and writes version 8 only for a complete body;
+  a definition with a statement which stays text is of version 6 or 7 with its text, as before. Versions 6 and 7 are still read.
+  The compile logs the census of the templates: how many definitions became records, how many keep their text, and the statements
+  of the latter which stay text by their kinds and reasons.
+- **The stored files of the templates.** A template whose definition is of records alone isn't written into the stored files
+  (`ESFL`), and the index doesn't list it, so that `-prune-stored-files` removes the one written before: the parser reads its text
+  from the definition. Not where an include directive which stays text names it, where one names a template the census can't tell
+  (a random set, a file named by a parameter), where it is nested in a definition of a template which stays in the stored files, or
+  where a package taken over reads it; the log says how many templates left the stored files. One nested in definitions which all
+  leave goes as well: reading a definition notes those nested in it, so the parser reads their text from their definitions.
+- **The values of the parameters** (version 8 of the region files). An instance record of a region file of version 8 (a piece of
+  the kind 3) holds each value of a parameter by its kind: uint8 0 and a text, 1 and a float64, 2 and an int64. A value is a
+  number only where its shortest form (`world_source_record::Word()`) gives its spelling back (`12.5`, `7`, `-3`); one written
+  otherwise (`260.50`, `+5`, `1e3`, `007`) stays a text, so a parameter used in a name or a text of the template keeps its
+  spelling wherever it stands. A region file with instance records is of version 8, and so is its package; the pieces of the kind
+  1 (version 6) are still read. The census logs how many values became numbers and how many stay texts.
+- **The newest version by kind.** `world_source_binary::NewestVersion()` tells the newest version this build writes a kind of file
+  in: 8 for a package, a region and a definition, 7 for a scenario and a stored file, 5 for an index and a profile of the rails.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,

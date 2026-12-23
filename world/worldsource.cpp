@@ -2078,6 +2078,10 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 				fields[run].U8(world_source_record::record_piece);
 				world_source_record::Write(fields[run], *piece.record);
 			}
+			else if (piece.instance.has_value() && Version >= world_source_binary::prefab_record_version) {
+				fields[run].U8(world_source_prefab::typed_instance_piece);
+				world_source_prefab::Write(fields[run], *piece.instance, true);
+			}
 			else if (piece.instance.has_value()) {
 				fields[run].U8(1);
 				world_source_prefab::Write(fields[run], *piece.instance);
@@ -2137,7 +2141,10 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
 		if (instances || records || Package.newest) {
-			auto const needed{records ? world_source_record::record_version : world_source_binary::prefab_version};
+			// the instance records with typed values, of version 8
+			auto needed{records ? world_source_record::record_version : world_source_binary::prefab_version};
+			if (instances)
+				needed = world_source_binary::prefab_record_version;
 			auto const version{Package.newest ? std::max(needed, world_source_binary::NewestVersion(world_source_binary::region_type)) : needed};
 			Version = std::max(Version, version);
 			return piecedRegionFields(Package, indices, pieces, head, version);
@@ -2221,7 +2228,7 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 					continue;
 				}
 				world_source_prefab::Instance instance;
-				if (kind != 1 || false == world_source_prefab::Read(fields, instance))
+				if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(fields, instance, kind == world_source_prefab::typed_instance_piece))
 					return "its fields are broken";
 				world_source_prefab::Note(instance.file, instance.definition);
 				run.text += world_source_prefab::Directive(instance);

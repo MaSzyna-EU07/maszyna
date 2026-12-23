@@ -298,13 +298,13 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	static_cast<void>(world_source_prefab::TakeCensus());
 	REQUIRE(written.empty());
 	auto const regionFile{folder / world_source::region_file_name(logicRegion, true)};
-	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_record_version));
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	// edited: the definitions the records read named make them again, so the edited region keeps its instance records
 	CHECK(document.ReadOnly() == "");
-	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
+	CHECK(document.Describe().find("form: binary (version 8)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	}));
@@ -314,7 +314,7 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	REQUIRE(run != document.Nodes().end());
 	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
 	REQUIRE(document.Save() == "");
-	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_record_version));
 	CHECK(world_source_prefab::Maker() == nullptr);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");

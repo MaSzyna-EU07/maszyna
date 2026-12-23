@@ -58,9 +58,13 @@ struct Piece {
 	friend bool operator==(Piece const &, Piece const &) = default;
 };
 
-// the fields of an instance record in a region file of version 6, and back; false if they run past the end of the fields
-void Write(world_source_binary::FieldWriter &fields, Instance const &instance);
-bool Read(world_source_binary::FieldReader &fields, Instance &instance);
+// the fields of an instance record in a region file of version 6, and back; false if they run past the end of the fields. Typed (version
+// 8): each value of a parameter by its kind, a whole number or a real where its shortest form (world_source_record::Word()) gives its
+// spelling back, which the value then is in every place the template has the parameter, a text otherwise
+void Write(world_source_binary::FieldWriter &fields, Instance const &instance, bool typed = false);
+bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool typed = false);
+// the piece of a region file of version 8 holding an instance record with typed values
+inline constexpr std::uint8_t typed_instance_piece{3};
 // the text of the record: its marks and its directive, byte for byte as they were
 std::string Directive(Instance const &instance);
 // the text of the pieces, one after another
@@ -175,8 +179,17 @@ struct Census {
 	// the definitions and their instances; the sets of the values of the parameters, by their hash, of each
 	std::map<std::uint64_t, std::size_t> uses;
 	std::map<std::uint64_t, std::set<std::uint64_t>> parameterSets;
+	// the values of the parameters of the typed instance records written: numbers and texts
+	std::size_t numbers{0};
+	std::size_t texts{0};
+	// the templates an include directive which stays text names (TextUseName()), and whether one names none (a random set, a file
+	// named by a parameter, a directive without its end): the parser reads their files
+	std::set<std::string> textUses;
+	bool unnamedTextUse{false};
 };
 Census TakeCensus();
+// the name of a template as a directive names it, compared whatever the slashes and the case
+std::string TextUseName(std::string_view file);
 
 // the pieces of the text of a run: its include directives of templates at the level of the statements as records, each whose
 // template has a definition (Made()) and whose bytes the record gives back; the rest as text. counted into the census
