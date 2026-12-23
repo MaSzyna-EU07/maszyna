@@ -2092,7 +2092,9 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 	return world_source_binary::Pack(world_source_binary::region_type, parts, Version);
 }
 
-// the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are
+// the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are. with no
+// maker of the definitions (world.binary.standalone off), the include directives of the templates the records read name (Noted()) as
+// instance records too, as Pieces() makes them with one: an editor's save of a package of records keeps its instances
 std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces, std::string_view const file) {
 	std::vector<world_source_record::Piece> result;
 	for (auto &piece : pieces) {
@@ -2100,7 +2102,16 @@ std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_r
 			result.push_back(std::move(piece));
 			continue;
 		}
-		std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
+		if (world_source_prefab::Maker() != nullptr) {
+			std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
+			continue;
+		}
+		for (auto &part : world_source_prefab::Pieces(piece.text)) {
+			if (part.instance.has_value())
+				result.emplace_back(std::string{}, std::move(part.instance), std::nullopt);
+			else
+				std::ranges::move(world_source_record::RecordPieces(part.text, file), std::back_inserter(result));
+		}
 	}
 	return result;
 }
