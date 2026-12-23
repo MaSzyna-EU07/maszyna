@@ -1763,14 +1763,14 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 	// written next to the old file first, so a failed write doesn't take the old content with it
 	std::error_code ec;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
-	auto const temporary{Path + ".tmp"};
+	std::filesystem::path const temporary{Path + ".tmp"};
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		out.write(reinterpret_cast<char const *>(file.data()), file.size());
 		if (false == out.good())
 		{
 			if (Error != nullptr)
-				*Error = "can't write " + temporary;
+				*Error = "can't write " + temporary.string();
 			return false;
 		}
 	}

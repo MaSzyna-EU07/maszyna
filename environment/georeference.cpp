@@ -37,7 +37,7 @@ std::string lowered(std::string Text)
 }
 
 // a file of the scenery folder by its name, whatever the case of its letters
-std::filesystem::path scenery_file(std::string const &Name)
+std::filesystem::path scenery_file(std::filesystem::path const &Name)
 {
 	std::filesystem::path path{std::filesystem::path{Global.asCurrentSceneryPath} / Name};
 	std::error_code error;

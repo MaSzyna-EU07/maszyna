@@ -1759,13 +1759,13 @@ class node_layers::save_state::FileWriter
 		for (auto const output : written)
 		{
 			std::error_code failure;
-			auto const filepath{layers.path(output)};
+			std::filesystem::path const filepath{layers.path(output)};
 			if (bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
 			    false == losesground || false == std::filesystem::exists(filepath, failure))
 			{
 				continue;
 			}
-			auto const backup{filepath + ".bak-" + stamp + "-przed-terenem-edytora"};
+			auto const backup{layers.path(output) + ".bak-" + stamp + "-przed-terenem-edytora"};
 			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, std::filesystem::copy_options::overwrite_existing, copyerror))
 			{
 				return noBackup(output, copyerror);

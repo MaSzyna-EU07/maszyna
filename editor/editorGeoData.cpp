@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <limits>
 #include <map>
 #include <optional>
@@ -913,7 +914,7 @@ Layer const *LayerOf(std::string_view const Code)
 {
 	auto const &layers{Layers()};
 	auto const found{std::ranges::find_if(layers, [Code](Layer const &Candidate) { return Candidate.code == Code; })};
-	return found == layers.end() ? nullptr : &*found;
+	return found == layers.end() ? nullptr : std::to_address(found);
 }
 
 bool ReadLayer(std::string_view const Text, Layer const &Of, std::vector<Feature> &Out, std::string &Error, ReadWatch const &Watch)
@@ -1035,7 +1036,7 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	std::error_code ignored;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), ignored);
 	// written beside and renamed, so a file cut short by a crash is never taken for one of a layer
-	auto const partial{Path + ".part"};
+	std::filesystem::path const partial{Path + ".part"};
 	std::ofstream file{partial, std::ios::binary | std::ios::trunc};
 	file.write(lead.bytes().data(), static_cast<std::streamsize>(lead.bytes().size()));
 	file.write(header.bytes().data(), static_cast<std::streamsize>(header.bytes().size()));
@@ -1209,7 +1210,7 @@ bool ConvertPackage(std::span<std::uint8_t const> const Zip, std::string_view co
 	}
 	// the mark of a package turned whole: written last, beside and renamed, so a mark cut short is never taken for one
 	auto const path{markPath(Folder, Teryt)};
-	auto const partial{path + ".part"};
+	std::filesystem::path const partial{path + ".part"};
 	std::ofstream mark{partial, std::ios::trunc};
 	mark << std::format("{}{}\n{}\nlayers {}\nobjects {}\n", markLead, fileVersion, PackageUrl(Teryt), Out.layers, Out.features);
 	mark.close();
