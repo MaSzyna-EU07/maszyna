@@ -243,6 +243,11 @@ public:
 	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
 	// string on success, the reason why nothing changed otherwise
 	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
+	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
+	// changes where one of them can't be
+	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
+	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 
@@ -284,13 +289,19 @@ private:
 	std::string runEditRefusal(std::size_t run) const;
 	// the run edited to the text (the edit dropped when it is the original)
 	void setRun(std::size_t run, std::string text);
-	// of a package which keeps records: the pieces of the run as edited, set, and the bytes from begin to end of its text replaced in the
-	// piece they are of. the empty string on success, the reason why not otherwise
+	// of a package which keeps records: the pieces of the run as edited, set, and the changes of its text, in their order, made in the
+	// pieces they are of, all in one pass. the empty string on success, the reason why not otherwise
 	std::vector<world_source_record::Piece> const &runPieces(std::size_t run) const;
 	void setPieces(std::size_t run, std::vector<world_source_record::Piece> pieces);
-	std::string replaceInPieces(std::size_t run, std::size_t begin, std::size_t end, std::string_view bytes);
+	struct RunChange {
+		std::size_t begin{0};
+		std::size_t end{0};
+		std::string bytes;
+	};
+	std::string replaceInPieces(std::size_t run, std::vector<RunChange> const &changes);
 	// the text from begin to end of the run replaced, in its pieces where it has them
 	std::string replaceInRun(std::size_t run, std::size_t begin, std::size_t end, std::string_view bytes);
+	std::string replaceInRun(std::size_t run, std::vector<RunChange> const &changes);
 	// the record put into the pieces of the run where a new one goes; its place among them
 	std::size_t insertRecord(std::size_t run, world_source_record::Record record);
 	// a line end ahead of the record where it would run into the piece before the place, or into a comment ending it

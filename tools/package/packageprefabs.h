@@ -87,8 +87,13 @@ struct UseEntry {
 // the instances of the template (of either kind of name, TemplateBase()) in the packages of the folder source/ of the folder of the
 // sceneries, in the order of their folders; the packages which can't be read are left out
 std::vector<UseEntry> FindUses(std::filesystem::path const &sceneryFolder, std::string_view file);
+// the body as the window shows it, of a template of Windows-1250 in UTF-8 (true for one), and the edited one back in its own bytes; false
+// where a character typed has none
+bool ShowBody(world_source_prefab_records::Body &body);
+bool Cp1250Body(world_source_prefab_records::Body &body);
 // the definition of the edited body written into the store of the prefabs of the folder of the sceneries, unless it is there; its name.
-// the reason why it can't be written otherwise
+// the reason why it can't be written otherwise: a record which isn't as its form has it or which the game would read otherwise, a value
+// for none which is no word of a directive
 std::string StoreDefinition(std::filesystem::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name);
 
 // the instances of the templates of the texts of a file, with the templates of their files

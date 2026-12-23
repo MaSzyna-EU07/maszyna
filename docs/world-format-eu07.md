@@ -1788,7 +1788,7 @@ byte as before. `world/worldsourceprefab.h`.
   store is made into records once (`MakeBody()`): its statements of the types of records as records, each `(pN)` a slot of the
   field it stands in (a parameter, or a text of words and parameters, `ev_(p1)_a`), the rest of it text with its `(pN)` as written,
   and a statement whose slot can't be a value of its field (a parameter in a number written with other digits) text too. Its
-  parameters are those it declares, or, for a definition made of an old template, `1` to the highest `(pN)`, unnamed, each of the
+  parameters are those it declares, or, for a definition made of an old template, `1` to the highest `(pN)` up to 999, unnamed, each of the
   type the fields it fills have (a number, a text, the name of a track, a model, a texture, an event, a memory cell, a sound, any
   other name; `any` where they disagree). With `world.prefab.records` (on by default) each instance is put together of the records
   with its values (`Instantiate()`), not by the parser putting its values into the text of the template; a value missing is `none`,

@@ -84,6 +84,9 @@ struct Place {
 
 	friend bool operator==(Place const &, Place const &) = default;
 };
+// the highest number of a parameter a definition has: a (pN) of a higher one, or a broken one ((p-1), in a comment too), stays in the
+// text for the parser, and isn't counted among its parameters
+inline constexpr std::uint32_t parameter_limit{999};
 // a template the template includes, by the name its directive gives, and its definition
 struct Nested {
 	std::string file;
@@ -109,7 +112,7 @@ struct Declaration {
 // under two names are one definition
 struct Definition {
 	std::string bytes;
-	// the places of its parameters, and the highest number among them
+	// the places of its parameters, and the highest number among them, up to parameter_limit
 	std::vector<Place> places;
 	std::uint32_t parameters{0};
 	std::vector<Statement> statements;

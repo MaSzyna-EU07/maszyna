@@ -248,6 +248,12 @@ std::map<std::string, std::shared_ptr<Body const>, std::less<>> &readBodies() {
 	return bodies;
 }
 
+// whether a record would write the value in quotes, or holds some: quoted words keep their case, while the parser lowers what it puts
+// in for a (pN) where it lowers the word
+bool isQuoted(std::string_view const value) {
+	return value.empty() || value.find_first_of(" \t\r\n;\"") != std::string_view::npos || value.find("//") != std::string_view::npos || value.find("/*") != std::string_view::npos;
+}
+
 // the template with a sentinel in place of each (pN) of digits
 std::string markedText(world_source_prefab::Definition const &definition) {
 	std::string marked;
@@ -515,7 +521,13 @@ std::optional<std::string> InstanceText(std::string_view const file, std::vector
 			return std::nullopt;
 		body = found->second;
 	}
-	return Instantiate(*body, parameters);
+	// a value the record would write in quotes stays (pN), for the parser to put in as it does into the text of the template
+	auto values{parameters};
+	for (std::size_t place = 0; place < values.size(); ++place) {
+		if (isQuoted(values[place]))
+			values[place] = std::format("(p{})", place + 1);
+	}
+	return Instantiate(*body, values);
 }
 
 std::string_view TypeName(ParameterType const type) {
