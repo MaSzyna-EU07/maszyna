@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <atomic>
+#include <format>
+#include <iterator>
 #include <unordered_map>
 
 /*
@@ -805,6 +807,7 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	mIncludeParser->mRunPlaces = std::move(substitute->places);
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
 	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
@@ -828,6 +831,7 @@ bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower,
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;
+		mIncludeLine = mLine;
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(*this);
@@ -1256,6 +1260,53 @@ std::size_t cParser::Line() const
 	{
 		return mLine;
 	}
+}
+
+namespace
+{
+
+// the place of the line of the text of a package by the places of its runs (cParser::Place())
+std::string packagePlace(std::string const &Package, std::vector<include_substitute::run_place> const &Places, std::size_t const Line)
+{
+	// the last run which starts on the line or before
+	auto const after{std::ranges::upper_bound(Places, Line, std::ranges::less{}, &include_substitute::run_place::line)};
+	if (after == Places.begin())
+	{
+		return std::format(R"(file "{}" (line {}))", Package, Line);
+	}
+	auto const &run{*std::prev(after)};
+	auto const line{run.regionLine + (Line - run.line)};
+	if (run.file.empty())
+	{
+		return std::format(R"(file "{}/{}" (line {}))", Package, run.region, line);
+	}
+	return std::format(R"(file "{}" in "{}/{}" (line {}))", run.file, Package, run.region, line);
+}
+
+} // namespace
+
+std::string cParser::Place(std::size_t const Line) const
+{
+	// the innermost parser, and the innermost of those on the way to it which read the text of a package
+	auto const *inner{this};
+	cParser const *package{mRunPlaces.empty() ? nullptr : this};
+	while (inner->m_replay == nullptr && inner->mIncludeParser)
+	{
+		inner = inner->mIncludeParser.get();
+		if (false == inner->mRunPlaces.empty())
+		{
+			package = inner;
+		}
+	}
+	if (package == nullptr)
+	{
+		return std::format(R"(file "{}" (line {}))", Name(), Line);
+	}
+	if (package == inner)
+	{
+		return packagePlace(package->mName, package->mRunPlaces, Line);
+	}
+	return std::format(R"(file "{}" (line {}), included from {})", inner->fullName(), Line, packagePlace(package->mName, package->mRunPlaces, package->mIncludeLine));
 }
 
 int cParser::LineMain() const

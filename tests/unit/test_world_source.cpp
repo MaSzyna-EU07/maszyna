@@ -25,6 +25,7 @@
 #include <map>
 #include <set>
 #include <optional>
+#include <ranges>
 #include <stack>
 #include <string>
 #include <string_view>
@@ -702,6 +703,46 @@ TEST_CASE("a package whose first run is of the surroundings keeps the rotation a
 	auto const frompackage{read_scenery(input, nullptr)};
 	CHECK(substituted == 1);
 	CHECK(frompackage.transcript == recorded.transcript);
+}
+
+TEST_CASE("the runs of a package are placed in the text of their region files, as eu07-package cat writes it") {
+	test::scratch_folder const folder{"world_source_run_places"};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(7, "node A\nnode B\n", false, "scenery/map/a.scm");
+	package.runs.emplace_back(9, "x\n", false, "scenery/map/b.scm");
+	package.runs.emplace_back(7, "y\nz\n", false, "scenery/map/c.scm");
+	auto const packagefolder{world_source::folder_name(folder.path(), package.file)};
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	std::string text;
+	std::vector<include_substitute::run_place> places;
+	REQUIRE(world_source::read(packagefolder, text, places).empty());
+	CHECK(text == "node A\nnode B\nx\ny\nz\n");
+	REQUIRE(places.size() == 3);
+	CHECK(places[0].line == 1);
+	CHECK(places[1].line == 3);
+	CHECK(places[2].line == 4);
+	CHECK(places[0].file == "scenery/map/a.scm");
+	CHECK(places[2].file == "scenery/map/c.scm");
+	CHECK(places[0].region == places[2].region);
+	CHECK(places[0].region != places[1].region);
+	// the line of each run's first statement in the text of its region file, after the line of its mark
+	for (std::size_t run = 0; run < places.size(); ++run) {
+		std::ifstream file{std::filesystem::path{packagefolder} / places[run].region, std::ios::binary};
+		std::string const bytes{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+		world_source::RegionFile region;
+		REQUIRE(world_source::ReadRegionFile(bytes, region).empty());
+		auto const regionText{world_source::RegionFileText(region.runs)};
+		std::vector<std::string_view> lines;
+		for (auto const line : std::views::split(std::string_view{regionText}, '\n'))
+			lines.emplace_back(line.begin(), line.end());
+		REQUIRE(places[run].regionLine >= 2);
+		REQUIRE(places[run].regionLine <= lines.size());
+		CHECK(lines[places[run].regionLine - 2].starts_with(std::format("//$x {} ", run)));
+		CHECK(lines[places[run].regionLine - 1] == std::string_view{package.runs[run].text}.substr(0, package.runs[run].text.find('\n')));
+	}
+	CHECK(places[2].regionLine == 5);
 }
 
 namespace {

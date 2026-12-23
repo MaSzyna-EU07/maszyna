@@ -2527,20 +2527,53 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 	return header;
 }
 
-std::string read(std::string const &Folder, std::string &Text) {
+std::string read(std::string const &Folder, std::string &Text, std::vector<include_substitute::run_place> &Places) {
 	package_lines lines;
 	if (false == read_package_file(Folder, lines))
 		return "no package file of this version";
 	std::vector<std::string> texts(lines.regions.size());
 	std::map<std::size_t, marked_run> runs;
+	// of each run its region file, the line its text starts on in the text of that file, as RegionFileText() writes it, and the lines
+	// it ends
+	struct run_lines {
+		std::size_t region{0};
+		std::size_t line{0};
+		std::size_t ends{0};
+	};
+	std::map<std::size_t, run_lines> regionLines;
 	for (std::size_t index = 0; index < lines.regions.size(); ++index) {
 		if (false == read_file(std::filesystem::path{Folder} / lines.regions[index], texts[index]))
 			return std::format("the region file \"{}\" can't be read", lines.regions[index]);
 		std::pair<bool, std::uint64_t> where;
-		if (auto const failure{fileRuns(texts[index], lines.binary, runs, where)}; false == failure.empty())
+		std::map<std::size_t, marked_run> fileRunsRead;
+		if (auto const failure{fileRuns(texts[index], lines.binary, fileRunsRead, where)}; false == failure.empty())
 			return failure;
+		std::size_t line{1};
+		for (auto const &[number, marked] : fileRunsRead) {
+			if (false == runs.try_emplace(number, marked).second)
+				return std::format("the run {} is in the package twice", number);
+			// the text after the line of its mark
+			auto const ends{static_cast<std::size_t>(std::ranges::count(marked.text, '\n'))};
+			regionLines.try_emplace(number, index, line + 1, ends);
+			line += 1 + ends;
+		}
 	}
-	return joinRuns(runs, Text);
+	if (auto const failure{joinRuns(runs, Text)}; false == failure.empty())
+		return failure;
+	Places.clear();
+	Places.reserve(runs.size());
+	std::size_t line{1};
+	for (auto const &[number, marked] : runs) {
+		auto const &run{regionLines.at(number)};
+		Places.emplace_back(line, std::string{marked.layer}, lines.regions[run.region], run.line);
+		line += run.ends;
+	}
+	return {};
+}
+
+std::string read(std::string const &Folder, std::string &Text) {
+	std::vector<include_substitute::run_place> places;
+	return read(Folder, Text, places);
 }
 
 std::string ReadPackage(std::string const &folder, package &result) {
@@ -2671,7 +2704,7 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (AbsentMaps && Standalone(header))
 			WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
 		include_substitute result;
-		if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
+		if (auto const failure{read(folder, result.text, result.places)}; false == failure.empty()) {
 			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
 			continue;
 		}

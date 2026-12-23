@@ -364,7 +364,7 @@ void reportUnturned( std::string_view const Kind, std::string const &Name, cPars
     auto const &location { Scratchpad.location };
     // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
     if( bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) }; location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
-    ErrorLog( std::format( R"(Bad scenario: {} "{}" in file "{}" (line {}) is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Name(), Line ) );
+    ErrorLog( std::format( R"(Bad scenario: {} "{}" in {} is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Place(Line)) );
 }
 
 // a release before the power lines reads the words of an entry one by one: a pole named as a directive of its starts one
@@ -372,7 +372,7 @@ void reportDirectivePoles( powerline::LineDefinition const &Line, std::string co
 
     auto const found { std::ranges::find_if( Line.points, []( powerline::LinePoint const &Point ) { return powerline::IsSceneryDirective( Point.pole ); } ) };
     if( found == Line.points.end() ) { return; }
-    ErrorLog( std::format( R"(Bad scenario: power line "{}" in file "{}" (line {}) names a pole "{}", which an older release takes for a directive)", Name, Input.Name(), Number, found->pole ) );
+    ErrorLog( std::format( R"(Bad scenario: power line "{}" in {} names a pole "{}", which an older release takes for a directive)", Name, Input.Place(Number), found->pole ) );
 }
 
 } // namespace
@@ -2160,7 +2160,7 @@ state_serializer::deserialize_statement( deserializer_state &Loading, std::strin
         catenary_scene_skin( Input, catenary_file( Input ) );
     }
     else {
-        ErrorLog(std::format(R"(Bad scenario: unexpected token "{}" defined in file "{}" (line {}))", Token, Input.Name(), Input.Line() - 1));
+        ErrorLog(std::format(R"(Bad scenario: unexpected token "{}" defined in {})", Token, Input.Place(Input.Line() - 1)));
     }
 }
 
@@ -3725,7 +3725,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         if( false == simulation::Vehicles.insert( vehicle ) ) {
 
-            ErrorLog(std::format(R"(Bad scenario: duplicate vehicle name "{}" defined in file "{}" (line {}))", vehicle->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate vehicle name "{}" defined in {})", vehicle->name(), Input.Place(inputline)));
         }
 
         if( vehicle->physics->CategoryFlag == 1 // trains only
@@ -3739,14 +3739,14 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         std::unique_ptr<TTrack> made { deserialize_path( Input, Scratchpad, nodedata ) };
         if( made->eType == tt_Unknown ) {
             // with no path made it can't be joined nor drawn, and nothing could run on it: it goes with its holder
-            ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in file "{}" (line {}) left out)", made->name(), Input.Name(), inputline ) );
+            ErrorLog( std::format( R"(Bad scenario: track "{}" of an unknown type defined in {} left out)", made->name(), Input.Place(inputline)) );
             return;
         }
         // from here on the scene owns it
         auto *path { made.release() };
         // duplicates of named tracks are currently experimentally allowed
         if( false == insert_named( simulation::Paths, path ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track name "{}" defined in file "{}" (line {}))", path->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate track name "{}" defined in {})", path->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), path );
         simulation::Region->insert_and_register( path );
@@ -3761,7 +3761,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
         if( false == insert_named( simulation::Roads, road ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in file "{}" (line {}))", road->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), road );
         // the lanes are regular paths, registered right away so they get joined with their neighbours along with the tracks
@@ -3803,7 +3803,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
         if( false == insert_named( simulation::Sweeps, sweep ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sweep name "{}" defined in file "{}" (line {}))", sweep->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate sweep name "{}" defined in {})", sweep->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), sweep );
         scene::Layers.track( sweep, { sourcebegin, Input.TokenEnd() } );
@@ -3825,7 +3825,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             auto *road { new road_node( nodedata ) };
             road->define( stretch );
             if( false == insert_named( simulation::Roads, road ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in file "{}" (line {}))", road->name(), Input.Name(), inputline));
+                ErrorLog(std::format(R"(Bad scenario: duplicate road name "{}" defined in {})", road->name(), Input.Place(inputline)));
             }
             scene::Groups.insert( scene::Groups.handle(), road );
             road->create_lanes();
@@ -3834,7 +3834,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         else {
             if( false == insert_named( simulation::Junctions, junction ) ) {
-                ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in file "{}" (line {}))", junction->name(), Input.Name(), inputline));
+                ErrorLog(std::format(R"(Bad scenario: duplicate junction name "{}" defined in {})", junction->name(), Input.Place(inputline)));
             }
             scene::Groups.insert( scene::Groups.handle(), junction );
             scene::Layers.track( junction, { sourcebegin, Input.TokenEnd() } );
@@ -3849,7 +3849,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
         if( false == insert_named( simulation::Roadpoints, point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in file "{}" (line {}))", point->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate road point name "{}" defined in {})", point->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), point );
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
@@ -3863,7 +3863,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 glm::dvec3 { 0.0 } :
                 glm::dvec3 { Scratchpad.location.offset.top() } ) );
         if( false == simulation::TrackPoints.insert( point ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate track point name "{}" defined in file "{}" (line {}))", point->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate track point name "{}" defined in {})", point->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), point );
         scene::Layers.track( point, { sourcebegin, Input.TokenEnd() } );
@@ -3883,7 +3883,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         reportUnturned( "power line", line->name(), Input, inputline, Scratchpad );
         reportDirectivePoles( line->Definition(), line->name(), Input, inputline );
         if( false == simulation::PowerLines.insert( line ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in file "{}" (line {}))", line->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate power line name "{}" defined in {})", line->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), line );
         scene::Layers.track( line, { sourcebegin, Input.TokenEnd() } );
@@ -3903,7 +3903,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         reportUnturned( "power pole", pole->name(), Input, inputline, Scratchpad );
         auto const inserted { simulation::PowerPoles.insert( pole ) };
         if( false == inserted ) {
-            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in file "{}" (line {}))", pole->name(), Input.Name(), inputline ) );
+            ErrorLog( std::format( R"(Bad scenario: duplicate power pole name "{}" defined in {})", pole->name(), Input.Place(inputline)) );
         }
         scene::Groups.insert( scene::Groups.handle(), pole );
         scene::Layers.track( pole, { sourcebegin, Input.TokenEnd() } );
@@ -3920,7 +3920,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( traction == nullptr ) { return; }
 
         if( false == insert_named( simulation::Traction, traction ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate traction piece name "{}" defined in file "{}" (line {}))", traction->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate traction piece name "{}" defined in {})", traction->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), traction );
         simulation::Region->insert_and_register( traction );
@@ -3933,7 +3933,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         if( powersource == nullptr ) { return; }
 
         if( false == insert_named( simulation::Powergrid, powersource ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate power grid source name "{}" defined in file "{}" (line {}))", powersource->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate power grid source name "{}" defined in {})", powersource->name(), Input.Place(inputline)));
         }
         // not put into the region: a power source has no shape to draw or click and no ends to join at a point, and all that uses it
         // finds it by name in the power grid (the traction pieces it feeds, voltage events, the catenary power, the snapshot), which
@@ -4053,7 +4053,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         auto *memorycell { deserialize_memorycell( Input, Scratchpad, nodedata ) };
         if( false == insert_named( simulation::Memory, memorycell ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in file "{}" (line {}))", memorycell->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate memory cell name "{}" defined in {})", memorycell->name(), Input.Place(inputline)));
         }
         scene::Groups.insert( scene::Groups.handle(), memorycell );
         simulation::Region->insert( memorycell );
@@ -4063,7 +4063,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         auto *eventlauncher { deserialize_eventlauncher( Input, Scratchpad, nodedata ) };
         if( false == simulation::Events.insert( eventlauncher ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in file "{}" (line {}))", eventlauncher->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate event launcher name "{}" defined in {})", eventlauncher->name(), Input.Place(inputline)));
         }
         else {
             note_statement( static_cast<scene::basic_node const *>( eventlauncher ) );
@@ -4086,7 +4086,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 
         auto *sound { deserialize_sound( Input, Scratchpad, nodedata ) };
         if( false == insert_named( simulation::Sounds, sound ) ) {
-            ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in file "{}" (line {}))", sound->name(), Input.Name(), inputline));
+            ErrorLog(std::format(R"(Bad scenario: duplicate sound node name "{}" defined in {})", sound->name(), Input.Place(inputline)));
         }
         simulation::Region->insert( sound );
     }
@@ -4156,7 +4156,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, c
     }
 
     if( false == insert_named( simulation::Instances, Instance ) ) {
-        ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in file "{}" (line {}))", Instance->name(), Input.Name(), Line));
+        ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in {})", Instance->name(), Input.Place(Line)));
     }
     scene::Groups.insert( scene::Groups.handle(), Instance );
     simulation::Region->insert( Instance );
@@ -4286,7 +4286,7 @@ state_serializer::deserialize_endorigin( cParser &Input, scene::scratch_data &Sc
         Scratchpad.location.offset.pop();
     }
     else {
-        ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in file \"{}\" (line {})", Input.Name(), Input.Line() - 1));
+        ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in {}", Input.Place(Input.Line() - 1)));
     }
     sync_layer_context( Scratchpad );
 }
@@ -4305,8 +4305,7 @@ state_serializer::deserialize_scale( cParser &Input, scene::scratch_data &Scratc
     Input.getTokens( 3 );
     Input >> factor.x >> factor.y >> factor.z;
     if( factor.x <= 0.0f || factor.y <= 0.0f || factor.z <= 0.0f ) {
-        ErrorLog( "Bad scale: non-positive scale factor in file \""
-                + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + "); scale (1,1,1) used" );
+        ErrorLog( "Bad scale: non-positive scale factor in " + Input.Place( Input.Line() - 1 ) + "; scale (1,1,1) used" );
         factor = glm::vec3( 1.0f );
     }
     // scales compose component-wise, mirroring how origin offsets compose additively.
@@ -4322,7 +4321,7 @@ state_serializer::deserialize_endscale( cParser &Input, scene::scratch_data &Scr
         Scratchpad.location.scale.pop();
     }
     else {
-        ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in file \"{}\" (line {})", Input.Name(), Input.Line() - 1));
+        ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in {}", Input.Place(Input.Line() - 1)));
     }
     sync_layer_context( Scratchpad );
 }
@@ -4414,7 +4413,7 @@ state_serializer::open_trainset( cParser &Input, scene::scratch_data &Scratchpad
     if( true == Scratchpad.trainset.is_open ) {
         // shouldn't happen but if it does wrap up currently open trainset and report an error
         deserialize_endtrainset( Input, Scratchpad );
-        ErrorLog(std::format("Bad scenario: encountered nested trainset definitions in file \"{}\" (line {})", Input.Name(), Input.Line()));
+        ErrorLog(std::format("Bad scenario: encountered nested trainset definitions in {}", Input.Place(Input.Line())));
     }
 
 	Scratchpad.trainset = scene::scratch_data::trainset_data();
@@ -4666,7 +4665,7 @@ state_serializer::deserialize_reversed( cParser &Input, scene::scratch_data &Scr
 
     if( false == Scratchpad.trainset.is_open
      || false == Scratchpad.trainset.vehicles.empty() ) {
-        ErrorLog(std::format(R"(Bad trainset: "reversed" has to follow the trainset header, ahead of its vehicles, in file "{}" (line {}))", Input.Name(), Input.Line() - 1));
+        ErrorLog(std::format(R"(Bad trainset: "reversed" has to follow the trainset header, ahead of its vehicles, in {})", Input.Place(Input.Line() - 1)));
         return;
     }
     Scratchpad.trainset.reversed = true;
@@ -4802,7 +4801,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     if( false == Scratchpad.trainset.is_open
      || true == Scratchpad.trainset.vehicles.empty() ) {
         // not bloody likely but we better check for it just the same
-        ErrorLog(std::format("Bad trainset: empty trainset defined in file \"{}\" (line {})", Input.Name(), Input.Line() - 1));
+        ErrorLog(std::format("Bad trainset: empty trainset defined in {}", Input.Place(Input.Line() - 1)));
         Scratchpad.trainset.is_open = false;
         return;
     }
@@ -5093,7 +5092,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( pathname );
     if( path == nullptr ) {
 
-        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in file "{}" (line {}))", Nodedata.name, pathname, Input.Name(), inputline));
+        ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in {})", Nodedata.name, pathname, Input.Place(inputline)));
         if( false == ended ) {
             skip_until( Input, "enddynamic" );
         }

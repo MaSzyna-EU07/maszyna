@@ -212,6 +212,8 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
 std::string read(std::string const &Folder, std::string &Text);
+// the same, and where its runs come from in it (include_substitute::places)
+std::string read(std::string const &Folder, std::string &Text, std::vector<include_substitute::run_place> &Places);
 // the whole package in the folder: its header (read_header()) and its runs, each of its region or its tile of the surroundings, as
 // write() takes them. returns the empty string on success, the reason why it can't be read otherwise
 std::string ReadPackage(std::string const &folder, package &result);

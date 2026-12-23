@@ -785,7 +785,7 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         m_data.vertices.emplace_back( vertex0 );
     }
     if( m_data.vertices.size() % 2 != 0 ) {
-        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in file \"{}\" (line {})", Input.Name(), Input.Line() - 1 ) );
+        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in {}", Input.Place(Input.Line() - 1)) );
         m_data.vertices.pop_back();
     }
 
