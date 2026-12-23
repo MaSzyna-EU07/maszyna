@@ -253,6 +253,8 @@ std::string NumberWord(Value const &value, std::size_t index, std::size_t &slot)
 // a parameter of a template as the definitions of the prefabs are read into records: in place of (pN) a number no template has, which
 // the game reads as a number and as a word alike, -9876 and N in five digits (N up to 99999)
 std::string SentinelWord(std::uint32_t parameter);
+// a word the loader begins a statement with, or which the parser reads itself (cond, include)
+bool LoaderReads(std::string_view keyword);
 // the word with its sentinels as slots: a parameter for a word which is one, a text of parameters for a word holding them among other
 // letters (-(p6) as -(p6) put in); none for a word without one
 std::optional<Scalar> SlotOfWord(std::string_view word);

@@ -420,6 +420,12 @@ bool readArea(cParser &parser) {
 	return skipUntil(parser, "endarea") && ended(parser);
 }
 
+// a condition of the old builds: the loader reads each of its words as an unknown one, up to endcond
+bool readCondition(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endcond") && ended(parser);
+}
+
 // as state_serializer::deserialize_heightmapterrain() reads it: the words in their case up to the end word as written
 bool readHeightmap(cParser &parser) {
 	readKeyword(parser);
@@ -521,6 +527,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
 	world_source_record::SetChecker(world_source_scenery::area_tag, &readArea);
 	world_source_record::SetChecker(world_source_scenery::heightmap_tag, &readHeightmap);
+	world_source_record::SetChecker(world_source_scenery::condition_tag, &readCondition);
 	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);

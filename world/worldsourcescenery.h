@@ -32,6 +32,7 @@ inline constexpr std::uint32_t terrain_tag{world_cache::four_cc('T', 'E', 'R', '
 inline constexpr std::uint32_t placement_tag{world_cache::four_cc('P', 'L', 'C', 'E')};
 inline constexpr std::uint32_t area_tag{world_cache::four_cc('A', 'R', 'E', 'A')};
 inline constexpr std::uint32_t heightmap_tag{world_cache::four_cc('H', 'M', 'A', 'P')};
+inline constexpr std::uint32_t condition_tag{world_cache::four_cc('C', 'O', 'N', 'D')};
 
 world_source_record::Type const &ModelType();
 world_source_record::Type const &ShapeType();
@@ -43,5 +44,6 @@ world_source_record::Type const &TerrainType();
 world_source_record::Type const &PlacementType();
 world_source_record::Type const &AreaType();
 world_source_record::Type const &HeightmapTerrainType();
+world_source_record::Type const &ConditionType();
 
 } // namespace world_source_scenery
