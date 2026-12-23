@@ -12041,11 +12041,12 @@ catenary_scene_save( std::string &Message ) {
     }
     std::vector<std::string> written;
     std::size_t index { 0 };
+    RenameWait wait;
     while( index < aside.size() ) {
         auto const &item { aside[ index ] };
         std::error_code error;
         if( item.stored.empty() ) {
-            std::filesystem::rename( item.path + ".tmp", item.path, error );
+            RenameHeld( item.path + ".tmp", item.path, error, wait );
         }
         else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts ).empty() ) {
             error = std::make_error_code( std::errc::io_error );

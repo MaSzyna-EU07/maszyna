@@ -242,7 +242,8 @@ The logic of step 2 that doesn't depend on how a signal is stored. Nothing of th
 which names another signal, no more. A main or a block signal names the next one, a warning disc or a repeater the one it
 tells of. With it, `_s2` shows S2 to S5 by what the other signal shows, as the templates `ssd*` do; without it, or where the
 scenery has no signal of the name, the signal shows the aspect its event asks for. The game doesn't look for a next signal on
-its own.
+its own. A head with the trait `independent` shows what its event asks for whatever it refers to; a main head without an orange lamp
+needs the trait where it refers to another signal, as it can't show S5 and would fall from S2 to S1 with that one at stop.
 
 **No interlocking in the simulator.** The routes, the locking of the switches, the occupancy, the stop behind a train and the
 automatic block belong to Lua and, in the sceneries of today, to their events. They ask a signal for something, and the simulator
@@ -256,6 +257,58 @@ shows it.
 - **`ReadAlias()`** reads the event of a template (`s10`, `sz1`, `m40`, `uszk`) as what it asks, with the condition the templates
   of the automatic block have (`s2` only from S5), so that one coming late changes nothing. `w24` and `w24off` change only the
   indicator of the track of the other direction, which stays lit until the stop.
+
+### The record of a signal: `world/worldsourcesignal.h`
+
+A signal is a statement of the scenery, kept in the packages of the world format as a record of the type `SGNL`
+(`docs/world-format-eu07.md`, "Records"):
+
+```
+node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
+  [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
+  [refersto <signal>] [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+```
+
+- `kind` is `main`, `block`, `distant`, `repeater`, `shunting`, `crossing`, `blocking` or `hump`; `system` is `pl.ie1` where it
+  isn't given.
+- `traits` are the properties of the head which are there or not: `entry`, `exit`, `exittoblock`, `lastautomatic`,
+  `fouraspects`, `shunting`, `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
+  `shortblock`, `shortblockafternext`.
+- `refersto` is the optional reference to another signal (above), written only where the template has it.
+- `model` names a model instance the signal lights, and what of the signal it shows: `lamps`, `stripes` (the light stripes) or
+  `lefttrack` (W24). A signal lights no model it doesn't name. The names of the templates differ too much to go by: of the 527
+  older templates with a cell 273 light one model named as the signal, 109 have W24 as a model of its own, and others light
+  `<name>_sk1` or `<name>_sygsz`.
+- `aspect` is what the signal writes or lights in its own way for an aspect (`AspectOverrides`); `dark` is the signal with its
+  lamps out.
+
+The properties may come in any order, each but `model` and `aspect` once; a record writes them in the order above, and a statement in another
+order stays text in the packages. `ReadSignal()` reads the statement for the loader and for the check of the records alike, and
+refuses it with a reason where a property is unknown or without its value. The numbers have no hard range, so that they may be
+parameters of a prefab; `kind` and `traits` may not.
+
+### A signal in the game: `simulation/signals.h`
+
+The loader makes of the statement what the scenery knows a signal of a template by, so the tracks, the AI, the scenarios and the
+Lua scripts use it as before:
+
+| | Name | |
+| --- | --- | --- |
+| memory cell | `<name>_sem_mem`, of a warning disc `<name>_sem_distmem` | holds what the indication gives (`CellOf()`); a repeater has none |
+| event reading the cell | `<name>_sem_info`, of a warning disc `<name>_sem_distinfo` | for `event1` or `event2` of a track |
+| events of the aspects | `<name>_s1`, `_s10`, `_sz1`, `_ms2`, `_uszk`, ... | those the head can show (`AliasesOf()`); each asks the signal for its aspect |
+| lamps, light stripes, W24 | the model instances the statement names (`model`) | the lights in the order of the lamps; the log tells of an instance which isn't there, unless regions of the logic are left to load |
+
+A signal starts at stop, one of the automatic block at green, as the templates do. The substitute signal goes out by itself after
+90 s. A snapshot keeps what is asked of each signal, and the export of a scenery writes their statements. The signals belong to no
+region of the logic, so they are all there with `world.regions` too. A model whose region wasn't there when its signal last changed is lit as the region
+comes; the cells, and the lamps of the other models, stay as the scenery has them then. The cell and the events belong to the group
+of the statement, by which the map of the driver finds the signal, as it does the one of a template. The log tells of an `aspect` the
+head can't show, as one with its name written wrong (`sz` for `Sz`).
+
+Not there yet: the arms of the shaped signals, which their templates move with animations (the log tells of such a signal; its cell
+works), the sounds and the SHP commands some templates have, and the signalling system of a day (`signalling::Find()` gives the
+newest edition).
 
 ### The templates against the model
 

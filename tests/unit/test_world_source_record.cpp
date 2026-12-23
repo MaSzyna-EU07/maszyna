@@ -10,8 +10,10 @@
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -151,6 +153,36 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e-999 0 endevent").find("isn't finite") != std::string::npos);
 	CHECK(world_source_record::ReadReal("1e308") == 1e308);
 	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
+}
+
+TEST_CASE("the words cParser::parseNumber() takes for a double or a float are the same on every library") {
+	struct Case {
+		std::string_view word;
+		std::optional<double> number;
+	};
+	for (auto const &[word, number] : std::vector<Case>{
+	         {"0.5", 0.5},         {"0.50", 0.5},       {"-0.5", -0.5},           {".5", 0.5},         {"-.5", -0.5},           {"5.", 5.},
+	         {"7", 7.},            {"-0", -0.},         {"1e5", 1e5},             {"1E-3", 1e-3},      {"-7.62939e-005", -7.62939e-005},
+	         {"+1", std::nullopt}, {"+.5", std::nullopt}, {" 1", std::nullopt},  {"1 ", std::nullopt}, {"", std::nullopt},     {"-", std::nullopt},
+	         {".", std::nullopt},  {"-.", std::nullopt}, {"e5", std::nullopt},   {"inf", std::nullopt}, {"-inf", std::nullopt}, {"nan", std::nullopt},
+	         {"INF", std::nullopt}, {"0x10", std::nullopt}, {"1,5", std::nullopt}, {"1.5.2", std::nullopt}, {"1e", std::nullopt}, {"1e999", std::nullopt},
+	         {"-1e999", std::nullopt}, {"undefined", std::nullopt}}) {
+		INFO(word);
+		double value{0.};
+		CHECK(cParser::parseNumber(word, value) == number.has_value());
+		CHECK(world_source_record::PlainNumber(word, value) == number.has_value());
+		float single{0.f};
+		CHECK(cParser::parseNumber(word, single) == number.has_value());
+		if (false == number.has_value())
+			continue;
+		CHECK(cParser::parseNumber(word, value));
+		CHECK(std::bit_cast<std::uint64_t>(value) == std::bit_cast<std::uint64_t>(*number));
+		CHECK(cParser::parseNumber(word, single));
+		CHECK(std::bit_cast<std::uint32_t>(single) == std::bit_cast<std::uint32_t>(static_cast<float>(*number)));
+	}
+	// two writings of a number read to the same, so that a record is made of either
+	auto const record{made(EventType(), "event e1 updatevalues 0.50 c t 1 2 endevent")};
+	CHECK(world_source_record::Statement(record) == "event e1 updatevalues 0.5 c t 1 2 endevent");
 }
 
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {

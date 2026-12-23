@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -560,7 +561,7 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 
 // the points of the km at both ends of each run, with the jumps between the runs. Misplaced says whether a jump lies where Id-1 wants none
 template <typename Misplaced_>
-std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string const &Line, std::vector<editor_track::route_sample> const &Samples,
+std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string_view const Line, std::vector<editor_track::route_sample> const &Samples,
                                          Misplaced_ const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
 {
 	auto const mark_at = [&](double const Chainage, double const Km, std::optional<double> const Beyond) {
@@ -1047,8 +1048,8 @@ void km_tool::selftest_pick(std::istringstream &Words)
 		WriteLog("SELFTEST kmpick: no such track");
 		return;
 	}
-	auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
-	auto const path{values.count("path") ? std::atoi(values.at("path").c_str()) : 0};
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const path{values.contains("path") ? std::atoi(values.at("path").c_str()) : 0};
 	pick(*track, path > 0 && path < static_cast<int>(track->m_paths.size()) ? geometry::bezier{track->m_paths[path]}.point(at) : editor_track::point_at(*track, at));
 	auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
 	WriteLog(format("SELFTEST kmpick %s: line %s km %s jump %d against %d edited %d at %.1f %.1f path %d along %d via %d", track->name().c_str(), m_line.c_str(), kilometrage::text(m_km).c_str(), m_jump ? 1 : 0, m_against ? 1 : 0, m_edited, m_pick->point.x, m_pick->point.z,
@@ -1088,18 +1089,18 @@ void km_tool::selftest_list()
 		log_axis(line, marks);
 }
 
-void km_tool::selftest_at(std::istringstream &Words)
+void km_tool::selftest_at(std::istringstream &Words) const
 {
 	// kmat track=<name> [at=<0..1>]: the km of the lines there
 	auto const values{selftest_values(Words)};
 	auto const found{values.find("track")};
-	auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
+	auto const *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
 	if (track == nullptr)
 	{
 		WriteLog("SELFTEST kmat: no such track");
 		return;
 	}
-	auto const at{values.count("at") ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
 	auto text{readout(editor_track::point_at(*track, at))};
 	std::ranges::replace(text, '\n', ';');
 	WriteLog(format("SELFTEST kmat %s %.2f: ", track->name().c_str(), at) + (text.empty() ? std::string{"-"} : text));
@@ -1123,7 +1124,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 		auto const values{selftest_values(Words)};
 		if (auto const line{values.find("line")}; line != values.end())
 			m_line = line->second;
-		if (values.count("remove") > 0)
+		if (values.contains("remove"))
 			drop_via();
 		else
 			lead_along();
@@ -1157,7 +1158,7 @@ editor_selftest_result km_tool::selftest(std::string const &Command, std::istrin
 	{
 		// kmshow mark=<index>: the point of the km picked, the camera over it
 		auto const values{selftest_values(Words)};
-		auto const index{values.count("mark") ? std::atoi(values.at("mark").c_str()) : 0};
+		auto const index{values.contains("mark") ? std::atoi(values.at("mark").c_str()) : 0};
 		show(static_cast<std::size_t>(std::max(index, 0)));
 		WriteLog(format("SELFTEST kmshow %d: line %s km %s edited %d", index, m_line.c_str(), kilometrage::text(m_km).c_str(), m_edited));
 		return editor_selftest_result::handled;

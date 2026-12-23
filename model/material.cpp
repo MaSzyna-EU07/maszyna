@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 
 #include "model/material.h"
 #include "rendering/renderer.h"
@@ -1105,10 +1106,13 @@ material_manager::on_season_change() {
 material_handle
 material_manager::find_in_databank( std::string const &Materialname ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Materialname,
         Materialname,
         paths::textures + Materialname };
+    // of a model opened by itself (eu07 -model), its own data first
+    auto const own { model_view::OwnPaths( Materialname ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_materialmappings.find( filename ) };
@@ -1124,6 +1128,11 @@ material_manager::find_in_databank( std::string const &Materialname ) const {
 // NOTE: technically could be static, but we might want to switch from global texture path to instance-specific at some point
 std::pair<std::string, std::string>
 material_manager::find_on_disk( std::string const &Materialname ) {
+
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( ToLower( Materialname ), { ".mat" } ) }; false == own.first.empty() ) {
+        return own;
+    }
 
     auto const materialname { ToLower( Materialname ) };
     return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});

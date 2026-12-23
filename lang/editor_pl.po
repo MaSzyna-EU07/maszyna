@@ -26140,6 +26140,9 @@ msgstr "{} przeniesiona do Kosza"
 msgid "The scenery couldn't be moved to the recycle bin: {}"
 msgstr "Nie udało się przenieść scenerii do Kosza: {}"
 
+msgid "can't read the list of the files waiting for a version"
+msgstr "nie można odczytać listy plików czekających na wersję"
+
 msgid "can't copy \"{}\" into the journal"
 msgstr "nie można skopiować \"{}\" do dziennika"
 
@@ -27104,3 +27107,28 @@ msgstr "Tu się nie wstawi: te karty trzymają DWA druty jezdne, a sieć łańcu
 
 msgid "Fits A %s m"
 msgstr "Pasuje na A %s m"
+||||||| ff596d68
+
+msgid "The model %s couldn't be read, the log says why"
+msgstr "Nie udało się wczytać modelu %s, powód jest w logu"
+
+msgid "%.2f x %.2f x %.2f m, %zu triangles close up"
+msgstr "%.2f x %.2f x %.2f m, trójkątów z bliska: %zu"
+
+msgid "none found"
+msgstr "nie znaleziono"
+
+msgid "looking in the sceneries..."
+msgstr "szukam w sceneriach..."
+
+msgid "own: a texture of the data, as a scenery names it"
+msgstr "własna: tekstura z danych, tak jak nazywa ją sceneria"
+
+msgid "The model couldn't be read:"
+msgstr "Nie udało się wczytać modelu:"
+
+msgid "Problems while loading (%zu)"
+msgstr "Problemy przy wczytywaniu (%zu)"
+
+msgid "The model %s couldn't be read"
+msgstr "Nie udało się wczytać modelu %s"
