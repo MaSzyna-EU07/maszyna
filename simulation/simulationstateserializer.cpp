@@ -2197,6 +2197,12 @@ bool
 state_serializer::make_packages( deserializer_state &State ) {
 
     auto const until { std::chrono::steady_clock::now() + std::chrono::milliseconds { 200 } };
+    // the instances made take the model and the skin of the first of theirs, as deserialize_models() does, while this runs
+    struct twins_scope {
+        std::unordered_map<std::string, TAnimModel const *> *&twins;
+        ~twins_scope() { twins = nullptr; }
+    } const twinsscope { m_modeltwins };
+    m_modeltwins = &State.modeltwins;
     while( false == State.recordpackages.empty() ) {
         State.recordsloaded = true;
         scene::node_data const node;
@@ -2206,6 +2212,7 @@ state_serializer::make_packages( deserializer_state &State ) {
         }
         State.recordpackages.erase( State.recordpackages.begin() );
     }
+    State.modeltwins.clear();
     return true;
 }
 
@@ -4284,10 +4291,31 @@ state_serializer::MakeModel( model_record Model, scene::scratch_data &Scratchpad
     if( false == Scratchpad.location.scale.empty() ) {
         instance->Scale( Scratchpad.location.scale.top() );
     }
-    instance->Load( Model.values, Place );
+    auto &values { Model.values };
+    TAnimModel const **twin { nullptr };
+    if( false == values.lights.empty() || false == values.colours.empty() ) {
+        instance->Load( values, Place );
+    }
+    else {
+        // as deserialize_models() loads it: the model and the skin of the first instance of theirs while the packages are made,
+        // whose lookup the next ones skip
+        replace_slashes( values.model );
+        replace_slashes( values.skin );
+        if( m_modeltwins != nullptr ) {
+            twin = &( *m_modeltwins )[ std::format( "{}\n{}", values.model, values.skin ) ];
+        }
+        instance->Load(
+            values.model, values.skin, ( twin != nullptr ? *twin : nullptr ),
+            ( values.angles.has_value() ? &*values.angles : nullptr ),
+            ( values.scale.has_value() ? &*values.scale : nullptr ),
+            values.transition );
+    }
     auto const local { origin_transform( Model.location, Scratchpad ) };
     place_instance( *instance, local );
-    insert_model( instance, local, Place, {} );
+    // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
+    if( true == insert_model( instance, local, Place, {} ) && twin != nullptr && *twin == nullptr ) {
+        *twin = instance;
+    }
 }
 
 // loads a run of model instances straight from the text of the scenery file, starting with the instance whose node keyword

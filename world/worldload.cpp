@@ -520,6 +520,8 @@ std::unique_ptr<Statement> readRecord(world_source_binary::FieldReader &fields, 
 	failure = world_source_record::Read(again, record);
 	if (false == failure.empty())
 		return nullptr;
+	// the lines of its lead are counted already: the text starts with the statement, on the line of the place
+	record.lead.clear();
 	return std::make_unique<text_statement>(where, world_source_record::Statement(record), tag, std::move(reason));
 }
 
@@ -537,8 +539,9 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 	}
 	if (kind == world_source_record::record_piece) {
 		// its lead (the comments and the white space ahead of it) is the text of the region file ahead of its statement
+		auto const start{fields};
 		auto lead{fields};
-		static_cast<void>(lead.U32());
+		auto const tag{lead.U32()};
 		static_cast<void>(lead.U32());
 		static_cast<void>(lead.U32());
 		where.line += linesOf(lead.Text());
@@ -547,6 +550,13 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 		if (statement == nullptr)
 			return failure;
 		run.statements.push_back(std::move(statement));
+		// a record laid out on lines of its own (the vehicles of a trainset): the next statement after its lines, as the text of the
+		// region file has them
+		if (auto const *type{world_source_record::FindType(tag)}; type != nullptr && type->LaidOut != nullptr) {
+			auto again{start};
+			if (world_source_record::Record record; world_source_record::Read(again, record).empty())
+				where.line += linesOf(type->LaidOut(record));
+		}
 		return {};
 	}
 	world_source_prefab::Instance instance;
@@ -802,7 +812,7 @@ std::string Origin::Text() const {
 	auto const place{file.empty() ? std::format(R"(file "{}/{}" (line {}))", package, region, line) : std::format(R"(file "{}" in "{}/{}" (line {}))", file, package, region, line)};
 	if (templateFile.empty())
 		return place;
-	return std::format(R"(file "{}" (line {}) of {})", templateFile, templateLine, place);
+	return std::format(R"(file "{}" (line {}), included from {})", templateFile, templateLine, place);
 }
 
 std::unique_ptr<ReadRegion> ReadRegionFile(std::string const &Package, std::string const &Region) {
