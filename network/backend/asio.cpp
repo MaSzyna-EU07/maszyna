@@ -20,12 +20,28 @@ network::tcp::connection::~connection()
 
 void network::tcp::connection::disconnect()
 {
+	if (state == DEAD)
+		return;
 	network::connection::disconnect();
+	// closed now, rather than left open for the peer to go on sending: the reads and the writes on the way end with an error
+	asio::error_code ec;
+	m_socket.shutdown(asio::socket_base::shutdown_both, ec);
+	m_socket.close(ec);
+}
+
+void network::tcp::connection::stop_reading()
+{
+	disconnect();
+	// the handler holds the connection: let go of, the connection is freed once the last write on the way ends
+	message_handler = nullptr;
 }
 
 void network::tcp::connection::send_data(std::shared_ptr<std::string> buffer)
 {
-	asio::async_write(m_socket, asio::buffer(*buffer.get()), std::bind(&connection::send_complete, this, buffer));
+	if (state == DEAD)
+		return;
+	asio::async_write(m_socket, asio::buffer(*buffer.get()),
+	                  [self = shared_from_this(), buffer](asio::error_code const &, std::size_t) { self->send_complete(buffer); });
 }
 
 void network::tcp::connection::connected()
@@ -36,61 +52,66 @@ void network::tcp::connection::connected()
 
 void network::tcp::connection::read_header()
 {
+	if (state == DEAD) {
+		stop_reading();
+		return;
+	}
 	asio::async_read(m_socket, asio::buffer(m_header_buffer),
-	                    std::bind_front(&connection::handle_header, this));
+	                    std::bind_front(&connection::handle_header, shared_from_this()));
 }
 
 void network::tcp::connection::handle_header(const asio::error_code &err, size_t bytes_transferred)
 {
 	if (err) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	std::istringstream header(m_header_buffer);
 	if (m_header_buffer.size() != bytes_transferred) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	if (uint32_t sig = sn_utils::ld_uint32(header); sig != NETWORK_MAGIC) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	uint32_t len = sn_utils::ld_uint32(header);
 	// checked before the buffer is made: the length comes from the other machine
 	if (len > MAX_MSG_SIZE) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 	m_body_buffer.resize(len);
 
 	asio::async_read(m_socket, asio::buffer(m_body_buffer),
-	                 std::bind_front(&connection::handle_data, this));
+	                 std::bind_front(&connection::handle_data, shared_from_this()));
 }
 
 void network::tcp::connection::handle_data(const asio::error_code &err, size_t bytes_transferred)
 {
 	if (err) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	if (m_body_buffer.size() != bytes_transferred) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 
 	std::istringstream stream(m_body_buffer);
 	std::shared_ptr<message> msg = deserialize_message(stream);
 	if (msg == nullptr) {
-		disconnect();
+		stop_reading();
 		return;
 	}
 	if (message_handler)
 		message_handler(*msg);
 
+	// a peer the handler dropped (refused, or sending what it may not) is read no more (read_header())
 	read_header();
 }
 
@@ -168,8 +189,8 @@ void network::tcp::server::handle_accept(std::shared_ptr<connection> conn, const
 	}
 	else
 	{
-		conn->state = connection::DEAD;
 		WriteLog(std::string("net: failed to accept client: " + err.message()), logtype::net);
+		conn->stop_reading();
 	}
 
 	accept_conn();

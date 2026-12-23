@@ -166,6 +166,9 @@ struct Type {
 	// the statements nest others or take any word past their head (the vehicles of a trainset, the parameters of an include, the text of
 	// a description): a word which begins a statement inside one doesn't mean its end word is missing (Make())
 	bool nestsStatements{false};
+	// its words are split at the white space alone, not at ';' too: a section the game reads past, whose ';' belong to the author's prose
+	// (its checker reads the words so too)
+	bool wholeWords{false};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -310,6 +313,8 @@ std::string Make(Type const &type, std::string_view statement, std::string_view 
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
+// the first part of it: the fields alone, for a loader which makes its object of them
+std::string CheckFields(Record const &record);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 

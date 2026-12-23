@@ -2167,6 +2167,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash (made at load as records, declared in `ESPF` of version 7, edited in eu07-package: "Definitions as records" above) | the definitions (`ESPF`) hold the text of the template and its declarations | feat/world-source-prefab-editor |
 | 7 | the stored files: every file read as a file (the maps, the templates, the catenary, the `.txtf` terrain) as records, with the line ends inside their statements; the definitions of the templates through step 6 | the stored files (`ESFL`) | feat/world-source-stored-file-records |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
+| - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
 
 **The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
 of files of their own:
@@ -2189,6 +2190,12 @@ of files of their own:
 - **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
   the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
   left out.
+- **Templates of tracks, spans and power sources.** As a definition of a prefab is read into records, the sentinel of a parameter
+  (`SlotOfWord()`) is a slot of a track, a span or a power source wherever their field takes one: a name, a texture, a real or an
+  integer, and a number of a path written as a text of parts (`-(p4)`). Where the record holds a choice or a flag (the environment,
+  `vis` of a track, visible of a span, the end of `rope2`, the mode of a power source), or among the words the game passes over, the
+  statement stays text with the reason. Of the templates of pctga with parameters, 10 tracks (none holding a parameter itself)
+  and 5 power sources become records, and no span is in them.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain

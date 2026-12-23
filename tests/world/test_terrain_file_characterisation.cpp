@@ -612,6 +612,55 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 	test::check_golden_text("terrain_damaged", text);
 }
 
+TEST_CASE("terrain file: the sizes a damaged file gives are held to what it has")
+{
+	start();
+	converted("//$g 1 meadow\n" + two_sections());
+	auto const content{content_of(binaryfile)};
+	auto const whole{scene::terrain_file::extra(binaryfile)};
+	REQUIRE(whole.size() > 0);
+	auto places{places_of(content, 0)};
+	// where the notes of the editor are, and how long
+	places.insert(places.end(), {48, 52, 56});
+	for (auto const place : places)
+	{
+		CAPTURE(place);
+		keep(binaryfile, patched(content, place, 0xFFFFFFFFU));
+		scene::basic_region region;
+		CHECK_NOTHROW(scene::terrain_file::attach(binaryfile, region, false));
+		CHECK(vertices_of(region) <= 12);
+		std::string extra;
+		CHECK_NOTHROW(extra = scene::terrain_file::extra(binaryfile));
+		CHECK(extra.size() <= whole.size());
+	}
+	test::take_journal();
+	// more than there is, by one: the notes come last, so the sections are whole
+	keep(binaryfile, std::string_view{content}.substr(0, content.size() - 1));
+	CHECK(scene::terrain_file::extra(binaryfile).empty());
+	scene::basic_region region;
+	CHECK_NOTHROW(scene::terrain_file::attach(binaryfile, region, false));
+	CHECK(vertices_of(region) == 12);
+	test::take_journal();
+}
+
+TEST_CASE("terrain file: no material is looked for when the file has fewer names of them than it gives")
+{
+	start();
+	converted(two_sections());
+	auto const content{content_of(binaryfile)};
+	// how many materials there are in the renderer after the file: the number of the next one, less one
+	auto const materials = [](std::string_view const file) {
+		test::start_drawing();
+		keep(binaryfile, file);
+		scene::basic_region region;
+		scene::terrain_file::attach(binaryfile, region, false);
+		return GfxRenderer->Fetch_Material("next") - 1;
+	};
+	CHECK(materials(content) > 0);
+	CHECK(materials(patched(content, 32, 0xFFFFFFFFU)) == 0);
+	CHECK(contains(test::take_journal(), "is damaged, part of its content may be missing"));
+}
+
 TEST_CASE("terrain file: files of random texts")
 {
 	start();
