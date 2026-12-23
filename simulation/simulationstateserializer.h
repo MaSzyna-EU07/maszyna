@@ -67,6 +67,16 @@ struct deserializer_state {
 	std::vector<binding_source> bindingsources;
 	// the pairs of regions holding nodes of the same name, bound at the write only when something refers to that name
 	std::vector<binding_source> repeatednames;
+	// the statements of one model instance which would be one of the surroundings but for its name: the statement, the name and its tile.
+	// the source of the world format puts those whose name nothing refers to into the surroundings (unreferred_models())
+	struct named_model {
+		std::size_t statement { 0 };
+		std::string name;
+		std::uint64_t tile { 0 };
+	};
+	std::vector<named_model> namedmodels;
+	// the Lua scripts the scenario runs, as its lua statements name them, which may refer to those names
+	std::vector<std::string> luafiles;
 	// the statements isolated ... endisolated recorded, with the regions of their tracks
 	std::vector<std::pair<std::size_t, std::vector<std::uint64_t>>> isolatedstatements;
 	// the statement that made each node (by the address of its scene::basic_node) and each sound recorded: what refers to it goes by
@@ -349,10 +359,13 @@ private:
     // the census of the prefabs of that load (deserializer_state::census), while deserialize_continue() runs; nullptr otherwise
     scene::prefab_census::Census *prefabCensus { nullptr };
     // while it's recorded, what the statement being read made: the model instances, the tile of the first if it is one of the
-    // surroundings, whether it is a node of geometry, and whether one whose shapes went to the cache of the shapes (world.terrain)
+    // surroundings, or the tile and the name of the first if it would be one but for its name, whether it is a node of geometry, and
+    // whether one whose shapes went to the cache of the shapes (world.terrain)
     struct statement_made {
         std::size_t models { 0 };
         std::uint64_t tile { 0 };
+        std::uint64_t namedTile { 0 };
+        std::string name;
         bool geometry { false };
         bool cachedShapes { false };
     } m_statementmade;

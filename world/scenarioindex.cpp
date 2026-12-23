@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcebinary.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <format>
@@ -23,11 +24,15 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <memory>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 
 namespace scenario_index {
 
 namespace {
+
+// the words of the kinds of the names of the logic in the text form, in the order of NameKind
+constexpr std::array<std::string_view, 7> nameKinds{"track", "traction", "memcell", "model", "sound", "event", "launcher"};
 
 // the trainset at whose keyword the parser stands, as the launcher reads it (launcher/scenery_scanner.cpp)
 void readTrainset(cParser &parser, std::string_view const file, Trainset &trainset) {
@@ -203,6 +208,7 @@ struct TextReader {
 	std::string readVehicle(std::vector<std::string_view> const &parts);
 	std::string readText(std::vector<std::string_view> const &parts);
 	std::string readStored(std::string_view key, std::string_view line);
+	std::string readName(std::vector<std::string_view> const &parts);
 };
 
 std::string TextReader::readLine(std::string_view const line) {
@@ -244,6 +250,8 @@ std::string TextReader::readLine(std::string_view const line) {
 		result.trainsets.back().description = fields(line, 2).back();
 		return {};
 	}
+	if (key == "name")
+		return readName(fields(line, 4));
 	if (key == "trainset")
 		return readTrainset(fields(line, 9));
 	if (key == "vehicle")
@@ -251,6 +259,18 @@ std::string TextReader::readLine(std::string_view const line) {
 	if (key == "text")
 		return readText(fields(line, 3));
 	// a key of a later version of the same format
+	return {};
+}
+
+// a name of the logic: its kind, its region and the name
+std::string TextReader::readName(std::vector<std::string_view> const &parts) {
+	std::uint64_t region{0};
+	if (parts.size() < 4 || false == parseNumber(parts[2], region))
+		return failure("a bad name");
+	auto const kind{std::ranges::find(nameKinds, parts[1])};
+	if (kind == nameKinds.end())
+		return failure("a name of an unknown kind");
+	result.names.emplace_back(static_cast<NameKind>(kind - nameKinds.begin()), std::string{parts[3]}, region);
 	return {};
 }
 
@@ -370,8 +390,9 @@ void readTexts(world_source_binary::FieldReader &fields, std::vector<std::string
 		texts.emplace_back(fields.Text());
 }
 
-// the text form of the index, the lines of the statements after the marks and those of the texts at its end (StarterText())
-std::string textOf(Index const &index, std::string_view const statementLines, std::string_view const textLines) {
+// the text form of the index, the lines of the statements after the marks and those of the texts at its end (StarterText()), the names
+// of the logic where asked
+std::string textOf(Index const &index, std::string_view const statementLines, std::string_view const textLines, bool const names) {
 	std::string text{"// the index of a scenario of MaSzyna for the starters (docs/world-format-eu07.md, section 13): its trainsets, its marks,\n"
 	                 "// the statements a starter reads, the files the packages of its maps hold and the files it includes with trainsets\n"};
 	text += std::format("version\t{}\nscenario\t{}\n", formatVersion, index.scenario);
@@ -393,6 +414,10 @@ std::string textOf(Index const &index, std::string_view const statementLines, st
 		for (auto const &vehicle : trainset.vehicles)
 			text += std::format("vehicle\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", vehicle.name, vehicle.folder, vehicle.skin, vehicle.mmd, formatNumber(vehicle.offset), vehicle.driver,
 			                    vehicle.coupling, vehicle.parameters, vehicle.loadCount, vehicle.loadType);
+	}
+	if (names) {
+		for (auto const &name : index.names)
+			text += std::format("name\t{}\t{}\t{}\n", nameKinds[static_cast<std::size_t>(name.kind)], name.region, name.name);
 	}
 	text += textLines;
 	return text;
@@ -460,7 +485,7 @@ std::string FileName(std::string_view const sceneryFolder, std::string_view scen
 }
 
 std::string Text(Index const &index) {
-	return textOf(index, {}, {});
+	return textOf(index, {}, {}, true);
 }
 
 std::string StarterText(Index const &index, FileReader const &read) {
@@ -479,7 +504,7 @@ std::string StarterText(Index const &index, FileReader const &read) {
 		if (std::string bytes; read(withSlashes(file), bytes))
 			textLines += std::format("text\t{}\t{}\n{}\n", file, bytes.size(), bytes);
 	}
-	return textOf(index, statementLines, textLines);
+	return textOf(index, statementLines, textLines, false);
 }
 
 FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std::string const &)> onDisk) {
@@ -521,18 +546,29 @@ std::string Bytes(Index const &index) {
 	fields.U32(static_cast<std::uint32_t>(index.trainsets.size()));
 	for (auto const &trainset : index.trainsets)
 		writeTrainset(fields, trainset);
+	fields.U32(static_cast<std::uint32_t>(index.names.size()));
+	for (auto const &name : index.names) {
+		fields.U8(static_cast<std::uint8_t>(name.kind));
+		fields.U64(name.region);
+		fields.Text(name.name);
+	}
 	return world_source_binary::Pack(world_source_binary::index_type, {fields.Bytes()});
 }
 
-std::string Decode(std::string_view const bytes, Index &result) {
+std::string Decode(std::string_view const bytes, Index &result, std::uint32_t *const layoutRead) {
 	result = {};
+	if (layoutRead != nullptr)
+		*layoutRead = 0;
 	if (false == world_source_binary::IsBinary(bytes))
 		return Parse(bytes, result);
 	std::string unpacked;
 	if (auto const failure{world_source_binary::Unpack(bytes, world_source_binary::index_type, unpacked)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
-	if (auto const layout{fields.U32()}; layout > layoutVersion)
+	auto const layout{fields.U32()};
+	if (layoutRead != nullptr)
+		*layoutRead = layout;
+	if (layout > layoutVersion)
 		return std::format("the index is of the layout {}, newer than this build reads ({})", layout, layoutVersion);
 	result.scenario = fields.Text();
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
@@ -544,6 +580,15 @@ std::string Decode(std::string_view const bytes, Index &result) {
 		readTexts(fields, result.stored.emplace());
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
 		readTrainsetFields(fields, result.trainsets.emplace_back());
+	if (layout >= 2) {
+		for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+			auto const kind{fields.U8()};
+			auto const region{fields.U64()};
+			if (kind >= nameKinds.size())
+				return "a name of an unknown kind";
+			result.names.emplace_back(static_cast<NameKind>(kind), std::string{fields.Text()}, region);
+		}
+	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 

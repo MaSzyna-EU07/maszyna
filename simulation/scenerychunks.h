@@ -25,6 +25,9 @@ namespace simulation {
 // a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then
 // (EU07_WORLD_SOURCE=write) has all of its instances in logic/. --build-caches loads the assets whatever test.noassets says
 bool surroundings_instance( TAnimModel const &Instance );
+// whether the instance would be one of the surroundings but for its name: the source of the world format puts it there too when nothing
+// refers to the name (unreferred_models() in simulation/simulationstateserializer.cpp), the name kept in its record
+bool named_surroundings_instance( TAnimModel const &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
 // plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
 // (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)

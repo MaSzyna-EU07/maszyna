@@ -250,3 +250,23 @@ TEST_CASE("the file of the index is read back, a later key passed over and a new
 	CHECK_FALSE(scenario_index::Parse("version\t1\ntext\tmaps/a.scm\t100\nshort\n", later).empty());
 	CHECK_FALSE(scenario_index::Read(folder.path("none.scenario.eu07"), later).empty());
 }
+
+TEST_CASE("the names of the logic go through both forms of the index, and not into the text a starter reads") {
+	using scenario_index::NameKind;
+	scenario_index::Index index;
+	REQUIRE(scenario_index::Make("test.scn", readFile, {"maps/track.scm"}, nullptr, index).empty());
+	index.names = {{NameKind::track, "t1", 0x80001234ull}, {NameKind::memoryCell, "cell_a", 0}, {NameKind::model, "sem1", 7},
+	               {NameKind::sound, "horn", 8}, {NameKind::event, "ev:1", 9}, {NameKind::launcher, "l1", 10}, {NameKind::traction, "p1", 11}};
+
+	scenario_index::Index decoded;
+	REQUIRE(scenario_index::Decode(scenario_index::Bytes(index), decoded).empty());
+	CHECK(decoded == index);
+
+	auto const text{scenario_index::Text(index)};
+	CHECK(text.find("name\ttrack\t2147488308\tt1\n") != std::string::npos);
+	scenario_index::Index parsed;
+	REQUIRE(scenario_index::Parse(text, parsed).empty());
+	CHECK(parsed == index);
+	CHECK(scenario_index::StarterText(index, readFile).find("name\t") == std::string::npos);
+	CHECK_FALSE(scenario_index::Parse("version\t1\nscenario\ttest.scn\nname\tbridge\t0\tb1\n", parsed).empty());
+}

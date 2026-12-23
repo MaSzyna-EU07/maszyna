@@ -1220,6 +1220,8 @@ set(CORE_SOURCES
 "world/worldload.cpp"
 # and the events, memory cells, event launchers and sounds read from their records, made as their text is
 "world/worldloadlogic.cpp"
+# the names of the model instances nothing refers to, which the packages put into the surroundings
+"world/unreferrednames.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
