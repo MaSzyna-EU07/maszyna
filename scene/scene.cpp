@@ -3411,32 +3411,32 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
         shape.m_data.area.center = middle_of( shape.m_data.vertices );
     }
     // move the data into appropriate section(s)
-    for( auto &shape : shapes ) {
+    for( auto &piece : shapes ) {
         // with the potential splitting done we can calculate each chunk's bounding radius
-		shape.invalidate_radius();
+		piece.invalidate_radius();
         // a shape kept flat is where the placement puts it, for the region of its statement
-        note_insert( flat ? world_geometry::scenery_point( shape.m_data.area.center ) : shape.m_data.area.center );
-        if( point_inside( shape.m_data.area.center ) ) {
+        note_insert( flat ? world_geometry::scenery_point( piece.m_data.area.center ) : piece.m_data.area.center );
+        if( point_inside( piece.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
             if( shapesLeftOut ) {
                 // only where it went was wanted (LeaveShapesOut())
                 continue;
             }
-            auto &target { flat ? flatSection( shape.m_data.area.center ) : section( shape.m_data.area.center ) };
+            auto &target { flat ? flatSection( piece.m_data.area.center ) : section( piece.m_data.area.center ) };
             if( shapeSpill == nullptr ) {
-                target.insert( shape );
+                target.insert( piece );
             }
             else {
-                SpillShape( shape, target );
+                SpillShape( piece, target );
             }
         }
         else {
             ErrorLog(
                 "Bad scenario: shape node" + (
-                    shape.m_name.empty() ?
+                    piece.m_name.empty() ?
                         "" :
-                        " \"" + shape.m_name + "\"" )
-                + " placed in location outside region bounds (" + to_string( shape.m_data.area.center ) + ")" );
+                        " \"" + piece.m_name + "\"" )
+                + " placed in location outside region bounds (" + to_string( piece.m_data.area.center ) + ")" );
         }
     }
 }
