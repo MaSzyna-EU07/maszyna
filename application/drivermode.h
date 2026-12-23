@@ -46,7 +46,7 @@ public:
     void on_cursor_pos( double Horizontal, double Vertical ) override;
     void on_mouse_button( int Button, int Action, int Mods ) override;
     void on_scroll( double Xoffset, double Yoffset ) override;
-	void on_window_resize( int w, int h ) override { ; }
+	void on_window_resize( int w, int h ) override { /* nothing depends on the size of the window */ }
     void on_event_poll() override;
     bool is_command_processor() const override;
     void begin_render() override;

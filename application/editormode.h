@@ -129,7 +129,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void on_scroll(double const Xoffset, double const Yoffset) override;
 	void on_window_resize(int w, int h) override
 	{
-		;
+		// nothing depends on the size of the window
 	}
 	void on_event_poll() override;
 	bool is_command_processor() const override;
