@@ -429,7 +429,7 @@ struct node_layers::composition
 	EditTrail trail; // what of the text was carried over from the file and what was written, for save_result::edits
 
 	// text of the original file, from Begin up to End, follows
-	void copy(std::string const &Base, std::streamoff const Begin, std::streamoff const End)
+	void copy(std::string_view const Base, std::streamoff const Begin, std::streamoff const End)
 	{
 		text.append(Base, static_cast<std::size_t>(Begin), static_cast<std::size_t>(End - Begin));
 		trail.Copy(Begin, static_cast<std::size_t>(End - Begin));

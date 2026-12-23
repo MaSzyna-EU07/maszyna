@@ -37,6 +37,7 @@ http:
 #include <functional>
 #include <cstdlib>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <unordered_set>
 
@@ -3330,9 +3331,9 @@ std::vector<editor_track::switch_template> editor_track::standard_switch_templat
 		{"Rkpd", "S42-230-1:9,51 Ia", 230.0, 0.0, 18.342},
 		{"Rkpd", "S42-265-1:10", 265.0, 0.0, 19.192},
 	};
-	auto const ratio_of = [](std::string const &Name) {
+	auto const ratio_of = [](std::string_view const Name) {
 		auto const at{Name.find("1:")};
-		auto number{Name.substr(at + 2)};
+		std::string number{Name.substr(at + 2)};
 		std::ranges::replace(number, ',', '.');
 		return std::stod(number);
 	};

@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <span>
 #include <sstream>
+#include <string_view>
 
 namespace alignment_store
 {
@@ -472,7 +473,7 @@ void read_kept(record &Entry, std::istringstream &Line)
 	}
 }
 
-void read_part(record &Entry, std::string const &Keyword, std::istringstream &Line, scene::layer_context const &Context)
+void read_part(record &Entry, std::string_view const Keyword, std::istringstream &Line, scene::layer_context const &Context)
 {
 	auto &design{Entry.design};
 	if (Keyword == "source")

@@ -154,7 +154,7 @@ void regrid(int const From, int const To, double const East, double const North,
 }
 
 // paths are kept as UTF-8, as ImGui gives them
-fs::path from_utf8(std::string const &Text)
+fs::path from_utf8(std::string_view const Text)
 {
 	return fs::path(std::u8string(Text.begin(), Text.end()));
 }
