@@ -691,7 +691,7 @@ void editor_mode::render_switch_designer()
 	item_tooltip("The catalogue switches start tangentially at the joint before the blades: without the pre-blade stretch and the angle of the blade, which a copy can be given");
 	for (int i = 0; i < static_cast<int>(designer.catalogue.size()); ++i)
 	{
-		if (ImGui::Selectable((switch_name_translated(designer.catalogue[i].name) + "##catalogue" + std::to_string(i)).c_str(), designer.from_catalogue && designer.selected == i))
+		if (ImGui::Selectable(std::format("{}##catalogue{}", switch_name_translated(designer.catalogue[i].name), i).c_str(), designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = true;
 			designer.selected = i;
@@ -702,7 +702,7 @@ void editor_mode::render_switch_designer()
 	ImGui::TextDisabled("%s", STR_C("Own templates"));
 	for (int i = 0; i < static_cast<int>(designer.own.size()); ++i)
 	{
-		if (ImGui::Selectable((designer.own[i].name + "##own" + std::to_string(i)).c_str(), false == designer.from_catalogue && designer.selected == i))
+		if (ImGui::Selectable(std::format("{}##own{}", designer.own[i].name, i).c_str(), false == designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = false;
 			designer.selected = i;
@@ -969,7 +969,7 @@ void editor_mode::render_switch_designer()
 		if (begin_fields("##designmorefields", 0.5f))
 		{
 			std::array<char, 32> rail;
-			std::snprintf(rail.data(), sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
+			*std::format_to_n(rail.data(), sizeof(rail) - 1, "{}", entry.rail == "-" ? "" : entry.rail.c_str()).out = '\0';
 			field_row("Rail##designrail");
 			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
 			{

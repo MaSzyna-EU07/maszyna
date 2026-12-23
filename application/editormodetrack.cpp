@@ -1173,7 +1173,7 @@ void editor_mode::sync_track_name(TTrack const &Track, std::string const &curren
 	auto &edit{m_track_name};
 	edit.track = &Track;
 	edit.synced = current;
-	std::snprintf(edit.text, sizeof(edit.text), "%s", current.c_str());
+	*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", current.c_str()).out = '\0';
 	edit.uses = editor_track::uses_of_name(Track);
 }
 
@@ -1288,7 +1288,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	item_tooltip("Drops the name typed and puts the present name of the path back in the field");
 	if (keep)
 	{
-		std::snprintf(edit.text, sizeof(edit.text), "%s", edit.synced.c_str());
+		*std::format_to_n(edit.text, sizeof(edit.text) - 1, "{}", edit.synced.c_str()).out = '\0';
 		return;
 	}
 	if (false == valid)

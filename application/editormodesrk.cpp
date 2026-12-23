@@ -2648,7 +2648,7 @@ void srk_tool::render_length_row(std::size_t const index, std::array<char const 
 	auto const &track{m_lengths[index]};
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
-	if (ImGui::Selectable((track.number + "##srklength" + std::to_string(index)).c_str(), static_cast<int>(index) == m_length_shown, ImGuiSelectableFlags_SpanAllColumns))
+	if (ImGui::Selectable(std::format("{}##srklength{}", track.number, index).c_str(), static_cast<int>(index) == m_length_shown, ImGuiSelectableFlags_SpanAllColumns))
 	{
 		show_length(track);
 	}
@@ -2871,7 +2871,7 @@ void srk_tool::render_head_row(std::size_t const index, double const line)
 	auto const &head{m_heads[index]};
 	ImGui::TableNextRow();
 	ImGui::TableNextColumn();
-	if (ImGui::Selectable((head.name + "##srkhead" + std::to_string(index)).c_str(), static_cast<int>(index) == m_head_hover, ImGuiSelectableFlags_SpanAllColumns))
+	if (ImGui::Selectable(std::format("{}##srkhead{}", head.name, index).c_str(), static_cast<int>(index) == m_head_hover, ImGuiSelectableFlags_SpanAllColumns))
 	{
 		m_view.fly_to(head.position + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{head.travel.x, -0.3, head.travel.y}), 30.0);
 		m_signals.select_signal(head.instance);
@@ -6665,7 +6665,7 @@ std::string speeds_listed(std::vector<int> const &Speeds)
 {
 	std::string text;
 	for (auto const speed : Speeds)
-		text += (text.empty() ? "" : "/") + std::to_string(speed);
+		text += std::format("{}{}", text.empty() ? "" : "/", speed);
 	return text.empty() ? std::string{"-"} : text;
 }
 

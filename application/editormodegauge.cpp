@@ -894,7 +894,7 @@ void gauge_tool::render_gauge_hits()
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
 		{
 			auto const &hit{hits[i]};
-			if (auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
+			if (auto const label{std::format("{}  {} cm##{}", hit.model.empty() ? STR("(no name)") : hit.model, static_cast<int>(std::lround(hit.depth * 100.0)), i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
 				gauge_focus(i);
 			item_tooltip("A model entering the gauge, by how deep in cm: a click shows it in the view");
 		}

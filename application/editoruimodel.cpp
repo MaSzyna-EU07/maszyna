@@ -1803,7 +1803,7 @@ void eu07m_model_panel::render_insert()
 			for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
 			{
 				auto const &file{m_files[m_found[static_cast<std::size_t>(idx)]]};
-				if (ImGui::Selectable((file + "##file" + std::to_string(idx)).c_str()))
+				if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
 				{
 					place_model(file);
 				}
