@@ -255,11 +255,12 @@ char const *describe(cause const Cause)
 {
 	switch (Cause)
 	{
-	case cause::radius: return "radius";
-	case cause::cant_rate: return "cant change rate";
-	case cause::cant_ramp: return "cant ramp";
-	case cause::jerk: return "no transition";
-	case cause::branch: return "switch branch";
+		using enum cause;
+	case radius: return "radius";
+	case cant_rate: return "cant change rate";
+	case cant_ramp: return "cant ramp";
+	case jerk: return "no transition";
+	case branch: return "switch branch";
 	default: return "-";
 	}
 }

@@ -881,16 +881,17 @@ bool read_descriptor_code(std::string_view const Code, bool &Shallow, bool &Patc
 // what falls: the rain, the drizzle, the snow, the ice. returns: true if the code was one
 bool read_precipitation_code(std::string_view const Code, float const Strength, metar_reading &Reading)
 {
+	using enum precipitation_type;
 	if (Code == "RA" || Code == "DZ" || Code == "UP")
 	{
-		if (Reading.precipitation != precipitation_type::snow)
-			Reading.precipitation = precipitation_type::rain;
+		if (Reading.precipitation != snow)
+			Reading.precipitation = rain;
 		Reading.intensity = std::max(Reading.intensity, Strength * (Code == "DZ" ? 0.4f : 1.f));
 		return true;
 	}
 	if (Code == "SN" || Code == "SG" || Code == "PL" || Code == "IC" || Code == "GS" || Code == "GR")
 	{
-		Reading.precipitation = precipitation_type::snow;
+		Reading.precipitation = snow;
 		Reading.intensity = std::max(Reading.intensity, Strength);
 		return true;
 	}

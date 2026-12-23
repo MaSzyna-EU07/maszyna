@@ -232,10 +232,11 @@ double element_cant(element const &Element, double const Distance)
 {
 	switch (Element.kind)
 	{
-	case element_kind::transition_in: return Element.cant * Distance / Element.transition;
-	case element_kind::transition_out: return Element.cant * (1.0 - Distance / Element.transition);
-	case element_kind::arc: return Element.cant;
-	case element_kind::spiral: return Element.cant_start + (Element.cant_end - Element.cant_start) * std::clamp(Distance / std::max(Element.length, 1e-9), 0.0, 1.0);
+		using enum element_kind;
+	case transition_in: return Element.cant * Distance / Element.transition;
+	case transition_out: return Element.cant * (1.0 - Distance / Element.transition);
+	case arc: return Element.cant;
+	case spiral: return Element.cant_start + (Element.cant_end - Element.cant_start) * std::clamp(Distance / std::max(Element.length, 1e-9), 0.0, 1.0);
 	default: return 0.0;
 	}
 }
@@ -282,12 +283,13 @@ std::size_t element_pieces(element const &Element, transition_shape const Shape,
 		return 0;
 	switch (Element.kind)
 	{
-	case element_kind::arc:
+		using enum element_kind;
+	case arc:
 		return static_cast<std::size_t>(std::max(1.0, std::ceil(Element.length / Element.radius / (Arcangle * kPi / 180.0) - 1e-9)));
-	case element_kind::transition_in:
-	case element_kind::transition_out:
+	case transition_in:
+	case transition_out:
 		return std::max<std::size_t>(std::max(1, Transitions), Shape == transition_shape::cubic_parabola ? 1 : static_cast<std::size_t>(std::max(1.0, std::ceil(Element.length / 20.0 - 1e-9))));
-	case element_kind::spiral:
+	case spiral:
 	{
 		auto const turn{(Element.curvature_start + Element.curvature_end) * 0.5 * Element.length};
 		auto const arcs{std::max(1.0, std::ceil(turn / (Arcangle * kPi / 180.0) - 1e-9))};
@@ -488,6 +490,7 @@ struct CurveSpan
 // none where the vertex has no curve
 std::optional<CurveSpan> curveSpan(std::vector<element> const &Elements, std::size_t const Vertex)
 {
+	using enum element_kind;
 	CurveSpan span;
 	for (std::size_t i = 0; i < Elements.size(); ++i)
 		if (Elements[i].vertex == static_cast<int>(Vertex) && Elements[i].length > 1e-6)
@@ -502,12 +505,12 @@ std::optional<CurveSpan> curveSpan(std::vector<element> const &Elements, std::si
 	span.start = head.chainage;
 	span.end = tail.chainage + tail.length;
 	span.turn = static_cast<double>(head.turn);
-	span.entry = head.kind == element_kind::transition_in || (head.kind == element_kind::spiral && head.curvature_start == 0.0 && head.curvature_end > 0.0) ? head.length : 0.0;
-	span.exit = tail.kind == element_kind::transition_out || (tail.kind == element_kind::spiral && tail.curvature_end == 0.0 && tail.curvature_start > 0.0) ? tail.length : 0.0;
+	span.entry = head.kind == transition_in || (head.kind == spiral && head.curvature_start == 0.0 && head.curvature_end > 0.0) ? head.length : 0.0;
+	span.exit = tail.kind == transition_out || (tail.kind == spiral && tail.curvature_end == 0.0 && tail.curvature_start > 0.0) ? tail.length : 0.0;
 	span.cantin = element_cant(head, span.entry);
 	span.cantout = element_cant(tail, tail.length - span.exit);
-	span.continuedin = head.kind == element_kind::spiral && head.curvature_start > 0.0;
-	span.continuedout = tail.kind == element_kind::spiral && tail.curvature_end > 0.0;
+	span.continuedin = head.kind == spiral && head.curvature_start > 0.0;
+	span.continuedout = tail.kind == spiral && tail.curvature_end > 0.0;
 	return span;
 }
 
@@ -1602,8 +1605,9 @@ void checkStraights(design const &Design, result &R)
 	auto const minimum{Design.norms.tangent_min_time * Design.speed / 3.6};
 	for (std::size_t i = 1; i + 1 < R.elements.size(); ++i)
 	{
+		using enum element_kind;
 		auto const &e{R.elements[i]};
-		if (e.kind == element_kind::straight && e.length < minimum && R.elements[i - 1].kind != element_kind::straight && R.elements[i + 1].kind != element_kind::straight)
+		if (e.kind == straight && e.length < minimum && R.elements[i - 1].kind != straight && R.elements[i + 1].kind != straight)
 			R.warnings.emplace_back(format(STR_C("Straight between curves is %.1f m long, less than %.0f m"), e.length, minimum));
 	}
 }
@@ -1707,10 +1711,11 @@ std::pair<double, double> end_curvatures(element const &Element)
 	auto const own{Element.radius > 0.0 ? 1.0 / Element.radius : 0.0};
 	switch (Element.kind)
 	{
-	case element_kind::transition_in: return {0.0, own};
-	case element_kind::arc: return {own, own};
-	case element_kind::transition_out: return {own, 0.0};
-	case element_kind::spiral: return {Element.curvature_start, Element.curvature_end};
+		using enum element_kind;
+	case transition_in: return {0.0, own};
+	case arc: return {own, own};
+	case transition_out: return {own, 0.0};
+	case spiral: return {Element.curvature_start, Element.curvature_end};
 	default: return {0.0, 0.0};
 	}
 }
@@ -1835,11 +1840,12 @@ double turning(result const &Result)
 	double total{0.0};
 	for (auto const &e : Result.elements)
 	{
+		using enum element_kind;
 		if (e.radius <= 0.0)
 			continue;
-		if (e.kind == element_kind::arc)
+		if (e.kind == arc)
 			total += e.length / e.radius;
-		else if (e.kind == element_kind::transition_in || e.kind == element_kind::transition_out)
+		else if (e.kind == transition_in || e.kind == transition_out)
 			total += e.length / (2.0 * e.radius);
 	}
 	return total;
@@ -3540,26 +3546,27 @@ segment_data genericPath(result const &Result, double const Gauge, PieceSpan con
 // the points of the cubic laying a part of the element in the plan
 std::array<glm::dvec2, 4> planPoints(element const &Element, transition_shape const Shape, double const From, double const To)
 {
+	using enum element_kind;
 	glm::dvec2 p0;
 	glm::dvec2 p3;
 	glm::dvec2 d0;
 	glm::dvec2 d3;
 	element_point(Element, Shape, From, p0, d0);
 	element_point(Element, Shape, To, p3, d3);
-	if (Element.kind == element_kind::straight)
+	if (Element.kind == straight)
 		return {p0, p0 + (p3 - p0) / 3.0, p0 + (p3 - p0) * (2.0 / 3.0), p3};
-	if (Element.kind == element_kind::arc)
+	if (Element.kind == arc)
 	{
 		auto const angle{(To - From) / Element.radius};
 		auto const handle{4.0 / 3.0 * std::tan(angle / 4.0) * Element.radius};
 		return {p0, p0 + d0 * handle, p3 - d3 * handle, p3};
 	}
-	if (Shape == transition_shape::cubic_parabola && Element.kind != element_kind::spiral)
+	if (Shape == transition_shape::cubic_parabola && Element.kind != spiral)
 	{
 		auto const transition{Element.transition};
 		std::array<glm::dvec2, 4> const local{glm::dvec2{0.0, 0.0}, glm::dvec2{transition / 3.0, 0.0}, glm::dvec2{transition * 2.0 / 3.0, 0.0}, glm::dvec2{transition, transition * transition / (6.0 * Element.radius)}};
-		auto const a{Element.kind == element_kind::transition_in ? From / transition : 1.0 - From / transition};
-		auto const b{Element.kind == element_kind::transition_in ? To / transition : 1.0 - To / transition};
+		auto const a{Element.kind == transition_in ? From / transition : 1.0 - From / transition};
+		auto const b{Element.kind == transition_in ? To / transition : 1.0 - To / transition};
 		auto const world = [&Element](glm::dvec2 const &Point) { return Element.origin + Element.direction * Point.x + Element.normal * Point.y; };
 		return {world(blossom(local, a, a, a)), world(blossom(local, a, a, b)), world(blossom(local, a, b, b)), world(blossom(local, b, b, b))};
 	}
