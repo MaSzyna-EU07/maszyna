@@ -1589,7 +1589,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         std::string text;
         ParseOne(Parser, text);
         // nothing after the key gives no seed; anything else does, 0 too
-        if (auto const seed{seed_given(text)})
+        if (auto const seed{seed_given(text)}; seed.has_value())
         {
             Global.random_seed = *seed;
             Global.random_seed_given = true;
@@ -3429,7 +3429,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physicslog", WriteLogFlag );
     export_as_text( Output, "physicslog.trains", WriteTrainLogFlag );
     export_as_text( Output, "odometer.expiry", odometer_expiry );
-    if( BlackBox ) {
+    if( BlackBox.has_value() ) {
         export_as_text( Output, "blackbox", *BlackBox );
     }
     export_as_text( Output, "fullphysics", FullPhysics );

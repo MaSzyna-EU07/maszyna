@@ -415,7 +415,7 @@ drivermouse_input::button( int const Button, int const Action ) {
                 m_pickwaiting = false;
                 if (Button == GLFW_MOUSE_BUTTON_LEFT && m_slider.command() != user_command::none) {
                     if( auto const universal { m_slider.universal() };
-                        universal && m_slider.is_click() ) {
+                        universal.has_value() && m_slider.is_click() ) {
                         // a universal control clicked rather than dragged goes to its end, as a click on any universal does
                         toggle_universal( *universal );
                     }

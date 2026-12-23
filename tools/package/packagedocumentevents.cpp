@@ -68,8 +68,11 @@ std::optional<std::size_t> closingLine(std::string_view const text, std::size_t 
 // transformation of the run as its other statements are (putvalues adds the origin to its place)
 std::size_t insertionPoint(std::string_view const text) {
 	auto end{text.size()};
-	while (auto const begin{closingLine(text, end)})
+	auto begin{closingLine(text, end)};
+	while (begin.has_value()) {
 		end = *begin;
+		begin = closingLine(text, end);
+	}
 	return end;
 }
 

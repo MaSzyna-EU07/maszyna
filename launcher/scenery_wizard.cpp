@@ -369,7 +369,7 @@ void ui::scenerywizard_panel::render_town_list()
 		}
 	}
 	ImGui::EndListBox();
-	if (clicked)
+	if (clicked.has_value())
 		go_to_town(found[*clicked]);
 }
 
