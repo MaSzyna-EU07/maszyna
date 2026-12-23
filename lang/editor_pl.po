@@ -27107,7 +27107,6 @@ msgstr "Tu się nie wstawi: te karty trzymają DWA druty jezdne, a sieć łańcu
 
 msgid "Fits A %s m"
 msgstr "Pasuje na A %s m"
-||||||| ff596d68
 
 msgid "The model %s couldn't be read, the log says why"
 msgstr "Nie udało się wczytać modelu %s, powód jest w logu"
