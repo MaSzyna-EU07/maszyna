@@ -638,7 +638,7 @@ void editor_mode::render_toolbar_tools()
 		auto const redo{index == 1};
 		auto const steps{redo ? g_redo.size() : m_history.size()};
 		auto const enabled{steps > 0 && false == dragging && false == m_history_busy};
-		ImVec2 const position{history_left + index * (buttonheight + gap), top};
+		ImVec2 const position{history_left + static_cast<float>(index) * (buttonheight + gap), top};
 		ImVec2 const end{position.x + buttonheight, position.y + buttonheight};
 		ImGui::SetCursorScreenPos(position);
 		ImGui::PushID(redo ? "##redo" : "##undo");

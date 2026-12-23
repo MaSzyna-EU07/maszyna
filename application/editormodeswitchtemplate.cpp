@@ -200,7 +200,7 @@ bool template_row(int const Index, editor_track::switch_template const &Template
 float list_height(int const Rows, int const Headers)
 {
 	auto const row{std::round(ImGui::GetTextLineHeight() * 1.3f) + ImGui::GetStyle().ItemSpacing.y};
-	return std::min(std::round(ImGui::GetFontSize() * 18.0f), (Rows + 0.5f) * row + Headers * ImGui::GetTextLineHeightWithSpacing() + 8.0f);
+	return std::min(std::round(ImGui::GetFontSize() * 18.0f), (static_cast<float>(Rows) + 0.5f) * row + static_cast<float>(Headers) * ImGui::GetTextLineHeightWithSpacing() + 8.0f);
 }
 
 } // namespace

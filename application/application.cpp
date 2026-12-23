@@ -529,7 +529,7 @@ void eu07_application::DiscordRPCService()
 				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
-				uint16_t playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
+				auto playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
@@ -903,7 +903,7 @@ int eu07_application::run()
 					{
 						WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, slave_sync), logtype::net);
 
-						Global.desync = slave_sync - sync;
+						Global.desync = static_cast<float>(slave_sync - sync);
 					}
 
 					// set total delta for rendering code
@@ -915,8 +915,8 @@ int eu07_application::run()
 			if (!loop_remaining)
 			{
 				// loop break forced by counter
-				float received = static_cast<float>(m_network->client->get_frame_counter());
-				float awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
+				auto received = static_cast<float>(m_network->client->get_frame_counter());
+				auto awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
 
 				// TODO: don't meddle with mode progresbar
 				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);

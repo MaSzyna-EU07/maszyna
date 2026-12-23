@@ -143,7 +143,7 @@ bool ground_card(char const *Id, char const *Title, char const *Text, bool const
 		}
 		auto const middle{(low.x + high.x) * 0.5f};
 		for (int i = -6; i <= 6; ++i)
-			list->AddLine(ImVec2(middle + i * (high.x - low.x) * 0.06f, horizon), ImVec2(middle + i * (high.x - low.x) * 0.22f, high.y), grid);
+			list->AddLine(ImVec2(middle + static_cast<float>(i) * (high.x - low.x) * 0.06f, horizon), ImVec2(middle + static_cast<float>(i) * (high.x - low.x) * 0.22f, high.y), grid);
 		auto const level{horizon + (high.y - horizon) * 0.45f};
 		list->AddLine(ImVec2(low.x, level), ImVec2(high.x, level), tint(IM_COL32(235, 235, 235, 255)), 2.5f);
 	}

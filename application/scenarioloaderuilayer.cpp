@@ -26,7 +26,7 @@ size_t utf8_char_count(const std::string& str)
 	size_t count = 0;
 	for (size_t i = 0; i < str.length(); )
 	{
-		if (unsigned char c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
+		if (auto const c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
 			// 1-byte character (ASCII)
 			i += 1;
@@ -141,11 +141,11 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 		size_t search_limit = std::min(str.length(), byte_limit);
 
 		// Search backwards for a space that's not in the middle of a UTF-8 sequence
-		for (int idx = static_cast<int>(search_limit); idx >= 0; idx--) {
+		for (auto idx = static_cast<int>(search_limit); idx >= 0; idx--) {
 			// Check if this position is a valid place to split (not in middle of UTF-8 char)
 			// A UTF-8 continuation byte has the form 10xxxxxx (0x80-0xBF)
 			if (idx > 0 && (static_cast<unsigned char>(str[idx - 1]) & 0xC0) != 0x80 && str[idx - 1] == ' ') {
-				// This is the start of a character (or beginning of string), and it's a space
+				// The character before it is a space
 				return idx - 1;  // Position of the space
 			}
 		}
@@ -325,7 +325,7 @@ void scenarioloader_ui::generate_gradient_tex()
 			image_data[(y * image_width + x) * 4] = 0;
 			image_data[(y * image_width + x) * 4 + 1] = 0;
 			image_data[(y * image_width + x) * 4 + 2] = 0;
-			image_data[(y * image_width + x) * 4 + 3] = std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255);
+			image_data[(y * image_width + x) * 4 + 3] = static_cast<char>(std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255));
 		}
 
 	// an image of the user interface: the values as they are (not srgb), the nearest texel

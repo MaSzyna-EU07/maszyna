@@ -1425,7 +1425,7 @@ void driver_mode::ExternalView()
 
 			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0));
 		}
 		auto const [shakeroll, shakepitch]{owner->shake_angles()};
 		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
@@ -1454,7 +1454,7 @@ void driver_mode::ExternalView()
 
 			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
+			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0));
 		}
 		auto const [shakeroll, shakepitch]{owner->shake_angles()};
 		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
@@ -1481,7 +1481,7 @@ void driver_mode::ExternalView()
 
 			Camera.m_owneroffset = {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0));
 		}
 		auto const [shakeroll, shakepitch]{owner->shake_angles()};
 		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl

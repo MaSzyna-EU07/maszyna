@@ -3541,9 +3541,9 @@ void editor_mode::profile_plot::draw_line() const
 	auto const to{std::min(points.back().chainage, View.chainage_of(bottomright.x))};
 	ImVec2 previous{View.x_of(from), View.y_of(profile::elevation(line, from))};
 	auto const firstx{previous.x};
-	for (int i = 1; firstx + 2.0f * i <= View.x_of(to) + 2.0f; ++i)
+	for (int i = 1; firstx + 2.0f * static_cast<float>(i) <= View.x_of(to) + 2.0f; ++i)
 	{
-		auto const x{firstx + 2.0f * i};
+		auto const x{firstx + 2.0f * static_cast<float>(i)};
 		auto const chainage{std::min(to, View.chainage_of(x))};
 		ImVec2 const next{View.x_of(chainage), View.y_of(profile::elevation(line, chainage))};
 		Draw.AddLine(previous, next, kGradeLine, 2.5f);
