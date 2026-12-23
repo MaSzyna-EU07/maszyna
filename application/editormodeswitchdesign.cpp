@@ -523,13 +523,10 @@ void editor_mode::switch_designer_measure()
 			designer.measured_text = format(STR_C("Along the points clicked: %s, R %.0f m, off them %.2f m at most"), shapes[static_cast<int>(fitted.kind)], fitted.radius, fitted.worst);
 		}
 	}
-	if (entry.parts.empty())
+	if (entry.parts.empty() && false == switch_design::fit_tangents(entry, found.radius > 0.0 ? found.radius : designer.quick_radius, found.ratio, found.a, found.b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
 	{
-		if (false == switch_design::fit_tangents(entry, found.radius > 0.0 ? found.radius : designer.quick_radius, found.ratio, found.a, found.b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
-		{
-			designer.measured_text = format(STR_C("Measured a %.2f m, b %.2f m, 1:%.2f: %s"), found.a, found.b, found.ratio, STR(problem).c_str());
-			return;
-		}
+		designer.measured_text = format(STR_C("Measured a %.2f m, b %.2f m, 1:%.2f: %s"), found.a, found.b, found.ratio, STR(problem).c_str());
+		return;
 	}
 	entry.a = found.a;
 	entry.b = found.main - found.a;

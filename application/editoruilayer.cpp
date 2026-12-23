@@ -1274,26 +1274,23 @@ void editor_ui::render_()
 	render_scene();
 	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
-	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
+	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags) && ImGui::BeginMenuBar())
 	{
-		if (ImGui::BeginMenuBar())
+		if (false == m_layerspanel.status.empty())
 		{
-			if (false == m_layerspanel.status.empty())
-			{
-				if (m_layerspanel.status_error)
-					ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
-				else
-					ImGui::TextUnformatted(m_layerspanel.status.c_str());
-			}
-			if (m_node != nullptr)
-			{
-				auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
-				auto const label{std::string{STR_C("Selected:")} + " " + name};
-				ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
-				ImGui::TextUnformatted(label.c_str());
-			}
-			ImGui::EndMenuBar();
+			if (m_layerspanel.status_error)
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_layerspanel.status.c_str());
+			else
+				ImGui::TextUnformatted(m_layerspanel.status.c_str());
 		}
+		if (m_node != nullptr)
+		{
+			auto const name{m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name()};
+			auto const label{std::string{STR_C("Selected:")} + " " + name};
+			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - ImGui::CalcTextSize(label.c_str()).x - ImGui::GetStyle().ItemSpacing.x * 2.0f));
+			ImGui::TextUnformatted(label.c_str());
+		}
+		ImGui::EndMenuBar();
 	}
 	ImGui::End();
 	// strips of the unpinned docks, inside the toolbar and the status bar; the pins over the tab bars drawn by now
@@ -1441,11 +1438,8 @@ void editor_ui::render_tool_options()
 		auto const gizmoopen{gizmoshown && ImGui::CollapsingHeader(STR_C("Gizmo"))};
 		if (gizmoshown)
 			item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
-		if (gizmoopen)
-		{
-			if (m_gizmooptions)
-				m_gizmooptions();
-		}
+		if (gizmoopen && m_gizmooptions)
+			m_gizmooptions();
 		// the island is as high as its content, in the next frame
 		if (island)
 			m_toolheight = ImGui::GetCursorPosY() + ImGui::GetStyle().WindowPadding.y;
@@ -1516,11 +1510,8 @@ void editor_ui::render_inspector()
 		}
 		auto const arrayopen{ImGui::CollapsingHeader(STR_C("Array"))};
 		item_tooltip("Copies of the selected model set out in a row: their count or length, the distance and the turn between them");
-		if (arrayopen)
-		{
-			if (m_arrayoptions)
-				m_arrayoptions();
-		}
+		if (arrayopen && m_arrayoptions)
+			m_arrayoptions();
 		if (m_bendexpand)
 		{
 			ImGui::SetNextItemOpen(true);
@@ -1528,11 +1519,8 @@ void editor_ui::render_inspector()
 		}
 		auto const bendopen{ImGui::CollapsingHeader(STR_C("Bend along the track"))};
 		item_tooltip("Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it");
-		if (bendopen)
-		{
-			if (m_bendoptions)
-				m_bendoptions();
-		}
+		if (bendopen && m_bendoptions)
+			m_bendoptions();
 	}
 	ImGui::End();
 }
