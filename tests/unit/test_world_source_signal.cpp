@@ -51,13 +51,27 @@ std::string load(std::string const &Words, PlacedSignal &Signal) {
 TEST_CASE("a signal becomes a record, which gives back its statement") {
 	std::vector<std::string> const statements{
 	    "node -1 0 A signal 10.5 0 -3 90 kind main endsignal",
-	    "node -1 0 A signal 10.5 0 -3 90 kind main lamps zpcpb stripes z traits entry shunting speeds 40 60 100 refersto B model lamps A model stripes As model lefttrack Aw24 endsignal",
+	    "node -1 0 A signal 10.5 0 -3 90 kind main place entry lamps zpcpb stripes z traits shunting speeds 40 60 100 refersto B model lamps A model stripes As model lefttrack Aw24 endsignal",
 	    "node -1 0 ToA signal 0 0 0 0 kind distant lamps zp distance 700 refersto A endsignal",
 	    "node -1 0 A signal 0 0 0 0 kind main lamps zc tells ToA tells RepA model lamps A endsignal",
 	    "node -1 0 A signal 0 0 0 0 kind main system pl.ie1 arms 2 speedplate 60 endsignal",
 	    "node -1 0 1 signal 0 0 0 0 kind block lamps zcp aspect Sz cell SetVelocity 20 0 lights 0 0 0 0 2 aspect dark cell SetVelocity 0 19 aspect S1 lights 1 -1 endsignal"};
 	for (auto const &statement : statements)
 		checkRoundTrip(statement);
+}
+
+TEST_CASE("a record of the first layout of a signal, whose values mean something else, is refused") {
+	world_source_record::Record record;
+	REQUIRE(make("node -1 0 A signal 0 0 0 0 kind main traits shunting endsignal", record).empty());
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	// the tag of the type, then its layout
+	std::string bytes{fields.Bytes()};
+	REQUIRE(bytes[4] == 2);
+	bytes[4] = 1;
+	world_source_binary::FieldReader reader{bytes};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).find("older") != std::string::npos);
 }
 
 TEST_CASE("the reference to another signal is there only where the statement has it") {
@@ -111,6 +125,7 @@ TEST_CASE("a signal the loader can't read is refused, with its reason, and stays
 	    "0 0 0 0 kind main speedplate (p3) endsignal",
 	    "0 0 0 0 kind main traits (p3) endsignal",
 	    "0 0 0 0 kind main refersto endsignal",
+	    "0 0 0 0 kind main place endsignal",
 	    "0 0 0 0 kind main tells endsignal",
 	    "0 0 0 0 kind main next B endsignal", // no such property
 	    "0 0 0 0 kind main system xx endsignal",
@@ -130,6 +145,23 @@ TEST_CASE("a signal the loader can't read is refused, with its reason, and stays
 		world_source_record::Record record;
 		CHECK_FALSE(make("node -1 0 A signal " + words, record).empty());
 	}
+}
+
+TEST_CASE("a signal tells whether it's an entry or an exit one") {
+	PlacedSignal signal;
+	REQUIRE(load("0 0 0 0 kind main place Entry endsignal", signal).empty());
+	CHECK(signal.definition.head.entry);
+	CHECK_FALSE(signal.definition.head.exit);
+	REQUIRE(load("0 0 0 0 kind main place exit endsignal", signal).empty());
+	CHECK_FALSE(signal.definition.head.entry);
+	CHECK(signal.definition.head.exit);
+	// a parameter left out where the template is placed
+	REQUIRE(load("0 0 0 0 kind main place none endsignal", signal).empty());
+	CHECK_FALSE(signal.definition.head.entry);
+	CHECK_FALSE(signal.definition.head.exit);
+	CHECK_FALSE(load("0 0 0 0 kind main place platform endsignal", signal).empty());
+	// the number which stands for (p9) in the definition of a prefab
+	checkRoundTrip("node -1 0 A signal 0 0 0 0 kind main place -987600009 lamps zc endsignal");
 }
 
 TEST_CASE("a signal of a template becomes a record with the numbers which stand for its parameters") {

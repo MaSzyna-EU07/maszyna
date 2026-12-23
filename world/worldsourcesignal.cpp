@@ -59,10 +59,7 @@ struct Trait {
 	bool signalling::Head::*member;
 	bool value;
 };
-constexpr std::array traits{Trait{"entry", &signalling::Head::entry, true},
-                            Trait{"exit", &signalling::Head::exit, true},
-                            Trait{"exittoblock", &signalling::Head::exitToAutomaticBlock, true},
-                            Trait{"lastautomatic", &signalling::Head::lastAutomatic, true},
+constexpr std::array traits{Trait{"lastautomatic", &signalling::Head::lastAutomatic, true},
                             Trait{"fouraspects", &signalling::Head::fourAspectBlock, true},
                             Trait{"shunting", &signalling::Head::shunting, true},
                             Trait{"freightmaypass", &signalling::Head::freightMayPassAtStop, true},
@@ -103,6 +100,7 @@ enum place : std::size_t {
 	headingAt,
 	kindAt,
 	systemAt,
+	placeAt,
 	lampsAt,
 	stripesAt,
 	armsAt,
@@ -128,6 +126,7 @@ constexpr std::array signal_fields{
     Measured(MakeField("heading", FieldKind::real, "the way the signal faces"), "degrees"),
     Choosing("kind", kind_words, "what the signal is"),
     Optional(MakeField("system", FieldKind::text, "the signalling system; none for pl.ie1")),
+    Optional(MakeField("place", FieldKind::text, "where a main signal stands: entry (a route signal too), exit, or none where it isn't told")),
     Optional(MakeField("lamps", FieldKind::text, "the lamps from the top, by the letters of the system")),
     Optional(MakeField("stripes", FieldKind::text, "the light stripes under the lamps, by the letters of the system")),
     Optional(MakeField("arms", FieldKind::integer, "the arms of a semaphore, or of a disc one less than its positions: 0 to 2")),
@@ -274,7 +273,7 @@ struct Property {
 	std::string_view word;
 	place field;
 };
-constexpr std::array properties{Property{"kind", kindAt},           Property{"system", systemAt},         Property{"lamps", lampsAt},       Property{"stripes", stripesAt},
+constexpr std::array properties{Property{"kind", kindAt},           Property{"system", systemAt},         Property{"place", placeAt},       Property{"lamps", lampsAt},       Property{"stripes", stripesAt},
                                 Property{"arms", armsAt},           Property{"traits", traitListAt},      Property{"speeds", speedsAt},     Property{"speedplate", speedPlateAt},
                                 Property{"distance", distanceAt},   Property{"refersto", refersToAt},     Property{"tells", tellsAt},       Property{"model", modelsAt},
                                 Property{"aspect", overridesAt}};
@@ -438,6 +437,9 @@ std::vector<int> wholesOf(Value const &value) {
 signalling::Head headOf(std::vector<Value> const &values) {
 	signalling::Head head;
 	head.kind = static_cast<signalling::SignalKind>(wholeOf(values[kindAt]));
+	auto const place{values[placeAt].present ? Lowered(textOf(values[placeAt])) : std::string{}};
+	head.entry = place == "entry";
+	head.exit = place == "exit";
 	if (values[lampsAt].present)
 		head.lamps = Lowered(textOf(values[lampsAt]));
 	if (values[stripesAt].present)
@@ -492,7 +494,13 @@ PlacedSignal signalOf(Record const &record) {
 } // namespace
 
 world_source_record::Type const &SignalType() {
-	static world_source_record::Type const type{signal_tag, 1, "signal", "node", "signal", signal_forms, &readSignal, &signalWords, nullptr, &signalConsistent};
+	// the layout 2 has place and tells, and place in place of the traits entry, exit and exittoblock, so the numbers of the others moved.
+	// no release has the layout 1
+	static auto const type{[] {
+		world_source_record::Type made{signal_tag, 2, "signal", "node", "signal", signal_forms, &readSignal, &signalWords, nullptr, &signalConsistent};
+		made.oldest = 2;
+		return made;
+	}()};
 	return type;
 }
 
@@ -517,6 +525,12 @@ std::string ReadSignal(cParser &parser, std::string_view const name, PlacedSigna
 	auto read{signalOf(record)};
 	if (signalling::Find(read.system) == nullptr)
 		return std::format("an unknown signalling system \"{}\"", read.system);
+	if (auto const &place{read.record.values[placeAt]}; place.present) {
+		// a parameter left out where a template is placed reads as none. in the definition of a prefab a number stands for the parameter
+		if (auto const word{Lowered(textOf(place))};
+		    word != "none" && word != "entry" && word != "exit" && false == world_source_record::SlotOfWord(word).has_value())
+			return std::format("an unknown place \"{}\", neither entry nor exit", textOf(place));
+	}
 	signal = std::move(read);
 	return {};
 }

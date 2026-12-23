@@ -25,6 +25,8 @@ TRAITS = {'m': 'shunting', '4': 'fouraspects', 'w': 'lefttrack', 'l': 'lastautom
 ANNOUNCED = {'s1': 1, 's2': 2, 's3': 2, 's4': 2, 's5': 2, 'sbls2': 2, 's6': 3, 's7': 3, 's8': 3, 's9': 3, 's10': 4, 's11': 4, 's12': 4,
              's13': 4, 'sbls10': 4, 's10a': 4, 's11a': 4, 's12a': 4, 's13a': 4, 's4old': 2, 's4new': 2, 'sv40': 4}
 LEFT_TRACK = re.compile(r'\(p1\)_?w24')
+# the parameter which tells whether a main signal is an entry or an exit one: no template and no placement of the game data has it
+PLACE = 9
 # what a signal has made for it besides the events of its aspects
 MADE = ('(p1)_sem_info', '(p1)_sem_distinfo', '(p1)_wyg_sz', '(p1)_w24', '(p1)_w24off')
 
@@ -205,7 +207,10 @@ class Template:
         rotation = re.search(r'(?im)^\s*rotate\s+\S+\s+(\(p\d+\))\s', self.text)
         if not rotation:
             raise Refused('no rotation')
-        words = 'node -1 0 (p1) signal %s %s kind %s lamps %s' % (place, rotation[1], kind, lamps)
+        words = 'node -1 0 (p1) signal %s %s kind %s' % (place, rotation[1], kind)
+        if kind == 'main':
+            words += ' place (p%d)' % PLACE
+        words += ' lamps ' + lamps
         if stripes != '-':
             words += ' stripes ' + stripes
         if flags != '-':
@@ -236,6 +241,8 @@ class Template:
 
     def rewritten(self, used):
         self.check_kind()
+        if '(p%d)' % PLACE in templates.uncommented(self.text) and self.head[0] == 'main':
+            raise Refused('the parameter %d of its own' % PLACE)
         self.read_aspects()
         statement = self.statement()
         gone, kept = self.replaced(used), []
@@ -251,7 +258,8 @@ class Template:
         end = re.search(r'(?im)^[ \t]*endorigin[^\n]*\n?', text)
         if not end:
             raise Refused('no endorigin')
-        text = text[:end.end()].rstrip('\n') + '\n\n' + statement + '\n' + comments_gone(text[end.end():])
+        note = '//(p%d): entry - semafor wjazdowy albo drogowskazowy, exit - wyjazdowy\n' % PLACE if self.head[0] == 'main' else ''
+        text = text[:end.end()].rstrip('\n') + '\n\n' + note + statement + '\n' + comments_gone(text[end.end():])
         return text, kept
 
 

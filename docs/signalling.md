@@ -264,15 +264,19 @@ A signal is a statement of the scenery, kept in the packages of the world format
 (`docs/world-format-eu07.md`, "Records"):
 
 ```
-node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
+node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [place <entry|exit>] [lamps <letters>]
   [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
   [refersto <signal>] [tells <signal>]... [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
 ```
 
 - `kind` is `main`, `block`, `distant`, `repeater`, `shunting`, `crossing`, `blocking` or `hump`; `system` is `pl.ie1` where it
   isn't given.
-- `traits` are the properties of the head which are there or not: `entry`, `exit`, `exittoblock`, `lastautomatic`,
-  `fouraspects`, `shunting`, `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
+- `place` tells whether a main signal is an entry signal (`entry`, a route signal too) or an exit one (`exit`). How far the substitute
+  signal and Sr3 hold depends on it. The same template stands at both, so a template takes it from a parameter, and one left out reads
+  as `none`: not told. What an exit onto a line of one block or another
+  shows is asked for by the event which sets the signal.
+- `traits` are the properties of the head which are there or not: `lastautomatic`, `fouraspects`, `shunting`,
+  `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
   `shortblock`, `shortblockafternext`.
 - `refersto` is the optional reference to another signal (above), written only where the template has it.
 - `tells` names a warning disc or a repeater the signal passes on what it shows to, written only where the template has it. The
