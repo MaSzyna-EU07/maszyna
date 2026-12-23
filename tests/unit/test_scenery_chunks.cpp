@@ -134,10 +134,11 @@ TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones
 	// a row of tiles of 1024 m along x, the camera in the middle of the first, looking towards +x
 	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {1024.0, 0.0, 0.0}, {-1024.0, 0.0, 0.0}, {3072.0, 0.0, 0.0}, {6144.0, 0.0, 0.0}};
 	std::vector<bool> loaded(middles.size(), false);
+	std::vector<double> const sides(middles.size(), 1024.0);
 	glm::dvec3 const camera{0.0, 0.0, 0.0};
 	glm::dvec3 const ahead{1024.0, 0.0, 0.0};
 	// reach 2000 m: the square of the tile at 3072 m begins 2560 m away, out of it
-	auto const asked{scene::ask_tiles(middles, loaded, 1024.0, camera, ahead, 2000.0, 1024.0)};
+	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, ahead, 2000.0, 1024.0)};
 	REQUIRE(asked.load.size() == 3);
 	CHECK(asked.load[0] == 0);
 	// the one ahead before the one behind at the same distance
@@ -147,8 +148,18 @@ TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones
 
 	// loaded: kept to the reach and the margin, let go of beyond it
 	loaded = {true, true, true, true, true};
-	auto const kept{scene::ask_tiles(middles, loaded, 1024.0, camera, ahead, 2000.0, 1024.0)};
+	auto const kept{scene::ask_tiles(middles, loaded, sides, camera, ahead, 2000.0, 1024.0)};
 	CHECK(kept.load.empty());
 	// 2560 m is within 2000 + 1024 m, 5632 m isn't
 	CHECK(kept.drop == std::vector<std::size_t>{4});
+}
+
+TEST_CASE("a region of the logic of 8192 m is asked for by the nearest point of its square, as a tile is") {
+	// a tile of 1024 m and a region of 8192 m whose square begins 3000 m from the camera, then one that begins 6000 m from it
+	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {7096.0, 0.0, 0.0}, {10096.0, 0.0, 0.0}};
+	std::vector<bool> const loaded(middles.size(), false);
+	std::vector<double> const sides{1024.0, 8192.0, 8192.0};
+	glm::dvec3 const camera{0.0, 0.0, 0.0};
+	auto const asked{scene::ask_tiles(middles, loaded, sides, camera, camera, 3500.0, 1024.0)};
+	CHECK(asked.load == std::vector<std::size_t>{0, 1});
 }

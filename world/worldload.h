@@ -158,6 +158,9 @@ public:
 	virtual void Make(Context &Load) = 0;
 	// the object only shows: the streaming of the tiles may make it later, and let go of it (a model nothing can name, triangles, lines)
 	virtual bool Shows() const { return false; }
+	// the statement places the ones after it (origin, rotate, scale and their ends): made with the logic and with what only shows alike, as
+	// each needs the place it gives
+	virtual bool Places() const { return false; }
 	// where the statement is, for the log
 	Origin const &Where() const { return where; }
 	// the tag of the type of its record (world_source_record::Type::tag), for the census; 0 for a text of a run

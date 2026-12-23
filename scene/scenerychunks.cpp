@@ -251,18 +251,18 @@ double square_distance( glm::dvec3 const &Middle, double const Side, glm::dvec3 
 
 } // namespace
 
-tile_ask ask_tiles( std::span<glm::dvec3 const> const Middles, std::vector<bool> const &Loaded, double const Side, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double const Reach, double const Margin ) {
+tile_ask ask_tiles( std::span<glm::dvec3 const> const Middles, std::vector<bool> const &Loaded, std::span<double const> const Sides, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double const Reach, double const Margin ) {
 
     tile_ask result;
     std::vector<std::pair<double, std::size_t>> wanted;
     for( std::size_t index = 0; index < Middles.size(); ++index ) {
-        auto const distance { square_distance( Middles[ index ], Side, Camera ) };
+        auto const distance { square_distance( Middles[ index ], Sides[ index ], Camera ) };
         if( Loaded[ index ] ) {
             if( distance > Reach + Margin ) { result.drop.push_back( index ); }
             continue;
         }
         if( distance <= Reach ) {
-            wanted.emplace_back( ( distance + square_distance( Middles[ index ], Side, Ahead ) ) * 0.5, index );
+            wanted.emplace_back( ( distance + square_distance( Middles[ index ], Sides[ index ], Ahead ) ) * 0.5, index );
         }
     }
     std::ranges::sort( wanted );

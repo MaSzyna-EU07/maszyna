@@ -2186,12 +2186,18 @@ bool
 state_serializer::make_packages( deserializer_state &State ) {
 
     auto const until { std::chrono::steady_clock::now() + std::chrono::milliseconds { 200 } };
+    // with the streaming, what only shows of the regions of the logic is made as the camera comes near (add_shows())
+    auto const streamed { stream_surroundings() };
     while( false == State.recordpackages.empty() ) {
         State.recordsloaded = true;
         scene::node_data const node;
         world_load::Context context { *this, State.scratchpad, node };
-        if( false == State.recordpackages.front()->Make( context, world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
+        auto &package { *State.recordpackages.front() };
+        if( false == package.Make( context, streamed ? world_load::Part::logic : world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
             return false;
+        }
+        if( streamed ) {
+            add_shows( std::move( package.Regions() ) );
         }
         State.recordpackages.erase( State.recordpackages.begin() );
     }

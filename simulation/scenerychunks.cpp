@@ -57,6 +57,10 @@ constexpr int retire_frames { 8 };
 
 // the side of a tile of the surroundings of version 8, as of the tiles of world.chunks
 constexpr double tile_side { 1024.0 };
+// the side of a region of the logic (world_geometry::logic_region_level), whose statements that only show are made as the camera comes
+constexpr double logic_side { 8192.0 };
+// the side given a region of the logic which isn't a tile of the plane: whatever the camera's place, it's made and kept
+constexpr double everywhere_side { 1.0e12 };
 // the time of a frame the statements of the tiles of version 8 are made in
 constexpr std::chrono::milliseconds make_budget { 4 };
 // the threads which read the files of the tiles, and the most files asked of them at a time
@@ -173,12 +177,16 @@ struct stream_tile {
     std::vector<TAnimModel *> kept; // the instances of the surroundings the statements made once made, which stay
     bool asked { false }; // its file is being read
     bool loaded { false }; // made, being made, or read to be made: what the camera asked for
+    // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here:
+    // its statements stay read, as nothing reads them anew
+    bool logic { false };
 };
 
 // the streaming of the tiles of the surroundings of version 8
 struct surroundings_stream {
     std::vector<stream_tile> tiles;
     std::vector<glm::dvec3> middles; // of the tiles, in the plane of the scenery
+    std::vector<double> sides; // of the tiles: a tile of the surroundings, or a region of the logic
     std::vector<bool> loaded; // stream_tile::loaded of each, for scene::ask_tiles()
     tile_reader reader;
     state_serializer *serializer { nullptr };
@@ -361,6 +369,8 @@ private:
 // makes the statement of the tile: the first time always, then unless what it made stays in the scene
 void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load::Statement &Statement ) {
 
+    // of a region of the logic, what places and what only shows: the rest was made with the scenery
+    if( Tile.logic && false == ( Statement.Shows() || Statement.Places() ) ) { return; }
     if( Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] == kind_once ) { return; }
     state_serializer::tile_made made;
     {
@@ -413,7 +423,9 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
         // what was put into the scene now isn't a statement of the scenery file (scene::basic_region::note_insert)
         Region->take_insert();
         if( false == done ) { return; }
-        tile.region.reset();
+        if( false == tile.logic ) {
+            tile.region.reset();
+        }
         tile.run = 0;
         tile.statement = 0;
         tile.counted = 0;
@@ -444,7 +456,9 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
     auto &tile { stream.tiles[ Index ] };
     tile.loaded = false;
     stream.loaded[ Index ] = false;
-    tile.region.reset();
+    if( false == tile.logic ) {
+        tile.region.reset();
+    }
     tile.run = 0;
     tile.statement = 0;
     tile.counted = 0;
@@ -466,6 +480,11 @@ void ask_tile( surroundings_stream &Stream, std::size_t const Index ) {
     auto &tile { Stream.tiles[ Index ] };
     tile.loaded = true;
     Stream.loaded[ Index ] = true;
+    if( tile.logic ) {
+        // read with the scenery: to be made at once
+        Stream.making.push_back( Index );
+        return;
+    }
     tile.asked = true;
     Stream.reader.ask( Index, tile.package, tile.file );
 }
@@ -474,22 +493,32 @@ void ask_tile( surroundings_stream &Stream, std::size_t const Index ) {
 void make_ring( chunk_state &Chunks, glm::dvec3 const &Camera ) {
 
     auto &stream { Chunks.stream };
-    auto const ask { scene::ask_tiles( stream.middles, stream.loaded, tile_side, Camera, Camera, stream_reach(), tile_side ) };
+    auto const ask { scene::ask_tiles( stream.middles, stream.loaded, stream.sides, Camera, Camera, stream_reach(), tile_side ) };
     for( auto const index : ask.drop ) {
         drop_stream_tile( Chunks, index );
     }
+    // the regions of the logic are read already: the files of the tiles are read, then made in the order asked
+    std::vector<std::size_t> files;
     for( auto const index : ask.load ) {
         auto &tile { stream.tiles[ index ] };
         tile.loaded = true;
         stream.loaded[ index ] = true;
+        if( false == tile.logic ) {
+            files.push_back( index );
+        }
     }
-    std::vector<std::unique_ptr<world_load::ReadRegion>> read( ask.load.size() );
+    std::vector<std::unique_ptr<world_load::ReadRegion>> read( files.size() );
     worker_pool pool { std::chrono::microseconds { 0 } };
-    pool.run( ask.load.size(), worker_pool::capacity(), [ &stream, &ask, &read ]( std::size_t const Index ) {
-        auto const &tile { stream.tiles[ ask.load[ Index ] ] };
+    pool.run( files.size(), worker_pool::capacity(), [ &stream, &files, &read ]( std::size_t const Index ) {
+        auto const &tile { stream.tiles[ files[ Index ] ] };
         read[ Index ] = world_load::ReadRegionFile( tile.package, tile.file ); } );
     for( std::size_t index = 0; index < read.size(); ++index ) {
-        accept_read( stream, ask.load[ index ], std::move( read[ index ] ) );
+        accept_read( stream, files[ index ], std::move( read[ index ] ) );
+    }
+    for( auto const index : ask.load ) {
+        if( stream.tiles[ index ].logic ) {
+            stream.making.push_back( index );
+        }
     }
     // the files asked before, of the tiles the camera still wants
     stream.reader.finish();
@@ -514,12 +543,12 @@ void update_stream( chunk_state &Chunks ) {
     for( auto &done : stream.reader.take() ) {
         accept_read( stream, done.tile, std::move( done.region ) );
     }
-    auto const ask { scene::ask_tiles( stream.middles, stream.loaded, tile_side, camera, stream_ahead(), stream_reach(), tile_side ) };
+    auto const ask { scene::ask_tiles( stream.middles, stream.loaded, stream.sides, camera, stream_ahead(), stream_reach(), tile_side ) };
     for( auto const index : ask.drop ) {
         drop_stream_tile( Chunks, index );
     }
     for( auto const index : ask.load ) {
-        if( stream.reader.pending() >= reads_asked ) { break; }
+        if( false == stream.tiles[ index ].logic && stream.reader.pending() >= reads_asked ) { continue; }
         ask_tile( stream, index );
     }
     auto const now { std::chrono::steady_clock::now() };
@@ -619,6 +648,27 @@ void add_surroundings( std::string const &Package, std::vector<std::string> cons
         tile.package = Package;
         tile.file = file;
         stream.middles.push_back( *middle );
+        stream.sides.push_back( tile_side );
+        stream.loaded.push_back( false );
+    }
+}
+
+void add_shows( std::vector<std::unique_ptr<world_load::ReadRegion>> Regions ) {
+
+    auto &stream { state().stream };
+    for( auto &region : Regions ) {
+        auto const shows { std::ranges::any_of( region->runs, []( world_load::ReadRegion::Run const &Run ) {
+            return std::ranges::any_of( Run.statements, []( std::unique_ptr<world_load::Statement> const &Statement ) { return Statement->Shows(); } ); } ) };
+        if( false == shows ) { continue; }
+        auto const tile { world_geometry::tile_id::from_raw( region->region ) };
+        auto const ofplane { tile.valid() && tile.planar() && tile.level() == world_geometry::logic_region_level };
+        auto &unit { stream.tiles.emplace_back() };
+        unit.package = region->package;
+        unit.file = region->file;
+        unit.logic = true;
+        unit.region = std::move( region );
+        stream.middles.push_back( ofplane ? world_geometry::to_metres( world_geometry::plane_tile_centre( tile ) ) : glm::dvec3 { 0.0 } );
+        stream.sides.push_back( ofplane ? logic_side : everywhere_side );
         stream.loaded.push_back( false );
     }
 }
@@ -633,9 +683,14 @@ void finish_surroundings( state_serializer &Serializer ) {
     stream.camera = stream_camera();
     make_ring( chunks, *stream.camera );
     stream.startreads = stream.reads;
+    auto const logic { static_cast<std::size_t>( std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic; } ) ) };
+    if( logic != 0 ) {
+        auto const made { std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic && Tile.loaded; } ) };
+        WriteLog( std::format( "World tiles: what only shows of {} of the {} regions of the logic made before the first frame", made, logic ) );
+    }
     WriteLog( std::format(
         "World tiles: {} of the {} files of the tiles of the surroundings read and made before the first frame, {} model instances in them; {} statements made once and kept, with {} model instances; in {} ms",
-        stream.startreads, stream.tiles.size(), stream.madecount, stream.keptstatements, stream.keptcount,
+        stream.startreads, stream.tiles.size() - logic, stream.madecount, stream.keptstatements, stream.keptcount,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
 }
 
@@ -689,6 +744,7 @@ void clear_chunks() {
     }
     stream.tiles.clear();
     stream.middles.clear();
+    stream.sides.clear();
     stream.loaded.clear();
     stream.making.clear();
     stream.serializer = nullptr;
@@ -709,7 +765,7 @@ std::string chunks_report() {
     auto const &chunks { state() };
     if( auto const &stream { chunks.stream }; false == stream.tiles.empty() ) {
         return std::format(
-            "tiles of the surroundings of version 8: {} tiles, {} made or being made; {} instances made with them, {} which stay; {} files read, {} of them before the first frame",
+            "tiles of the surroundings of version 8: {} tiles and regions of the logic, {} made or being made; {} instances made with them, {} which stay; {} files read, {} of them before the first frame",
             stream.tiles.size(), std::ranges::count( stream.loaded, true ), stream.madecount, stream.keptcount, stream.reads, stream.startreads );
     }
     if( chunks.store.chunks() == 0 ) { return {}; }

@@ -201,7 +201,7 @@ bool inPart(Statement const &statement, Part const what) {
 	case Part::logic:
 		return false == statement.Shows();
 	case Part::shows:
-		return statement.Shows();
+		return statement.Shows() || statement.Places();
 	default:
 		return true;
 	}

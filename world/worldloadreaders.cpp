@@ -58,6 +58,8 @@ public:
 			break;
 		}
 	}
+	// the groups (forms 5 and 6) are of the logic alone
+	bool Places() const override { return form < 5; }
 
 private:
 	std::uint32_t form{0};
