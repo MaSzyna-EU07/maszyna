@@ -1154,10 +1154,10 @@ TEST_CASE("the editor's marks of the files of a map go with their files into the
 	auto const &map{result.packages.front()};
 	CHECK(map.catenaries == std::vector<std::string>{"net/a.ctn"});
 	// the runs of each file hold its marks, in their order, and no mark of another file
-	auto const marks{[](std::string const &Text) {
+	auto const marks{[](std::string_view const Text) {
 		std::vector<std::string> found;
-		for (auto at{Text.find("//$")}; at != std::string::npos; at = Text.find("//$", at + 1))
-			found.push_back(Text.substr(at, Text.find('\n', at) - at));
+		for (auto at{Text.find("//$")}; at != std::string_view::npos; at = Text.find("//$", at + 1))
+			found.emplace_back(Text.substr(at, Text.find('\n', at) - at));
 		return found;
 	}};
 	for (auto const *name : {"map/a.scm", "map/marks.scm", "map/b.scm"}) {
@@ -1823,7 +1823,7 @@ bool read_stored(std::string const &Name, std::string &Bytes) {
 // the stored files read by the parsers while it lives
 class stored_files_read {
 public:
-	explicit stored_files_read(std::string const &Folder) {
+	explicit stored_files_read(std::string_view const Folder) {
 		stored_folder() = Folder;
 		cParser::ReadStoredFiles(&read_stored);
 	}
@@ -1911,7 +1911,7 @@ bool read_noted(std::string const &Name, std::string &Bytes) {
 // the packages written while it lives keep the directives of the templates as instance records, as with world.binary.standalone
 class prefabs_made {
 public:
-	explicit prefabs_made(std::string const &Folder) {
+	explicit prefabs_made(std::string_view const Folder) {
 		stored_folder() = Folder;
 		world_source_prefab::MakeDefinitions(&make_stored_definition);
 	}

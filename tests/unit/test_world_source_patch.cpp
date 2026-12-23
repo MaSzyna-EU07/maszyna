@@ -79,7 +79,7 @@ void readNode(cParser &input, world_logic_cache::context const &context, world_l
 		made = {world_source::surroundings_part::geometry, world_source::surroundings_tile(context.offset_x, context.offset_z)};
 }
 
-void readTransformation(cParser &input, std::string const &keyword, Transformations &location) {
+void readTransformation(cParser &input, std::string_view const keyword, Transformations &location) {
 	if (keyword == "origin") {
 		glm::dvec3 offset;
 		input.getTokens(3);
@@ -229,7 +229,7 @@ struct EditMaker {
 		ReplaceNth(name, find, onlyOne, text, placement);
 	}
 	// as Replace(), the text found as many times ahead as Nth; onlyOne: found once in the file
-	void ReplaceNth(std::string const &name, std::string const &find, std::size_t const nth, std::string const &text, std::optional<glm::dvec2> const placement) {
+	void ReplaceNth(std::string const &name, std::string_view const find, std::size_t const nth, std::string const &text, std::optional<glm::dvec2> const placement) {
 		auto const path{folder.path() + name};
 		auto *file{Find(path)};
 		if (file == nullptr) {
@@ -253,7 +253,7 @@ struct EditMaker {
 		folder.write(name, current);
 		file->stamp = world_logic_cache::stamp_files({path}).front();
 	}
-	world_source_patch::EditedFile *Find(std::string const &path) {
+	world_source_patch::EditedFile *Find(std::string_view const path) {
 		for (auto &file : files) {
 			if (file.file == path)
 				return &file;
