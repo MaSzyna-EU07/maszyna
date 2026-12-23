@@ -528,6 +528,9 @@ TEST_CASE("a point of the roads the game reads otherwise than its record would s
 	CHECK_FALSE(refused(RoadPointType(), "node -1 0 s spawn 0 0 0 node -1 0 c dynamic a b c 0 0 endspawn").empty());
 	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 0 clearance endcrossing").empty());
 	CHECK_FALSE(refused(RoadPointType(), "node -1 0 c crossing 0 0 endcrossing").empty());
+	// without its endcrossing the point reads on through the statements after it to the end of the next one: they stay text
+	CHECK(refused(RoadPointType(), "node -1 0 c1 crossing 0 0 0 clearance 7 event e1 multiple 0 none endevent node -1 0 c2 crossing 0 0 0 endcrossing")
+	      == "a word which begins or ends another statement inside it: its end word is missing");
 }
 
 TEST_CASE("a junction becomes a record with its arms and its properties in their order") {

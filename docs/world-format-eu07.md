@@ -2196,7 +2196,7 @@ of files of their own:
   `world/RoadPointReading.h`): the head, the place and its entries in their order, each a property (`clearance`, `warning`,
   `stoplines`, `memcell`, `interval`, `variation`, `velocity`, `count`, `copies`, `length`, `radius`) with its value, or a vehicle of a
   spawn point (`node ... dynamic <folder> <skin> <type> ... enddynamic`: its head as written, which the point passes over, its folder,
-  skin and type and the words up to `enddynamic`). The type nests statements, the vehicles being nodes. A word the point doesn't know
+  skin and type and the words up to `enddynamic`). The type takes `node` inside it, the vehicles being nodes; any other word which begins a statement keeps the statement text. A word the point doesn't know
   is left out, as the game reads past it; a node which isn't a vehicle and a vehicle without its `enddynamic`, which the game tells in
   the log, keep the statement text. The loader, the text way and the check read it through `roadpoint_reading::Read()`.
 - **A power line** (`PLIN`, `node ... powerline ... endpowerline`, `world/powerline_line.h`) and **a power pole** (`PPOL`,

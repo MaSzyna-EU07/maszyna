@@ -1532,9 +1532,11 @@ world_source_record::Type const &RoadType() {
 }
 
 world_source_record::Type const &RoadPointType() {
-	// the vehicles of a spawn point are nodes inside it
+	// the vehicles of a spawn point are nodes inside it; any other word which begins a statement (an event, a trainset, where the point
+	// lacks its end word) keeps the statement text
+	static constexpr std::array<std::string_view, 1> inner{"node"};
 	static world_source_record::Type const type{road_point_tag, 1, "road point", "node", "crossing spawn despawn crosswalk", road_point_forms, &readRoadPoint, &roadPointWords,
-	                                            &roadPointCanonical, &roadPointConsistent, nullptr, nullptr, true};
+	                                            &roadPointCanonical, &roadPointConsistent, nullptr, nullptr, false, inner};
 	return type;
 }
 
