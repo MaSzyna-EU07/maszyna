@@ -4199,7 +4199,7 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	chain_report_neighbours(report, *chain, members, spans);
 	// the tension section
 	if (auto const section{kSectionLength[std::clamp(tool.speed_class, 0, 1)]}; report.length > section)
-		catenary_report_add(report, std::numeric_limits<std::size_t>::max(), format(STR_C("Tension section %.0f m, longer than %.0f m (Iet-107 %s)"), report.length, section, tool.speed_class == 1 ? "7.4.5.1" : "4.6.3.1"), false);
+		catenary_report_add(report, std::numeric_limits<std::size_t>::max(), format(STR_C("Tension section %.0f m, longer than %.0f m (Iet-107 %s)"), report.length, section, tool.speed_class == 1 ? "7.4.5.1" : "4.6.3.1"), false); // NOSONAR(cpp:S1313): the numbers of the clauses of Iet-107, not IP addresses
 	if (chain->middle.empty())
 	{
 		// tensioned at both ends with weights: a middle anchor is needed

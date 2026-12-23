@@ -159,6 +159,10 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
+  the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead. Rail
+  vehicles, human drivers and vehicles standing are left as they were. Notices: road traffic with tractors and other
+  vehicles whose engine stalls on the way. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
@@ -666,6 +670,10 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
+  ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
+  game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
+  goes on (the node takes what was read). Valid files load as before. Needs: nothing.
 
 ## Sound
 

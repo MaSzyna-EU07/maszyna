@@ -1137,29 +1137,32 @@ log_prefab_census() {
     }
 }
 
-// the census of the records the packages written hold, and of the statements which stay text, by their reasons and kinds: what is
-// still to become records (docs/world-format-eu07.md, section 13, "Records")
+// the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
+// reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
-log_record_census() {
+log_record_census( std::string_view const What = "the records" ) {
 
     auto const census { world_source_record::TakeCensus() };
     for( auto const &[ type, count ] : census.records ) {
-        WriteLog( std::format( "World source: the records: {} of the type {}", count, type ) );
+        WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
     }
     for( auto const &[ reason, count ] : census.kept ) {
-        WriteLog( std::format( "World source: the records: {} statements stay text, {}", count, reason ) );
+        WriteLog( std::format( "World source: {}: {} statements stay text, {}", What, count, reason ) );
     }
     for( auto const &[ kind, count ] : census.untyped ) {
-        WriteLog( std::format( "World source: the records: {} statements of no type of records yet stay text: {}", count, kind ) );
+        WriteLog( std::format( "World source: {}: {} statements of no type of records yet stay text: {}", What, count, kind ) );
     }
     if( census.moved > 0 ) {
-        WriteLog( std::format( "World source: the records: {} comments inside their statements moved ahead of them", census.moved ) );
+        WriteLog( std::format( "World source: {}: {} comments inside their statements moved ahead of them", What, census.moved ) );
     }
     if( census.dropped > 0 ) {
-        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+        WriteLog( std::format( "World source: {}: {} words the game reads to no effect left out of their records, written in a comment ahead of them", What, census.dropped ) );
+    }
+    if( census.replaced > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads as others written in their records as it reads them, with the words in a comment ahead of them", What, census.replaced ) );
     }
     for( auto const &note : census.notes ) {
-        WriteLog( std::format( "World source: the records: {}", note ) );
+        WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
 }
 
@@ -1499,6 +1502,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
         writeRailProfiles();
+        log_record_census( "the records of the stored files" );
         writeStoredScenario( Loading, result.packages );
     }
 }

@@ -19,12 +19,14 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <mutex>
+#include <ranges>
 #include <sstream>
 #include <utility>
 
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcescenery.h"
 #include "world/worldsourcetracks.h"
 
 namespace world_source_record {
@@ -214,6 +216,65 @@ std::string quotedWord(std::string_view const word) {
 	return plain ? std::string{word} : std::format("\"{}\"", word);
 }
 
+// a word which begins a statement of the scenery, or ends one of another kind: inside a statement, the end word of that statement is
+// missing, and the game reads on through what follows (a sound to the next endsound, triangles taking words for numbers); a record
+// would hide those statements in its fields or in a comment. not the words which are also options or names inside statements (scale,
+// isolated, terrain, rotate of an animation, lua, time and the like)
+bool beginsStatement(std::string const &word) {
+	static constexpr std::array<std::string_view, 10> words{"node", "event", "trainset", "endtrainset", "origin", "endorigin", "endscale", "group", "endgroup", "firstinit"};
+	return std::ranges::find(words, lowered(word)) != words.end();
+}
+
+// the words of a statement ahead of its own words, which may be any name: the head of a node (its ranges, name and type), the name
+// of an event
+std::size_t headWords(std::vector<std::string> const &words) {
+	if (lowered(words.front()) == "node")
+		return std::min<std::size_t>(5, words.size());
+	return std::min<std::size_t>(2, words.size());
+}
+
+// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
+// word between two vertices as end), each as written with what its record writes; Written the words as written, Read and Made the
+// tokens of the statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
+// template, as a sentinel, is written as (pN) by its record, which reads to the same once it is put in
+// * and none, and an empty word, are the usual way to write nothing where a number goes, not a mistake: not noted. only a word read
+// as a number, or as the end word, is: a word the record writes in another form of its own (a list of events with commas, written
+// with |) reads to the same and is no mistake
+std::vector<std::pair<std::string, std::string>> readAsOthers(std::vector<std::string> const &read, std::vector<std::string> const &made,
+                                                              std::vector<std::string> const &written) {
+	std::vector<std::pair<std::string, std::string>> replaced;
+	for (std::size_t place = 0; place < read.size(); ++place) {
+		double number{0.};
+		auto const word{lowered(written[place])};
+		auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"};
+		if (false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
+		    || SlotOfWord(written[place]).has_value())
+			continue;
+		replaced.emplace_back(written[place], made[place]);
+	}
+	return replaced;
+}
+
+// the comments ahead of a statement of the words the game passes over and of those it reads as others, so that the author still sees
+// them. false where a word holds a line end (a quoted word over two lines), which would end its comment: what follows it would be
+// read as statements
+bool noteWords(std::vector<std::string> const &passed, std::vector<std::pair<std::string, std::string>> const &replaced, std::string &lead) {
+	auto const breaksOut{[](std::string_view const word) { return word.find_first_of("\r\n") != std::string_view::npos; }};
+	if (std::ranges::any_of(passed, breaksOut) || std::ranges::any_of(replaced, breaksOut, &std::pair<std::string, std::string>::first))
+		return false;
+	std::string dropped;
+	for (auto const &word : passed)
+		dropped += std::format("{}{}", dropped.empty() ? "" : " ", word);
+	if (false == dropped.empty())
+		lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", dropped);
+	std::string read;
+	for (auto const &[word, as] : replaced)
+		read += std::format("{}{} (read as {})", read.empty() ? "" : ", ", word, as);
+	if (false == read.empty())
+		lead += std::format("// words of the statement which the game reads as others, written in its record as it reads them: {}\n", read);
+	return true;
+}
+
 // the words of the record, as its statement has them
 std::string statementWords(Record const &record) {
 	auto const *type{FindType(record.type)};
@@ -332,6 +393,48 @@ void writeVertices(world_source_binary::FieldWriter &fields, Field const &field,
 	fields.U32(static_cast<std::uint32_t>(value.numbers.size() / components));
 	for (std::size_t index = 0; index < value.numbers.size() / components * components; ++index)
 		writeNumber(fields, value.numbers[index]);
+	// the parameters in place of numbers: their count (a byte of 0 for a list without them), then the index and the parameter of each
+	writeVarint(fields, value.numberSlots.size());
+	for (auto const &slot : value.numberSlots) {
+		writeVarint(fields, slot.number);
+		// 1 a parameter, 2 a text of parts (a varint count, each 0 and a text or 1 and a parameter)
+		if (auto const *parameter{std::get_if<Parameter>(&slot.value)}; parameter != nullptr) {
+			fields.U8(1);
+			writeVarint(fields, parameter->number);
+			continue;
+		}
+		auto const &parts{std::get<TextTemplate>(slot.value).parts};
+		fields.U8(2);
+		writeVarint(fields, parts.size());
+		for (auto const &part : parts) {
+			fields.U8(std::holds_alternative<Parameter>(part) ? 1 : 0);
+			if (auto const *number{std::get_if<Parameter>(&part)}; number != nullptr)
+				writeVarint(fields, number->number);
+			else
+				fields.Text(std::get<std::string>(part));
+		}
+	}
+}
+
+// a slot of a list of vertices, as writeVertices() writes it; false for a broken one
+bool readNumberSlot(world_source_binary::FieldReader &fields, NumberSlot &slot) {
+	slot.number = readVarint(fields);
+	auto const kind{fields.U8()};
+	if (kind == 1) {
+		slot.value = Parameter{static_cast<std::uint32_t>(readVarint(fields))};
+		return false == fields.Failed();
+	}
+	if (kind != 2)
+		return false;
+	TextTemplate made;
+	for (auto count{readVarint(fields)}; count > 0 && false == fields.Failed(); --count) {
+		if (fields.U8() == 1)
+			made.parts.emplace_back(Parameter{static_cast<std::uint32_t>(readVarint(fields))});
+		else
+			made.parts.emplace_back(std::string{fields.Text()});
+	}
+	slot.value = std::move(made);
+	return false == fields.Failed();
 }
 bool readVertices(world_source_binary::FieldReader &fields, Field const &field, Value &value) {
 	auto const count{static_cast<std::size_t>(fields.U32()) * field.Group().size()};
@@ -339,7 +442,13 @@ bool readVertices(world_source_binary::FieldReader &fields, Field const &field, 
 	value.numbers.reserve(std::min<std::size_t>(count, 1u << 20));
 	for (std::size_t index = 0; index < count && false == fields.Failed(); ++index)
 		value.numbers.push_back(readNumber(fields));
-	return false == fields.Failed();
+	auto const slots{readVarint(fields)};
+	for (std::uint64_t slot = 0; slot < slots && slot < count && false == fields.Failed(); ++slot) {
+		if (false == readNumberSlot(fields, value.numberSlots.emplace_back()))
+			return false;
+	}
+	// more parameters than numbers: broken fields
+	return slots <= count && false == fields.Failed();
 }
 
 void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Value const &value) {
@@ -435,7 +544,9 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 	if (std::holds_alternative<Parameter>(value) || std::holds_alternative<TextTemplate>(value)) {
 		if (false == field.slots)
 			return std::format("the field {} can't hold a parameter", field.name);
-		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name)
+		// a number put together of a parameter and words (-(p6)) is read from its text as the parser reads it
+		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name && field.kind != FieldKind::real
+		    && field.kind != FieldKind::integer)
 			return std::format("the field {} can't hold a text of parameters", field.name);
 		return {};
 	}
@@ -499,6 +610,17 @@ std::string checkVertices(Field const &field, Value const &value) {
 		if (number < component.least || number > component.most)
 			return std::format("the {} of the vertex {} of the field {} is {}, out of {} to {}", component.name, index / components.size() + 1, field.name, Word(number), Word(component.least),
 			                   Word(component.most));
+	}
+	for (std::size_t slot = 0; slot < value.numberSlots.size(); ++slot) {
+		auto const &[number, held]{value.numberSlots[slot]};
+		if (number >= value.numbers.size() || (slot > 0 && number <= value.numberSlots[slot - 1].number))
+			return std::format("the field {} has a parameter out of its numbers or out of their order", field.name);
+		auto const &component{components[number % components.size()]};
+		auto const *parameter{std::get_if<Parameter>(&held)};
+		auto const *made{std::get_if<TextTemplate>(&held)};
+		auto const empty{parameter != nullptr ? parameter->number == 0 : made->parts.empty()};
+		if (false == component.slots || empty)
+			return std::format("the {} of the vertex {} of the field {} can't hold a parameter", component.name, number / components.size() + 1, field.name);
 	}
 	return {};
 }
@@ -625,6 +747,29 @@ struct Found {
 	Type const *type{nullptr};
 };
 
+// an event launcher after its type, to the word which ends it as TEventLauncher::Load() reads it (launcher_words::Read()): the word
+// after its events, or after its condition, and the end after a traintriggered. the game takes any word there for end (endevent)
+bool scanLauncher(Tokens &tokens, Found &found) {
+	// its place, the radius, the key, the time, the first event and the word after it
+	for (auto word = 0; word < 8; ++word) {
+		if (false == tokens.Next())
+			return false;
+	}
+	auto const second{tokens.Lower()};
+	if (second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
+		return false;
+	if (tokens.Lower() == "condition") {
+		for (auto word = 0; word < 5; ++word) {
+			if (false == tokens.Next())
+				return false;
+		}
+	}
+	if (tokens.Lower() == "traintriggered" && false == tokens.Next())
+		return false;
+	found.end = tokens.End();
+	return true;
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
 bool scanStatement(Tokens &tokens, Found &found) {
 	auto const keyword{tokens.Lower()};
@@ -669,6 +814,8 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		auto const end{world_source_prefab::NodeEnd(type)};
 		found.kind = std::format("node {}", type);
 		found.type = typeOf(keyword, type);
+		if (type == "eventlauncher")
+			return scanLauncher(tokens, found);
 		if (end.empty() || false == tokens.SkipUntil(end))
 			return false;
 		found.end = tokens.End();
@@ -693,11 +840,12 @@ void countKept(std::string_view const name, std::string_view const reason, std::
 	census().notes.push_back(std::move(note));
 }
 
-void noteDropped(std::vector<std::string> notes) {
+void noteDropped(std::vector<std::string> notes, std::size_t const replaced) {
 	if (notes.empty())
 		return;
 	std::scoped_lock const lock{censusLock()};
-	census().dropped += notes.size();
+	census().dropped += notes.size() - replaced;
+	census().replaced += replaced;
 	std::ranges::move(notes, std::back_inserter(census().notes));
 }
 
@@ -744,19 +892,24 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		Record record;
 		std::size_t moved{0};
 		std::vector<std::string> dropped;
+		std::vector<std::pair<std::string, std::string>> replaced;
 		auto const lead{text.substr(last, found.begin - last)};
 		auto const statement{text.substr(found.begin, found.end - found.begin)};
-		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped)}; false == failure.empty()) {
+		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped, &replaced)}; false == failure.empty()) {
 			countKept(found.type->name, failure, std::format("{} in \"{}\" stays text, {}", statementName(statement), file, failure));
 			last = found.end;
 			continue;
 		}
 		countRecord(found.type->name, moved);
 		std::vector<std::string> notes;
+		auto const named{dropped.empty() && replaced.empty() ? std::string{} : statementName(statement)};
 		for (auto const &word : dropped)
 			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
-			                            statementName(statement), file, word));
-		noteDropped(std::move(notes));
+			                            named, file, word));
+		for (auto const &[word, as] : replaced)
+			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead",
+			                            named, file, word, as));
+		noteDropped(std::move(notes), replaced.size());
 		addText(from, last);
 		pieces.push_back({{}, std::nullopt, std::move(record)});
 		from = found.end;
@@ -768,9 +921,13 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 6> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
-	                                               &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
-	                                               &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType()};
+	static std::array<Type const *, 14> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
+	                                                &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
+	                                                &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType(),
+	                                                &world_source_scenery::ModelType(),      &world_source_scenery::ShapeType(),
+	                                                &world_source_scenery::LinesType(),      &world_source_scenery::SoundType(),
+	                                                &world_source_scenery::LauncherType(),   &world_source_scenery::IsolatedType(),
+	                                                &world_source_scenery::TerrainType(),    &world_source_scenery::PlacementType()};
 	return types;
 }
 
@@ -862,7 +1019,46 @@ Value AbsentValue() {
 }
 
 bool PlainNumber(std::string_view const word, double &value) {
-	return cParser::parseNumber(word, value) && std::isfinite(value);
+	// past the range of the doubles or denormal it is no number, as ReadReal() reads it, alike with every library
+	return cParser::parseNumber(word, value) && false == std::isnan(ReadReal(word));
+}
+
+std::string NumberWord(Value const &value, std::size_t const index, std::size_t &slot) {
+	auto const &slots{value.numberSlots};
+	while (slot < slots.size() && slots[slot].number < index)
+		++slot;
+	if (slot < slots.size() && slots[slot].number == index)
+		return std::visit([](auto const &held) { return Word(Scalar{held}); }, slots[slot].value);
+	return index < value.numbers.size() ? Word(value.numbers[index]) : std::string{};
+}
+
+std::string SentinelWord(std::uint32_t const parameter) {
+	return std::format("-9876{:05}", parameter);
+}
+
+std::optional<Scalar> SlotOfWord(std::string_view const word) {
+	constexpr std::string_view head{"-9876"};
+	constexpr std::size_t digits{5};
+	TextTemplate made;
+	std::size_t from{0};
+	for (auto place{word.find(head)}; place != std::string_view::npos; place = word.find(head, place + 1)) {
+		auto const number{word.substr(place + head.size(), digits)};
+		std::uint32_t parameter{0};
+		if (auto const [end, error]{std::from_chars(number.data(), number.data() + number.size(), parameter)};
+		    place < from || number.size() != digits || error != std::errc{} || end != number.data() + number.size() || parameter == 0)
+			continue;
+		if (place > from)
+			made.parts.emplace_back(std::string{word.substr(from, place - from)});
+		made.parts.emplace_back(Parameter{parameter});
+		from = place + head.size() + digits;
+	}
+	if (made.parts.empty())
+		return std::nullopt;
+	if (from < word.size())
+		made.parts.emplace_back(std::string{word.substr(from)});
+	if (made.parts.size() == 1)
+		return Scalar{std::get<Parameter>(made.parts.front())};
+	return Scalar{std::move(made)};
 }
 
 std::string Word(Scalar const &value) {
@@ -885,20 +1081,25 @@ std::string Statement(Record const &record) {
 }
 
 std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved,
-                 std::vector<std::string> *droppedWords) {
+                 std::vector<std::string> *droppedWords, std::vector<std::pair<std::string, std::string>> *replacedWords) {
 	auto const checker{checkerOf(type.tag)};
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
 	auto written{writtenWords(statement)};
-	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): the words split only where the game splits them
+	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): where the words split at ';' aren't those the game
+	// reads, those split at the white space alone are tried, taken where the game reads as many. a statement the game splits at ';'
+	// (an event's none; ev1; ev2;) keeps its words as they were
 	if (statement.find(';') != std::string_view::npos) {
-		if (auto whole{writtenWords(statement, "\n\r\t ")}; false == whole.odd && whole.words.size() == readByGame(checker, std::string{statement}).tokens.size())
+		auto const tokens{readByGame(checker, std::string{statement}).tokens.size()};
+		if (auto whole{writtenWords(statement, "\n\r\t ")}; (written.odd || written.words.size() != tokens) && false == whole.odd && whole.words.size() == tokens)
 			written = std::move(whole);
 	}
 	if (written.odd || written.words.empty())
 		return "its words aren't where the parser puts them";
 	if (std::ranges::any_of(written.words, [](std::string const &word) { return lowered(word) == "include"; }))
 		return "an include inside the statement";
+	if (std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), beginsStatement))
+		return "a word which begins or ends another statement inside it: its end word is missing";
 	record = Record{};
 	record.type = type.tag;
 	std::vector<std::size_t> dropped;
@@ -915,9 +1116,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (original.tokens.size() != written.words.size())
 		return "the game reads its words otherwise than as they are written";
 	std::ranges::sort(dropped);
+	auto kept{written.words};
 	for (auto place{dropped.rbegin()}; place != dropped.rend(); ++place) {
-		if (*place < original.tokens.size())
+		if (*place < original.tokens.size()) {
 			original.tokens.erase(original.tokens.begin() + static_cast<std::ptrdiff_t>(*place));
+			kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(*place));
+		}
 	}
 	auto const made{readByGame(checker, statementWords(record))};
 	if (false == made.ended)
@@ -933,15 +1137,17 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = written.comments.size();
-	// the words the game passes over stay visible to the author, as a comment ahead of the statement
-	std::string passed;
-	for (auto const place : dropped) {
-		passed += std::format("{}{}", passed.empty() ? "" : " ", written.words[place]);
-		if (droppedWords != nullptr)
-			droppedWords->push_back(written.words[place]);
-	}
-	if (false == passed.empty())
-		record.lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", passed);
+	// the words the game passes over, and those it reads as others, stay visible to the author as comments ahead of the statement
+	std::vector<std::string> passed;
+	for (auto const place : dropped)
+		passed.push_back(written.words[place]);
+	auto const replaced{readAsOthers(original.tokens, made.tokens, kept)};
+	if (false == noteWords(passed, replaced, record.lead))
+		return "a word left out of its record, or read as another, holds a line end, which would end the comment that names it";
+	if (droppedWords != nullptr)
+		droppedWords->insert(droppedWords->end(), passed.begin(), passed.end());
+	if (replacedWords != nullptr)
+		replacedWords->insert(replacedWords->end(), replaced.begin(), replaced.end());
 	return {};
 }
 

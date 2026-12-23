@@ -351,6 +351,22 @@ std::vector<std::string> trackWords(Record const &record) {
 }
 
 // a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
+// the values the entries of a list take (the attributes of a track, the entries of a span), each present: the statement written of an
+// entry without one would have its reader read the next word (endtrack as a number, none as a name). Takes: the members each entry
+// takes, as hexadecimal digits, by the index of its choice; Optional: an entry which may go without its members (noy), or none
+std::string entriesConsistent(Value const &entries, std::span<std::string_view const> const takes, std::span<std::string_view const> const names,
+                              std::optional<std::size_t> const optional) {
+	for (auto const &group : entries.groups) {
+		auto const entry{static_cast<std::size_t>(std::get<std::int64_t>(group[0].items.front()))};
+		if (entry == optional)
+			continue;
+		auto const lacking{[&group](char const digit) { return false == group[static_cast<std::size_t>(hexDigit(digit))].present; }};
+		if (std::ranges::any_of(takes[entry], lacking))
+			return std::format("{} without a value it takes", names[entry]);
+	}
+	return {};
+}
+
 std::string visibleCanonical(std::size_t const place, std::size_t const visible, std::string_view const word) {
 	if (place == visible && false == holdsParameter(word))
 		return word == "vis" ? "vis" : "unvis";
@@ -369,6 +385,10 @@ std::string numberCanonical(std::vector<std::string> (*const words)(Record const
 	if (place >= made.size() || false == world_source_record::PlainNumber(made[place], value) || world_source_record::ReadReal(word) != value)
 		return std::string{word};
 	return made[place];
+}
+
+std::string trackConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), attribute_takes, attribute_words, std::nullopt);
 }
 
 std::string trackCanonical(Record const &record, std::size_t const place, std::string_view const word) {
@@ -516,6 +536,10 @@ std::vector<std::string> tractionWords(Record const &record) {
 	return words;
 }
 
+std::string tractionConsistent(Record const &record) {
+	return entriesConsistent(record.values.back(), tail_takes, tail_words, static_cast<std::size_t>(no_y));
+}
+
 std::string tractionCanonical(Record const &record, std::size_t const place, std::string_view const word) {
 	return numberCanonical(&tractionWords, record, place, visibleCanonical(place, traction_visible_place, word));
 }
@@ -609,12 +633,12 @@ std::vector<std::string> profileWords(Record const &record) {
 } // namespace
 
 world_source_record::Type const &TrackType() {
-	static world_source_record::Type const type{track_tag, 1, "track", "node", "track", track_forms, &readTrack, &trackWords, &trackCanonical};
+	static world_source_record::Type const type{track_tag, 1, "track", "node", "track", track_forms, &readTrack, &trackWords, &trackCanonical, &trackConsistent};
 	return type;
 }
 
 world_source_record::Type const &TractionType() {
-	static world_source_record::Type const type{traction_tag, 1, "traction", "node", "traction", traction_forms, &readTraction, &tractionWords, &tractionCanonical};
+	static world_source_record::Type const type{traction_tag, 1, "traction", "node", "traction", traction_forms, &readTraction, &tractionWords, &tractionCanonical, &tractionConsistent};
 	return type;
 }
 

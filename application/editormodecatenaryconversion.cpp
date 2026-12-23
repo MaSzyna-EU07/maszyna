@@ -129,7 +129,7 @@ void catenary_editor::catenary_conversion_analyse()
 	state.worker = std::jthread{[run = state.running, scenery = Global.SceneryFile, folder = Global.asCurrentSceneryPath, catalogue = state.catalogue, settings](std::stop_token const &Stop) mutable {
 		settings.stop = Stop;
 		run->result = analysed(scenery, folder, catalogue, settings);
-		run->done.store(true, std::memory_order_release);
+		run->done.store(true);
 	}};
 }
 
@@ -141,7 +141,7 @@ bool catenary_editor::catenary_conversion_collect(bool const Wait)
 		return false;
 	if (Wait && state.worker.joinable())
 		state.worker.join();
-	if (false == state.running->done.load(std::memory_order_acquire))
+	if (false == state.running->done.load())
 		return false;
 	std::optional<catenary::conversion::Source> selected;
 	if (state.result.has_value() && state.selected >= 0 && state.selected < static_cast<int>(state.result->items.size()))
