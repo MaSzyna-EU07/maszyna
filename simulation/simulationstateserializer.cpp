@@ -1011,10 +1011,6 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     // what the file is read from, for the log
     std::string source { "the definition of its prefab" };
     if( world_source_prefab::Definition definition; true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
-        // a definition of records holds no text: the parser reads the text of its records
-        if( true == Bytes.empty() ) {
-            Bytes = world_source_prefab_records::TextOf( definition );
-        }
         // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
         if( true == Global.world_prefab_records ) {
             if( auto const records { world_source_prefab_records::NoteRead( std::string_view { Name }.substr( Global.asCurrentSceneryPath.size() ), definition ) }; records.has_value() ) {
@@ -1135,7 +1131,11 @@ make_prefab_definition( std::string const &File ) {
         return std::nullopt;
     }
     world_source_prefab::Definition definition;
-    if( false == world_source_prefab::MakeDefinition( std::move( bytes ), &world_source_prefab::Made, definition ).empty() ) { return std::nullopt; }
+    if( false == world_source_prefab::MakeDefinition( bytes, &world_source_prefab::Made, definition ).empty() ) {
+        // its instances stay directives, its text is read: the templates it includes are read from their files
+        world_source_prefab::CountTextUses( bytes );
+        return std::nullopt;
+    }
     auto const hash { world_source_prefab::Name( definition ) };
     // its body as records, without the text, where no statement of it stays text (world.prefab.records)
     if( true == Global.world_prefab_records && true == world_source_prefab_records::ToRecords( definition ) ) {
@@ -1437,6 +1437,21 @@ dropRecordTemplates( std::vector<std::string> &Files, world_source_prefab::Censu
     return std::erase_if( Files, [ &leaving, &relative ]( std::string const &File ) { return leaving.contains( relative( File ) ); } );
 }
 
+// the templates the stored files name in their include directives, which stay text there, into the text uses of the census; not those
+// of the templates of records alone, which go if nothing else reads them, and whose directives the definitions hold (dropRecordTemplates())
+void
+countStoredTextUses( std::vector<std::string> const &Files, world_source_prefab::Census &Census ) {
+
+    auto const &made { record_templates() };
+    for( auto const &file : Files ) {
+        auto const name { file.starts_with( Global.asCurrentSceneryPath ) ? file.substr( Global.asCurrentSceneryPath.size() ) : file };
+        if( true == made.records.contains( world_source_prefab::TextUseName( name ) ) ) { continue; }
+        if( std::string bytes; true == read_scenery_file( file, bytes ) ) {
+            world_source_prefab::CountTextUses( bytes, Census );
+        }
+    }
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file; each with its statements as records, where the writes make them (the files of the maps, the templates, the catenary
 // and the terrain files alike). a file that isn't there keeps the stored file it has
@@ -1587,9 +1602,10 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         scenarioRecords = world_source_record::TakeCensus();
         world_source_record::AddToCensus( packages );
     }
-    auto const prefabs { world_source_prefab::TakeCensus() };
+    auto prefabs { world_source_prefab::TakeCensus() };
     if( true == Global.world_binary_standalone ) {
         stored = storedSources( std::move( result.readAsFiles ) );
+        countStoredTextUses( stored, prefabs );
         if( auto const dropped { dropRecordTemplates( stored, prefabs, result.packages ) }; dropped > 0 ) {
             WriteLog( std::format( "World source: {} templates of records alone, which their definitions hold whole, aren't stored as files", dropped ) );
         }

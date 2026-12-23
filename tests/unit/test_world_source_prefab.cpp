@@ -5,12 +5,14 @@
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -348,4 +350,52 @@ TEST_CASE("the newest version is told by the kind of the file") {
 	CHECK(world_source_binary::NewestVersion(world_source_binary::file_type) == 7);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::index_type) == 5);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::version) == 5);
+}
+
+TEST_CASE("the templates of directives which stay text are counted as text uses, which dropRecordTemplates() keeps the files of") {
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	// after a word the scan of the statements gives up on: the rest of the run stays text, its directives read the files
+	auto const pieces{world_source_prefab::Pieces("oddword 1 2\ninclude tpl/pole.inc Pole_1 end\n")};
+	CHECK(pieces.size() == 1);
+	auto const census{world_source_prefab::TakeCensus()};
+	CHECK(census.textUses.contains(world_source_prefab::TextUseName("tpl/pole.inc")));
+	CHECK_FALSE(census.unnamedTextUse);
+	// the text of a stored file or of a template whose definition is refused: each template named, and one named by a parameter as a
+	// use the census can't tell
+	world_source_prefab::Census counted;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\nINCLUDE TPL\\Base.inc end\n", counted);
+	CHECK(counted.textUses == std::set<std::string>{world_source_prefab::TextUseName("tpl/base.inc")});
+	CHECK_FALSE(counted.unnamedTextUse);
+	world_source_prefab::CountTextUses("include tpl/(p2).inc end\n", counted);
+	CHECK(counted.unnamedTextUse);
+	// no directive: nothing
+	world_source_prefab::Census none;
+	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\n", none);
+	CHECK(none.textUses.empty());
+	CHECK_FALSE(none.unnamedTextUse);
+}
+
+TEST_CASE("an editor's save of a package of records with no maker keeps the instances of the templates the records read name") {
+	test::scratch_folder const folder{"world_source_prefab_noted_save"};
+	templates() = {{"tpl/pole.inc", "node 300 0 (p1) model 0 0 0 Pole.dds 1 endmodel\n"}};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "include tpl/pole.inc Pole_1 end\ninclude tpl/other.inc x end\n", false, "map/a.scm");
+	package.binary = true;
+	// as the editor saves a package of records with world.binary.standalone off: in the newest version, with no maker
+	package.newest = true;
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	world_source_prefab::Note("tpl/pole.inc", *make_known("tpl/pole.inc"));
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_prefab::Forget();
+	REQUIRE(written.empty());
+	// the template the records read name is an instance record, the other stays text
+	CHECK(world_source_prefab::TakeCensus().instances == 1);
+	static_cast<void>(world_source_record::TakeCensus());
+	std::string text;
+	REQUIRE(world_source::read(folder.path("package"), text).empty());
+	CHECK(text == package.runs.front().text);
 }
