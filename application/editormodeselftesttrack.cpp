@@ -973,7 +973,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			for (auto const &end : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
 				for (auto *neighbour : {chosen->trPrev, chosen->trNext})
 				{
-					if (neighbour == nullptr || neighbour->m_paths.empty() || std::find(moved.begin(), moved.end(), neighbour) != moved.end())
+					if (neighbour == nullptr || neighbour->m_paths.empty() || std::ranges::find(moved, neighbour) != moved.end())
 						continue;
 					auto const &other{neighbour->m_paths.front()};
 					for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})

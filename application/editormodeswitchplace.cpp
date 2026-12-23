@@ -254,7 +254,7 @@ bool editor_mode::start_curved_placement(TTrack *track, glm::dvec3 const &ground
 	if (false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		return refuse(error.empty() ? std::string{STR_C("The curve can't be followed")} : error);
 	for (auto const &part : editor_track::chain_parts(chain))
-		if (std::find(part.tracks.begin(), part.tracks.end(), track) != part.tracks.end())
+		if (std::ranges::find(part.tracks, track) != part.tracks.end())
 		{
 			chain = part;
 			break;
@@ -594,10 +594,10 @@ void editor_mode::twofold_placed(std::vector<TTrack *> const &Created, TTrack co
 
 void editor_mode::switch_placed(std::vector<TTrack *> const &Created)
 {
-	auto const found{std::find_if(Created.begin(), Created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
+	auto const found{std::ranges::find_if(Created, [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
 	if (found == Created.end())
 		return;
-	auto const slip{std::count_if(Created.begin(), Created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; }) > 1};
+	auto const slip{std::ranges::count_if(Created, [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; }) > 1};
 	m_switch.placing = false;
 	first_step_done(first_step::turnout);
 	m_track_point = {};
@@ -1418,7 +1418,7 @@ struct crossing_search
 	{
 		for (auto *track : paths)
 		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != category || std::find(Line.tracks.begin(), Line.tracks.end(), track) != Line.tracks.end())
+			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != category || std::ranges::find(Line.tracks, track) != Line.tracks.end())
 				continue;
 			for (auto const &path : track->m_paths)
 				look_along(track, path);
@@ -1790,7 +1790,7 @@ struct editor_mode::slip_relaying
 			for (int i = 0; i < 2; ++i)
 			{
 				auto *inner{track->SwitchExtension->pNexts[i]};
-				if (inner != nullptr && inner->eType == tt_Normal && std::find(parts.begin(), parts.end(), inner) == parts.end() && inner->Length() < 5.0)
+				if (inner != nullptr && inner->eType == tt_Normal && std::ranges::find(parts, inner) == parts.end() && inner->Length() < 5.0)
 					parts.push_back(inner);
 			}
 		}
@@ -1955,7 +1955,7 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 	auto const parts2{build_double_slip(points[0], points[1], points[2], points[3], crossing, height, first, direction, angle, curve.scaled(half / full), *style)};
 	std::vector<TTrack *> commitlist(parts2.begin(), parts2.end());
 	for (auto *track : created)
-		if (std::find(commitlist.begin(), commitlist.end(), track) == commitlist.end())
+		if (std::ranges::find(commitlist, track) == commitlist.end())
 			commitlist.push_back(track);
 	editor_track::commit(commitlist);
 	created.insert(created.end(), parts2.begin(), parts2.end());
@@ -2007,7 +2007,7 @@ editor_mode::curve_sample editor_mode::sample_at(std::vector<curve_sample> const
 		return Frame.front();
 	if (Station >= Frame.back().station)
 		return Frame.back();
-	auto const next{std::lower_bound(Frame.begin(), Frame.end(), Station, [](curve_sample const &Sample, double const Value) { return Sample.station < Value; })};
+	auto const next{std::ranges::lower_bound(Frame, Station, {}, &curve_sample::station)};
 	auto const previous{std::prev(next)};
 	auto const span{std::max(1e-9, next->station - previous->station)};
 	auto const f{(Station - previous->station) / span};
@@ -2338,7 +2338,7 @@ struct editor_mode::curved_switch_laying
 	// a track of the scenery changed: its state before kept once for Ctrl+Z, none for one made here
 	void keep(TTrack &Track)
 	{
-		if (std::find(edit.created.begin(), edit.created.end(), &Track) == edit.created.end())
+		if (std::ranges::find(edit.created, &Track) == edit.created.end())
 			edit.capture(Track);
 	}
 
@@ -2390,7 +2390,7 @@ struct editor_mode::curved_switch_laying
 				continue;
 			keep(*candidate);
 			editor_track::move_point(*candidate, {0, kind}, target);
-			if (std::find(snapped.begin(), snapped.end(), candidate) == snapped.end())
+			if (std::ranges::find(snapped, candidate) == snapped.end())
 				snapped.push_back(candidate);
 		}
 	}

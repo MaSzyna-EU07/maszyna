@@ -1392,7 +1392,7 @@ std::uint64_t editor_mode::texture_image(std::vector<texture_use> const &Used, s
 		if (use.material != null_handle && use.name == Name)
 			return material_image(use.material);
 	auto const &index{m_texture_index};
-	auto const found{std::lower_bound(index.begin(), index.end(), Name, [](texture_index_entry const &Entry, std::string const &Wanted) { return Entry.name < Wanted; })};
+	auto const found{std::ranges::lower_bound(index, Name, {}, &texture_index_entry::name)};
 	texture_browser::item item;
 	item.name = Name;
 	item.material = found == index.end() || found->name != Name || found->material;
@@ -1430,7 +1430,7 @@ struct editor_mode::texture_finds
 				used.push_back(&use);
 		}
 		for (auto const &entry : editor.m_texture_index)
-			if (usednames.count(entry.lowered) == 0 && matches(entry.lowered))
+			if (false == usednames.contains(entry.lowered) && matches(entry.lowered))
 				files.push_back(&entry);
 	}
 	// the name of the first one, Enter chooses it; none: empty
@@ -1711,7 +1711,7 @@ void editor_mode::gather_track_values(std::vector<TTrack *> const &Tracks, std::
 		cache.applies[i] = applies;
 		cache.values[i] = std::move(values);
 	}
-	cache.unsaved = static_cast<std::size_t>(std::count_if(Tracks.begin(), Tracks.end(), [](TTrack const *Track) { return Track != nullptr && Track->dirty(); }));
+	cache.unsaved = static_cast<std::size_t>(std::ranges::count_if(Tracks, [](TTrack const *Track) { return Track != nullptr && Track->dirty(); }));
 }
 
 // the lines under the rows: what leaving the field typed in does, how the last value given went

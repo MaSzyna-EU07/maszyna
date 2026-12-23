@@ -579,7 +579,7 @@ bool editor_mode::point_drag_begin(TTrack *track)
 			if (std::string neighbourreason; false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
 				continue;
 			m_track_drag_points.emplace_back(connection);
-			if (std::find(m_track_drag.begin(), m_track_drag.end(), connection.first) == m_track_drag.end())
+			if (std::ranges::find(m_track_drag, connection.first) == m_track_drag.end())
 				m_track_drag.emplace_back(connection.first);
 		}
 	}
@@ -1012,7 +1012,7 @@ void editor_mode::finish_crossover(crossover_plan const &plan)
 	std::vector<TTrack *> removed;
 	if (false == place_switch_on_straight(plan.target, plan.shape, origin, plan.along, plan.direction, plan.side, false, states, created, removed, switch_name_for_new()))
 		return;
-	auto *placed{*std::find_if(created.begin(), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
+	auto *placed{*std::ranges::find_if(created, [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
 	std::vector<TTrack *> inserts;
 	for (auto piece : plan.inserts)
 	{

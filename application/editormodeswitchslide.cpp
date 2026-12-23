@@ -261,7 +261,7 @@ bool branch_run(TTrack *first, bool atstart, editor_track::straight_tolerance co
 	auto *current{first};
 	int phase{0};
 	double past{0.0};
-	while (regular(current) && std::find(run.begin(), run.end(), current) == run.end() && past < kBranchStraight)
+	while (regular(current) && std::ranges::find(run, current) == run.end() && past < kBranchStraight)
 	{
 		auto const plain{editor_track::is_straight(*current, tolerance)};
 		if (false == plain && phase == 2)
@@ -824,7 +824,7 @@ struct editor_mode::slip_movers
 	{
 		for (auto const &[other, point] : editor_track::connected_points(part, end))
 		{
-			if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
+			if (false == outside(other) || std::ranges::find(Slide.movers, other) != Slide.movers.end())
 				continue;
 			if (auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
 			                    editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
@@ -866,7 +866,7 @@ struct editor_mode::slip_movers
 	{
 		for (auto const &[other, point] : editor_track::connected_points(track, joint))
 		{
-			if (std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
+			if (std::ranges::find(Slide.movers, other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
 				continue;
 			Slide.ends[end] = {other, point};
 			straight = straight_along(*other);
@@ -1281,7 +1281,7 @@ void editor_mode::collect_slide_joints(std::vector<TTrack *> const &members, edi
 		auto const line{editor_track::find_straight(*member, m_straights.tolerance)};
 		for (std::size_t i = 0; i < line.tracks.size(); ++i)
 		{
-			if (std::find(members.begin(), members.end(), line.tracks[i]) != members.end())
+			if (std::ranges::find(members, line.tracks[i]) != members.end())
 				continue;
 			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
 			for (auto const index : {segment_data::point::start, segment_data::point::end})
