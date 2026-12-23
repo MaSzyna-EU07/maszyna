@@ -1000,13 +1000,13 @@ editor_mode::selftest_result editor_mode::selftest_terrain_seams()
 	std::size_t edges{0};
 	double worst{0.0};
 	glm::dvec2 where{0.0};
-	for (auto const &key : keys)
+	for (auto const &[x, z] : keys)
 		for (auto const [dx, dz] : {std::pair{1, 0}, std::pair{0, 1}})
 		{
-			if (false == keys.contains({key.first + dx, key.second + dz}))
+			if (false == keys.contains({x + dx, z + dz}))
 				continue;
 			++edges;
-			selftest_seam_step(heightmap::chunk_corner({key.first + dx, key.second + dz}), dx, dz, worst, where);
+			selftest_seam_step(heightmap::chunk_corner({x + dx, z + dz}), dx, dz, worst, where);
 		}
 	WriteLog(format("SELFTEST terrainseams: %zu chunks, %zu edges, the greatest step %.3f m at %.1f %.1f", keys.size(), edges, worst, where.x, where.y));
 	return selftest_result::handled;

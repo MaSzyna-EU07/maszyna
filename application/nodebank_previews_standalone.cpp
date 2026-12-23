@@ -183,15 +183,15 @@ std::vector<std::string> catenary_entries()
 			continue;
 		entries.emplace_back("node -1 0 none model 0 0 0 0 " + model + ".t3d " + skin + " endmodel");
 	}
-	for (auto const &kind : beams)
+	for (auto const &[kind, items] : beams)
 	{
 		std::set<long> metres;
-		for (auto const &item : kind.second)
+		for (auto const &item : items)
 			metres.insert(std::lround(item.span));
 		for (auto const metre : metres)
 		{
-			auto const *best{&kind.second.front()};
-			for (auto const &item : kind.second)
+			auto const *best{&items.front()};
+			for (auto const &item : items)
 				if (std::abs(item.span - static_cast<double>(metre)) < std::abs(best->span - static_cast<double>(metre)))
 					best = &item;
 			if (models.emplace(best->model + "|beam").second)

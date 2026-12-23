@@ -2267,14 +2267,14 @@ std::pair<double, double> srk_tool::boundary_between(line_row const &row, double
 {
 	auto previous{0.0};
 	auto next{row.length};
-	for (auto const &stop : row.stops)
+	for (auto const &[distance, name] : row.stops)
 	{
-		if (m_boundary.remove && std::abs(stop.first - at) < kBoundaryReach)
+		if (m_boundary.remove && std::abs(distance - at) < kBoundaryReach)
 			continue;
-		if (stop.first < at)
-			previous = std::max(previous, stop.first);
+		if (distance < at)
+			previous = std::max(previous, distance);
 		else
-			next = std::min(next, stop.first);
+			next = std::min(next, distance);
 	}
 	return {previous, next};
 }
@@ -3126,9 +3126,9 @@ void srk_tool::number_switches()
 	rename_in_store(names, units, code, before);
 	auto following{objects_following(names)};
 	// the names go round among the switches: a switch whose name another one gets gives it up first
-	for (auto const &entry : names)
-		if (entry.first->name() != entry.second && std::ranges::any_of(names, [&](auto const &Other) { return Other.first != entry.first && Other.second == entry.first->name(); }))
-			editor_track::rename(*entry.first, entry.first->name() + "~");
+	for (auto const &[track, name] : names)
+		if (track->name() != name && std::ranges::any_of(names, [&](auto const &Other) { return Other.first != track && Other.second == track->name(); }))
+			editor_track::rename(*track, track->name() + "~");
 	for (auto const &[track, name] : names)
 		editor_track::rename(*track, name);
 	if (auto const numbered{number_in_store(units)}; before.empty() && numbered == 0)
@@ -4172,8 +4172,8 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 		auto const &line{m_line_ways[index]};
 		if (false == row.station && line.points.size() > 1 && line.length() < kLineLimit - 50.0)
 			check_line_end(row, line);
-		for (auto const &bare : row.bare)
-			m_problems.emplace_back(format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), bare.second - bare.first, bare.first), station::point_on(line, (bare.first + bare.second) * 0.5).point, 0, true);
+		for (auto const &[from, to] : row.bare)
+			m_problems.emplace_back(format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), to - from, from), station::point_on(line, (from + to) * 0.5).point, 0, true);
 	}
 	// the block sections their controls switch, the tracks gone
 	auto const circuits{circuits_named()};
@@ -6837,9 +6837,9 @@ void srk_tool::selftest_circuits()
 	for (auto const &path : m_layout->paths)
 		if (false == path.track->Isolated.empty())
 		{
-			auto &entry{found[path.track->Isolated.front()->asName]};
-			++entry.first;
-			entry.second += path.length;
+			auto &[count, length]{found[path.track->Isolated.front()->asName]};
+			++count;
+			length += path.length;
 		}
 	std::string list;
 	for (auto const &[name, entry] : found)

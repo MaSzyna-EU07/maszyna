@@ -4078,10 +4078,10 @@ bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::strin
 		{
 			continue;
 		}
-		for (auto const &done : std::span{Written}.first(idx))
+		for (auto const &[file, text] : std::span{Written}.first(idx))
 		{
 			std::error_code error;
-			std::filesystem::remove(temporary_of(t3dFiles[done.first].path), error);
+			std::filesystem::remove(temporary_of(t3dFiles[file].path), error);
 		}
 		auto const name{std::filesystem::path{t3dFiles[Written[idx].first].path}.filename().string()};
 		m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
@@ -4470,13 +4470,13 @@ std::string eu07m_model_panel::savedMessage(std::vector<std::pair<std::size_t, s
 	auto const own{std::ranges::any_of(Written, [](std::pair<std::size_t, std::string> const &File) { return File.first == 0; })};
 	std::string message{own ? STR("Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened.")
 	                        : STR("Saved. The game shows the change when it loads the model again, the next time the scenery is opened.")};
-	for (auto const &written : Written)
+	for (auto const &[file, text] : Written)
 	{
-		if (written.first == 0)
+		if (file == 0)
 		{
 			continue;
 		}
-		auto const &name{t3dFiles[written.first].name};
+		auto const &name{t3dFiles[file].name};
 		message += ' ';
 		if (includeIndex.Ready())
 		{

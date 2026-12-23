@@ -389,8 +389,8 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 
 	// what the tracks removed carried goes to the ones laid in their place, now or later, in the step which lays them
 	std::vector<TTrack *> changed;
-	for (auto const &entry : States)
-		changed.push_back(entry.first);
+	for (auto const &[piece, state] : States)
+		changed.push_back(piece);
 	auto kept{Created};
 	kept.insert(kept.end(), changed.begin(), changed.end());
 	orphans_register(Removed, kept);
@@ -549,14 +549,14 @@ void restore_made_and_removed(std::vector<TTrack *> const &created, std::vector<
 void editor_mode::restore_snapshot_names(EditorSnapshot const &Snapshot)
 {
 	std::vector<scene::instance_handle> restored;
-	for (auto const &entry : Snapshot.directives)
-		restored.push_back(entry.first);
-	for (auto const &entry : Snapshot.tracks)
-		if (entry.second.name != entry.first->name() && std::ranges::any_of(Snapshot.tracks, [&](auto const &Other) { return Other.first != entry.first && Other.second.name == entry.first->name(); }))
-			editor_track::rename(*entry.first, entry.first->name() + "~", restored);
-	for (auto const &entry : Snapshot.tracks)
-		if (entry.second.name != entry.first->name())
-			editor_track::rename(*entry.first, entry.second.name, restored);
+	for (auto const &[instance, directive] : Snapshot.directives)
+		restored.push_back(instance);
+	for (auto const &[track, state] : Snapshot.tracks)
+		if (state.name != track->name() && std::ranges::any_of(Snapshot.tracks, [&](auto const &Other) { return Other.first != track && Other.second.name == track->name(); }))
+			editor_track::rename(*track, track->name() + "~", restored);
+	for (auto const &[track, state] : Snapshot.tracks)
+		if (state.name != track->name())
+			editor_track::rename(*track, state.name, restored);
 }
 
 // the line the route was found on, with the tracks as they are now: found again, or let go
@@ -584,8 +584,8 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 
 	++m_track_edits;
 	std::vector<TTrack *> tracks;
-	for (auto const &entry : Snapshot.tracks)
-		tracks.emplace_back(entry.first);
+	for (auto const &[track, state] : Snapshot.tracks)
+		tracks.emplace_back(track);
 	m_infra_suspended = true;
 	EditorSnapshot current{Snapshot};
 	current.tracks.clear();
@@ -599,8 +599,8 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 
 	restore_made_and_removed(Snapshot.created, Snapshot.removed, tracks, Undo);
 	restore_snapshot_names(Snapshot);
-	for (auto const &entry : Snapshot.tracks)
-		editor_track::apply(*entry.first, entry.second);
+	for (auto const &[track, state] : Snapshot.tracks)
+		editor_track::apply(*track, state);
 	editor_track::commit(tracks);
 	for (auto const &entry : Snapshot.infra)
 		infra_restore_state(entry);
@@ -1748,11 +1748,11 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
 {
 	auto &events{editor_track::events(*track, list)};
-	auto const &listedEvent{events[i]};
+	auto const &[eventName, event]{events[i]};
 	// bound by the name of the path, not written in the file
-	if (listedEvent.first.empty())
+	if (eventName.empty())
 	{
-		ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
+		ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), event != nullptr ? STR_C("auto") : "?");
 		return false;
 	}
 	ImGui::PushID(list * 1000 + static_cast<int>(i));
@@ -1767,10 +1767,10 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 		return true;
 	}
 	ImGui::SameLine();
-	if (listedEvent.second == nullptr)
-		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
+	if (event == nullptr)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
 	else
-		ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
+		ImGui::Text("%s  %s", editor_track::event_keyword(list), eventName.c_str());
 	ImGui::PopID();
 	return false;
 }
@@ -2895,8 +2895,8 @@ void editor_mode::draw_empty_scenery_hint()
 	auto const column{std::round(picture * 7.0f)}; // room for Ctrl + Shift + L
 	auto const wrap{width - 2.0f * pad - column};
 	float height{pad + font * 2.4f + pad * 0.5f};
-	for (auto const &row : rows)
-		height += std::max(picture, ImGui::CalcTextSize(STR_C(row.second), nullptr, false, wrap).y) + pad * 0.45f;
+	for (auto const &[gesture, action] : rows)
+		height += std::max(picture, ImGui::CalcTextSize(STR_C(action), nullptr, false, wrap).y) + pad * 0.45f;
 	height += pad * 0.6f;
 	ImVec2 const top{std::round((low.x + high.x - width) * 0.5f), std::round((low.y + high.y - height) * 0.5f)};
 	ImVec2 const bottom{top.x + width, top.y + height};

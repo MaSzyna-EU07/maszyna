@@ -2518,8 +2518,8 @@ void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
 
 bool editor_mode::route_band_view::place(float const Left, float const Right)
 {
-	for (auto const &range : taken)
-		if (Left < range.second + 4.0f && Right > range.first - 4.0f)
+	for (auto const &[from, to] : taken)
+		if (Left < to + 4.0f && Right > from - 4.0f)
 			return false;
 	taken.emplace_back(Left, Right);
 	return true;
