@@ -597,18 +597,6 @@ void scene_walk::Render(section_sequence::iterator First, section_sequence::iter
 		// proceed to next section
 		++First;
 	}
-
-	switch (m_renderpass.draw_mode)
-	{
-	case rendermode::shadows:
-    {
-		break;
-	}
-	default:
-	{
-		break;
-	}
-	}
 }
 
 void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator Last)
@@ -1075,18 +1063,10 @@ void scene_walk::Render(TAnimModel *Instance)
         m_modelcpudistances.emplace_back( *m_modelcomparekey, static_cast<float>( distancesquared ) );
     }
 
-	switch (m_renderpass.draw_mode)
-	{
-	case rendermode::pickscenery:
+	if (m_renderpass.draw_mode == rendermode::pickscenery)
 	{
 		// add the node to the pick list
 		m_picksceneryitems.emplace_back(Instance);
-		break;
-	}
-	default:
-	{
-		break;
-	}
 	}
 
 	// the animations and the lights of the instance are set in the model the instances share, held till it's drawn (walk_sync)
@@ -2737,10 +2717,8 @@ void scene_walk::Render(TTrack *Track)
 	++m_renderpass.draw_stats.paths;
 	++m_renderpass.draw_stats.drawcalls;
 
-	switch (m_renderpass.draw_mode)
-	{
 	// single path pieces are rendererd in pick scenery mode only
-	case rendermode::pickscenery:
+	if (m_renderpass.draw_mode == rendermode::pickscenery)
 	{
         walk_program( walk_shader::pick );
         m_picksceneryitems.emplace_back( Track );
@@ -2751,12 +2729,6 @@ void scene_walk::Render(TTrack *Track)
 			walk_draw(std::begin(tread.geometry), std::end(tread.geometry));
 		if (Track->eType == tt_Switch)
 			walk_draw(Track->SwitchExtension->Geometry3);
-		break;
-	}
-	default:
-	{
-		break;
-	}
 	}
 }
 
@@ -2765,18 +2737,10 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 {
 
 	// setup
-	switch (m_renderpass.draw_mode)
-	{
-	case rendermode::shadows:
+	if (m_renderpass.draw_mode == rendermode::shadows)
 	{
 		// NOTE: roads-based platforms tend to miss parts of shadows if rendered with either back or front culling
 		walk_cull_face(false);
-		break;
-	}
-	default:
-	{
-		break;
-	}
 	}
 
 	// geometry of neighbouring tracks which share the material is gathered and drawn together.
@@ -3074,18 +3038,10 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 	}
 
 	// post-render reset
-	switch (m_renderpass.draw_mode)
+	if (m_renderpass.draw_mode == rendermode::shadows)
 	{
-	case rendermode::shadows:
-    {
 		// restore standard face cull mode
 		walk_cull_face(true);
-		break;
-	}
-	default:
-	{
-		break;
-	}
 	}
 }
 
@@ -3235,19 +3191,14 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
     if( false == m_renderpass.pass_camera.visible( Instance->m_area ) ) { return; }
 
     double distancesquared;
-	switch (m_renderpass.draw_mode)
+	if (m_renderpass.draw_mode == rendermode::shadows)
 	{
-	case rendermode::shadows:
-    {
         // 'camera' for the light pass is the light source, but we need to draw what the 'real' camera sees
 		distancesquared = glm::length2((Instance->location() - m_renderpass.viewport_camera.position()) / (double)Global.ZoomFactor) / Global.fDistanceFactor;
-		break;
 	}
-	default:
+	else
 	{
 		distancesquared = glm::length2((Instance->location() - m_renderpass.pass_camera.position()) / (double)Global.ZoomFactor) / Global.fDistanceFactor;
-		break;
-	}
 	}
 	if ((distancesquared < Instance->m_rangesquaredmin) || (distancesquared >= Instance->m_rangesquaredmax))
 	{
@@ -3550,16 +3501,7 @@ bool scene_walk::Render_Alpha(TDynamicObject *Dynamic)
 	TSubModel::iVariantSeed = Dynamic->variant_seed();
 	glm::dvec3 const originoffset = Dynamic->vPosition - m_renderpass.pass_camera.position();
 	// lod visibility ranges are defined for base (x 1.0) viewing distance. for render we adjust them for actual range multiplier and zoom
-	float squaredistance;
-	switch (m_renderpass.draw_mode)
-	{
-	case rendermode::shadows:
-	default:
-	{
-		squaredistance = glm::length2(glm::vec3{originoffset} / Global.ZoomFactor);
-		break;
-	}
-	}
+	float squaredistance = glm::length2(glm::vec3{originoffset} / Global.ZoomFactor);
 	gfx::walk_sync::vehicle_hold hold;
 	Dynamic->ABuLittleUpdate(squaredistance); // ustawianie zmiennych submodeli dla wspólnego modelu
 
