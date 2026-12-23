@@ -327,10 +327,13 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	auto const lineOf{[](std::string const &Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
 	CHECK(lineOf(again) == lineOf(text));
 	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
-	// a comment on a line of the words, whose line end isn't there to take, keeps the statement text
+	// a /* */ on a line of the words goes ahead of the statement on its line; one over two lines, whose line end isn't there to take,
+	// keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
-	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
+	REQUIRE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000\n0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
+	CHECK(world_source_record::Statement(record, lineEnds) == "/* x */ atmo 0 0 0 500 3000\n0.5 0.5 0.5 endatmo");
+	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x\ny */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
 	CHECK(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record).empty());
 }
 

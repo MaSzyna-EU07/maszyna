@@ -83,6 +83,27 @@ TEST_CASE("a statement with a word the game passes over is a record of its templ
 	CHECK(body.pieces.front().record->lead.find("left out of its record: none") != std::string::npos);
 }
 
+TEST_CASE("a parameter with a sign in a number of a cell or an event, and one in a comment on the line of a statement, are records of its template") {
+	world_source_checks::Register();
+	std::string const signedNumbers{"node -1 0 (p1)_mem memcell -(p6) 0 (p7) SetVelocity -1 -1 none endmemcell\nevent (p1)_go updatevalues -(p2) (p1)_mem text 1 2 endevent\n"};
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(signedNumbers))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 2);
+	CHECK(world_source_prefab_records::Complete(body));
+	REQUIRE(body.pieces.front().record.has_value());
+	CHECK(world_source_record::Word(body.pieces.front().record->values[3].items.front()) == "-(p6)");
+	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(body), {"a", "1.5", "4", "", "", "-2", "3"})
+	      == tokensOf(signedNumbers, {"a", "1.5", "4", "", "", "-2", "3"}));
+	// the parameter in the comment isn't one of the words: the comment goes ahead of the statement on its line
+	std::string const commented{"event (p1)+ multiple 0 none /* (p1)_wz1 */ (p1)_0 (p1)_v endevent\nevent (p1)_0 switch 0 (p1) 0 endevent\n"};
+	auto const other{world_source_prefab_records::MakeBody(definitionOf(commented))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(other) == 2);
+	REQUIRE(other.pieces.front().record.has_value());
+	CHECK(other.pieces.front().record->lead == "/* (p1)_wz1 */ ");
+	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(other), {"z1"}) == tokensOf(commented, {"z1"}));
+}
+
 TEST_CASE("an instance made of the records reads as the template expanded by the parser") {
 	world_source_checks::Register();
 	auto const body{world_source_prefab_records::MakeBody(definitionOf(cellTemplate))};

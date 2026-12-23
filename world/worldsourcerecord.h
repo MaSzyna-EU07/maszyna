@@ -219,6 +219,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
+// a number word as the game reads it into a double (Whole: into an integer), or a text of parameters of a template put together with
+// words (-(p6), its sentinels as a definition of a prefab is read into records) as that text, which is read once it is put together
+Value NumberValue(std::string_view word, bool whole = false);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
 // or a denormal one (ReadReal())

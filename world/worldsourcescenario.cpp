@@ -49,10 +49,10 @@ Value text(std::string_view const word) {
 	return world_source_record::TextValue(std::string{word});
 }
 Value real(std::string_view const word) {
-	return world_source_record::RealValue(world_source_record::ReadReal(word));
+	return world_source_record::NumberValue(word);
 }
 Value integer(std::string_view const word) {
-	return world_source_record::WholeValue(world_source_record::ReadInteger(word));
+	return world_source_record::NumberValue(word, true);
 }
 Value flag(bool const set) {
 	return world_source_record::WholeValue(set ? 1 : 0);

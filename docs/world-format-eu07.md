@@ -2094,8 +2094,10 @@ editor's marks, and the check refuses one holding a word the parser reads, as ev
 own), so a starter and the built-in launcher read its lines and its
 description from the text made of the record as from the file. A vehicle added in an editor gets what is ahead of the one before
 it. Of the other types, a statement over several lines keeps its line ends (the places of the words after which a line ends, kept
-in the stored scenario beside the record), so the line of each statement after it is where it was; a comment on a line of the words
-of such a statement keeps it text, as there is no line end to move it to.
+in the stored scenario beside the record), so the line of each statement after it is where it was. A `/* */` comment on a line of the
+words of such a statement, without a line end in it, goes into the lead of the record ahead of the statement on its line (`/* x */ atmo
+...`), taking no line end with it; one over several lines, or a `//`, which takes the line end after it, keeps the statement text where
+that line end is inside its words.
 
 - **What text a stored scenario can still hold.** Every statement of the scenario file is of a type of records, but the text between
   the records stays a part of the kind 0 where it isn't the lead of the record after it: the comments and white space after the last
