@@ -534,6 +534,7 @@ set(SOURCES
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
+"application/editormodemodelview.cpp"
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
@@ -573,7 +574,6 @@ set(SOURCES
 "widgets/perfgraphs.cpp"
 
 "${DEPS_DIR}/glad/src/glad.c"
-"${DEPS_DIR}/dds-ktx/src/dds-ktx.c"
 
 "gl/shader.cpp"
 "gl/vao.cpp"
@@ -1038,6 +1038,8 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"application/modelview.cpp"
+"utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
@@ -1282,6 +1284,10 @@ file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
 set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (WIN32)
+	# the association of the files of the models and the packages with the programs (utilities/fileassociation.cpp)
+	target_link_libraries(eu07_core PUBLIC advapi32 shell32)
+endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
 	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
@@ -1339,7 +1345,6 @@ target_include_directories(eu07_settings INTERFACE
 	"Console"
 	"gl"
 	"${DEPS_DIR}/glad/include"
-	"${DEPS_DIR}/dds-ktx/include"
 	"${DEPS_DIR}/zstd"
 	"${DEPS_DIR}/meshoptimizer/src"
 	"${CMAKE_BINARY_DIR}/geninc"
@@ -1387,7 +1392,7 @@ endif()
 # others compiled into our targets take it too, so their warnings are made no errors again, one by one. not WARNINGS_AS_ERRORS:
 # discord-rpc has an option of that name, which would go on with ours
 set(EU07_THIRD_PARTY_SOURCES
-	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/dds-ktx/src/dds-ktx.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
+	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
 	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
@@ -1406,7 +1411,7 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 	if (USE_PCH)
 		target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
-		set_source_files_properties("/glad/src/glad.c" "ref/dds-ktx/src/dds-ktx.c" "ref/zstd/zstd.c" "stb/stb_image.c"
+		set_source_files_properties("/glad/src/glad.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
 			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
 			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"

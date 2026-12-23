@@ -494,6 +494,8 @@ private:
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
+    bool drives_train() const;
+    void control_brake_pipe();
     void control_braking_force();
     // how far short of a stop the AI aims: in train running the middle of the 8-15 m window before a signal,
     // otherwise (a W4 stop point, shunting, coupling) half the minimum proximity distance, as before
@@ -506,7 +508,7 @@ private:
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
+    void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
     void remove_train_brake_hints();
