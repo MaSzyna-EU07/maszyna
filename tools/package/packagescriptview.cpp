@@ -184,6 +184,54 @@ std::string parameterNames(std::string_view const line, std::vector<std::string>
 	return seen.size() > 1 && false == line.starts_with("//") ? shown : std::string{};
 }
 
+// what is between the words of the script: comments, and the marks as their labels, which a click opens
+class GapWriter {
+public:
+	struct Where {
+		float right{0.f};
+		float height{0.f};
+		// whether the mouse is over the text, and where it is
+		bool inText{false};
+		ImVec2 mouse;
+	};
+	GapWriter(Script const &script, ShownScript const &shown, Pen &pen, ImDrawList &list, Where const &where) : m_script{script}, m_shown{shown}, m_pen{pen}, m_list{list}, m_where{where} {}
+
+	void Write(std::size_t from, std::size_t const to) {
+		auto const &all{m_script.Text()};
+		for (auto place{m_shown.Empty() ? std::string::npos : all.find("/*\x01", from)}; place < to; place = all.find("/*\x01", from)) {
+			m_pen.Write(from, place, QuietColour());
+			from = place + 1;
+			auto const mark{m_shown.MarkAt(all, place)};
+			if (false == mark.has_value())
+				continue;
+			from = place + mark->second;
+			drawOne(place, *mark->first);
+		}
+		m_pen.Write(from, to, QuietColour());
+	}
+	// the place of the mark clicked
+	std::optional<std::size_t> const &Opened() const { return m_opened; }
+
+private:
+	Script const &m_script;
+	ShownScript const &m_shown;
+	Pen &m_pen;
+	ImDrawList &m_list;
+	Where m_where;
+	std::optional<std::size_t> m_opened;
+
+	void drawOne(std::size_t const place, ShownScript::Mark const &mark) {
+		auto const corner{m_pen.At(place)};
+		drawMark(m_list, corner, mark, m_where.right);
+		auto const over{m_where.inText && m_where.mouse.y >= corner.y && m_where.mouse.y < corner.y + m_where.height && m_where.mouse.x >= corner.x};
+		if (mark.heading || false == over)
+			return;
+		ImGui::SetTooltip("%s", Text("Click to open it; Ctrl+Z folds it again."));
+		if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f)
+			m_opened = place;
+	}
+};
+
 // where the text holds what is searched for, from the place on, the letters small or not; npos for nowhere
 std::size_t findIn(std::string_view const text, std::string_view const wanted, std::size_t const from) {
 	auto const lower{[](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; }};
@@ -342,26 +390,26 @@ void ScriptView::take(std::vector<ScriptFix> const &fixes) {
 	replaced(fixes.front().begin + fixes.front().text.size());
 }
 
+void ScriptView::findBetween(std::size_t const from, std::size_t const to, std::vector<Found> &found) const {
+	auto const text{std::string_view{m_script.Text()}.substr(0, to)};
+	for (auto place{findIn(text, m_query, from)}; place != std::string_view::npos; place = findIn(text, m_query, place + 1))
+		found.emplace_back(place, false);
+}
+
 std::vector<ScriptView::Found> ScriptView::findAll(std::size_t const begin, std::size_t const end) const {
 	std::vector<Found> found;
 	std::string_view const all{m_script.Text()};
-	// the places of what is searched for between two of the text
-	auto const search{[this, &found, all](std::size_t const from, std::size_t const to) {
-		auto const text{all.substr(0, to)};
-		for (auto place{findIn(text, m_query, from)}; place != std::string_view::npos; place = findIn(text, m_query, place + 1))
-			found.emplace_back(place, false);
-	}};
 	auto from{begin};
 	for (auto place{m_shown.Empty() ? std::string_view::npos : all.find("/*\x01", begin)}; place < end; place = all.find("/*\x01", std::max(from, place + 1))) {
 		auto const mark{m_shown.MarkAt(all, place)};
 		if (false == mark.has_value())
 			continue;
-		search(from, place);
+		findBetween(from, place, found);
 		from = place + mark->second;
 		if (false == mark->first->heading && findIn(mark->first->text, m_query, 0) != std::string_view::npos)
 			found.emplace_back(place, true);
 	}
-	search(from, end);
+	findBetween(from, end, found);
 	return found;
 }
 
@@ -755,27 +803,7 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 	Pen pen{m_script, list, origin, clip.ToVec4()};
 	auto const mouse{ImGui::GetIO().MousePos};
 	auto const inText{ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && clip.Contains(mouse)};
-	std::optional<std::size_t> opened;
-	// what is between the words: comments, and the marks as their labels
-	auto const writeGap{[this, &pen, &list, &opened, &mouse, inText, height, &clip](std::size_t from, std::size_t const to) {
-		auto const &all{m_script.Text()};
-		for (auto place{m_shown.Empty() ? std::string::npos : all.find("/*\x01", from)}; place < to; place = all.find("/*\x01", from)) {
-			pen.Write(from, place, QuietColour());
-			from = place + 1;
-			auto const mark{m_shown.MarkAt(all, place)};
-			if (false == mark.has_value())
-				continue;
-			from = place + mark->second;
-			auto const corner{pen.At(place)};
-			drawMark(list, corner, *mark->first, clip.Max.x);
-			if (false == mark->first->heading && inText && mouse.y >= corner.y && mouse.y < corner.y + height && mouse.x >= corner.x) {
-				ImGui::SetTooltip("%s", Text("Click to open it; Ctrl+Z folds it again."));
-				if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::GetIO().MouseDragMaxDistanceSqr[0] < 16.f)
-					opened = place;
-			}
-		}
-		pen.Write(from, to, QuietColour());
-	}};
+	GapWriter gaps{m_script, m_shown, pen, list, {clip.Max.x, height, inText, mouse}};
 	// the names of the parameters of a template, at the end of the lines which have them
 	for (auto line{m_script.LineOf(first)}; false == m_parameters.empty() && line <= lastLine; ++line) {
 		auto const begin{m_script.LineStart(line)};
@@ -792,7 +820,7 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 		auto at{std::max(part.begin, first)};
 		for (; word < part.words.size() && part.begin + part.words[word].begin < last; ++word) {
 			auto const &[begin, end]{part.words[word]};
-			writeGap(at, part.begin + begin);
+			gaps.Write(at, part.begin + begin);
 			pen.Write(std::max(part.begin + begin, first), part.begin + end, colourOf(classes.Of(word)));
 			if (auto const written{m_script.Word(part, word)}; inText && false == m_parameters.empty() && written.find("(p") != std::string_view::npos) {
 				auto const number{parameterAt(written, written.find("(p"))};
@@ -803,7 +831,7 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 			at = std::max(at, part.begin + end);
 		}
 		// what is ahead of the next word, which may be below what is shown
-		writeGap(at, std::min(word == part.words.size() ? part.end : part.begin + part.words[word].begin, last));
+		gaps.Write(at, std::min(word == part.words.size() ? part.end : part.begin + part.words[word].begin, last));
 		drawLabels(m_script, pen, part, first, last);
 	}
 	for (auto problem{std::ranges::lower_bound(m_problems, first, {}, &ScriptProblem::begin)}; problem != m_problems.end() && problem->begin < last; ++problem) {
@@ -820,8 +848,8 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 		list.AddLine({std::trunc(cursor.x) + .5f, cursor.y + .5f}, {std::trunc(cursor.x) + .5f, cursor.y + height - .5f}, ImGui::GetColorU32(ImGuiCol_Text), Scaled(1.2f));
 	}
 	list.PopClipRect();
-	if (opened.has_value())
-		openMark(*opened);
+	if (gaps.Opened().has_value())
+		openMark(*gaps.Opened());
 }
 
 void ScriptView::drawNumbers(ImGuiWindow const &text, float const width) const {

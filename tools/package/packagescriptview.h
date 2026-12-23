@@ -98,6 +98,7 @@ private:
 		bool folded{false};
 	};
 	std::vector<Found> findAll(std::size_t begin, std::size_t end) const;
+	void findBetween(std::size_t from, std::size_t to, std::vector<Found> &found) const;
 	void drawProblems(Area const &area);
 	void keys(bool readOnly);
 	void changed();
