@@ -2248,7 +2248,10 @@ file does where the writes make no records.
 **The areas and the heightmap terrain** (with step 7). `area <circuit> <circuits...> endarea`, which the catenary files of pctga hold
 (68 of them), and `heightmap_terrain [name] endheightmap_terrain` are records too (`AREA`, `HMAP`): the area its circuit and the
 circuits which belong to it, by name; the heightmap terrain its words, the first the name of the terrain. The game ends the
-heightmap terrain only at its end word as written, in lower case, so one written otherwise stays text. The statements of a scenario
+heightmap terrain only at its end word as written, in lower case, so one written otherwise stays text. A condition of the old builds,
+`cond <words> endcond` (`COND`, 2 in `linia61/ruch2011.ctr`, which 13 scenarios include), is a record of its words: this build has
+no `cond`, so the loader reads each of its words as an unknown one (`unexpected token` in the log), and the record keeps them so that
+it reads as before. One holding a word the loader begins a statement with stays text, as the loader would read that statement. The statements of a scenario
 no file of pctga holds (`weather`, `editorterrain`) aren't types yet; `assignment` and `reversed` are a part of the trainset.
 
 **The editor's saves in the newest version.** A save of the scenery editor writes each file it writes in the newest version of its

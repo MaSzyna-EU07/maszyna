@@ -202,6 +202,12 @@ TEST_CASE("the sounds, the event launchers, the isolated circuits and the terrai
 	static_cast<void>(record_of(world_source_scenery::HeightmapTerrainType(), "heightmap_terrain endheightmap_terrain"));
 	// the game ends it only at the end word as written, in its case
 	CHECK_FALSE(reason_of(world_source_scenery::HeightmapTerrainType(), "heightmap_terrain a ENDHEIGHTMAP_TERRAIN").empty());
+	// a condition of the old builds keeps its words, which this one reads as unknown ones
+	auto const condition{record_of(world_source_scenery::ConditionType(), "cond !renamedevents endcond")};
+	CHECK(world_source_record::Statement(condition) == "cond !renamedevents endcond");
+	static_cast<void>(record_of(world_source_scenery::ConditionType(), "cond 1 endcond"));
+	// a word the loader begins a statement with, inside it, would be read as that statement
+	CHECK_FALSE(reason_of(world_source_scenery::ConditionType(), "cond node endcond").empty());
 }
 
 TEST_CASE("the placement of what follows becomes records of its every form") {

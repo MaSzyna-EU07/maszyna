@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -677,6 +678,10 @@ constexpr std::array area_fields{Naming("parent", "isolated circuit", "the circu
 constexpr std::array area_forms{Form{"area", area_fields}};
 constexpr std::array heightmap_fields{Listed(MakeField("words", FieldKind::text, "the name of the terrain in terrain/ of the simulator, the first word; none for the name of the scenery file"))};
 constexpr std::array heightmap_forms{Form{"heightmap_terrain", heightmap_fields}};
+// a condition of the old builds (cond !renamedevents endcond, linia61/ruch2011.ctr): this one has no cond, so the loader reads each of
+// its words as an unknown one ("unexpected token"); the record keeps them so that it reads as before
+constexpr std::array condition_fields{Listed(MakeField("words", FieldKind::text, "the condition, which the old builds read; this one passes over it"))};
+constexpr std::array condition_forms{Form{"cond", condition_fields}};
 
 // the words between the keyword and the end word, the first one a field of its own where named
 std::string readList(std::vector<std::string> const &words, Record &record, std::string_view const keyword, std::string_view const end, bool const named) {
@@ -727,6 +732,15 @@ std::string readHeightmap(std::vector<std::string> const &words, Record &record,
 }
 std::vector<std::string> heightmapWords(Record const &record) {
 	return listWords(record, "heightmap_terrain", "endheightmap_terrain");
+}
+std::string readCondition(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+	// the loader reads each word alone: one which begins a statement would be read as that statement
+	if (words.size() > 2 && std::ranges::any_of(words | std::views::drop(1) | std::views::take(words.size() - 2), world_source_record::LoaderReads))
+		return "a word the loader begins a statement with";
+	return readList(words, record, "cond", "endcond", false);
+}
+std::vector<std::string> conditionWords(Record const &record) {
+	return listWords(record, "cond", "endcond");
 }
 
 // the placement of what follows (state_serializer::deserialize_origin(), _rotate(), _scale(), their ends and the groups)
@@ -868,6 +882,11 @@ world_source_record::Type const &AreaType() {
 
 world_source_record::Type const &HeightmapTerrainType() {
 	static world_source_record::Type const type{heightmap_tag, 1, "heightmap terrain", "heightmap_terrain", {}, heightmap_forms, &readHeightmap, &heightmapWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &ConditionType() {
+	static world_source_record::Type const type{condition_tag, 1, "condition of the old builds", "cond", {}, condition_forms, &readCondition, &conditionWords, nullptr};
 	return type;
 }
 

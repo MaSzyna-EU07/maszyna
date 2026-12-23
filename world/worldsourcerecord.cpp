@@ -1115,7 +1115,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 33> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 34> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1130,6 +1130,7 @@ std::span<Type const *const> Types() {
 	                                                &TerrainType(),
 	                                                &AreaType(),
 	                                                &HeightmapTerrainType(),
+	                                                &ConditionType(),
 	                                                &PlacementType(),
 	                                                &ConfigType(),
 	                                                &AtmoType(),
@@ -1250,6 +1251,10 @@ std::string NumberWord(Value const &value, std::size_t const index, std::size_t 
 	if (slot < slots.size() && slots[slot].number == index)
 		return std::visit([](auto const &held) { return Word(Scalar{held}); }, slots[slot].value);
 	return index < value.numbers.size() ? Word(value.numbers[index]) : std::string{};
+}
+
+bool LoaderReads(std::string_view const keyword) {
+	return loaderReads(lowered(keyword));
 }
 
 std::string SentinelWord(std::uint32_t const parameter) {
