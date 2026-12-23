@@ -2586,8 +2586,8 @@ TEST_CASE("the place of the scenery on the planet is a part of the key of its ca
 	moved.planetPlacement = PlacementKey(planet, {SceneryGrid::puwg1992, 464'000.0, 368'000.0});
 	auto sphere{before};
 	sphere.planetPlacement = PlacementKey(body::fictional_planet(6'371'000.0), {});
-	std::set<std::uint64_t> const hashes{world_logic_cache::source_hash({}, {}, before), world_logic_cache::source_hash({}, {}, centre), world_logic_cache::source_hash({}, {}, puwg),
-	                                     world_logic_cache::source_hash({}, {}, moved), world_logic_cache::source_hash({}, {}, sphere)};
+	std::set const hashes{world_logic_cache::source_hash({}, {}, before), world_logic_cache::source_hash({}, {}, centre), world_logic_cache::source_hash({}, {}, puwg),
+	                      world_logic_cache::source_hash({}, {}, moved), world_logic_cache::source_hash({}, {}, sphere)};
 	CHECK(hashes.size() == 5);
 	// and the includes, whose segments are shared between the sceneries, are keyed by it too
 	CHECK(world_logic_cache::settings_hash(puwg) != world_logic_cache::settings_hash(moved));

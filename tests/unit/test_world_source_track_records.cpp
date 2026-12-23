@@ -66,7 +66,7 @@ std::string const curve{"10.5 1.25 -3 2.5 0 0 33.3 0 0 -33.3 20 1.5 97 0 300"};
 } // namespace
 
 TEST_CASE("every kind of a track becomes a record, which gives back a statement the game reads as the one written") {
-	std::vector<std::string> const statements{
+	std::vector const statements{
 	    "node -1 0 Track_1 track normal 100 1.435 0.25 20 25 0 flat vis Rail_Screw.dds 4 TpB-New.dds 0.2 0.5 1.1 " + path + " endtrack",
 	    "node 1500 0 t2 track normal 100 1.435 0.25 20 25 0 mountains unvis " + curve + " velocity 80 endtrack",
 	    "node -1 0 sw1 track switch 0 1.435 0.25 15 2 0 flat vis rail 4 ballast 0.2 0.5 1.1 " + path + ' ' + curve +

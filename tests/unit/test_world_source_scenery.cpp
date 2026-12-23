@@ -115,7 +115,7 @@ TEST_CASE("the numbers of the vertices are kept by the digits of their shortest 
 	using world_source_scenery::ShapeType;
 	auto record{record_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri")};
 	auto &numbers{record.values[5].numbers};
-	std::vector<double> const values{-0.0, 0.1 + 0.2, 1e-300, -123456.789, 9073.36, std::numeric_limits<double>::max(), std::numeric_limits<double>::denorm_min(), 1.0 / 3.0};
+	std::vector const values{-0.0, 0.1 + 0.2, 1e-300, -123456.789, 9073.36, std::numeric_limits<double>::max(), std::numeric_limits<double>::denorm_min(), 1.0 / 3.0};
 	for (std::size_t index = 0; index < values.size(); ++index)
 		numbers[index] = values[index];
 	auto const read{written_and_read(record)};
