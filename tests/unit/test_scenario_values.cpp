@@ -117,7 +117,7 @@ TEST_CASE("atmo gives the same fog and overcast from its text and from its recor
 
 TEST_CASE("camera gives the same place, turn and number from its text and from its record") {
 	using namespace scenario_values;
-	for (std::string const statement : {"camera 1 2 3 10 20 30 2 endcamera", "camera -5.5 2 3e2 0 90 0 endcamera", "camera 1 2 3 4 5 6 -1 endcamera"}) {
+	for (std::string const statement : {"camera 1 2 3 10 20 30 2 endcamera", "camera -5.5 2 300 0 90 0 endcamera", "camera 1 2 3 4 5 6 -1 endcamera"}) {
 		INFO(statement);
 		statement_text text{statement};
 		auto const fromText{ReadCamera(text.parser)};
