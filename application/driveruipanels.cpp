@@ -201,7 +201,7 @@ drivingaid_panel::update() {
                 physics->brakePipe.Pressure() * 100 );
             expandedtext = m_buffer.data();
         }
-        if( readout.ed_percent ) {
+        if( readout.ed_percent.has_value() ) {
             // the ED braking demand, ahead of the expanded data (eu07/maszyna#558)
             std::snprintf(
                 m_buffer.data(), m_buffer.size(),
@@ -546,8 +546,8 @@ void timetable_panel::renderCard() {
 
     auto const scale { Global.ui_fontsize / 13.f };
     // the parts of the screen stay as they are whatever the scale of the interface
-    ImGui::SetNextWindowSize( ImVec2( 660.f * scale * Global.ui_scale, Global.window_size.y * 0.8f ), ImGuiCond_FirstUseEver );
-    ImGui::SetNextWindowSizeConstraints( ImVec2S( 435.f * scale, 250.f * scale ), ImVec2( Global.window_size.x * 0.95f, Global.window_size.y * 0.95f ) );
+    ImGui::SetNextWindowSize( ImVec2( 660.f * scale * Global.ui_scale, static_cast<float>( Global.window_size.y ) * 0.8f ), ImGuiCond_FirstUseEver );
+    ImGui::SetNextWindowSizeConstraints( ImVec2S( 435.f * scale, 250.f * scale ), ImVec2( static_cast<float>( Global.window_size.x ) * 0.95f, static_cast<float>( Global.window_size.y ) * 0.95f ) );
     if( auto const panelname { title + "###" + m_name + "Card" }; ImGui::Begin( panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse ) ) {
         for( auto const &line : text_lines ) {
             ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), "%s", line.data.c_str() );

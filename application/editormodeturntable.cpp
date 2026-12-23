@@ -1079,7 +1079,10 @@ void editor_mode::render_turntable_selected(TTrack &Table)
 	{
 		auto const &kind{tool.templates[tool.kind]};
 		ImGui::TextDisabled("%s", kind.name.c_str());
-		ImGui::TextDisabled(kind.angles > 0 ? STR_C("(positions set by the tracks around, up to %d)") : STR_C("(%d positions fixed by the template)"), kind.angles > 0 ? kind.positions : static_cast<int>(kind.fixed.size()));
+		if (kind.angles > 0)
+			ImGui::TextDisabled(STR_C("(positions set by the tracks around, up to %d)"), kind.positions);
+		else
+			ImGui::TextDisabled(STR_C("(%d positions fixed by the template)"), static_cast<int>(kind.fixed.size()));
 	}
 	else
 		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));

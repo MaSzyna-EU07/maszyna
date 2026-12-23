@@ -261,9 +261,9 @@ void itemproperties_panel::update(scene::basic_node *Node)
 
 		// basic attributes
 		textline = format(STR_C("Track circuits: %s"), (!isolatedlist.empty() ? isolatedlist : std::string{STR_C("(none)")}).c_str()) + "\n" +
-		           format(STR_C("Speed limit: %.0f km/h"), static_cast<double>(subnode->SwitchExtension ? subnode->SwitchExtension->fVelocity : subnode->fVelocity)) + "\n" +
+		           format(STR_C("Speed limit: %.0f km/h"), subnode->SwitchExtension ? subnode->SwitchExtension->fVelocity : subnode->fVelocity) + "\n" +
 		           format(STR_C("Track gauge: %.0f mm"), subnode->fTrackWidth * 1000.0) + "\n" + format(STR_C("Friction: %.2f"), static_cast<double>(subnode->fFriction)) + "\n" +
-		           format(STR_C("Quality: %d"), static_cast<int>(subnode->iQualityFlag));
+		           format(STR_C("Quality: %d"), subnode->iQualityFlag);
 		text_lines.emplace_back(textline, Global.UITextColor);
 		// textures
 		auto texturefile{(subnode->m_material1 != null_handle ? GfxRenderer->Material(subnode->m_material1)->GetName() : std::string{STR_C("(none)")})};
@@ -417,7 +417,7 @@ void itemproperties_panel::render()
 	}
 	if (size_min.x > 0)
 	{
-		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(size_max.x, size_max.y));
+		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(static_cast<float>(size_max.x), static_cast<float>(size_max.y)));
 	}
 	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{
@@ -1863,7 +1863,7 @@ void functions_panel::render()
 	}
 	if (size_min.x > 0)
 	{
-		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(size_max.x, size_max.y));
+		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(static_cast<float>(size_max.x), static_cast<float>(size_max.y)));
 	}
 	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{

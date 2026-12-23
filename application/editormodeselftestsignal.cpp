@@ -335,7 +335,7 @@ void editor_mode::selftest_signal_indicator(std::string const &command, selftest
 	}
 	else
 	{
-		auto const index{values.contains("index") ? std::stoul(values["index"]) : 0ul};
+		auto const index{values.contains("index") ? std::stoul(values["index"]) : 0UL};
 		done = index < standing->indicators.size() && signal_indicator_remove(standing->indicators[index].instance);
 	}
 	WriteLog("SELFTEST " + command + " " + values["name"] + (done ? ": " : ": failed, ") + m_signal.status);

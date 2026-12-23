@@ -183,7 +183,7 @@ void lay_all_sleepers()
 	for (auto const &[section, sectiontime] : sectiontimes)
 		slowest = std::max(slowest, sectiontime);
 	WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
-	    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
+	    (sectiontimes.empty() ? 0.0 : laytime / static_cast<double>(sectiontimes.size())), slowest));
 }
 
 // the layers of the scenery listed in the log
@@ -383,7 +383,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string con
 		auto const now{std::chrono::steady_clock::now()};
 		auto const frames{editor_selftest::frames() - lastframe};
 		auto const elapsed{std::chrono::duration<double, std::milli>(now - last).count()};
-		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / frames : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
+		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / static_cast<double>(frames) : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
 		WriteLog("SELFTEST perf " + label + " " + m_streamer.stats());
 		last = now;
 		lastframe = editor_selftest::frames();

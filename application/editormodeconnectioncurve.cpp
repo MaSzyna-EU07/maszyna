@@ -1159,7 +1159,8 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 	{
 		std::vector<std::string> &names;
 		~forget_names() { names.clear(); }
-	} const forget{tool.keep_names};
+	};
+	forget_names const forget{tool.keep_names};
 	// the plain path the press falls on
 	auto *closest{closestPath(Press, Reach)};
 	if (closest == nullptr || Shape < 0)
