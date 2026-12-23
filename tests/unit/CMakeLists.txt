@@ -23,10 +23,11 @@ add_executable(${UNIT_TESTS_NAME}
 	engine_stubs.cpp
 	editor_stubs.cpp
 	# the messages of the network as they come from another machine (test_network_message.cpp), and what the server takes of a
-	# client (test_network_server.cpp)
+	# client (test_network_server.cpp), also through sockets of this machine (test_network_tcp.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sn_utils.cpp"
 	"${CMAKE_SOURCE_DIR}/network/network.cpp"
+	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# and the heights of the tracks laid

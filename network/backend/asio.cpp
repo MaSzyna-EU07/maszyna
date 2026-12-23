@@ -189,8 +189,8 @@ void network::tcp::server::handle_accept(std::shared_ptr<connection> conn, const
 	}
 	else
 	{
-		conn->state = connection::DEAD;
 		WriteLog(std::string("net: failed to accept client: " + err.message()), logtype::net);
+		conn->stop_reading();
 	}
 
 	accept_conn();

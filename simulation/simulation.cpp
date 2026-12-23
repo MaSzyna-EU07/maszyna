@@ -314,9 +314,11 @@ void state_manager::process_commands() {
                     continue;
                 }
 
+                // two vehicles with no owner have nothing in common
                 auto const sameconsist{
-                    targetvehicle->ctOwner == currentvehicle->Mechanik
-                 || targetvehicle->ctOwner == currentvehicle->ctOwner };
+                    targetvehicle->ctOwner != nullptr
+                 && ( targetvehicle->ctOwner == currentvehicle->Mechanik
+                   || targetvehicle->ctOwner == currentvehicle->ctOwner ) };
                 // a vehicle without its driver is in no one's charge
                 auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
                 auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag };
@@ -388,7 +390,8 @@ void state_manager::process_commands() {
 			simulation::Time.set_time(yearday, minute);
 
             auto const weather { Global.Weather };
-            simulation::Environment.compute_season(yearday);
+            // of the day taken, which the year has
+            simulation::Environment.compute_season(simulation::Time.year_day());
             if( weather != Global.Weather ) {
                 // HACK: force re-calculation of precipitation
                 Global.Overcast = std::clamp( Global.Overcast - 0.0001f, 0.0f, 2.0f );
