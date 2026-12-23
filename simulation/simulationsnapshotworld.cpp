@@ -474,7 +474,7 @@ void capture_tracks(document &Document)
 {
 	// what an event can change of a track: bit 0x100 of iAction marks the damage, 0x200 the speed limit
 	constexpr int changedbyevents{0x100 | 0x200};
-	for (auto *track : Paths.sequence())
+	for (auto const *track : Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Switch)
 			continue;

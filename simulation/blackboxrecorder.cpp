@@ -328,7 +328,7 @@ void blackbox_recorder::open() {
 	    second_of_day(), text_of(Global.local_start_vehicle), text_of(Global.asVersion), static_cast<float>(cabinterval), static_cast<float>(lookinterval),
 	    static_cast<float>(keyframeinterval)});
 	write_map();
-	for (auto *vehicle : simulation::Vehicles.sequence())
+	for (auto const *vehicle : simulation::Vehicles.sequence())
 		if (vehicle->bEnabled)
 			vehicle_id(vehicle);
 	// the state at the start, the look listing all of it
@@ -343,7 +343,7 @@ void blackbox_recorder::open() {
 // of the second end of a track going from its first end to the second, those of the first end going the other way
 std::vector<std::pair<glm::dvec3, float>> blackbox_recorder::stop_point_headings() {
 	std::vector<std::pair<glm::dvec3, float>> headings;
-	for (auto *track : simulation::Paths.sequence()) {
+	for (auto const *track : simulation::Paths.sequence()) {
 		if (track->Segment == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const forward : {true, false})

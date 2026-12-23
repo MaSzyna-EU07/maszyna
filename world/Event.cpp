@@ -119,7 +119,7 @@ basic_event::event_conditions::test() const {
     if( flags & flags::track_busy ) {
         auto trackbusyresult { true };
         std::string trackbusylog { "Test: Track busy - " };
-        for( auto *track : tracks ) {
+        for( auto const *track : tracks ) {
             if( true == track->IsEmpty() ) {
                 trackbusylog += "[" + track->name() + "]";
                 trackbusyresult = false;
@@ -146,7 +146,7 @@ basic_event::event_conditions::test() const {
     if( flags & flags::track_free ) {
         auto trackfreeresult { true };
         std::string trackfreelog{ "Test: Track free - " };
-        for( auto *track : tracks ) {
+        for( auto const *track : tracks ) {
             if( false == track->IsEmpty() ) {
                 auto const &vehicles { track->Dynamics };
                 trackfreelog += "[" + vehicles.front()->asName + "] @ [" + track->name() + "] - ";
@@ -511,7 +511,7 @@ getvalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // custom target initialization code
     for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        auto const *targetcell { static_cast<TMemCell const *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
         if( targetcell->IsVelocity() ) {
             // jeśli odczyt komórki a komórka zawiera komendę SetVelocity albo ShuntVelocity
@@ -1188,7 +1188,7 @@ logvalues_event::run_() {
     else {
         // jeśli była podana nazwa komórki
         for( auto &target : m_targets ) {
-            auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+            auto const *targetcell { static_cast<TMemCell const *>( std::get<scene::basic_node *>( target ) ) };
             if( targetcell == nullptr ) { continue; }
             targetcell->LogValues();
         }

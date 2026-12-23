@@ -2249,7 +2249,7 @@ namespace {
 
 // the vehicle (o) ran through the switch, its blades pushed over already: the switch is damaged, the log and the scenery
 // told, and a vehicle that did it too fast derails (physics.derailment new)
-void mark_run_through( TTrack &Track, TDynamicObject &o ) {
+void mark_run_through( TTrack const &Track, TDynamicObject &o ) {
 
     auto const speed { o.GetVelocity() };
     Track.SwitchExtension->m_runthrough = true;
@@ -4500,7 +4500,7 @@ void
 path_table::CheckTracks() const {
 
     std::vector<track_check::track> tracks;
-    for( auto *path : sequence() ) {
+    for( auto const *path : sequence() ) {
         if( path == nullptr || ( path->iCategoryFlag & 1 ) == 0 || path->Segment == nullptr ) {
             continue;
         }

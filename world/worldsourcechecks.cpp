@@ -141,7 +141,7 @@ bool readShape(cParser &parser) {
 		return false;
 	if (auto token{parser.getToken<std::string>()}; token == "material") {
 		glm::vec4 colour;
-		scene::node_words::ReadMaterial(parser, token, [&colour](std::string const &word) {
+		scene::node_words::ReadMaterial(parser, token, [&colour](std::string_view const word) {
 			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
 		});
 	}

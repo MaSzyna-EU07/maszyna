@@ -197,7 +197,7 @@ struct scan_state {
 };
 
 // a transformation statement of the keyword read
-bool read_transformation(Tokens &tokens, std::string const &keyword, scan_state &state) {
+bool read_transformation(Tokens &tokens, std::string_view const keyword, scan_state &state) {
 	auto read{false};
 	auto const numbers{read_three<float>(tokens, read)};
 	if (keyword == "rotate")

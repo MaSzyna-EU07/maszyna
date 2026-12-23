@@ -1997,7 +1997,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		std::vector<world_vertex> vertices;
 	};
 	std::vector<batch> batches;
-	auto const vertices = [&batches](std::string const &Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
+	auto const vertices = [&batches](std::string_view const Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
 		for (auto &entry : batches)
 		{
 			if (entry.material == Material && entry.lighting == Lighting)
@@ -2025,7 +2025,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	auto const divide{road.divide()};
 	auto const widest{static_cast<double>(std::max(road.median.width[0], road.median.width[1]))};
 	auto const height{static_cast<double>(road.kerbheight)};
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
 	// on a piece which gains or loses lanes the edges and the line the directions meet at move across the axis along the way,
 	// so what's laid along them is measured from them. elsewhere they keep their distance from the axis, and it's measured from the axis
 	auto const changing{road.changing()};
@@ -2541,7 +2541,7 @@ struct edge_lining
 std::vector<edge_lining> edge_linings(junction_node::state const &State, road_node::bank_data const &Bank)
 {
 	std::vector<edge_lining> linings;
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
 	auto const &side{State.side};
 	auto const sided{side.type != road_node::side_type::none && side.width > 0.f && usable(side.material)};
 	auto const kerbed{State.kerbs && usable(State.kerbmaterial)};
@@ -4114,7 +4114,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		std::vector<world_vertex> vertices;
 	};
 	std::vector<batch> batches;
-	auto const vertices = [&batches](std::string const &Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
+	auto const vertices = [&batches](std::string_view const Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
 		for (auto &entry : batches)
 		{
 			if (entry.material == Material && entry.lighting == Lighting)
@@ -4127,7 +4127,7 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 		batches.back().lighting = Lighting;
 		return batches.back().vertices;
 	};
-	auto const usable = [](std::string const &Material) { return false == Material.empty() && Material != "none"; };
+	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
 	auto const place = [](section const &Section, section_corner const &Corner) { return Section.position + Section.left * Corner.offset + world_geometry::up_at(Section.position) * Corner.height; };
 	// a band of triangles between two lines running along the stretch, from a section to another.
 	// Left, Right: give the distance from the way, the height and the texture coordinate of each line at a section
