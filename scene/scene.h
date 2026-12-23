@@ -868,10 +868,14 @@ public:
     std::size_t
         OwnedInserted() const {
             return ownedInserted; }
-    // the shapes and lines of the owner From given to the owner To, merged as they'd have been had they come so, and the geometry of
-    // those in sections whose geometry is made made
+    // the shapes and lines of the owner From given to the owner To, merged as they'd have been had they come so. given to the scenery
+    // (To 0), the geometry of those in sections whose geometry is made is made at once; for another owner by MakeOwnedGeometry()
     void
         AdoptShapes( std::uint32_t From, std::uint32_t To );
+    // the geometry of the shapes and lines of the Owner in sections whose geometry is made, once all of them are in: the ones which come
+    // later merge with those which came before till then
+    void
+        MakeOwnedGeometry( std::uint32_t Owner );
     // the shapes and lines of the Owner let go of, with their geometry. returns: how many
     std::size_t
         DropShapes( std::uint32_t Owner );

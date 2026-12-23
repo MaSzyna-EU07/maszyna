@@ -3621,10 +3621,22 @@ basic_region::AdoptShapes( std::uint32_t const From, std::uint32_t const To ) {
     ownedSections.erase( found );
     for( auto *section : sections ) {
         section->Adopt( From, To );
-        section->MakeLateGeometry();
-        if( To == 0 ) { continue; }
+        if( To == 0 ) {
+            section->MakeLateGeometry();
+            continue;
+        }
         if( auto &owned { ownedSections[ To ] }; std::ranges::find( owned, section ) == owned.end() ) {
             owned.push_back( section );
+        }
+    }
+}
+
+void
+basic_region::MakeOwnedGeometry( std::uint32_t const Owner ) {
+
+    if( auto const found { ownedSections.find( Owner ) }; found != ownedSections.end() ) {
+        for( auto *section : found->second ) {
+            section->MakeLateGeometry();
         }
     }
 }

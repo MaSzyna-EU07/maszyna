@@ -448,6 +448,8 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
         // what was put into the scene now isn't a statement of the scenery file (scene::basic_region::note_insert)
         Region->take_insert();
         if( false == done ) { return; }
+        // the shapes of all its statements merged, their geometry made
+        Region->MakeOwnedGeometry( tile_owner( Stream, tile ) );
         tile.region.reset();
         tile.run = 0;
         tile.statement = 0;
