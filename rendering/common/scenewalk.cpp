@@ -870,14 +870,14 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 	// (For pickscenery/pickcontrols modes the map stays empty, so this is a no-op.)
 	// what the backend draws of the instances itself (the gpu culling of the opengl renderer), and the comparison with it
 	auto const compare { walk_instances_begin() };
-	for( auto &bucket : m_frame_instance_buckets ) {
-		if( bucket.second.empty() ) { continue; }
+	for( auto &[ key, instances ] : m_frame_instance_buckets ) {
+		if( instances.empty() ) { continue; }
 		gfx::walk_sync::yield();
-		Render_Instanced( bucket.first.pModel, bucket.second, ( compare ? &m_instance_bandcounts : nullptr ) );
+		Render_Instanced( key.pModel, instances, ( compare ? &m_instance_bandcounts : nullptr ) );
 		if( compare ) {
-			walk_instances_compare( bucket.first, m_instance_bandcounts );
+			walk_instances_compare( key, m_instance_bandcounts );
 		}
-		bucket.second.clear();
+		instances.clear();
 	}
 	walk_instances_end();
 	m_modelcpudistances.clear();
@@ -1140,8 +1140,8 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 	// out of the pass before the culling. the bounds are made with the records, which the editor doesn't let go by
 	auto const buckettests { Global.gfx_gpucull_bucketrange && userecords };
 
-	for( auto const &bucket : Cell->m_instancebuckets_opaque ) {
-		auto const &instancebucket { bucket.second };
+	for( auto const &[ bucketkey, bucketinstances ] : Cell->m_instancebuckets_opaque ) {
+		auto const &instancebucket { bucketinstances }; // not a structured binding, for the lambda below
 		if( auto const stale = [ & ]() {
 				return ( instancebucket.cache->recordsversion != m_instancerecordsversion )
 				    || ( instancebucket.cache->records.size() != instancebucket.instances.size() ); };
@@ -1149,7 +1149,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 			// the records the passes share are made by one walk at a time (walk_sync)
 			gfx::walk_sync::change change;
 			if( stale() ) {
-				Update_Instance_Records( bucket.first.pModel, instancebucket, Cell->m_area.center );
+				Update_Instance_Records( bucketkey.pModel, instancebucket, Cell->m_area.center );
 			}
 		}
 		if( m_instancecullpass && bucket_has_lights( instancebucket ) ) {
@@ -1164,7 +1164,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 		}
 		// the backend may draw the instances of the bucket itself (the gpu culling of the opengl renderer); the lod bands drawn go
 		// by the distances the locations of the instances can be at: of their own bounds, or of the cell, which holds them too
-		if( false == walk_bucket( bucket.first, instancebucket, buckettests, Cell->m_area ) ) { continue; }
+		if( false == walk_bucket( bucketkey, instancebucket, buckettests, Cell->m_area ) ) { continue; }
 		auto const &cache { *instancebucket.cache };
 		auto const &records { cache.records };
 		std::vector<queued_instance> *dest { nullptr }; // looked up when there's something to put in it
@@ -1180,7 +1180,7 @@ void scene_walk::Queue_Instances( scene::basic_cell const *Cell )
 				if( false == m_renderpass.pass_camera.visible( scene::bounding_area{ center, record.radius } ) ) { continue; }
 			}
 			if( dest == nullptr ) {
-				dest = &m_frame_instance_buckets[ bucket.first ];
+				dest = &m_frame_instance_buckets[ bucketkey ];
 			}
 			dest->push_back( { &instancebucket, idx } );
 		}
@@ -1745,8 +1745,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// Per-sleeper distances stay available as survivors[i].first, in lockstep.
 	std::vector<glm::mat4> instance_modelviews;
 	instance_modelviews.reserve( survivors.size() );
-	for( auto const &survivor : survivors ) {
-		instance_modelviews.emplace_back( survivor.second );
+	for( auto const &[ survivordistance, survivormodelview ] : survivors ) {
+		instance_modelviews.emplace_back( survivormodelview );
 	}
 
 	// collect the model's distinct LOD distance bounds. The sorted, de-duplicated
@@ -2996,9 +2996,9 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				parts.emplace_back(tread.material, &tread.geometry);
 				parts.emplace_back(tread.matte, &tread.cuts);
 			}
-			for (auto const &cuts : parts)
+			for (auto const &[material, cuts] : parts)
 			{
-				if ((cuts.first == null_handle) || cuts.second->empty())
+				if ((material == null_handle) || cuts->empty())
 				{
 					continue;
 				}
@@ -3006,13 +3006,13 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				{
 					flush_batch();
 					walk_environment(track_environment(track));
-					walk_material(cuts.first);
-					walk_draw(std::begin(*cuts.second), std::end(*cuts.second));
+					walk_material(material);
+					walk_draw(std::begin(*cuts), std::end(*cuts));
 					walk_environment();
 					continue;
 				}
-				begin_batch(cuts.first);
-				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts.second), std::end(*cuts.second));
+				begin_batch(material);
+				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts), std::end(*cuts));
 			}
 		}
 		flush_batch();

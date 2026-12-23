@@ -229,12 +229,12 @@ void scene_walk::walk_sleepers_drawn(TTrack const &Track, std::vector<float> con
 		{
 			counts.resize(bands, 0);
 		}
-		for (auto const &survivor : Drawn)
+		for (auto const &[distance, modelview] : Drawn)
 		{
 			std::size_t band{0};
 			for (auto const bound : Lodbounds)
 			{
-				if (counted(bound) && (bound <= survivor.first))
+				if (counted(bound) && (bound <= distance))
 				{
 					++band;
 				}

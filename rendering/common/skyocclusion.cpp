@@ -967,12 +967,12 @@ void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raste
 	// all of them at once, or the one of the frame whole: the editor moves and removes what the gathers read
 	m_cursor.active = false;
 	auto const budget{bulk ? count : 1};
-	for (auto const &entry : wanted)
+	for (auto const &[distance, slotindex] : wanted)
 	{
 		if ((static_cast<int>(Jobs.size()) >= budget) || ((false == bulk) && (queued + static_cast<int>(Jobs.size()) >= 8)))
 			break;
 		auto const gatherstart{std::chrono::steady_clock::now()};
-		begin_gather(Region, entry.second);
+		begin_gather(Region, slotindex);
 		step_gather(std::chrono::steady_clock::time_point::max());
 		m_cursor.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gatherstart).count();
 		end_gather(Region, Jobs);
