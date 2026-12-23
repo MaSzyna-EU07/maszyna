@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <map>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 #ifdef WITH_UART
@@ -32,6 +34,12 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a setting of a config block of a scenery as its record holds it (world_source_scenario::ConfigType()): its key and the values after it
+struct config_setting {
+	std::string key;
+	std::vector<std::string> values;
 };
 
 struct global_settings {
@@ -1189,6 +1197,10 @@ struct global_settings {
 	// the keys of eu07.ini. Source: where they come from, eu07.ini or a config block of a scenery, which doesn't change
 	// the settings only eu07.ini sets (utilities/inionlysettings.h)
 	void ConfigParse(cParser &parser, config_source Source = config_source::ini);
+	// the settings of a config block of a scenery from its record, each key read from the words after it as ConfigParse() reads it
+	void ConfigParseScenery(std::span<config_setting const> Settings);
+	// the key read from the words of the parser after it, by the parser of its group; false for a key none reads
+	bool ConfigParseKey(cParser &Parser, std::string const &Token);
 	bool ConfigParseGeneral(cParser& Parser, const std::string& token);
 	bool ConfigParseAudio(cParser& Parser, const std::string& token);
 	bool ConfigParseAudioDevice(cParser& Parser, const std::string& token);

@@ -99,6 +99,7 @@ std::span<listed_reader const> readers() {
 	    listed_reader{world_source_scenario::time_tag, &ReadTimeRecord},
 	    listed_reader{world_source_scenario::lua_tag, &ReadLuaRecord},
 	    listed_reader{world_source_scenario::first_init_tag, &ReadFirstInitRecord},
+	    listed_reader{world_source_scenario::config_tag, &ReadConfigRecord},
 	    listed_reader{world_source_scenario::light_tag, &ReadOldRecord},
 	    listed_reader{world_source_scenario::description_tag, &ReadOldRecord},
 	    listed_reader{world_source_scenario::test_tag, &ReadOldRecord},

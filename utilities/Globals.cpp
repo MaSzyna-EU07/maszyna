@@ -2158,12 +2158,24 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
     return false;
 }
 
-void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+namespace
 {
-    // what a scenery doesn't change, kept before its keys are read
-    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
-    std::string token;
+// puts back what a config block of a scenery doesn't change, and logs the keys it gave of them
+void restoreIniOnly(global_settings &Settings, std::optional<ini_only_settings> const &IniOnly)
+{
+    if (false == IniOnly.has_value())
+        return;
+    // put back before FinalizeConfig() acts on them (feedbackmode)
+    for (auto const key : IniOnly->restore(Settings))
+    {
+        ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
+    }
+}
 
+// the keys of the parser up to its end or endconfig, each read from the words after it
+void parseKeys(global_settings &Settings, cParser &Parser)
+{
+    std::string token;
     do
     {
         token.clear();
@@ -2173,66 +2185,46 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (token.empty() || token == "endconfig")
             break;
 
-        if (ConfigParse_gfx(Parser, token))
-            continue;
-
-        if (ConfigParse_gfx_lamps(Parser, token))
-            continue;
-
-        if (ConfigParse_ravens(Parser, token))
-            continue;
-
-        if (ConfigParse_sparrows(Parser, token))
-            continue;
-
-        if (ConfigParseGeneral(Parser, token))
-            continue;
-
-        if (ConfigParseAudio(Parser, token))
-            continue;
-
-        if (ConfigParseGraphics(Parser, token))
-            continue;
-
-        if (ConfigParseInput(Parser, token))
-            continue;
-
-        if (ConfigParseSimulation(Parser, token))
-            continue;
-
-        if (ConfigParseUI(Parser, token))
-            continue;
-
-        if (ConfigParsePython(Parser, token))
-            continue;
-
-        if (ConfigParseScriptScreens(Parser, token))
-            continue;
-
-        if (ConfigParseNetwork(Parser, token))
-            continue;
-
-        if (ConfigParseHardware(Parser, token))
-            continue;
-
-        if (ConfigParseDebug(Parser, token))
-            continue;
-
-        if (ConfigParseTest(Parser, token))
-            continue;
-
+        static_cast<void>(Settings.ConfigParseKey(Parser, token));
     } while (true);
+}
+} // namespace
 
-    if (inionly.has_value())
-    {
-        // put back before FinalizeConfig() acts on them (feedbackmode)
-        for (auto const key : inionly->restore(*this))
-        {
-            ErrorLog("scenery config: \"" + std::string(key) + "\" is read from eu07.ini only, ignored");
-        }
-    }
-
+void global_settings::ConfigParse(cParser& Parser, config_source const Source)
+{
+    // what a scenery doesn't change, kept before its keys are read
+    std::optional<ini_only_settings> const inionly{Source == config_source::scenery ? std::make_optional<ini_only_settings>(*this) : std::nullopt};
+    parseKeys(*this, Parser);
+    restoreIniOnly(*this, inionly);
     FinalizeConfig();
+}
+
+void global_settings::ConfigParseScenery(std::span<config_setting const> const Settings)
+{
+    std::optional<ini_only_settings> const inionly{std::in_place, *this};
+    // the keys and their values in their order, the words of the block: a key reads the words after it whichever setting of the record
+    // holds them, as it reads them in the block
+    std::string words;
+    for (auto const &setting : Settings)
+    {
+        words += std::format("{}\n", setting.key);
+        for (auto const &value : setting.values)
+            words += std::format("{}\n", value);
+    }
+    cParser parser{words, cParser::buffer_TEXT};
+    parseKeys(*this, parser);
+    restoreIniOnly(*this, inionly);
+    FinalizeConfig();
+}
+
+bool global_settings::ConfigParseKey(cParser &Parser, std::string const &token)
+{
+    return ConfigParse_gfx(Parser, token) || ConfigParse_gfx_lamps(Parser, token) || ConfigParse_ravens(Parser, token) ||
+           ConfigParse_sparrows(Parser, token) || ConfigParseGeneral(Parser, token) || ConfigParseAudio(Parser, token) ||
+           ConfigParseGraphics(Parser, token) || ConfigParseInput(Parser, token) || ConfigParseSimulation(Parser, token) ||
+           ConfigParseUI(Parser, token) || ConfigParsePython(Parser, token) || ConfigParseScriptScreens(Parser, token) ||
+           ConfigParseNetwork(Parser, token) || ConfigParseHardware(Parser, token) || ConfigParseDebug(Parser, token) ||
+           ConfigParseTest(Parser, token);
 }
 
 bool

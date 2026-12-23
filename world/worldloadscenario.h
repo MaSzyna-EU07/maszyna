@@ -25,6 +25,8 @@ std::unique_ptr<Statement> ReadSkyRecord(std::uint32_t Form, std::uint32_t Versi
 std::unique_ptr<Statement> ReadTimeRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
 std::unique_ptr<Statement> ReadLuaRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
 std::unique_ptr<Statement> ReadFirstInitRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
+// config ... endconfig: the settings read as the config block of a scenery reads them (global_settings::ConfigParseScenery())
+std::unique_ptr<Statement> ReadConfigRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
 std::unique_ptr<Statement> ReadOldRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
 std::unique_ptr<Statement> ReadTrainsetRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
 std::unique_ptr<Statement> ReadTrainsetEndRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);

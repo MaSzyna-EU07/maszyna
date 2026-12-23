@@ -13,9 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "simulation/scenariovalues.h"
 #include "simulation/simulationstateserializer.h"
+#include "simulation/simulationtest.h"
+#include "utilities/Globals.h"
 
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace world_load {
 
@@ -116,6 +119,24 @@ std::unique_ptr<Statement> ReadFirstInitRecord(std::uint32_t const Form, std::ui
 	if (false == taken(Form, Version))
 		return nullptr;
 	return applied<bool>(Where, true, [](bool const &, Context &Load, Origin const &) { Load.serializer.LoadFirstInit(Load.scratchpad); });
+}
+
+std::unique_ptr<Statement> ReadConfigRecord(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
+	if (false == taken(Form, Version))
+		return nullptr;
+	std::vector<config_setting> settings;
+	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count) {
+		auto &setting{settings.emplace_back()};
+		setting.key = Values.Text();
+		for (auto values{Values.Count()}; values > 0 && false == Values.Failed(); --values)
+			setting.values.emplace_back(Values.Text());
+	}
+	return applied<std::vector<config_setting>>(Where, std::move(settings), [](std::vector<config_setting> const &Settings, Context &, Origin const &) {
+		Global.ConfigParseScenery(Settings);
+		// a scenery doesn't get to turn on what a test keeps off, as state_serializer::deserialize_config() has it
+		if (Global.test.enabled)
+			simulation::apply_test_mode_settings();
+	});
 }
 
 std::unique_ptr<Statement> ReadOldRecord(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
