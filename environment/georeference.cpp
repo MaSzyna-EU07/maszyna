@@ -54,8 +54,7 @@ std::filesystem::path scenery_file(std::filesystem::path const &Name)
 		}
 		catch (std::exception const &)
 		{
-			// an entry whose name can't be read is skipped
-			continue;
+			// the name can't be put in the characters of the system, so it isn't the one looked for: on to the next entry
 		}
 	}
 	return path;

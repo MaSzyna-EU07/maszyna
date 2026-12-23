@@ -1131,7 +1131,7 @@ std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Sel
 {
 	std::vector<snap_target> result;
 	auto const excluded = [&](TTrack const *Other) { return std::ranges::find(Exclude, Other) != Exclude.end(); };
-	auto const &sections{simulation::Region->sections(Position, static_cast<float>(Radius))};
+	auto const sections{simulation::Region->sections(Position, static_cast<float>(Radius))}; // copy, the result is a scratchpad
 	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
