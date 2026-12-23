@@ -843,7 +843,7 @@ void ui_layer::render_hierarchy(){
 	ImGui::Text(STR_C("Registered nodes: %zu"), scene::Hierarchy.size());
     ImGui::BeginChild("hierarchy_list", ImVec2(500, 300), true);
 
-	for (auto &[entryFirst, entrySecond] : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
         {
         	const std::string &uuid = entryFirst;
             scene::basic_node *node = entrySecond;
@@ -861,7 +861,7 @@ void ui_layer::render_hierarchy(){
                 if (ImGui::Selectable(buf, false))
                 {
                     // Focus camera on selected node
-                    auto const node_pos = node->location();
+                    auto const &node_pos = node->location();
                     auto const camera_offset = glm::dvec3(0.0, 10.0, -20.0);
 					editor_mode::set_focus_active(false);
 					TCamera &camera = editor_mode::get_camera(); 

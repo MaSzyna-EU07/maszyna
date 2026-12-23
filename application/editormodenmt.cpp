@@ -483,7 +483,7 @@ void mark_bridged(std::map<std::pair<int, int>, std::vector<glm::dvec3>> const &
 double editor_mode::nmt_usual_bed()
 {
 	std::vector<double> depths;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track) && profile_own_bed(*track))
 			depths.push_back(profile_ballast(*track).first);
 	std::ranges::nth_element(depths, depths.begin() + depths.size() / 2);
@@ -1457,7 +1457,7 @@ void editor_mode::nmt_area_terrain()
 	if (area.next >= area.keys.size() && std::exchange(area.refit, false))
 	{
 		m_orthophoto.refit();
-		for (auto &layer : m_wms)
+		for (auto const &layer : m_wms)
 			layer->refit();
 		WriteLog(format("Editor: NMT - the download area: %zu chunks made around the camera in %.0f ms, the longest %.1f ms, %zu in all", area.square_made, area.took * 1000.0,
 		                area.took_most * 1000.0, area.made),
@@ -1562,7 +1562,7 @@ void editor_mode::nmt_chunks_made(std::vector<heightmap::chunk_key> const &chang
 		}
 		// the photos laid onto the new ground
 		m_orthophoto.refit();
-		for (auto &layer : m_wms)
+		for (auto const &layer : m_wms)
 			layer->refit();
 		first_step_done(first_step::nmt);
 	}
@@ -5907,7 +5907,7 @@ void editor_mode::nmt_auto_queue()
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
 			state.left.push_back(track);
-	std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
+	std::ranges::sort(state.left, [](TTrack const *Left, TTrack const *Right) { return Left->Length() > Right->Length(); });
 	state.tracks = state.left.size();
 	state.split = 0;
 	state.done.clear();
@@ -5924,7 +5924,7 @@ void editor_mode::nmt_auto_queue()
 	state.on_hump.clear();
 	// every path sampled as laid, for the crossings of the lines
 	state.paths.clear();
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track))
 			nmt_sample_paths(*track, state.paths);
 }
@@ -6021,7 +6021,7 @@ bool editor_mode::nmt_auto_line()
 		WriteLog("Editor: NMT - " + state.error, logtype::generic);
 		return false;
 	}
-	std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
+	std::erase_if(state.left, [&](TTrack const *Track) { return done.contains(Track); });
 	return true;
 }
 

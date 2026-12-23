@@ -695,7 +695,7 @@ void driver_mode::update_simulation(double const deltatime)
 	{
 		auto const name{std::move(Global.editor_enter_vehicle)};
 		Global.editor_enter_vehicle.clear();
-		if (auto *dynamic{simulation::Vehicles.find(name)})
+		if (auto const *dynamic{simulation::Vehicles.find(name)})
 		{
 			if (false == FreeFlyModeFlag)
 				InOutKey();
@@ -864,7 +864,7 @@ void driver_mode::update_camera(double const Deltatime)
 		teleport_camera(location);
 	}
 
-	auto *controlled = simulation::Train ? simulation::Train->Dynamic() : nullptr;
+	auto const *controlled = simulation::Train ? simulation::Train->Dynamic() : nullptr;
 
 	if (false == Global.ControlPicking)
 	{

@@ -67,7 +67,7 @@ void speed_tool::queue_track(TTrack *Track)
 void speed_tool::queue_switches(editor_track::chain const &line)
 {
 	auto const &state{m_speed};
-	for (auto *end : {line.tracks.front(), line.tracks.back()})
+	for (auto const *end : {line.tracks.front(), line.tracks.back()})
 		for (auto *neighbour : editor_track::neighbours(*end))
 			if (neighbour->eType == tt_Switch && rail(*neighbour) && std::ranges::none_of(state.queue, [&neighbour](auto const &Entry) { return Entry.first == neighbour; }))
 				queue_track(neighbour);

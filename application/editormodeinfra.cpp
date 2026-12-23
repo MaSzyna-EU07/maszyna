@@ -303,7 +303,7 @@ void move_traction(TTraction *Traction, std::array<glm::dvec3, 4> const &Points)
 	simulation::Region->insert_and_register(Traction);
 	GfxRenderer->Erase(Traction->m_geometry);
 	Traction->m_geometry = gfx::geometry_handle{};
-	if (auto &section{simulation::Region->section(Traction->location())}; section.m_geometrycreated)
+	if (auto const &section{simulation::Region->section(Traction->location())}; section.m_geometrycreated)
 		Traction->create_geometry(section.m_geometrybank);
 	Traction->mark_dirty();
 }
@@ -555,7 +555,7 @@ class event_links
 			return;
 		std::vector<scene::basic_node const *> shown;
 		std::vector<TMemCell *> set;
-		for (auto *child : multi->children())
+		for (auto const *child : multi->children())
 			targets_of(child, models, cells, shown, set);
 		if (shown.size() > 4 || set.size() > 4)
 			return;
@@ -710,7 +710,7 @@ bool find_object(std::string_view const kindname, glm::dvec3 const &location, st
 	if (kindname == infra::name(infra::kind::model))
 	{
 		binding.type = infra::kind::model;
-		auto const model{Objects.models.find(location, tolerance, [&key](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
+		auto const model{Objects.models.find(location, tolerance, [&key](TAnimModel const *Model) { return Model->Model()->NameGet() == key; })};
 		if ((found = model.has_value()))
 			binding.node = *model;
 	}

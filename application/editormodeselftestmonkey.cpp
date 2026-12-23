@@ -340,7 +340,7 @@ std::string track_entry(TTrack const &Track)
 std::string track_hash_text()
 {
 	std::vector<std::string> entries;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
@@ -360,9 +360,9 @@ bool finite_point(glm::dvec3 const &Point)
 }
 
 // what's wrong with the track: no path, a point or a roll not finite, the length; nothing when it's fine
-std::string track_fault(TTrack &Track)
+std::string track_fault(TTrack const &Track)
 {
-	auto *track{&Track};
+	auto const *track{&Track};
 	std::string fault;
 	if (track->m_paths.empty())
 		fault = "no path";
