@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <deque>
+#include <exception>
 #include <set>
 #include <utility>
 
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabs.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 namespace package_tool {
@@ -146,28 +148,48 @@ std::string shownText(std::string bytes) {
 }
 
 // the text of a file of the folder of the sceneries: the file as it is, the stored one, the definition of a template
-std::optional<std::string> textOf(fs::path const &folder, std::string const &file) {
+std::optional<std::string> readText(fs::path const &folder, std::string const &file, bool &unread) {
 	std::string bytes;
 	if (world_source::ReadBytes((folder / file).generic_string(), bytes))
 		return shownText(std::move(bytes));
 	std::error_code error;
+	// there, and not read: what it defines isn't known
+	unread = fs::exists(folder / file, error);
 	if (false == fs::exists(folder / "source", error))
 		return std::nullopt;
-	if (auto const stored{folder / "source" / "files" / (file + ".eu07")}; fs::exists(stored, error) && world_source::ReadStoredFile(stored.string(), bytes))
-		return shownText(std::move(bytes));
+	if (auto const stored{folder / "source" / "files" / (file + ".eu07")}; fs::exists(stored, error)) {
+		if (world_source::ReadStoredFile(stored.string(), bytes))
+			return shownText(std::move(bytes));
+		unread = true;
+	}
 	// a map which is there as its package alone
 	for (auto const &package : world_source::PackageFolders((folder / "").generic_string(), (folder / file).generic_string())) {
 		world_source::package read;
-		if (false == world_source::ReadPackage(package, read).empty())
+		if (false == world_source::ReadPackage(package, read).empty()) {
+			unread = true;
 			continue;
+		}
 		std::string all;
 		for (auto const &run : read.runs)
 			all += run.text;
 		return shownText(std::move(all));
 	}
 	if (auto const info{FindTemplate(folder, file)}; info.definition.has_value())
-		return shownText(info.definition->bytes);
+		return shownText(world_source_prefab_records::TextOf(*info.definition));
+	unread = unread || world_source_prefab::Noted(file).has_value();
 	return std::nullopt;
+}
+
+// the text of the file; none where there is none, or where it can't be read, which unread tells then
+std::optional<std::string> textOf(fs::path const &folder, std::string const &file, bool &unread) {
+	// the game's functions take the paths in the code page of the system: a name of other characters throws
+	try {
+		return readText(folder, file, unread);
+	}
+	catch (std::exception const &) {
+		unread = true;
+		return std::nullopt;
+	}
 }
 
 // the files of a folder of sceneries read for their names, each once
@@ -179,15 +201,21 @@ public:
 	FileNames const *Names(std::string const &file) {
 		auto const [found, added]{m_names.try_emplace(Lowered(file))};
 		if (added) {
-			if (auto const text{textOf(m_folder, file)}; text.has_value())
+			auto unread{false};
+			if (auto const text{textOf(m_folder, file, unread)}; text.has_value())
 				found->second = ReadNames(*text);
+			else
+				m_unread = m_unread || unread;
 		}
 		return found->second.has_value() ? &*found->second : nullptr;
 	}
 	fs::path const &Folder() const { return m_folder; }
+	// whether a file which is there couldn't be read
+	bool Unread() const { return m_unread; }
 
 private:
 	fs::path m_folder;
+	bool m_unread{false};
 	std::unordered_map<std::string, std::optional<FileNames>> m_names;
 };
 
@@ -288,10 +316,9 @@ SceneryNames ReadSceneryNames(fs::path const &folder, std::string const &file, s
 		if (false == seen.emplace(Lowered(name), values).second)
 			continue;
 		auto const *const names{files.Names(name)};
-		if (names == nullptr) {
-			result.m_incomplete = true;
+		// a file which isn't there defines nothing for the game either
+		if (names == nullptr)
 			continue;
-		}
 		if (read.insert(Lowered(name)).second)
 			result.m_files.push_back(name);
 		result.m_joinsEvents = result.m_joinsEvents || names->joinsEvents;
@@ -310,6 +337,7 @@ SceneryNames ReadSceneryNames(fs::path const &folder, std::string const &file, s
 			waiting.emplace_back(slashed(withValues(each.file, values)), std::move(given));
 		}
 	}
+	result.m_incomplete = files.Unread();
 	return result;
 }
 
@@ -329,7 +357,8 @@ std::vector<NameUse> FindNameUses(fs::path const &folder, std::vector<std::strin
 	for (auto const &file : files) {
 		if (stop.stop_requested() || uses.size() >= most)
 			break;
-		auto const text{textOf(folder, file)};
+		auto unread{false};
+		auto const text{textOf(folder, file, unread)};
 		if (false == text.has_value())
 			continue;
 		Words words{*text};

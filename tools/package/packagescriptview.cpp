@@ -1038,6 +1038,7 @@ void ScriptView::ShowUses() {
 		return;
 	m_usesOf = name;
 	m_ownUses = m_help.UsedAt(m_script, name);
+	m_usesAt = m_script.Revision();
 	m_uses.clear();
 	m_usesFound = false;
 	m_asked = Asked{Asked::What::uses, name, {}, 0};
@@ -1054,6 +1055,11 @@ void ScriptView::drawUses(Area const &area) {
 	auto back{false};
 	constexpr std::array<char const *, 1> labels{"Back to the problems"};
 	HeadingWithButtons(Text("Used by"), m_usesOf, {}, labels, [&labels, &back]() { back = PlainButton(labels.front()); });
+	// their places in the text as it is now
+	if (m_usesAt != m_script.Revision()) {
+		m_ownUses = m_help.UsedAt(m_script, m_usesOf);
+		m_usesAt = m_script.Revision();
+	}
 	std::optional<std::size_t> clicked;
 	BeginRows("rows");
 	DrawRows(m_ownUses.size() + m_uses.size(), std::nullopt, [this, &clicked](std::size_t const row) {

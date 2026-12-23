@@ -597,7 +597,14 @@ std::string Document::RepointInstances(std::vector<std::size_t> const &instances
 		files.insert(file);
 		changes[entry.source].emplace_back(entry.begin, entry.end, std::move(directive));
 	}
+	// a name stands for one definition: the first noted would be written for every use of it
 	for (auto const &file : files) {
+		if (auto const noted{world_source_prefab::Noted(file)}; noted.has_value() && *noted != definition)
+			return "another template has this name";
+	}
+	for (auto const &file : files) {
+		if (world_source_prefab::Noted(file).has_value())
+			continue;
 		world_source_prefab::Note(file, definition);
 		m_repointed.emplace_back(file, definition);
 	}

@@ -100,6 +100,17 @@ std::string BodyOfText(std::string text, std::vector<world_source_prefab::Declar
 // for none which is no word of a directive
 std::string StoreDefinition(std::filesystem::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name);
 
+// how a package uses a template: how often by the definition given, how often by another one of the same name; whether a file of it is of
+// an older version, which a save writes whole in the newest one
+struct PackageUse {
+	std::filesystem::path package;
+	std::size_t uses{0};
+	std::size_t others{0};
+	bool older{false};
+};
+// the packages of the folder source/ of the folder of the sceneries whose instance records use the template, in the order of their folders
+std::vector<PackageUse> FindPackageUses(std::filesystem::path const &sceneryFolder, std::string_view file, std::uint64_t definition);
+
 // the names the packages and the stored scenarios of a folder of sceneries use templates by, in small letters, each with its definitions
 // (0 for one a scenario uses, whose definition its text doesn't say)
 using TemplateNames = std::unordered_map<std::string, std::vector<std::uint64_t>>;

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -91,7 +92,17 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	CHECK(package_tool::ReadSceneryNames(folder.path, "map/none.ctr", {}).Scenarios().empty());
 	folder.Write("four.scn", "include lost.scm end\ninclude lonely.ctr end\n");
 	folder.Write("lonely.ctr", "event lonely multiple 0 none endevent\n");
-	CHECK(package_tool::ReadSceneryNames(folder.path, "lonely.ctr", {}).Incomplete());
+	// the game finds nothing in it either; one which is there and can't be read may define any name
+	CHECK_FALSE(package_tool::ReadSceneryNames(folder.path, "lonely.ctr", {}).Incomplete());
+	fs::create_directories(folder.path / "lost.scm");
+	auto const incomplete{std::make_shared<package_tool::SceneryNames const>(package_tool::ReadSceneryNames(folder.path, "lonely.ctr", {}))};
+	CHECK(incomplete->Incomplete());
+	package_tool::Script script;
+	script.SetText("event lonely multiple 0 none unknown endevent\n");
+	script.CheckAll();
+	package_tool::ScriptHelp help;
+	help.SetNames(incomplete);
+	CHECK(help.NameProblems(script).empty());
 	// one a scenario includes by another file
 	folder.Write("map/deep.ctr", "event deep multiple 0 none endevent\n");
 	folder.Write("map/map2.scm", "include map/deep.ctr end\n");
@@ -106,6 +117,11 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	CHECK(reader.Result()->Find("t1") != nullptr);
 	reader.Forget();
 	CHECK(reader.Result() == nullptr);
+	// an exception on the thread doesn't end the program: nothing is known then
+	reader.Begin([](std::stop_token const &) -> package_tool::SceneryNames { throw std::runtime_error{"a name the code page hasn't"}; });
+	reader.Wait();
+	REQUIRE(reader.Result() != nullptr);
+	CHECK(reader.Result()->Scenarios().empty());
 }
 
 TEST_CASE("the help of a script proposes what can stand at the cursor, finds the names and tells those nothing has") {

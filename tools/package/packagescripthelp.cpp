@@ -187,7 +187,8 @@ std::vector<ScriptProblem> ScriptHelp::NameProblems(Script const &script) const 
 		}
 	}
 	// the cells the game keeps itself have names of their own
-	if (m_names != nullptr && false == m_names->Scenarios().empty()) {
+	// a file which couldn't be read may define any name
+	if (m_names != nullptr && false == m_names->Incomplete() && false == m_names->Scenarios().empty()) {
 		for (auto const &part : script.Parts()) {
 			for (auto const &[word, refers] : part.references) {
 				auto const written{unquoted(script.Word(part, word))};

@@ -849,7 +849,9 @@ TEST_CASE("a template is written as a script in its own file, saved as a new one
 	CHECK(saved.file == "tpl/cell.inc");
 	CHECK(saved.definition != name);
 	CHECK(window.CurrentDocument().Path().filename() == fs::path{std::format("{:016x}.eu07", saved.definition)});
-	CHECK(window.CurrentDocument().TemplateName() == "tpl/cell-2.inc");
+	// it goes by the name of the one before until something uses it, and a new one is proposed
+	CHECK(window.CurrentDocument().TemplateName() == "tpl/cell.inc");
+	CHECK(window.NewTemplate() == "tpl/cell-2");
 	auto expected{cellTemplate};
 	expected.replace(expected.find("0 0 0"), 5, "0 0 7");
 	CHECK(window.CurrentDocument().NodeBytes(window.CurrentDocument().Nodes().back()) == expected);
@@ -871,6 +873,7 @@ TEST_CASE("a template is written as a script in its own file, saved as a new one
 	CHECK(window.NewTemplateFault() == "");
 	window.PointTemplateUses();
 	CHECK_FALSE(window.StatusIsError());
+	CHECK(window.CurrentDocument().TemplateName() == "tpl/crossing.inc");
 	auto uses{package_tool::FindUses(scenery, "tpl/cell.inc")};
 	auto const renamed{package_tool::FindUses(scenery, "tpl/crossing.inc")};
 	CHECK(renamed.size() == 2);
@@ -1311,4 +1314,217 @@ TEST_CASE("a folded list right ahead of another one is taken away whole") {
 	typed.Frames();
 	typed.Key(ImGuiKey_Delete);
 	CHECK(std::string{script.Current().Text()} == two.substr(0, fold) + two.substr(event));
+}
+
+namespace {
+
+void changeCell(TypedWindow &typed, std::string const &now) {
+	auto &script{typed.window.TextScript()};
+	REQUIRE(script.ReplaceFirst("memcell 0 0", now));
+	typed.Frames();
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	REQUIRE_FALSE(typed.window.StatusIsError());
+	typed.Frames();
+}
+
+ImGuiWindow *usesQuestion() {
+	auto *const question{ImGui::FindWindowByName("###uses")};
+	return question != nullptr && question->Active ? question : nullptr;
+}
+
+void press(TypedWindow &typed, ImGuiWindow &window, std::string const &label) {
+	ImGui::ActivateItemByID(window.GetID(("###" + label).c_str()));
+	typed.Frames();
+}
+
+} // namespace
+
+TEST_CASE("the question about the uses of a template comes after each save until something uses it, and tells the maps it failed for") {
+	ScriptScratch const folder{"asked"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "prefabs" / std::format("{:016x}.eu07", name));
+	typed.Frames();
+	changeCell(typed, "memcell 1 0");
+	REQUIRE(window.TemplateUsesAsked() == 2);
+	REQUIRE(usesQuestion() != nullptr);
+	press(typed, *usesQuestion(), "Nowhere for now");
+	CHECK(usesQuestion() == nullptr);
+	// saved again: the maps use the one before still
+	REQUIRE(window.TextScript().ReplaceFirst("memcell 1 0", "memcell 2 0"));
+	typed.Frames();
+	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
+	CHECK(window.CurrentDocument().TemplateName() == "tpl/cell.inc");
+	REQUIRE(window.TemplateUsesAsked() == 2);
+	// one of them can't be saved: it is told, and stays to be chosen
+	auto const broken{scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07"};
+	auto const bytes{bytesOf(broken)};
+	writeBytes(broken, "broken");
+	window.ChooseTemplateUse(0);
+	window.ChooseTemplateUse(1);
+	window.PointTemplateUses();
+	CHECK(window.StatusIsError());
+	CHECK(window.TemplateUsesAsked() == 1);
+	CHECK(window.CurrentDocument().TemplateName() == "tpl/cell-2.inc");
+	typed.Frames();
+	CHECK(usesQuestion() != nullptr);
+	writeBytes(broken, bytes);
+	window.PointTemplateUses();
+	CHECK_FALSE(window.StatusIsError());
+	CHECK(window.TemplateUsesAsked() == 0);
+	CHECK(package_tool::FindUses(scenery, "tpl/cell.inc").empty());
+	CHECK(package_tool::FindUses(scenery, "tpl/cell-2.inc").size() == 4);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("another file waits for the answer about the uses of the template saved on the way to it") {
+	ScriptScratch const folder{"waiting"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	auto const other{scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07"};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(scenery / "source" / "prefabs" / std::format("{:016x}.eu07", name));
+	typed.Frames();
+	REQUIRE(window.TextScript().ReplaceFirst("memcell 0 0", "memcell 1 0"));
+	typed.Frames();
+	window.RequestOpen(other);
+	typed.Frames();
+	auto *const question{ImGui::FindWindowByName("###notsaved")};
+	REQUIRE(question != nullptr);
+	press(typed, *question, "Save");
+	typed.Frames();
+	REQUIRE(usesQuestion() != nullptr);
+	CHECK(window.CurrentDocument().Kind() == package_tool::FileKind::prefab);
+	CHECK(window.NewTemplateFault() == "");
+	press(typed, *usesQuestion(), "Nowhere for now");
+	typed.Frames();
+	CHECK(window.CurrentDocument().Path() == other);
+	CHECK(usesQuestion() == nullptr);
+	CHECK(window.NewTemplateFault() != "");
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("two templates changed in one map before a save have two names, and an undone one frees its name") {
+	ScriptScratch const folder{"twonames"};
+	auto const scenery{folder.path / "scenery"};
+	writeTemplateMaps(scenery);
+	auto const path{scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07"};
+	package_tool::Document document;
+	REQUIRE(document.Open(path) == "");
+	auto const definition{[&document, &scenery](std::string const &place) {
+		auto body{world_source_prefab_records::BodyOf(*document.Prefabs().Template("tpl/cell.inc").definition)};
+		body.parameters.front().fallback = place;
+		std::uint64_t name{0};
+		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
+		return name;
+	}};
+	auto const first{definition("one")};
+	auto const second{definition("two")};
+	REQUIRE(first != second);
+	auto const nameFor{[&document, &scenery](std::uint64_t const name) { return package_tool::ProposedTemplateName(scenery, document.TakenTemplateNames(), "tpl/cell.inc", name); }};
+	CHECK(nameFor(first) == "tpl/cell-2.inc");
+	REQUIRE(document.RepointInstance(0, first, "tpl/cell-2.inc") == "");
+	CHECK(nameFor(second) == "tpl/cell-3.inc");
+	// one name for both would give both the first
+	CHECK(document.RepointInstance(1, second, "tpl/cell-2.inc") != "");
+	REQUIRE(document.RepointInstance(1, second, "tpl/cell-3.inc") == "");
+	REQUIRE(document.Save() == "");
+	REQUIRE(document.Prefabs().Instances().size() == 2);
+	CHECK(document.Prefabs().Template("tpl/cell-2.inc").name == first);
+	CHECK(document.Prefabs().Template("tpl/cell-3.inc").name == second);
+
+	package_tool::Document other;
+	REQUIRE(other.Open(scenery / "source" / "two.0a0b0c0d.eu07" / "package.eu07") == "");
+	REQUIRE(other.RepointInstance(0, first, "tpl/cell-9.inc") == "");
+	other.Revert();
+	CHECK_FALSE(world_source_prefab::Noted("tpl/cell-9.inc").has_value());
+	REQUIRE(other.RepointInstance(0, second, "tpl/cell-9.inc") == "");
+	CHECK(other.Prefabs().Template("tpl/cell-9.inc").name == second);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a template which includes another one is saved again after maps were pointed to it") {
+	ScriptScratch const folder{"nested"};
+	auto const scenery{folder.path / "scenery"};
+	auto const inner{writeTemplateMaps(scenery)};
+	world_source_prefab::Definition outer;
+	REQUIRE(world_source_prefab::MakeDefinition("include tpl/cell.inc (p1) x end\nevent (p1)_o logvalues 0 (p1) endevent\n", [](std::string const &file) -> std::optional<std::uint64_t> {
+		world_source_prefab::Definition definition;
+		if (file != "tpl/cell.inc" || false == world_source_prefab::MakeDefinition(cellTemplate, nullptr, definition).empty())
+			return std::nullopt;
+		return world_source_prefab::Name(definition);
+	}, outer).empty());
+	REQUIRE(outer.nested.size() == 1);
+	CHECK(outer.nested.front().definition == inner);
+	auto const path{scenery / "source" / "prefabs" / std::format("{:016x}.eu07", world_source_prefab::Name(outer))};
+	writeBytes(path, world_source_prefab::Pack(outer));
+	package_tool::Document document;
+	REQUIRE(document.Open(path) == "");
+	REQUIRE(document.ReadOnly() == "");
+	auto text{document.ScriptText()};
+	text.replace(text.find("logvalues 0"), 11, "logvalues 1");
+	REQUIRE(document.EditScript(text) == "");
+	REQUIRE(document.Save() == "");
+	// other packages opened on the way forget what was noted
+	static_cast<void>(package_tool::RepointUses("tpl/none.inc", "tpl/none-2.inc", 1, {scenery / "source" / "one.0a0b0c0d.eu07"}));
+	text.replace(text.find("logvalues 1"), 11, "logvalues 2");
+	REQUIRE(document.EditScript(text) == "");
+	CHECK(document.Save() == "");
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("the maps asked about are those of the definition edited, and the older ones are told") {
+	ScriptScratch const folder{"packageuses"};
+	auto const scenery{folder.path / "scenery"};
+	auto const name{writeTemplateMaps(scenery)};
+	auto uses{package_tool::FindPackageUses(scenery, "TPL/cell.inc", name)};
+	REQUIRE(uses.size() == 2);
+	CHECK(uses[0].package.filename() == "one.0a0b0c0d.eu07");
+	CHECK(uses[0].uses == 2);
+	CHECK(uses[0].others == 0);
+	CHECK(uses[0].older);
+	// another definition of the name
+	uses = package_tool::FindPackageUses(scenery, "tpl/cell.inc", name + 1);
+	REQUIRE(uses.size() == 2);
+	CHECK(uses[0].uses == 0);
+	CHECK(uses[0].others == 2);
+	package_tool::Document document;
+	REQUIRE(document.Open(scenery / "source" / "one.0a0b0c0d.eu07" / "package.eu07") == "");
+	REQUIRE(document.SaveNewest() == "");
+	uses = package_tool::FindPackageUses(scenery, "tpl/cell.inc", name);
+	REQUIRE(uses.size() == 2);
+	CHECK_FALSE(uses[0].older);
+	CHECK(uses[1].older);
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a name in the script of an object is gone to and its uses are found, as in the script of the file") {
+	ScriptScratch const folder{"objectnames"};
+	auto const path{writeRegions(folder.path, "event a multiple 0 none b endevent\nevent b multiple 0 none a endevent\n")};
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path / "package.eu07");
+	window.ShowRecords(true);
+	typed.Frames();
+	auto &view{window.Records()};
+	view.Select(window.CurrentDocument(), "a");
+	view.ShowAsScript(true);
+	typed.Frames();
+	auto &script{view.ObjectScript()};
+	script.PlaceCursor("none b");
+	typed.Frames();
+	script.ShowUses();
+	typed.Frames();
+	window.WaitForNames();
+	typed.Frames();
+	CHECK(script.UsesOf() == "b");
+	REQUIRE(script.Uses().size() == 1);
+	CHECK(script.Uses().front().text.find(" a") != std::string::npos);
+	script.GoToDefinition();
+	typed.Frames();
+	auto const &whole{window.TextScript()};
+	CHECK(whole.Current().LineOf(whole.Cursor()) == whole.Current().LineOf(whole.Current().Text().find("event b")));
 }

@@ -180,6 +180,7 @@ private:
 	// the name whose uses are shown, empty for none; those of the script first, with their places in it
 	std::string m_usesOf;
 	std::vector<std::size_t> m_ownUses;
+	std::uint64_t m_usesAt{0};
 	std::vector<NameUse> m_uses;
 	bool m_usesFound{false};
 

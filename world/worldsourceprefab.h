@@ -202,6 +202,8 @@ std::vector<Piece> Pieces(std::string_view text);
 // (ReadNoted()). Note: a record read; Forget: all of them, as a new load starts
 void Note(std::string const &file, std::uint64_t definition);
 void Forget();
+// takes back a definition noted for the file (an edit undone)
+void Unnote(std::string const &file, std::uint64_t definition);
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
 // the name a template is noted by: its file as a directive names it, in lower case, with / between its folders

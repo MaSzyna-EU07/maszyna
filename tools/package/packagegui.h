@@ -9,9 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,6 +104,7 @@ public:
 	std::size_t TemplateUsesAsked() const { return m_templateUses.size(); }
 	void ChooseTemplateUse(std::size_t place) { m_templateUses[place].chosen = true; }
 	void NameNewTemplate(std::string_view name) { m_newTemplate = name; }
+	std::string const &NewTemplate() const { return m_newTemplate; }
 	std::string NewTemplateFault() const;
 	void PointTemplateUses();
 	std::vector<std::string> const &ToPutRight() const { return m_toPutRight; }
@@ -142,6 +145,11 @@ private:
 	void drawFormatQuestion();
 	// another view, once the changes of the one shown are applied or dropped
 	void requestView(View view);
+	// goes on at once, or after the question about the forms not applied
+	void leaveForms(std::function<void()> go);
+	// the scripts of the window: its own, and those in place of the forms
+	std::array<ScriptView *, 4> scripts();
+	void usesAnswered();
 	void drawLeaveQuestion();
 	// what the save changed on the way to the records, once after it
 	void drawSaveNotes();
@@ -247,15 +255,25 @@ private:
 	bool m_findingUses{false};
 	// the line to go to in the file asked for, once it is open
 	std::size_t m_openLine{0};
+	std::filesystem::path m_openFile;
+	// the script which asked about a name last
+	ScriptView *m_asking{&m_scriptView};
 	bool m_askErrors{false};
 	// the packages which use the template a definition was edited of, how many times, and whether they are to use the new one
 	struct TemplateUses {
 		std::filesystem::path package;
 		std::size_t uses{0};
+		// of an older version of the format, which a save changes
+		bool older{false};
 		bool chosen{false};
 	};
 	std::vector<TemplateUses> m_templateUses;
 	std::vector<ScenarioUse> m_scenarioUses;
+	// how many packages have another definition of the name, and why some of those chosen couldn't take the new one
+	std::size_t m_otherUses{0};
+	std::vector<std::string> m_usesFailures;
+	// the window closes, or the file waiting opens, once the question is answered
+	bool m_goOnAfterUses{false};
 	// the name the new template is to be used by, and those there are
 	std::string m_newTemplate;
 	TemplateNames m_templateNames;
@@ -272,6 +290,8 @@ private:
 	bool m_askFormat{false};
 	bool m_formatAccepted{false};
 	bool m_showNotes{false};
+	// what the last save told of, of the file open or of the maps pointed to a new template
+	Document::SaveNotes m_saveNotes;
 	LeaveQuestion m_leave;
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;

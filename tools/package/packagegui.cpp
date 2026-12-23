@@ -230,11 +230,23 @@ void Window::Open(std::filesystem::path const &path) {
 	Document next;
 	// what is made of the file as it opens is in the language shown
 	ShowPolish(m_look.Polish());
+	// the names of the one open aren't read on meanwhile: what the thread reads would be noted among the templates of the next
+	m_names.Forget();
+	m_uses.Forget();
+	m_findingUses = false;
+	m_namesOf = {};
 	if (auto const failure{next.Open(path)}; false == failure.empty()) {
 		setStatus(failure, true);
+		readNames();
 		return;
 	}
 	m_document = std::move(next);
+	// a question about the template of the file before isn't one of this
+	m_askUses = false;
+	m_goOnAfterUses = false;
+	m_templateUses.clear();
+	m_scenarioUses.clear();
+	m_usesFailures.clear();
 	m_opened = true;
 	m_editing = false;
 	m_view = View::text;
@@ -266,12 +278,15 @@ void Window::Open(std::filesystem::path const &path) {
 }
 
 void Window::requestView(View const view) {
-	if (view == m_view || false == editorDone())
-		return;
+	if (view != m_view && editorDone())
+		leaveForms([this, view]() { showView(view); });
+}
+
+void Window::leaveForms(std::function<void()> go) {
 	if (pendingView().empty())
-		showView(view);
+		go();
 	else
-		m_leave.Ask([this, view]() { showView(view); }, false == m_prefabView.TemplateEdited());
+		m_leave.Ask(std::move(go), false == m_prefabView.TemplateEdited());
 }
 
 void Window::drawLeaveQuestion() {
@@ -306,8 +321,6 @@ void Window::ShowScript() {
 }
 
 void Window::TakeAndSave() {
-	if (m_scriptView.TakeChanged())
-		m_scriptChanged = std::chrono::steady_clock::now();
 	save();
 }
 
@@ -373,24 +386,32 @@ void Window::readNames() {
 	if (of == m_namesOf)
 		return;
 	m_namesOf = of;
-	m_scriptView.SetNames(nullptr);
 	m_names.Forget();
 	if (false == of.second.empty())
 		m_names.Begin([of](std::stop_token const &stop) { return ReadSceneryNames(of.first, of.second, stop); });
 }
 
 // what the threads have found, and what the script asks for
+std::array<ScriptView *, 4> Window::scripts() {
+	return {&m_scriptView, &m_recordView.ObjectScript(), &m_eventView.Form().ObjectScript(), &m_prefabView.TemplateScript()};
+}
+
 void Window::followScript() {
-	if (auto names{m_names.Result()}; names != m_scriptView.Names())
-		m_scriptView.SetNames(std::move(names));
+	auto const names{m_names.Result()};
+	for (auto *const script : scripts()) {
+		if (names != script->Names())
+			script->SetNames(names);
+		if (auto const asked{script->TakeAsked()}; asked.has_value()) {
+			m_asking = script;
+			answerScript(*asked);
+		}
+	}
 	if (auto const found{m_uses.Result()}; m_findingUses && found != nullptr) {
 		m_findingUses = false;
 		auto uses{m_packageUses};
 		uses.insert(uses.end(), found->begin(), found->end());
-		m_scriptView.SetUses(std::move(uses));
+		m_asking->SetUses(std::move(uses));
 	}
-	if (auto const asked{m_scriptView.TakeAsked()}; asked.has_value())
-		answerScript(*asked);
 }
 
 void Window::WaitForNames() {
@@ -410,7 +431,14 @@ void Window::answerScript(ScriptView::Asked const &asked) {
 	auto const named{std::ranges::find_if(records, [&name](RecordEntry const &entry) { return world_source_record::Lowered(entry.name) == name; })};
 	if (asked.what == definition) {
 		if (named != records.end()) {
-			showInScript(static_cast<std::size_t>(named - records.begin()));
+			auto const record{static_cast<std::size_t>(named - records.begin())};
+			if (m_asking == &m_scriptView)
+				showInScript(record);
+			else if (editorDone())
+				leaveForms([this, record]() {
+					showView(View::script);
+					showInScript(record);
+				});
 			return;
 		}
 		auto const *const known{m_names.Result() == nullptr ? nullptr : m_names.Result()->Find(name)};
@@ -447,6 +475,7 @@ void Window::openAt(std::string const &file, std::size_t const line) {
 		return;
 	}
 	m_openLine = line;
+	m_openFile = path;
 	RequestOpen(path);
 }
 
@@ -524,8 +553,8 @@ void Window::drawScript(Area const &area) {
 		kind = "Script: this is how you write it, the file keeps objects";
 	else if (holdsEvents(m_document))
 		kind = "Script of a part of the map";
-	followScript();
-	if (m_openLine > 0)
+	// the file may wait for an answer about the one open
+	if (m_openLine > 0 && m_document.Path() == m_openFile)
 		m_scriptView.GoToLine(std::exchange(m_openLine, 0));
 	// a fragment the document can't take an edit of makes the whole script one to read, and says why
 	auto const readOnly{m_scriptRegion.has_value() ? m_document.RegionReadOnly(*m_scriptRegion) : std::string{}};
@@ -550,23 +579,26 @@ void Window::askWhereUsed() {
 	m_templateUses.clear();
 	m_scenarioUses.clear();
 	m_templateNames.clear();
+	m_usesFailures.clear();
+	m_otherUses = 0;
 	if (auto const &stored{m_document.Stored()}; stored.has_value() && false == stored->file.empty()) {
-		auto const name{world_source_record::Lowered(stored->file)};
-		for (auto const &use : FindUses(m_document.SceneryFolder(), stored->file)) {
-			if (world_source_record::Lowered(use.file) != name)
-				continue;
-			if (m_templateUses.empty() || m_templateUses.back().package != use.package)
-				m_templateUses.emplace_back(use.package, 0, false);
-			++m_templateUses.back().uses;
+		for (auto const &use : FindPackageUses(m_document.SceneryFolder(), stored->file, stored->before)) {
+			if (use.uses > 0)
+				m_templateUses.emplace_back(use.package, use.uses, use.older, false);
+			else
+				++m_otherUses;
 		}
 		m_scenarioUses = FindScenarioUses(m_document.SceneryFolder(), stored->file);
-		m_templateNames = ReadTemplateNames(m_document.SceneryFolder());
+		m_templateNames = m_document.TakenTemplateNames();
+		m_newTemplate = TemplateTitle(ProposedTemplateName(m_document.SceneryFolder(), m_templateNames, stored->file, stored->definition));
 	}
 	m_askUses = false == m_templateUses.empty() || false == m_scenarioUses.empty();
 	setStatus(m_askUses ? "Saved as a new template." : "Saved as a new template. Nothing in this folder uses the one before.", false);
 }
 
 std::string Window::NewTemplateFault() const {
+	if (false == m_document.Stored().has_value())
+		return "a template needs a name";
 	return TemplateNameFault(m_document.SceneryFolder(), m_templateNames, TemplateFile(m_newTemplate), m_document.Stored()->definition);
 }
 
@@ -578,15 +610,32 @@ void Window::PointTemplateUses() {
 		if (use.chosen)
 			packages.push_back(use.package);
 	}
-	auto const &stored{*m_document.Stored()};
+	// the threads read packages too, whose templates would be noted among those of the package saved
+	m_names.Wait();
+	m_uses.Wait();
+	auto const stored{*m_document.Stored()};
 	auto const result{RepointUses(stored.file, TemplateFile(m_newTemplate), stored.definition, packages)};
-	m_document.NameTemplate(TemplateFile(m_newTemplate));
-	m_scriptName = m_newTemplate;
-	m_templateUses.clear();
+	m_saveNotes.Add(result.notes);
+	m_usesFailures = result.failures;
+	// the maps it failed for stay to be chosen again; the others are done with
+	std::erase_if(m_templateUses, [&packages, &result](TemplateUses const &use) { return std::ranges::find(packages, use.package) != packages.end() && std::ranges::find(result.failed, use.package) == result.failed.end(); });
+	if (result.packages > 0) {
+		m_document.NameTemplate(TemplateFile(m_newTemplate));
+		m_scriptName = m_newTemplate;
+	}
 	if (false == result.failures.empty())
 		setStatus(std::format("Not everywhere: {}", result.failures.front()), true);
 	else
 		setStatus(std::format("The new template is used in {} places of {} maps. The files as they were are kept beside them (.backup).", result.instances, result.packages), false);
+}
+
+void Window::usesAnswered() {
+	m_templateUses.clear();
+	m_scenarioUses.clear();
+	m_usesFailures.clear();
+	m_showNotes = m_showNotes || false == m_saveNotes.Empty();
+	if (std::exchange(m_goOnAfterUses, false))
+		answerQuestion(true);
 }
 
 void Window::drawUsesQuestion() {
@@ -596,6 +645,8 @@ void Window::drawUsesQuestion() {
 	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 	ImGui::TextUnformatted(Text("It is saved as a new template beside the one before, and nothing uses it yet."));
+	for (auto const &failure : m_usesFailures)
+		Wrapped(ErrorColour(), Message(failure));
 	ImGui::Spacing();
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(Text("Its name"));
@@ -609,9 +660,14 @@ void Window::drawUsesQuestion() {
 	for (std::size_t place = 0; place < m_templateUses.size(); ++place) {
 		auto &use{m_templateUses[place]};
 		ImGui::PushID(static_cast<int>(place));
-		ImGui::Checkbox(Format("{}, uses: {}", PathText(use.package.filename()), use.uses).c_str(), &use.chosen);
+		auto const label{Format("{}, uses: {}", PathText(use.package.filename()), use.uses)};
+		ImGui::Checkbox(use.older ? std::format("{} ({})", label, Text("older format")).c_str() : label.c_str(), &use.chosen);
 		ImGui::PopID();
 	}
+	if (std::ranges::any_of(m_templateUses, [](TemplateUses const &use) { return use.older && use.chosen; }))
+		Wrapped(WarningColour(), Text("A map of an older format is saved whole in the newest one. Older versions of the game won't read it."));
+	if (m_otherUses > 0)
+		ImGui::TextDisabled("%s", Format("Maps with another template of this name, which stay as they are: {}", m_otherUses).c_str());
 	if (false == m_scenarioUses.empty()) {
 		// they go on using the one before, whatever is chosen
 		ImGui::BeginDisabled();
@@ -627,15 +683,20 @@ void Window::drawUsesQuestion() {
 	ImGui::Spacing();
 	auto const any{fault.empty() && std::ranges::any_of(m_templateUses, &TemplateUses::chosen)};
 	ImGui::BeginDisabled(false == any);
+	auto answered{false};
 	if (MainButton("Use it there", any)) {
 		PointTemplateUses();
-		ImGui::CloseCurrentPopup();
+		answered = m_usesFailures.empty();
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
-	if (PlainButton("Nowhere for now"))
+	if (PlainButton(m_usesFailures.empty() ? "Nowhere for now" : "Leave the others"))
+		answered = true;
+	if (answered)
 		ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
+	if (answered)
+		usesAnswered();
 }
 
 void Window::showStatement(std::string const &words) {
@@ -1056,14 +1117,19 @@ void Window::saveNewest() {
 		m_askFormat = true;
 		return;
 	}
+	// the threads read packages too, whose templates would be noted among those of this one while the save reads it again
+	m_names.Wait();
+	m_uses.Wait();
 	if (auto const failure{m_document.SaveNewest()}; false == failure.empty()) {
 		setStatus(std::format("Not saved: {}", failure), true);
 		return;
 	}
 	savedAnew();
+	m_saveNotes = m_document.Notes();
 	if (m_opened && m_document.Kind() == FileKind::prefab)
 		askWhereUsed();
-	m_showNotes = m_opened && false == m_document.Notes().Empty();
+	// with those of the maps, once it is answered what is to use the template
+	m_showNotes = m_opened && false == m_askUses && false == m_saveNotes.Empty();
 }
 
 void Window::exportText() {
@@ -1173,6 +1239,7 @@ void Window::Draw() {
 	ImGui::PopStyleVar(2);
 	ImGui::PopStyleColor();
 	shortcuts();
+	followScript();
 	auto const gap{Scaled(10.f)};
 	auto const capsuleHeight{Scaled(44.f)};
 	auto const statusHeight{RowHeight()};
@@ -1619,7 +1686,11 @@ void Window::drawCloseQuestion() {
 	ImGui::Spacing();
 	if (MainButton("Save", true)) {
 		save();
-		answerQuestion(false == m_document.Dirty() && pendingView().empty());
+		// a template saved: first what is to use it, which the other file would leave unasked
+		if (auto const saved{false == Changed()}; saved && m_askUses)
+			m_goOnAfterUses = true;
+		else
+			answerQuestion(saved);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
@@ -1674,7 +1745,7 @@ void Window::drawSaveNotes() {
 			Wrapped(QuietColour(), Message(IsDataUtf8(note) ? note : Cp1250ToUtf8(note)));
 		ImGui::EndChild();
 	}};
-	auto const &[passed, readOtherwise, texts]{m_document.Notes()};
+	auto const &[passed, readOtherwise, texts]{m_saveNotes};
 	if (false == passed.empty()) {
 		Wrapped(WarningColour(), Format("Words the game doesn't use: {}. They stay in a comment at their object. Some may be misspelt.", passed.size()));
 		list("##passed", passed);

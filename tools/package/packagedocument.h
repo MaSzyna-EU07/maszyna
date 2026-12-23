@@ -120,16 +120,6 @@ std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
-// what RepointUses() did: how many uses in how many packages, and why some of them couldn't be
-struct RepointedUses {
-	std::size_t instances{0};
-	std::size_t packages{0};
-	std::vector<std::string> failures;
-};
-// the uses of the template (as they name it) in the packages of the folders pointed to the definition by its name, each package saved with its
-// backup as any save
-RepointedUses RepointUses(std::string_view file, std::string_view name, std::uint64_t definition, std::vector<std::filesystem::path> const &packages);
-
 // why a text file can't be made a stored one by itself, empty where it can: a scenario and a template are converted by the game with the
 // scenery they are of
 std::string ConversionRefusal(std::filesystem::path const &file);
@@ -184,6 +174,11 @@ public:
 		std::vector<std::string> texts;
 
 		bool Empty() const { return passed.empty() && readOtherwise.empty() && texts.empty(); }
+		void Add(SaveNotes const &other) {
+			passed.insert(passed.end(), other.passed.begin(), other.passed.end());
+			readOtherwise.insert(readOtherwise.end(), other.readOtherwise.begin(), other.readOtherwise.end());
+			texts.insert(texts.end(), other.texts.begin(), other.texts.end());
+		}
 	};
 	SaveNotes const &Notes() const { return m_notes; }
 	// whether the file is one of statements to write as a script: a .scn, .scm, .ctr or .inc, as text or stored (packagescript.h)
@@ -219,10 +214,18 @@ public:
 	struct StoredTemplate {
 		std::string file;
 		std::uint64_t definition{0};
+		// the definition its uses have: the one before the first edit which nothing uses yet
+		std::uint64_t before{0};
 	};
 	std::optional<StoredTemplate> const &Stored() const { return m_stored; }
-	// the name the definition stored is to be used by
-	void NameTemplate(std::string name) { m_templateName = std::move(name); }
+	// the definition stored is used by the name from now on: the next edit is one of it
+	void NameTemplate(std::string name) {
+		m_templateName = std::move(name);
+		if (m_stored.has_value())
+			m_stored->before = m_stored->definition;
+	}
+	// the names of the templates of the folder of the sceneries (ReadTemplateNames()), with those given here and not saved yet
+	TemplateNames TakenTemplateNames() const;
 	// a region file of the package as it is on the disk (world_source::ReadStoredRegion()); the reason why it can't be read otherwise
 	std::string StoredRegion(std::size_t region, world_source::StoredRegion &result) const;
 	// the header of the file, of the binary form
@@ -407,6 +410,8 @@ private:
 	// the name of the template of a definition stored, which no package has yet
 	std::string m_templateName;
 	std::optional<StoredTemplate> m_stored;
+	// the definitions the one open includes, noted again before one made of its edit
+	std::vector<world_source_prefab::Nested> m_nested;
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
 	std::filesystem::path m_folder;
@@ -461,5 +466,17 @@ private:
 	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
 	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
+
+// what RepointUses() did: how many uses in how many packages; which packages couldn't be, and why; what the saves told of the others
+struct RepointedUses {
+	std::size_t instances{0};
+	std::size_t packages{0};
+	std::vector<std::filesystem::path> failed;
+	std::vector<std::string> failures;
+	Document::SaveNotes notes;
+};
+// the uses of the template (as they name it) in the packages of the folders pointed to the definition by its name, each package saved with its
+// backup as any save
+RepointedUses RepointUses(std::string_view file, std::string_view name, std::uint64_t definition, std::vector<std::filesystem::path> const &packages);
 
 } // namespace package_tool

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -108,7 +109,7 @@ public:
 	void Begin(std::function<Result_(std::stop_token const &)> read) {
 		Forget();
 		m_thread = std::jthread{[this, read = std::move(read)](std::stop_token const &stop) {
-			auto result{std::make_shared<Result_ const>(read(stop))};
+			auto result{attempted(read, stop)};
 			if (stop.stop_requested())
 				return;
 			std::scoped_lock const lock{m_mutex};
@@ -135,6 +136,16 @@ public:
 	}
 
 private:
+	// an exception would end the program, with what isn't saved in the window: nothing is read then
+	static std::shared_ptr<Result_ const> attempted(std::function<Result_(std::stop_token const &)> const &read, std::stop_token const &stop) {
+		try {
+			return std::make_shared<Result_ const>(read(stop));
+		}
+		catch (std::exception const &) {
+			return std::make_shared<Result_ const>();
+		}
+	}
+
 	mutable std::mutex m_mutex;
 	std::shared_ptr<Result_ const> m_result;
 	std::jthread m_thread;

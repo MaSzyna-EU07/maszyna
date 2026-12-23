@@ -33320,4 +33320,20 @@ msgctxt "eu07-package"
 msgid "the text typed in the script can't be taken"
 msgstr "tekstu wpisanego w skrypcie nie da się przyjąć"
 
+msgctxt "eu07-package"
+msgid "A map of an older format is saved whole in the newest one. Older versions of the game won't read it."
+msgstr "Mapa w starszym formacie zapisze się cała w najnowszym. Starsze wersje gry jej nie odczytają."
+
+msgctxt "eu07-package"
+msgid "Leave the others"
+msgstr "Zostaw pozostałe"
+
+msgctxt "eu07-package"
+msgid "Maps with another template of this name, which stay as they are: {}"
+msgstr "Mapy z innym szablonem o tej nazwie, które zostają bez zmian: {}"
+
+msgctxt "eu07-package"
+msgid "older format"
+msgstr "starszy format"
+
 # eu07-package: end

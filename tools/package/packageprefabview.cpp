@@ -281,6 +281,9 @@ std::string PrefabView::Unsaved(Document const &document) const {
 	if (false == TemplateEdited())
 		return text;
 	text += std::format("// {}\n", document.ShownName(m_template));
+	// what is typed in its script and not made of it yet
+	if (m_scriptChanged.has_value() || false == m_scriptFailure.empty())
+		return text + m_script.Written();
 	for (auto const &declaration : m_body->parameters)
 		text += std::format("// (p{}) {} {}\n", declaration.number, declaration.name, declaration.fallback.value_or(std::string{}));
 	return text + world_source_prefab_records::TemplateBytes(*m_body);
@@ -434,7 +437,7 @@ std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
-	m_templateNames = ReadTemplateNames(document.SceneryFolder());
+	m_templateNames = document.TakenTemplateNames();
 	m_savedName = TemplateTitle(ProposedTemplateName(document.SceneryFolder(), m_templateNames, m_template, name));
 	// what is edited from now on is a change of the one saved
 	m_originalBody = *m_body;

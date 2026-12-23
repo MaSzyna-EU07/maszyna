@@ -721,6 +721,16 @@ void Note(std::string const &file, std::uint64_t const definition) {
 		definitions.push_back(definition);
 }
 
+void Unnote(std::string const &file, std::uint64_t const definition) {
+	std::scoped_lock const lock{noted_lock()};
+	auto const found{noted().definitions.find(noted_name(file))};
+	if (found == noted().definitions.end())
+		return;
+	std::erase(found->second, definition);
+	if (found->second.empty())
+		noted().definitions.erase(found);
+}
+
 void Forget() {
 	std::scoped_lock const lock{noted_lock()};
 	noted() = {};

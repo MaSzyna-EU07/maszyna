@@ -699,7 +699,8 @@ void Document::openPrefab(std::string const &bytes) {
 	m_declared = std::move(body.parameters);
 	m_definitionPieces = std::move(body.pieces);
 	// the templates it includes, for the definition made of an edit
-	for (auto const &nested : definition.nested)
+	m_nested = definition.nested;
+	for (auto const &nested : m_nested)
 		world_source_prefab::Note(nested.file, nested.definition);
 	if (SceneryFolder().empty())
 		m_readOnly = "the definition isn't in the store of the prefabs of a folder of sceneries, which an edited one is written into";
@@ -945,6 +946,9 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 }
 
 void Document::Revert() {
+	for (auto const &[file, definition] : m_repointed)
+		world_source_prefab::Unnote(file, definition);
+	m_repointed.clear();
 	m_runEdits.clear();
 	m_pieceEdits.clear();
 	m_events.reset();
@@ -1294,11 +1298,19 @@ std::string Document::saveDefinition() {
 	if (auto const failure{BodyOfText(*m_fileEdit, m_declared, body)}; false == failure.empty())
 		return std::format("no definition can be made of it: {}", failure);
 	auto const file{TemplateName()};
+	// the templates it includes, whatever was opened and forgotten meanwhile
+	for (auto const &nested : m_nested)
+		world_source_prefab::Note(nested.file, nested.definition);
 	std::uint64_t name{0};
 	if (auto failure{StoreDefinition(SceneryFolder(), body, name)}; false == failure.empty())
 		return failure;
-	m_stored = StoredTemplate{file, name};
-	m_templateName = file.empty() ? std::string{} : ProposedTemplateName(SceneryFolder(), ReadTemplateNames(SceneryFolder()), file, name);
+	// it goes by the name of the one before until something uses it by its own (NameTemplate()); so what uses the one before is asked
+	// about after each save until then
+	std::uint64_t opened{0};
+	auto const stem{PathText(m_path.stem())};
+	std::from_chars(stem.data(), stem.data() + stem.size(), opened, 16);
+	m_stored = StoredTemplate{file, name, m_stored.has_value() ? m_stored->before : opened};
+	m_templateName = file;
 	m_path = m_path.parent_path() / std::format("{:016x}.eu07", name);
 	return {};
 }
@@ -1309,23 +1321,24 @@ RepointedUses RepointUses(std::string_view const file, std::string_view const na
 	for (auto const &folder : packages) {
 		Document document;
 		auto failure{document.Open(folder / "package.eu07")};
-		std::size_t pointed{0};
+		std::vector<std::size_t> uses;
 		if (failure.empty()) {
-			// an instance pointed elsewhere keeps its place among them
-			for (std::size_t instance = 0; failure.empty() && instance < document.Prefabs().Instances().size(); ++instance) {
-				if (world_source_record::Lowered(document.Prefabs().Instances()[instance].file) != wanted)
-					continue;
-				failure = document.RepointInstance(instance, definition, name);
-				++pointed;
+			auto const &instances{document.Prefabs().Instances()};
+			for (std::size_t instance = 0; instance < instances.size(); ++instance) {
+				if (world_source_record::Lowered(instances[instance].file) == wanted)
+					uses.push_back(instance);
 			}
+			failure = document.RepointInstances(uses, definition, name);
 		}
 		if (failure.empty())
 			failure = document.Save();
 		if (false == failure.empty()) {
 			result.failures.push_back(std::format("{}: {}", PathText(folder.filename()), failure));
+			result.failed.push_back(folder);
 			continue;
 		}
-		result.instances += pointed;
+		result.notes.Add(document.Notes());
+		result.instances += uses.size();
 		++result.packages;
 	}
 	return result;
@@ -1603,6 +1616,13 @@ std::string Document::SceneryFile() const {
 	std::ranges::replace(file, '\\', '/');
 	auto const root{file.find('/')};
 	return world_source_record::Lowered(file.substr(0, root)) == "scenery" ? shown(file.substr(root + 1)) : shown(file);
+}
+
+TemplateNames Document::TakenTemplateNames() const {
+	auto names{ReadTemplateNames(SceneryFolder())};
+	for (auto const &[file, definition] : m_repointed)
+		names[world_source_record::Lowered(file)].push_back(definition);
+	return names;
 }
 
 std::string Document::TemplateName() const {

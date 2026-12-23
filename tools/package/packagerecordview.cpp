@@ -1265,7 +1265,12 @@ bool RecordView::Pending() const {
 }
 
 std::string RecordView::Unsaved() const {
-	return Pending() ? world_source_record::Statement(m_edited) : std::string{};
+	if (false == Pending())
+		return {};
+	// what is typed in its script and not made of it yet
+	if (m_scriptChanged.has_value() || false == m_scriptFailure.empty())
+		return m_script.Written();
+	return world_source_record::Statement(m_edited);
 }
 
 void RecordView::BeginNew() {
