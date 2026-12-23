@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -145,6 +146,8 @@ void write_performance_log()
 	static int slow{0};
 	static int stalled{0};
 	static int frames{0};
+	// the frames by their time in whole milliseconds, for the share of the slow ones over a drive (the writes summed)
+	static std::map<int, int> bytime;
 	auto const now{std::chrono::steady_clock::now()};
 	auto const frame{std::chrono::duration<double, std::milli>(now - last).count()};
 	last = now;
@@ -152,12 +155,18 @@ void write_performance_log()
 	slow += (frame > 25.0 ? 1 : 0);
 	stalled += (frame > 50.0 ? 1 : 0);
 	++frames;
+	++bytime[static_cast<int>(frame)];
 	if (now < next)
 		return;
 	next = now + std::chrono::milliseconds(static_cast<long long>(Global.debug_perflog * 1000.f));
 	std::ofstream out{"perf.txt", started ? std::ios::app : std::ios::trunc};
 	started = true;
 	out << std::format("==== {:.1f} s, {} frames, the longest {:.1f} ms, {} over 25 ms, {} over 50 ms\n", Timer::GetTime(), frames, longest, slow, stalled);
+	out << "frames by their time [ms: frames]:";
+	for (auto const &[milliseconds, count] : bytime)
+		out << std::format(" {}:{}", milliseconds, count);
+	out << "\n";
+	bytime.clear();
 	longest = 0.0;
 	slow = 0;
 	stalled = 0;
