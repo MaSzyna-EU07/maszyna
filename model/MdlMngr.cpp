@@ -114,9 +114,9 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
      && contains(Name, '/') ) {
         // pobieranie tekstur z katalogu, w którym jest model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
-        if( std::filesystem::path{ Name }.is_absolute() ) {
-            // a file named whole (eu07 -model): the textures of its own data first
-            Global.asCurrentTexturePath = model_view::TextureFolder( Name );
+        if( model_view::Opened( Name ) ) {
+            // the model opened from Explorer (eu07 -model), named whole: the textures of its own data first
+            Global.asCurrentTexturePath = model_view::TextureFolder( Global.model_view );
         }
         else {
             Global.asCurrentTexturePath += Name;

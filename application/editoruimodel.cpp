@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruimodel.h"
+#include "application/modelview.h"
 
 #include "application/editorprojection.h"
 
@@ -5444,7 +5445,7 @@ void eu07m_model_panel::showLook(TSubModel &Part, t3d_edit::Look const &Look, t3
 			{
 				name.erase(0, std::string_view{paths::models}.size());
 			}
-			Global.asCurrentTexturePath = std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
+			Global.asCurrentTexturePath = model_view::Opened(name) ? model_view::TextureFolder(Global.model_view) : std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
 		}
 	}
 	m_source->SetEditorLook(Part, Look, newmap);

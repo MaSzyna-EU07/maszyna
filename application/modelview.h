@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // eu07 -model <file>: a model opened from Explorer, shown alone in the editor, in an empty, lit scene
@@ -45,13 +46,20 @@ std::string GuessedSkin(std::filesystem::path const &Model);
 // the extension (.t3d, .e3d, .ng3d) of the file opened (Global.model_view), when Name (whole, without the extension) is that
 // model: it's loaded from that very file, not from another one beside it. empty for any other model
 std::string OpenedAs(std::string const &Name);
+// whether Name (whole, with the extension or without) is the model opened (Global.model_view)
+bool Opened(std::string const &Name);
 // the data the model shown lies in (DataRoot()), whose files are looked for before those of the game: the textures, the
 // materials and the files included; none but for eu07 -model, and with an empty Root
 void SetOwnData(std::filesystem::path const &Root);
-// its folder of textures, whole, with a / at the end; empty when there is none
-std::string const &OwnTextures();
+// what follows is the one place which says which whole paths come from the user, who opened the model, and not from the data: the
+// model itself (Opened()), and the paths a name found in the data (a texture, a material) has in the folders the model stands for,
+// that of its textures while it is loaded (Global.asCurrentTexturePath) and the textures of its data. only a relative Name which
+// stays in the data of the model, or in its folder when it lies in none, has any. none but for eu07 -model
+std::vector<std::string> OwnPaths(std::string const &Name);
+// the first of those there is with one of the extensions, as FileExists() gives it
+std::pair<std::string, std::string> OwnFile(std::string const &Name, std::vector<std::string> const &Extensions);
 // the file of the name (from the folder of the game) in that data, whole, when it is there; empty when it isn't. only of its
-// models, dynamic and textures: the settings and the rest are the game's own
+// models, dynamic and textures: the settings and the rest are the game's own, as is a name which leads out of the data
 std::string InOwnData(std::string const &Name);
 // the scenery the model is shown in, empty and lit at noon, written into Folder; false when it can't be
 bool WriteScenery(std::filesystem::path const &Folder, std::string const &Name);

@@ -10,6 +10,7 @@
 #include <format>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -132,6 +133,43 @@ TEST_CASE("the model opened is loaded from the file asked for, any other from wh
 	Global.model_view = before;
 }
 
+TEST_CASE("the textures of the model opened are found by their whole paths, a name in the data leads no further than its data")
+{
+	test::scratch_folder const folder{"model_view_paths"};
+	folder.write("dane/models/bud/dom.t3d", "x");
+	folder.write("dane/textures/bud/sciana.png", "x");
+	folder.write("dane/textures/dach.mat", "x");
+	folder.write("tajne.png", "x");
+	auto const model{Global.model_view};
+	auto const current{Global.asCurrentTexturePath};
+	Global.model_view = folder.path("dane/models/bud/dom.t3d");
+	model_view::SetOwnData(folder.root() / "dane");
+	// while the model is loaded its folder of textures is the current one, as TModelsManager::GetModel() sets it
+	Global.asCurrentTexturePath = model_view::TextureFolder(Global.model_view);
+	using found = std::pair<std::string, std::string>;
+	std::vector<std::string> const extensions{".mat", ".png"};
+	CHECK(model_view::OwnFile("sciana", extensions) == found{folder.path("dane/textures/bud/sciana"), ".png"});
+	CHECK(model_view::OwnFile("bud/sciana", extensions) == found{folder.path("dane/textures/bud/sciana"), ".png"});
+	CHECK(model_view::OwnFile("../dach", extensions).second == ".mat");
+	// the same files, and those beside the data, named by a .t3d or a .mat out of the data or whole: nothing of the user's
+	CHECK(model_view::OwnPaths(folder.path("dane/textures/bud/sciana")).empty());
+	CHECK(model_view::OwnPaths("C:/Windows/win").empty());
+	CHECK(model_view::OwnPaths("//eu07-unit-test.invalid/share/x").empty());
+	CHECK(model_view::OwnFile("../../../tajne", extensions).first.empty());
+	CHECK(model_view::OwnFile("..\\../.. /tajne", extensions).first.empty());
+	// another model loaded meanwhile has the textures of the game: only those of the data of the model shown are looked in first
+	Global.asCurrentTexturePath = "textures/bud/";
+	CHECK(model_view::OwnPaths("bud/sciana") == std::vector<std::string>{folder.path("dane/textures/bud/sciana")});
+	model_view::SetOwnData({});
+	// a model in no data: its own folder and nothing above it
+	Global.model_view = folder.path("dane/pobrane/dom.t3d");
+	Global.asCurrentTexturePath = model_view::TextureFolder(Global.model_view);
+	CHECK(model_view::OwnPaths("sciana") == std::vector<std::string>{folder.path("dane/pobrane/sciana")});
+	CHECK(model_view::OwnPaths("../textures/dach").empty());
+	Global.asCurrentTexturePath = current;
+	Global.model_view = model;
+}
+
 TEST_CASE("of the data of the model only its models, vehicles and textures are read, never its settings")
 {
 	test::scratch_folder const folder{"model_view_own"};
@@ -145,8 +183,10 @@ TEST_CASE("of the data of the model only its models, vehicles and textures are r
 	CHECK(model_view::InOwnData("models\\bud/okno.inc") == (folder.root() / "models/bud/okno.inc").generic_string());
 	CHECK(model_view::InOwnData("textures/bud/blok.mat") == (folder.root() / "textures/bud/blok.mat").generic_string());
 	CHECK(model_view::InOwnData("models/bud/brak.inc").empty());
+	CHECK(model_view::InOwnData("models/../eu07.ini").empty());
+	CHECK(model_view::InOwnData("models/../models/bud/okno.inc") == (folder.root() / "models/../models/bud/okno.inc").generic_string());
 	model_view::SetOwnData({});
-	CHECK(model_view::OwnTextures().empty());
+	CHECK(model_view::OwnPaths("bud/blok").empty());
 	CHECK(model_view::InOwnData("models/bud/okno.inc").empty());
 }
 

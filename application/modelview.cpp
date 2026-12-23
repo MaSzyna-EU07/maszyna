@@ -2,6 +2,7 @@
 #include "application/modelview.h"
 #include "model/defaultskin.h"
 #include "utilities/Globals.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -47,6 +48,37 @@ std::vector<std::string> fileNames(std::filesystem::path const &Folder)
 			names.push_back(std::move(name));
 	}
 	return names;
+}
+
+// the folder as text, with a / at the end
+std::string folderText(std::filesystem::path const &Folder)
+{
+	auto text{Folder.generic_string()};
+	if (false == text.empty() && text.back() != '/')
+		text += '/';
+	return text;
+}
+
+// whether the Name found in the data, looked for in the Folder (from the root of the data of the user), stays under that root:
+// relative, without a colon (a drive, a stream) and with no more steps up than the folders before them
+bool staysInside(std::string_view const Folder, std::string_view const Name)
+{
+	if (Name.empty() || Name.front() == '/' || Name.front() == '\\' || Name.find(':') != std::string_view::npos || Name.find('\0') != std::string_view::npos)
+		return false;
+	auto const path{std::string{Folder} + std::string{Name}};
+	int depth{0};
+	for (std::size_t start{0}; start < path.size();)
+	{
+		auto const end{std::min(path.find_first_of("/\\", start), path.size())};
+		auto const part{std::string_view{path}.substr(start, end - start)};
+		// Windows drops the dots and the spaces at the end of a name: ".. " is a step up there as well
+		if (part.find_first_not_of(". ") != std::string_view::npos)
+			++depth;
+		else if (std::ranges::count(part, '.') >= 2 && --depth < 0)
+			return false;
+		start = end + 1;
+	}
+	return true;
 }
 
 bool sameName(std::filesystem::path const &Folder, std::string_view const Name)
@@ -245,6 +277,11 @@ std::string OpenedAs(std::string const &Name)
 	return {};
 }
 
+bool Opened(std::string const &Name)
+{
+	return false == Global.model_view.empty() && (lowered(Name) == lowered(Global.model_view) || false == OpenedAs(Name).empty());
+}
+
 namespace
 {
 std::string &ownData()
@@ -261,23 +298,41 @@ std::string &ownTextures()
 
 void SetOwnData(std::filesystem::path const &Root)
 {
-	ownData() = Root.empty() ? std::string{} : Root.generic_string() + '/';
-	ownTextures() = Root.empty() ? std::string{} : (Root / "textures").generic_string() + '/';
+	ownData() = folderText(Root);
+	ownTextures() = Root.empty() ? std::string{} : folderText(Root / "textures");
 }
 
-std::string const &OwnTextures()
+std::vector<std::string> OwnPaths(std::string const &Name)
 {
-	return ownTextures();
+	std::vector<std::string> paths;
+	if (Global.model_view.empty())
+		return paths;
+	std::filesystem::path const model{Global.model_view};
+	auto const root{folderText(DataRoot(model).value_or(model.parent_path()))};
+	for (std::string const &folder : {Global.asCurrentTexturePath, ownTextures()})
+	{
+		// the folder of the textures is the game's own while anything but the model opened is loaded
+		if (folder.starts_with(root) && staysInside(std::string_view{folder}.substr(root.size()), Name))
+			paths.push_back(folder + Name);
+	}
+	return paths;
+}
+
+std::pair<std::string, std::string> OwnFile(std::string const &Name, std::vector<std::string> const &Extensions)
+{
+	return FileExists(OwnPaths(Name), Extensions);
 }
 
 std::string InOwnData(std::string const &Name)
 {
-	if (ownData().empty() || Name.empty() || std::filesystem::path{Name}.is_absolute())
+	if (ownData().empty() || false == staysInside({}, Name))
 		return {};
 	std::string file{Name};
 	std::ranges::replace(file, '\\', '/');
 	constexpr std::array<std::string_view, 3> folders{"models", "dynamic", "textures"};
-	if (auto const slash{file.find('/')}; slash == std::string::npos || std::ranges::find(folders, lowered(file.substr(0, slash))) == folders.end())
+	// where the name leads, its steps up taken
+	auto const led{std::filesystem::path{file}.lexically_normal().generic_string()};
+	if (auto const slash{led.find('/')}; slash == std::string::npos || std::ranges::find(folders, lowered(led.substr(0, slash))) == folders.end())
 		return {};
 	file.insert(0, ownData());
 	std::error_code error;

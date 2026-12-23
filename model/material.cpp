@@ -1111,9 +1111,8 @@ material_manager::find_in_databank( std::string const &Materialname ) const {
         Materialname,
         paths::textures + Materialname };
     // of a model opened by itself (eu07 -model), its own data first
-    if( auto const &own { model_view::OwnTextures() }; false == own.empty() ) {
-        filenames.insert( filenames.begin() + 1, own + Materialname );
-    }
+    auto const own { model_view::OwnPaths( Materialname ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_materialmappings.find( filename ) };
@@ -1130,13 +1129,13 @@ material_manager::find_in_databank( std::string const &Materialname ) const {
 std::pair<std::string, std::string>
 material_manager::find_on_disk( std::string const &Materialname ) {
 
-    auto const materialname { ToLower( Materialname ) };
-    std::vector<std::string> filenames { Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname };
-    // of a model opened by itself (eu07 -model), its own data first
-    if( auto const &own { model_view::OwnTextures() }; false == own.empty() ) {
-        filenames.insert( filenames.begin() + 1, own + materialname );
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( ToLower( Materialname ), { ".mat" } ) }; false == own.first.empty() ) {
+        return own;
     }
-    return FileExists(filenames, {".mat"});
+
+    auto const materialname { ToLower( Materialname ) };
+    return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
 }
 
 //---------------------------------------------------------------------------
