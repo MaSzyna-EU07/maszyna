@@ -12,9 +12,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/worldload.h"
+#include "world/worldloadlogic.h"
 
+#include "audio/sound.h"
 #include "scene/scenenodegroups.h"
 #include "simulation/simulationstateserializer.h"
+#include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
 
@@ -156,6 +159,10 @@ std::span<listed_reader const> readers() {
 	static std::array const listed{
 	    listed_reader{world_source_scenery::placement_tag, &readPlacement},
 	    listed_reader{world_source_scenery::model_tag, &readModel},
+	    listed_reader{world_source_events::event_tag, &world_load_logic::ReadEvent},
+	    listed_reader{world_source_events::memory_cell_tag, &world_load_logic::ReadMemoryCell},
+	    listed_reader{world_source_scenery::launcher_tag, &world_load_logic::ReadLauncher},
+	    listed_reader{world_source_scenery::sound_tag, &world_load_logic::ReadSound},
 	};
 	return listed;
 }
@@ -169,3 +176,25 @@ Reader ReaderOf(std::uint32_t const Tag) {
 }
 
 } // namespace world_load
+
+// the objects of the records of the logic (world/worldloadlogic.h), made and put into the simulation as their text is
+void world_load_logic::AddEvent(world_load::Context &Load, basic_event *Event) {
+	Load.serializer.add_event(Event);
+}
+
+void world_load_logic::AddMemoryCell(world_load::Context &Load, scene::node_data const &Node, MemCellWords const &Words, world_load::Origin const &Where) {
+	auto *cell{Load.serializer.make_memorycell(Node, Words, Load.scratchpad)};
+	Load.serializer.add_memorycell(cell, Where.Text(), {});
+}
+
+void world_load_logic::AddLauncher(world_load::Context &Load, scene::node_data const &Node, glm::dvec3 const &Place, launcher_words::Definition const &Definition,
+                                   world_load::Origin const &Where) {
+	auto *launcher{Load.serializer.make_eventlauncher(Node, Place, Definition, Load.scratchpad)};
+	Load.serializer.add_eventlauncher(launcher, Where.Text(), {});
+}
+
+void world_load_logic::AddSound(world_load::Context &Load, scene::node_data const &Node, glm::dvec3 const &Place, std::string const &File, world_load::Origin const &Where) {
+	auto *sound{Load.serializer.make_sound(Node, Place, Load.scratchpad)};
+	sound->LoadSingle(File);
+	Load.serializer.add_sound(sound, Where.Text());
+}

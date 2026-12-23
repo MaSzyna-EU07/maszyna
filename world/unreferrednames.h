@@ -1,0 +1,47 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <cstddef>
+#include <set>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "utilities/transparenthash.h"
+
+// the names of the model instances nothing refers to, which the source of the world format puts into the surroundings with their names
+// kept (unreferred_models() in simulation/simulationstateserializer.cpp): the words of the files of a scenario which may name them, and
+// what its Lua scripts may name them by
+namespace unreferred_names {
+
+// counts the words of the text which are among the names counted, in lower case as the parser reads a name. the words are split by the
+// separators of the parser and of the lists of names (spaces, ';', ',', '|'), the quotes and brackets around names, and by ':' and '='
+// which join a name to what follows it
+void CountWords(std::string_view Text, std::unordered_map<std::string_view, std::size_t> &Counts);
+
+// what Lua scripts may name a node by: their words, split as CountWords() splits them, and their string literals of two characters or
+// more, of which a name may be built
+class ScriptNames {
+public:
+	// adds the text of a script, in lower case
+	void Add(std::string_view Text);
+	// whether the scripts may name the node: its name is one of their words, or begins or ends with one of their literals
+	bool Name(std::string_view Name) const;
+
+private:
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> words;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> literals;
+	// the lengths of those literals
+	std::set<std::size_t> lengths;
+};
+
+} // namespace unreferred_names

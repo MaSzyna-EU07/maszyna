@@ -485,12 +485,14 @@ std::string Document::openBinary(std::string const &bytes) {
 		m_fileBytes = bytes;
 		m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
 		scenario_index::Index index;
-		if (auto const failure{scenario_index::Decode(bytes, index)}; false == failure.empty()) {
+		std::uint32_t layout{0};
+		if (auto const failure{scenario_index::Decode(bytes, index, &layout)}; false == failure.empty()) {
 			m_readOnly = std::format("the index can't be read: {}", failure);
 			return {};
 		}
 		m_bytes = scenario_index::Text(index);
-		if (scenario_index::Bytes(index) != bytes)
+		// one of an earlier layout is saved in the current one
+		if (layout == scenario_index::layoutVersion && scenario_index::Bytes(index) != bytes)
 			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
 	}

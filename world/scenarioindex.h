@@ -26,7 +26,7 @@ namespace scenario_index {
 // the version of the text form, which a starter reads (eu07 -scenario-index), and of the layout of the fields of the file of the binary
 // form, which is the file of the index (a file of the text form, written before, is read too)
 constexpr int formatVersion{1};
-constexpr std::uint32_t layoutVersion{1};
+constexpr std::uint32_t layoutVersion{2};
 
 // a vehicle of a trainset, as the launcher reads it (launcher/scenery_scanner.cpp)
 struct Vehicle {
@@ -81,6 +81,23 @@ struct FileContents {
 	std::vector<Mark> marks;
 };
 
+// the table a name of the logic is looked up in, as the events and the other nodes refer to it
+enum class NameKind : std::uint8_t { track, traction, memoryCell, model, sound, event, launcher };
+
+// a name of the logic of the scenario and the region of the statement that made what it names (world_logic_cache::statement_region()), 0
+// for a statement of the whole package. of a repeated name, the one which counts: the first in the order of the files, which the tables
+// of the simulation keep ('duplicate ... name' for the others)
+struct Name {
+	NameKind kind{NameKind::track};
+	std::string name;
+	std::uint64_t region{0};
+	// a model instance nothing refers to but the events whose effect is kept for a model not made (lights, visible, texture, a part
+	// turned or moved: simulation/keptmodels.h): the streaming may make it only around the camera, if it is a plain model
+	bool streamed{false};
+
+	bool operator==(Name const &) const = default;
+};
+
 struct Index {
 	// the scenario file, relative to the folder of the sceneries
 	std::string scenario;
@@ -94,6 +111,9 @@ struct Index {
 	// world/worldsource.h), relative to the folder of the sceneries: the stored files no index lists are read by no scenario
 	// (world_source_editor::UnreadStoredFiles()). none in an index written without the switch, or before the indexes listed them
 	std::optional<std::vector<std::string>> stored;
+	// the names of the logic by their kind and name, so that a load by regions finds the region of what an event names rather than
+	// binding the regions of a name ahead (layout 2). none in an index written by the editor, or before; not in the text a starter reads
+	std::vector<Name> names;
 
 	bool operator==(Index const &) const = default;
 };
@@ -120,9 +140,10 @@ std::string Text(Index const &index);
 std::string StarterText(Index const &index, FileReader const &read);
 std::string Parse(std::string_view text, Index &result, std::string *fields = nullptr);
 // the index as the file of the binary form holds it (world/worldsourcebinary.h, the kind ESIX), and back from the bytes of a file of either
-// form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused)
+// form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused); layoutRead: where asked, the
+// layout of the binary form read, 0 for the text form
 std::string Bytes(Index const &index);
-std::string Decode(std::string_view bytes, Index &result);
+std::string Decode(std::string_view bytes, Index &result, std::uint32_t *layoutRead = nullptr);
 // the file of the index written whole (in the binary form), and read (of either form). both return the empty string on success, the
 // reason otherwise
 std::string Write(std::filesystem::path const &path, Index const &index);

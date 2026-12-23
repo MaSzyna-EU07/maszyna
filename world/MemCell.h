@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Names.h"
 #include "utilities/comparison.h"
 
+struct MemCellWords;
+
 class TMemCell : public scene::basic_node {
 
 public:
@@ -24,6 +26,9 @@ public:
         UpdateValues( std::string_view szNewText, double const fNewValue1, double const fNewValue2, int const CheckMask );
     bool
         Load(cParser *parser);
+    // the cell made of its words, read from its text or its record of version 8 (world/worldloadlogic.cpp)
+    void
+        Load( MemCellWords const &Words );
     void
         PutCommand( TController *Mech, glm::dvec3 const *Loc ) const;
     bool

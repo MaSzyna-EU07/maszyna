@@ -38,4 +38,9 @@ bool tile_instance( TAnimModel const &Instance ) {
     return plain_model( Instance ) && Instance.surroundings().has_value();
 }
 
+bool named_surroundings_instance( TAnimModel const &Instance ) {
+
+    return false == Instance.name().empty() && plain_model( Instance ) && Instance.surroundings().has_value();
+}
+
 } // namespace simulation

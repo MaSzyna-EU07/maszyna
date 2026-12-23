@@ -38,6 +38,9 @@ bool plain_model( TAnimModel const &Instance );
 // a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then
 // (EU07_WORLD_SOURCE=write) has all of its instances in logic/. --build-caches loads the assets whatever test.noassets says
 bool surroundings_instance( TAnimModel const &Instance );
+// whether the instance would be one of the surroundings but for its name: the source of the world format puts it there too when nothing
+// refers to the name (unreferred_models() in simulation/simulationstateserializer.cpp), the name kept in its record
+bool named_surroundings_instance( TAnimModel const &Instance );
 // whether an instance made of a tile of the surroundings of version 8 is let go of with the tile: as surroundings_instance(), whatever its
 // name, which the package keeps only where nothing refers to it; it isn't put into the table of the instances
 bool tile_instance( TAnimModel const &Instance );

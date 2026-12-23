@@ -142,13 +142,7 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     // restore parser behaviour
     Input.autoclear( inputautoclear );
 
-    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
-    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ begin ].buffer = null_handle;
-    }
-    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
-        m_sounds[ end ].buffer = null_handle;
-    }
+    dropRepeatedParts();
 
     if( false == m_variants.empty()
      && m_variants.front().is_combined() != is_combined() ) {
@@ -161,6 +155,27 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
     }
 
     return *this;
+}
+
+sound_source &
+sound_source::LoadSingle( std::string const &File ) {
+
+    m_variants.clear();
+    m_sounds[ main ].buffer = audio::renderer.fetch_buffer( File );
+    dropRepeatedParts();
+    return *this;
+}
+
+void
+sound_source::dropRepeatedParts() {
+
+    // catch and correct oddball cases with the same sample assigned as all parts of multipart sound
+    if( m_sounds[ begin ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ begin ].buffer = null_handle;
+    }
+    if( m_sounds[ end ].buffer == m_sounds[ main ].buffer ) {
+        m_sounds[ end ].buffer = null_handle;
+    }
 }
 
 namespace {
