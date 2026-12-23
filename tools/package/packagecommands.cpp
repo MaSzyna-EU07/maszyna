@@ -259,7 +259,10 @@ bool isChecked(fs::path const &path) {
 		return holdsStatements(path);
 	std::error_code error;
 	auto const inPackage{[&error](fs::path const &folder) { return fs::exists(folder / "package.eu07", error); }};
-	return path.filename() == "package.eu07" || (false == inPackage(path.parent_path()) && false == inPackage(path.parent_path().parent_path()));
+	// the region of the number 0 has the name of the file of a package too, in the folder logic/
+	if (path.filename() == "package.eu07")
+		return path.parent_path().filename() != "logic";
+	return false == inPackage(path.parent_path()) && false == inPackage(path.parent_path().parent_path());
 }
 
 // what is wrong in the statements of the file or of the folder: the exit code 1 where the game doesn't read one as it is written
