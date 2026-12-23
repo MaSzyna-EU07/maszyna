@@ -1906,7 +1906,9 @@ nothing is written differently, and a package with no statement of a type of rec
 A save of the editor into a package of version 7 keeps its records whatever the settings say: `world.binary.standalone` only
 decides whether a compile makes binary files where there were none. With `world.binary.standalone` on, an editor save into a
 package of version 5 or 6 that holds events or cells raises it to version 7, which the builds of `staging` before the records
-refuse, also where the files of the map are gone. `world/worldsourcerecord.h`,
+refuse, also where the files of the map are gone. A writer which has to leave the newest version asks for it with
+`world_source::package::newest`: every region file is then of version 7, those of an older version which it didn't ask for
+included, and a statement which can't be a record stays a piece of text. `world/worldsourcerecord.h`,
 the events and the cells in `world/worldsourceevents.h`.
 
 - **The schema.** A type of records (`world_source_record::Type`) has a tag (a fourcc: `EVNT`, `MEMC`), the version of its layout,
