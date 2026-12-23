@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <limits>
 #include <format>
+#include <string_view>
 
 namespace
 {
@@ -270,7 +271,7 @@ struct skins_found
 	std::size_t total{0};
 };
 
-bool skin_matches(ui::vehicle_desc const &Vehicle, ui::skin_set const &Skin, std::string const &Text)
+bool skin_matches(ui::vehicle_desc const &Vehicle, ui::skin_set const &Skin, std::string_view const Text)
 {
 	return Text.empty() || ToLower(skin_label(Vehicle, Skin)).find(Text) != std::string::npos || (Skin.meta != nullptr && Skin.meta->search_lowered.find(Text) != std::string::npos);
 }

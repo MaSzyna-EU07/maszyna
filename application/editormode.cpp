@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <regex>
+#include <string_view>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -683,7 +684,7 @@ editor_mode::editor_mode() {
 	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
-	ui()->OnModelChange([this](TAnimModel &Model, std::string const &Name) {
+	ui()->OnModelChange([this](TAnimModel &Model, std::string_view const Name) {
 		push_snapshot(&Model, EditorSnapshot::Action::Properties);
 		m_history.back().node_name = Name;
 	});
@@ -5807,7 +5808,7 @@ fill_store::area editor_mode::fill_settings() const
     else
         for (auto const *entry : ui()->nodebank().set_entries(m_fill_source))
             area.templates.push_back(*entry);
-    std::erase_if(area.templates, [](std::string const &Template) { return Template.empty(); });
+    std::erase_if(area.templates, [](std::string_view const Template) { return Template.empty(); });
     return area;
 }
 

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -560,7 +561,7 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 
 // the points of the km at both ends of each run, with the jumps between the runs. Misplaced says whether a jump lies where Id-1 wants none
 template <typename Misplaced_>
-std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string const &Line, std::vector<editor_track::route_sample> const &Samples,
+std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string_view const Line, std::vector<editor_track::route_sample> const &Samples,
                                          Misplaced_ const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
 {
 	auto const mark_at = [&](double const Chainage, double const Km, std::optional<double> const Beyond) {

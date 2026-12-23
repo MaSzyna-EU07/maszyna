@@ -989,7 +989,7 @@ std::vector<track_property> const &properties()
 using value_counts = std::vector<std::pair<std::string, int>>;
 
 // values of the property over the tracks it applies to, each with the number of the tracks having it, the most common first
-value_counts values_of(track_property const &Property, std::vector<TTrack *> const &Tracks)
+value_counts values_of(track_property const &Property, std::span<TTrack *const> const Tracks)
 {
 	std::map<std::string, int, std::less<>> counted;
 	for (auto const *track : Tracks)
@@ -1020,7 +1020,7 @@ std::string tracks_count(std::size_t const Count)
 	return format(STR_P("%d track", "%d tracks", static_cast<long long>(Count)), static_cast<int>(Count));
 }
 
-std::size_t tracks_signature(std::vector<TTrack *> const &Tracks)
+std::size_t tracks_signature(std::span<TTrack *const> const Tracks)
 {
 	std::size_t signature{Tracks.size()};
 	for (auto const *track : Tracks)
@@ -1419,7 +1419,7 @@ struct editor_mode::texture_finds
 	texture_finds(editor_mode const &editor, std::vector<std::string> const &words)
 	{
 		auto const matches = [&words](std::string const &Lowered) {
-			return std::ranges::all_of(words, [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
+			return std::ranges::all_of(words, [&](std::string_view const Word) { return Lowered.find(Word) != std::string::npos; });
 		};
 		std::set<std::string, std::less<>> usednames;
 		for (auto const &use : editor.m_texture_used)
