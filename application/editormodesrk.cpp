@@ -3201,7 +3201,7 @@ void srk_tool::cut_joints(std::vector<station::joint> const &planned, std::vecto
 	for (auto &[track, at] : cuts)
 	{
 		before.emplace_back(track, editor_track::capture(*track));
-		auto *const piece{track};
+		auto const *const piece{track};
 		std::ranges::sort(at, [&](glm::dvec3 const &A, glm::dvec3 const &B) { return editor_track::nearest_parameter(*piece, A) > editor_track::nearest_parameter(*piece, B); });
 		for (auto const &point : at)
 			if (auto *cut{editor_track::split_path(*track, editor_track::nearest_parameter(*track, point))})
@@ -3579,7 +3579,7 @@ bool srk_tool::signal_setting::plan_cut(std::size_t const i)
 		tool.refuse(format(STR_C("%s can't be cut: %s"), name_of(*entry.track).c_str(), reason.c_str()));
 		return false;
 	}
-	for (auto *part : entry.named)
+	for (auto const *part : entry.named)
 		if (false == scene::Layers.editable(part, &reason))
 		{
 			tool.refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
@@ -4147,7 +4147,7 @@ void srk_tool::circuits_of(TTrack const &track, std::unordered_set<std::string, 
 std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> srk_tool::circuits_named()
 {
 	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			circuits_of(*track, circuits);
 	return circuits;
@@ -4965,7 +4965,7 @@ bool srk_tool::line_setting::check_cuts()
 		if (false == add_cut(lines[found.line], found.from) || false == add_cut(lines[found.line], found.to))
 			return false;
 	for (auto const &line : lines)
-		for (auto *part : line.tracks)
+		for (auto const *part : line.tracks)
 			if (std::string reason; false == scene::Layers.editable(part, &reason) && std::ranges::any_of(sections, [&](section const &Found) { return &lines[Found.line] == &line; }))
 			{
 				tool.refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
@@ -6724,7 +6724,7 @@ void add_circuits(TTrack const &track, std::unordered_set<std::string, transpare
 std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuit_names()
 {
 	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			add_circuits(*track, circuits);
 	return circuits;

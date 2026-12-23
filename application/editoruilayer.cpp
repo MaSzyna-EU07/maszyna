@@ -852,7 +852,7 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
 		ImGuiDockNode const *neighbour{nullptr};
-		for (auto *leaf : leaves)
+		for (auto const *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
 		ImGuiID rest{0};
@@ -927,7 +927,7 @@ void editor_ui::autohide_begin()
 
 	// the shown window goes back when the cursor has been away from it for a while, or at once on a click elsewhere;
 	// it stays while it's in use: a button held, a field being typed in, a popup open, a drag
-	if (auto *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr}; shown != nullptr && false == m_autohideappear)
+	if (auto const *shown{m_autohideshown != 0 ? ImGui::FindWindowByID(m_autohideshown) : nullptr}; shown != nullptr && false == m_autohideappear)
 	{
 		auto const &io{ImGui::GetIO()};
 		auto area{shown->Rect()};
@@ -1021,7 +1021,7 @@ void editor_ui::autohide_strips()
 		{
 			auto *list{ImGui::GetWindowDrawList()};
 			auto position{vec_add(ImGui::GetCursorScreenPos(), vertical ? ImVec2(0.0f, 4.0f) : ImVec2(4.0f, 0.0f))};
-			for (auto *window : windows)
+			for (auto const *window : windows)
 			{
 				auto const *end{ImGui::FindRenderedTextEnd(window->Name)};
 				auto const text{ImGui::CalcTextSize(window->Name, end)};

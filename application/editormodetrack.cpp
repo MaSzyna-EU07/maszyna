@@ -1334,7 +1334,7 @@ turnout_lines turnout_lines_of(std::span<TTrack *const> switches, glm::dvec3 con
 	};
 	turnout_lines shape;
 	auto &[lines, far_along, low_across, high_across]{shape};
-	for (auto *each : switches)
+	for (auto const *each : switches)
 		for (auto const &path : each->m_paths)
 		{
 			geometry::bezier const curve{path};

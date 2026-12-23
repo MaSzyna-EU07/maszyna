@@ -774,7 +774,7 @@ bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *
 		return false;
 	auto const &records{alignment_store::records()};
 	std::set<int> covered;
-	for (auto *track : Chain.tracks)
+	for (auto const *track : Chain.tracks)
 		if (auto const found{alignment_store::on_track(*track)})
 			covered.insert(found->record);
 	double origin{0.0};
@@ -934,7 +934,7 @@ std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::span<TT
 {
 	std::vector<route_again> crossovers;
 	std::vector<TTrack const *> seen;
-	for (auto *switchtrack : switches)
+	for (auto const *switchtrack : switches)
 	{
 		auto const crossover{crossover_of(*switchtrack)};
 		if (false == crossover.has_value() || std::ranges::find(seen, crossover->first) != seen.end())
@@ -957,7 +957,7 @@ void editor_mode::route_take_out_crossovers(std::span<TTrack *const> const switc
 	profile_library_load();
 	auto library{m_profiles};
 	bool lifted{false};
-	for (auto *switchtrack : switches)
+	for (auto const *switchtrack : switches)
 		if (auto const crossover{crossover_of(*switchtrack)})
 		{
 			TTrack *first{nullptr};
@@ -1016,7 +1016,7 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 {
 	auto &route{m_route};
 	for (auto const &end : {chain.start, chain.end})
-		for (auto *track : chain.tracks)
+		for (auto const *track : chain.tracks)
 			if (route_ends_on_crossover(*track, end))
 				return true;
 	std::vector<TTrack *> switches;

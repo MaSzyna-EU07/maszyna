@@ -863,7 +863,7 @@ editor_mode::selftest_result editor_mode::selftest_fitted_state(std::istringstre
 	std::size_t rails{0};
 	std::size_t done{0};
 	std::string names;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 1) != 0)
 		{
 			++rails;
