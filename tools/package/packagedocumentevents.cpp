@@ -65,24 +65,49 @@ std::optional<std::size_t> closingLine(std::string_view const text, std::size_t 
 	return std::nullopt;
 }
 
-// where a new statement goes in the run: ahead of the lines closing its origin and its scale, so that the statement is read with the
-// transformation of the run as its other statements are (putvalues adds the origin to its place)
-// how much of the comments ahead of a statement stands on the line of the statement before it, its line end with it; none for a line end
-// alone
-std::size_t ofLineBefore(std::string_view const lead) {
-	auto const lineEnd{lead.find('\n')};
-	return lineEnd == std::string_view::npos || lead.substr(0, lineEnd).find_first_not_of(" \t\r") == std::string_view::npos ? 0 : lineEnd + 1;
+bool separating(char const letter) {
+	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
 }
 
+// where the deletion of the record from Begin to End begins: past the whole comments which start on the line of the statement before
+// it (endevent // about a), which stay there, and the line end after them; never past the start of its own statement, nor into a
+// comment it doesn't take whole
+std::size_t deletionBegin(std::string_view const text, std::size_t const begin, std::size_t const end) {
+	auto const lineStart{text.substr(0, begin).rfind('\n')};
+	auto const from{lineStart == std::string_view::npos ? 0 : lineStart + 1};
+	if (text.substr(from, begin - from).find_first_not_of(" \t\r") == std::string_view::npos)
+		return begin;
+	auto kept{begin};
+	auto at{begin};
+	while (at < end) {
+		if (blank(text[at]) || text[at] == '\r') {
+			++at;
+			continue;
+		}
+		if (text[at] == '\n')
+			return at + 1;
+		auto close{std::string_view::npos};
+		if (auto const rest{text.substr(at, end - at)}; rest.starts_with("//"))
+			close = std::min(text.find('\n', at), end);
+		else if (rest.starts_with("/*")) {
+			if (auto const closing{text.find("*/", at + 2)}; closing != std::string_view::npos && closing + 2 <= end)
+				close = closing + 2;
+		}
+		if (close == std::string_view::npos)
+			return kept;
+		kept = close;
+		at = close;
+	}
+	return kept;
+}
+
+// where a new statement goes in the run: ahead of the lines closing its origin and its scale, so that the statement is read with the
+// transformation of the run as its other statements are (putvalues adds the origin to its place)
 std::size_t insertionPoint(std::string_view const text) {
 	auto end{text.size()};
 	while (auto const begin{closingLine(text, end)})
 		end = *begin;
 	return end;
-}
-
-bool separating(char const letter) {
-	return blank(letter) || letter == '\r' || letter == '\n' || letter == ';';
 }
 
 // bytes which end a word written right before them: a separator or a comment
@@ -506,10 +531,11 @@ std::string Document::DeleteRecord(std::size_t const record) {
 	if (entry.piece.has_value()) {
 		auto pieces{runPieces(entry.source)};
 		// what stands on the line of the statement before it (endevent // about a) stays there
-		if (auto const kept{ofLineBefore(entry.record.lead)}; kept > 0) {
-			world_source_record::Piece comment;
-			comment.text = entry.record.lead.substr(0, kept);
-			pieces[*entry.piece] = std::move(comment);
+		auto const &text{runText(entry.source)};
+		world_source_record::Piece before;
+		before.text = text.substr(entry.begin, deletionBegin(text, entry.begin, entry.end) - entry.begin);
+		if (before.text.find_first_not_of(" \t\r\n;") != std::string::npos) {
+			pieces[*entry.piece] = std::move(before);
 		}
 		else
 			pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(*entry.piece));
@@ -517,11 +543,7 @@ std::string Document::DeleteRecord(std::size_t const record) {
 		return {};
 	}
 	auto text{runText(entry.source)};
-	// the same here, where the comments are those of the text ahead of it and not some of its own put there
-	auto const &lead{entry.record.lead};
-	auto const kept{ofLineBefore(lead)};
-	auto const first{text.compare(entry.begin, kept, lead, 0, kept) == 0 ? entry.begin + kept : entry.begin};
-	auto const [begin, end]{lineOf(text, first, entry.end)};
+	auto const [begin, end]{lineOf(text, deletionBegin(text, entry.begin, entry.end), entry.end)};
 	text.erase(begin, end - begin);
 	setRun(entry.source, std::move(text));
 	return {};

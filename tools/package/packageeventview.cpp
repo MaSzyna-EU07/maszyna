@@ -165,7 +165,11 @@ std::optional<ViewStatus> EventView::drawForm(Document &document, Area const &ar
 	// nothing changed, or the question about the form was answered and the event chosen in the list is the one selected already
 	if ((false == status.has_value() && before == m_form.Selected()) || m_selected != event)
 		return status;
-	// the form applied, closed, or opened on another record: the event of it is the one selected
+	followForm(document);
+	return status;
+}
+
+void EventView::followForm(Document const &document) {
 	m_selected.reset();
 	m_buffer.clear();
 	if (m_form.Selected().has_value()) {
@@ -176,6 +180,13 @@ std::optional<ViewStatus> EventView::drawForm(Document &document, Area const &ar
 			m_scrollToSelected = true;
 		}
 	}
+}
+
+std::optional<ViewStatus> EventView::ApplyPending(Document &document) {
+	if (false == m_form.Pending())
+		return Apply(document);
+	auto status{m_form.Apply(document)};
+	followForm(document);
 	return status;
 }
 

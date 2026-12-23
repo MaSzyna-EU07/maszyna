@@ -38,6 +38,9 @@ public:
 	void Select(Document const &document, std::string_view name);
 	// whether an event is edited but the edit isn't applied, which a save would leave out
 	bool Pending(Document const &document) const;
+	// the event selected (its place among Document::Events().Events()), and the form of its record
+	std::optional<std::size_t> Selected() const { return m_selected; }
+	RecordView &Form() { return m_form; }
 	// begins a new event as text
 	void BeginNew();
 	// the text of the event edited, shown in place of its form, and the actions of its buttons
@@ -45,7 +48,7 @@ public:
 	std::optional<ViewStatus> Apply(Document &document);
 	std::optional<ViewStatus> Delete(Document &document);
 	// applies what is changed, in the form or in the text
-	std::optional<ViewStatus> ApplyPending(Document &document) { return m_form.Pending() ? m_form.Apply(document) : Apply(document); }
+	std::optional<ViewStatus> ApplyPending(Document &document);
 
 private:
 	void filter(Document const &document);
@@ -60,6 +63,8 @@ private:
 	void drawCallers(Document const &document, Area const &area) const;
 	std::optional<ViewStatus> drawForm(Document &document, Area const &area);
 	void selectEvent(Document const &document, std::size_t event);
+	// the event of the record the form has open is the one selected, after the form was applied, closed or opened on another record
+	void followForm(Document const &document);
 	// does what was asked for at once, or after the question about the changes which aren't applied, of the form or of the text
 	void leave(Document const &document, std::function<void()> go);
 	std::optional<ViewStatus> answerLeave(Document &document);

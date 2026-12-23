@@ -403,15 +403,26 @@ void LeaveQuestion::Ask(std::function<void()> go, bool const applies) {
 	m_go = std::move(go);
 	m_applies = applies;
 	m_open = true;
+	m_asked = true;
 }
 
 LeaveQuestion::Answer LeaveQuestion::Draw() {
+	if (false == m_asked)
+		return Answer::none;
 	auto const title{std::format("{}###leave", Text("Changes not applied"))};
 	if (std::exchange(m_open, false))
 		ImGui::OpenPopup(title.c_str());
 	auto answer{Answer::none};
-	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	m_asked = ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+	if (false == m_asked)
 		return answer;
+	if (false == static_cast<bool>(m_go)) {
+		// what waited is gone (another file open): so is the question
+		m_asked = false;
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return answer;
+	}
 	ImGui::TextUnformatted(Text(m_applies ? "The form has changes which aren't applied. Apply them before you leave it?" : "The template has changes which aren't saved as a new one. They are lost if you leave it."));
 	ImGui::Spacing();
 	if (m_applies) {
@@ -425,8 +436,10 @@ LeaveQuestion::Answer LeaveQuestion::Draw() {
 	auto const cancelled{PlainButton("Cancel")};
 	if (cancelled)
 		m_go = {};
-	if (cancelled || answer != Answer::none)
+	if (cancelled || answer != Answer::none) {
+		m_asked = false;
 		ImGui::CloseCurrentPopup();
+	}
 	ImGui::EndPopup();
 	return answer;
 }

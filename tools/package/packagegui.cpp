@@ -998,6 +998,8 @@ void Window::drawCloseQuestion() {
 	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 	ImGui::TextUnformatted(Text(m_pendingOpen.has_value() ? "This file has changes you haven't saved. Save them before the other file opens?" : "This file has changes you haven't saved."));
+	if (auto const pending{pendingView()}; false == pending.empty())
+		ImGui::TextColored(WarningColour(), "%s", Format("Also {}: apply them first, a save leaves them out.", Message(pending)).c_str());
 	ImGui::Spacing();
 	if (MainButton("Save", true)) {
 		save();

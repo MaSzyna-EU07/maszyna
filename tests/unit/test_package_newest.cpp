@@ -361,3 +361,26 @@ TEST_CASE("a record deleted leaves the comment on the line of the statement befo
 	CHECK(read.runs[0].text.find("// its own") == std::string::npos);
 	CHECK(read.runs[0].text.find("Ev_Log logvalues") == std::string::npos);
 }
+
+TEST_CASE("a comment glued to an end word stays glued to it when the record after it is edited, among the records too") {
+	NewestScratch const folder{"glued"};
+	auto const path{writeOld(folder.path, true)};
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "event Ev_One logvalues 0 Cell_A endevent// about one\nevent Ev_Two logvalues 0 Cell_A endevent/* two */event Ev_Three logvalues 0 Cell_A endevent\n";
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07").empty());
+	REQUIRE(document.SaveNewest() == "");
+	REQUIRE(document.HoldsRecords());
+	std::vector<std::string> warnings;
+	for (auto const *const name : {"Ev_Two", "Ev_Three"}) {
+		auto record{document.ShownRecord(recordOf(document, name))};
+		record.values[1] = world_source_record::RealValue(2.0);
+		REQUIRE(document.EditRecord(recordOf(document, name), record, warnings) == "");
+	}
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == "event Ev_One logvalues 0 Cell_A endevent// about one\nevent Ev_Two logvalues 2 Cell_A endevent/* two */event Ev_Three logvalues 2 Cell_A endevent\n");
+}

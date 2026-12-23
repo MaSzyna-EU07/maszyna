@@ -42,6 +42,8 @@ public:
 	// selects the record of the preview (its place among the records the template makes)
 	void SelectPreview(std::size_t record) { m_previewRecord = record; }
 	bool Pending() const;
+	// the instance selected (its place among Document::Prefabs().Instances())
+	std::optional<std::size_t> Selected() const { return m_selected; }
 	// whether the template shown is edited and not saved as a new one
 	bool TemplateEdited() const;
 	std::optional<ViewStatus> Apply(Document &document);

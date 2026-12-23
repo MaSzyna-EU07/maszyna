@@ -28344,6 +28344,10 @@ msgctxt "eu07-package"
 msgid "the changes of the template aren't saved as a new one"
 msgstr "zmiany szablonu nie są zapisane jako nowy szablon"
 
+msgctxt "eu07-package"
+msgid "Also {}: apply them first, a save leaves them out."
+msgstr "Do tego {}: najpierw je zastosuj, bo zapis ich nie obejmie."
+
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
 

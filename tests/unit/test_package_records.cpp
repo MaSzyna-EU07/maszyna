@@ -4,14 +4,15 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
-#include <optional>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagegui.h"
 #include "tools/package/packageprefabs.h"
@@ -231,7 +232,7 @@ TEST_CASE("records edited, added and deleted change the bytes of their statement
 	CHECK(read.runs[0].text
 	      == "// the logic\n"
 	         "event ev_open multiple 0 none ev_set ev_log ev_elsewhere endevent\n"
-	         "event ev_set updatevalues 3 cell_a text 1 2 endevent  \n"
+	         "event ev_set updatevalues 3 cell_a text 1 2 endevent\n"
 	         "event ev_copy copyvalues 0 cell_a cell_b endevent\n");
 	CHECK(read.runs[1].text == regionRun + "node -1 0 cell_c memcell 10 0 20 text 1 2 none endmemcell\n");
 }
@@ -569,4 +570,359 @@ TEST_CASE("a directive refuses a value with a comment anywhere in it or the word
 	std::ofstream{folder.path / "tpl" / "many.inc", std::ios::binary} << "node -1 0 (p100000) memcell 0 0 0 x 1 2 none endmemcell\n";
 	auto const info{package_tool::FindTemplate(folder.path, "tpl/many.inc")};
 	CHECK(info.parameters.size() <= 999);
+}
+
+namespace {
+
+// the window drawn without a screen, its buttons and rows pressed as a click presses them
+struct ClickedWindow {
+	package_tool::Window window;
+
+	ClickedWindow() {
+		ImGui::CreateContext();
+		auto &io{ImGui::GetIO()};
+		io.IniFilename = nullptr;
+		io.DisplaySize = ImVec2{1600.f, 1000.f};
+		io.DeltaTime = 1.f / 60.f;
+		unsigned char *pixels{nullptr};
+		auto width{0};
+		auto height{0};
+		io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+	}
+	~ClickedWindow() { ImGui::DestroyContext(); }
+	ClickedWindow(ClickedWindow const &) = delete;
+	ClickedWindow &operator=(ClickedWindow const &) = delete;
+
+	void Frames(int const count = 3) {
+		for (auto frame = 0; frame < count; ++frame) {
+			ImGui::NewFrame();
+			window.Draw();
+			ImGui::Render();
+		}
+	}
+	// the part of the window whose name holds the text, drawn in the last frame; nullptr for none
+	static ImGuiWindow *Part(std::string_view const name) {
+		for (auto *part : ImGui::GetCurrentContext()->Windows) {
+			if (part->Active && std::string_view{part->Name}.find(name) != std::string_view::npos)
+				return part;
+		}
+		return nullptr;
+	}
+	void Press(std::string_view const part, std::function<ImGuiID(ImGuiWindow &)> const &item) {
+		CAPTURE(part);
+		auto *const found{Part(part)};
+		REQUIRE(found != nullptr);
+		ImGui::ActivateItemByID(item(*found));
+		Frames();
+	}
+	void Button(std::string_view const part, std::string const &label) {
+		CAPTURE(label);
+		Press(part, [&label](ImGuiWindow &found) { return found.GetID(("###" + label).c_str()); });
+	}
+	// a row of the list of an island
+	void Row(std::string const &island, std::size_t const row) {
+		Frames();
+		auto *const list{Part(island)};
+		REQUIRE(list != nullptr);
+		Press(std::string{list->Name} + "/rows", [row](ImGuiWindow &rows) { return ImHashStr("##row", 0, rows.GetID(static_cast<int>(row))); });
+	}
+	// a view of the capsule
+	void View(std::string const &name) {
+		Press("/capsule", [&name](ImGuiWindow &capsule) { return capsule.GetID(name.c_str()); });
+	}
+	static bool Asked() { return Part("###leave") != nullptr; }
+};
+
+// a view with a form: how it is changed, what of its list is selected, and the island of the list
+struct FormOfView {
+	std::string name;
+	std::string list;
+	std::size_t first{0};
+	std::size_t other{0};
+	std::function<void()> change;
+	std::function<bool()> pending;
+	std::function<std::optional<std::size_t>()> selected;
+	// whether the document has the change
+	std::function<bool()> taken;
+};
+
+void answerQuestions(ClickedWindow &clicked, FormOfView const &form) {
+	auto &window{clicked.window};
+	CAPTURE(form.name);
+	clicked.Row(form.list, form.first);
+	REQUIRE(form.selected() == form.first);
+	// nothing changed: no question
+	clicked.Row(form.list, form.other);
+	CHECK_FALSE(ClickedWindow::Asked());
+	CHECK(form.selected() == form.other);
+	clicked.Row(form.list, form.first);
+	REQUIRE(form.selected() == form.first);
+
+	// another one of the list: Cancel keeps the form as it is
+	form.change();
+	REQUIRE(form.pending());
+	clicked.Row(form.list, form.other);
+	REQUIRE(ClickedWindow::Asked());
+	CHECK(form.selected() == form.first);
+	clicked.Button("###leave", "Cancel");
+	CHECK_FALSE(ClickedWindow::Asked());
+	CHECK(form.selected() == form.first);
+	CHECK(form.pending());
+	// another view, and Cancel again
+	auto const elsewhere{form.name == "Objects" ? std::string{"Events"} : std::string{"Objects"}};
+	clicked.View(elsewhere);
+	clicked.Frames(20);
+	REQUIRE(ClickedWindow::Asked());
+	clicked.Button("###leave", "Cancel");
+	CHECK_FALSE(ClickedWindow::Asked());
+	CHECK(ClickedWindow::Part(form.list) != nullptr);
+	CHECK(form.pending());
+	// closing and another file ask too
+	CHECK_FALSE(window.RequestClose());
+	clicked.Frames();
+	REQUIRE(ClickedWindow::Part("###notsaved") != nullptr);
+	clicked.Button("###notsaved", "Cancel");
+	CHECK_FALSE(window.CloseConfirmed());
+	CHECK(form.pending());
+	window.RequestOpen(window.CurrentDocument().Path());
+	clicked.Frames();
+	REQUIRE(ClickedWindow::Part("###notsaved") != nullptr);
+	clicked.Button("###notsaved", "Cancel");
+	CHECK(form.pending());
+	// Save there leaves the form out, so neither the window closes nor the form is lost
+	CHECK_FALSE(window.RequestClose());
+	clicked.Frames();
+	clicked.Button("###notsaved", "Save");
+	CHECK_FALSE(window.CloseConfirmed());
+	CHECK(form.selected() == form.first);
+	CHECK(form.pending());
+
+	// dropped: the other one is open, and the document is as it was
+	clicked.Row(form.list, form.other);
+	clicked.Button("###leave", "Drop the changes");
+	CHECK_FALSE(ClickedWindow::Asked());
+	CHECK(form.selected() == form.other);
+	CHECK_FALSE(form.pending());
+	CHECK_FALSE(form.taken());
+	CHECK_FALSE(window.CurrentDocument().Dirty());
+
+	// applied: the document has the change, and the other one is open
+	clicked.Row(form.list, form.first);
+	form.change();
+	clicked.Row(form.list, form.other);
+	clicked.Button("###leave", "Apply");
+	CHECK_FALSE(ClickedWindow::Asked());
+	CHECK(form.selected() == form.other);
+	CHECK_FALSE(form.pending());
+	CHECK(form.taken());
+	CHECK(window.CurrentDocument().Dirty());
+
+	// the same on the way to another view: dropped, then applied
+	window.Open(window.CurrentDocument().Path());
+	clicked.Frames();
+	if (form.name != "Objects")
+		clicked.View(form.name);
+	clicked.Row(form.list, form.first);
+	form.change();
+	clicked.View(elsewhere);
+	REQUIRE(ClickedWindow::Asked());
+	clicked.Button("###leave", "Drop the changes");
+	CHECK(ClickedWindow::Part(form.list) == nullptr);
+	CHECK_FALSE(window.CurrentDocument().Dirty());
+	clicked.View(form.name);
+	clicked.Row(form.list, form.first);
+	form.change();
+	clicked.View(elsewhere);
+	clicked.Button("###leave", "Apply");
+	CHECK(ClickedWindow::Part(form.list) == nullptr);
+	CHECK(form.taken());
+	CHECK(window.CurrentDocument().Dirty());
+}
+
+} // namespace
+
+TEST_CASE("leaving a form with changes not applied asks, and Apply, Drop the changes and Cancel each do what they say") {
+	for (auto const records : {false, true}) {
+		CAPTURE(records);
+		RecordsScratch folder{records ? "leave_records" : "leave_text"};
+		auto const path{writeRecordsPackage(folder.path, records)};
+		ClickedWindow clicked;
+		auto &window{clicked.window};
+		window.Open(path / "package.eu07");
+		REQUIRE(window.HasDocument());
+		clicked.Frames();
+		auto const delayOf{[&window](std::string const &name) {
+			auto const &document{window.CurrentDocument()};
+			auto const &record{document.Records().Records()[recordNamed(document, name)].record};
+			return record.values[fieldNamed(record, "delay")];
+		}};
+		auto const four{world_source_record::RealValue(4.0)};
+		auto const taken{[&delayOf, &four]() { return delayOf("ev_set") == four; }};
+		auto const delayed{[&four](package_tool::RecordView &view) { view.Edited().values[fieldNamed(view.Edited(), "delay")] = four; }};
+		auto const set{recordNamed(window.CurrentDocument(), "ev_set")};
+		auto const copy{recordNamed(window.CurrentDocument(), "ev_copy")};
+		answerQuestions(clicked, {.name = "Objects",
+		                          .list = "/recordlist",
+		                          .first = set,
+		                          .other = copy,
+		                          .change = [&window, &delayed]() { delayed(window.Records()); },
+		                          .pending = [&window]() { return window.Records().Pending(); },
+		                          .selected = [&window]() { return window.Records().Selected(); },
+		                          .taken = taken});
+		// a click on an object among the links, and a new object, ask as well
+		window.Open(path / "package.eu07");
+		clicked.Row("/recordlist", set);
+		delayed(window.Records());
+		auto const open{recordNamed(window.CurrentDocument(), "ev_open")};
+		clicked.Row("/links", open);
+		REQUIRE(ClickedWindow::Asked());
+		CHECK(window.Records().Selected() == set);
+		clicked.Button("###leave", "Cancel");
+		clicked.Button("/recordlist", "Add an object");
+		REQUIRE(ClickedWindow::Asked());
+		CHECK_FALSE(window.Records().Adding());
+		clicked.Button("###leave", "Drop the changes");
+		CHECK(window.Records().Adding());
+		clicked.Row("/recordlist", set);
+		delayed(window.Records());
+		clicked.Row("/links", open);
+		clicked.Button("###leave", "Apply");
+		CHECK(window.Records().Selected() == recordNamed(window.CurrentDocument(), "ev_open"));
+		CHECK(taken());
+		// the events, in their form and as text: ev_set is the second of them, ev_copy the last
+		auto const event{[&window](std::string const &name) {
+			auto const &events{window.CurrentDocument().Events().Events()};
+			return static_cast<std::size_t>(std::ranges::find_if(events, [&name](package_tool::EventEntry const &entry) { return entry.statement.name == name; }) - events.begin());
+		}};
+		auto const pending{[&window]() { return window.Events().Pending(window.CurrentDocument()); }};
+		auto const selected{[&window]() { return window.Events().Selected(); }};
+		window.Open(path / "package.eu07");
+		window.ShowEvents(true);
+		answerQuestions(clicked, {.name = "Events",
+		                          .list = "/eventlist",
+		                          .first = event("ev_set"),
+		                          .other = event("ev_copy"),
+		                          .change = [&window, &delayed]() { delayed(window.Events().Form()); },
+		                          .pending = pending,
+		                          .selected = selected,
+		                          .taken = taken});
+		window.Open(path / "package.eu07");
+		window.ShowEvents(true);
+		answerQuestions(clicked, {.name = "Events",
+		                          .list = "/eventlist",
+		                          .first = event("ev_set"),
+		                          .other = event("ev_copy"),
+		                          .change = [&window]() { window.Events().SetText("event ev_set updatevalues 4 cell_a text 1 2 endevent"); },
+		                          .pending = pending,
+		                          .selected = selected,
+		                          .taken = taken});
+	}
+}
+
+TEST_CASE("leaving the values of a prefab or a template edited asks too, and a refused form stays open") {
+	RecordsScratch folder{"leave_prefabs"};
+	auto const path{writePrefabPackage(folder.path / "scenery", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n")};
+	world_source::package package;
+	REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+	package.runs[0].text = "include tpl/cell.inc cell_x hello end\ninclude tpl/cell.inc cell_y bye end\nevent ev_a multiple 0 none endevent\n";
+	world_source_prefab::MakeDefinitions(&templateMade);
+	REQUIRE(world_source::write(path.string(), package).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	ClickedWindow clicked;
+	auto &window{clicked.window};
+	window.Open(path / "package.eu07");
+	window.ShowPrefabs(true);
+	auto const taken{[&window]() { return window.CurrentDocument().Prefabs().Instances()[0].parameters[1] == "changed"; }};
+	answerQuestions(clicked, {.name = "Prefabs",
+	                          .list = "/instancelist",
+	                          .first = 0,
+	                          .other = 1,
+	                          .change = [&window]() { window.Prefabs().SetValue(2, "changed"); },
+	                          .pending = [&window]() { return window.Prefabs().Pending(); },
+	                          .selected = [&window]() { return window.Prefabs().Selected(); },
+	                          .taken = taken});
+
+	// a value the directive can't hold: Apply is refused, and the form stays with it
+	window.Open(path / "package.eu07");
+	window.ShowPrefabs(true);
+	clicked.Row("/instancelist", 0);
+	window.Prefabs().SetValue(2, "two words");
+	clicked.Row("/instancelist", 1);
+	REQUIRE(ClickedWindow::Asked());
+	clicked.Button("###leave", "Apply");
+	CHECK(window.Prefabs().Selected() == 0);
+	CHECK(window.Prefabs().Pending());
+	CHECK(window.StatusIsError());
+
+	// a template edited: only dropped or kept, as a new one is made with its own button
+	window.Open(path / "package.eu07");
+	window.ShowPrefabs(true);
+	window.Prefabs().ShowDefinitions(true);
+	window.Prefabs().SelectTemplate(window.CurrentDocument(), "tpl/cell.inc");
+	REQUIRE(window.Prefabs().EditedBody() != nullptr);
+	window.Prefabs().EditedBody()->parameters[0].name = "cell";
+	CHECK(window.Prefabs().TemplateEdited());
+	clicked.Frames();
+	clicked.View("Objects");
+	REQUIRE(ClickedWindow::Asked());
+	clicked.Button("###leave", "Apply");
+	CHECK(ClickedWindow::Asked());
+	clicked.Button("###leave", "Cancel");
+	CHECK(window.Prefabs().TemplateEdited());
+	clicked.View("Objects");
+	clicked.Button("###leave", "Drop the changes");
+	CHECK(ClickedWindow::Part("/recordlist") != nullptr);
+	CHECK_FALSE(window.CurrentDocument().Dirty());
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a record deleted takes its statement whole, and leaves whole the comments on the line of the statement before it") {
+	struct Case {
+		std::string text;
+		std::string left;
+	};
+	std::string const a{"event ev_a logvalues 0 cell_a endevent"};
+	std::string const b{"event ev_b logvalues 0 cell_a endevent"};
+	std::string const c{"event ev_c logvalues 0 cell_a endevent\n"};
+	std::vector<Case> const cases{
+	    // a comment over two lines glued to the end word before it
+	    {a + "/* section\nheading */\n" + b + "\n" + c, a + "/* section\nheading */\n" + c},
+	    // two comments on the line, and one of the statement's own
+	    {a + " /* one */ // two\n// of b\n" + b + "\n" + c, a + " /* one */ // two\n" + c},
+	    // a statement over several lines which starts on the line of the one before it, or at the start of the run
+	    {a + " event ev_b\nlogvalues 0 cell_a\nendevent\n" + c, a + "\n" + c},
+	    {"event ev_b\nlogvalues 0 cell_a\nendevent\n" + c, c}};
+	for (auto const records : {false, true}) {
+		for (auto const &[text, left] : cases) {
+			CAPTURE(records);
+			CAPTURE(text);
+			RecordsScratch folder{"delete"};
+			auto const path{writeRecordsPackage(folder.path, false)};
+			world_source::package package;
+			REQUIRE(world_source::ReadPackage(path.string(), package).empty());
+			package.runs[0].text = text;
+			REQUIRE(world_source::write(path.string(), package).empty());
+			package_tool::Document document;
+			REQUIRE(document.Open(path / "package.eu07") == "");
+			if (records)
+				REQUIRE(document.SaveNewest() == "");
+			REQUIRE(document.DeleteRecord(recordNamed(document, "ev_b")) == "");
+			REQUIRE(document.Save() == "");
+			world_source::package read;
+			REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+			// the same but for the blank lines
+			auto const packed{[](std::string whole) {
+				std::erase(whole, '\r');
+				for (auto at{whole.find("\n\n")}; at != std::string::npos; at = whole.find("\n\n"))
+					whole.erase(at, 1);
+				if (whole.starts_with('\n'))
+					whole.erase(0, 1);
+				return whole;
+			}};
+			CHECK(packed(read.runs[0].text) == packed(left));
+			CHECK(document.Records().Find("ev_c").has_value());
+			CHECK_FALSE(document.Records().Find("ev_b").has_value());
+		}
+	}
 }

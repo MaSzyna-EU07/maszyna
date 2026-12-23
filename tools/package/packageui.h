@@ -125,7 +125,8 @@ public:
 
 	// go: what waits. applies: whether applying is offered, or only dropping the changes
 	void Ask(std::function<void()> go, bool applies = true);
-	// draws the question while it is open; the answer in the frame it is given
+	// draws the question while this one is asked (another view may have its own open, under the same name); the answer in the frame it
+	// is given
 	Answer Draw();
 	// what waits, once; nothing after a reset
 	std::function<void()> Take() { return std::exchange(m_go, {}); }
@@ -134,6 +135,7 @@ public:
 private:
 	std::function<void()> m_go;
 	bool m_open{false};
+	bool m_asked{false};
 	bool m_applies{true};
 };
 // the font of the statements and the hashes, until PopFont()
