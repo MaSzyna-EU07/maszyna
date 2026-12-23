@@ -196,6 +196,8 @@ public:
         // the named instances the streaming makes and lets go of (world_load::Streamed()): in the tables, as those of the scenery file
         std::vector<TAnimModel *> named;
         bool stays { false };
+        // the statement was made before (the tile or region is made anew): what it logs was logged then, once for its place
+        bool again { false };
     };
     // the statements made from now on note there what they make; nullptr: they don't any more
     void
@@ -395,6 +397,8 @@ private:
     } m_statementmade;
     // while the streaming makes a tile of the surroundings, what its statement made (make_into())
     tile_made *m_tilemade { nullptr };
+    // whether the statement being made is made again by the streaming: a fault of the data it has is logged once
+    bool made_again() const { return m_tilemade != nullptr && m_tilemade->again; }
     // with world.regions: the state of the load, its tape and table, kept for the regions loaded later, the statements of each of
     // those not loaded yet, in the order of the tape, and the simulation time since the vehicles were last looked at [s]
     struct region_source {

@@ -378,6 +378,7 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
     if( Tile.logic && false == ( Statement.Shows() || Statement.Places() ) ) { return; }
     if( Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] == kind_once ) { return; }
     state_serializer::tile_made made;
+    made.again = Tile.counted < Tile.kinds.size() && Tile.kinds[ Tile.counted ] != kind_unknown;
     {
         making_into const noting { *Stream.serializer, made };
         scene::node_data const node;

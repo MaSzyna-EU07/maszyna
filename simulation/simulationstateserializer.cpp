@@ -4664,7 +4664,7 @@ state_serializer::LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<
     if( false == Scratchpad.location.offset.empty() ) {
         Scratchpad.location.offset.pop();
     }
-    else {
+    else if( false == made_again() ) {
         ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );
@@ -4690,7 +4690,9 @@ void
 state_serializer::LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
 
     if( Factor.x <= 0.0f || Factor.y <= 0.0f || Factor.z <= 0.0f ) {
-        ErrorLog( "Bad scale: non-positive scale factor in " + Place() + "; scale (1,1,1) used" );
+        if( false == made_again() ) {
+            ErrorLog( "Bad scale: non-positive scale factor in " + Place() + "; scale (1,1,1) used" );
+        }
         Factor = glm::vec3( 1.0f );
     }
     // scales compose component-wise, mirroring how origin offsets compose additively.
@@ -4711,7 +4713,7 @@ state_serializer::LoadEndScale( scene::scratch_data &Scratchpad, std::function<s
     if( false == Scratchpad.location.scale.empty() ) {
         Scratchpad.location.scale.pop();
     }
-    else {
+    else if( false == made_again() ) {
         ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );
