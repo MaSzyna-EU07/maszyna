@@ -66,7 +66,7 @@ std::optional<std::string> readText(fs::path const &path)
 }
 
 // a file of the journal may be held a moment by another program (a virus scanner, the search indexer), which on Windows keeps it
-// from being read or renamed over: Step is tried again for about a second before it is given up
+// from being read (as RenameHeld() from being renamed over): Step is tried again for about a second before it is given up
 template <typename Step> auto retried(Step const &step)
 {
 	auto result{step()};
@@ -97,11 +97,7 @@ bool writeText(fs::path const &path, std::string_view text)
 			return false;
 		}
 	}
-	if (false == retried([&temporary, &path] {
-		    std::error_code failed;
-		    fs::rename(temporary, path, failed);
-		    return false == static_cast<bool>(failed);
-	    }))
+	if (false == RenameHeld(temporary, path, error))
 	{
 		fs::remove(temporary, error);
 		return false;
