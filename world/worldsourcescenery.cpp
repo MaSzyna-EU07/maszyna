@@ -527,9 +527,12 @@ std::string readSound(std::vector<std::string> const &words, Record &record, std
 	if (file == "[" || file == "{" || file == "endsound")
 		return "a random set of sound files, a block of a sound or no file";
 	record.values.push_back(TextValue(words[8]));
-	// what is between the file and endsound the game passes over (skip_until())
-	for (std::size_t place = 9; place + 1 < words.size(); ++place)
+	// what is between the file and endsound the game passes over (skip_until()); a word which may stand for a parameter stays
+	for (std::size_t place = 9; place + 1 < words.size(); ++place) {
+		if (mayBeParameter(words[place]))
+			return std::format("the word \"{}\", which the game passes over and which may stand for a parameter", words[place]);
 		dropped.push_back(place);
+	}
 	return Lowered(words.back()) == "endsound" ? std::string{} : missing;
 }
 

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <limits>
 #include <mutex>
+#include <ranges>
 #include <sstream>
 #include <utility>
 
@@ -213,6 +214,23 @@ std::string quotedWord(std::string_view const word) {
 		return std::string{word};
 	auto const plain{false == word.empty() && std::ranges::none_of(word, separator) && word.find("//") == std::string_view::npos && word.find("/*") == std::string_view::npos};
 	return plain ? std::string{word} : std::format("\"{}\"", word);
+}
+
+// a word which begins a statement of the scenery, or ends one of another kind: inside a statement, the end word of that statement is
+// missing, and the game reads on through what follows (a sound to the next endsound, triangles taking words for numbers); a record
+// would hide those statements in its fields or in a comment. not the words which are also options or names inside statements (scale,
+// isolated, terrain, rotate of an animation, lua, time and the like)
+bool beginsStatement(std::string const &word) {
+	static constexpr std::array<std::string_view, 10> words{"node", "event", "trainset", "endtrainset", "origin", "endorigin", "endscale", "group", "endgroup", "firstinit"};
+	return std::ranges::find(words, lowered(word)) != words.end();
+}
+
+// the words of a statement ahead of its own words, which may be any name: the head of a node (its ranges, name and type), the name
+// of an event
+std::size_t headWords(std::vector<std::string> const &words) {
+	if (lowered(words.front()) == "node")
+		return std::min<std::size_t>(5, words.size());
+	return std::min<std::size_t>(2, words.size());
 }
 
 // the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
@@ -884,12 +902,13 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		}
 		countRecord(found.type->name, moved);
 		std::vector<std::string> notes;
+		auto const named{dropped.empty() && replaced.empty() ? std::string{} : statementName(statement)};
 		for (auto const &word : dropped)
 			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
-			                            statementName(statement), file, word));
+			                            named, file, word));
 		for (auto const &[word, as] : replaced)
 			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead",
-			                            statementName(statement), file, word, as));
+			                            named, file, word, as));
 		noteDropped(std::move(notes), replaced.size());
 		addText(from, last);
 		pieces.push_back({{}, std::nullopt, std::move(record)});
@@ -1076,6 +1095,8 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return "its words aren't where the parser puts them";
 	if (std::ranges::any_of(written.words, [](std::string const &word) { return lowered(word) == "include"; }))
 		return "an include inside the statement";
+	if (std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), beginsStatement))
+		return "a word which begins or ends another statement inside it: its end word is missing";
 	record = Record{};
 	record.type = type.tag;
 	std::vector<std::size_t> dropped;

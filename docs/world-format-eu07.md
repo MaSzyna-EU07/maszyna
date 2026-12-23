@@ -2098,7 +2098,11 @@ at the word after its events, after its condition, or the `end` after `traintrig
 there, with the word in the comment. Only a word which starts with `end` closes a record: with any other the launcher has no end,
 and the game takes the first word of the next statement for it, which a record would lose, so it stays text with that reason. Any
 word between two vertices of triangles but `endtri` is read as `end`, and named in the comment too; a number there puts the
-vertices out of step, and the shape stays text (`pole2.inc`). Triangles or lines without a vertex aren't a record: their statement
+vertices out of step, and the shape stays text (`pole2.inc`). A statement holding a word which begins a statement or ends one of another kind (`node`, `event`, `trainset`, `endtrainset`,
+`origin`, `endorigin`, `endscale`, `group`, `endgroup`, `firstinit`), past its head, misses its own end word: the game
+reads on through what follows (a sound to the next `endsound`, triangles and lines taking the words for numbers, a launcher to an
+`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
+keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
 make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to

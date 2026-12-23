@@ -171,9 +171,12 @@ TEST_CASE("the sounds, the event launchers, the isolated circuits and the terrai
 	CHECK(world_source_record::Statement(sound) == "node 300 0 snd1 sound 1 2 3 sounds/ptak.wav endsound");
 	world_source_checks::Register();
 	Record extra;
-	REQUIRE(world_source_record::Make(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav 10 20 endsound", "", extra).empty());
+	REQUIRE(world_source_record::Make(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav volume high endsound", "", extra).empty());
 	CHECK(world_source_record::Statement(extra).ends_with("\nnode 300 0 snd2 sound 1 2 3 a.wav endsound"));
-	CHECK(extra.lead == "// words of the statement which the game reads to no effect, left out of its record: 10 20\n");
+	CHECK(extra.lead == "// words of the statement which the game reads to no effect, left out of its record: volume high\n");
+	// but not a word which may stand for a parameter of a template, nor a number
+	CHECK(reason_of(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav (p3) endsound") == "the word \"(p3)\", which the game passes over and which may stand for a parameter");
+	CHECK_FALSE(reason_of(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav 10 20 endsound").empty());
 	CHECK_FALSE(reason_of(SoundType(), "node 300 0 snd3 sound 1 2 3 [ a.wav b.wav ] endsound").empty());
 
 	auto const launcher{record_of(LauncherType(), "node 100 0 l1 eventlauncher 10 0 20 15 none 0 ev_a end")};
@@ -343,7 +346,8 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	world_source_record::MakeRecords(false);
 	auto const notes{world_source_record::TakeCensus()};
 	CHECK(world_source_record::Text(kept) == unended);
-	CHECK(notes.kept.contains("event launcher: its end missing: the game takes the next word for it"));
+	CHECK(notes.kept.contains("event launcher: a word which begins or ends another statement inside it: its end word is missing"));
+	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none 0 ev_a ev_b ev_c") == "its end missing: the game takes the next word for it");
 	CHECK(std::ranges::any_of(notes.notes, [](std::string const &note) { return note.find("in \"a.scm\" stays text") != std::string::npos; }));
 
 	// a word left out or read as another which holds a line end (a quoted word over two lines, or a carriage return alone) would end
@@ -352,6 +356,18 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none \"a\nnode -1 0 x\" ev_a end") == breaksOut);
 	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none \"a\rnode\" ev_a end") == breaksOut);
 	CHECK(reason_of(ModelType(), "node -1 0 none model 0 0 0 0 a.t3d none \"sem\nnode\" endmodel") == breaksOut);
+
+	// a statement whose end word is missing reads on through the statements after it, as the game does: a sound to the next endsound,
+	// triangles and lines taking their words for numbers, a launcher to the end of a placement. text, so that those statements stay
+	// as they are written
+	std::string const noEnd{"a word which begins or ends another statement inside it: its end word is missing"};
+	CHECK(reason_of(SoundType(), "node 300 0 s1 sound 1 2 3 a.wav\nnode -1 0 m model 1 2 3 0 a.t3d none endmodel\nnode 300 0 s2 sound 4 5 6 b.wav endsound") == noEnd);
+	CHECK(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end\nnode -1 0 m model 1 2 3 endtri") == noEnd);
+	CHECK(reason_of(LinesType(), "node 800 200 l lines 1 1 1 3 0 0 0 1 1 1\nnode -1 0 m endline") == noEnd);
+	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none 0 ev_a ev_b endorigin") == noEnd);
+	CHECK(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 5 none 0 ev_a ev_b endtrainset") == noEnd);
+	// a node may be named as a keyword
+	static_cast<void>(record_of(ModelType(), "node 500 -1 group model 0 0 0 0 teren.t3d none endmodel"));
 
 	// the words read as others are counted and named in the census, as the dropped ones
 	world_source_record::MakeRecords(true);
