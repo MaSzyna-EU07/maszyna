@@ -44,7 +44,6 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <chrono>
 #include <cstdint>
-#include <cstring>
 #include <cstdlib>
 #include <format>
 #include <fstream>
