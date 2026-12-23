@@ -39,14 +39,12 @@ void ui::vehiclepicker_panel::render_contents()
 	if (display_by_groups) {
 		std::vector<const std::string*> model_list;
 
-		for (auto const &kv : bank.group_map) {
-			const std::string &group = kv.first;
-
+		for (auto const &[group, vehicles] : bank.group_map) {
 			bool model_added = false;
 			bool can_break = false;
 			bool map_sel_eq = selected_group && group == *selected_group;
 
-			for (auto const &vehicle : kv.second) {
+			for (auto const &vehicle : vehicles) {
 				if (vehicle->type != selected_type)
 					continue;
 
@@ -93,14 +91,12 @@ void ui::vehiclepicker_panel::render_contents()
 	else {
 		std::vector<std::shared_ptr<const vehicle_desc>> model_list;
 
-		for (auto const &v : bank.vehicles) {
-			auto desc = v.second;
-
-			if (selected_type == desc->type && desc->matching_skinsets.size() > 0)
+		for (auto const &[path, desc] : bank.vehicles) {
+			if (selected_type == desc->type && !desc->matching_skinsets.empty())
 				model_list.push_back(desc);
 
 			if (selected_vehicle == desc && selected_type == desc->type) {
-				for (auto &skin : desc->matching_skinsets)
+				for (auto const &skin : desc->matching_skinsets)
 					skinset_list.push_back(skin.get());
 			}
 		}

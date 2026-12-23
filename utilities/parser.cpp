@@ -459,12 +459,12 @@ void cParser::updateCharClasses(char const *Break)
 	// quotes glue the text they enclose into a single token,
 	mCharClasses[static_cast<unsigned char>('\"')] |= char_special;
 	// and a comment can start only once the last character of its opening mark arrives
-	for (auto const &comment : mComments)
+	for (auto const &[opening, closing] : mComments)
 	{
 		for (auto character{0}; character < 256; ++character)
 		{
 			// NOTE: the mark is compared with the token, which can hold the character converted to lower case
-			if (comment.first.empty() || comment.first.back() == static_cast<char>(character) || comment.first.back() == toLowerChar(static_cast<char>(character)))
+			if (opening.empty() || opening.back() == static_cast<char>(character) || opening.back() == toLowerChar(static_cast<char>(character)))
 			{
 				mCharClasses[character] |= char_special;
 			}
@@ -1140,17 +1140,17 @@ bool cParser::findQuotes(std::string &String)
 
 bool cParser::trimComments(std::string &String)
 {
-	for (auto const &comment : mComments)
+	for (auto const &[opening, closing] : mComments)
 	{
-		if (String.size() < comment.first.size())
+		if (String.size() < opening.size())
 		{
 			continue;
 		}
 
-		if (String.compare(String.size() - comment.first.size(), comment.first.size(), comment.first) == 0)
+		if (String.compare(String.size() - opening.size(), opening.size(), opening) == 0)
 		{
-			skipComment(comment.second);
-			String.resize(String.rfind(comment.first));
+			skipComment(closing);
+			String.resize(String.rfind(opening));
 			return true;
 		}
 	}

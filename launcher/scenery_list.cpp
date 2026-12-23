@@ -68,11 +68,11 @@ void ui::scenerylist_panel::draw_scenery_list()
 
 	// Render all aggregated scenarios inside categories.
 	bool collapse_open = false;
-	for (auto category : scanner.categories)
+	for (auto const &[category, sceneries] : scanner.categories)
 	{
-		collapse_open = ImGui::CollapsingHeader(category.first.c_str());
+		collapse_open = ImGui::CollapsingHeader(category.c_str());
 		if (collapse_open) {
-			for (auto desc : category.second)
+			for (auto desc : sceneries)
 			{
 				std::string name = desc->path.stem().string();
 
@@ -95,9 +95,9 @@ void ui::scenerylist_panel::draw_scenery_info()
 
 		ImGui::Separator();
 
-		for (auto const &link : selected_scenery->links) {
-			if (ImGui::Button(link.second.c_str(), ImVec2(-1, 0)))
-				open_link(link.first);
+		for (auto const &[target, label] : selected_scenery->links) {
+			if (ImGui::Button(label.c_str(), ImVec2(-1, 0)))
+				open_link(target);
 		}
 	}
 }

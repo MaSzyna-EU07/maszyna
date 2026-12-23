@@ -3719,9 +3719,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "uarttachoscale", uart_conf.tachoscale );
 
     std::vector<std::string> enabled_uartfeatures;
-    for(auto const &x : uartfeatures_map) {
-        if(*x.second) {
-            enabled_uartfeatures.push_back(x.first);
+    for(auto const &[name, enabled] : uartfeatures_map) {
+        if(*enabled) {
+            enabled_uartfeatures.push_back(name);
         }
     }
     Output << "uartfeature ";
@@ -4007,10 +4007,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "screens.gpupost", screens_gpupost );
     export_as_text( Output, "screens.display", screensDisplay );
     export_as_text( Output, "async.trainThreads", trainThreads );
-    for( auto const &server : network_servers ) {
+    for( auto const &[backend, address] : network_servers ) {
         Output
             << "network.server "
-            << server.first << " " << server.second << "\n";
+            << backend << " " << address << "\n";
     }
     if( network_client ) {
         Output

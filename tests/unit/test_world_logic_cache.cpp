@@ -2560,9 +2560,9 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 	world_logic_cache::statement_table backtable;
 	REQUIRE(readSplitTapes(cachefile, scenery, 1, settings, back, backtable).empty());
 	CHECK(backtable.repeated_events == events);
-	for (auto const &event : backtable.repeated_events) {
+	for (auto const &[name, statement] : backtable.repeated_events) {
 		int mainline{0};
-		CHECK(replayed_tokens(back, backtable, static_cast<std::size_t>(event.second), mainline) == whole.recorded.tokens[static_cast<std::size_t>(event.second)]);
+		CHECK(replayed_tokens(back, backtable, static_cast<std::size_t>(statement), mainline) == whole.recorded.tokens[static_cast<std::size_t>(statement)]);
 	}
 }
 
