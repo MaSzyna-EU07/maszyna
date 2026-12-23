@@ -34,7 +34,7 @@ namespace
 // name, abbreviation, base, thickness, extinction, cell, spread, bottom, top, top variation, anvil, erosion, stretch, opacity, flat.
 // the extinction of the volumetric genera is about what makes the visibility inside a cloud a few tens of metres (cumulus) to
 // a few hundred (altostratus); of the flat ones it is the optical depth of the sheet
-cloud_genus const GENERA[static_cast<int>(cloud_type::count)]{
+std::array<cloud_genus, static_cast<std::size_t>(cloud_type::count)> const GENERA{{
     {"cumulus", "Cu", 1100.f, 1200.f, 0.040f, 1400.f, 5000.f, 0.06f, 0.45f, 0.65f, 0.0f, 0.35f, 1.0f, 0.80f, false},
     {"towering_cumulus", "TCu", 900.f, 4000.f, 0.050f, 2500.f, 9000.f, 0.05f, 0.35f, 0.60f, 0.0f, 0.30f, 1.0f, 0.90f, false},
     {"cumulonimbus", "Cb", 800.f, 9000.f, 0.060f, 6000.f, 25000.f, 0.04f, 0.15f, 0.30f, 1.0f, 0.20f, 1.0f, 1.00f, false},
@@ -46,7 +46,7 @@ cloud_genus const GENERA[static_cast<int>(cloud_type::count)]{
     {"cirrus", "Ci", 8000.f, 800.f, 0.50f, 3000.f, 12000.f, 0.0f, 0.0f, 0.0f, 0.0f, 0.50f, 5.0f, 0.15f, true},
     {"cirrostratus", "Cs", 8500.f, 700.f, 0.30f, 8000.f, 20000.f, 0.0f, 0.0f, 0.0f, 0.0f, 0.20f, 2.0f, 0.25f, true},
     {"cirrocumulus", "Cc", 7500.f, 300.f, 0.25f, 300.f, 3000.f, 0.0f, 0.0f, 0.0f, 0.0f, 0.60f, 1.0f, 0.20f, true},
-};
+}};
 
 // the old fog (exp2 of the squared distance over the fog range) thinned out a dark object to 5% at 1.7 ranges and to a half at
 // 0.83. the visibility is put where an exponential fog crosses the old one around a third
@@ -785,7 +785,7 @@ bool read_visibility_group(std::vector<std::string> const &Tokens, std::size_t c
 		Reading.understood = true;
 		return true;
 	}
-	if (token.size() > 4 && all_digits(token.substr(0, 4)) && !all_digits(token.substr(4)) && token.substr(4).find_first_not_of("NESW") == std::string::npos)
+	if (token.size() > 4 && all_digits(std::string_view{token}.substr(0, 4)) && !all_digits(std::string_view{token}.substr(4)) && std::string_view{token}.substr(4).find_first_not_of("NESW") == std::string::npos)
 		return true; // lowest visibility in a direction
 	if (token.ends_with("SM"))
 	{
@@ -1676,7 +1676,7 @@ void world_weather::apply_snow()
 
 void world_weather::apply_ice()
 {
-	if (!m_target.ice_thickness)
+	if (!m_target.ice_thickness.has_value())
 		return;
 	m_water.set(*m_target.ice_thickness, m_target.ice_snow);
 	WriteLog(std::format("Weather: ice on still water {:.2f} m", *m_target.ice_thickness));
@@ -1699,7 +1699,7 @@ void world_weather::settle_water()
 		days = water_ice::last_days(months, m_wateryearday);
 	// the last days were as today is: a frost colder than the normals, a thaw milder
 	auto today{water_ice::day{Global.AirTemperature, Global.AirTemperature}};
-	if (m_current.temperature_min && m_current.temperature_max)
+	if (m_current.temperature_min.has_value() && m_current.temperature_max.has_value())
 		today = water_ice::day{*m_current.temperature_min, *m_current.temperature_max};
 	water_ice::recent_days(days, today);
 	m_water.settle(days, m_snow.depth());

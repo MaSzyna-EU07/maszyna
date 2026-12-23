@@ -322,7 +322,7 @@ class conversion_renderer : public null_renderer
 class conversion_scope
 {
   public:
-	conversion_scope() : m_trackbeds(Global.CreateSwitchTrackbeds)
+	conversion_scope()
 	{
 		auto renderer{std::make_unique<conversion_renderer>()};
 		m_materials = renderer.get();
@@ -346,7 +346,7 @@ class conversion_scope
   private:
 	std::unique_ptr<gfx_renderer> m_renderer;
 	conversion_renderer *m_materials{nullptr};
-	bool m_trackbeds;
+	bool m_trackbeds{Global.CreateSwitchTrackbeds};
 };
 
 // collects what the loader needs to know about the material with specified name

@@ -1955,7 +1955,7 @@ void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
 		auto state{stretch->definition()};
 		// the end the stretch shares with the piece gets the lanes of the piece, the other one keeps what it has
 		auto const end{otheratend ? 1 : 0};
-		int counts[2][2]{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}};
+		std::array<std::array<int, 2>, 2> counts{{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}}};
 		// the lanes of the piece leading away from where they meet are the ones of the stretch heading for it
 		counts[end][0] = (otheratend ? leaving : arriving);
 		counts[end][1] = (otheratend ? arriving : leaving);
@@ -2043,7 +2043,7 @@ bool editor_road::branch_from(road_node &Road, double const T, glm::dvec2 const 
 	}
 
 	// where the road is cut on both sides of the centre
-	road_cut cuts[2];
+	std::array<road_cut, 2> cuts;
 	std::vector<road_node *> consumed;
 	if (false == follow(Road, T, false, reaches[0], cuts[0], consumed, Error) || false == follow(Road, T, true, reaches[1], cuts[1], consumed, Error))
 		return false;

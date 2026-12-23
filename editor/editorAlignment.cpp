@@ -2231,9 +2231,8 @@ struct spiral_end
 	double angle{0.0};
 	int turn{1};
 
-	spiral_end(double const From, double const To, double const Length)
+	spiral_end(double const From, double const To, double const Length) : turn{(From * To < 0.0 || From + To >= 0.0) ? 1 : -1}
 	{
-		turn = (From * To < 0.0 || From + To >= 0.0) ? 1 : -1;
 		auto const local{spiral_point(From * turn, To * turn, Length, Length)};
 		x = local.x;
 		y = local.y;
@@ -2726,7 +2725,7 @@ station evaluate(result const &Result, double const Chainage)
 	// a cant ramp of its own may lie on the straight before the curve, its cant turned the way the curve turns
 	auto const cant{signed_cant(Result, e, distance, false)};
 	result.cant = std::abs(cant);
-	result.turn = e.turn != 0 ? e.turn : (cant > 0.0) - (cant < 0.0);
+	result.turn = e.turn != 0 ? e.turn : static_cast<int>(cant > 0.0) - static_cast<int>(cant < 0.0);
 	return result;
 }
 
@@ -3298,7 +3297,8 @@ std::vector<double> breaks_at(result const &Result, std::vector<glm::dvec2> cons
 	{
 		if (at.chainage < previous + apart || at.chainage > To - apart)
 			return {};
-		breaks.push_back(previous = at.chainage);
+		previous = at.chainage;
+		breaks.push_back(previous);
 	}
 	return breaks;
 }
@@ -3390,7 +3390,7 @@ class PieceSpans
 	void splitAt(double const Chainage)
 	{
 		double constexpr margin{0.01};
-		auto const inside{std::ranges::find_if(spans, [this, &Chainage, &margin](PieceSpan const &Span) { return from(Span) < Chainage - margin && to(Span) > Chainage + margin; })};
+		auto const inside{std::ranges::find_if(spans, [this, &Chainage](PieceSpan const &Span) { return from(Span) < Chainage - margin && to(Span) > Chainage + margin; })};
 		if (inside != spans.end())
 			split(static_cast<std::size_t>(inside - spans.begin()), Chainage);
 	}

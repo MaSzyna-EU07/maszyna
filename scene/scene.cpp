@@ -3046,7 +3046,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
         Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
-    WriteLog( std::format( "Shape cache: \"{}\" stands for the shared file \"{}\"", Filename, shared ) );
+    WriteLog( std::format( R"(Shape cache: "{}" stands for the shared file "{}")", Filename, shared ) );
     if( usedPrefabs != nullptr ) {
         WriteLog( std::format( "Shape cache: {} prefabs of the {} geometries of template instances, placed {} times (world.terrain.prefabs)",
             usedPrefabs->meshes.size(), prefabLibrary.Size(), packer.Counts().placed ) );
@@ -3182,7 +3182,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
         Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
         static_cast<double>( summary.bytes ) / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
-    WriteLog( std::format( "Height layer: \"{}\" stands for the shared file \"{}\"", Filename, shared ) );
+    WriteLog( std::format( R"(Height layer: "{}" stands for the shared file "{}")", Filename, shared ) );
     return HeightsStored::written;
 }
 
@@ -3309,6 +3309,9 @@ basic_region::TrackJoin( TTrack *Track ) {
             case 1:
                 Track->ConnectPrevNext( matchingtrack, 1 );
                 break;
+            default:
+                // no track there
+                break;
         }
     }
     if( Track->CurrentNext() == nullptr ) {
@@ -3319,6 +3322,9 @@ basic_region::TrackJoin( TTrack *Track ) {
                 break;
             case 1:
                 Track->ConnectNextNext( matchingtrack, 1 );
+                break;
+            default:
+                // no track there
                 break;
         }
     }
@@ -3912,6 +3918,9 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
             newshape.m_data.vertices[ 0 ] = Shape.m_data.vertices[ 2 ]; // wierzchołek D jest wspólny
             break;
         }
+        default:
+            // divide is never 3, 7, 11 or 15
+            break;
     }
     // przeliczenie środków ciężkości obu
        Shape.m_data.area.center = (    Shape.m_data.vertices[ 0 ].position +    Shape.m_data.vertices[ 1 ].position +    Shape.m_data.vertices[ 2 ].position ) / 3.0;
@@ -4043,7 +4052,7 @@ void basic_region::update_poi_geometry()
 	std::vector<gfx::basic_vertex> vertices;
 	gfx::userdata_array userdata;
 	for (const auto &sem : map::Objects.entries)
-		vertices.push_back(std::move(sem->vertex()));
+		vertices.push_back(sem->vertex());
 
 	if (!m_map_poipoints) {
         gfx::geometrybank_handle poibank = GfxRenderer->Create_Bank();

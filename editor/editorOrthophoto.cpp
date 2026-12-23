@@ -98,7 +98,7 @@ std::string time_parameter(int Year)
 	year_month_day const today{floor<days>(system_clock::now())};
 	int year = Year;
 	unsigned month = 12;
-	if (int const thisyear = static_cast<int>(today.year()); year >= thisyear)
+	if (auto const thisyear = static_cast<int>(today.year()); year >= thisyear)
 	{
 		year = thisyear;
 		month = static_cast<unsigned>(today.month());
@@ -355,7 +355,7 @@ bool prefetch_tile(http_client &Client, tile_request const &Request, std::string
 		return false;
 	std::size_t covered{0};
 	for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
-		covered += (probe.rgba[i] != 0);
+		covered += probe.rgba[i] != 0 ? 1 : 0;
 	if (covered == 0)
 		return true;
 	auto const png{covered < probe.rgba.size() / 4};
@@ -398,7 +398,7 @@ std::optional<hires_cover> probe_hires(http_client &Client, tile_request const &
 		return std::nullopt;
 	std::size_t covered{0};
 	for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
-		covered += (probe.rgba[i] != 0);
+		covered += probe.rgba[i] != 0 ? 1 : 0;
 	using enum hires_cover;
 	if (covered == probe.rgba.size() / 4)
 		return whole;
@@ -535,7 +535,7 @@ bool may_have_holes(image const &Image)
 {
 	std::size_t white{0};
 	for (std::size_t i = 0; i + 3 < Image.rgba.size(); i += 4)
-		white += Image.rgba[i] >= 253 && Image.rgba[i + 1] >= 253 && Image.rgba[i + 2] >= 253;
+		white += (Image.rgba[i] >= 253 && Image.rgba[i + 1] >= 253 && Image.rgba[i + 2] >= 253) ? 1 : 0;
 	return white * 500 > Image.rgba.size() / 4;
 }
 
@@ -1037,7 +1037,7 @@ void editor_orthophoto::area(std::vector<glm::dvec2> Polygon)
 	{
 		// the jobs for the tiles outside it forgotten, the tiles shown let go by the next update
 		std::scoped_lock lock(m_mutex);
-		std::erase_if(m_queue, [&](job const &Job) { return false == m_area_tiles.contains(Job.key); });
+		std::erase_if(m_queue, [this](job const &Job) { return false == m_area_tiles.contains(Job.key); });
 	}
 	restart_prefetch();
 }
@@ -1305,8 +1305,8 @@ void editor_orthophoto::release_tile(tile &Tile)
 	if (Tile.slot.texture == null_handle)
 		return;
 	// shrink to a single texel to give the gpu memory back; the slot is reused by the next tile
-	std::uint8_t const texel[4] = {0, 0, 0, 0};
-	GfxRenderer->Texture(Tile.slot.texture).update_from_memory(1, 1, texel);
+	std::array<std::uint8_t, 4> const texel{0, 0, 0, 0};
+	GfxRenderer->Texture(Tile.slot.texture).update_from_memory(1, 1, texel.data());
 	m_free_slots.push_back(Tile.slot);
 	Tile.slot = texture_slot{};
 }
