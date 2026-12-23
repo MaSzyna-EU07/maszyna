@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/transparenthash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/worldload.h"
 #include "simulation/regionrelease.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -111,6 +113,11 @@ struct deserializer_state {
 	// whether the load wrote it, which leaves the caches to a load which reads it
 	std::string binaryTerrain;
 	bool binaryTerrainWritten { false };
+	// with world.load.records: the packages whose includes were passed over, read, to be made from their records ahead of the statement
+	// read after them (heldtoken, held while they're made)
+	std::vector<std::unique_ptr<world_load::PackageLoad>> recordpackages;
+	std::optional<std::string> heldtoken;
+	bool recordsloaded { false };
 	cParser input;
 	scene::scratch_data scratchpad;
 	using deserializefunctionbind = std::function<void()>;
@@ -142,6 +149,18 @@ public:
 	// continues deserialization for given context, amount limited by time, returns true if needs to be called again
 	bool
 	    deserialize_continue(std::shared_ptr<deserializer_state> state);
+	// the placement of what follows, of the values of an origin, an endorigin, a scale, an endscale and a rotate, as the text way reads
+	// them (deserialize_origin() and the rest). Place: where the statement is, for the log
+	void LoadOrigin( glm::dvec3 const &Offset, scene::scratch_data &Scratchpad );
+	void LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place );
+	void LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad );
+	// the statements of the text, read by the parser as a scenery file holds them, with the placement and the group of the scratchpad:
+	// the text way of a load from records (world/worldload.h), for a record no reader takes, a text of a run, an include
+	// Package and Place: where the text is, as a parser of the text of the package names it (cParser::PlaceRuns())
+	void
+	    deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place );
     // stores class data in specified file, in legacy (text) format
     void
         export_as_text( std::string const &Scenariofile ) const;
@@ -200,6 +219,11 @@ private:
     // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
     // with that cache current
     static std::shared_ptr<deserializer_state> make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain, bool const Worldsource );
+    // with world.load.records: makes the packages the includes of the scenario stand for from their records, ahead of the statement read
+    // after their include, a slice of the time of a step at a time. returns: whether they are made
+    bool make_packages( deserializer_state &State );
+    // binds the functions of the keywords of the statements to the parser and the scratchpad of the state
+    void bind_statements( deserializer_state &State );
     // the statement the keyword begins
     void deserialize_statement( deserializer_state &State, std::string const &Token );
     // replays the statements of the tape in the order of the state

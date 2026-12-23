@@ -83,6 +83,8 @@ class cParser //: public std::stringstream
     // asks the substitution at each include directive of this file (not of the files it includes) whether to read another text in
     // place of the run of includes from there on
     void substituteIncludes( include_substitution Substitution ) { mSubstitution = std::move( Substitution ); }
+    // the text is that of a package: Name is the package as Place() names it, Places where its runs come from
+    void PlaceRuns( std::string Name, std::vector<include_substitute::run_place> Places ) { mName = std::move( Name ); mRunPlaces = std::move( Places ); }
     // asks the hook at each include directive of this file (not of the files it includes) whether to replay a tape in place of the
     // file it opens. a tape being recorded gets nothing of what such a tape gives, as if the include weren't there
     void tapeIncludes( include_tape Tapes ) { mTapes = std::move( Tapes ); }

@@ -1,0 +1,269 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "world/worldsourcebinary.h"
+
+namespace scene {
+struct scratch_data;
+struct node_data;
+} // namespace scene
+
+class TAnimModel;
+
+namespace simulation {
+class state_serializer;
+}
+
+// the load of a scenario of version 8 straight from its records (docs/world-format-eu07.md, section 13, "Loading the records"): the
+// fields of each record go into the object of its statement with no text made of them and no parser on the way, a region file at a time,
+// at the start or at any time after it, as the streaming asks for it (section 9).
+//
+// a region file is loaded in two steps:
+//  - ReadRegionFile() reads it on any thread, with no state shared with the simulation: its runs are unpacked, each record read by the
+//    reader of its type into a Statement, the values of its object (an instance of a prefab: the records of its definition, read with
+//    the values of the instance in their slots); a record of a type without a reader, and a text, become a Statement of text;
+//  - MakeRegion() makes the statements of a region read into the objects of the scene, on the main thread, in their order, a portion
+//    at a time (the budget of a frame); each run begins with no origin, rotation or scale of another run or region.
+// a type whose objects only show (a model nothing can name, triangles, lines) says so (Statement::Shows()): the start makes the rest of
+// a region of the logic at once and leaves these to the streaming of the tiles around the camera.
+//
+// the rules of a type (its defaults, its limits, what it logs) are written once: the reading of its statement is split into the reading
+// of its words, which stays with the parser, and one function which takes the values read and makes the object. the text way calls it
+// after it has read the words, Statement::Make() with the values read from the fields; neither has a copy of the other's rules. the
+// state both share (the stacks of origin, rotate and scale, the group) is the serializer's scratchpad, as for the text.
+//
+// a type's reader (world/worldloadreaders.cpp lists them, one line each):
+//  - decides by the form and the version of the record whether it takes it: nullptr leaves the record to the text way, counted;
+//  - reads the fields of its form in the order of the form, through Fields, straight from the bytes of the record, with no
+//    world_source_record::Record made (the Record stays the form of the editor and the tools), into the values of its Statement;
+//  - touches nothing shared: what it reads goes into the Statement alone (the census is counted when the statement is made).
+// where the order of what a type does matters (the names, the random draws, the order the events are registered in), it is the order of
+// the text: the statements of a region are made one by one in the order of its runs, and the regions in the order of the package where
+// they're made at the start
+namespace world_load {
+
+// whether a scenario of version 8 loads its records straight into the objects (world.load.records in eu07.ini, on by default); off,
+// each record is made into its statement and read by the parser: the reference of the gate, and the way back
+bool Enabled();
+
+// the fields of a record, read in the order of its form straight from the bytes of its values (world_source_record::Write()): each read
+// takes the next value. the loader knows its form, so it says what it reads: Present() for an optional field, Count() for a list, then
+// each value by its kind. a slot of a prefab (a parameter, or a text of words and parameters, in the body of a definition) reads the
+// word the instance being made gives it, as the parser reads that word in its place; a number is then read of the word as the parser's
+// operator>> reads it
+class Fields {
+public:
+	// Values: the bytes of the values of a record (the text after its lead in its fields). Parameters: the words of the parameters of
+	// the instance whose definition holds the record, (p1) first; none for a record of a run. Missing: the word of a parameter the
+	// instance doesn't give (the value declared for none, else (pN) as the template has it), by its number
+	explicit Fields(std::string_view Values, std::span<std::string const> Parameters = {}, std::string (*Missing)(std::uint32_t Number) = nullptr);
+
+	// an optional field: whether it is there
+	bool Present();
+	// a list field: the count of its values
+	std::size_t Count();
+	// a number of a real field, as the parser reads the word written for it: as a double, or as a float (the float the parser reads of
+	// the word, which isn't always the float nearest to the double)
+	double Real();
+	float Float();
+	// a whole number of an integer or a choice field, and a flag
+	std::int64_t Integer();
+	bool Flag();
+	// a word of a text or a name field, the case and the quotes as the parser gives it with ToLower false; and as it gives it by
+	// default, in lower case. valid to the next read
+	std::string_view Text();
+	std::string_view Lowered();
+	// a list of vertices of Components numbers each: the count of its points; then Real() or Float() of each of their numbers
+	std::size_t Vertices(std::size_t Components);
+	// the bytes ran out, or held what the form doesn't
+	bool Failed() const;
+
+private:
+	// the kind of the scalar read next: 0 a value, 1 a parameter, 2 a text of words and parameters (world_source_record::writeScalar())
+	std::uint8_t ScalarTag();
+	// the word of the slot whose tag (1 or 2) was just read, and the word of a parameter
+	std::string_view SlotWord(std::uint8_t Tag);
+	std::string ParameterWord(std::uint32_t Number) const;
+
+	world_source_binary::FieldReader reader;
+	std::span<std::string const> parameters;
+	std::string (*missing)(std::uint32_t){nullptr};
+	// the list of vertices being read: how many of its numbers are read and how many it has, and the slots among them (their indices
+	// and their words), which follow the numbers in the bytes; past: the reader after the slots, where the next field begins
+	std::size_t vertexRead{0};
+	std::size_t vertexCount{0};
+	std::vector<std::pair<std::uint64_t, std::string>> vertexSlots;
+	std::size_t nextSlot{0};
+	world_source_binary::FieldReader past{std::string_view{}};
+	std::string scratch;
+};
+
+// where a statement read comes from, for the log and for what the text way tells of it: its file of the map, the region file of the
+// package and its line in the text of that file as eu07-package shows it; in the body of a definition of a prefab also the template and
+// the line in it, the include of the instance being the place above. the views are into ReadRegion::bytes and the names it keeps
+struct Origin {
+	std::string_view package;
+	std::string_view region;
+	std::string_view file;
+	std::size_t line{0};
+	std::string_view templateFile;
+	std::size_t templateLine{0};
+
+	// as cParser::Place() names a place: file "<file>" in "<package>/<region>" (line <line>), the template ahead of it where there is one
+	std::string Text() const;
+};
+
+// what Statement::Make() works with: the serializer, whose functions of the types make the objects as the text way does, and its
+// scratchpad, whose placement (the stacks of origin, rotation and scale) is that of the run being made
+struct Context {
+	simulation::state_serializer &serializer;
+	scene::scratch_data &scratchpad;
+	// the layer and the instance of a template of the node, as the text way sets them (null_handle and 0 outside the editor)
+	scene::node_data const &node;
+	// the tile of the surroundings being made by the streaming, which the shapes and the lines made are tagged with so that it can let
+	// go of them; 0 at the start and in the text way
+	std::uint32_t tile{0};
+	// where the models made are noted, for the streaming to let go of them; none at the start
+	std::vector<TAnimModel *> *made{nullptr};
+};
+
+// a statement read from its record on any thread, made into its object on the main thread
+class Statement {
+public:
+	explicit Statement(Origin const &Where) : where{Where} {}
+	virtual ~Statement() = default;
+	Statement(Statement const &) = delete;
+	Statement &operator=(Statement const &) = delete;
+	// makes the object as the text way makes it of the same values: inserts it, names it, logs what the text way logs
+	virtual void Make(Context &Load) = 0;
+	// the object only shows: the streaming of the tiles may make it later, and let go of it (a model nothing can name, triangles, lines)
+	virtual bool Shows() const { return false; }
+	// where the statement is, for the log
+	Origin const &Where() const { return where; }
+	// the tag of the type of its record (world_source_record::Type::tag), for the census; 0 for a text of a run
+	std::uint32_t Tag() const { return tag; }
+	// made into text: the text way (a record no reader took, a text of a run, an instance of a prefab not yet read from its definition)
+	virtual bool Text() const { return false; }
+
+	// the tag, set by ReadRegionFile() as the reader of the type gave the statement
+	void Tag(std::uint32_t const Tag) { tag = Tag; }
+
+private:
+	Origin where;
+	std::uint32_t tag{0};
+};
+
+// a reader of the records of a type: the statement of the values of the record, or nullptr for a record it doesn't take (its form, its
+// version), which then goes the text way. Form and Version as the record has them
+using Reader = std::unique_ptr<Statement> (*)(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
+
+// the reader of the records of the type, by its tag (world_source_record::Type::tag); nullptr for a type without one, whose records go
+// the text way (world/worldloadreaders.cpp lists them, with the game)
+Reader ReaderOf(std::uint32_t Tag);
+
+// a region file read (ReadRegionFile()): its statements in the order of its runs, each run opening with no placement of another; and why
+// it couldn't be read, empty when it could. it stays where it was made (the origins of its statements view its bytes and names), held by
+// the unique_ptr ReadRegionFile() gives, and can be made in parts and again (MakeRegion())
+struct ReadRegion {
+	std::string failure;
+	// the region (or the tile of the surroundings) and whether it is of the surroundings
+	std::uint64_t region{0};
+	bool surroundings{false};
+	// the bytes and the names the statements and their origins view
+	std::string bytes;
+	std::string package;
+	std::string file;
+	struct Run {
+		std::size_t index{0};
+		std::vector<std::unique_ptr<Statement>> statements;
+	};
+	std::vector<Run> runs;
+
+	ReadRegion() = default;
+	ReadRegion(ReadRegion const &) = delete;
+	ReadRegion &operator=(ReadRegion const &) = delete;
+};
+// reads the region file of the package (Package: its folder, Region: the file's name in it, logic/<region>.eu07 or
+// surroundings/<tile>.eu07), on any thread: it touches nothing shared, the census too is counted as the region is made
+std::unique_ptr<ReadRegion> ReadRegionFile(std::string const &Package, std::string const &Region);
+// what MakeRegion() makes of a region: all of it, the logic alone (leaving what only shows), or what only shows
+enum class Part : std::uint8_t { all, logic, shows };
+// where the making of a part of a region goes on from: one for each part being made, which the caller keeps, and resets to make a part
+// again (after the streaming let go of it)
+struct Cursor {
+	std::size_t run{0};
+	std::size_t statement{0};
+};
+// makes the statements of the part of the region, from the cursor on, until Budget runs out, on the main thread: true once all of the
+// part are made. each run begins with no placement, the scratchpad's placement left as it was found
+bool MakeRegion(ReadRegion const &Region, Context &Load, Part What, Cursor &From, std::chrono::steady_clock::duration Budget);
+
+// the text way: the statements of the text read by the parser as a scenery file holds them, with the placement of the scratchpad, their
+// place in the log as the parser of the text of the package names it. defined with the serializer (simulationstateserializer.cpp)
+void MakeText(Context &Load, std::string const &Text, Origin const &Where);
+
+// a package of a map made from its records at the start of a load: its region files read on threads, then made in the order of the
+// runs of the package (the order of the text), a slice of time at a time
+class PackageLoad {
+public:
+	// whether the package in the folder is of the binary form, which a load from records takes
+	static bool Takes(std::string const &Folder);
+	// reads the package file and all its region files, these on threads; Failure() tells why they couldn't be
+	explicit PackageLoad(std::string Folder);
+	std::string const &Failure() const { return failure; }
+	// makes the part of the statements of the runs, from where it stopped, until Budget runs out: true once all are made
+	bool Make(Context &Load, Part What, std::chrono::steady_clock::duration Budget);
+	// the regions read, for the streaming to keep
+	std::vector<std::unique_ptr<ReadRegion>> &Regions() { return regions; }
+
+private:
+	std::string failure;
+	std::vector<std::unique_ptr<ReadRegion>> regions;
+	// the runs in the order of the package: the region and the run in it
+	std::vector<std::pair<ReadRegion const *, std::size_t>> order;
+	std::size_t next{0};
+	std::size_t statement{0};
+};
+
+// how the records of a load were loaded, by the names of their types: straight into the objects, or made into text (a type without a
+// loader, or a record its loader didn't take). Log() writes it, "World load: N statements made into text, by type" first
+struct Census {
+	std::map<std::string, std::size_t, std::less<>> loaded;
+	std::map<std::string, std::size_t, std::less<>> text;
+};
+void Count(std::uint32_t Tag, bool Loaded);
+Census TakeCensus();
+void Log(Census const &Done);
+
+// the float the parser reads of the word written for the double (world_source_record::Word()): the float nearest to the double, but
+// where the double is right between two floats, the one the word reads as
+float FloatOf(double Value);
+// a word as the parser gives it by default: its ascii letters in lower case (cParser's ToLower)
+std::string Lower(std::string_view Word);
+// a number of the word as the parser's operator>> reads it into a number holding Into (cParser::parseNumber(), else a stream, which may
+// leave it as it was)
+void ReadNumber(std::string_view Word, double &Into);
+void ReadNumber(std::string_view Word, float &Into);
+void ReadNumber(std::string_view Word, std::int64_t &Into);
+
+} // namespace world_load

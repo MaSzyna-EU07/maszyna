@@ -2684,7 +2684,8 @@ refusal refuse(std::string const &folder, package const &header, bool const stan
 } // namespace
 
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, world_logic_cache::context const &Ahead,
-                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps) {
+                                             world_logic_cache::load_settings const &Settings, bool const AbsentMaps,
+                                             std::function<bool(std::string const &Folder)> const &Records) {
 	// the packages of the file, of other scenarios too, which include the map with other directives: the one which stands for the
 	// most of the text and can be read there. a package of fewer of its includes may stand for a part of it too, but would leave the
 	// rest to files which may not be there. if there is none, the log says why the last one looked at can't
@@ -2704,12 +2705,16 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (AbsentMaps && Standalone(header))
 			WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
 		include_substitute result;
+		result.length = length;
+		result.name = folder.substr(Sceneryfolder.size());
+		if (Records && Records(folder)) {
+			WriteLog(std::format(R"(World source: the includes from "{}" on are loaded from the records of the package "{}")", File, folder));
+			return result;
+		}
 		if (auto const failure{read(folder, result.text, result.places)}; false == failure.empty()) {
 			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
 			continue;
 		}
-		result.length = length;
-		result.name = folder.substr(Sceneryfolder.size());
 		WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
 		return result;
 	}

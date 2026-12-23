@@ -223,9 +223,11 @@ std::string ReadPackage(std::string const &folder, package &result);
 // text (its line ends as "\r\n" or "\n", either), was made with the transformations the scenario has ahead of the include (Ahead:
 // the rotation, and the origin and the scale of the blocks of the scenario open there), and is current with the settings of the load.
 // none otherwise, with the reason in the log. AbsentMaps (world.binary.standalone): a package which stands alone (Standalone()) is
-// read whatever its stamps, made with the same settings
+// read whatever its stamps, made with the same settings. Records: given the folder of the package, whether the load takes it from its
+// records (world/worldload.h) rather than from its text; the substitute is then empty, its include passed over
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, world_logic_cache::context const &Ahead,
-                                             world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
+                                             world_logic_cache::load_settings const &Settings, bool AbsentMaps = false,
+                                             std::function<bool(std::string const &Folder)> const &Records = {});
 
 // the stored files (docs/world-format-eu07.md, section 13, "The stored files"): each file the packages and the scenario read as a
 // file (split_result::readAsFiles, the files of the catenary) in the binary form beside the packages, so that a scenery whose files are

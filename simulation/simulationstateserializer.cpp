@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/worldload.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
@@ -1788,8 +1789,21 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         state->scratchpad.worldSource = true;
         // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
         // open there), which the package has to have been made with (the state holds the parser)
-        state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, standalone ]( std::string const &File, std::string_view const Text ) {
-            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, transformations_of( *location ), settings, standalone ); } );
+        // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
+        auto const records { [ packages = &state->recordpackages ]( std::string const &Folder ) {
+            if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
+                return false;
+            }
+            // its region files read here, on threads: one which can't be read leaves the package to the text way, which says why
+            auto package { std::make_unique<world_load::PackageLoad>( Folder ) };
+            if( false == package->Failure().empty() ) {
+                WriteLog( std::format( R"(World load: the package "{}" is read from its text, its records can't be: {})", Folder, package->Failure() ) );
+                return false;
+            }
+            packages->push_back( std::move( package ) );
+            return true; } };
+        state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location, standalone, records ]( std::string const &File, std::string_view const Text ) {
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, transformations_of( *location ), settings, standalone, records ); } );
         return state;
     }
     if( auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" }; false == cached ) {
@@ -2087,7 +2101,20 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	// a test run keeps what it reads of the disk until the loading ends (load_cache)
 	load_cache::enable(Global.test.enabled);
 
-	// prepare deserialization function table
+	bind_statements( *state );
+
+    if (!Global.prepend_scn.empty()) {
+        state->input.injectString(Global.prepend_scn);
+    }
+
+	return state;
+}
+
+// binds the functions of the keywords of the statements to the parser and the scratchpad of the state
+void
+state_serializer::bind_statements( deserializer_state &State ) {
+
+	// the deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
 	using deserializefunction = void( state_serializer::*)(cParser &, scene::scratch_data &);
 	std::vector<
@@ -2125,15 +2152,48 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	            { "endtrainset", &state_serializer::deserialize_endtrainset },
 	            { "reversed", &state_serializer::deserialize_reversed } };
 
-	for( auto &function : functionlist ) {
-		state->functionmap.try_emplace( function.first, std::bind( function.second, this, std::ref( state->input ), std::ref( state->scratchpad ) ) );
+	for( auto const &function : functionlist ) {
+		State.functionmap.try_emplace( function.first, std::bind( function.second, this, std::ref( State.input ), std::ref( State.scratchpad ) ) );
 	}
+}
 
-    if (!Global.prepend_scn.empty()) {
-        state->input.injectString(Global.prepend_scn);
+void
+state_serializer::deserialize_text( std::string const &Text, scene::scratch_data &Scratchpad, std::string const &Package, include_substitute::run_place const &Place ) {
+
+	deserializer_state state { Text, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction };
+	state.input.PlaceRuns( Package, { Place } );
+	bind_statements( state );
+	std::swap( state.scratchpad, Scratchpad );
+	for( auto token { state.input.getToken<std::string>() }; false == token.empty(); token = state.input.getToken<std::string>() ) {
+		deserialize_statement( state, token );
+	}
+	std::swap( state.scratchpad, Scratchpad );
+}
+
+} // namespace simulation
+
+void
+world_load::MakeText( Context &Load, std::string const &Text, Origin const &Where ) {
+
+    Load.serializer.deserialize_text( Text, Load.scratchpad, std::string { Where.package }, { 1, std::string { Where.file }, std::string { Where.region }, Where.line } );
+}
+
+namespace simulation {
+
+bool
+state_serializer::make_packages( deserializer_state &State ) {
+
+    auto const until { std::chrono::steady_clock::now() + std::chrono::milliseconds { 200 } };
+    while( false == State.recordpackages.empty() ) {
+        State.recordsloaded = true;
+        scene::node_data const node;
+        world_load::Context context { *this, State.scratchpad, node };
+        if( false == State.recordpackages.front()->Make( context, world_load::Part::all, until - std::chrono::steady_clock::now() ) ) {
+            return false;
+        }
+        State.recordpackages.erase( State.recordpackages.begin() );
     }
-
-	return state;
+    return true;
 }
 
 // continues deserialization for given context, amount limited by time, returns true if needs to be called again
@@ -2925,7 +2985,13 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     // where the statement begins on the tape being recorded, and where its first node went
     auto statementstart { state->recording ? state->recorder.position() : 0 };
     auto statementstate { state->recording ? state->recorder.last_state() : parser_tape::state {} };
-    std::string token { Input.getToken<std::string>() };
+    // the statement read after the includes of packages being made from their records waits for them
+    std::string token { state->heldtoken.has_value() ? std::move( *state->heldtoken ) : Input.getToken<std::string>() };
+    state->heldtoken.reset();
+    if( false == make_packages( *state ) ) {
+        state->heldtoken = std::move( token );
+        return true;
+    }
     while( false == token.empty() ) {
 
         world_logic_cache::context context;
@@ -2964,7 +3030,15 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
         }
 
         token = Input.getToken<std::string>();
+        if( false == make_packages( *state ) ) {
+            state->heldtoken = std::move( token );
+            Application.set_progress( static_cast<float>( Input.getProgress() ), static_cast<float>( Input.getFullProgress() ) );
+            return true;
+        }
     }
+    }
+    if( true == state->recordsloaded ) {
+        world_load::Log( world_load::TakeCensus() );
     }
 
     if( false == Scratchpad.initialized ) {
@@ -4270,9 +4344,15 @@ state_serializer::deserialize_origin( cParser &Input, scene::scratch_data &Scrat
         >> offset.x
         >> offset.y
         >> offset.z;
+    LoadOrigin( offset, Scratchpad );
+}
+
+void
+state_serializer::LoadOrigin( glm::dvec3 const &Offset, scene::scratch_data &Scratchpad ) {
+
     // sumowanie całkowitego przesunięcia
     Scratchpad.location.offset.emplace(
-        offset + (
+        Offset + (
             Scratchpad.location.offset.empty() ?
                 glm::dvec3() :
                 Scratchpad.location.offset.top() ) );
@@ -4282,11 +4362,17 @@ state_serializer::deserialize_origin( cParser &Input, scene::scratch_data &Scrat
 void
 state_serializer::deserialize_endorigin( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    LoadEndOrigin( Scratchpad, [ &Input ]() { return Input.Place( Input.Line() - 1 ); } );
+}
+
+void
+state_serializer::LoadEndOrigin( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
     if( false == Scratchpad.location.offset.empty() ) {
         Scratchpad.location.offset.pop();
     }
     else {
-        ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in {}", Input.Place(Input.Line() - 1)));
+        ErrorLog(std::format("Bad origin: endorigin instruction with empty origin stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );
 }
@@ -4304,24 +4390,36 @@ state_serializer::deserialize_scale( cParser &Input, scene::scratch_data &Scratc
     glm::vec3 factor;
     Input.getTokens( 3 );
     Input >> factor.x >> factor.y >> factor.z;
-    if( factor.x <= 0.0f || factor.y <= 0.0f || factor.z <= 0.0f ) {
-        ErrorLog( "Bad scale: non-positive scale factor in " + Input.Place( Input.Line() - 1 ) + "; scale (1,1,1) used" );
-        factor = glm::vec3( 1.0f );
+    LoadScale( factor, Scratchpad, [ &Input ]() { return Input.Place( Input.Line() - 1 ); } );
+}
+
+void
+state_serializer::LoadScale( glm::vec3 Factor, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
+    if( Factor.x <= 0.0f || Factor.y <= 0.0f || Factor.z <= 0.0f ) {
+        ErrorLog( "Bad scale: non-positive scale factor in " + Place() + "; scale (1,1,1) used" );
+        Factor = glm::vec3( 1.0f );
     }
     // scales compose component-wise, mirroring how origin offsets compose additively.
     glm::vec3 const parent = Scratchpad.location.scale.empty() ? glm::vec3(1.0f) : Scratchpad.location.scale.top();
-    Scratchpad.location.scale.emplace( factor * parent );
+    Scratchpad.location.scale.emplace( Factor * parent );
     sync_layer_context( Scratchpad );
 }
 
 void
 state_serializer::deserialize_endscale( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    LoadEndScale( Scratchpad, [ &Input ]() { return Input.Place( Input.Line() - 1 ); } );
+}
+
+void
+state_serializer::LoadEndScale( scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
     if( false == Scratchpad.location.scale.empty() ) {
         Scratchpad.location.scale.pop();
     }
     else {
-        ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in {}", Input.Place(Input.Line() - 1)));
+        ErrorLog(std::format("Bad scale: endscale instruction with empty scale stack in {}", Place()));
     }
     sync_layer_context( Scratchpad );
 }
@@ -4329,11 +4427,20 @@ state_serializer::deserialize_endscale( cParser &Input, scene::scratch_data &Scr
 void
 state_serializer::deserialize_rotate( cParser &Input, scene::scratch_data &Scratchpad ) {
 
+    // a word which isn't a number leaves the turn about its axis as it was
+    glm::vec3 rotation { Scratchpad.location.rotation };
     Input.getTokens( 3 );
     Input
-        >> Scratchpad.location.rotation.x
-        >> Scratchpad.location.rotation.y
-        >> Scratchpad.location.rotation.z;
+        >> rotation.x
+        >> rotation.y
+        >> rotation.z;
+    LoadRotate( rotation, Scratchpad );
+}
+
+void
+state_serializer::LoadRotate( glm::vec3 const &Rotation, scene::scratch_data &Scratchpad ) {
+
+    Scratchpad.location.rotation = Rotation;
     sync_layer_context( Scratchpad );
 }
 
