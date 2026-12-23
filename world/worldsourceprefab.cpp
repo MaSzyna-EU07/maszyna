@@ -511,13 +511,13 @@ DefinitionMaker Maker() {
 }
 
 std::optional<std::uint64_t> Made(std::string const &file) {
+	// a template the records read name keeps that definition: the editor saves the regions it changed with the definitions of those it
+	// didn't, whether the template is there or not, also with no maker (world.binary.standalone off)
+	if (auto const noted{Noted(file)}; noted.has_value())
+		return noted;
 	auto const make{Maker()};
 	if (make == nullptr)
 		return std::nullopt;
-	// a template the records read name keeps that definition: the editor saves the regions it changed with the definitions of those it
-	// didn't, whether the template is there or not
-	if (auto const noted{Noted(file)}; noted.has_value())
-		return noted;
 	{
 		std::scoped_lock const lock{made_lock()};
 		if (auto const found{made_files().find(file)}; found != made_files().end())

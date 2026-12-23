@@ -5,6 +5,7 @@
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -373,4 +374,28 @@ TEST_CASE("the templates of directives which stay text are counted as text uses,
 	world_source_prefab::CountTextUses("node -1 0 a memcell 0 0 0 t 1 2 none endmemcell\n", none);
 	CHECK(none.textUses.empty());
 	CHECK_FALSE(none.unnamedTextUse);
+}
+
+TEST_CASE("an editor's save of a package of records with no maker keeps the instances of the templates the records read name") {
+	test::scratch_folder const folder{"world_source_prefab_noted_save"};
+	templates() = {{"tpl/pole.inc", "node 300 0 (p1) model 0 0 0 Pole.dds 1 endmodel\n"}};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "include tpl/pole.inc Pole_1 end\ninclude tpl/other.inc x end\n", false, "map/a.scm");
+	package.binary = true;
+	// as the editor saves a package of records with world.binary.standalone off: in the newest version, with no maker
+	package.newest = true;
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	world_source_prefab::Note("tpl/pole.inc", *make_known("tpl/pole.inc"));
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_prefab::Forget();
+	REQUIRE(written.empty());
+	// the template the records read name is an instance record, the other stays text
+	CHECK(world_source_prefab::TakeCensus().instances == 1);
+	static_cast<void>(world_source_record::TakeCensus());
+	std::string text;
+	REQUIRE(world_source::read(folder.path("package"), text).empty());
+	CHECK(text == package.runs.front().text);
 }
