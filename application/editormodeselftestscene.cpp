@@ -457,7 +457,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const 
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [vehicle](int const End) {
 				auto const &endCoupler{vehicle->physics->Couplers[End]};
-				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
+				return endCoupler.Connected != nullptr ? std::format("{}/{}", endCoupler.Connected->Name, endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -754,7 +754,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		float brightness{1.f};
 		words >> brightness;
 		auto const set{ui()->model_panel().set_brightness(brightness)};
-		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
+		WriteLog(std::format("SELFTEST modelbrightness {:f}{}", brightness, set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
 		return selftest_result::handled;
 	}
 	if (command == "modelimport")
@@ -780,7 +780,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		int lit{0};
 		words >> name >> lit;
 		auto const done{ui()->model_panel().LampTestForTest(name, lit != 0)};
-		WriteLog("SELFTEST modellamptest " + name + " " + std::to_string(lit) + (done ? "" : ": no such part"));
+		WriteLog(std::format("SELFTEST modellamptest {} {}{}", name, lit, done ? "" : ": no such part"));
 		return selftest_result::handled;
 	}
 	if (command == "modelclick")
@@ -803,7 +803,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		int index{1};
 		words >> index;
 		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index) && (simulation::Train->Dynamic()->mdKabina != nullptr)};
-		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
+		WriteLog(std::format("SELFTEST modelcab {}{}", index, taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
 		return selftest_result::handled;
 	}
 	if (command == "modelcablight")
@@ -819,7 +819,10 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		{
 			train->ToggleCabLight(light);
 		}
-		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
+		char const *lightstate{": no train"};
+		if (train != nullptr)
+			lightstate = train->CabLightOn(light) ? ": on" : ": off";
+		WriteLog(std::format("SELFTEST modelcablight {} {}{}", on, which, lightstate));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -1351,7 +1354,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string c
 	if (command == "openscenerypopup")
 	{
 		m_openscenery_asked = true;
-		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
+		*std::format_to_n(m_openscenery_search, sizeof(m_openscenery_search) - 1, "zz_").out = '\0';
 		return selftest_result::handled;
 	}
 	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
@@ -1409,7 +1412,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string 
 		std::string tool{"none"};
 		if (state.repository.has_value())
 			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
-		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		WriteLog(std::format(R"(SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error "{}", status "{}")", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
 		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));

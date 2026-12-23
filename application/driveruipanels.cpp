@@ -937,7 +937,7 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
         // controllers
         physics.MainCtrlPos(),
         physics.MainCtrlActualPos,
-        std::string( isdieselinshuntmode ? to_string( physics.AnPos(), 2 ) + STR(" (shunt mode)") : std::to_string( physics.ScndCtrlPos() ) + "(" + std::to_string( physics.ScndCtrlActualPos ) + ")" ).c_str(),
+        std::string( isdieselinshuntmode ? to_string( physics.AnPos(), 2 ) + STR(" (shunt mode)") : std::format( "{}({})", physics.ScndCtrlPos(), physics.ScndCtrlActualPos ) ).c_str(),
         // engine
         physics.EnginePower,
         std::abs( physics.TrainType() == train_type::emu ? physics.ShowCurrent( 0 ) : physics.Im ),
@@ -1095,14 +1095,14 @@ debug_panel::update_vehicle_coupler( VehicleEnd const Side ) {
         return controltype + " " + couplerstatus + " " + adapterstatus;
     }
 
-    std::snprintf(
-        m_buffer.data(), m_buffer.size(),
-        "%s %s %s[%d] (%.1f m)",
-        controltype.c_str(),
-        connected->name().c_str(),
-        adapterstatus.c_str(),
+    *std::format_to_n(
+        m_buffer.data(), m_buffer.size() - 1,
+        "{} {} {}[{}] ({:.1f} m)",
+        controltype,
+        connected->name(),
+        adapterstatus,
         physics.Couplers[ Side ].CouplingFlag.Bits(),
-        physics.Neighbours[ Side ].distance );
+        physics.Neighbours[ Side ].distance ).out = '\0';
 
 	return { m_buffer.data() };
 }
@@ -1326,15 +1326,18 @@ debug_panel::update_section_ai( std::vector<text_line> &Output ) const {
 	Output.emplace_back( textline, Global.UITextColor );
 
     // brakes
-    textline =
-        "Brakes:\n highest pressure: " + to_string( mechanik.fReady, 2 ) + ( mechanik.Ready ? " (all brakes released)" : "" )
-        + "\n activation threshold: " + to_string( mechanik.fAccThreshold, 2 )
-        + ", delays: " + to_string( mechanik.fBrake_a0[ 0 ], 2 ) + " + " + to_string( mechanik.fBrake_a1[ 0 ], 2 )
-        + "\n virtual brake position: " + to_string( mechanik.BrakeCtrlPosition, 2 )
-        + "\n test stage: " + std::to_string( static_cast<int>( mechanik.brakeTest.stage ) )
-        + ", applied at: " + to_string( mechanik.brakeTest.velocityBrake, 0 )
-        + ", release at: " + to_string( mechanik.brakeTest.velocityRelease, 0 )
-        + ", done at: " + to_string( mechanik.brakeTest.velocityFinish, 0 );
+    textline = std::format(
+        "Brakes:\n highest pressure: {}{}\n activation threshold: {}, delays: {} + {}\n virtual brake position: {}\n test stage: {}, applied at: {}, release at: {}, done at: {}",
+        to_string( mechanik.fReady, 2 ),
+        mechanik.Ready ? " (all brakes released)" : "",
+        to_string( mechanik.fAccThreshold, 2 ),
+        to_string( mechanik.fBrake_a0[ 0 ], 2 ),
+        to_string( mechanik.fBrake_a1[ 0 ], 2 ),
+        to_string( mechanik.BrakeCtrlPosition, 2 ),
+        static_cast<int>( mechanik.brakeTest.stage ),
+        to_string( mechanik.brakeTest.velocityBrake, 0 ),
+        to_string( mechanik.brakeTest.velocityRelease, 0 ),
+        to_string( mechanik.brakeTest.velocityFinish, 0 ) );
 
 	Output.emplace_back( textline, Global.UITextColor );
 
@@ -1492,7 +1495,7 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
                 + " " + to_string( feeder.voltage, 0, 5 )
                 + " " + to_string( feeder.current, 1, 8 )
                 + " " + to_string( feeder.timer, 1, 8 )
-                + ( feeder.trips == 0 ? "" : " (x" + std::to_string( feeder.trips ) + ")" )
+                + ( feeder.trips == 0 ? std::string {} : std::format( " (x{})", feeder.trips ) )
                 + ( feeder.locked ? " locked" : "" );
             Output.emplace_back(
                 textline,
@@ -1507,8 +1510,8 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
             + " " + to_string( powerstation->TotalCurrent, 1, 8 )
             + " " + to_string( powerstation->FuseTimer, 1, 8 )
             + ( powerstation->FuseCounter == 0 ?
-                "" :
-                " (x" + std::to_string( powerstation->FuseCounter ) + ")" );
+                std::string {} :
+                std::format( " (x{})", powerstation->FuseCounter ) );
 
 		Output.emplace_back(
 		    textline,
@@ -1552,12 +1555,12 @@ void
 debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
 
             // gfx renderer data
-            auto textline =
-                "FoV: " + to_string( Global.FieldOfView / Global.ZoomFactor, 1 )
-                + ", Draw range: " + to_string( Global.BaseDrawRange * Global.fDistanceFactor, 0 ) + "m"
-//                + ", FPS: " + to_string( Timer::GetFPS(), 2 );
-                + ", FPS: " + std::to_string( static_cast<int>(std::round(GfxRenderer->Framerate())) )
-                + ( Global.VSync ? " (vsync on)" : "" );
+            auto textline = std::format(
+                "FoV: {}, Draw range: {}m, FPS: {}{}",
+                to_string( Global.FieldOfView / Global.ZoomFactor, 1 ),
+                to_string( Global.BaseDrawRange * Global.fDistanceFactor, 0 ),
+                static_cast<int>( std::round( GfxRenderer->Framerate() ) ),
+                Global.VSync ? " (vsync on)" : "" );
             if( Global.iSlowMotion ) {
                 textline += std::format( " (slowmotion {})", Global.iSlowMotion );
             }

@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cfloat>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <set>
 
 namespace
@@ -474,7 +475,7 @@ void itemproperties_panel::render_name_editor()
 			m_nameissue.clear();
 		}
 		m_namednode = m_node;
-		std::snprintf(m_namebuffer, sizeof(m_namebuffer), "%s", picked->name().c_str());
+		*std::format_to_n(m_namebuffer, sizeof(m_namebuffer) - 1, "{}", picked->name()).out = '\0';
 	}
 	auto const entered{ImGui::InputTextWithHint(STR_C("name"), STR_C("(none)"), m_namebuffer, IM_ARRAYSIZE(m_namebuffer), ImGuiInputTextFlags_EnterReturnsTrue)};
 	m_nameactive = ImGui::IsItemActive();
@@ -1080,7 +1081,7 @@ void nodebank_panel::render_templates_list(std::string const &Filter)
 			ImGui::TextDisabled(" %s", entry.category.c_str());
 		}
 		category = &entry.category;
-		if (auto const label{(entry.category.empty() ? " " : "   ") + entry.name + "  (" + data_name_to_utf8(entry.file) + ")##inc" + std::to_string(entryidx)}; list_item(label.c_str(), entry.statement == m_selectedtemplate))
+		if (auto const label{std::format("{}{}  ({})##inc{}", entry.category.empty() ? " " : "   ", entry.name, data_name_to_utf8(entry.file), entryidx)}; list_item(label.c_str(), entry.statement == m_selectedtemplate))
 			m_selectedtemplate = entry.statement;
 		item_tooltip("Chooses this template for Insert: LMB in the view places it where the cursor points, with the rotation set for Insert");
 		++listed;
@@ -1291,7 +1292,7 @@ void nodebank_panel::render()
 				{
 					auto const &group{categories[index]};
 					auto const count{searching ? group.matches : static_cast<int>(group.entries.size())};
-					auto const label{*group.name + " (" + std::to_string(count) + ")##group" + std::to_string(index)};
+					auto const label{std::format("{} ({})##group{}", *group.name, count, index)};
 					if (searching && count == 0)
 					{
 						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -1408,7 +1409,7 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 	}
 	for (auto const &set : sets)
 	{
-		if (auto const label{"  " + set.name + " (" + std::to_string(set.templates.size()) + ")##userset" + std::to_string(set.id)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::user && Ref.id == set.id))
+		if (auto const label{std::format("  {} ({})##userset{}", set.name, set.templates.size(), set.id)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::user && Ref.id == set.id))
 		{
 			Ref = {model_set_ref::source::user, set.id};
 			changed = true;
@@ -1418,7 +1419,7 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 	auto const groups{group_names()};
 	for (int idx = 0; idx < static_cast<int>(groups.size()); ++idx)
 	{
-		if (auto const label{"  " + groups[idx] + "##bankgroup" + std::to_string(idx)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::nodebank && Ref.id == idx))
+		if (auto const label{std::format("  {}##bankgroup{}", groups[idx], idx)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::nodebank && Ref.id == idx))
 		{
 			Ref = {model_set_ref::source::nodebank, idx};
 			changed = true;
@@ -1435,7 +1436,7 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 	{
 		for (int idx = 0; idx < static_cast<int>(List.size()); ++idx)
 		{
-			if (auto const label{generate_node_label(List[idx]) + "##" + std::to_string(idx)}; list_item(label.c_str(), Selected == idx))
+			if (auto const label{std::format("{}##{}", generate_node_label(List[idx]), idx)}; list_item(label.c_str(), Selected == idx))
 				Selected = idx;
 			item_tooltip("Click to choose the template; Remove takes the chosen one off the list");
 		}
@@ -1658,7 +1659,7 @@ void nodebank_panel::render_sets_window()
 		if (m_setsnameid != edited->id)
 		{
 			// selection changed, load its name into the edit buffer
-			std::snprintf(m_setsname, sizeof(m_setsname), "%s", edited->name.c_str());
+			*std::format_to_n(m_setsname, sizeof(m_setsname) - 1, "{}", edited->name).out = '\0';
 			m_setsnameid = edited->id;
 		}
 		ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
@@ -1750,8 +1751,7 @@ void nodebank_panel::render_sets_window()
 		{
 			for (int idx = 0; idx < static_cast<int>(groups.size()); ++idx)
 			{
-				auto const label{groups[idx] + "##addgroup" + std::to_string(idx)};
-				if (ImGui::Selectable(label.c_str(), idx == m_setsgroup.id))
+				if (auto const label{std::format("{}##addgroup{}", groups[idx], idx)}; ImGui::Selectable(label.c_str(), idx == m_setsgroup.id))
 					m_setsgroup.id = idx;
 			}
 			ImGui::EndCombo();
@@ -1913,7 +1913,7 @@ std::string layer_content(scene::basic_layer const &Layer)
 		auto const count{Layer.items[static_cast<std::size_t>(itemkind)]};
 		if (count > 0)
 		{
-			content += (content.empty() ? "" : "\n") + std::string{STR_C(itemlabel.first)} + ": " + std::to_string(count);
+			content += std::format("{}{}: {}", content.empty() ? "" : "\n", STR_C(itemname), count);
 		}
 	}
 	return content;
@@ -2348,7 +2348,7 @@ void layers_panel::render_popups()
 				{
 					continue;
 				}
-				if (ImGui::Selectable((layer_name(handle) + "##" + std::to_string(idx)).c_str(), handle == m_newparent))
+				if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_newparent))
 				{
 					m_newparent = handle;
 				}
@@ -2447,7 +2447,7 @@ void layers_panel::render_popups()
 						continue;
 					}
 					++targets;
-					if (ImGui::Selectable((layer_name(handle) + "##" + std::to_string(idx)).c_str(), handle == m_mergetarget))
+					if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_mergetarget))
 					{
 						m_mergetarget = handle;
 					}
@@ -2580,7 +2580,7 @@ void includes_panel::render_list()
 		{
 			auto const &entry{entries[m_listed[row]]};
 			auto const marker{entry.complete ? std::string{STR_C("[ready]")} + "  " : entry.described ? std::string{STR_C("[incomplete]")} + "  " : std::string{}};
-			auto const label{marker + data_name_to_utf8(entry.file) + (entry.name.empty() ? "" : "  -  " + entry.name) + "##" + std::to_string(m_listed[row])};
+			auto const label{std::format("{}{}{}{}##{}", marker, data_name_to_utf8(entry.file), entry.name.empty() ? "" : "  -  ", entry.name, m_listed[row])};
 			if (false == entry.described)
 			{
 				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
@@ -2945,7 +2945,7 @@ void memcells_panel::render_cell()
 		auto const mask{(m_settext ? basic_event::flags::text : 0) | (m_setvalue1 ? basic_event::flags::value1 : 0) | (m_setvalue2 ? basic_event::flags::value2 : 0) |
 		                (m_add ? basic_event::flags::mode_add : 0)};
 		cell->UpdateValues(m_text, m_value1, m_value2, mask);
-		WriteLog("Memory cell \"" + cell->name() + "\" set by hand to: " + cell->Text() + " " + std::to_string(cell->Value1()) + " " + std::to_string(cell->Value2()));
+		WriteLog(std::format(R"(Memory cell "{}" set by hand to: {} {:f} {:f})", cell->name(), cell->Text(), cell->Value1(), cell->Value2()));
 	}
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

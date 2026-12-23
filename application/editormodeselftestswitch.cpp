@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
@@ -184,7 +185,7 @@ std::string walk_text(TTrack const *track, double direction, int const steps)
 	int path{-1};
 	for (int step = 0; step < steps && track != nullptr; ++step)
 	{
-		text += " " + track->name() + (path >= 0 ? "[" + std::to_string(path) + "]" : std::string{}) + (direction > 0 ? ">" : "<");
+		text += std::format(" {}{}{}", track->name(), path >= 0 ? std::format("[{}]", path) : std::string{}, direction > 0 ? ">" : "<");
 		auto const side{direction > 0 ? 1 : -1};
 		auto const switched{track->eType == tt_Switch && path >= 0};
 		auto const joined{joined_direction(track, side, switched, path)};
@@ -620,7 +621,7 @@ void editor_mode::selftest_connection_options(std::istringstream &words, switch_
 		{
 			std::string value;
 			words >> value;
-			std::snprintf(tool.connection_spacings, sizeof(tool.connection_spacings), "%s", value.c_str());
+			*std::format_to_n(tool.connection_spacings, sizeof(tool.connection_spacings) - 1, "{}", value).out = '\0';
 		}
 	}
 }
@@ -895,7 +896,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_throw(std::string cons
 		scan_switch_drives();
 		auto files{drive_files(standing_templates([](std::string_view const File) { return File.find("napedy/") != std::string_view::npos; }), name)};
 		files += drive_instances();
-		WriteLog("SELFTEST drives " + name + ": chosen " + (m_switch.drive >= 0 ? m_switch.drives[m_switch.drive].name : std::string{"none"}) + ", side " + std::to_string(m_switch.drive_side) + ", standing" + files + ", steps " + std::to_string(m_history.size()));
+		WriteLog(std::format("SELFTEST drives {}: chosen {}, side {}, standing{}, steps {}", name, m_switch.drive >= 0 ? m_switch.drives[m_switch.drive].name : std::string{"none"}, m_switch.drive_side, files, m_history.size()));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -920,7 +921,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string con
 		words >> name;
 		auto const *track{simulation::Paths.find(name)};
 		auto const found{track != nullptr ? find_switch_drive(*track) : std::nullopt};
-		WriteLog("SELFTEST drivewhose " + name + ": " + (found.has_value() ? found->standing.file + " family " + std::to_string(found->family) : std::string{"none"}));
+		WriteLog(std::format("SELFTEST drivewhose {}: {}", name, found.has_value() ? std::format("{} family {}", found->standing.file, found->family) : std::string{"none"}));
 		return selftest_result::handled;
 	}
 	if (command == "driveflip")

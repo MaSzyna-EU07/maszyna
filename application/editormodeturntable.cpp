@@ -1128,7 +1128,7 @@ void editor_mode::render_turntable_templates()
 		                                   : format(STR_C("%.0f m, %d fixed positions"), kind.length, static_cast<int>(kind.fixed.size()))};
 		auto const line{ImGui::GetTextLineHeight()};
 		auto const at{ImGui::GetCursorScreenPos()};
-		if (ImGui::Selectable(("##turntable" + std::to_string(i)).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
+		if (ImGui::Selectable(std::format("##turntable{}", i).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
 			tool.chosen = i;
 		auto *list{ImGui::GetWindowDrawList()};
 		list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
