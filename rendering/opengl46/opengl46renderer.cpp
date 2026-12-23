@@ -1085,9 +1085,9 @@ void opengl46_renderer::SwapBuffers()
     // the steps below are timed each on its own on the gpu and can hold the tail of the work before them
     {
         std::string text;
-        if (auto const clusterstime = m_clusterstimer.result())
+        if (auto const clusterstime = m_clusterstimer.result(); clusterstime.has_value())
             text += " clusters: " + to_string(static_cast<double>(*clusterstime) / 1000000.0, 3) + " ms\n";
-        if (auto const culltime = m_cullstimer.result())
+        if (auto const culltime = m_cullstimer.result(); culltime.has_value())
             text += " cull: " + to_string(static_cast<double>(*culltime) / 1000000.0, 3) + " ms\n";
         text += m_sky.info_times();
         text += m_weather.info_times();
@@ -1103,23 +1103,23 @@ void opengl46_renderer::SwapBuffers()
         }
         text += Light_Shadow_Cull_Info( true );
         if( Global.gfx_depthprepass_scene || m_contactshadowslast ) {
-            if( auto const scenedepthtime = m_scenedepthtimer.result() )
+            if( auto const scenedepthtime = m_scenedepthtimer.result(); scenedepthtime.has_value() )
                 text += " scene depth: " + to_string( static_cast<double>( *scenedepthtime ) / 1000000.0, 3 ) + " ms\n";
         }
         if( m_contactshadowslast ) {
-            if( auto const contacttime = m_contactshadowstimer.result() )
+            if( auto const contacttime = m_contactshadowstimer.result(); contacttime.has_value() )
                 text += " contact shadows depth: " + to_string( static_cast<double>( *contacttime ) / 1000000.0, 3 ) + " ms\n";
         }
         if( Global.gfx_ssr > 0 ) {
-            if( auto const historytime = m_ssrhistorytimer.result() )
+            if( auto const historytime = m_ssrhistorytimer.result(); historytime.has_value() )
                 text += " reflections, image of the frame: " + to_string( static_cast<double>( *historytime ) / 1000000.0, 3 ) + " ms\n";
         }
         if( Global.gfx_gpucull == 1 ) {
             auto const twophase { m_instancecull.two_phase() };
             text += m_hiz.info_times( twophase );
-            if( auto const prepasstime = m_prepasstimer.result() ) {
+            if( auto const prepasstime = m_prepasstimer.result(); prepasstime.has_value() ) {
                 text += " depth prepass: " + to_string( static_cast<double>( *prepasstime ) / 1000000.0, 3 ) + " ms";
-                if( auto const firsttime { m_prepassfirsttimer.result() }; twophase && firsttime )
+                if( auto const firsttime { m_prepassfirsttimer.result() }; twophase && firsttime.has_value() )
                     text += " (+" + to_string( static_cast<double>( *firsttime ) / 1000000.0, 3 ) + " ms of the instances drawn first)";
                 text += "\n";
             }
@@ -3580,7 +3580,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 			for (size_t j = 0; j < entry.size; j++)
 				model_ubs.param[entry.location][static_cast<glm::length_t>(entry.offset + j)] = src[static_cast<glm::length_t>(j)];
 		}
-        if( material.opacity ) {
+        if( material.opacity.has_value() ) {
             model_ubs.opacity = (
                 m_blendingenabled ?
                     -material.opacity.value() :
