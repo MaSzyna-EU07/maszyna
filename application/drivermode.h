@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/consistviews.h"
 #include "audio/railsinging.h"
 #include "utilities/Classes.h"
+#include "utilities/motiontelemetry.h"
 #ifdef WITH_UART
 #include "utilities/uart.h"
 #endif

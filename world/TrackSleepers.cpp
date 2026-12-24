@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/TrackSleepers.h"
+#include "utilities/Globals.h"
 #include "world/worldview.h"
 #include "world/SleeperFastenings.h"
 #include "world/SleeperGeometry.h"

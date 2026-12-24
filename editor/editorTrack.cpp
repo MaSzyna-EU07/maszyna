@@ -22,7 +22,6 @@ http:
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
