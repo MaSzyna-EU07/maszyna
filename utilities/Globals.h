@@ -147,6 +147,8 @@ struct global_settings {
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
     std::vector<std::string> ini_files;
+    // eu07.ini the settings came from: the one of the player's profile, or of the game folder if there is none
+    std::string ini_main{ "eu07.ini" };
     bool editor_tracks{ false }; // F3 track workspace: draw and pick tracks without the scenery draw-range cap
     int iConvertModels{ 0 }; // tworzenie plików binarnych
     int iConvertIndexRange{ 1000 }; // range of duplicate vertex scan

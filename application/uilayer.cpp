@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
+#include "application/soundmenu.h"
 
 #include "imgui/imgui_impl_glfw.h"
 #include "imgui/imgui_internal.h"
@@ -994,6 +995,7 @@ void ui_layer::render_menu_contents()
 		ImGui::MenuItem(STR_C("Log"), "F9", &m_logpanel.is_open);
 		editor_description(STR_C("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."));
 		render_debug_windows_entries();
+		ui::render_sound_menu();
 		if(EditorModeFlag){
 			render_hierarchy_entry();
 			if (bool change_history_enabled = editor_mode::change_history(); ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))

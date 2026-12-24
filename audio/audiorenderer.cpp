@@ -10,10 +10,12 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "audio/audiorenderer.h"
 
+#include "audio/outputchoice.h"
 #include "audio/sound.h"
 #include "utilities/Globals.h"
 #include "vehicle/Camera.h"
 #include "utilities/Logs.h"
+#include "utilities/inifile.h"
 #include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -73,23 +75,6 @@ std::optional<ALCint> switch_value( std::string_view const Name ) {
     if( Name == "on" ) { return ALC_TRUE; }
     if( Name == "off" ) { return ALC_FALSE; }
     return std::nullopt;
-}
-
-// returns: given device name read as code page 1250 text and turned into utf-8, or nothing if data_text_to_utf8() takes
-// it for utf-8 already (plain ascii included): such a name is meant as utf-8, and read as 1250 it would only be garbled.
-// a 1250 name which happens to be valid utf-8 too (two capital letters with marks in a row) still gets the 1250 reading
-std::optional<std::string> win1250_reading( std::string const &Name ) {
-
-    if( auto utf8 { data_text_to_utf8( Name ) }; utf8 != Name ) { return utf8; }
-    return std::nullopt;
-}
-
-// returns: name of an output device without the prefix OpenAL Soft may put before the names of the devices it lists on
-// Windows. it opens a device named either way, so the name in eu07.ini can come with it or without
-std::string_view bare_output_name( std::string_view const Name ) {
-
-    constexpr std::string_view prefix { "OpenAL Soft on " };
-    return Name.starts_with( prefix ) ? Name.substr( prefix.size() ) : Name;
 }
 
 // opens the output device of sound.openal.renderer. the library names devices in UTF-8, but the starter writes eu07.ini
@@ -456,26 +441,13 @@ openal_renderer::reopen_output_on( ALCchar const *Devicename ) {
     return reopened && output_connected();
 }
 
-// returns: the name under which the library lists the device set in eu07.ini, or nothing if it isn't listed. the name
-// is matched as written and read as code page 1250 text (the starter writes eu07.ini in it), with or without the prefix
-// of the library. every attempt to open a device stops the playback for a moment, even one that fails, so a device that
+// returns: the name under which the library lists the device set in eu07.ini, or nothing if it isn't listed. every attempt to open a device stops the playback for a moment, even one that fails, so a device that
 // isn't there isn't tried
 std::optional<std::string>
 openal_renderer::find_preferred_output() const {
 
     if( Global.AudioRenderer.empty() ) { return std::nullopt; }
-    auto const devices { output_devices() };
-    auto const listed = [&devices]( std::string_view const Name ) -> std::optional<std::string> {
-        auto const match { std::ranges::find_if( devices, [Name]( std::string_view const Device ) {
-            return bare_output_name( Device ) == bare_output_name( Name ); } ) };
-        if( match == std::end( devices ) ) { return std::nullopt; }
-        return *match;
-    };
-    if( auto name { listed( Global.AudioRenderer ) } ) { return name; }
-    if( auto const utf8name { win1250_reading( Global.AudioRenderer ) } ) {
-        return listed( *utf8name );
-    }
-    return std::nullopt;
+    return listed_output( output_devices(), Global.AudioRenderer );
 }
 
 // opens the output anew: the device set in eu07.ini if there is one and it works, the default one of the system otherwise
@@ -1157,6 +1129,27 @@ openal_renderer::device_status() const {
         status += ", EFX";
     }
     return status;
+}
+
+// moves the sound to the output device the player chose, and has eu07.ini keep it. Name is UTF-8 as output_devices() gives
+// it, empty for the default output of the system. a device which doesn't play leaves the sound where it was
+bool
+openal_renderer::choose_output( std::string const &Name ) {
+
+    auto const previous { Global.AudioRenderer };
+    Global.AudioRenderer = Name;
+    if( can_switch_output() && ( false == apply_device_settings() || m_output.fallback() ) ) {
+        ErrorLog( std::format( "sound: the audio device \"{}\" doesn't play, staying on the one used before", Name ) );
+        Global.AudioRenderer = previous;
+        apply_device_settings();
+        return false;
+    }
+    if( Global.test.enabled ) { return true; } // a test leaves the settings of the player alone
+    if( false == ini_file::save_setting( Global.ini_main, "sound.openal.renderer",
+            Global.AudioRenderer.empty() ? std::nullopt : std::optional { Global.AudioRenderer } ) ) {
+        ErrorLog( std::format( "sound: the choice of the audio device couldn't be saved in \"{}\", it lasts until the end of this run", Global.ini_main ) );
+    }
+    return true;
 }
 
 // applies changed device options without a restart: reopens the device, or resets it with an older library
