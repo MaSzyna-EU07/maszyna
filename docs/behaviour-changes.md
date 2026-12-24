@@ -172,7 +172,7 @@ existing data.
   still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
   are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
   stops at the signal, where it used to coast on. Needs: nothing.
-- **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #PRNR). In a train pushed by its locomotive the
+- **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
   cab signal came on as the first vehicle got to the magnet, by the place of the magnet in that vehicle: with three
   coaches ahead, 75 m too early. Now it comes on as the occupied vehicle gets there. Notices: trains pushed or driven from
   a vehicle other than the first, for the player as well as the AI. Needs: nothing.
