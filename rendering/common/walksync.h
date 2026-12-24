@@ -29,9 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 class TModel3d;
 
-namespace gfx
-{
-namespace walk_sync
+namespace gfx::walk_sync
 {
 
 // the window is open
@@ -113,5 +111,4 @@ class vehicle_hold
 	std::unique_lock<std::shared_mutex> m_vehicles;
 };
 
-} // namespace walk_sync
-} // namespace gfx
+} // namespace gfx::walk_sync

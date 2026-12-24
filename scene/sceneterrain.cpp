@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 
 #include <bit>
@@ -313,7 +314,7 @@ class conversion_renderer : public null_renderer
   private:
 	std::vector<std::unique_ptr<opengl_material>> m_materials;
 	std::vector<std::string> m_names;
-	std::unordered_map<std::string, material_handle> m_lookup;
+	std::unordered_map<std::string, material_handle, transparent_string_hash, std::equal_to<>> m_lookup;
 };
 
 // puts the stand-in renderer in place of the real one for as long as the object lives.
@@ -321,7 +322,7 @@ class conversion_renderer : public null_renderer
 class conversion_scope
 {
   public:
-	conversion_scope() : m_trackbeds(Global.CreateSwitchTrackbeds)
+	conversion_scope()
 	{
 		auto renderer{std::make_unique<conversion_renderer>()};
 		m_materials = renderer.get();
@@ -345,7 +346,7 @@ class conversion_scope
   private:
 	std::unique_ptr<gfx_renderer> m_renderer;
 	conversion_renderer *m_materials{nullptr};
-	bool m_trackbeds;
+	bool m_trackbeds{Global.CreateSwitchTrackbeds};
 };
 
 // collects what the loader needs to know about the material with specified name
@@ -437,8 +438,7 @@ std::string editor_lines(std::string_view const Text)
 	{
 		auto end{Text.find('\n', begin)};
 		end = (end == std::string::npos ? Text.size() : end + 1);
-		auto const first{Text.find_first_not_of(" \t", begin)};
-		if (first < end && Text.compare(first, 3, "//$") == 0)
+		if (auto const first{Text.find_first_not_of(" \t", begin)}; first < end && Text.compare(first, 3, "//$") == 0)
 		{
 			std::string line{Text.substr(first, end - first)};
 			while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))

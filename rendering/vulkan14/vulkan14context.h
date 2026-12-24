@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -147,7 +148,7 @@ struct scene_pipeline_record
 	std::string name;
 	// one line of the list, and the record of it; false: not a line of the list
 	std::string line() const;
-	bool parse(std::string const &Line);
+	bool parse(std::string_view Line);
 };
 
 // what a pass of the scene draws to; the pipelines are made for these
@@ -431,6 +432,15 @@ struct glare_state
 	unsigned int frame{0}; // the frame the last result of the point came in (scene_state::glare_frame)
 };
 
+// the pass sets of the scene (scene_state::pass_sets)
+enum class pass_set_kind
+{
+	set_colour, // the shadow map and the environment map
+	set_reflections, // the shadow map and the empty environment map
+	set_plain // the empty maps (shadows, picking)
+};
+inline constexpr std::size_t pass_set_count{static_cast<std::size_t>(pass_set_kind::set_plain) + 1};
+
 // what the scene is drawn with
 struct scene_state
 {
@@ -445,14 +455,7 @@ struct scene_state
 	VkPipelineLayout cluster_layout{VK_NULL_HANDLE};
 	// the pass sets: made with the pool when the images they read are made anew
 	VkDescriptorPool pass_pool{VK_NULL_HANDLE};
-	enum pass_set_kind
-	{
-		set_colour, // the shadow map and the environment map
-		set_reflections, // the shadow map and the empty environment map
-		set_plain, // the empty maps (shadows, picking)
-		set_count
-	};
-	std::array<VkDescriptorSet, set_count> pass_sets{};
+	std::array<VkDescriptorSet, pass_set_count> pass_sets{};
 	bool pass_sets_stale{true};
 	// the pass sets were made anew this many times (the ones of the cullings follow them)
 	std::uint64_t pass_generation{0};
@@ -870,7 +873,7 @@ struct vulkan14_renderer::draw_state
 	vk14::command_stream *commands{nullptr};
 	vk14::target_formats const *targets{nullptr};
 	VkExtent2D extent{0, 0};
-	vk14::scene_state::pass_set_kind set{vk14::scene_state::set_plain};
+	vk14::pass_set_kind set{vk14::pass_set_kind::set_plain};
 	bool rendering{false}; // inside a rendering of a pass of the scene
 	bool shadows{false}; // a pass of the sun shadows: the back faces are drawn
 	// the offsets of the pass set in the rings of the frame
@@ -939,7 +942,7 @@ struct vulkan14_renderer::draw_state
 	// the map of a lamp or of headlights the pass draws to (begin_local_shadow_rendering())
 	vk14::local_shadow_maps::draw_target local_target;
 	// the pass sets of the scene a walker binds: those of the frame when it was given its pass (the main renderer binds them as they are)
-	std::array<VkDescriptorSet, vk14::scene_state::set_count> pass_sets{};
+	std::array<VkDescriptorSet, vk14::pass_set_count> pass_sets{};
 	// what a walker's draws used, marked as used by the main renderer once the walks are done (the marks aren't made by several
 	// threads): the banks of the geometry and the textures
 	std::vector<std::uint32_t> used_banks;

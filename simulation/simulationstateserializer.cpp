@@ -3677,7 +3677,7 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
     // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
     Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Input.RootTemplate().number != 0 );
     simulation::Region->insert(
-        std::move( shape ),
+        shape,
         Scratchpad,
         true );
     Scratchpad.binary.templateShape = false;
@@ -4612,6 +4612,10 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 
     replace_slashes( File );
     erase_extension( File );
+    // the name comes from the data: a terrain file leading out of the folder of the simulator isn't read
+    if( false == DataPathAllowed( Global.asCurrentSceneryPath, File ) ) {
+        return;
+    }
     // the parser gives the name in lowercase, the files may be named in another case; the binary file is made next to the text
     File = FileStemOnDisk( Global.asCurrentSceneryPath, File, { ".txtf", ".btf" } );
     if( std::ranges::find( binary.terrain_textfiles, File ) != binary.terrain_textfiles.end() ) {

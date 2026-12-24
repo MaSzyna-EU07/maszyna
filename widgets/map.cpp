@@ -157,7 +157,7 @@ glm::dvec3 teleport_target(glm::vec3 const &Point)
 void update_lamps([[maybe_unused]] TAnimModel *model)
 {
 #ifdef WITH_OPENGL_MODERN
-	if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+	if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
 		gl->Update_AnimModel(model);
 #endif
 }
@@ -172,7 +172,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 
 #ifdef WITH_OPENGL_MODERN
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
-    if (auto *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
+    if (auto const *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
         // the other renderers (vulkan) get the map drawn as lines of imgui
         m_lines = true;
         m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
@@ -189,10 +189,10 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 	gl::shader vert("map.vert");
 	gl::shader frag("map.frag");
 
-	m_track_shader = std::unique_ptr<gl::program>(new gl::program({vert, frag}));
+	m_track_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	gl::shader poi_frag("map_poi.frag");
 	gl::shader poi_geom("map_poi.geom");
-	m_poi_shader = std::unique_ptr<gl::program>(new gl::program({vert, poi_frag, poi_geom}));
+	m_poi_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, poi_frag, poi_geom});
     m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
 
 	m_tex = std::make_unique<opengl_texture>();
@@ -270,13 +270,13 @@ void ui::map_panel::collect_paths(glm::mat4 const &transform)
 		track->get_map_future_paths(m_colored_paths);
 	}
 
-    for (std::pair<TTrack*, int> &entry : highlighted_switches) {
-        if (entry.first)
-            entry.first->get_map_paths_for_state(m_colored_paths, entry.second);
+    for (auto const &[track, state] : highlighted_switches) {
+        if (track)
+            track->get_map_paths_for_state(m_colored_paths, state);
     }
 }
 
-void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_size)
+void ui::map_panel::render_map_texture(glm::mat4 const &transform, glm::vec2 surface_size)
 {
 	collect_paths(transform);
 
@@ -335,7 +335,7 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 #endif
 
 	if (Global.iMultisampling)
-		m_fb->blit_from(m_msaa_fb.get(), surface_size.x, surface_size.y, GL_COLOR_BUFFER_BIT, GL_COLOR_ATTACHMENT0);
+		m_fb->blit_from(m_msaa_fb.get(), static_cast<int>(surface_size.x), static_cast<int>(surface_size.y), GL_COLOR_BUFFER_BIT, GL_COLOR_ATTACHMENT0);
 
 	gl::framebuffer::unbind();
 	gl::program::unbind();
@@ -450,7 +450,7 @@ void ui::map_panel::go_to(station &Station)
 		translate = glm::vec2(stop.x, stop.z) * -zoom;
 }
 
-void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const
+void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
 	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())
@@ -467,8 +467,6 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 			continue;
 
 		glm::vec2 gui_pos = (glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
-
-		TDynamicObject const *veh = vehicle;
 
 		ImVec2 textsize = ImGui::CalcTextSize(label.c_str());
 		ImGui::SetCursorPos(ImVec2(origin.x + gui_pos.x - textsize.x / 2.0f, origin.y + gui_pos.y - textsize.y / 2.0f));
@@ -522,9 +520,7 @@ void ui::map_panel::render_contents()
 	glm::vec2 surface_size(surface_size_im.x, surface_size_im.y);
 
 	glm::mat4 aspect_transform;
-	float aspect = surface_size.y / surface_size.x;
-
-	if (aspect > 1.0f / aspect)
+	if (float aspect = surface_size.y / surface_size.x; aspect > 1.0f / aspect)
 		aspect_transform = glm::scale(glm::mat4(), glm::vec3(aspect, 1.0f, 1.0f));
 	else
 		aspect_transform = glm::scale(glm::mat4(), glm::vec3(1.0f, 1.0f, 1.0f / aspect));
@@ -589,8 +585,8 @@ void ui::map_panel::render_contents()
 		ImGui::ImageButton("##map",
 						   (ImTextureID)(intptr_t)(m_tex->id),
 						   surface_size_im,
-						   ImVec2(0, surface_size.y / fb_size),
-						   ImVec2(surface_size.x / fb_size, 0),
+						   ImVec2(0, surface_size.y / static_cast<float>(fb_size)),
+						   ImVec2(surface_size.x / static_cast<float>(fb_size), 0),
 						   ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
 						   ImVec4(1.0f, 1.0f, 1.0f, Global.UIBgOpacity));
 		ImGui::PopStyleVar();
@@ -602,12 +598,10 @@ void ui::map_panel::render_contents()
 		const ImVec2 screen_pos = ImGui::GetMousePos();
 		const glm::vec2 surface_pos(screen_pos.x - screen_origin.x, screen_pos.y - screen_origin.y);
 		const glm::vec2 ndc_pos = surface_pos / surface_size * 2.0f - 1.0f;
-		const ImGuiIO &io = ImGui::GetIO();
-
-		if (io.MouseWheel != 0.0f)
+		if (const ImGuiIO &io = ImGui::GetIO(); io.MouseWheel != 0.0f)
 		{
 			float prev_zoom = zoom;
-			zoom *= std::pow(2.0, io.MouseWheel);
+			zoom = static_cast<float>(zoom * std::pow(2.0, io.MouseWheel));
 			float x = zoom / prev_zoom;
 
 			glm::vec4 corrected = glm::inverse(aspect_transform) * glm::vec4(ndc_pos.x, 0.0f, ndc_pos.y, 1.0f);
@@ -655,7 +649,7 @@ void ui::map_panel::render_contents()
 					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
 					if (!glm::isnan(nearest.x)
 					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
-						register_popup(std::make_unique<obstacle_insert_window>(*this, std::move(nearest)));
+						register_popup(std::make_unique<obstacle_insert_window>(*this, nearest));
 				}
 			}
 			else if (!objects.empty())
@@ -668,7 +662,7 @@ void ui::map_panel::render_contents()
 	render_labels(transform, window_origin, surface_size);
 }
 
-void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_object> &obj)
+void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_object> const &obj)
 {
 	if (auto sem = std::dynamic_pointer_cast<map::semaphore>(obj))
 	{
@@ -692,7 +686,7 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	}
 }
 
-void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
+void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 {
 	ImGui::BeginTooltip();
 
@@ -733,22 +727,22 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 	ImGui::EndTooltip();
 }
 
-ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_object_list &&list) : popup(panel), m_list(list) {}
+ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_object_list &&list) : popup(panel), m_list(std::move(list)) {}
 
 void ui::disambiguation_popup::render_content()
 {
-	for (auto &item : m_list)
+	for (auto const &[distance, object] : m_list)
 	{
-		if (ImGui::Button(item.second->name.c_str()))
+		if (ImGui::Button(object->name.c_str()))
 		{
 			ImGui::CloseCurrentPopup();
 
-			handle_map_object_click(m_parent, item.second);
+			handle_map_object_click(m_parent, object);
 		}
 	}
 }
 
-ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem) : popup(panel), m_sem(sem) {}
+ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> sem) : popup(panel), m_sem(std::move(sem)) {}
 
 void ui::semaphore_window::render_content()
 {
@@ -761,7 +755,7 @@ void ui::semaphore_window::render_content()
 		{
 #ifdef WITH_OPENGL_MODERN
             // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
-            if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+            if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
                 gl->Update_AnimModel(model);
 #endif
 			auto state = model->LightGet(i);
@@ -778,8 +772,7 @@ void ui::semaphore_window::render_content()
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-			std::string res = std::format("  ##{}", i);
-			if (ImGui::Button(res.c_str()))
+			if (std::string res = std::format("  ##{}", i); ImGui::Button(res.c_str()))
 			{
 				level += 1.0f;
 				if (level >= 3.0f)
@@ -803,7 +796,7 @@ void ui::semaphore_window::render_content()
 		if (displayname.size() < 2)
 			continue;
 
-		displayname[1] = std::toupper(displayname[1]);
+		displayname[1] = static_cast<char>(std::toupper(displayname[1]));
 
 		if (ImGui::Button(displayname.c_str()))
 		{
@@ -812,18 +805,18 @@ void ui::semaphore_window::render_content()
 	}
 }
 
-ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> &&sw) : popup(panel), m_switch(sw) {}
+ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> sw) : popup(panel), m_switch(std::move(sw)) {}
 
 void ui::launcher_window::render_content()
 {
 	ImGui::TextUnformatted(m_switch->name.c_str());
 
 	const std::string &open_label =
-	        m_switch->type == map::launcher::track_switch
+	        m_switch->type == map::launcher::type_e::track_switch
 	        ? STR("Straight |") : STR("Open |");
 
 	const std::string &close_label =
-	        m_switch->type == map::launcher::track_switch
+	        m_switch->type == map::launcher::type_e::track_switch
 	        ? STR("Divert /") : STR("Close -");
 
 	if (ImGui::Button(open_label.c_str()))
@@ -839,7 +832,7 @@ void ui::launcher_window::render_content()
 	}
 }
 
-ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw) : popup(panel), m_switch(sw) {}
+ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> sw) : popup(panel), m_switch(std::move(sw)) {}
 
 bool ui::track_switch_window::render()
 {
@@ -920,7 +913,7 @@ void ui::obstacle_insert_window::render_content()
 			obstacle->model_name = name;
 
 			std::vector<gfx::basic_vertex> vertices;
-			vertices.emplace_back(std::move(obstacle->vertex()));
+			vertices.emplace_back(obstacle->vertex());
 			gfx::userdata_array userdata{};
 			GfxRenderer->Append(vertices, userdata, simulation::Region->get_map_poi_geometry(), GL_POINTS);
 
@@ -931,8 +924,8 @@ void ui::obstacle_insert_window::render_content()
 	}
 }
 
-ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_ptr<map::obstacle> &&obstacle)
-    : popup(panel), m_obstacle(obstacle) { }
+ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_ptr<map::obstacle> obstacle)
+    : popup(panel), m_obstacle(std::move(obstacle)) { }
 
 void ui::obstacle_remove_window::render_content()
 {
@@ -940,12 +933,11 @@ void ui::obstacle_remove_window::render_content()
 		m_relay.post(user_command::deletemodel, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(), &m_obstacle->model_name);
 
 		auto &entries = map::Objects.entries;
-		for (auto it = entries.rbegin(); it != entries.rend(); it++) {
-			if (*it == m_obstacle) {
-				entries.erase(std::next(it).base());
-				break;
-			}
-		}
+		auto it = entries.rbegin();
+		while (it != entries.rend() && *it != m_obstacle)
+			++it;
+		if (it != entries.rend())
+			entries.erase(std::next(it).base());
 
 		map::Objects.poi_dirty = true;
 
@@ -953,8 +945,8 @@ void ui::obstacle_remove_window::render_content()
 	}
 }
 
-ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> &&obstacle)
-    : popup(panel), m_vehicle(obstacle) { }
+ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> obstacle)
+    : popup(panel), m_vehicle(std::move(obstacle)) { }
 
 void ui::vehicle_click_window::render_content()
 {
@@ -992,9 +984,9 @@ void ui::vehicle_click_window::render_content()
 		ImGui::SameLine();
 		if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
 		{
-			for (size_t i = 0; i < possible_commands.size(); i++)
-				if (ImGui::Selectable(possible_commands[i].c_str(), false))
-					memcpy(command_buf.data(), possible_commands[i].c_str(), possible_commands[i].size() + 1);
+			for (auto const &command : possible_commands)
+				if (ImGui::Selectable(command.c_str(), false))
+					memcpy(command_buf.data(), command.c_str(), command.size() + 1);
 			ImGui::EndCombo();
 		}
 

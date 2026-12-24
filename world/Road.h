@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -125,10 +127,7 @@ class road_node : public scene::basic_node
 		std::array<float, 2> width{0.f, 0.f}; // at the start and at the end of the axis
 		std::array<float, 2> drop{0.f, 0.f}; // how far below the edge of the road it ends; negative if it rises
 
-		bool operator==(bank_data const &Other) const
-		{
-			return set == Other.set && width == Other.width && drop == Other.drop;
-		}
+		bool operator==(bank_data const &Other) const = default;
 	};
 	// everything the scenery says about the road. the lanes go left to right when facing along the axis:
 	// the ones going against it, outermost first, then the ones going along it
@@ -278,7 +277,7 @@ class road_node : public scene::basic_node
 	{
 		return m_ways;
 	}
-	std::vector<TTrack *> const &turns() const
+	std::span<TTrack const *const> turns() const
 	{
 		return m_turns;
 	}
@@ -315,7 +314,7 @@ class road_node : public scene::basic_node
 	// creates a path for the vehicles and registers it with the simulation
 	TTrack *create_track(std::string const &Name, segment_data const &Path, float const Width, float const Velocity);
 	// the same for a path put together by the caller, the way the scenery defines one
-	TTrack *create_track(std::string const &Name, std::string const &Definition);
+	TTrack *create_track(std::string_view const Name, std::string const &Definition);
 	// members
 	state m_state;
 	std::vector<TTrack *> m_tracks;

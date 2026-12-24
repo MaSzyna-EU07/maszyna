@@ -1,4 +1,5 @@
 #include "world/catenary_cantilever.h"
+#include "utilities/stringhash.h"
 #include <format>
 #include <numbers>
 #include <unordered_map>
@@ -1152,7 +1153,7 @@ bool split_expression( std::string const &Text, std::vector<term> &Terms ) {
 // temperatury i wczytanie stały na tym); pusta lista - błędne wyrażenie
 std::vector<term> const &
 expression_terms( std::string const &Text ) {
-    static std::unordered_map<std::string, std::vector<term>> cache;
+    static std::unordered_map<std::string, std::vector<term>, string_hash, std::equal_to<>> cache;
     if( auto const found { cache.find( Text ) }; found != cache.end() ) { return found->second; }
     std::vector<term> terms;
     if( false == split_expression( Text, terms ) ) { terms.clear(); }

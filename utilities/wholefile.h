@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <span>
 #include <string>
 
 // the content of a whole file, kept in memory
@@ -45,8 +46,8 @@ class file_parts
 	{
 		return m_size;
 	}
-	// Size bytes from Offset into Output. false when the file hasn't them all
-	bool read(std::uint64_t Offset, std::size_t Size, void *Output);
+	// fills Output with the bytes from Offset on. false when the file hasn't them all
+	bool read(std::uint64_t Offset, std::span<std::byte> Output);
 
   private:
 	std::FILE *m_file{nullptr};

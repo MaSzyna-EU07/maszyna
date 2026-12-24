@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -38,13 +39,8 @@ auto const EU07_AI_SANDEDSTARTVELOCITY = 15.0; // [km/h] a start that slipped ke
 
 
 // the signals the map asks the driver to show (SetSignal)
-enum TSignals
-{
-	Signal_START = 30,
-	Signal_Pc6 = 30,
-	Signal_A1 = 31,
-	Signal_MAX = 31
-};
+inline constexpr int Signal_Pc6{30};
+inline constexpr int Signal_A1{31};
 
 // what the driver keeps in mind about the movement of the train: each a condition of its own, set and cleared on its own
 struct DrivingFlags
@@ -79,7 +75,7 @@ struct DrivingFlags
     std::vector<std::string_view> ActiveNames() const;
 };
 
-enum TStopReason
+enum class TStopReason
 { // powód zatrzymania, dodawany do SetVelocity 0 - w zasadzie do usunięcia
     stopNone, // nie ma powodu - powinien jechać
     stopSleep, // nie został odpalony, to nie pojedzie
@@ -179,7 +175,6 @@ class TSpeedPos
         flags = {};
         crossRoute = 0; }
 
-  public:
     TSpeedPos(TTrack *track, double dist, SpeedPointFlags flag);
     TSpeedPos(basic_event *event, double dist, double length, DriverOrders order);
     TSpeedPos() = default;
@@ -275,7 +270,6 @@ public:
     using hintpredicate = std::function<bool(float)>; // returns true if action hint can be removed
 
 // methods
-public:
     void Update( double dt ); // uruchamiac przynajmniej raz na sekundę
     void MoveTo( TDynamicObject *to );
     void TakeControl( bool const Aidriver, bool const Forcevehiclecheck = false );
@@ -389,7 +383,7 @@ private:
     void PrepareDirection();
     bool PrepareHeating();
     // uaktualnia informacje o prędkości
-    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = stopNone );
+    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = TStopReason::stopNone );
     int CheckDirection() const;
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
@@ -558,7 +552,6 @@ private:
     int DizelPercentage = 0; // oczekiwane procenty jazdy/hamowania szynobusem
     int DizelPercentage_Speed = 0; // oczekiwane procenty jazdy/hamowania szynobusem w związku z osiąganiem VelDesired
 	double fMedAmax = 0.8; //maximum decceleration when using ep/med brake
-private:
     bool Psyche = false;
     int HelperState = 0; //stan pomocnika maszynisty
     TDynamicObject *pVehicle = nullptr; // pojazd w którym siedzi sterujący
@@ -619,7 +612,7 @@ private:
     double fOverhead2 = -1.0; // informacja o sposobie jazdy (-1=normalnie, 0=bez prądu, >0=z opuszczonym i ograniczeniem prędkości)
     double fVoltage = 0.0; // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
     double fMaxProximityDist = 50.0; // stawanie między 30 a 60 m przed przeszkodą // akceptowalna odległość stanięcia przed przeszkodą
-    TStopReason eStopReason = stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
+    TStopReason eStopReason = TStopReason::stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
     double fVelPlus = 0.0; // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
     double fVelMinus = 0.0; // margines obniżenia prędkości, powodujący załączenie napędu
     double fWarningDuration = 0.0; // ile czasu jeszcze trąbić
@@ -641,8 +634,8 @@ private:
     // dla fBrake_aX:
     // indeks [0] - wartości odpowiednie dla aktualnej prędkości
     // a potem jest 20 wartości dla różnych prędkości zmieniających się co 5 % Vmax pojazdu obsadzonego
-    double fBrake_a0[ BrakeAccTableSize + 1 ] = { 0.0 }; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
-    double fBrake_a1[ BrakeAccTableSize + 1 ] = { 0.0 }; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
+    std::array<double, BrakeAccTableSize + 1> fBrake_a0{}; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
+    std::array<double, BrakeAccTableSize + 1> fBrake_a1{}; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
     double BrakingInitialLevel{ 1.0 };
     double BrakingLevelIncrease{ 0.25 };
     double ReactionTime = 0.0; // czas reakcji Ra: czego i na co? świadomości AI
@@ -670,8 +663,8 @@ private:
 // orders
 // methods
 public:
-    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
-    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = stopComm );
+    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = TStopReason::stopComm );
+    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = TStopReason::stopComm );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
     inline auto assignment() const -> std::string const & { return m_assignment; }
@@ -717,7 +710,7 @@ private:
 // scantable
 // methods
 public:
-    int CrossRoute( TTrack *tr );
+    int CrossRoute( TTrack const *tr );
     inline void MoveDistanceAdd( double distance ) {
         dMoveLen += distance * iDirection;
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
@@ -726,7 +719,7 @@ private:
     std::vector<basic_event *> CheckTrackEvent( TTrack const *Track, double const fDirection ) const;
     void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
-    void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
+    void TableTraceRoute( double fDistance, TDynamicObject *scannedVehicle );
     void TableCheck( double fDistance );
     // the parts of TableTraceRoute() and TableCheck()
     struct RouteTraceState;
@@ -734,7 +727,7 @@ private:
     void dropStaleTableIndex( std::size_t &index, std::string_view const name, double const scanDistance ) const;
     bool traceRouteContinue( RouteTraceState &state );
     void traceRouteStopSignal( RouteTraceState &state, TSpeedPos const &newSpeedPoint );
-    void traceRouteForwardSignal( TSpeedPos &newSpeedPoint );
+    void traceRouteForwardSignal( TSpeedPos const &newSpeedPoint );
     void traceRouteEvent( RouteTraceState &state, basic_event *event );
     void traceRouteEvents( RouteTraceState &state );
     void traceRouteCrossing( RouteTraceState &state );
@@ -834,7 +827,7 @@ private:
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance = 0 ) const;
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
-    basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
+    basic_event *CheckTrackEventBackward( double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
     TCommandType BackwardScan( double const Range );
     std::string TableText( std::size_t const Index ) const;
