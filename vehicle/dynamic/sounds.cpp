@@ -56,6 +56,85 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 
+namespace {
+
+// NBMX dzwiek przetwornicy
+void render_converter_sound( physics::Vehicle const &vehicle, sound_source &converter ) {
+
+    if( false == vehicle.converter.IsRunning() ) {
+        converter.stop();
+        return;
+    }
+    if( vehicle.EngineType == TEngineType::ElectricSeriesMotor ) {
+        auto const voltage { std::max( vehicle.GetTrainsetHighVoltage(), vehicle.pantographCircuit.SupplyVoltage() ) };
+        if( voltage > 0.0 ) {
+            // NOTE: we do sound modulation here to avoid sudden jump on voltage loss
+            auto frequency { voltage / (vehicle.NominalVoltage * vehicle.RList[vehicle.RlistSize].Mn) };
+            frequency *= converter.m_frequencyfactor + converter.m_frequencyoffset;
+            converter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
+        }
+    }
+    else {
+        auto const frequency { converter.m_frequencyoffset + converter.m_frequencyfactor * 1.0 };
+        converter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
+    }
+    converter.play( sound_flags::exclusive | sound_flags::looping );
+}
+
+// McZapkie! - dzwiek compressor.wav tylko gdy dziala sprezarka
+void render_compressor_sound( physics::Vehicle const &vehicle, sound_source &compressor, sound_source &idle ) {
+
+    if( vehicle.air.compressor.IsRunning() ) {
+        // for compressor coupled with the diesel engine sound pitch is driven by engine revolutions
+        if( vehicle.air.compressor.config.supply == physics::CompressorSupply::engine ) {
+            // presume the compressor sound is recorded for idle revolutions
+            // increase the pitch according to increase of engine revolutions
+            auto const enginefactor {
+                std::clamp( // try to keep the sound pitch in semi-reasonable range
+                    vehicle.EngineMaxRPM() / vehicle.EngineIdleRPM() * vehicle.EngineRPMRatio(),
+                    0.5, 2.5 ) };
+            compressor.pitch( static_cast<float>( enginefactor ) );
+            idle.pitch( static_cast<float>( enginefactor ) );
+        }
+        if( idle.empty() ) {
+            // legacy sound path, if there's no dedicated idle sound
+            compressor.play( sound_flags::exclusive | sound_flags::looping );
+        }
+        else {
+            // enhanced sound path, with dedicated sound for idling compressor
+            if( vehicle.air.compressor.IsGovernorLocked() ) {
+                compressor.stop();
+                idle.play( sound_flags::exclusive | sound_flags::looping );
+            }
+            else {
+                compressor.play( sound_flags::exclusive | sound_flags::looping );
+                idle.stop();
+            }
+        }
+    }
+    else {
+        compressor.stop();
+        idle.stop();
+    }
+}
+
+// HACK: potentially reset playback of opening bookend sounds
+void stop_if_silent( sound_source &sound ) {
+
+    if( false == sound.is_playing() ) {
+        sound.stop();
+    }
+}
+
+// the pitch of the sound of the pressure changing in the ep brake: the given one for a sound made of samples for different rates of the change
+float brake_change_pitch( sound_source const &sound, float const combined ) {
+
+    return true == sound.is_combined() ?
+        combined :
+        sound.m_frequencyoffset + sound.m_frequencyfactor * 1.f;
+}
+
+} // namespace
 
 // przeliczanie dźwięków, bo będzie słychać bez wyświetlania sektora z pojazdem
 void TDynamicObject::RenderSounds() {
@@ -111,28 +190,7 @@ void TDynamicObject::RenderSounds() {
 // the sounds of the converter, the braking resistor fans, the compressors, the heater and the battery
 void TDynamicObject::renderAuxiliarySounds() {
 
-    auto frequency{ 1.0 };
-
-    // NBMX dzwiek przetwornicy
-    if( physics->converter.IsRunning() ) {
-        if( physics->EngineType == TEngineType::ElectricSeriesMotor ) {
-            auto const voltage { std::max( physics->GetTrainsetHighVoltage(), physics->pantographCircuit.SupplyVoltage() ) };
-            if( voltage > 0.0 ) {
-                // NOTE: we do sound modulation here to avoid sudden jump on voltage loss
-                frequency = voltage / (physics->NominalVoltage * physics->RList[physics->RlistSize].Mn);
-                frequency *= sConverter.m_frequencyfactor + sConverter.m_frequencyoffset;
-                sConverter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
-            }
-        }
-        else {
-            frequency = sConverter.m_frequencyoffset + sConverter.m_frequencyfactor * frequency;
-            sConverter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
-        }
-        sConverter.play( sound_flags::exclusive | sound_flags::looping );
-    }
-    else {
-        sConverter.stop();
-    }
+    render_converter_sound( *physics, sConverter );
 
     // Odtworzenie dzwieku wentylatora rezystora hamowania
 
@@ -150,39 +208,7 @@ void TDynamicObject::renderAuxiliarySounds() {
 
 
     if( physics->air.compressor.config.speed > 0.0 ) {
-        // McZapkie! - dzwiek compressor.wav tylko gdy dziala sprezarka
-        if( physics->air.compressor.IsRunning() ) {
-            // for compressor coupled with the diesel engine sound pitch is driven by engine revolutions
-            if( physics->air.compressor.config.supply == physics::CompressorSupply::engine ) {
-                // presume the compressor sound is recorded for idle revolutions
-                // increase the pitch according to increase of engine revolutions
-                auto const enginefactor {
-                    std::clamp( // try to keep the sound pitch in semi-reasonable range
-                        physics->EngineMaxRPM() / physics->EngineIdleRPM() * physics->EngineRPMRatio(),
-                        0.5, 2.5 ) };
-                sCompressor.pitch( static_cast<float>( enginefactor ) );
-                sCompressorIdle.pitch( static_cast<float>( enginefactor ) );
-            }
-            if( sCompressorIdle.empty() ) {
-                // legacy sound path, if there's no dedicated idle sound
-                sCompressor.play( sound_flags::exclusive | sound_flags::looping );
-            }
-            else {
-                // enhanced sound path, with dedicated sound for idling compressor
-                if( physics->air.compressor.IsGovernorLocked() ) {
-                    sCompressor.stop();
-                    sCompressorIdle.play( sound_flags::exclusive | sound_flags::looping );
-                }
-                else {
-                    sCompressor.play( sound_flags::exclusive | sound_flags::looping );
-                    sCompressorIdle.stop();
-                }
-            }
-        }
-        else {
-            sCompressor.stop();
-            sCompressorIdle.stop();
-        }
+        render_compressor_sound( *physics, sCompressor, sCompressorIdle );
     }
 
     // Winger 160404 - dzwiek malej sprezarki
@@ -263,12 +289,8 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 														1.0 ) };
 		if ( m_lastepbrakepressure != -1.f ) {
 			// HACK: potentially reset playback of opening bookend sounds
-			if ( false == m_epbrakepressureincrease.is_playing() ) {
-				m_epbrakepressureincrease.stop();
-			}
-			if ( false == m_epbrakepressuredecrease.is_playing() ) {
-				m_epbrakepressuredecrease.stop();
-			}
+			stop_if_silent( m_epbrakepressureincrease );
+			stop_if_silent( m_epbrakepressuredecrease );
 			m_epbrakepressurechangeinctimer = static_cast<float>( m_epbrakepressurechangeinctimer + dt );
 			m_epbrakepressurechangedectimer = static_cast<float>( m_epbrakepressurechangedectimer + dt );
 			// actual sound playback
@@ -277,18 +299,13 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			auto const epquantizedratiochange { epquantizedratio - static_cast<int>( 50 * lastepbrakepressureratio ) };
 			if ( epquantizedratiochange > 0 && m_epbrakepressurechangeinctimer > 0.05f) {
 				m_epbrakepressureincrease
-					.pitch(
-						true == m_epbrakepressureincrease.is_combined() ?
-						static_cast<float>( epquantizedratio ) * 0.01f :
-						m_epbrakepressureincrease.m_frequencyoffset + m_epbrakepressureincrease.m_frequencyfactor * 1.f )
+					.pitch( brake_change_pitch( m_epbrakepressureincrease, static_cast<float>( epquantizedratio ) * 0.01f ) )
 					.play();
 				m_epbrakepressurechangeinctimer = 0;
 			}
 			else if ( epquantizedratiochange < 0 && m_epbrakepressurechangedectimer > 0.3f) {
 				m_epbrakepressuredecrease
-					.pitch(true == m_epbrakepressuredecrease.is_combined() ?
-						-static_cast<float>( epquantizedratiochange ) * 0.01f :
-						m_epbrakepressuredecrease.m_frequencyoffset + m_epbrakepressuredecrease.m_frequencyfactor * 1.f )
+					.pitch( brake_change_pitch( m_epbrakepressuredecrease, -static_cast<float>( epquantizedratiochange ) * 0.01f ) )
 					.play();
 				m_epbrakepressurechangedectimer = 0;
 			}
