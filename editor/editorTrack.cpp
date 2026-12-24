@@ -726,6 +726,41 @@ glm::dvec3 editor_track::point_position(TTrack const &Track, point_ref const &Po
 	return start;
 }
 
+namespace
+{
+
+// the ends of the other paths lying where the end of the path was go along with it
+void moveSharedEnds(TTrack &Track, segment_data const &Moved, glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	for (auto &otherpath : Track.m_paths)
+	{
+		if (&otherpath == &Moved)
+			continue;
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+			if (glm::distance(otherpath.points[index], From) < kSamePoint)
+				otherpath.points[index] = To;
+	}
+}
+
+// Path: one of the track
+void moveEnd(TTrack &Track, segment_data &Path, editor_track::point_kind const Kind, glm::dvec3 const &Position)
+{
+	// the paths drawn bent are kept so, a new chord can bring a first control vector back within the tolerance; the ones drawn
+	// straight are left to the simulator as they are
+	std::vector<bool> bent;
+	for (auto const &each : Track.m_paths)
+		bent.push_back(drawn_bent(each));
+	auto &point{Path.points[point_index(Kind)]};
+	auto const oldposition{point};
+	point = Position;
+	moveSharedEnds(Track, Path, oldposition, Position);
+	for (std::size_t index = 0; index < Track.m_paths.size(); ++index)
+		if (bent[index])
+			keep_bent(Track, Track.m_paths[index], false);
+}
+
+} // namespace
+
 void editor_track::move_point(TTrack &Track, point_ref const &Point, glm::dvec3 const &Position)
 {
 	if (Point.path < 0 || Point.path >= static_cast<int>(Track.m_paths.size()))
@@ -737,28 +772,8 @@ void editor_track::move_point(TTrack &Track, point_ref const &Point, glm::dvec3 
 	{
 	case point_kind::start:
 	case point_kind::end:
-	{
-		// the paths drawn bent are kept so, a new chord can bring a first control vector back within the tolerance; the ones drawn
-		// straight are left to the simulator as they are
-		std::vector<bool> bent;
-		for (auto const &each : Track.m_paths)
-			bent.push_back(drawn_bent(each));
-		auto &point{path.points[point_index(Point.kind)]};
-		auto const oldposition{point};
-		point = Position;
-		for (auto &otherpath : Track.m_paths)
-		{
-			if (&otherpath == &path)
-				continue;
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				if (glm::distance(otherpath.points[index], oldposition) < kSamePoint)
-					otherpath.points[index] = Position;
-		}
-		for (std::size_t index = 0; index < Track.m_paths.size(); ++index)
-			if (bent[index])
-				keep_bent(Track, Track.m_paths[index], false);
+		moveEnd(Track, path, Point.kind, Position);
 		break;
-	}
 	case point_kind::control1:
 	{
 		auto control{Position - path.points[segment_data::point::start]};
@@ -814,20 +829,29 @@ std::vector<TTrack *> editor_track::neighbours(TTrack const &Track)
 	return result;
 }
 
+namespace
+{
+
+// the ends of the paths of the track which lie at the position
+void addEndsAt(TTrack *Track, glm::dvec3 const &Position, std::vector<std::pair<TTrack *, editor_track::point_ref>> &Ends)
+{
+	for (int i = 0; i < static_cast<int>(Track->m_paths.size()); ++i)
+	{
+		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
+		{
+			if (glm::distance(Track->m_paths[i].points[point_index(kind)], Position) < kSamePoint)
+				Ends.emplace_back(Track, editor_track::point_ref{i, kind});
+		}
+	}
+}
+
+} // namespace
+
 std::vector<std::pair<TTrack *, editor_track::point_ref>> editor_track::connected_points(TTrack const &Track, glm::dvec3 const &Position)
 {
 	std::vector<std::pair<TTrack *, point_ref>> result;
 	for (auto *neighbour : neighbours(Track))
-	{
-		for (int i = 0; i < static_cast<int>(neighbour->m_paths.size()); ++i)
-		{
-			for (auto const kind : {point_kind::start, point_kind::end})
-			{
-				if (glm::distance(neighbour->m_paths[i].points[point_index(kind)], Position) < kSamePoint)
-					result.emplace_back(neighbour, point_ref{i, kind});
-			}
-		}
-	}
+		addEndsAt(neighbour, Position, result);
 	return result;
 }
 
@@ -841,6 +865,26 @@ glm::dvec2 editor_track::end_direction(segment_data const &Path, point_kind cons
 	return glm::length(direction) > 1e-9 ? glm::normalize(direction) : glm::dvec2{0.0, 1.0};
 }
 
+namespace
+{
+
+// the joint of the end of the track with the end of another one, unless the editor can't change that one or has the joint already
+void addJoint(TTrack const &Track, editor_track::point_ref const &Own, TTrack *Other, editor_track::point_ref const &Theirs, std::vector<editor_track::joint> &Joints)
+{
+	if (std::string reason; has_switch_paths(*Other) || false == editor_track::can_edit_geometry(*Other, reason))
+		return;
+	if (std::ranges::any_of(Joints, [Other, &Theirs](editor_track::joint const &Joint) { return Joint.other == Other && Joint.theirs == Theirs; }))
+		return;
+	auto const &path{Other->m_paths[Theirs.path]};
+	bool const start{Theirs.kind == editor_track::point_kind::start};
+	auto control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
+	if (control == glm::dvec3{})
+		control = (path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]) / 3.0;
+	Joints.emplace_back(Own, Other, Theirs, editor_track::end_direction(Track.m_paths[Own.path], Own.kind), control);
+}
+
+} // namespace
+
 std::vector<editor_track::joint> editor_track::joints(TTrack const &Track)
 {
 	std::vector<joint> result;
@@ -850,18 +894,7 @@ std::vector<editor_track::joint> editor_track::joints(TTrack const &Track)
 		{
 			point_ref const own{i, kind};
 			for (auto const &[other, theirs] : connected_points(Track, point_position(Track, own)))
-			{
-				if (std::string reason; has_switch_paths(*other) || false == can_edit_geometry(*other, reason))
-					continue;
-				if (std::ranges::any_of(result, [track = other, &end = theirs](joint const &Joint) { return Joint.other == track && Joint.theirs == end; }))
-					continue;
-				auto const &path{other->m_paths[theirs.path]};
-				bool const start{theirs.kind == point_kind::start};
-				auto control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
-				if (control == glm::dvec3{})
-					control = (path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]) / 3.0;
-				result.emplace_back(own, other, theirs, end_direction(Track.m_paths[i], kind), control);
-			}
+				addJoint(Track, own, other, theirs, result);
 		}
 	}
 	return result;
@@ -981,6 +1014,48 @@ double surface_height(segment_data const &Path, surface_foot const &Foot)
 	return Foot.base.y + Foot.along * Foot.grade - Foot.lateral * std::tan(glm::radians(foot_roll(Path, Foot)));
 }
 
+double heightOn(segment_data const &Main, glm::dvec3 const &Point)
+{
+	return surface_height(Main, foot_on(Main, Point));
+}
+
+// how much the control vector rises along the surface of the main track
+double riseOn(segment_data const &Main, glm::dvec3 const &Point, glm::dvec3 const &Control)
+{
+	auto const plan{plan_of(Control)};
+	auto const run{glm::length(plan)};
+	if (run < 1e-9)
+		return 0.0;
+	double constexpr step{0.05};
+	glm::dvec3 const offset{plan.x / run * step, 0.0, plan.y / run * step};
+	return (4.0 * heightOn(Main, Point + offset) - 3.0 * heightOn(Main, Point) - heightOn(Main, Point + 2.0 * offset)) / (2.0 * step) * run;
+}
+
+// lays the path on the surface of the main track
+void conformPath(segment_data const &Main, segment_data &Path)
+{
+	auto &start{Path.points[segment_data::point::start]};
+	auto &end{Path.points[segment_data::point::end]};
+	auto &control1{Path.points[segment_data::point::control1]};
+	auto &control2{Path.points[segment_data::point::control2]};
+	if (control1 == glm::dvec3{} && control2 == glm::dvec3{})
+	{
+		control1 = (end - start) / 3.0;
+		control2 = (start - end) / 3.0;
+	}
+	start.y = heightOn(Main, start);
+	end.y = heightOn(Main, end);
+	control1.y = riseOn(Main, start, control1);
+	control2.y = riseOn(Main, end, control2);
+	bezier const curve{Path};
+	for (int i = 0; i < 2; ++i)
+	{
+		auto const foot{foot_on(Main, i == 0 ? start : end)};
+		auto const along{glm::dot(plan_of(curve.first(i)), foot.direction) >= 0.0 ? 1.0 : -1.0};
+		Path.rolls[i] = static_cast<float>(foot_roll(Main, foot) * along);
+	}
+}
+
 } // namespace
 
 void editor_track::conform_switch(TTrack &Track)
@@ -988,42 +1063,10 @@ void editor_track::conform_switch(TTrack &Track)
 	if (Track.eType != tt_Switch || Track.m_paths.size() != 2)
 		return;
 	auto const &main{Track.m_paths[0]};
-	auto const height = [&](glm::dvec3 const &Point) { return surface_height(main, foot_on(main, Point)); };
-	auto const slope = [&](glm::dvec3 const &Point, glm::dvec3 const &Control) {
-		auto const plan{plan_of(Control)};
-		auto const run{glm::length(plan)};
-		if (run < 1e-9)
-			return 0.0;
-		double constexpr step{0.05};
-		glm::dvec3 const offset{plan.x / run * step, 0.0, plan.y / run * step};
-		return (4.0 * height(Point + offset) - 3.0 * height(Point) - height(Point + 2.0 * offset)) / (2.0 * step) * run;
-	};
-	auto const conform = [&](segment_data &Path) {
-		auto &start{Path.points[segment_data::point::start]};
-		auto &end{Path.points[segment_data::point::end]};
-		auto &control1{Path.points[segment_data::point::control1]};
-		auto &control2{Path.points[segment_data::point::control2]};
-		if (control1 == glm::dvec3{} && control2 == glm::dvec3{})
-		{
-			control1 = (end - start) / 3.0;
-			control2 = (start - end) / 3.0;
-		}
-		start.y = height(start);
-		end.y = height(end);
-		control1.y = slope(start, control1);
-		control2.y = slope(end, control2);
-		bezier const curve{Path};
-		for (int i = 0; i < 2; ++i)
-		{
-			auto const foot{foot_on(main, i == 0 ? start : end)};
-			auto const along{glm::dot(plan_of(curve.first(i)), foot.direction) >= 0.0 ? 1.0 : -1.0};
-			Path.rolls[i] = static_cast<float>(foot_roll(main, foot) * along);
-		}
-	};
 	auto &path{Track.m_paths[1]};
-	conform(path);
+	conformPath(main, path);
 	for (auto &piece : path.pieces)
-		conform(piece);
+		conformPath(main, piece);
 }
 
 double editor_track::switch_station(TTrack const &Track, glm::dvec3 const &Position)
@@ -1145,61 +1188,83 @@ editor_track::snap_target editor_track::find_free_end(TTrack const *Self, int co
 	return found.empty() ? snap_target{} : found.front();
 }
 
+namespace
+{
+
+// the way the path leaves its end, into it
+glm::dvec3 leavingDirection(segment_data const &Path, editor_track::point_kind const Kind)
+{
+	auto const &point{Path.points[point_index(Kind)]};
+	if (Kind == editor_track::point_kind::start)
+	{
+		auto const &control{Path.points[segment_data::point::control1]};
+		return control != glm::dvec3{} ? control : Path.points[segment_data::point::end] - point;
+	}
+	auto const &control{Path.points[segment_data::point::control2]};
+	return control != glm::dvec3{} ? control : Path.points[segment_data::point::start] - point;
+}
+
+// the search for the ends of paths which nothing else joins
+struct FreeEndSearch
+{
+	TTrack const *self{nullptr};
+	int category{0};
+	glm::dvec3 position{0.0};
+	double radius{0.0};
+	std::span<TTrack const *const> exclude;
+	std::vector<editor_track::snap_target> found;
+
+	bool excluded(TTrack const *Other) const { return std::ranges::find(exclude, Other) != exclude.end(); }
+	void addTrack(TTrack *Other);
+	void addEnd(TTrack *Other, editor_track::point_ref const &End);
+};
+
+void FreeEndSearch::addTrack(TTrack *Other)
+{
+	if (Other == self || excluded(Other) || Other->m_editorremoved || (Other->iCategoryFlag & 15) != category || false == editor_track::is_supported(*Other))
+		return;
+	for (int i = 0; i < static_cast<int>(Other->m_paths.size()); ++i)
+		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
+			addEnd(Other, editor_track::point_ref{i, kind});
+}
+
+void FreeEndSearch::addEnd(TTrack *Other, editor_track::point_ref const &End)
+{
+	auto const &path{Other->m_paths[End.path]};
+	auto const &point{path.points[point_index(End.kind)]};
+	auto const distance{glm::distance(point, position)};
+	if (distance > radius)
+		return;
+	if (std::ranges::any_of(found, [Other, &End](editor_track::snap_target const &Found) { return Found.track == Other && Found.point == End; }))
+		return;
+	if (auto const connections{editor_track::connected_points(*Other, point)}; std::ranges::any_of(connections, [this](auto const &Connection) { return false == excluded(Connection.first); }))
+		return;
+
+	auto const direction{leavingDirection(path, End.kind)};
+	if (glm::length(direction) < 1e-6)
+		return;
+
+	editor_track::snap_target target;
+	target.track = Other;
+	target.point = End;
+	target.position = point;
+	target.direction = glm::normalize(direction);
+	target.distance = distance;
+	found.push_back(target);
+}
+
+} // namespace
+
 std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::span<TTrack const *const> const Exclude)
 {
-	std::vector<snap_target> result;
-	auto const excluded = [&](TTrack const *Other) { return std::ranges::find(Exclude, Other) != Exclude.end(); };
+	FreeEndSearch search{Self, Category, Position, Radius, Exclude, {}};
 	auto const sections{simulation::Region->sections(Position, static_cast<float>(Radius))}; // copy, the result is a scratchpad
 	for (auto const *section : sections)
-	{
 		for (auto const &cell : section->m_cells)
-		{
 			for (auto *other : cell.m_directories.paths)
-			{
-				if (other == Self || excluded(other) || other->m_editorremoved || (other->iCategoryFlag & 15) != Category || false == is_supported(*other))
-					continue;
-				for (int i = 0; i < static_cast<int>(other->m_paths.size()); ++i)
-				{
-					auto const &path{other->m_paths[i]};
-					for (auto const kind : {point_kind::start, point_kind::end})
-					{
-						auto const &point{path.points[point_index(kind)]};
-						auto const distance{glm::distance(point, Position)};
-						if (distance > Radius)
-							continue;
-						if (std::ranges::any_of(result, [&](snap_target const &Found) { return Found.track == other && Found.point == point_ref{i, kind}; }))
-							continue;
-						if (auto const connections{connected_points(*other, point)}; std::ranges::any_of(connections, [&](auto const &Connection) { return false == excluded(Connection.first); }))
-							continue;
-
-						glm::dvec3 direction;
-						if (kind == point_kind::start)
-						{
-							auto const &control{path.points[segment_data::point::control1]};
-							direction = control != glm::dvec3{} ? control : path.points[segment_data::point::end] - point;
-						}
-						else
-						{
-							auto const &control{path.points[segment_data::point::control2]};
-							direction = control != glm::dvec3{} ? control : path.points[segment_data::point::start] - point;
-						}
-						if (glm::length(direction) < 1e-6)
-							continue;
-
-						snap_target target;
-						target.track = other;
-						target.point = point_ref{i, kind};
-						target.position = point;
-						target.direction = glm::normalize(direction);
-						target.distance = distance;
-						result.push_back(target);
-					}
-				}
-			}
-		}
-	}
-	std::ranges::sort(result, [](snap_target const &A, snap_target const &B) { return A.distance < B.distance; });
-	return result;
+				search.addTrack(other);
+	std::ranges::sort(search.found, [](snap_target const &A, snap_target const &B) { return A.distance < B.distance; });
+	return std::move(search.found);
 }
 
 void editor_track::snap_point(TTrack &Track, point_ref const &Point, snap_target const &Target, bool const Aligntangent)
