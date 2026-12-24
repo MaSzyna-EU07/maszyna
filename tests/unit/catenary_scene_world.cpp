@@ -42,7 +42,8 @@ struct placed_span {
 	std::string name;
 	std::string body;
 	std::size_t refreshed{0};
-	std::vector<catenary::solid_vertex> steel;
+	std::array<std::vector<catenary::solid_vertex>, kRopeLooks> steel;
+	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
 	std::vector<catenary::solid_vertex> copper;
 	std::array<std::vector<catenary::solid_vertex>, kAluStates> alu;
 	std::vector<catenary::vec3> lines;
@@ -217,6 +218,14 @@ void catenary_part_detach(TAnimModel *Model) { // NOSONAR(cpp:S995) signature fr
 	}
 }
 
+// no model here has the phases of detail
+bool catenary_model_phases(std::string const &) {
+	return false;
+}
+
+// the settings of the catenary, defined in world/catenary_span.cpp
+catenary_settings CatenarySettings; // NOSONAR(cpp:S5421) the game's own global, stood in for
+
 void catenary_part_delete(TAnimModel *Model) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	auto &models{kept().models};
 	auto const found{std::ranges::find_if(models, [Model](placed_model const &item) { return item.model.get() == Model; })};
@@ -383,8 +392,9 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 	return true;
 }
 
-bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
-	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines) {
+bool catenary_span_attach(TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
+	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
+	std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint) {
 	auto *placed{placedOf(&Traction)};
 	if (placed == nullptr) {
 		return false;
@@ -393,6 +403,7 @@ bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_verte
 	placed->copper = Copper;
 	placed->alu = Alu;
 	placed->lines = Lines;
+	placed->paint = Paint;
 	return true;
 }
 
@@ -446,7 +457,13 @@ std::string dump(bool const Full) {
 	}
 	for (auto const &placed : kept().spans) {
 		out += std::format("span {} | {}{}\n", placed.name, placed.body, placed.span->asParallel.empty() ? "" : " with " + placed.span->asParallel);
-		addSolid(out, "steel", placed.steel, Full);
+		addSolid(out, "steel", placed.steel.front(), Full);
+		for (std::size_t look = 1; look < placed.steel.size(); ++look) {
+			addSolid(out, std::format("steel{}", look), placed.steel[look], Full);
+		}
+		for (std::size_t look = 0; look < placed.paint.size(); ++look) {
+			addSolid(out, std::format("paint{}", look), placed.paint[look], Full);
+		}
 		addSolid(out, "copper", placed.copper, Full);
 		for (std::size_t state = 0; state < placed.alu.size(); ++state) {
 			addSolid(out, std::format("alu{}", state), placed.alu[state], Full);
