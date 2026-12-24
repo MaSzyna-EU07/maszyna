@@ -154,6 +154,27 @@ double path_radius(segment_data const &Path, double const T)
 	return curvature > 1e-7 ? 1.0 / curvature : 0.0;
 }
 
+// the direction, the radius and the side of the turn a chain has at the end of the path, leaving a joint there or coming to it
+void courseAtEnd(segment_data const &Path, bool const Atend, bool const Leaving, glm::dvec3 &Direction, double &Radius, int &Turn)
+{
+	// measured on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends,
+	// R 300.9 at the end of the diverging track of a switch of R 300
+	auto const *end{&Path};
+	if (false == Path.pieces.empty())
+		end = Atend ? &Path.pieces.back() : &Path.pieces.front();
+	auto const tangent{glm::normalize(path_tangent(*end, Atend))};
+	auto const along{Leaving != Atend};
+	Direction = along ? tangent : -tangent;
+	Radius = path_radius(*end, Atend ? 1.0 : 0.0);
+	// the side it turns to as the chain runs, the path gone against its points turning the other way
+	Turn = 0;
+	if (Radius > 0.0)
+	{
+		auto const curvature{bezier{*end}.plan_curvature(Atend ? 1.0 : 0.0)};
+		Turn = (curvature > 0.0) == along ? 1 : -1;
+	}
+}
+
 bool adjoining_direction(TTrack const *Neighbour, glm::dvec3 const &Joint, bool const Leaving, glm::dvec3 &Direction, double &Radius, int &Turn)
 {
 	if (Neighbour == nullptr)
@@ -164,22 +185,7 @@ bool adjoining_direction(TTrack const *Neighbour, glm::dvec3 const &Joint, bool 
 		{
 			if (auto const &point{path.points[atend ? segment_data::point::end : segment_data::point::start]}; glm::distance(point, Joint) > kSamePoint)
 				continue;
-			// measured on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends,
-			// R 300.9 at the end of the diverging track of a switch of R 300
-			auto const *end{&path};
-			if (false == path.pieces.empty())
-				end = atend ? &path.pieces.back() : &path.pieces.front();
-			auto const tangent{glm::normalize(path_tangent(*end, atend))};
-			auto const along{Leaving != atend};
-			Direction = along ? tangent : -tangent;
-			Radius = path_radius(*end, atend ? 1.0 : 0.0);
-			// the side it turns to as the chain runs, the path gone against its points turning the other way
-			Turn = 0;
-			if (Radius > 0.0)
-			{
-				auto const curvature{bezier{*end}.plan_curvature(atend ? 1.0 : 0.0)};
-				Turn = (curvature > 0.0) == along ? 1 : -1;
-			}
+			courseAtEnd(path, atend, Leaving, Direction, Radius, Turn);
 			return true;
 		}
 	}
@@ -229,6 +235,46 @@ int turn_sign(double const Turn)
 	return Turn < -1e-9 ? -1 : 0;
 }
 
+// the piece of a path lying along no design, its curvature as at its middle where it barely changes along it
+void addOwnPiece(segment_data const &Path, bool const Forward, double const Length, std::vector<curve_piece> &Pieces)
+{
+	auto const curvature_at = [&Path, Forward](double const T) {
+		auto const radius{path_radius(Path, Forward ? T : 1.0 - T)};
+		return radius > 0.0 ? 1.0 / radius : 0.0;
+	};
+	auto const start{curvature_at(0.0)};
+	if (auto const end{curvature_at(1.0)}; std::abs(start - end) <= 0.1 * std::max(start, end))
+		Pieces.emplace_back(Length, curvature_at(0.5), curvature_at(0.5));
+	else
+		Pieces.emplace_back(Length, start, end);
+}
+
+// the pieces of the elements of a design between two chainages of it, in the order of the run
+std::vector<curve_piece> elementPieces(std::vector<alignment::element> const &Elements, double const First, double const Last)
+{
+	auto const low{std::min(First, Last)};
+	auto const high{std::max(First, Last)};
+	std::vector<curve_piece> own;
+	for (auto const &element : Elements)
+	{
+		auto const from{std::max(low, element.chainage)};
+		auto const to{std::min(high, element.chainage + element.length)};
+		if (to - from < 1e-6)
+			continue;
+		auto const [start, end]{element_curvatures(element)};
+		auto const at = [&element, begin = start, finish = end](double const Chainage) { return element.length > 1e-9 ? begin + (finish - begin) * (Chainage - element.chainage) / element.length : begin; };
+		own.emplace_back(to - from, at(from), at(to));
+	}
+	// the design running against the run
+	if (Last < First)
+	{
+		std::ranges::reverse(own);
+		for (auto &piece : own)
+			std::swap(piece.from, piece.to);
+	}
+	return own;
+}
+
 // the pieces of a curve along the run of its paths: of the elements of the stored design a path lies along, of the path itself where
 // it lies along none, its curvature as at its middle where it barely changes along it. False where no path lies along a design
 bool designed_pieces(std::vector<std::pair<TTrack *, bool>> const &Run, std::vector<curve_piece> &Pieces)
@@ -250,39 +296,12 @@ bool designed_pieces(std::vector<std::pair<TTrack *, bool>> const &Run, std::vec
 		}
 		if (false == first.has_value() || false == last.has_value() || first->record != last->record || std::abs(last->chainage - first->chainage) < 1e-3)
 		{
-			auto const curvature_at = [&](double const T) {
-				auto const radius{path_radius(path, forward ? T : 1.0 - T)};
-				return radius > 0.0 ? 1.0 / radius : 0.0;
-			};
-			auto const start{curvature_at(0.0)};
-			if (auto const end{curvature_at(1.0)}; std::abs(start - end) <= 0.1 * std::max(start, end))
-				Pieces.emplace_back(length, curvature_at(0.5), curvature_at(0.5));
-			else
-				Pieces.emplace_back(length, start, end);
+			addOwnPiece(path, forward, length, Pieces);
 			continue;
 		}
 		designed = true;
 		auto const &elements{alignment_store::records()[static_cast<std::size_t>(first->record)].result.elements};
-		auto const low{std::min(first->chainage, last->chainage)};
-		auto const high{std::max(first->chainage, last->chainage)};
-		std::vector<curve_piece> own;
-		for (auto const &element : elements)
-		{
-			auto const from{std::max(low, element.chainage)};
-			auto const to{std::min(high, element.chainage + element.length)};
-			if (to - from < 1e-6)
-				continue;
-			auto const [start, end]{element_curvatures(element)};
-			auto const at = [&](double const Chainage) { return element.length > 1e-9 ? start + (end - start) * (Chainage - element.chainage) / element.length : start; };
-			own.emplace_back(to - from, at(from), at(to));
-		}
-		// the design running against the run
-		if (last->chainage < first->chainage)
-		{
-			std::ranges::reverse(own);
-			for (auto &piece : own)
-				std::swap(piece.from, piece.to);
-		}
+		auto const own{elementPieces(elements, first->chainage, last->chainage)};
 		Pieces.insert(Pieces.end(), own.begin(), own.end());
 	}
 	return designed;
