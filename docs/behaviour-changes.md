@@ -876,6 +876,9 @@ existing data.
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
   (psd), a Radiance one (hdr) or a pnm renamed to it is reported as a bad texture. Notices: authors of add-ons outside the
   game's data, which has none of these. Needs: textures saved as `.ktx2`, `.dds` or a real `.png`.
+- **A light of a model lit by the time of the day (states 3 and 4) is drawn whole** (eu07/maszyna#602). It could stay
+  dark after an event had switched it off before, and the submodels below it kept the brightness of another instance of
+  the same model. Notices: players at dusk and at night, near lamps and houses with such lights. Needs: nothing.
 
 ## Editor
 
