@@ -881,13 +881,14 @@ std::shared_ptr<std::string const> file(std::string const &Name)
 	return found != files.end() ? found->second : nullptr;
 }
 
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+void keep_file(std::string const &Name, std::string const &Content)
 {
-	if (false == active || written(asciiLowered(Name)))
+	if (false == active || Content.size() > kept_file_size || written(asciiLowered(Name)))
 		return;
+	auto kept{std::make_shared<std::string const>(Content)};
 	std::scoped_lock guard{lock};
 	if (active)
-		files.insert_or_assign(Name, std::move(Content));
+		files.insert_or_assign(Name, std::move(kept));
 }
 
 std::optional<bool> exists(std::string const &Name)

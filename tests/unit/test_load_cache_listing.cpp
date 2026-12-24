@@ -132,8 +132,10 @@ bool writesAnywhere(fs::path const &File)
 TEST_CASE("a file of the assets is found in any case by the listing of its folder, which is kept while the load lasts")
 {
 	assets_folder const folder;
-	CHECK(FileExists("dynamic/pkp/ep07/ep07.mmd"));
+	CHECK(FileExists("dynamic/pkp/ep07/EP07.mmd"));
 #ifdef _WIN32
+	// elsewhere a name is looked for in its own case, as before the listings (FileCased() finds the other cases)
+	CHECK(FileExists("dynamic/pkp/ep07/ep07.mmd"));
 	CHECK(FileExists("dynamic\\PKP\\ep07\\Ep07.MMD"));
 #endif
 	CHECK_FALSE(FileExists("dynamic/pkp/ep07/ep07.fiz"));
@@ -168,7 +170,7 @@ TEST_CASE("what a load writes itself is seen in the same load: the trees, the po
 		converting &operator=(converting const &) = delete;
 	} const convertmodels;
 	// the folders the writes go to listed before them
-	CHECK(FileExists("dynamic/pkp/ep07/ep07.mmd"));
+	CHECK(FileExists("dynamic/pkp/ep07/EP07.mmd"));
 	CHECK(FileExists("models/linia/slup.t3d"));
 	CHECK_FALSE(FileExists("models/brzoza.t3d"));
 	CHECK_FALSE(FileExists("textures/none.dds"));
@@ -196,7 +198,7 @@ TEST_CASE("what a load writes itself is seen in the same load: the trees, the po
 #endif
 	}
 	// the files beside them are still answered by the listings
-	CHECK(FileExists("dynamic/pkp/ep07/ep07.mmd"));
+	CHECK(FileExists("dynamic/pkp/ep07/EP07.mmd"));
 	CHECK(FileExists("models/linia/slup.t3d"));
 }
 
@@ -204,7 +206,7 @@ TEST_CASE("a name the listing doesn't answer for is looked for on the disk")
 {
 	assets_folder const folder;
 	// outside of the folders of the assets, and with a part of a path the listing wouldn't match
-	CHECK(FileExists("dynamic/pkp/../pkp/ep07/ep07.mmd"));
+	CHECK(FileExists("dynamic/pkp/../pkp/ep07/EP07.mmd"));
 	CHECK_FALSE(FileExists("scenery/none.scn"));
 }
 
@@ -271,4 +273,15 @@ TEST_CASE("with file.loadcache no a load in play looks for every file on the dis
 	CHECK_FALSE(FileExists("dynamic/pkp/ep07/ep07.fiz"));
 	std::ofstream{"dynamic/pkp/ep07/ep07.fiz"} << "Param. Category=train\n";
 	CHECK(FileExists("dynamic/pkp/ep07/ep07.fiz"));
+}
+
+TEST_CASE("a file read in the load is kept for the next read only up to kept_file_size: a map or its terrain is read again instead")
+{
+	assets_folder const folder;
+	std::string const atLimit(load_cache::kept_file_size, 'a');
+	load_cache::keep_file("scenery/template.inc", atLimit);
+	REQUIRE(load_cache::file("scenery/template.inc") != nullptr);
+	CHECK(*load_cache::file("scenery/template.inc") == atLimit);
+	load_cache::keep_file("scenery/map_ter.scm", std::string(load_cache::kept_file_size + 1, 'b'));
+	CHECK(load_cache::file("scenery/map_ter.scm") == nullptr);
 }

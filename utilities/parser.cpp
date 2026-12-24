@@ -195,7 +195,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		if (false == mFailBit && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
-			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+			load_cache::keep_file(Path + Stream, mBuffer);
 		}
 		}
 		// content of *.inc files is potentially grouped together

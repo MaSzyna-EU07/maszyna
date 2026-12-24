@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 
 #include <chrono>
+#include <cstddef>
 #include <system_error>
 #include <optional>
 
@@ -279,7 +280,11 @@ void enable(bool Enable);
 bool enabled();
 // the content of the file, if it was read
 std::shared_ptr<std::string const> file(std::string const &Name);
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
+// keeps a copy of the content of a file read, if it's at most kept_file_size long. most files read again (the templates, the .fiz and
+// .mmd of the vehicles) stay well below it, under 0.4 MiB; the files of a map and of its terrain run to hundreds of MB, and kept to the
+// end of the load they would hold the memory, while the few of them read twice are read from the disk again in the same time
+void keep_file(std::string const &Name, std::string const &Content);
+inline constexpr std::size_t kept_file_size{1024 * 1024};
 // whether a file of the assets (dynamic/, sounds/, models/, textures/) exists, if it was looked for; on Windows answered by one
 // listing of its folder, made the first time a file of it is asked for and kept as long as the rest. nothing for the other files
 std::optional<bool> exists(std::string const &Name);
