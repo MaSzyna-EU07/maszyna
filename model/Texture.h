@@ -133,7 +133,6 @@ public:
     void make_request();
     void load_PNG();
     void load_DDS();
-    void load_KTX();
     void load_TEX();
     void load_STBI();
     void load_TGA();
