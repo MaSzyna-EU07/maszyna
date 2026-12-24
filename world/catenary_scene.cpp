@@ -1037,7 +1037,7 @@ double
 walk_shortening( scene_chain const &Chain, chain_walk const &Walk ) {
     auto const &end { Walk.step > 0 ? Chain.data.anchor_end : Chain.data.anchor_start };
     auto const *anchor { end.empty() ? nullptr : anchor_named( Chain.file, end ) };
-    if( anchor == nullptr || false == anchor->solved || anchor->result.grounded || anchor->result.shortening <= 1e-6 ) { return 0.0; }
+    if( anchor == nullptr || false == anchor->solved || anchor->result.grounded || false == ( anchor->result.shortening > 1e-6 ) ) { return 0.0; }
     // długość wzdłuż łańcucha od środkowego do końca liny nośnej na kotwieniu
     auto const &names { Chain.data.suspensions };
     double total { Walk.along };
@@ -1858,7 +1858,7 @@ cord_at( std::vector<catenary::cantilever_placement> const &Parts, catenary::can
     Cord.single = false == paired && role.starts_with( "arms_cord" ) && false == role.starts_with( "arms_cord_clamp" ) && role_index( role + "_2" ) == Parts.size();
     Cord.part = Catalog.part( Parts[ Index ].part );
     if( Cord.partner == Parts.size() && false == Cord.single ) { return false; }
-    return Cord.part != nullptr && Cord.part->solid > 0.0 && false == Cord.part->steel;
+    return Cord.part != nullptr && false == ( Cord.part->solid <= 0.0 ) && false == Cord.part->steel;
 }
 
 // końce linki; false - nie dochodzi do liny nośnej
@@ -5644,7 +5644,7 @@ bool
 set_pulloff_rope( catenary::suspension &Data, double const Height ) {
     std::array<double, 3> rope { Data.at[ 0 ], Data.at[ 1 ] + std::max( Height, 0.05 ), Data.at[ 2 ] };
     if( Data.has_rope ) { rope[ 0 ] = Data.rope[ 0 ]; rope[ 2 ] = Data.rope[ 2 ]; }
-    if( Data.has_rope && std::abs( Data.rope[ 1 ] - rope[ 1 ] ) <= 0.001 ) { return false; }
+    if( Data.has_rope && false == ( std::abs( Data.rope[ 1 ] - rope[ 1 ] ) > 0.001 ) ) { return false; }
     Data.has_rope = true;
     std::ranges::copy( rope, Data.rope );
     return true;
@@ -5970,7 +5970,7 @@ scene_anchor const *
 pulling_anchor( scene_chain const &Chain, std::string const &Name ) {
     if( Name.empty() ) { return nullptr; }
     auto const *anchor { anchor_named( Chain.file, Name ) };
-    return anchor != nullptr && anchor->solved && false == anchor->result.grounded && anchor->result.nominal_tension > 0.0 ? anchor : nullptr;
+    return anchor != nullptr && anchor->solved && false == anchor->result.grounded && false == ( anchor->result.nominal_tension <= 0.0 ) ? anchor : nullptr;
 }
 
 // naciąg przęsła k jako część naciągu typu sieci, wg bliższego kotwienia z niepełnym stosem ciężarów; Along - odległości punktów
@@ -8965,7 +8965,7 @@ first_on_pole( std::vector<std::size_t> const &Entries, catenary::suspension con
         auto const &other { Suspensions[ index ].data };
         auto const dx { other.pole[ 0 ] - Data.pole[ 0 ] };
         auto const dz { other.pole[ 2 ] - Data.pole[ 2 ] };
-        if( dx * dx + dz * dz <= 0.05 * 0.05 ) { best = std::min( best, index ); }
+        if( false == ( dx * dx + dz * dz > 0.05 * 0.05 ) ) { best = std::min( best, index ); }
     }
     return best;
 }
