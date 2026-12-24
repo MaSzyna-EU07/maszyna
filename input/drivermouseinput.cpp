@@ -950,8 +950,8 @@ drivermouse_input::default_bindings() {
             convertertogglelocal,
             none } },
         { "converteroff_sw:", {
-            convertertoggle,
-            none } }, // TODO: dedicated converter shutdown command
+            converterdisable,
+            none } },
         { "main_sw:", {
             linebreakertoggle,
             none } },
