@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <memory>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -6172,9 +6173,10 @@ void opengl46_renderer::Update_Pick_Control()
 
 			m_pickcontrolitem = control;
 
-			for (auto f : m_control_pick_requests)
-                f(m_pickcontrolitem, position);
-			m_control_pick_requests.clear();
+			// taken out first: a request made by a callback goes to the next pick
+			auto const requests{std::exchange(m_control_pick_requests, {})};
+			for (auto const &callback : requests)
+				callback(m_pickcontrolitem, position);
 		}
 
 		if (!m_control_pick_requests.empty())
@@ -6221,9 +6223,10 @@ void opengl46_renderer::Update_Pick_Node()
 
 			m_picksceneryitem = node;
 
-			for (auto f : m_node_pick_requests)
-				f(m_picksceneryitem);
-			m_node_pick_requests.clear();
+			// taken out first: a request made by a callback goes to the next pick
+			auto const requests{std::exchange(m_node_pick_requests, {})};
+			for (auto const &callback : requests)
+				callback(m_picksceneryitem);
 		}
 
 		if (!m_node_pick_requests.empty())
