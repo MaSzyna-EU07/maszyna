@@ -32,6 +32,32 @@ struct StopKind {
     int platform;
 };
 
+// the numbers of the first and of the last stop of a schedule with passengers, 0 if there's none
+struct PassengerStops {
+    int first;
+    int last;
+};
+
+PassengerStops
+passengerStops( Mtable::TTrainParameters const &Schedule ) {
+
+    // the ends of the schedule, unless the train only makes a technical stop there. then it's the nearest stop which isn't one,
+    // and not a point the train passes (no time of arrival)
+    auto const count { Schedule.StationCount };
+    auto const suitable { [&Schedule, count]( int const Index ) {
+        auto const &station { Schedule.TimeTable[ Index ] };
+        auto const isend { Index == 1 || Index == count };
+        return ( false == station.is_maintenance ) && ( isend || station.Ah >= 0 ); } };
+
+    PassengerStops stops { 0, 0 };
+    for( auto index { 1 }; index <= count; ++index ) {
+        if( false == suitable( index ) ) { continue; }
+        if( stops.first == 0 ) { stops.first = index; }
+        stops.last = index;
+    }
+    return stops;
+}
+
 // exchanges load of a single vehicle; returns: time needed for the exchange, or 0 if the vehicle takes no part in it
 float
 exchangeVehicleLoad( TDynamicObject &Vehicle, StopKind const &Stop ) {
@@ -86,14 +112,14 @@ exchangeVehicleLoad( TDynamicObject &Vehicle, StopKind const &Stop ) {
 double
 basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters const &Schedule, int const Platform ) const {
 
-    // TODO: filter out maintenance stops when determining first and last stop
-    auto const firststop { Schedule.StationIndex == 1 };
-    auto const laststop { Schedule.StationIndex == Schedule.StationCount };
+    auto const [ first, last ] { passengerStops( Schedule ) };
+    auto const firststop { Schedule.StationIndex == first };
+    auto const laststop { Schedule.StationIndex == last };
     // HACK: determine whether current station is a (small) stop from the presence of "po" at the name end
     auto const stationname { Schedule.TimeTable[ Schedule.StationIndex ].StationName };
     auto const stationequipment { Schedule.TimeTable[ Schedule.StationIndex ].StationWare };
     auto const trainstop {stationname.ends_with("po") || contains( stationequipment, "po" ) };
-    auto const maintenancestop { ( contains( stationequipment, "pt" ) ) };
+    auto const maintenancestop { Schedule.TimeTable[ Schedule.StationIndex ].is_maintenance };
     // train stops exchange smaller groups than regular stations
     // NOTE: this is crude and unaccurate, but for now will do
     auto const stationsizemodifier { ( trainstop ? 1.0 : 2.0 ) };

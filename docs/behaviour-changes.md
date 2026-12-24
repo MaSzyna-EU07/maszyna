@@ -141,6 +141,14 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
+  timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
+  technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
+  and the group which gets on is the larger one of the start of a run. Points passed without a stop between these
+  don't count. Where one stop is both the first and the last one, as on a return of empty coaches with a technical stop
+  at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
+  the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
+  a depot by its timetable. Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
