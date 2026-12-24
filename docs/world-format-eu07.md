@@ -2135,8 +2135,8 @@ that line end is inside its words.
   logic: of each track, span of the traction, memory cell, model instance of the logic, sound, event and event launcher its kind
   (uint8), whether the streaming may make it only around the camera (uint8: a model nothing refers to but the lights, visible,
   texture and rotate or translate events, whose effect `simulation/keptmodels.h` keeps for it while it isn't made), the region of
-  the statement that made it (uint64, 0 for one of the whole package) and the name, the first of a repeated
-  name, so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
+  the statement that made it (uint64, 0 for one of the whole package) and the name, one entry a name of a kind (of a repeated
+  name the item the tables find by it, with its own region), so that a load by regions finds what an event names rather than binding regions by names ahead; each list with a uint32
   count ahead, the numbers of the launcher as float32. Layout 1 is read too, with no names; an index the editor writes has none.
   In the text form a name is a line `name <kind> <region> <streamed> <name>`, which the text a starter reads leaves out. It holds no statement and no text of a file: the stored scenario and the stored files
   hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too

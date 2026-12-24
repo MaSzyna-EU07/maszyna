@@ -1347,26 +1347,28 @@ world_source_unwritten( deserializer_state const &Loading ) {
 
 name_set streamed_models( deserializer_state const &Loading );
 
-// the names of the logic of the load recorded, for the index of the scenario: what the tables of the simulation hold under each name, which
-// of a repeated one is the first, with the region of the statement that made it. an event whose name more than one statement gives is
-// of the whole package (place_events()); the model instances which went into the surroundings (unreferred_models()) are left out
+// the names of the logic of the load recorded, for the index of the scenario: what the tables of the simulation hold under each name, one
+// entry a name, for the item the table finds by it (the later of a repeated one, basic_table::insert()), with the region of the statement
+// that made that item. an event whose name more than one statement gives is of the whole package (place_events()); the model instances
+// which went into the surroundings (unreferred_models()) are left out
 std::vector<scenario_index::Name>
 logic_names( deserializer_state const &Loading ) {
 
     using scenario_index::NameKind;
     std::vector<scenario_index::Name> names;
-    auto const add = [ &names, &Loading ]( NameKind const Kind, std::string const &Name, void const *Node ) {
-        if( false == Name.empty() ) {
+    // Found: whether the table finds the item by its name
+    auto const add = [ &names, &Loading ]( NameKind const Kind, std::string const &Name, void const *Node, bool const Found ) {
+        if( false == Name.empty() && Found ) {
             names.emplace_back( Kind, Name, region_made_in( Loading, Node ) );
         } };
     for( auto const *path : simulation::Paths.sequence() ) {
-        add( NameKind::track, path->name(), static_cast<scene::basic_node const *>( path ) );
+        add( NameKind::track, path->name(), static_cast<scene::basic_node const *>( path ), simulation::Paths.find( path->name() ) == path );
     }
     for( auto const *span : simulation::Traction.sequence() ) {
-        add( NameKind::traction, span->name(), static_cast<scene::basic_node const *>( span ) );
+        add( NameKind::traction, span->name(), static_cast<scene::basic_node const *>( span ), simulation::Traction.find( span->name() ) == span );
     }
     for( auto const *cell : simulation::Memory.sequence() ) {
-        add( NameKind::memoryCell, cell->name(), static_cast<scene::basic_node const *>( cell ) );
+        add( NameKind::memoryCell, cell->name(), static_cast<scene::basic_node const *>( cell ), simulation::Memory.find( cell->name() ) == cell );
     }
     for( auto const *instance : simulation::Instances.sequence() ) {
         auto const lookup { Loading.nodestatements.find( static_cast<scene::basic_node const *>( instance ) ) };
@@ -1374,17 +1376,17 @@ logic_names( deserializer_state const &Loading ) {
          && Loading.surroundings[ lookup->second ].part == world_source::surroundings_part::instance ) {
             continue;
         }
-        add( NameKind::model, instance->name(), static_cast<scene::basic_node const *>( instance ) );
+        add( NameKind::model, instance->name(), static_cast<scene::basic_node const *>( instance ), simulation::Instances.find( instance->name() ) == instance );
     }
     auto const streamed { streamed_models( Loading ) };
     for( auto &name : names ) {
         name.streamed = ( name.kind == NameKind::model && streamed.contains( name.name ) );
     }
     for( auto const *sound : simulation::Sounds.sequence() ) {
-        add( NameKind::sound, sound->name(), sound );
+        add( NameKind::sound, sound->name(), sound, simulation::Sounds.find( sound->name() ) == sound );
     }
     for( auto const *launcher : simulation::Events.launchers() ) {
-        add( NameKind::launcher, launcher->name(), static_cast<scene::basic_node const *>( launcher ) );
+        add( NameKind::launcher, launcher->name(), static_cast<scene::basic_node const *>( launcher ), simulation::Events.FindEventlauncher( launcher->name() ) == launcher );
     }
     for( auto const &[ name, statement ] : Loading.eventstatements ) {
         names.emplace_back( NameKind::event, name, statement == std::string::npos ? 0 : world_logic_cache::region_of_statement( Loading.statements, statement ) );
@@ -1608,8 +1610,9 @@ add_model_referrers( name_set &Referred ) {
             Referred.insert( suspension->support );
         }
     }
+    // in lower case, as the names of the models are
     for( auto const *cell : simulation::Memory.sequence() ) {
-        Referred.insert( cell->Text() );
+        Referred.insert( ToLower( cell->Text() ) );
     }
 }
 

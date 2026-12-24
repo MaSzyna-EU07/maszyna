@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -21,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "scene/scene.h"
+#include "utilities/parser.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "world/MemCellReading.h"
@@ -48,6 +50,29 @@ std::string lowered(Fields &values) {
 }
 int whole(Fields &values) {
 	return static_cast<int>(values.Integer());
+}
+
+// whether an optional field is there as the text way reads it: a word * which the instance gives in its slot is passed over, as the text
+// way passes over * where the template has the parameter (updatevalues, memcompare, the condition of a launcher)
+bool given(Fields &values) {
+	if (false == values.Present())
+		return false;
+	if (values.SlotAhead() != "*")
+		return true;
+	static_cast<void>(values.Text());
+	return false;
+}
+
+// a target as the text way reads it (basic_event::deserialize()): the word an instance gives in its slot may be a list, split at | and ,
+void addTargets(std::string const &word, std::vector<std::string> &targets) {
+	if (word.find_first_of("|,") == std::string::npos) {
+		targets.push_back(word);
+		return;
+	}
+	cParser parser{word};
+	std::string target;
+	while (false == (target = parser.getToken<std::string>(true, "|,")).empty())
+		targets.push_back(std::move(target));
 }
 
 // the values of a kind of the events with the kind they're read for: Load() of the kind makes the event of them
@@ -103,7 +128,9 @@ public:
 // the tests of a condition (world_source_events: condition_members), as event_conditions::Read() reads their words
 enum test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
 
-basic_event::ConditionTest readTest(Fields &values) {
+// Refused: set where an instance gives * in the slot of an operator of a memcompareex, after which the text way reads the words that
+// follow as other fields, which a record can't hold
+basic_event::ConditionTest readTest(Fields &values, bool &refused) {
 	using test_kind = basic_event::ConditionTest::Kind;
 	basic_event::ConditionTest read;
 	switch (values.Integer()) {
@@ -128,39 +155,47 @@ basic_event::ConditionTest readTest(Fields &values) {
 		read.probability = values.Float();
 	if (values.Present())
 		read.pass = lowered(values);
-	if (values.Present())
+	// a memcompare passes a * over in place of a value, a memcompareex in place of an operator
+	auto const compared{read.kind == test_kind::memCompare ? &given : +[](Fields &Values) { return Values.Present(); }};
+	auto const operatorGiven{[&values, &refused]() {
+		if (false == values.Present())
+			return false;
+		refused = refused || values.SlotAhead() == "*";
+		return true;
+	}};
+	if (compared(values))
 		read.text = text(values);
-	if (values.Present())
+	if (operatorGiven())
 		read.textOperator = lowered(values);
-	if (values.Present())
+	if (compared(values))
 		read.value1 = values.Real();
-	if (values.Present())
+	if (operatorGiven())
 		read.value1Operator = lowered(values);
-	if (values.Present())
+	if (compared(values))
 		read.value2 = values.Real();
-	if (values.Present())
+	if (operatorGiven())
 		read.value2Operator = lowered(values);
 	return read;
 }
 
-std::vector<basic_event::ConditionTest> readConditions(Fields &values) {
+std::vector<basic_event::ConditionTest> readConditions(Fields &values, bool &refused) {
 	std::vector<basic_event::ConditionTest> tests;
 	if (false == values.Present())
 		return tests;
 	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count)
-		tests.push_back(readTest(values));
+		tests.push_back(readTest(values, refused));
 	return tests;
 }
 
-Kind<updatevalues_event> readUpdate(Fields &values) {
+Kind<updatevalues_event> readUpdate(Fields &values, bool &refused) {
 	Kind<updatevalues_event> read;
-	if (values.Present())
+	if (given(values))
 		read.values.text = text(values);
-	if (values.Present())
+	if (given(values))
 		read.values.value1 = values.Real();
-	if (values.Present())
+	if (given(values))
 		read.values.value2 = values.Real();
-	read.values.conditions = readConditions(values);
+	read.values.conditions = readConditions(values, refused);
 	return read;
 }
 
@@ -194,7 +229,7 @@ Kind<whois_event> readWhois(Fields &values) {
 }
 
 // the events set off, and whether the event runs when its conditions fail: as the last event has it, unless the record says otherwise
-Kind<multi_event> readMultiple(Fields &values) {
+Kind<multi_event> readMultiple(Fields &values, bool &refused) {
 	Kind<multi_event> read;
 	for (auto count{values.Count()}; count > 0 && false == values.Failed(); --count) {
 		auto name{lowered(values)};
@@ -203,7 +238,7 @@ Kind<multi_event> readMultiple(Fields &values) {
 	read.values.otherwise = read.values.children.empty() ? false : read.values.children.back().otherwise;
 	if (values.Present())
 		read.values.otherwise = values.Flag();
-	read.values.conditions = readConditions(values);
+	read.values.conditions = readConditions(values, refused);
 	return read;
 }
 
@@ -303,12 +338,12 @@ Kind<message_event> readMessage(Fields &values) {
 }
 
 // the values of the form after the targets
-KindValues readKind(EventForm const form, Fields &values) {
+KindValues readKind(EventForm const form, Fields &values, bool &refused) {
 	using enum EventForm;
 	switch (form) {
 	case updateValues:
 	case addValues:
-		return readUpdate(values);
+		return readUpdate(values, refused);
 	case copyValues:
 		return readCopy(values);
 	case putValues:
@@ -316,7 +351,7 @@ KindValues readKind(EventForm const form, Fields &values) {
 	case whois:
 		return readWhois(values);
 	case multiple:
-		return readMultiple(values);
+		return readMultiple(values, refused);
 	case switchTrack:
 		return readSwitch(values);
 	case trackVelocity:
@@ -444,7 +479,7 @@ public:
 // a value of the condition of a launcher as the word the launcher reads it of (TEventLauncher::load_condition()): * where it isn't
 // compared, else the shortest word of the number, which reads back to it
 std::string conditionWord(Fields &values) {
-	return values.Present() ? std::format("{}", values.Real()) : std::string{"*"};
+	return given(values) ? std::format("{}", values.Real()) : std::string{"*"};
 }
 
 } // namespace
@@ -458,8 +493,11 @@ std::unique_ptr<Statement> ReadEvent(std::uint32_t const Form, std::uint32_t con
 	read->name = lowered(Values);
 	read->head.delay = Values.Real();
 	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count)
-		read->head.targets.push_back(lowered(Values));
-	read->kind = readKind(form, Values);
+		addTargets(lowered(Values), read->head.targets);
+	auto refused{false};
+	read->kind = readKind(form, Values, refused);
+	if (refused)
+		return nullptr;
 	for (auto count{Values.Count()}; count > 0 && false == Values.Failed(); --count) {
 		auto const departure{Values.Integer() == 1};
 		read->options.push_back({departure, Values.Real()});

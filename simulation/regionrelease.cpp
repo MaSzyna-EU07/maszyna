@@ -614,8 +614,13 @@ void ApplyKeptModel(TAnimModel &Model)
 	}
 	for (auto const &pose : kept->poses)
 	{
+		// marked as animated, as the event's init marks the part of a model made at the start: a part with no transform of its own is
+		// drawn without its pose otherwise
 		if (auto const part{Model.GetContainer(pose.part)}; part != nullptr)
+		{
+			part->WillBeAnimated();
 			part->SetPose(pose.angles, pose.shift, pose.kinds);
+		}
 	}
 	for (std::size_t skin = 0; skin < kept->skins.size(); ++skin)
 	{

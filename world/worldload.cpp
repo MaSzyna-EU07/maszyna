@@ -537,6 +537,17 @@ std::string_view Fields::Text() {
 	return reader.Text();
 }
 
+std::optional<std::string> Fields::SlotAhead() {
+	if (vertexCount > 0)
+		return std::nullopt;
+	auto const start{reader};
+	std::optional<std::string> word;
+	if (auto const tag{ScalarTag()}; tag != 0 && false == reader.Failed())
+		word = std::string{SlotWord(tag)};
+	reader = start;
+	return word;
+}
+
 std::string_view Fields::Lowered() {
 	auto const word{Text()};
 	scratch = Lower(word);

@@ -29,7 +29,7 @@ namespace unreferred_names {
 void CountWords(std::string_view Text, std::unordered_map<std::string_view, std::size_t> &Counts);
 
 // what Lua scripts may name a node by: their words, split as CountWords() splits them, and their string literals of two characters or
-// more, of which a name may be built
+// more, of which a name may be built. a quote in a comment opens no literal, and one not closed on its line is none
 class ScriptNames {
 public:
 	// adds the text of a script, in lower case

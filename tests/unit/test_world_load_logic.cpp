@@ -11,6 +11,7 @@
 #include "world/worldloadlogic.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
@@ -157,15 +158,39 @@ std::vector<std::string> logged(bool const Start) {
 	return lines;
 }
 
+// a statement of a template with its parameters (pN) as sentinels, as the definitions of the prefabs are read into records, and with
+// the words of an instance in their place, as the parser puts them in
+std::string withSentinels(std::string Text) {
+	for (std::uint32_t number = 1; number < 10; ++number) {
+		auto const name{std::format("(p{})", number)};
+		for (auto place{Text.find(name)}; place != std::string::npos; place = Text.find(name, place))
+			Text.replace(place, name.size(), world_source_record::SentinelWord(number));
+	}
+	return Text;
+}
+std::string withParameters(std::string Text, std::vector<std::string> const &Parameters) {
+	for (std::size_t number = 1; number <= Parameters.size(); ++number) {
+		auto const name{std::format("(p{})", number)};
+		for (auto place{Text.find(name)}; place != std::string::npos; place = Text.find(name, place + Parameters[number - 1].size()))
+			Text.replace(place, name.size(), Parameters[number - 1]);
+	}
+	return Text;
+}
+
 // the statement of the record of the statement, as the load of version 8 reads it: the record made, written, and its fields read by
-// the reader of its type
-std::unique_ptr<world_load::Statement> fromRecord(world_source_record::Type const &Type, world_load::Reader const Reader, std::string const &Statement) {
+// the reader of its type; of a statement of a template, with the words of an instance in its slots (Parameters). none where the reader
+// leaves it to the text way
+std::unique_ptr<world_load::Statement> readRecord(world_source_record::Type const &Type, world_load::Reader const Reader, std::string const &Statement,
+                                                  std::vector<std::string> const &Parameters) {
 	world_source_checks::Register();
 	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
+	auto const failure{world_source_record::Make(Type, Parameters.empty() ? Statement : withSentinels(Statement), "", record)};
 	INFO(Statement);
 	INFO(failure);
 	REQUIRE(failure.empty());
+	// the slots as the definitions of the prefabs make them
+	if (false == Parameters.empty())
+		REQUIRE(world_source_prefab_records::SlotsOfRecord(record));
 	world_source_binary::FieldWriter written;
 	world_source_record::Write(written, record);
 	world_source_binary::FieldReader fields{written.Bytes()};
@@ -175,11 +200,17 @@ std::unique_ptr<world_load::Statement> fromRecord(world_source_record::Type cons
 	static_cast<void>(fields.Text());
 	std::string const values{fields.Text()};
 	REQUIRE_FALSE(fields.Failed());
-	world_load::Fields read{values};
+	world_load::Fields read{values, Parameters};
 	world_load::Origin const where;
 	auto statement{Reader(form, version, read, where)};
-	REQUIRE(statement != nullptr);
 	CHECK_FALSE(read.Failed());
+	return statement;
+}
+
+std::unique_ptr<world_load::Statement> fromRecord(world_source_record::Type const &Type, world_load::Reader const Reader, std::string const &Statement,
+                                                  std::vector<std::string> const &Parameters = {}) {
+	auto statement{readRecord(Type, Reader, Statement, Parameters)};
+	REQUIRE(statement != nullptr);
 	return statement;
 }
 
@@ -197,11 +228,13 @@ std::string fromText(std::string const &Statement, std::vector<std::string> &Log
 	return EventFieldsForTest::Fields(*event);
 }
 
-void checkEvent(std::string const &Statement) {
+// Parameters: the words an instance gives a statement of a template, read in its text and in the slots of its record
+void checkEvent(std::string const &Statement, std::vector<std::string> const &Parameters = {}) {
 	INFO(Statement);
+	INFO(withParameters(Statement, Parameters));
 	std::vector<std::string> textLog;
-	auto const text{fromText(Statement, textLog)};
-	auto const statement{fromRecord(world_source_events::EventType(), &world_load_logic::ReadEvent, Statement)};
+	auto const text{fromText(withParameters(Statement, Parameters), textLog)};
+	auto const statement{fromRecord(world_source_events::EventType(), &world_load_logic::ReadEvent, Statement, Parameters)};
 	logged(true);
 	std::unique_ptr<basic_event> const event{world_load_logic::EventOf(*statement)};
 	auto const recordLog{logged(false)};
@@ -288,6 +321,26 @@ TEST_CASE("an event made of its record is the one made of its text, for every fo
 		checkEvent(statement);
 }
 
+TEST_CASE("an event of a template made of its record with the words of an instance in its slots is the one made of their text") {
+	// * in place of the text and the values of updatevalues and of memcompare: passed over, as written
+	for (auto const &parameters : {std::vector<std::string>{"x", "*", "*"}, std::vector<std::string>{"X", "Abc", "2.5"}}) {
+		checkEvent("event (p1)_s updatevalues 0 (p1)_mem (p2) (p3) 0 endevent", parameters);
+		checkEvent("event (p1)_m multiple 0 none ev1 condition memcompare (p2) (p3) * endevent", parameters);
+	}
+	// the text of memcompareex given as *: compared as a text, as the text way reads the word after its operator
+	checkEvent("event e2 multiple 0 none ev1 condition memcompareex all == (p1) * * endevent", {"*"});
+	// a list of targets in one slot, split as the text way splits it
+	checkEvent("event e3 updatevalues 0 (p1) a 1 2 endevent", {"c1|C2,c3"});
+	checkEvent("event e4 lights 0 m0|(p1) 1 0 endevent", {"m1,m2"});
+	checkEvent("event e5 multiple 0 (p1) ev1 endevent", {"none"});
+	// an operator of memcompareex given as *: the text way reads the words after it as other fields, which the record can't hold, so
+	// it is left to the text way
+	auto const refused{readRecord(world_source_events::EventType(), &world_load_logic::ReadEvent,
+	                              "event e6 multiple 0 none ev1 condition memcompareex all (p1) Abc * * endevent", {"*"})};
+	CHECK(refused == nullptr);
+	checkEvent("event e6 multiple 0 none ev1 condition memcompareex all (p1) Abc * * endevent", {"=="});
+}
+
 TEST_CASE("a memory cell made of its record is the one made of its text") {
 	std::vector<std::string> const statements{"node 100 0 Cell1 memcell 1 2 3 SetVelocity 40 0 none endmemcell",
 	                                          "node -1 0 cell2 memcell 1.5 -2 3e2 Some_Text 1 2 Track1 endmemcell"};
@@ -349,6 +402,26 @@ TEST_CASE("an event launcher made of its record is the one made of its text") {
 		CHECK(atof(recorded.value2.c_str()) == atof(definition.value2.c_str()));
 		CHECK((recorded.value2 == "*") == (definition.value2 == "*"));
 		CHECK(recorded.trainTriggered == definition.trainTriggered);
+	}
+}
+
+TEST_CASE("an event launcher of a template made of its record with * in the slots of its condition is the one made of their text") {
+	std::string const statement{"node 0 0 l1 eventlauncher 1 2 3 25 none 0 ev1 condition cell1 (p1) (p2) (p3) end"};
+	for (auto const &parameters : {std::vector<std::string>{"*", "*", "*"}, std::vector<std::string>{"Txt", "1.5", "*"}}) {
+		auto const text{withParameters(statement, parameters)};
+		INFO(text);
+		cParser parser{text, cParser::buffer_TEXT};
+		std::string word;
+		parser.getTokens(8);
+		for (auto count{0}; count < 8; ++count)
+			parser >> word;
+		auto const definition{launcher_words::Read(parser)};
+		auto const read{fromRecord(world_source_scenery::LauncherType(), &world_load_logic::ReadLauncher, statement, parameters)};
+		auto const &recorded{world_load_logic::LauncherOf(*read)};
+		CHECK(recorded.text == definition.text);
+		CHECK((recorded.value1 == "*") == (definition.value1 == "*"));
+		CHECK(atof(recorded.value1.c_str()) == atof(definition.value1.c_str()));
+		CHECK((recorded.value2 == "*") == (definition.value2 == "*"));
 	}
 }
 

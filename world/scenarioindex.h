@@ -85,8 +85,8 @@ struct FileContents {
 enum class NameKind : std::uint8_t { track, traction, memoryCell, model, sound, event, launcher };
 
 // a name of the logic of the scenario and the region of the statement that made what it names (world_logic_cache::statement_region()), 0
-// for a statement of the whole package. of a repeated name, the one which counts: the first in the order of the files, which the tables
-// of the simulation keep ('duplicate ... name' for the others)
+// for a statement of the whole package. one a name of a kind: of a repeated name, the item the tables of the simulation find by it (the
+// later in the order of the files, basic_table::insert()), with the region of its own statement
 struct Name {
 	NameKind kind{NameKind::track};
 	std::string name;
