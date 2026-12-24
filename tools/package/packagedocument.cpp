@@ -700,8 +700,7 @@ void Document::openPrefab(std::string const &bytes) {
 	m_definitionPieces = std::move(body.pieces);
 	// the templates it includes, for the definition made of an edit
 	m_nested = definition.nested;
-	for (auto const &nested : m_nested)
-		world_source_prefab::Note(nested.file, nested.definition);
+	noteNested();
 	if (SceneryFolder().empty())
 		m_readOnly = "the definition isn't in the store of the prefabs of a folder of sceneries, which an edited one is written into";
 	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
@@ -1148,6 +1147,11 @@ void Document::noteRepointed() const {
 		world_source_prefab::Note(file, definition);
 }
 
+void Document::noteNested() const {
+	for (auto const &nested : m_nested)
+		world_source_prefab::Note(nested.file, nested.definition);
+}
+
 std::string Document::changedOnDisk() const {
 	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
 	if (m_kind != FileKind::package)
@@ -1295,12 +1299,10 @@ std::string Document::saveStored() {
 std::string Document::saveDefinition() {
 	// a definition is named by its bytes: the edit is another one, and this one stays for what uses it
 	world_source_prefab_records::Body body;
+	noteNested();
 	if (auto const failure{BodyOfText(*m_fileEdit, m_declared, body)}; false == failure.empty())
 		return std::format("no definition can be made of it: {}", failure);
 	auto const file{TemplateName()};
-	// the templates it includes, whatever was opened and forgotten meanwhile
-	for (auto const &nested : m_nested)
-		world_source_prefab::Note(nested.file, nested.definition);
 	std::uint64_t name{0};
 	if (auto failure{StoreDefinition(SceneryFolder(), body, name)}; false == failure.empty())
 		return failure;
@@ -1460,8 +1462,11 @@ std::vector<std::string> Document::NewTexts() const {
 			std::ranges::move(textsOf(HoldsRecords() ? runPieces(index) : piecesOf(text, m_package.runs[index].layer), RecordsOf::map), std::back_inserter(texts));
 		std::ranges::sort(texts);
 	}
-	else if (world_source_prefab_records::Body body; m_kind == FileKind::prefab && m_fileEdit.has_value() && BodyOfText(*m_fileEdit, m_declared, body).empty())
-		texts = textsOf(body.pieces, RecordsOf::map);
+	else if (m_kind == FileKind::prefab && m_fileEdit.has_value()) {
+		noteNested();
+		if (world_source_prefab_records::Body body; BodyOfText(*m_fileEdit, m_declared, body).empty())
+			texts = textsOf(body.pieces, RecordsOf::map);
+	}
 	std::vector<std::string> added;
 	std::ranges::set_difference(texts, originalTexts(), std::back_inserter(added));
 	return added;

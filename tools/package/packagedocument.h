@@ -354,6 +354,8 @@ private:
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
 	void noteRepointed() const;
+	// the templates the definition open includes, whatever was opened and forgotten meanwhile: before one is made of its edit
+	void noteNested() const;
 	std::filesystem::path fileBackup() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;

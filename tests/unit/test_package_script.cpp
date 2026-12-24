@@ -1490,6 +1490,10 @@ TEST_CASE("a template which includes another one is saved again after maps were 
 	text.replace(text.find("logvalues 1"), 11, "logvalues 2");
 	REQUIRE(document.EditScript(text) == "");
 	CHECK(document.Save() == "");
+	// and what is to be put right in it is still told
+	world_source_prefab::Forget();
+	REQUIRE(document.EditScript(text + "event bad nosuch 0 none endevent\n") == "");
+	CHECK(document.NewTexts() == std::vector<std::string>{"event bad nosuch 0 none endevent"});
 	world_source_prefab::Forget();
 }
 
