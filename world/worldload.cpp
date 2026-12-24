@@ -35,6 +35,19 @@ namespace world_load {
 
 namespace {
 
+// a part of a token as the parser reads it (cParser::readQuotes()): the quotes left out and what is between them kept as it is, the
+// rest in lower case where Lowering is (its ASCII letters, as Lower()). Inside: whether the part begins inside quotes, as it is left
+void appendAsRead(std::string &word, std::string_view const part, bool const lowering, bool &inside) {
+	for (auto const letter : part) {
+		if (letter == '"')
+			inside = !inside;
+		else if (lowering && false == inside && letter >= 'A' && letter <= 'Z')
+			word.push_back(static_cast<char>(letter - 'A' + 'a'));
+		else
+			word.push_back(letter);
+	}
+}
+
 // a whole number in groups of 7 bits, the lowest first (world_source_record::writeVarint())
 std::uint64_t readVarint(world_source_binary::FieldReader &reader) {
 	std::uint64_t value{0};
@@ -482,18 +495,22 @@ std::string Fields::ParameterWord(std::uint32_t const Number) const {
 	return missing != nullptr ? missing(Number) : std::format("(p{})", Number);
 }
 
-std::string_view Fields::SlotWord(std::uint8_t const Tag) {
-	// a parameter, or a text of words and parameters (world_source_record::writeScalar())
+std::string_view Fields::SlotWord(std::uint8_t const Tag, bool const Lowering) {
+	// a parameter, or a text of words and parameters (world_source_record::writeScalar()): the text as the parser reads the token of the
+	// template, then the words of the parameters put in as cParser::substituteParameters() puts them, lowered where the token is
 	if (Tag == 1) {
 		scratch = ParameterWord(reader.U32());
+		if (Lowering)
+			scratch = Lower(scratch);
 		return scratch;
 	}
 	scratch.clear();
+	auto inside{false};
 	for (auto parts{reader.U32()}; parts > 0 && false == reader.Failed(); --parts) {
 		if (reader.U8() == 1)
-			scratch += ParameterWord(reader.U32());
+			scratch += Lowering ? Lower(ParameterWord(reader.U32())) : ParameterWord(reader.U32());
 		else
-			scratch += reader.Text();
+			appendAsRead(scratch, reader.Text(), Lowering, inside);
 	}
 	return scratch;
 }
@@ -517,7 +534,7 @@ double Fields::Real() {
 	if (tag == 0)
 		return readNumber(reader);
 	double value{0.};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
@@ -537,7 +554,7 @@ float Fields::Float() {
 	if (tag == 0)
 		return FloatOf(readNumber(reader));
 	float value{0.f};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
@@ -546,29 +563,38 @@ std::int64_t Fields::Integer() {
 	if (tag == 0)
 		return static_cast<std::int64_t>(reader.U64());
 	std::int64_t value{0};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
 bool Fields::Flag() {
 	if (auto const tag{ScalarTag()}; tag != 0) {
 		std::int64_t value{0};
-		readWord(SlotWord(tag), value);
+		readWord(SlotWord(tag, false), value);
 		return value != 0;
 	}
 	return reader.U8() != 0;
 }
 
 std::string_view Fields::Text() {
+	return Word(false);
+}
+
+std::string_view Fields::Word(bool const Lowering) {
 	if (auto const tag{ScalarTag()}; tag != 0)
-		return SlotWord(tag);
-	return reader.Text();
+		return SlotWord(tag, Lowering);
+	auto const word{reader.Text()};
+	if (false == Lowering && word.find('"') == std::string_view::npos)
+		return word;
+	// a word with quotes inside it, which the record keeps as written (world_source_record::QuotedInside())
+	scratch.clear();
+	auto inside{false};
+	appendAsRead(scratch, word, Lowering, inside);
+	return scratch;
 }
 
 std::string_view Fields::Lowered() {
-	auto const word{Text()};
-	scratch = Lower(word);
-	return scratch;
+	return Word(true);
 }
 
 std::size_t Fields::Vertices(std::size_t const Components) {

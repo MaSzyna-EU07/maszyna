@@ -3,10 +3,12 @@
 #include "world_source_records.h"
 #include "world/worldload.h"
 #include "utilities/Globals.h"
+#include "utilities/parser.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
@@ -153,6 +155,66 @@ TEST_CASE("a number read as a float is the float the parser reads of its word, a
 
 TEST_CASE("a word is lowered as the parser lowers it: its ascii letters alone") {
 	CHECK(world_load::Lower("Tree_\xd3" "Ak.T3D") == "tree_\xd3" "ak.t3d");
+}
+
+namespace {
+
+// the token of the text as the parser gives it, with the words of the parameters of an instance: in its case, and lowered
+std::string parsedWord(std::string const &Text, std::vector<std::string> const &Parameters, bool const Lowering) {
+	cParser parser{Text, cParser::buffer_TEXT, "", true, Parameters};
+	return parser.getToken<std::string>(Lowering);
+}
+
+// the skin of a model record (its field after the model), read through world_load::Fields as the reader of the models reads it
+std::string skinRead(Record const &record, std::span<std::string const> const parameters, bool const lowering) {
+	auto const bytes{valuesOf(record)};
+	world_load::Fields fields{bytes, parameters};
+	auto const &form{*world_source_record::FormOf(record)};
+	for (std::size_t field = 0; field < 8; ++field)
+		static_cast<void>(readValue(fields, form.fields[field]));
+	std::string skin{lowering ? fields.Lowered() : fields.Text()};
+	CHECK_FALSE(fields.Failed());
+	return skin;
+}
+
+} // namespace
+
+TEST_CASE("a word with quotes and a parameter inside reads from its record as the text way reads it: the quotes out, the case kept") {
+	using namespace world_source_scenery;
+	// the board of a station: make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji="(p1)", the name of the station given by the instance
+	auto record{test::made(ModelType(), "node 1000 0 none model 0 0 0 0 gablotka.t3d none endmodel")};
+	world_source_record::TextTemplate skin;
+	skin.parts.emplace_back(std::string{"make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=\""});
+	skin.parts.emplace_back(world_source_record::Parameter{1});
+	skin.parts.emplace_back(std::string{"\""});
+	record.values[8].items.front() = skin;
+	std::string const text{"make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=\"(p1)\""};
+	// a name in capitals, one with Polish letters (cp1250), none, one of two words (quoted in the directive), one with a quote of its own
+	for (std::string const value : {"BARANOWICZE", "M\xb3yn\xf3w", "", "Nowa Wies", "Kale\"tnik"}) {
+		CAPTURE(value);
+		std::vector<std::string> const parameters{value};
+		CHECK(skinRead(record, parameters, false) == parsedWord(text, parameters, false));
+		CHECK(skinRead(record, parameters, true) == parsedWord(text, parameters, true));
+	}
+	CHECK(skinRead(record, std::vector<std::string>{"BARANOWICZE"}, false) == "make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=BARANOWICZE");
+}
+
+TEST_CASE("a word with quotes inside, as the record keeps it, reads as the text way reads it: the quotes out, what they hold in its case") {
+	using namespace world_source_scenery;
+	std::string const skin{"make:scripts/tablica_kierunek?kierunek_lewy=\"KALETNIK\"&kierunek_prawy=\"Nowa Wies\""};
+	auto const record{test::made(ModelType(), std::format("node 1000 0 none model 0 0 0 0 tablica.t3d {} endmodel", skin))};
+	CHECK(skinRead(record, {}, false) == parsedWord(skin, {}, false));
+	CHECK(skinRead(record, {}, false) == "make:scripts/tablica_kierunek?kierunek_lewy=KALETNIK&kierunek_prawy=Nowa Wies");
+	CHECK(skinRead(record, {}, true) == parsedWord(skin, {}, true));
+	// the parameters of an include directive, one quoted inside, as the parser reads them
+	auto const include{test::made(world_source_scenario::IncludeType(), "include tpl/a.inc x a\"B c\"d end")};
+	auto const bytes{valuesOf(include)};
+	world_load::Fields fields{bytes};
+	CHECK(fields.Lowered() == "tpl/a.inc");
+	REQUIRE(fields.Count() == 2);
+	CHECK(fields.Text() == "x");
+	CHECK(fields.Text() == parsedWord("a\"B c\"d", {}, false));
+	CHECK_FALSE(fields.Failed());
 }
 
 TEST_CASE("a package is read into the statements of its runs, each where the text of its region file has it") {
