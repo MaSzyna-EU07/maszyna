@@ -106,14 +106,14 @@ gauge::section within(gauge::kind const Kind, double const Radius)
 
 } // namespace
 
-TEST_CASE("gauge sections: a curve sharper than the 150 m the table goes down to widens the gauge as one of 150 m")
+TEST_CASE("gauge sections: a curve sharper than 50 m widens the gauge as one of 50 m")
 {
-	// of 150 m, on the inner side (the left one) and on the outer one
-	auto const inner{50.0 / 150.0 - 0.185};
-	auto const outer{60.0 / 150.0 - 0.225};
+	// of 50 m, on the inner side (the left one) and on the outer one
+	auto const inner{50.0 / 50.0 - 0.185};
+	auto const outer{60.0 / 50.0 - 0.225};
 	for (auto const kind : {gauge::kind::unified, gauge::kind::installation})
 	{
-		for (auto const radius : {150.0, 100.0, 20.0, 3.8})
+		for (auto const radius : {50.0, 49.0, 20.0, 3.8})
 		{
 			CAPTURE(radius);
 			auto const section{within(kind, radius)};
@@ -125,9 +125,9 @@ TEST_CASE("gauge sections: a curve sharper than the 150 m the table goes down to
 	}
 }
 
-TEST_CASE("gauge sections: the widening in the curves of 150 m and more is that of the table")
+TEST_CASE("gauge sections: the widening in the curves of 50 m and more is that of the formula of the table")
 {
-	for (auto const radius : {150.0, 151.0, 180.0, 220.0, 249.0})
+	for (auto const radius : {50.0, 80.0, 100.0, 150.0, 180.0, 220.0, 249.0})
 	{
 		CAPTURE(radius);
 		auto const section{within(gauge::kind::unified, radius)};
