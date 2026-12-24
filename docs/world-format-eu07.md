@@ -1933,9 +1933,9 @@ records where it writes the instance records (`world.binary.standalone`); they a
 and `world.binary.standalone`, and with `world.source.read` (on by default); with `world.source` and `world.binary.standalone` off
 nothing is written differently, and a package with no statement of a type of records is of version 6 or 5, byte for byte as before.
 A save of the editor into a package of version 7 keeps its records whatever the settings say: `world.binary.standalone` only
-decides whether a compile makes binary files where there were none. With `world.binary.standalone` on, an editor save into a
-package of version 5 or 6 that holds events or cells raises it to version 7, which the builds of `staging` before the records
-refuse, also where the files of the map are gone. A writer which has to leave the newest version asks for it with
+decides whether a compile makes binary files where there were none. An editor save into a package of an older version writes it
+whole in version 7 ("The editor's saves in the newest version" below), which the builds of `staging` before the records refuse, also
+where the files of the map are gone. A writer which has to leave the newest version asks for it with
 `world_source::package::newest`: every region file is then of version 7, those of an older version which it didn't ask for
 included, and a statement which can't be a record stays a piece of text. `world/worldsourcerecord.h`,
 the events and the cells in `world/worldsourceevents.h`.
@@ -2073,7 +2073,7 @@ of such a statement keeps it text, as there is no line end to move it to.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before. The editor's save always writes the records (`StoredRecords::made`), so with the default settings a save of a stored
+  before. The editor's save always writes the records (`StoredRecords::newest`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
@@ -2106,7 +2106,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
 | 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash (made at load as records, declared in `ESPF` of version 7, edited in eu07-package: "Definitions as records" above) | the definitions (`ESPF`) hold the text of the template and its declarations | feat/world-source-prefab-editor |
-| 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
+| 7 | the stored files: every file read as a file (the maps, the templates, the catenary, the `.txtf` terrain) as records, with the line ends inside their statements; the definitions of the templates through step 6 | the stored files (`ESFL`) | feat/world-source-stored-file-records |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
 | - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
 
@@ -2265,12 +2265,41 @@ reads on through what follows (a sound to the next `endsound`, triangles and lin
 `endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
 keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
-wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
-make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
-its statement; any other stored file keeps its bytes (version 5). Which files go in as records the caller of `StoreFile()` decides
-(`StoredRecords`): the writes pass it for the terrain files and the files of the catenary, a save of eu07-package for a file that
-holds records. The builds of `staging` before the records refuse a stored file of version 7 with "its fields are broken", not as
-newer than they read; eu07-package opens one for editing and saves it in version 7 again, its records made anew, as a load makes them.
+wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 as records, as the
+other stored files do (step 7 below).
+
+**The stored files as records** (step 7). Every file the packages and the scenario read as a file (the files of the maps, the
+templates, the catenary files, the terrain files) goes into its stored file (`ESFL`) of version 7 where the writes make records
+(`world.binary.standalone`); which files go in as records the caller of `StoreFile()` decides (`StoredRecords`): the writes pass
+`made` for every file read as a file, a save of eu07-package for a file that holds records, the editor's save `newest` (below). The
+builds of `staging` before the records refuse a stored file of version 7 with "its fields are broken", not as newer than they read. The stored file is then the pieces of the file, its line ends `"\n"`, as
+`RecordPieces()` makes them for the stored scenario: a text (0), a record on one line (2), or a record with the line ends inside its
+statement (3): its fields, then a uint32 count and the places of the line ends, as the record parts of a stored scenario have them.
+An include directive the file ends without its end word is a record with the word. It is read back to its text, the comments inside
+a statement moved ahead of it. A statement of a template in which a parameter (`(p2)`) stands where the game would pass over a word or read it as another
+(a number) stays text: the game reads it only as the include puts the value in; the definitions of step 6 hold such parameters as
+slots. A file which holds no statement of a type of records keeps its bytes (version 5), as every stored
+file does where the writes make no records.
+
+**The areas and the heightmap terrain** (with step 7). `area <circuit> <circuits...> endarea`, which the catenary files of pctga hold
+(68 of them), and `heightmap_terrain [name] endheightmap_terrain` are records too (`AREA`, `HMAP`): the area its circuit and the
+circuits which belong to it, by name; the heightmap terrain its words, the first the name of the terrain. The game ends the
+heightmap terrain only at its end word as written, in lower case, so one written otherwise stays text. A condition of the old builds,
+`cond <words> endcond` (`COND`, 2 in `linia61/ruch2011.ctr`, which 13 scenarios include), is a record of its words: this build has
+no `cond`, so the loader reads each of its words as an unknown one (`unexpected token` in the log), and the record keeps them so that
+it reads as before. One holding a word the loader begins a statement with stays text, as the loader would read that statement. The statements of a scenario
+no file of pctga holds (`weather`, `editorterrain`) aren't types yet; `assignment` and `reversed` are a part of the trainset.
+
+**The editor's saves in the newest version.** A save of the scenery editor writes each file it writes in the newest version of its
+kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario and a stored file 7, a definition of a prefab 6,
+the index 5), whatever `eu07.ini` says and whatever the file was: a package of version 5 or 6, or of the text form (3 and 4), is
+written whole (`world_source::package::newest`), every region file of it of version 7 and the files of the text form gone; a stored
+scenario and a stored file are of version 7 though they hold no record (`StoredRecords::newest`: a file with no statement is one
+text, its bytes as they are). The log says so for each, `World source: the package "<folder>" saved in version 7, it was 5` (the
+same for `stored scenario` and `stored file`). The builds which don't read version 7 refuse what such a save wrote. A package
+written whole goes back whole where the save fails or is taken back: the editor keeps the bytes of every file of it beforehand and
+removes those the save made. A save into a package of version 7 writes only the files of the regions it changed, as before. Whether
+a region file is older is read from its header alone.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of
