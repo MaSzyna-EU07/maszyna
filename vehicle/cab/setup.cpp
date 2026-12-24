@@ -60,6 +60,15 @@ float switch_position(TGauge const &Gauge, bool const On)
 	return On ? 1.f : 0.f;
 }
 
+// makes the frequency of a sound given in the config file, if any, rise the slower the faster the vehicle can go
+void slowFrequencyWithVmax(std::optional<sound_source> &sound, double const maxVelocity)
+{
+	if (sound)
+	{
+		sound->m_frequencyfactor /= static_cast<float>(1 + maxVelocity);
+	}
+}
+
 } // namespace
 
 // McZapkie-310302
@@ -160,26 +169,11 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 			// fallback for vehicles without defined local brake hiss sound
 			rsSBHissU = rsHissU;
 		}
-		if (rsBrake)
-		{
-			rsBrake->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
-		}
-		if (rsResonanceNoise)
-		{
-			rsResonanceNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
-		}
-		if (rsWindSound)
-		{
-			rsWindSound->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
-		}
-		if (rsRunningNoise)
-		{
-			rsRunningNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
-		}
-		if (rsHuntingNoise)
-		{
-			rsHuntingNoise->m_frequencyfactor /= static_cast<float>(1 + occupied->Vmax());
-		}
+		slowFrequencyWithVmax(rsBrake, occupied->Vmax());
+		slowFrequencyWithVmax(rsResonanceNoise, occupied->Vmax());
+		slowFrequencyWithVmax(rsWindSound, occupied->Vmax());
+		slowFrequencyWithVmax(rsRunningNoise, occupied->Vmax());
+		slowFrequencyWithVmax(rsHuntingNoise, occupied->Vmax());
 	}
 	std::vector<std::reference_wrapper<std::optional<sound_source>>> sounds = {
 	    dsbReverserKey, dsbNastawnikJazdy, dsbNastawnikBocz, dsbSwitch,        dsbPneumaticSwitch, rsHiss,         rsHissU,   rsHissE,   rsHissX,      rsHissT,      rsSBHiss,
