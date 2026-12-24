@@ -181,6 +181,13 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **The order `Bank` makes a second driver push the train of the first** (eu07/maszyna#49, #PRNR). A driver coupled to a
+  train with the brake pipe, in which another driver leads, used to fall asleep on that order. Now he cuts out his brake
+  valve and works the power alone: he pushes once the leader pulls, no harder than his part of the power of the two and
+  than half the strength of the buffers, eases off near the speed allowed, and takes the power off as the leader does or
+  brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way.
+  Notices: sceneries which give `Bank` or `Loose_shunt -3` to a driver in the train of another; none of the 6283 scenery
+  files looked through on 2026-12-24 does. Needs: nothing.
 - **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
   at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
   standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
