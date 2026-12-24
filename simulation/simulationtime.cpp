@@ -58,11 +58,10 @@ scenario_time::init(std::time_t timestamp) {
 
     if( requestedhour != -1 ) { m_time.wHour = static_cast<WORD>( std::clamp( requestedhour, 0, 23 ) ); }
     if( requestedminute != -1 ) { m_time.wMinute = static_cast<WORD>( std::clamp( requestedminute, 0, 59 ) ); }
-    // if the time is taken from the local clock leave the seconds intact, otherwise set them to zero
-    if( requestedhour != -1
-     || requestedminute != 1 ) {
+    // if the time is taken from the local clock (state_serializer::init_time()) leave the seconds intact, otherwise set them to zero
+    if( ( false == Global.ScenarioTimeCurrent ) && ( false == live ) ) {
         m_time.wSecond = 0;
-	}
+    }
 
     m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
     // the clock kept with the one of the system: the time can't go faster (weather.live.locktime)
