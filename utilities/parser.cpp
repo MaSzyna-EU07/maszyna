@@ -67,6 +67,13 @@ std::atomic<cParser::stored_file_reader> &storedFiles()
 	return reader;
 }
 
+// its check (cParser::StoredThere()), set with it
+std::atomic<cParser::stored_file_check> &storedChecks()
+{
+	static std::atomic<cParser::stored_file_check> check{nullptr};
+	return check;
+}
+
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 {
 	std::ifstream file(Name, std::ios_base::binary);
@@ -249,8 +256,9 @@ bool cParser::ReadingAhead()
 	return reading_ahead();
 }
 
-void cParser::ReadStoredFiles(stored_file_reader const Reader)
+void cParser::ReadStoredFiles(stored_file_reader const Reader, stored_file_check const Check)
 {
+	storedChecks() = Check;
 	storedFiles() = Reader;
 }
 
@@ -258,6 +266,14 @@ bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
 {
 	auto const stored{storedFiles().load()};
 	return stored != nullptr && stored(Name, Bytes);
+}
+
+bool cParser::StoredThere(std::string const &Name)
+{
+	if (auto const check{storedChecks().load()}; check != nullptr)
+		return check(Name);
+	std::string bytes;
+	return ReadStored(Name, bytes);
 }
 
 // destructor

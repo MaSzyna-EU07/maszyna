@@ -101,11 +101,16 @@ class cParser //: public std::stringstream
     // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
     // false if it has none; the name as the parser names the file, its folder and its name
     using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
-    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
-    static void ReadStoredFiles( stored_file_reader Reader );
+    // whether that reader has the file, as it would answer, without the bytes it would make of it
+    using stored_file_check = bool ( * )( std::string const &Name );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open. the check
+    // answers StoredThere(); without one the reader does
+    static void ReadStoredFiles( stored_file_reader Reader, stored_file_check Check = nullptr );
     // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
     // there's no reader or it has none. the name as the parser names the file
     static bool ReadStored( std::string const &Name, std::string &Bytes );
+    // whether ReadStored() gives the bytes of the file, for what only asks whether the parser can read it
+    static bool StoredThere( std::string const &Name );
     // destructor:
     virtual ~cParser();
     // methods:

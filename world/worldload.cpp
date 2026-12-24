@@ -252,12 +252,11 @@ public:
 
 private:
 	// whether the parser reads the template of this definition: the file on the disk, which is its text; or, where the file isn't
-	// there, the definition noted first for it (cParser::ReadStored(), which logs what the text way logs of it)
+	// there, the definition noted first for it (cParser::StoredThere(), which logs what the text way logs of it and makes no text)
 	bool readByParser() const {
 		if (onDisk)
 			return true;
-		std::string bytes;
-		return world_source_prefab::Noted(instance.file) == instance.definition && cParser::ReadStored(name, bytes);
+		return world_source_prefab::Noted(instance.file) == instance.definition && cParser::StoredThere(name);
 	}
 
 	world_source_prefab::Instance instance;

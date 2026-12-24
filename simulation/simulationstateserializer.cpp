@@ -997,9 +997,10 @@ firstStoredRead( std::string const &Name ) {
 
 // a file of the scenery that isn't on the disk, from its stored file of the world source (cParser::ReadStoredFiles()); in the editor
 // the file of a map only the packages hold first, as the text of its runs (world_source_editor::MapStore); a template whose instance
-// record a package read names from the definition of the prefab
+// record a package read names from the definition of the prefab. Text: the text of a definition of records made of them, which only
+// the parser reads; without it the answer and the log are the same
 bool
-read_stored_file( std::string const &Name, std::string &Bytes ) {
+read_stored( std::string const &Name, std::string &Bytes, bool const Text ) {
 
     auto *maps { dynamic_cast<world_source_editor::MapStore *>( scene::Layers.Store() ) };
     auto const relative { Name.starts_with( Global.asCurrentSceneryPath ) ? Name.substr( Global.asCurrentSceneryPath.size() ) : std::string {} };
@@ -1013,7 +1014,7 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     std::string source { "the definition of its prefab" };
     if( world_source_prefab::Definition definition; true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
         // a definition of records holds no text: the parser reads the text of its records
-        if( true == Bytes.empty() ) {
+        if( true == Text && true == Bytes.empty() ) {
             Bytes = world_source_prefab_records::TextOf( definition );
         }
         // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
@@ -1039,6 +1040,58 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
         WriteLog( std::format( "World source: \"{}\" isn't there, read from {}", Name, source ) );
     }
     return true;
+}
+
+bool
+read_stored_file( std::string const &Name, std::string &Bytes ) {
+
+    return read_stored( Name, Bytes, true );
+}
+
+// the answers of stored_file_there() while a scenery loads, by the name of the file
+struct stored_checks {
+    std::mutex lock;
+    bool loading { false };
+    std::unordered_map<std::string, bool, transparent_string_hash, std::equal_to<>> answers;
+};
+
+stored_checks &
+storedChecks() {
+
+    static stored_checks checks;
+    return checks;
+}
+
+// whether read_stored_file() gives the file (cParser::StoredThere()), as the loader of the records asks it of the template of each
+// instance it makes of records: the same answer and the same log, without the text of a definition of records. while a scenery loads
+// once for a file, as nothing it reads changes in a load; after the load every time, so that the editor sees a file changed
+bool
+stored_file_there( std::string const &Name ) {
+
+    auto &checks { storedChecks() };
+    {
+        std::scoped_lock const lock { checks.lock };
+        if( auto const found { checks.answers.find( Name ) }; found != checks.answers.end() ) {
+            return found->second;
+        }
+    }
+    std::string bytes;
+    auto const there { read_stored( Name, bytes, false ) };
+    std::scoped_lock const lock { checks.lock };
+    if( false == checks.loading ) {
+        return there;
+    }
+    return checks.answers.try_emplace( Name, there ).first->second;
+}
+
+// the answers of stored_file_there() kept from the start of a load (true) to its end (false), none before nor after
+void
+rememberStoredChecks( bool const Loading ) {
+
+    auto &checks { storedChecks() };
+    std::scoped_lock const lock { checks.lock };
+    checks.loading = Loading;
+    checks.answers.clear();
 }
 
 // whether the editor reads the maps whose files are gone from their packages, and the files of the scenery which aren't on the disk
@@ -1780,7 +1833,13 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     // a package whose map files aren't there is read in place of them; so for a stored scenario only (stored_scenario_only())
     auto const storedonly { stored_scenario_only( Scenariofile ) };
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
-    cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
+    rememberStoredChecks( true );
+    if( true == storedFilesRead( Worldsource, Scenariofile ) ) {
+        cParser::ReadStoredFiles( &read_stored_file, &stored_file_there );
+    }
+    else {
+        cParser::ReadStoredFiles( nullptr );
+    }
     // and so a profile of the rails whose text isn't there
     rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
@@ -3280,6 +3339,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 	keep_regions( state );
 	load_cache::enable(false);
+	rememberStoredChecks(false);
 
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
 		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );
