@@ -376,6 +376,7 @@ private:
     std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
     float m_swayreach { 0.f }; // see sway_reach()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
+    bool m_lodphases { false }; // see has_lod_phases()
 
 public:
     // the geometry of the model may be streamed (modelstreaming): set by who asks for the model before it's loaded
@@ -389,6 +390,9 @@ public:
         return m_streamed; }
     // the geometry of a streamed model loaded now and kept for good: the model is wanted by something which reads its vertices (a vehicle)
     void pin_geometry() const;
+    // a model of the catenary with phases of detail ("_LOD<n>") which got their ranges on load (assign_lod_ranges() in Model3d.cpp)
+    bool has_lod_phases() const {
+        return m_lodphases; }
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
     // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the

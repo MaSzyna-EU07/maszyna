@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -73,6 +72,7 @@ TController::control_tractive_and_braking_force() {
     control_relays();
     control_motor_connectors();
     control_motor_current();
+    control_overspeed_relay();
 
     // if the radio-stop was issued don't waste effort trying to fight it
     if( true == occupied->RadioStopFlag() // radio-stop
@@ -160,6 +160,28 @@ void TController::control_motor_current() {
     if( mvControlling->MainCtrlPowerPos() > 1 ) {
         mvControlling->DecMainCtrl( 1 );
     }
+}
+
+// what the speed leaves of the controller on a diesel-electric with an overspeed relay on its excitation
+ai_notching::step TController::overspeed_relay_advice() const {
+
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return ai_notching::step::up; }
+    return ai_notching::by_speed( mvControlling->Vel, AbsAccS, mvControlling->ExcitationGuard().config.overspeed );
+}
+
+// near the speed of that relay the driver takes the controller back a position at a time, down to 0 if it takes that
+void TController::control_overspeed_relay() {
+
+    if( false == aiControlled ) { return; }
+    if( overspeed_relay_advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->IsMainCtrlNoPowerPos() ) { return; }
+    if( ElapsedTime < overspeedStepBackTime ) {
+        // the time went back, as after a snapshot is loaded
+        overspeedStepBackTime = -1.0;
+    }
+    if( overspeedStepBackTime >= 0.0 && ElapsedTime - overspeedStepBackTime < ai_notching::overspeed_back_interval ) { return; }
+    mvControlling->DecMainCtrl( 1 );
+    overspeedStepBackTime = ElapsedTime;
 }
 
 void TController::control_tractive_force() {
