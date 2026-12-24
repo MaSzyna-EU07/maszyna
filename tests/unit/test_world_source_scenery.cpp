@@ -232,7 +232,7 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
 	auto const stored{folder.path("stored/a.txtf.eu07")};
-	REQUIRE(world_source::StoreFile(stored, "a.txtf", terrain, counts).empty());
+	REQUIRE(world_source::StoreFile(stored, "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
 	auto const plain{folder.path("stored/a.inc.eu07")};
 	REQUIRE(world_source::StoreFile(plain, "a.inc", terrain, counts).empty());
 	world_source_record::MakeRecords(false);
@@ -252,7 +252,7 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes).empty());
 	CHECK(name == "a.txtf");
 	CHECK(bytes == text);
-	// a file of another kind keeps its bytes as they are
+	// a file stored without records, as the writes store one of another kind, keeps its bytes as they are
 	REQUIRE(world_source::ReadBytes(plain, packed));
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version).empty());
 	CHECK(version == world_source_binary::first_version);

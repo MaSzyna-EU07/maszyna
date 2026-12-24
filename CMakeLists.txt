@@ -143,6 +143,7 @@ else()
 endif()
 option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
+option(EU07_TESTS_IN_BUILD "Build and run the tests (WITH_TESTS) with every build of the game; off, only the target eu07_check does" ON)
 option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
@@ -212,12 +213,12 @@ set(SOURCES
 "world/catenary_network.cpp"
 "world/catenary_span.cpp"
 "world/catenary_tensioner.cpp"
-"world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
+"world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
@@ -1227,6 +1228,9 @@ set(CORE_SOURCES
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
+"world/worldsourcecatenary.cpp"
+"world/catenary_suspension.cpp"
 # and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
@@ -1943,6 +1947,11 @@ if(WITH_TESTS)
 	enable_testing()
 	add_subdirectory(tests/unit)
 	add_subdirectory(tests/world)
+	# the tests of the input devices, the models of the scenery and the cab, a program of their own
+	add_subdirectory(tests/engine)
+endif()
+
+if(WITH_TESTS AND EU07_TESTS_IN_BUILD)
 	# the unit tests run at the end of building the game, once it's linked: a failing one fails the build
 	# (and removes the game binary, so the next build links it again and reruns them)
 	add_dependencies(${PROJECT_NAME} eu07_unit_tests eu07_world_tests)
@@ -1961,12 +1970,8 @@ if(WITH_TESTS)
 	# Visual Studio builds rerun them with the next change of the game)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} $<TARGET_FILE:eu07_world_tests> ${WORLD_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
-endif()
 
-# the tests of the input devices, the models of the scenery and the cab, a program of their own (tests/engine/CMakeLists.txt): they run
-# at the end of building the game too
-if(WITH_TESTS)
-	add_subdirectory(tests/engine)
+	# the engine tests run at the end of building the game too
 	add_dependencies(${PROJECT_NAME} eu07_engine_tests)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND ${CMAKE_COMMAND}
@@ -1976,4 +1981,25 @@ if(WITH_TESTS)
 		COMMENT "Running the engine tests"
 		VERBATIM)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:eu07_engine_tests> ${ENGINE_TEST_DATA})
+elseif(WITH_TESTS)
+	# the tests are built and run only when asked for, by this target. it takes the folder of the game rather than the game:
+	# naming its file would make the game a dependency, and a failing test leaves it where it is
+	set_target_properties(eu07_unit_tests eu07_world_tests eu07_engine_tests PROPERTIES EXCLUDE_FROM_ALL ON)
+	add_custom_target(eu07_check
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_unit_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_world_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_engine_tests>
+			-DGAME_FOLDER=$<TARGET_FILE_DIR:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMENT "Running the tests"
+		VERBATIM)
+	add_dependencies(eu07_check eu07_unit_tests eu07_world_tests eu07_engine_tests)
+	set_target_properties(eu07_check PROPERTIES FOLDER "tests")
 endif()

@@ -616,7 +616,8 @@ bind_repeated_names( deserializer_state &Loading ) {
         refer( vehicle->GetTrack() );
     }
     for( auto const *traction : simulation::Traction.sequence() ) {
-        referred.insert( traction->asParallel );
+        // the catenary deletes and makes anew some of its spans while loading, which leaves empty places in the table
+        if( traction != nullptr ) { referred.insert( traction->asParallel ); }
     }
     for( auto const &pair : Loading.repeatednames ) {
         if( referred.contains( pair.name ) ) {
@@ -1367,12 +1368,14 @@ writeRailProfiles() {
 }
 
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
-// scenario file. a file that isn't there keeps the stored file it has
+// scenario file; those of the catenary and the terrain files (.txtf) with their statements as records, where the writes make them. a
+// file that isn't there keeps the stored file it has
 void
 writeStoredFiles( std::vector<std::string> const &files ) {
 
     world_source::write_counts counts;
     std::size_t absent { 0 };
+    auto const catenaries { catenary_scene_files() };
     for( auto const &file : files ) {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
         if( true == stored.empty() ) { continue; }
@@ -1381,7 +1384,13 @@ writeStoredFiles( std::vector<std::string> const &files ) {
             ++absent;
             continue;
         }
-        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), file.substr( Global.asCurrentSceneryPath.size() ), bytes, counts ) }; false == failure.empty() ) {
+        auto const name { file.substr( Global.asCurrentSceneryPath.size() ) };
+        auto const terrain { name.size() > 5 && world_source_record::Lowered( name.substr( name.size() - 5 ) ) == ".txtf" };
+        auto records { world_source::StoredRecords::none };
+        if( world_source_record::Making() && ( terrain || std::ranges::find( catenaries, name ) != catenaries.end() ) ) {
+            records = world_source::StoredRecords::made;
+        }
+        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), name, bytes, counts, records ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}", failure ) );
         }
     }
@@ -1410,7 +1419,7 @@ writeStoredScenario( deserializer_state const &Loading, std::vector<world_source
     }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
     world_source::write_counts counts;
-    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts ) }; false == failure.empty() ) {
+    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: {}", failure ) );
         return;
     }
@@ -1992,8 +2001,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	if( false == state->input.ok() )
 		throw invalid_scenery_exception();
 
-	// a test run keeps what it reads of the disk until the loading ends (load_cache)
-	load_cache::enable(Global.test.enabled);
+	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
+	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
+	load_cache::enable(load_cache::ForLoad());
 
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
@@ -2619,6 +2629,7 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
     }
     auto const &traction { simulation::Traction.sequence() };
     for( auto index { Firsttraction }; index < traction.size(); ++index ) {
+        if( traction[ index ] == nullptr ) { continue; }
         if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.GeometryMadeAt( traction[ index ]->location() ) ) {
             traction[ index ]->create_geometry( section.m_geometrybank );
         }
@@ -3687,7 +3698,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         road->create_lanes();
         scene::Layers.track( road, { sourcebegin, Input.TokenEnd() } );
     }
-    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" ) {
+    else if( nodedata.type == "suspension" || nodedata.type == "chain" || nodedata.type == "gantry" || nodedata.type == "anchor" || nodedata.type == "earthing" || nodedata.type == "disconnector" || nodedata.type == "substation" ) {
         // the names are referred to by the other entries as they're written, the parser gives them in lower case
         auto name { nodedata.name };
         if( false == header.empty() ) {
@@ -5320,7 +5331,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	// traction
 	scmfile << "// traction\n";
 	for( auto const *traction : Traction.sequence() ) {
-		if( traction->dirty() == Dirty && traction->group() == null_handle ) {
+		if( traction != nullptr && traction->dirty() == Dirty && traction->group() == null_handle ) {
 			traction->export_as_text( scmfile );
 		}
 	}

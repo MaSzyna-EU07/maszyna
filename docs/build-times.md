@@ -66,7 +66,7 @@ What matters is the reach of a header times how often it changes. `Globals.h` ch
 
 - They are run after every link of the game, also when only the renderer changed.
 - `--target eu07` doesn't avoid them: the test programs are dependencies of the game, and they are run by its `POST_BUILD` steps.
-  Today only `-DWITH_TESTS=OFF` does.
+  `-DWITH_TESTS=OFF` does, and since step 2 `-DEU07_TESTS_IN_BUILD=OFF`.
 - They already run in parallel, in 48 ranges. One range (`range_29`, the tests 2159 to 2233) takes 49 to 75 seconds, the next one
   about half of that on an idle machine. The whole run waits for that one range.
 
@@ -77,7 +77,7 @@ What matters is the reach of a header times how often it changes. `Globals.h` ch
 For everyday work, in a build folder of its own or in the usual one:
 
 ```powershell
-cmake -S . -B build -DWITH_TESTS=OFF -DEU07_BUILD_PACKAGE_TOOL=OFF
+cmake -S . -B build -DEU07_TESTS_IN_BUILD=OFF -DEU07_BUILD_PACKAGE_TOOL=OFF
 $env:CL = '-MP4'
 cmake --build build --config RelWithDebInfo --target eu07 -- -m:1
 ```
@@ -85,7 +85,7 @@ cmake --build build --config RelWithDebInfo --target eu07 -- -m:1
 By the table above that leaves out nearly 9 of the 21.5 minutes of a full build, and about 50 of the 77 seconds of a small one. The
 number after `-MP` is how many compilers run at once.
 
-Before a push, configure with `-DWITH_TESTS=ON` again and build, so the tests are run. The CI runs them in any case.
+Before a push, build the target `eu07_check`, so the tests are run (step 2). The CI runs them in any case.
 
 ### Step 1: `/MP` for the game (a small PR)
 
@@ -101,16 +101,17 @@ the package tool, and missing in `eu07.vcxproj` and `eu07_core.vcxproj`. `tools/
 
 ### Step 2: the tests on demand (a small PR)
 
-An option `EU07_TESTS_IN_BUILD`, on by default, so the CI and everybody who changes nothing get what they have now. Turned off:
+An option `EU07_TESTS_IN_BUILD`, on by default, so the CI and everybody who changes nothing get what they had. Turned off:
 
 - the test programs are left out of the default build (`EXCLUDE_FROM_ALL`) and the game doesn't depend on them;
 - a target `eu07_check` builds and runs all three of them, in the same build folder.
 
-`tests/unit/run_tests.cmake` removes the game when a test fails, so that the next build runs them again. `eu07_check` must not do
-that.
+`tests/unit/run_tests.cmake` removes the game when a test fails, so that the next build runs them again. `eu07_check` leaves the
+game where it is.
 
-- **Check:** the CI reports the same number of tests as before; with the option off, a change of one `.cpp` builds and runs no test;
-  `eu07_check` fails on a failing test and leaves the game where it is.
+- **Checked:** with the option off, a full build makes no test program, and after a touch of one `.cpp` the build took 22 s and ran
+  no test. `eu07_check` ran all the tests, and with a test made to fail it failed and left the game in place. With the option on,
+  the Visual Studio projects of the game and the tests are the same as before.
 
 ### Step 3: shorter tests (small PRs)
 
