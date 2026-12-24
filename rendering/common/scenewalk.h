@@ -193,6 +193,8 @@ class scene_walk
 	bool Render(TDynamicObject *Dynamic);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle);
 	bool Render(TModel3d *Model, material_data const *Material, float const Squaredistance);
+	// the models of the vr backend (the controllers): placed around the head, in the axes of the camera rather than the world
+	void Render_vr_models(std::vector<TModel3d *> const &Models);
 	// the square of the distance the levels of detail of the submodel walked are picked by: TSubModel::fSquareDist, but in the shadows
 	// of a tree of TreeGenX with treegenx.shadowlod no nearer than the end of its nearest level (trees::shadow_square_distance())
 	float Level_Square_Distance() const;
@@ -329,8 +331,14 @@ class scene_walk
 	virtual void walk_region_begin() { /* nothing to do by default */ }
 	// the opaque ground of the colour pass is drawn, the editor takes the position of the cursor from the depth
 	virtual void walk_editor_cursor() { /* nothing to do by default */ }
-	// the pass is the colour pass of the main view, the only one the far terrain is drawn in (renderFarTerrain())
+	// the pass is the colour pass of the main view
 	virtual bool walkMainView() const
+	{
+		return false;
+	}
+	// the pass is the colour pass of the main view or of an eye of the vr headset, the only ones the far terrain is drawn in
+	// (renderFarTerrain())
+	virtual bool walkSceneView() const
 	{
 		return false;
 	}

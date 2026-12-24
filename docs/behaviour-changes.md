@@ -167,9 +167,18 @@ existing data.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
 - **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
-  the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead. Rail
-  vehicles, human drivers and vehicles standing are left as they were. Notices: road traffic with tractors and other
-  vehicles whose engine stalls on the way. Needs: nothing.
+  the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead.
+  Human drivers and vehicles standing are left as they were; for trains see the next entry. Notices: road traffic with
+  tractors and other vehicles whose engine stalls on the way. Needs: nothing.
+- **The AI brakes a train whose line breaker is open or whose engine has stopped** (#1154). Before, a train whose line
+  breaker had opened for good, as with the voltage of the overhead line gone, or a diesel with its engine stopped, coasted
+  with the brake off past signals at stop and through speed limits: an EU07 with three coaches passed a signal at
+  70 km/h. Now the driver brakes such a train as any other, while it moves, once it has orders to drive by: `Obey_train`,
+  `Shunt`, `Loose_shunt`, `Connect`, `Disconnect`, `Change_direction` or `Bank`. The releaser of the locomotive is let go
+  and the high pressure filling of the brake pipe ended, too, if the voltage goes while the driver works them. A train
+  still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
+  are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
+  stops at the signal, where it used to coast on. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
@@ -231,6 +240,16 @@ existing data.
 - **Commands of one server frame are no longer lost in multiplayer** (#929). A second command message of the same
   frame from a client for the same vehicle was dropped whole, so a key pressed and let go within one frame reached the
   server as pressed only. The commands are now added together. Notices: players of networked sessions. Needs: nothing.
+- **The multiplayer server takes commands only from the clients it accepted** (#1145). Commands sent before the client's
+  hello, or with a parameter which isn't a finite number, are passed over. A client of another version of the protocol,
+  one coming before the server has its scenery or one saying hello twice is disconnected, with the reason in the
+  server's log; before, a refused client stayed connected and waited in silence, now it tries again about every 60 frames.
+  A client no longer crashes on the first frame with commands. Notices: players of networked sessions, and authors of
+  programs which connect to `network.server`. Needs: nothing.
+- **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
+  the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
+  31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -773,6 +792,11 @@ existing data.
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
   and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
+- **`.ktx` textures and png, jpg and bmp files which hold another format no longer load** (#1143). Of `.ktx` files only
+  the ETC2 ones with alpha were ever read; the file is now passed over, so the texture comes from the next of its formats
+  (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
+  (psd), a Radiance one (hdr) or a pnm renamed to it is reported as a bad texture. Notices: authors of add-ons outside the
+  game's data, which has none of these. Needs: textures saved as `.ktx2`, `.dds` or a real `.png`.
 
 ## Editor
 

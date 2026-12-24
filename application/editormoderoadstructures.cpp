@@ -1192,7 +1192,7 @@ void editor_mode::structure_textures_search(bool const Earth)
 			break;
 		if (false == it->is_regular_file(error))
 			continue;
-		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
+		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".mat")
 			continue;
 		auto name{it->path().stem().string()};
 		std::string lower{name};

@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
+#include "application/modelview.h"
 
 // wczytanie modelu do kontenerka
 TModel3d *
@@ -113,8 +114,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
      && contains(Name, '/') ) {
         // pobieranie tekstur z katalogu, w którym jest model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
-        Global.asCurrentTexturePath += Name;
-        Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        if( model_view::Opened( Name ) ) {
+            // the model opened from Explorer (eu07 -model), named whole: the textures of its own data first
+            Global.asCurrentTexturePath = model_view::TextureFolder( Global.model_view );
+        }
+        else {
+            Global.asCurrentTexturePath += Name;
+            Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        }
     }
     erase_extension( filename );
     filename = ToLower( filename );
@@ -186,6 +193,10 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    // the model opened from Explorer (eu07 -model): the very file opened
+    if( auto const opened { model_view::OpenedAs( Name ) }; false == opened.empty() ) {
+        return FileCased( Name + opened ).empty() ? std::string{} : Name;
+    }
     return find_on_disk( Name, Global.modelformat_eu07m );
 }
 
