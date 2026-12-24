@@ -1239,7 +1239,11 @@ TEST_CASE("a text of a run the document can't take stays in the window, and a ch
 	CHECK(window.Changed());
 	CHECK_FALSE(window.RequestClose());
 	typed.Frames();
-	typed.Key(ImGuiKey_Escape);
+	// the question about it is a modal one, which Escape leaves open: closed as its Cancel does
+	REQUIRE(ImGui::GetTopMostPopupModal() != nullptr);
+	ImGui::ClosePopupToLevel(0, true);
+	typed.Frames();
+	REQUIRE(ImGui::GetTopMostPopupModal() == nullptr);
 	// another region of the tree isn't shown over it
 	window.Select(window.FindNode("0123456789abcdef"));
 	typed.Frames(10);
@@ -1254,6 +1258,7 @@ TEST_CASE("a text of a run the document can't take stays in the window, and a ch
 	script.GoTo(before.size(), before.size());
 	typed.Frames();
 	typed.Type("event c multiple 0 none a endevent\n");
+	REQUIRE(std::string{script.Current().Text()} == before + "event c multiple 0 none a endevent\n");
 	window.SaveNewest(true);
 	CHECK_FALSE(window.StatusIsError());
 	CHECK_FALSE(window.Changed());
