@@ -372,12 +372,12 @@ struct BodyMaking {
 		if (type == nullptr || end.empty() || parser.getToken<std::string>(false).empty())
 			return std::string_view::npos;
 		auto const begin{at + static_cast<std::size_t>(parser.TokenBegin())};
+		// made as RecordPieces() makes it, its line ends kept: a note of the words read as others goes into the lead as a closed comment
+		std::vector<std::uint32_t> lineEnds;
 		for (auto found{lowered.find(end, begin)}; found != std::string::npos; found = lowered.find(end, found + 1)) {
 			auto const after{found + end.size()};
-			Record made;
-			std::vector<std::uint32_t> lineEnds;
-			if (world_source_record::Make(*type, marked.substr(begin, after - begin), marked.substr(at, begin - at), made, nullptr, nullptr, nullptr, &lineEnds).empty() &&
-			    made == record)
+			if (Record made; world_source_record::Make(*type, marked.substr(begin, after - begin), marked.substr(at, begin - at), made, nullptr, nullptr, nullptr, &lineEnds).empty()
+			                 && made == record)
 				return after;
 		}
 		return std::string_view::npos;
