@@ -1633,6 +1633,38 @@ vehicle_table::tracks_changed() const {
     }
 }
 
+namespace {
+
+// each pair once, in the order of the table; placeOf: the place of a vehicle in the table
+template <typename PlaceOf>
+void order_pairs( std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs, PlaceOf const placeOf ) {
+
+    for( auto &[ first, second ] : pairs ) {
+        if( placeOf( second ) < placeOf( first ) ) {
+            std::swap( first, second );
+        }
+    }
+    std::ranges::sort( pairs, {}, [ &placeOf ]( auto const &pair ) { return std::pair { placeOf( pair.first ), placeOf( pair.second ) }; } );
+    auto const repeated { std::ranges::unique( pairs ) };
+    pairs.erase( repeated.begin(), repeated.end() );
+}
+
+// whether the contact ended, and tells of it in the log
+bool contact_over( flank_zones::contact const &contact, bool const acting ) {
+
+    if( contact.seen ) { return false; }
+    if( false == acting ) {
+        WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
+        return true;
+    }
+    WriteLog( std::format(
+        "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
+        contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
+    return true;
+}
+
+} // namespace
+
 void
 vehicle_table::update_flank_contacts( double const Deltatime ) {
 
@@ -1664,14 +1696,7 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         return;
     }
     // each pair once, in the order of the table: the same in every run
-    for( auto &[ first, second ] : m_flankpairs ) {
-        if( second->m_tableindex < first->m_tableindex ) {
-            std::swap( first, second );
-        }
-    }
-    std::ranges::sort( m_flankpairs, {}, []( auto const &Pair ) { return std::pair { Pair.first->m_tableindex, Pair.second->m_tableindex }; } );
-    auto const repeated { std::ranges::unique( m_flankpairs ) };
-    m_flankpairs.erase( repeated.begin(), repeated.end() );
+    order_pairs( m_flankpairs, []( TDynamicObject const *Vehicle ) { return Vehicle->m_tableindex; } );
     for( auto &[ vehicles, contact ] : contacts ) {
         contact.seen = false;
     }
@@ -1679,17 +1704,7 @@ vehicle_table::update_flank_contacts( double const Deltatime ) {
         flank_contact( *first, *second, Deltatime, acting );
     }
     // the contacts which ended: told in the log
-    std::erase_if( contacts, [ acting ]( auto const &Entry ) {
-        auto const &contact { Entry.second };
-        if( contact.seen ) { return false; }
-        if( false == acting ) {
-            WriteLog( std::format( "flank collision monitor: {} apart again, overlapped by up to {:.2f} m", contact.names, contact.depth ) );
-            return true;
-        }
-        WriteLog( std::format(
-            "flank collision: {} apart again, overlapped by up to {:.2f} m, {:.0f} kN at most, Y/Q up to {:.2f} / {:.2f}",
-            contact.names, contact.depth, contact.force / 1000.0, std::min( contact.ratio1, 99.0 ), std::min( contact.ratio2, 99.0 ) ) );
-        return true; } );
+    std::erase_if( contacts, [ acting ]( auto const &Entry ) { return contact_over( Entry.second, acting ); } );
 }
 
 flank_zones &
@@ -1715,6 +1730,17 @@ void pair_on( TDynamicObject *Vehicle, std::vector<TTrack const *> const &Tracks
     }
 }
 
+// the vehicle with those on the switch on another way of it; onOtherWay: tells it of a vehicle
+template <typename OnOtherWay>
+void pair_on_other_way( TDynamicObject *vehicle, TTrack const &track, OnOtherWay const onOtherWay, std::vector<std::pair<TDynamicObject *, TDynamicObject *>> &pairs ) {
+
+    for( auto *other : track.Dynamics ) {
+        if( other != vehicle && onOtherWay( *other ) ) {
+            pairs.emplace_back( vehicle, other );
+        }
+    }
+}
+
 } // namespace
 
 void
@@ -1728,11 +1754,8 @@ vehicle_table::gather_flank_pairs( TDynamicObject *Vehicle, std::vector<std::pai
             auto const way { zone.path >= 0 ? zone.path : axle->GetPath() };
             if( way < 0 ) { continue; }
             // the vehicles on the switch on the other way, and on the tracks of the other way
-            for( auto *other : zone.track->Dynamics ) {
-                if( other != Vehicle && other->path_on( zone.track ) != way ) {
-                    Pairs.emplace_back( Vehicle, other );
-                }
-            }
+            auto const onotherway = [ track = zone.track, way ]( TDynamicObject const &Other ) { return Other.path_on( track ) != way; };
+            pair_on_other_way( Vehicle, *zone.track, onotherway, Pairs );
             pair_on( Vehicle, m_flankzones->tracks_of( zone.track, 1 - way ), Pairs );
         }
     }
@@ -2203,20 +2226,20 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
 
     for( int attempts = 0; attempts < 30; ++attempts ) {
         // sanity check. shouldn't happen in theory, but did happen in practice
-        if( Pantograph.hvPowerWire == nullptr ) { break; }
+        if( Pantograph.hvPowerWire == nullptr ) { return; }
 
         // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
         if( Pantograph.hvPowerWire->iLast & 0x3 ) {
             // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         if( Pantograph.hvPowerWire->hvParallel ) {
             // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
             // nie to, że nie ma, ale trzeba sprawdzić inne
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
         // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
         // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
@@ -2249,7 +2272,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
         if( fHorizontal <= 0.0 ) {
             // koniec pętli, aktualny drut pasuje
             Pantograph.PantTraction = fVertical;
-            break;
+            return;
         }
         else {
             // the wire is outside contact area and as of now we don't have good detection of parallel sections
@@ -2257,7 +2280,7 @@ void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::
             // therefore we don't bother checking if the wire is still within range of guide horns
             // but simply force area search for potential better option
             Pantograph.hvPowerWire = nullptr;
-            break;
+            return;
         }
     }
 }
