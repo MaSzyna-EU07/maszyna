@@ -18,11 +18,14 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
+#include "utilities/pwmoutputs.h"
 #include "utilities/utilities.h"
 #include "Console.h"
 #include "scripting/PyInt.h"
 #include "utilities/Timer.h"
 #include "vao.h"
+
+#include <format>
 
 void global_settings::LoadIniFile(std::string asFileName)
 {
@@ -1459,7 +1462,8 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         int pwm_no = 0;
         Parser >> pwm_out >> pwm_no;
 
-        iPoKeysPWM[pwm_out] = pwm_no;
+        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
         return true;
     }
 
