@@ -2051,6 +2051,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of ComputeMovement(): what the vehicle takes of the track, its offset from the axis of the track, the step with
+	// its derailments and collisions, the new speed in it (returns the one before) and the legacy derailments by the track
+	void takeTrack(TTrackShape const &Shape, TTrackParam const &Track, TTractionParam const &ElectricTraction);
+	void updateTrackOffset();
+	void stepMovement(TTrackShape const &Shape, TTrackParam const &Track, double dt);
+	double stepSpeed(TTrackShape const &Shape, double dt);
+	void derailByTrack(TTrackParam const &Track);
 	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
 	void dieselEnsureGovernorRating();
 	void dieselTurnStarter(double setRevolutions, double dt);
