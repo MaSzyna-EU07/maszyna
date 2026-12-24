@@ -770,6 +770,10 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
+		if (vrBackend)
+		{
+			scene.post_fragments.try_emplace("vrwindow.frag", ctx.shaders.get("vrwindow.frag"));
+		}
 		if (Global.gfx_taa())
 		{
 			scene.post_fragments.try_emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
@@ -1041,6 +1045,8 @@ void vulkan14_renderer::destroy_scene()
 	scene.water.destroy();
 	scene.grass_program.reset();
 	scene.grass_tried = false;
+	scene.vrMask.reset();
+	scene.vrMaskTried = false;
 	scene.cluster_heatmap.reset();
 	scene.cluster_heatmap_tried = false;
 	destroy_sky();

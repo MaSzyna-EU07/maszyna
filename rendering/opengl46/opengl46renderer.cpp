@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
+#include "rendering/common/vrview.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
@@ -384,8 +385,12 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	default_viewport.draw_range = 1.0f;
 
     if (Global.vr) {
-        vr = vr_interface_factory::get_instance()->create(Global.vr_backend);
-        crashreport_add_info("vr_backend", Global.vr_backend);
+        vr = vr_interface_factory::get_instance()->create("openxr");
+        crashreport_add_info("vr_backend", "openxr");
+        if (vr && (false == vr->StartOpenGL()))
+            vr.reset();
+        if (vr)
+            m_vrwindow_shader = make_shader("quad.vert", "vrwindow.frag");
     }
 
     if (vr) {
@@ -1908,7 +1913,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		Timer::subsystem.gfx_color.start();
 
-        if (vr && (vp.proj_type == viewport_config::vr_left || vp.proj_type == viewport_config::vr_right)) {
+        if (headsetRuns() && vp.eye()) {
             glDebug("vr hiddenarea");
             TModel3d const *mask = vr->get_hiddenarea_mesh((vp.proj_type == viewport_config::vr_left) ? vr_interface::eye_left : vr_interface::eye_right);
 
@@ -1964,25 +1969,30 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
         gpupart("clouds, fog volume");
         {
             auto const fogtarget{ Global.gfx_skippipeline ? target_size : glm::ivec2{ vp.width, vp.height } };
-            if( vp.main ) {
+            if( vp.ownWeather() ) {
                 if( Global.gfx_shadowmap_enabled )
                     setup_shadow_bind_map();
                 m_weather.render_view(
                     OpenGLMatrices.data( GL_PROJECTION ), glm::mat4{ m_colorpass.pass_camera.modelview() }, m_colorpass.pass_camera.position(), fogtarget,
                     ( m_cablamplit && Global.gfx_lights_clustered && vp.clusters->valid() ) ? m_cablamps : 0 );
             }
-            m_weather.setup_pass( vp.main, fogtarget );
+            m_weather.setup_pass( vp.ownWeather(), fogtarget );
         }
 
 		glDebug("render environment");
 		gpupart("sky");
 
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		if (vp.eye())
+			scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+		else
+			scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		scene_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		scene_ubo->update(scene_ubs);
 
         if( Global.gfx_shadowmap_enabled )
             setup_shadow_bind_map();
@@ -2284,9 +2294,9 @@ if (!Global.gfx_skippipeline)
 
             if (vr) {
                 if (vp.proj_type == viewport_config::vr_left)
-                    vr->submit(vr_interface::eye_left, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_left, *vp.backbuffer_fb);
                 if (vp.proj_type == viewport_config::vr_right)
-                    vr->submit(vr_interface::eye_right, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_right, *vp.backbuffer_fb);
             }
 
             if (vp.custom_backbuffer && vp.real_window) {
@@ -2295,7 +2305,15 @@ if (!Global.gfx_skippipeline)
                 glViewport(0, 0, target_size.x, target_size.y);
 
                 vp.backbuffer_tex->bind(0);
-                m_copy_shader->bind();
+                if (headsetRuns() && m_vrwindow_shader && (vp.proj_type == viewport_config::vr_left) && (target_size.y > 0)) {
+                    // the view of the window in the eye, not the whole of it stretched
+                    auto const view{vr->WindowView(static_cast<float>(target_size.x) / static_cast<float>(target_size.y))};
+                    glProgramUniformMatrix3fv(*m_vrwindow_shader, 0, 1, GL_FALSE, glm::value_ptr(view));
+                    m_vrwindow_shader->bind();
+                }
+                else {
+                    m_copy_shader->bind();
+                }
                 m_empty_vao->bind();
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -2702,7 +2720,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
     {
-        if (Viewport.proj_type == viewport_config::normal && Viewport.main) {
+        if ((Viewport.proj_type == viewport_config::normal && Viewport.main) || (Viewport.eye() && (false == headsetRuns()))) {
             // TODO: update window sizes also for extra viewports
             float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 
@@ -2716,7 +2734,7 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
             Viewport.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
         }
 
-        if (vr && (Viewport.proj_type == viewport_config::vr_left || Viewport.proj_type == viewport_config::vr_right)) {
+        if (headsetRuns() && Viewport.eye()) {
             Viewport.projection = vr->get_proj_config(Viewport.proj_type == viewport_config::vr_left ? vr_interface::eye_left : vr_interface::eye_right);
             Global.pCamera.Angle.x = 0.0;
             Global.pCamera.Angle.z = 0.0;
@@ -2851,22 +2869,11 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		if (EditorModeFlag && Viewport.main && Mode == rendermode::pickscenery)
 			zfar = editor_track_view_range(zfar, true);
 
-        if (vr) {
-            glm::mat4 transform = vr->get_pick_transform();
-            camera.position() += glm::vec3(transform[3]) * glm::mat3(viewmatrix);
-            viewmatrix = glm::dmat4(glm::inverse(glm::mat3(transform))) * viewmatrix;
-
-            znear = 0.01f;
-            zfar = 10.0f;
-            float const fovy = glm::radians(3.0f);
-
-            glm::vec2 screen_h = glm::vec2(1000.0f, 1000.0f) / 2.0f;
-            float const dist = screen_h.y / glm::tan(fovy / 2.0f);
-
-            proj.pa = glm::vec3(-screen_h.x, -screen_h.y, -dist);
-            proj.pb = glm::vec3( screen_h.x, -screen_h.y, -dist);
-            proj.pc = glm::vec3(-screen_h.x,  screen_h.y, -dist);
-            proj.pe = glm::vec3(0.0f, 0.0f, 0.0f);
+        if (headsetRuns()) {
+            auto const pick{gfx::VrPickView(vr->get_pick_transform(), camera.position(), viewmatrix)};
+            znear = pick.znear;
+            zfar = pick.zfar;
+            proj = pick.projection;
         }
 
         camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
@@ -3274,9 +3281,9 @@ bool opengl46_renderer::Render(world_environment const *Environment)
   	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in
 	// the other views and in the faces of the environment map
 	{
-		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
+		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->ownWeather()};
 		m_empty_vao->bind();
-		m_weather.draw_sky(OpenGLMatrices.data(GL_PROJECTION), modelview, mainViewNow);
+		m_weather.draw_sky(scene_ubs.projection, modelview, mainViewNow);
 	}
 
 	gl::program::unbind();
@@ -5947,16 +5954,7 @@ void opengl46_renderer::Render_vr_models()
 
     glDebug("Render_vr_models");
 
-    ::glPushMatrix();
-    glm::dmat4 tmpmat;
-    Global.pCamera.SetMatrix(tmpmat);
-    tmpmat = glm::dmat3(tmpmat);
-    glMultMatrixd(glm::value_ptr(glm::inverse(tmpmat)));
-    std::vector<TModel3d*> list = vr->get_render_models();
-    material_data data;
-    for (TModel3d *mdl : list)
-        Render(mdl, &data, 0.0);
-    ::glPopMatrix();
+    scene_walk::Render_vr_models(vr->get_render_models());
 }
 
 void opengl46_renderer::Render_precipitation()
@@ -6201,7 +6199,7 @@ void opengl46_renderer::Update_Pick_Control()
 			glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
 
-            if (vr)
+            if (headsetRuns())
                 pickbufferpos = glm::ivec2(EU07_PICKBUFFERSIZE / 2 + 1, EU07_PICKBUFFERSIZE / 2 + 1);
 			pickbufferpos = glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(EU07_PICKBUFFERSIZE - 1, EU07_PICKBUFFERSIZE - 1));
 

@@ -1100,7 +1100,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull};
-	if (auto const &vp{m_viewports[Viewport]}; (false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
+	if (auto const &vp{m_viewports[Viewport]}; (false == screenEffectsView(vp)) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
 	{
 		return;
 	}
