@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/flip-s3tc.h"
 #include "stb/stb_image.h"
 //#include <png.h>
-#include "dds-ktx/dds-ktx.h"
 #include "winheaders.h"
 
 #include <bit>
@@ -554,7 +553,6 @@ opengl_texture::load() {
              if( type == ".dds" ) { load_DDS(); }
         else if( type == ".tga" ) { load_TGA(); }
         else if( type == ".png" ) { load_STBI(); }
-        else if( type == ".ktx" ) { load_KTX(); }
 		else if( type == ".bmp" ) { load_STBI(); }
 		else if( type == ".jpg" ) { load_STBI(); }
         else if( type == ".tex" ) { load_TEX(); }
@@ -1093,66 +1091,6 @@ opengl_texture::load_DDS() {
     data_state = resource_state::good;
 
     return;
-}
-
-void
-opengl_texture::load_KTX() {
-    std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    std::size_t filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
-    file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-
-    std::vector<char> filecontent;
-    filecontent.resize(filesize);
-    file.read(filecontent.data(), filecontent.size());
-
-    ddsktx_texture_info info;
-    if (!ddsktx_parse(&info, filecontent.data(), filecontent.size(), nullptr)) {
-        ErrorLog("Bad texture: KTX parsing failed", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    if (info.format != DDSKTX_FORMAT_ETC2A) {
-        ErrorLog("Bad texture: currently unsupported KTX type", logtype::texture);
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_format = GL_COMPRESSED_RGBA8_ETC2_EAC;
-    data_components = GL_RGBA;
-    data_mapcount = info.num_mips;
-
-    bool started = false;
-
-    for (int level = 0; level < info.num_mips; level++) {
-        ddsktx_sub_data sub_data;
-        ddsktx_get_sub(&info, &sub_data, filecontent.data(), filecontent.size(), 0, 0, level);
-
-        if (!started) {
-            data_width = sub_data.width;
-            data_height = sub_data.height;
-
-            if( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
-                data_mapcount--;
-                continue;
-            }
-
-            started = true;
-        }
-
-        size_t data_offset = data.size();
-        data.resize(data.size() + sub_data.size_bytes);
-        memcpy(data.data() + data_offset, sub_data.buff, sub_data.size_bytes);
-    }
-
-    if (!data_mapcount) {
-        // there's a chance we've discarded the provided mipmap(s) as too large
-        WriteLog( "Texture \"" + name + "\" has no mipmaps which can fit currently set texture pixelcount limits." );
-        data_state = resource_state::failed;
-        return;
-    }
-
-    data_state = resource_state::good;
 }
 
 void
@@ -2180,7 +2118,7 @@ texture_manager::find_on_disk( std::string const &Texturename ) {
 
     // if the first attempt fails, try entire extension list
     // NOTE: slightly wasteful as it means preferred extension is tested twice, but, eh
-    return DataFileExists(filenames, {".dds", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex"});
+    return DataFileExists(filenames, {".dds", ".tga", ".png", ".bmp", ".jpg", ".tex"});
 }
 
 //---------------------------------------------------------------------------
