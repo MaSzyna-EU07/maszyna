@@ -1180,6 +1180,7 @@ set(CORE_SOURCES
 "vehicle/fieldshunting.cpp"
 "vehicle/gaugewrap.cpp"
 "vehicle/drivingaid.cpp"
+"vehicle/banking.cpp"
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
 "vehicle/brakereleaser.cpp"
