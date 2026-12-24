@@ -1,0 +1,21 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// models of the scenery changed by events: autotest_gate has its arm on the way down from about 60 s to 120 s, and the event at the
+// end of its animation writes to a cell; autotest_gate2 has its arm shifted for good and another skin, and is hidden;
+// the track tor2p is hidden as well.
+trainset none start 80.0 0.0
+{{consist}}
+endtrainset
+
+node -1 0 autotest_gate model 10.0 0.2 600.0 0 pkp/szlab_d_60.t3d none endmodel
+node -1 0 autotest_gate2 model 10.0 0.2 620.0 0 pkp/szlab_d_60.t3d none endmodel
+node -1 0 autotest_gate_state memcell 0 0 0 open 0 0 none endmemcell
+
+event autotest_gate_close animation 60 autotest_gate rotate ramie01 -90.0 0.0 0.0 1.5 endevent
+event autotest_gate.ramie01:done updatevalues 0 autotest_gate_state closed 1 0 endevent
+event autotest_gate2_shift animation 0 autotest_gate2 translate ramie01 0.0 1.0 0.0 0.1 endevent
+event autotest_gate2.ramie01:done updatevalues 0 autotest_gate_state * * 1 endevent
+event autotest_gate2_skin texture 0 autotest_gate2 1 tabl/a-12 none endevent
+event autotest_gate2_hide visible 0 autotest_gate2 0 endevent
+event autotest_track_hide visible 0 tor2p 0 endevent
+event autotest_models multiple 0 none autotest_gate_close autotest_gate2_shift autotest_gate2_skin autotest_gate2_hide autotest_track_hide endevent
+node -1 0 autotest_models_launcher eventlauncher 0 0 0 -1 none 1034 autotest_models end

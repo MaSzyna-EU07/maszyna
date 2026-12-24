@@ -58,12 +58,7 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone && iAnim >= 0)
-    { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
-        TAnimModel::acAnimList.push_back(shared_from_this());
-        iAnim |= 0x80000000; // dodany do listy
-    }
+    moveUndrawn();
 }
 
 void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed)
@@ -75,6 +70,11 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
+    moveUndrawn();
+}
+
+void TAnimContainer::moveUndrawn()
+{
     if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
         // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
@@ -255,6 +255,25 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 	}
 }
 
+part_motion TAnimContainer::Motion() const
+{
+	return {PoseKinds(), vRotateAngles, vDesiredAngles, fRotateSpeed, vTranslation, vTranslateTo, fTranslateSpeed};
+}
+
+void TAnimContainer::Motion(part_motion const &Motion)
+{
+	// the submodel gets them the next time the instance is drawn (PrepareModel())
+	iAnim = (iAnim & ~3) | (Motion.kinds & 3);
+	vRotateAngles = Motion.angles;
+	vDesiredAngles = Motion.angles_to;
+	fRotateSpeed = Motion.turn_speed;
+	vTranslation = Motion.shift;
+	vTranslateTo = Motion.shift_to;
+	fTranslateSpeed = Motion.shift_speed;
+	if (InMovement())
+		moveUndrawn();
+}
+
 bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
@@ -319,6 +338,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_summer_variant = nullptr;
     sm_autumn_variant = nullptr;
     iNumLights = 0;
+    m_skinschanged = {};
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -1073,7 +1093,9 @@ std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::L
 
 void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
 
-    m_materialdata.replacable_skins[ std::clamp( Index, 1, 4 ) ] = Material;
+    auto const skin { std::clamp( Index, 1, 4 ) };
+    m_materialdata.replacable_skins[ skin ] = Material;
+    m_skinschanged[ skin - 1 ] = true;
     // the instance stays in the bucket of its old skin set, where it would get the textures of the batch
     if( m_instanceable ) { ++s_instanceable_revoked; }
     m_instanceable = false;

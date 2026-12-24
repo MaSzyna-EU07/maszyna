@@ -104,6 +104,8 @@ std::string_view heading(std::string_view const Type)
 	    entry{"launcher", "event launchers: their timers"},
 	    entry{"signal", "signals: what is asked of each"},
 	    entry{"model", "lights of the models which events switch: the signals"},
+	    entry{"modelstate", "models changed by events: their parts away from their rest or on the move, their skins"},
+	    entry{"hidden", "models, tracks and wires hidden by events"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player"},

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotmodel.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -30,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
+#include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "rendering/renderer.h"
 
@@ -151,6 +153,12 @@ table_index<TTractionPowerSource> &powersource_index()
 table_index<TAnimModel> &model_index()
 {
 	static table_index<TAnimModel> index;
+	return index;
+}
+
+table_index<TTraction> &traction_index()
+{
+	static table_index<TTraction> index;
 	return index;
 }
 
@@ -740,6 +748,133 @@ bool apply_lights(record const &Entry)
 		if (auto state{0.f}; Entry.get(std::format("light{}", light), state, -1e6f, 1e6f))
 			model->LightSet(light, state);
 	}
+	return true;
+}
+
+// the models of the turntables, which their tracks go by
+std::unordered_set<TAnimModel const *> turntable_models()
+{
+	std::unordered_set<TAnimModel const *> models;
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+			models.emplace(track->SwitchExtension->pModel);
+	}
+	return models;
+}
+
+// the skins of the model changed by the events, by the names of their materials
+void keep_skins(TAnimModel const &Model, model_state &State)
+{
+	for (std::size_t skin{0}; skin < State.skins.size(); ++skin)
+	{
+		auto const index{static_cast<int>(skin) + 1};
+		if (false == Model.SkinChanged(index))
+			continue;
+		auto const handle{Model.Material()->replacable_skins[index]};
+		auto const *material{handle != null_handle && GfxRenderer != nullptr ? GfxRenderer->Material(handle) : nullptr};
+		auto name{material != nullptr ? material->GetName() : std::string{}};
+		// one which can't be named can't be put back either
+		if (handle == null_handle || false == name.empty())
+			State.skins[skin] = std::move(name);
+	}
+}
+
+// the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
+// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+void capture_models(document &Document)
+{
+	auto const turntables{turntable_models()};
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr)
+			continue;
+		model_state state;
+		if (false == model->Animations().empty() && false == turntables.contains(model))
+		{
+			for (auto const &part : model->Animations())
+			{
+				if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+					state.parts.emplace_back(part->NameGet(), part->Motion());
+			}
+		}
+		keep_skins(*model, state);
+		if (state.empty())
+			continue;
+		if (auto const name{born_reference_in(Instances, model_index(), model)}; false == name.empty())
+			set_model_state(Document.add("modelstate", name), state);
+	}
+}
+
+bool apply_model(record const &Entry)
+{
+	auto *model{find_in(Instances, Entry.name)};
+	if (model == nullptr)
+		return false;
+	auto const state{read_model_state(Entry)};
+	for (auto const &part : state.parts)
+	{
+		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
+	{
+		auto const &name{state.skins[skin]};
+		if (false == name.has_value())
+			continue;
+		auto const material{name->empty() || GfxRenderer == nullptr ? null_handle : GfxRenderer->Fetch_Material(*name)};
+		if (material == null_handle && false == name->empty())
+			Entry.refuse(std::format("skin{}", skin + 1), "there's no such material");
+		else
+			model->SkinSet(static_cast<int>(skin) + 1, material);
+	}
+	return true;
+}
+
+// what kind of thing of the scenery an event of visibility hides, and its reference: an empty one for anything else
+std::pair<std::string_view, std::string> hideable_reference(scene::basic_node const *Node)
+{
+	if (auto const *model{dynamic_cast<TAnimModel const *>(Node)}; model != nullptr)
+		return {"model", born_reference_in(Instances, model_index(), model)};
+	if (auto const *track{dynamic_cast<TTrack const *>(Node)}; track != nullptr)
+		return {"track", track_reference(track)};
+	if (auto const *wire{dynamic_cast<TTraction const *>(Node)}; wire != nullptr)
+		return {"traction", born_reference_in(Traction, traction_index(), wire)};
+	return {};
+}
+
+// the models, tracks and wires the events of the scenery hid. one hidden with its layer by the editor isn't among them
+void capture_hidden(document &Document)
+{
+	std::unordered_set<scene::basic_node const *> seen;
+	for (auto const *scenery_event : Events.sequence())
+	{
+		if (dynamic_cast<visible_event const *>(scenery_event) == nullptr)
+			continue;
+		for (auto const *node : scenery_event->target_nodes())
+		{
+			if (node->visible() || node->m_layerhidden || false == seen.emplace(node).second)
+				continue;
+			if (auto const [kind, name]{hideable_reference(node)}; false == name.empty())
+				Document.add("hidden", name).set("kind", kind);
+		}
+	}
+}
+
+bool apply_hidden(record const &Entry)
+{
+	scene::basic_node *node{nullptr};
+	if (auto const kind{Entry.text("kind")}; kind == "model")
+		node = find_in(Instances, Entry.name);
+	else if (kind == "track")
+		node = find_track(Entry.name);
+	else if (kind == "traction")
+		node = find_in(Traction, Entry.name);
+	if (node == nullptr)
+		return false;
+	node->visible(false);
 	return true;
 }
 
@@ -1582,6 +1717,8 @@ document capture()
 	capture_events(result);
 	capture_launchers(result);
 	capture_lights(result);
+	capture_models(result);
+	capture_hidden(result);
 	capture_vehicles(result);
 	capture_isolated(result);
 	capture_drivers(result);
@@ -1650,6 +1787,8 @@ apply_summary apply(document const &Document, bool const Force)
 	auto const launchers{Events.launchers()};
 	apply_each(Document, "launcher", summary, [&launchers](record const &Entry) { return apply_launcher(Entry, launchers); });
 	apply_each(Document, "model", summary, apply_lights);
+	apply_each(Document, "modelstate", summary, apply_model);
+	apply_each(Document, "hidden", summary, apply_hidden);
 
 	Events.suspend(false);
 	// the queue of the scenery just loaded gives way to the saved one

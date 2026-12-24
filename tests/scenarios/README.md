@@ -400,8 +400,8 @@ the signals, how many axles each isolated section counts, a derailment (what der
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
-snapshot cases below. What isn't kept: sounds, animations and the poses of models other than signal lamps,
-Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
+snapshot cases below. What isn't kept: sounds, the turntables with their models, the animation clips and channels of
+models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
 the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
 distances the criteria of derailment held over (they start from nothing), and of a vehicle off the track the
@@ -1021,6 +1021,10 @@ which went on, without the throw under it being found again.
 eu07_td_bufferstop_friction_held pushes the sliding stop of autotest_stub along its run-out. Loaded, the stop has to
 slide on from where it was and the hit has to go on as the same one: the loaded run logs it once, at the speed of the
 first touch, with the whole slide.
+
+`snapshot_td_model_state` (fragment `td_model_state.scn`) takes its snapshot at 90 s, while the arm of a barrier is
+on its way down. Loaded, the arm goes on from where it was, and the event at the end of its animation writes to its
+cell as in the run which went on. Another barrier has its arm shifted, another skin and is hidden, as is a track.
 
 Such a case writes no physicslog, has `convertmodels 0` in its settings, and of `checks` takes the log ones
 only, which read the log of the second run. `expect` is the result of both runs, `timeout` by default.
