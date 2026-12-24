@@ -210,7 +210,7 @@ TEST_CASE("sm42_v1: from 11 at 33 km/h the button pressed at once trips PB, pres
 			auto const run{[&loco, &driven, &tripped, &most, step](double const Seconds) {
 				for (int i = 0; i < static_cast<int>(std::lround(Seconds / step)); ++i) {
 					loco->SetSpeedForTest(33.0);
-					driven.run(step, test::heldTrack);
+					driven.run(step, test::heldTrack); // NOSONAR(cpp:S2259) test::driving() always gives `run`, and `loco` outlives the lambda
 					tripped = tripped || loco->ShuntRelay().IsBlocked();
 					most = std::max(most, loco->Im / 4.0);
 				}
@@ -283,15 +283,92 @@ TEST_CASE("sm42_v1: the driver's steps of the button, by the position and the sp
 		// all work is done in the condition loop
 	}
 	hold(driven, 32.0, 0.5);
-	CHECK(loco->FieldShuntButtonStep(true) == wait);
+	CHECK(loco->FieldShuntButtonStep({.begun = true}) == wait);
 	CHECK(loco->FieldShuntButtonStep() == none);
 	hold(driven, 30.0, 10.0);
-	CHECK(loco->FieldShuntButtonStep(true) == press);
+	CHECK(loco->FieldShuntButtonStep({.begun = true}) == press);
 	CHECK(loco->FieldShuntButtonStep() == none);
 	hold(driven, 29.0, 1.0);
-	CHECK(loco->FieldShuntButtonStep(true) == none);
+	CHECK(loco->FieldShuntButtonStep({.begun = true}) == none);
 	test::NotchUpHeld(driven, 11, 32.0);
-	CHECK(loco->FieldShuntButtonStep(true) == none);
+	CHECK(loco->FieldShuntButtonStep({.begun = true}) == none);
+	// the relay having taken back the field he shunted, he begins again only from 1.1 of the speed, 36.3 km/h, and
+	// having begun presses down to 0.9 of that, 32.7 km/h
+	hold(driven, 35.0, 5.0);
+	CHECK(loco->FieldShuntButtonStep() == notchBack);
+	CHECK(loco->FieldShuntButtonStep({.refused = true}) == none);
+	hold(driven, 37.0, 5.0);
+	CHECK(loco->FieldShuntButtonStep({.refused = true}) == notchBack);
+	while (loco->MainCtrlPos() > 7 && loco->DecMainCtrl(1)) {
+		// all work is done in the condition loop
+	}
+	hold(driven, 33.0, 10.0);
+	CHECK(loco->FieldShuntButtonStep({.begun = true, .refused = true}) == press);
+	hold(driven, 32.0, 1.0);
+	CHECK(loco->FieldShuntButtonStep({.begun = true, .refused = true}) == none);
+	CHECK(loco->FieldShuntButtonStep({.begun = true}) == press);
+}
+
+// the review of #1157: up a steep gradient the train shunted on 11 slows down to where the motors take the 272 A of PB.
+// the relay puts the full field back and, the current then under 180 A, drops out at once; at 33 km/h a driver who
+// doesn't remember it would go back to 7 and trip it again, for the whole climb
+TEST_CASE("sm42_v1: after PB has put the field back the driver begins the shunting again only from 36 km/h") {
+	using enum physics::FieldShuntButton::Step;
+	vehicle loco{definition::source(sm42_fiz), 33.0, "sm42", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	hold(driven, 33.0, 20.0);
+	test::NotchUpHeld(driven, 7, 33.0);
+	hold(driven, 33.0, 20.0);
+	REQUIRE(loco->FieldShuntButtonStep() == press);
+	REQUIRE(loco->IncScndCtrl(1));
+	test::NotchUpHeld(driven, 11, 33.0);
+	hold(driven, 33.0, 40.0);
+	REQUIRE(loco->MainCtrlPos() == 11);
+	REQUIRE(loco->ScndCtrlPos() == 1);
+	physics::FieldShuntButton::Attempt attempt;
+	attempt.Leave(loco->ScndCtrlPos() > 0);
+	// the train slows down
+	for (int i = 0; i <= 30; ++i) {
+		hold(driven, 33.0 - 0.1 * i, 1.0);
+	}
+	MESSAGE("at 30 km/h: ", loco->Im / 4.0, " A a motor, the stage of shunting ", loco->ScndCtrlPos());
+	CHECK(loco->ScndCtrlPos() == 0);
+	CHECK_FALSE(loco->ShuntRelay().IsBlocked());
+	CHECK(loco->lineContactors.IsClosed());
+	attempt.Look(loco->ScndCtrlPos() > 0, loco->lineContactors.IsClosed());
+	CHECK(attempt.refused);
+	// back at the speed of the shunting: not again
+	hold(driven, 34.0, 10.0);
+	CHECK(loco->FieldShuntButtonStep() == notchBack);
+	CHECK(loco->FieldShuntButtonStep(attempt) == none);
+	hold(driven, 37.0, 10.0);
+	CHECK(loco->FieldShuntButtonStep(attempt) == notchBack);
+}
+
+TEST_CASE("the button of the shunting: the driver takes the field put back by the relay for a refusal, not the one he took off himself") {
+	physics::FieldShuntButton::Attempt attempt;
+	// he left the field shunted and finds it full, the line contactors closed: the relay
+	attempt.Leave(true);
+	attempt.Look(false, true);
+	CHECK(attempt.refused);
+	// it stays so while he drives on with the full field
+	attempt.Leave(false);
+	attempt.Look(false, true);
+	CHECK(attempt.refused);
+	// the line contactors open: he starts anew
+	attempt.Look(false, false);
+	CHECK_FALSE(attempt.refused);
+	// he found the field shunted and took it off himself
+	attempt.Leave(true);
+	attempt.Look(true, true);
+	attempt.Leave(false);
+	attempt.Look(false, true);
+	CHECK_FALSE(attempt.refused);
+	// the field he left shunted went with the line contactors
+	attempt.Leave(true);
+	attempt.Look(false, false);
+	CHECK_FALSE(attempt.refused);
 }
 
 TEST_CASE("sm42_v1: handed over by the AI, the passive vigilance device is let go") {

@@ -792,9 +792,11 @@ class Vehicle
 	FieldShuntButton const &ShuntButton() const { return fieldShuntButton; }
 	// what a driver notching up does about the button next, the field full at the speed of the first row of MotorParamTable
 	// (Iup) with the current relay released: from the last position of the master controller back to the button's, there
-	// the button once the engine is down to the revolutions of the position, and nothing else. Begun: he took the
-	// controller back for the button already, and presses it down to FieldShuntButton::speedKept of that speed
-	FieldShuntButton::Step FieldShuntButtonStep(bool Begun = false) const;
+	// the button once the engine is down to the revolutions of the position, and nothing else. by what the driver keeps
+	// of it (Attempt): having taken the controller back for the button already, he presses it down to
+	// FieldShuntButton::speedKept of that speed; the relay having taken the field back, the speed is
+	// FieldShuntButton::speedAgain of Iup
+	FieldShuntButton::Step FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt = {}) const;
 	// the main generator by its characteristic U(I), DEGenUI: (physics/components/dieselgenerator.h)
 	DieselGenerator const &Generator() const { return dieselGenerator; }
 	// what takes the excitation of a diesel-electric away: OverspeedExcitationOff, SecurityExcitationOff
@@ -2370,6 +2372,7 @@ class Vehicle
 	bool readFFEDList(std::string const &line);
 	bool readWWList(std::string const &line);
 	bool readWWListEmergency(std::string const &line);
+	bool readGeneratorPoint(std::string const &line, std::string_view Section, void (DieselGenerator::*Add)(int, dieselelectric::GeneratorPoint));
 	bool readDEGenUI(std::string const &line);
 	bool readDEGenUIEmergency(std::string const &line);
 	bool readDEGenUIShunt(std::string const &line);

@@ -99,6 +99,12 @@ All optional. Without them the code does what it did before.
     (`FieldShuntButton::speedKept`): up a gradient the train slows down while the engine runs down, and held to the full
     speed the AI notched up again, came back to 33 km/h and took the controller back once more, every 27 s for the whole
     climb (the SM42 with three loaded coal wagons up 10 per mille, see the tests).
+    Once the relay has taken back the field the AI shunted (the AI left it shunted and finds it full with the line
+    contactors still closed), it begins again only from 1.1 of that speed (`FieldShuntButton::speedAgain`; the SM42:
+    36.3 km/h, and with the controller back down to 32.7 km/h), until a press of its closes the contactors again or the
+    line contactors open. On 11 a shunted motor of the SM42 takes the 272 A of PB at about 31 km/h and, the full field
+    back, about 163 A, under the 180 A PB drops out at: a train which a steep gradient slows down to that speed with the
+    field shunted would otherwise come back to 33 km/h on the full field, shunt and trip PB again for the whole climb.
     Nothing else reads that column with `AutoRelay=No`.
 
 ## The SM42 against its model and its sources

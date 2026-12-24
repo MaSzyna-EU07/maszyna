@@ -468,7 +468,7 @@ bool physics::Vehicle::fieldShuntButtonCloses() const
 	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
 }
 
-physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(bool const Begun) const
+physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt) const
 {
 	using enum FieldShuntButton::Step;
 	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed() ||
@@ -476,12 +476,14 @@ physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(bool cons
 	{
 		return none;
 	}
+	// the speed he shunts from: higher once the relay has taken the field back
+	auto const shuntingSpeed{(Attempt.refused ? FieldShuntButton::speedAgain : 1.0) * MPTRelay[0].Iup};
 	if (mainCtrlPos > fieldShuntButton.config.lastPosition)
 	{
 		// back to the button only from the last position, once he can't notch further
-		return mainCtrlPos == MainCtrlPosNo && std::abs(Vel) >= MPTRelay[0].Iup ? notchBack : none;
+		return mainCtrlPos == MainCtrlPosNo && std::abs(Vel) >= shuntingSpeed ? notchBack : none;
 	}
-	if (mainCtrlPos < fieldShuntButton.config.firstPosition || std::abs(Vel) < (Begun ? FieldShuntButton::speedKept : 1.0) * MPTRelay[0].Iup)
+	if (mainCtrlPos < fieldShuntButton.config.firstPosition || std::abs(Vel) < (Attempt.begun ? FieldShuntButton::speedKept : 1.0) * shuntingSpeed)
 	{
 		return none;
 	}

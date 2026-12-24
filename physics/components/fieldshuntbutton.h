@@ -37,6 +37,34 @@ class FieldShuntButton
 	// at: the train slows down while the engine runs down, and held to the full speed he would notch up and begin again
 	// for ever
 	static constexpr double speedKept{0.9};
+	// the current relay having taken back the field he shunted, the driver begins again only from this share of the speed:
+	// at the speed itself the shunted motors take nearly the current the relay picks up at, so a train which doesn't gain
+	// speed, as up a steep gradient, would trip it again and again for the whole climb. over it they take less
+	static constexpr double speedAgain{1.1};
+
+	// what the driver keeps of the button between his steps
+	struct Attempt
+	{
+		bool begun{false}; // he took the controller back to a position of the button, for a press of it
+		bool shunted{false}; // the field was shunted as he left the controls
+		bool refused{false}; // the current relay took back the field he had shunted
+		// his look before he acts: the field he left shunted is full again with the line contactors still closed, so the
+		// relay took it back. with the contactors open the field is full anyway, and he starts anew
+		void Look(bool const Shunted, bool const ContactorsClosed)
+		{
+			if (false == ContactorsClosed)
+			{
+				refused = false;
+			}
+			else if (shunted && false == Shunted)
+			{
+				refused = true;
+			}
+			shunted = Shunted;
+		}
+		// the field as he leaves the controls, what he took off himself with it
+		void Leave(bool const Shunted) { shunted = Shunted; }
+	};
 
 	// what a driver notching up does about the button next (physics::Vehicle::FieldShuntButtonStep())
 	enum class Step

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "physics/vehicletypes.h"
+#include "physics/components/fieldshuntbutton.h"
 #include "vehicle/driverorders.h"
 #include "audio/sound.h"
 #include "vehicle/DynObj.h"
@@ -940,7 +941,7 @@ private:
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
     bool IsAnyMotorOverloadRelayOpen{ false }; // state of motor overload relays in all vehicles under control
-    bool shuntButtonBegun{ false }; // the controller is back on a position of the shunting button for a press of it (shuntByButton())
+    physics::FieldShuntButton::Attempt shuntButton; // what the AI keeps of the button of the shunting between its steps (shuntByButton())
     bool IsAnyGroundRelayOpen{ false };
     bool IsAnyCompressorPresent { false };
     bool IsAnyCompressorEnabled{ false };

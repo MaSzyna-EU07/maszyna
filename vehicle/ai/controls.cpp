@@ -136,25 +136,29 @@ bool trainBrakeActs( physics::Vehicle const &Vehicle, double const Working )
 // the field shunted by the driver's button (ShuntButtonFirst), as the SM42's: the controller back to the last position the
 // button works on, the button pressed at a later reaction, once the engine is down to the revolutions of that position
 // (pressed at once, the motors would take the current its relay picks up at), and notched up again from there. returns
-// whether the step was the button's. Begun is the driver's own, kept between the steps: the controller is back for the
-// button, which he then presses also with the train somewhat slower (FieldShuntButton::speedKept)
-bool shuntByButton(physics::Vehicle &Controlling, bool &Begun) {
+// whether the step was the button's. Attempt is the driver's own, kept between the steps: the controller is back for the
+// button, which he then presses also with the train somewhat slower (FieldShuntButton::speedKept); and the relay took
+// back the field he had shunted (TController::Update()), so he begins again only from a higher speed
+// (FieldShuntButton::speedAgain), until a press of his closes the contactors again
+bool shuntByButton(physics::Vehicle &Controlling, physics::FieldShuntButton::Attempt &Attempt) {
 	using enum physics::FieldShuntButton::Step;
-	switch (Controlling.FieldShuntButtonStep(Begun)) {
+	switch (Controlling.FieldShuntButtonStep(Attempt)) {
 	case notchBack:
 		while (Controlling.MainCtrlPos() > Controlling.ShuntButton().config.lastPosition && Controlling.DecMainCtrl(1)) {
 			// all work is done in the condition loop
 		}
-		Begun = true;
+		Attempt.begun = true;
 		return true;
 	case wait:
 		return true;
 	case press:
-		Controlling.IncScndCtrl(1);
-		Begun = false;
+		if (Controlling.IncScndCtrl(1)) {
+			Attempt.refused = false;
+		}
+		Attempt.begun = false;
 		return true;
 	default:
-		Begun = false;
+		Attempt.begun = false;
 		return false;
 	}
 }
@@ -683,7 +687,7 @@ bool TController::IncSpeed()
         // nor further up once the current of the motor groups is near the setting of their overcurrent relays (ai_notching)
         if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press) &&
             motorAmmeter.advice() == ai_notching::step::up && overspeed_relay_advice() == ai_notching::step::up) {
-			if (shuntByButton(*mvControlling, shuntButtonBegun)) {
+			if (shuntByButton(*mvControlling, shuntButton)) {
 				OK = true;
 				break;
 			}

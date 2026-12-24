@@ -490,13 +490,14 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 	return true;
 }
 
-// a row of DEGenUI: the position of the controller, the current of the generator [A] and its voltage [V]
-bool physics::Vehicle::readDEGenUI(std::string const &line)
+// a row of a characteristic of the generator (DEGenUI, DEGenUIEmergency, DEGenUIShunt), read for the Section and added by
+// Add: the position of the controller, the current of the generator [A] and its voltage [V]
+bool physics::Vehicle::readGeneratorPoint(std::string const &line, std::string_view const Section, void (DieselGenerator::*Add)(int, dieselelectric::GeneratorPoint))
 {
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog(std::format("Read DEGenUI: arguments missing in line {}", LISTLINE + 1));
+		WriteLog(std::format("Read {}: arguments missing in line {}", Section, LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -505,11 +506,17 @@ bool physics::Vehicle::readDEGenUI(std::string const &line)
 	parser >> position >> point.current >> point.voltage;
 	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
 	{
-		WriteLog(std::format("Read DEGenUI: position {} out of range in line {}", position, LISTLINE));
+		WriteLog(std::format("Read {}: position {} out of range in line {}", Section, position, LISTLINE));
 		return false;
 	}
-	dieselGenerator.AddPoint(position, point);
+	(dieselGenerator.*Add)(position, point);
 	return true;
+}
+
+// a row of DEGenUI
+bool physics::Vehicle::readDEGenUI(std::string const &line)
+{
+	return readGeneratorPoint(line, "DEGenUI", &DieselGenerator::AddPoint);
 }
 
 // parsowanie WWList
@@ -565,45 +572,13 @@ bool physics::Vehicle::readWWListEmergency(std::string const &line)
 // a row of DEGenUIEmergency: as one of DEGenUI, for running on part of the motors
 bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 {
-	cParser parser(line);
-	if (false == parser.getTokens(3, false))
-	{
-		WriteLog(std::format("Read DEGenUIEmergency: arguments missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	int position{0};
-	dieselelectric::GeneratorPoint point;
-	parser >> position >> point.current >> point.voltage;
-	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
-	{
-		WriteLog(std::format("Read DEGenUIEmergency: position {} out of range in line {}", position, LISTLINE));
-		return false;
-	}
-	dieselGenerator.AddEmergencyPoint(position, point);
-	return true;
+	return readGeneratorPoint(line, "DEGenUIEmergency", &DieselGenerator::AddEmergencyPoint);
 }
 
 // a row of DEGenUIShunt: as one of DEGenUI, with the field of the motors shunted
 bool physics::Vehicle::readDEGenUIShunt(std::string const &line)
 {
-	cParser parser(line);
-	if (false == parser.getTokens(3, false))
-	{
-		WriteLog(std::format("Read DEGenUIShunt: arguments missing in line {}", LISTLINE + 1));
-		return false;
-	}
-	++LISTLINE;
-	int position{0};
-	dieselelectric::GeneratorPoint point;
-	parser >> position >> point.current >> point.voltage;
-	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
-	{
-		WriteLog(std::format("Read DEGenUIShunt: position {} out of range in line {}", position, LISTLINE));
-		return false;
-	}
-	dieselGenerator.AddShuntPoint(position, point);
-	return true;
+	return readGeneratorPoint(line, "DEGenUIShunt", &DieselGenerator::AddShuntPoint);
 }
 
 // a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
