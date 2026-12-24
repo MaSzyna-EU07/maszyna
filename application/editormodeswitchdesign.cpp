@@ -722,6 +722,26 @@ void editor_mode::render_switch_designer()
 		designer.dirty = true;
 	}
 	item_tooltip("A new own template, an Rz 1:9 R190 to start from");
+	auto const save_own = [&designer, this] {
+		std::string problem;
+		if (switch_design::save_own(designer.own, problem))
+		{
+			designer.dirty = false;
+			designer.status = STR("Saved, the templates are on the list of the switch tool");
+			switch_templates_refresh();
+		}
+		else
+			designer.status = problem;
+	};
+	// the button on the right goes with an own template chosen: with one deleted none is, and the last one may be gone
+	if (designer.dirty && (designer.from_catalogue || designer.selected < 0 || designer.selected >= static_cast<int>(designer.own.size())))
+	{
+		if (ImGui::Button(STR_C("Save *")))
+			save_own();
+		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
+		if (false == designer.status.empty())
+			ImGui::TextWrapped("%s", designer.status.c_str());
+	}
 	if (ImGui::Button(designer.picking ? STR_C("Stop clicking") : STR_C("Click off the view...")))
 	{
 		designer.picking = false == designer.picking;
@@ -1054,17 +1074,7 @@ void editor_mode::render_switch_designer()
 	if (editable)
 	{
 		if (ImGui::Button(designer.dirty ? STR_C("Save *") : STR_C("Save")))
-		{
-			std::string problem;
-			if (switch_design::save_own(designer.own, problem))
-			{
-				designer.dirty = false;
-				designer.status = STR("Saved, the templates are on the list of the switch tool");
-				switch_templates_refresh();
-			}
-			else
-				designer.status = problem;
-		}
+			save_own();
 		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Delete")))
