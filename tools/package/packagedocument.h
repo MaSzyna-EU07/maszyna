@@ -200,6 +200,15 @@ public:
 	// the values of the parameters of the instance replaced: an edit of the run its directive is in, its directive written anew with
 	// one space between its words. returns the empty string on success, the reason why nothing changed otherwise
 	std::string EditInstance(std::size_t instance, std::vector<std::string> const &parameters);
+	// the instance pointed to another definition of its template: its directive names the template by the name of that definition
+	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
+	// string on success, the reason why nothing changed otherwise
+	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
+	// the instances pointed to it all at once: the index of the prefabs, which every edit of a run drops, is made anew once. nothing
+	// changes where one of them can't be
+	std::string RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t definition);
+	// whether a text typed into one of the bytes is written in Windows-1250, as an edit of a run is
+	bool TextIsCp1250(std::string_view bytes) const { return isCp1250(bytes); }
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 
@@ -223,6 +232,7 @@ private:
 	bool isCp1250(std::string_view bytes) const;
 	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
 	std::string changedOnDisk() const;
+	void noteRepointed() const;
 	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
 	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
 	std::string saveFile();
@@ -268,6 +278,9 @@ private:
 	// of a stored file: its name and bytes; of a definition of a prefab: its template; of the index and a text: its bytes
 	std::string m_storedName;
 	std::string m_bytes;
+	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
+	// the edited text
+	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
 	std::string m_fileBytes;
@@ -283,6 +296,8 @@ private:
 	mutable std::optional<RecordIndex> m_records; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 	// the instances of the templates of the runs as edited, made when asked after an edit
 	mutable std::optional<PrefabIndex> m_prefabs; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
+	// the definitions the instances were pointed to (RepointInstance()), noted again after each read of the package before the save
+	std::vector<std::pair<std::string, std::uint64_t>> m_repointed;
 };
 
 } // namespace package_tool

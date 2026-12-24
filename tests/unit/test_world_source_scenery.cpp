@@ -232,7 +232,7 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
 	auto const stored{folder.path("stored/a.txtf.eu07")};
-	REQUIRE(world_source::StoreFile(stored, "a.txtf", terrain, counts).empty());
+	REQUIRE(world_source::StoreFile(stored, "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
 	auto const plain{folder.path("stored/a.inc.eu07")};
 	REQUIRE(world_source::StoreFile(plain, "a.inc", terrain, counts).empty());
 	world_source_record::MakeRecords(false);
@@ -252,7 +252,7 @@ TEST_CASE("a terrain file stored where the writes make records holds them, and r
 	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes).empty());
 	CHECK(name == "a.txtf");
 	CHECK(bytes == text);
-	// a file of another kind keeps its bytes as they are
+	// a file stored without records, as the writes store one of another kind, keeps its bytes as they are
 	REQUIRE(world_source::ReadBytes(plain, packed));
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version).empty());
 	CHECK(version == world_source_binary::first_version);
@@ -333,7 +333,8 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	CHECK(census.records.contains("event launcher"));
 	CHECK(census.kept.empty());
 	CHECK(census.records.contains("event"));
-	CHECK(world_source_record::Text(pieces).starts_with("// words of the statement which the game reads as others, written in its record as it reads them: endevent (read as end)\nnode -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
+	// where the line ends are kept, as RecordPieces() keeps them, the note is on the line of the statement
+	CHECK(world_source_record::Text(pieces).starts_with("/* words of the statement which the game reads as others, written in its record as it reads them: endevent (read as end) */ node -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
 	// one in place of traintriggered, or which may be a parameter, stays text
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b (p3)").empty());
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b traintriggered endevent").empty());

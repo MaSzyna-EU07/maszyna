@@ -1173,6 +1173,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "file.loadcache")
+    {
+        ParseOne(Parser, file_loadcache, 1, false);
+        return true;
+    }
+
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
@@ -1181,6 +1187,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.binary.standalone")
     {
         ParseOne(Parser, world_binary_standalone, 1, false);
+        return true;
+    }
+    if (token == "world.prefab.records")
+    {
+        ParseOne(Parser, world_prefab_records, 1, false);
         return true;
     }
     if (token == "world.terrain")
@@ -2566,11 +2577,22 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_catenary_snow;
     }
+    else if (Token == "gfx.catenary.far_supports")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_catenary_far_supports;
+    }
     else if (Token == "gfx.catenary.profiled_wire")
     {
         // przewód jezdny z bliska jako profil Djp (rowki, starty spód) zamiast sześciokąta; domyślnie wyłączone
         Parser.getTokens(1);
         Parser >> CatenarySettings.profiled_wire;
+    }
+    else if (Token == "gfx.catenary.pole_numbers")
+    {
+        // tablice numerowe słupów sieci z wpisów "number" plików sieci; domyślnie włączone
+        Parser.getTokens(1);
+        Parser >> CatenarySettings.pole_numbers;
     }
     else if (Token == "gfx.precipitation.gpu")
     {
@@ -3433,8 +3455,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
+    export_as_text( Output, "file.loadcache", file_loadcache );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
+    export_as_text( Output, "world.prefab.records", world_prefab_records );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
@@ -3663,7 +3687,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.particles.soft", gfx_particles_soft );
     export_as_text( Output, "gfx.precipitation.gpu", gfx_precipitation_gpu );
     export_as_text( Output, "gfx.catenary.snow", gfx_catenary_snow );
+    export_as_text( Output, "gfx.catenary.far_supports", gfx_catenary_far_supports );
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
+    export_as_text( Output, "gfx.catenary.pole_numbers", CatenarySettings.pole_numbers );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
     export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );

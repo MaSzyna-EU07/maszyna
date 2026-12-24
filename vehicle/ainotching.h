@@ -50,6 +50,35 @@ constexpr step by_current(double const Share, double const Rate) {
 	return step::up;
 }
 
+// the same driver on a diesel-electric with an overspeed relay on its excitation (OverspeedExcitationOff=, the SM31):
+// over the speed of the relay the excitation and the line contactors go, and come back only with the controller at 0,
+// after which the load regulator needs seconds to bring the force back. allowed the speed of the relay, the AI ran
+// into it at full power, lost the force and began again from 0, over and over. a driver takes positions off as the
+// speedometer comes near the relay's speed and holds the vehicle just under it
+// no further up from this far under the speed of the relay [km/h]
+inline constexpr double overspeed_hold_margin{1.5};
+// a position back from this far under it [km/h]
+inline constexpr double overspeed_back_margin{0.5};
+// how far ahead [s] the driver reads the rise of the speed
+inline constexpr double overspeed_lookahead{5.0};
+// between two positions taken back for the speed [s]: the force follows the controller late
+inline constexpr double overspeed_back_interval{2.0};
+
+// Speed [km/h], Acceleration [m/s2] along the way, RelaySpeed [km/h] the excitation goes off above; 0, no such relay
+constexpr step by_speed(double const Speed, double const Acceleration, double const RelaySpeed) {
+	if (RelaySpeed <= 0.0) {
+		return step::up;
+	}
+	auto const ahead{Speed + std::max(0.0, Acceleration) * 3.6 * overspeed_lookahead};
+	if (ahead >= RelaySpeed - overspeed_back_margin) {
+		return step::down;
+	}
+	if (ahead >= RelaySpeed - overspeed_hold_margin) {
+		return step::hold;
+	}
+	return step::up;
+}
+
 // the ammeter as the driver watches it: the share of the current and how fast it rises, look after look
 class ammeter {
 public:

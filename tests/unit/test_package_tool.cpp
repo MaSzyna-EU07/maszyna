@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "imgui/imgui.h"
@@ -23,8 +24,10 @@
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 // eu07-package (tools/package): the files of the source of the world format shown, unpacked to the text form and packed back to the
 // same bytes, their runs edited and saved through the game's writer with the untouched files left as they were, and the edits that
@@ -233,6 +236,19 @@ TEST_CASE("each kind of file of the source opens with what it holds") {
 	CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Cat().find("held\tsample/map.scm\n") != std::string::npos);
+	// an index of the old text form, with the statements and the texts a starter reads, can be edited: a save leaves them out
+	{
+		scenario_index::Index index;
+		index.scenario = "sample.scn";
+		index.held = {"sample/map.scm"};
+		auto const text{scenario_index::Text(index)};
+		auto const held{text.find("held\t")};
+		auto const old{text.substr(0, held) + "statement\t3\ttime 8:05 0:00 0:00 endtime\n" + text.substr(held) + "text\tv.scm\t9\nab\ncd\nef\n"};
+		std::ofstream{scratch.path / "old.scenario.eu07", std::ios_base::binary | std::ios_base::trunc} << old;
+		REQUIRE(document.Open(scratch.path / "old.scenario.eu07") == "");
+		CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
+		CHECK(document.ReadOnly() == "");
+	}
 
 	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
 	REQUIRE(document.Open(scratch.path / "text" / "package.eu07") == "");
@@ -578,6 +594,33 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	CHECK(filesOf(folder) == before);
 }
 
+TEST_CASE("a terrain file stored with records is edited and saved as records again") {
+	Scratch scratch{"terrain"};
+	auto const stored{scratch.path / "files" / "a.txtf.eu07"};
+	std::string const terrain{"// Object1\nnode 1000 0 none triangles grass\n0 0 0 0 1 0 0 0 end\n1 0 0 0 1 0 1 0 end\n0 0 1 0 1 0 0 1\nendtri\n"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	REQUIRE(world_source::StoreFile(stored.string(), "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(stored) == "");
+	CHECK(document.ReadOnly().empty());
+	auto edited{document.NodeText(document.Nodes()[1])};
+	edited.replace(edited.find("grass"), 5, "sand");
+	REQUIRE(document.Edit(document.Nodes()[1], edited) == "");
+	REQUIRE(document.Save() == "");
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::record_version);
+	std::string name;
+	std::string bytes;
+	auto records{world_source::StoredRecords::none};
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes, &records) == "");
+	CHECK(records == world_source::StoredRecords::made);
+	CHECK(bytes.find("triangles sand") != std::string::npos);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 TEST_CASE("a stored file and the index of a scenario are edited and saved through the game's writers") {
 	Scratch scratch{"files"};
 	package_tool::Document document;
@@ -706,4 +749,40 @@ TEST_CASE("the command line runs its commands and leaves the window to the rest"
 	CHECK(run({"info", file + ".missing"}) == 1);
 	CHECK(run({"--help"}) == 0);
 	CHECK(run({"--frobnicate"}) == 2);
+}
+
+TEST_CASE("the census counts by the kind of the file what the records leave as text, and says none is left only where none is") {
+	Scratch scratch{"census"};
+	auto const write{[&scratch](std::string const &name, std::string_view const text) {
+		fs::create_directories((scratch.path / name).parent_path());
+		std::ofstream{scratch.path / name, std::ios_base::binary} << text;
+	}};
+	write("a.scn", "//$n A\r\n/$n Odd\r\ntime 8:05 0:00 0:00 endtime\r\nFirstInit\r\ninclude maps/b.scm //the end word missing");
+	write("maps/c.CTR", "trainset t Tor 0 0\nnode -1 0 A dynamic f s m 0 headdriver 3 0 enddynamic\nendtrainset\n");
+	write("maps/notes.txt", "node -1 0 x model 0 0 0 0 m.t3d none endmodel\n");
+	std::ostringstream out;
+	std::ostringstream errors;
+	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
+	auto const folder{scratch.path.generic_u8string()};
+	std::string const path{folder.begin(), folder.end()};
+	// every statement a record: none left
+	CHECK(run({"census", path}) == 0);
+	auto census{package_tool::CountText(scratch.path)};
+	REQUIRE(census.size() == 2);
+	CHECK(census[".scn"].files == 1);
+	CHECK(census[".scn"].records == 3);
+	CHECK(census[".scn"].words == 0);
+	CHECK(census[".ctr"].records == 1);
+	CHECK(census.find(".txt") == census.end());
+
+	// words the loader passes over on the line of a statement, which no type of records will take: they are left, and the exit code
+	// says so
+	write("maps/d.scm", "FirstInit /$n Odd\n");
+	census = package_tool::CountText(scratch.path);
+	CHECK(census[".scm"].words == 2);
+	CHECK(census[".scm"].left["a word no statement begins with"] == 2);
+	CHECK(package_tool::CensusText(census).ends_with("words left as text: 2\n"));
+	CHECK(run({"census", path}) == 1);
+	CHECK(run({"census", path + "/missing"}) == 1);
+	CHECK(run({"census"}) == 2);
 }

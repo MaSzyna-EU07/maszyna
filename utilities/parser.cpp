@@ -9,17 +9,21 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/parser.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "world/worldsourcelimits.h"
 
 #include "application/modelview.h"
 #include <algorithm>
 #include <atomic>
+#include <format>
 #include <unordered_map>
+#include <utility>
 
 /*
     MaSzyna EU07 locomotive simulator parser
@@ -178,7 +182,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		// a file of the data of a model opened by itself (eu07 -model) is read from there before the game's own
 		auto const own{model_view::InOwnData(Path + Stream)};
 		std::filesystem::path const name{own.empty() ? Path + Stream : own};
-		// read before in the loading of a test run (load_cache)
+		// read before in the loading of the scenery (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{
 			mBuffer = *kept;
@@ -193,8 +197,8 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		if (false == mFailBit && load_cache::enabled())
 		{
-			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
-			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
+			load_cache::keep_file(Path + Stream, mBuffer);
 		}
 		}
 		// content of *.inc files is potentially grouped together
@@ -605,10 +609,18 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		token.erase(pos, close - pos + 1);
 
 		auto const nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
-		const std::string repl = nr >= 1 && nr - 1 < parameters.size()
+		std::string repl = nr >= 1 && nr - 1 < parameters.size()
 			? parameters[nr - 1]
 			: std::string("none");
 
+		// a template giving (p1)(p1) to the next one doubles the word at each: past the limit the rest of it is left out
+		bool const cut{repl.size() + token.size() > world_source_limits::most_word};
+		if (cut)
+		{
+			ErrorLog(std::format("Bad include: a word with its parameters put in is longer than {} characters, the rest of it is left out (\"{}\", line {})", world_source_limits::most_word, mName, mLine));
+			token.resize(pos);
+			repl.resize(std::min(repl.size(), world_source_limits::most_word - std::min(pos, world_source_limits::most_word)));
+		}
 		const size_t insertPos = pos;
 		token.insert(insertPos, repl);
 
@@ -620,6 +632,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		}
 
 		pos = insertPos + repl.size(); // continue after inserted text
+		if (cut) break;
 	}
 }
 
@@ -681,6 +694,8 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
+	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	mIncludeParser->mRewrite = mRewrite;
 	if (mRewrite && mIncludeParser->mSize > 0)
 	{
@@ -740,6 +755,33 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
+// whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
+// loader reads
+bool cParser::includeTaken(std::string_view const includefile) {
+	if (mIncludes == nullptr)
+	{
+		mIncludes = std::make_shared<includes_count>();
+	}
+	using namespace world_source_limits;
+	if (mIncludeDepth >= most_include_depth)
+	{
+		if (false == std::exchange(mIncludes->deepTold, true))
+		{
+			ErrorLog(std::format("Bad include: \"{}\" is included {} files deep in \"{}\", it isn't opened. does a file include itself?", includefile, mIncludeDepth, mName));
+		}
+		return false;
+	}
+	if (++mIncludes->opened > most_includes)
+	{
+		if (false == std::exchange(mIncludes->manyTold, true))
+		{
+			ErrorLog(std::format("Bad include: more than {} files are included, \"{}\" and those after it aren't opened", most_includes, includefile));
+		}
+		return false;
+	}
+	return true;
+}
+
 void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
 	replace_slashes(includefile);
 
@@ -771,6 +813,10 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	}
 
 	auto includeparameters{readParameters(srcParser)};
+	if (false == includeTaken(includefile))
+	{
+		return;
+	}
 	if (takeIncludeTape(includefile, includeparameters)) {
 		return;
 	}
@@ -808,6 +854,8 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
 	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
@@ -1061,6 +1109,7 @@ void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 	} while (out.size() >= 7 && out[0] == 'i' && handleIncludeIfPresent(out, ToLower, Break));
 }
 
+// the checker of the records of an include directive reads the same tokens: readInclude() in world/worldsourcechecks.cpp
 std::vector<std::string> cParser::readParameters(cParser &Input)
 {
 

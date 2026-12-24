@@ -497,6 +497,8 @@ private:
     void control_relays();
     void control_motor_connectors();
     void control_motor_current();
+    void control_overspeed_relay();
+    ai_notching::step overspeed_relay_advice() const;
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
@@ -575,6 +577,7 @@ private:
     uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
     SandedStart sandedStart;
     ai_notching::ammeter motorAmmeter; // the current of the motor groups against the setting of their overcurrent relays
+    double overspeedStepBackTime{ -1.0 }; // when a position was last taken back for the overspeed relay of the excitation
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose

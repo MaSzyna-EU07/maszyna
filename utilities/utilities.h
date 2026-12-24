@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 
 #include <chrono>
+#include <cstddef>
 #include <system_error>
 #include <optional>
 
@@ -266,18 +267,26 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
-// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
-// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
-// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
-// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+// what the scenery loading reads of the disk, kept until the loading ends: the files the parser reads (the templates, the .fiz and
+// .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds of each vehicle looked
+// for in its folder, then among the common ones, in five formats). opening a file took ~1 ms here. not in the editor, which writes
+// the files of the scenery. what the load writes itself (the trees of TreeGenX, the power lines, the converted models) is neither
+// kept nor answered for, so the load sees it as soon as it's there
 namespace load_cache {
+// whether a scenery load keeps what it reads: a test run's always, as it did; one in play outside the editor with file.loadcache
+bool ForLoad();
 // starts keeping (true) or forgets all and stops (false)
 void enable(bool Enable);
 bool enabled();
 // the content of the file, if it was read
 std::shared_ptr<std::string const> file(std::string const &Name);
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
-// whether the file exists, if it was looked for
+// keeps a copy of the content of a file read, if it's at most kept_file_size long. most files read again (the templates, the .fiz and
+// .mmd of the vehicles) stay well below it, under 0.4 MiB; the files of a map and of its terrain run to hundreds of MB, and kept to the
+// end of the load they would hold the memory, while the few of them read twice are read from the disk again in the same time
+void keep_file(std::string const &Name, std::string const &Content);
+inline constexpr std::size_t kept_file_size{1024 * 1024};
+// whether a file of the assets (dynamic/, sounds/, models/, textures/) exists, if it was looked for; on Windows answered by one
+// listing of its folder, made the first time a file of it is asked for and kept as long as the rest. nothing for the other files
 std::optional<bool> exists(std::string const &Name);
 void keep_exists(std::string const &Name, bool Exists);
 } // namespace load_cache
