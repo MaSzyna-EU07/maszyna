@@ -574,7 +574,7 @@ for, and to release when it asks for none.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
-cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+cylinder fills, and stops after 45 m and 86 m. From 91 m the ET21 still runs past it at 25 km/h, the SM03 at 20 km/h.
 `sm03_td_shunt_pull_up_red_signal` is the SM03 from 15 km/h, which stops some 15 m before the signal and pulls up
 again. Below the speed at which the clutch of a diesel-mechanical locomotive engages fully, the AI never took the first
 position of the master controller off, so it passed the signal at 3 km/h against the full brake and drove on.

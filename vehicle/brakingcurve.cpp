@@ -89,7 +89,9 @@ double demand(approach const &Approach, brake_table const *Pneumatictable) {
 
 double fill_run(double const Velocity, bool const Braking) {
 
-	constexpr double filltime{4.0}; // [s] from the handle moved to the train slowing down, as measured on ET21 and SM03
+	// [s] from the handle moved to the train slowing down, as measured on ET21 and SM03 before #599, with the handle moved
+	// a step at a time from release
+	constexpr double filltime{4.0};
 	constexpr double shunting_pace{10.0}; // [km/h]
 	return (Braking ? std::max(Velocity, shunting_pace) : Velocity) / 3.6 * filltime;
 }
