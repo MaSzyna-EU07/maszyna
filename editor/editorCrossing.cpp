@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace crossing
 {
@@ -23,7 +24,7 @@ glm::dvec3 const kUp{0.0, 1.0, 0.0};
 glm::ivec3 const kSteel{70, 78, 72};
 glm::ivec3 const kRubber{35, 35, 35};
 glm::ivec3 const kRust{96, 58, 40};
-double constexpr kPi{3.14159265358979323846};
+double constexpr kPi{std::numbers::pi};
 // m the edge of a hole lies inside a solid part from its face to the ground: the mask of the holes is a metre or so fine,
 // its edge may lie half a metre either way of where it's asked to
 double constexpr kInset{0.45};
@@ -38,7 +39,8 @@ double constexpr kTrough{0.06}; // m of the plate of a ballast trough under the 
 
 bool open_kind(kind const Kind)
 {
-	return Kind == kind::deck_girders || Kind == kind::through_girders || Kind == kind::truss;
+	using enum kind;
+	return Kind == deck_girders || Kind == through_girders || Kind == truss;
 }
 
 glm::dvec2 perpendicular(glm::dvec2 const &V)
@@ -165,8 +167,10 @@ std::vector<std::vector<glm::dvec2>> inside_of(std::vector<glm::dvec2> const &Po
 		area += Outline[i].x * Outline[(i + 1) % Outline.size()].y - Outline[(i + 1) % Outline.size()].x * Outline[i].y;
 	auto const keep{area >= 0.0 ? 1.0 : -1.0};
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Outline.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Outline[i]};
 		auto const &b{Outline[(i + 1) % Outline.size()]};
 		std::vector<glm::dvec2> next;
@@ -202,48 +206,49 @@ struct dimensions
 dimensions dimensions_of(kind const Kind, double const Span)
 {
 	dimensions d;
+	using enum kind;
 	switch (Kind)
 	{
-	case kind::pipe:
+	case pipe:
 		d.wall = 0.0;
 		d.depth = 0.6; // the steel and the earth over the crown
 		break;
-	case kind::box:
+	case box:
 		d.wall = 0.8;
 		d.depth = 0.3 + 0.3 + 0.3; // the slab, the headwall over it, the earth over that
 		d.splay = glm::radians(30.0);
 		d.headwall = 0.4;
 		break;
-	case kind::arch:
+	case arch:
 		d.wall = 1.2;
 		d.depth = std::clamp(0.3 + Span / 25.0, 0.35, 0.8) + 0.5; // the ring at the crown and the masonry and the fill over it
 		d.pier = 1.2;
 		d.splay = glm::radians(15.0);
 		d.headwall = 0.9;
 		break;
-	case kind::frame:
+	case frame:
 		d.wall = 0.9;
 		d.depth = std::clamp(0.35 + Span / 20.0, 0.45, 1.0) + 0.02;
 		break;
-	case kind::slab:
+	case slab:
 		d.wall = 1.3;
 		d.splay = glm::radians(20.0);
 		d.depth = std::clamp(0.25 + Span / 16.0, 0.5, 1.2) + 0.02;
 		d.headwall = 0.5;
 		break;
-	case kind::deck_girders:
+	case deck_girders:
 		d.wall = 1.7;
 		d.depth = std::clamp(Span / 11.0, 0.8, 2.6) + kTrough;
 		break;
-	case kind::through_girders:
+	case through_girders:
 		d.wall = 1.7;
 		d.depth = 0.55;
 		break;
-	case kind::truss:
+	case truss:
 		d.wall = 1.7;
 		d.depth = 0.66;
 		break;
-	case kind::count:
+	case count:
 		break;
 	}
 	return d;
@@ -403,7 +408,11 @@ class maker
 	{
 		if (open_kind(k))
 		{
-			auto const beside{k == kind::deck_girders ? 0.55 : k == kind::through_girders ? 0.95 : 1.15};
+			double beside{1.15};
+			if (k == kind::deck_girders)
+				beside = 0.55;
+			else if (k == kind::through_girders)
+				beside = 0.95;
 			reach = {0.0, 0.0};
 			for (auto const &one : decks)
 			{
@@ -460,8 +469,7 @@ class maker
 					auto const p{w.start + w.way * next};
 					if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
 						break;
-					double ground{0.0};
-					if (false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
+					if (double ground{0.0}; false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
 						break;
 					u = next;
 				}
@@ -587,7 +595,7 @@ class maker
 			}
 			return soffit - arch_rise();
 		}
-		auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
+		auto const haunch{haunch_size()};
 		for (int i = 0; i < spans; ++i)
 		{
 			auto const a{span_start(i)};
@@ -597,6 +605,14 @@ class maker
 			return soffit - std::max(0.0, haunch - edge);
 		}
 		return soffit - haunch;
+	}
+
+	// m of the haunches beside the walls: of a frame, of a box, none of the others
+	double haunch_size() const
+	{
+		if (k == kind::frame)
+			return 0.6;
+		return k == kind::box ? 0.25 : 0.0;
 	}
 
 	double arch_rise() const
@@ -610,7 +626,7 @@ class maker
 	void walls()
 	{
 		auto const body{mesh.build("przyczolki", true)};
-		std::vector<double> xs{-half};
+		std::vector xs{-half};
 		for (int i = 1; i < spans; ++i)
 			xs.insert(xs.end(), {span_start(i) - dim.pier, span_start(i)});
 		xs.push_back(half);
@@ -664,7 +680,9 @@ class maker
 		case kind::truss:
 			return seat();
 		default:
-			return Outer ? opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3) : soffit - (k == kind::frame ? 0.6 : 0.0);
+			if (Outer)
+				return opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3);
+			return soffit - (k == kind::frame ? 0.6 : 0.0);
 		}
 	}
 
@@ -763,8 +781,8 @@ class maker
 		for (int i = 0; i < spans; ++i)
 		{
 			auto const a{span_start(i)};
-			std::vector<double> xs{a};
-			if (auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0}; haunch > 0.0)
+			std::vector xs{a};
+			if (auto const haunch{haunch_size()}; haunch > 0.0)
 				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)
@@ -1472,8 +1490,10 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 	std::vector<flat_polygon> pieces;
 	auto const turn{area_of(Hole) >= 0.0 ? 1.0 : -1.0}; // the inside of the hole is to the left of its edges when it's counter-clockwise
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Hole.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Hole.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Hole[i]};
 		auto const &b{Hole[(i + 1) % Hole.size()]};
 		if (glm::distance(a, b) < 1e-9)

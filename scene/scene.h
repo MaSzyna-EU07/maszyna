@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <deque>
 #include <array>
 #include <stack>
+#include <string_view>
 #include <unordered_set>
 #include <unordered_map>
 #include <map>
@@ -36,6 +37,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
+#include "utilities/transparenthash.h"
 #include "world/worldimport.h"
 
 class opengl46_renderer;
@@ -99,7 +101,7 @@ std::string binary_terrain_extension();
 std::string classic_region_file_extension();
 // the binary file of the scenery (.sbt) kept for the scenario file, in the folder of the sceneries, with the extension of the
 // region's own files or the one given
-std::string region_file_name(std::string const &Scenariofile, std::string const &Extension = region_file_extension());
+std::string region_file_name(std::string const &Scenariofile, std::string_view Extension = region_file_extension());
 
 struct scratch_data {
 
@@ -127,7 +129,8 @@ struct scratch_data {
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
         std::vector<std::string> terrain_textfiles; // terrain files (.txtf with binary .btf version) named by terrain directives so far
         std::vector<std::string> terrain_binaryfiles; // binary versions of these, to be put to use once the scenery is initialized
-    } binary;
+    };
+    binary_data binary;
 
     struct location_data {
 
@@ -138,7 +141,8 @@ struct scratch_data {
         // inner `scale 1.5 1.5 1.5` yields (3,3,3)). Empty stack means (1,1,1).
         std::stack<glm::vec3> scale;
         glm::vec3 rotation;
-    } location;
+    };
+    location_data location;
 
     struct trainset_data {
 
@@ -152,9 +156,10 @@ struct scratch_data {
         TTrack * path { nullptr }; // given directly, for a trainset placed in the editor on a path which may have no name
         bool is_open { false };
         bool reversed { false };
-        std::unordered_map<std::string, std::string> assignment;
+        std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> assignment;
         int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
-    } trainset;
+    };
+    trainset_data trainset;
     std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
 
     std::string name;
@@ -199,17 +204,17 @@ public:
 // methods
     // potentially activates event handler with the same name as provided node, and within handler activation range
     void
-        on_click( TAnimModel const *Instance );
+        on_click( TAnimModel const *Instance ) const;
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
         wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const;
     // legacy method, polls event launchers within radius around specified point
     void
-        update_events();
+        update_events() const;
     // legacy method, updates sounds within radius around specified point
     void
         update_sounds() const;
@@ -281,7 +286,7 @@ public:
         erase( TAnimModel *Instance );
     // removes provided memory cell from the cell
     void
-        erase( TMemCell *Memorycell );
+        erase( TMemCell const *Memorycell );
     // removes provided traction piece from the cell
     void
         erase( TTraction *Traction );
@@ -349,9 +354,7 @@ public:
         // together with other instances of the model, as its submodel tree is prepared and walked for it alone
         TAnimModel const *instance { nullptr };
 
-        bool operator==( instance_bucket_key const &other ) const {
-            return pModel == other.pModel && skins == other.skins && instance == other.instance;
-        }
+        bool operator==( instance_bucket_key const &other ) const = default;
     };
     struct instance_bucket_key_hash {
         std::size_t operator()( instance_bucket_key const &k ) const {
@@ -374,22 +377,21 @@ public:
         float radius { 0.f };
         float rangesquaredmin { 0.f }; // visibility range of the instance
         float rangesquaredmax { 0.f };
-        std::uint32_t flags { 0 }; // instance_record_flags
+        std::uint32_t flags { 0 }; // instance_visible and the others below
         std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
         // columns of rotation and scale of the instance; their w: the light state of a lit instance (gfx.instancedlights), and the
         // rails of the dust of a part of the catenary, 1 when known and their height above the origin of the instance
-        glm::vec4 rotationscale[ 3 ] {};
+        std::array<glm::vec4, 3> rotationscale {};
     };
     static_assert( sizeof( instance_record ) == 80, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, flags ) == 24, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, rotationscale ) == 32, "instance_record has to keep its std430 layout" );
-    enum instance_record_flags : std::uint32_t {
-        instance_visible = 1 << 0,
-        instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
-        instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
-        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
-    };
+    // the flags of an instance_record, one bit each
+    static constexpr std::uint32_t instance_visible { 1 << 0 };
+    static constexpr std::uint32_t instance_instanceable { 1 << 1 }; // false once an event gave the instance animations or a skin of its own
+    static constexpr std::uint32_t instance_lightpoints { 1 << 2 }; // the model has light points seen from afar (TModel3d::HasLightPoints())
+    static constexpr std::uint32_t instance_keep_small { 1 << 3 }; // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
     // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
     struct instance_bucket_cache {
         std::vector<instance_record> records; // copies for the instances, in the same order
@@ -467,7 +469,8 @@ public:
     struct lookup_data {
         path_sequence paths;
         traction_sequence traction;
-    } m_directories;
+    };
+    lookup_data m_directories;
     // how far the geometry of the cell is made (MakeGeometry())
     struct MadeState {
         // animation of owned items (legacy code, clean up along with track refactoring)
@@ -479,7 +482,7 @@ public:
     MadeState made;
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 };
 
 // basic scene partitioning structure, holds terrain geometry and collection of cells
@@ -496,20 +499,20 @@ public:
         on_click( TAnimModel const *Instance );
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
         wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const;
     // legacy method, updates sounds and polls event launchers within radius around specified point
     void
-        update_events( glm::dvec3 const &Location, float const Radius );
+        update_events( glm::dvec3 const &Location, float const Radius ) const;
     // legacy method, updates sounds and polls event launchers within radius around specified point
     void
-        update_sounds( glm::dvec3 const &Location, float const Radius );
+        update_sounds( glm::dvec3 const &Location, float const Radius ) const;
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        radio_stop( glm::dvec3 const &Location, float const Radius );
+        radio_stop( glm::dvec3 const &Location, float const Radius ) const;
     // sends content of the class to provided stream
     void
         serialize( std::ostream &Output ) const;
@@ -543,7 +546,7 @@ public:
         Unspill( shape_spill::Spill const &File );
     // adds provided lines to the section
     void
-        insert( lines_node Lines );
+        insert( lines_node const &Lines );
     // adds provided node to the section
     template <class Type_>
     void
@@ -697,7 +700,7 @@ public:
     // the streaming shapes made of the block read (Read; the Reason when it couldn't be) and their meshes given to their bank, unless
     // they're made. the main thread. returns: the bytes of the meshes given
     std::size_t
-        MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
+        MakeStreamedShapes( shape_blocks::SectionBlock const &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
     // the shapes of the block placed ahead of those the section has, their geometry made of the meshes of the block, or empty chunks of
     // the bank of Streamed. returns: false, the section left without them and the file of the block noted as damaged, when the block
     // couldn't be read whole or places a shape outside the section
@@ -733,7 +736,7 @@ public:
 	void
 	    create_map_geometry(const gfx::geometrybank_handle handle);
 	void
-	    get_map_active_paths(map_colored_paths &handles);
+	    get_map_active_paths(map_colored_paths &handles) const;
     // provides access to bounding area data
     bounding_area const &
         area() const {
@@ -748,7 +751,7 @@ public:
     void
         note_radius( float Radius );
 
-    const gfx::geometrybank_handle get_map_geometry() const
+    gfx::geometrybank_handle get_map_geometry() const
 	    { return m_map_geometryhandle;}
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &point);
 
@@ -838,7 +841,7 @@ public:
         RadioStop( glm::dvec3 const &Location );
     // inserts provided shape in the region
     void
-        insert( shape_node Shape, scratch_data &Scratchpad, bool const Transform );
+        insert( shape_node const &Shape, scratch_data &Scratchpad, bool const Transform );
     // inserts provided lines in the region
     void
         insert( lines_node Lines, scratch_data &Scratchpad );
@@ -1078,7 +1081,7 @@ public:
 };
 
 // global hierarchy map for scene nodes
-extern std::map<std::string, basic_node *> Hierarchy;
+extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
 } // scene
 
 //---------------------------------------------------------------------------
