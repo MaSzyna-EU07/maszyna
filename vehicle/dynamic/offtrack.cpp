@@ -76,7 +76,8 @@ void add_triangle( glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C
      || std::max( { A.z, B.z, C.z } ) < Min.y || std::min( { A.z, B.z, C.z } ) > Max.y ) {
         return;
     }
-    Out.push_back( { A, B, C } );
+    derail_motion::mesh_ground::triangle const corners { A, B, C };
+    Out.push_back( corners );
 }
 
 // the triangles of a piece of the scenery's geometry within the rectangle (x, z), as the editor gathers the ground. the

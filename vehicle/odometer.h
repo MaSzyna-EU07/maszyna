@@ -127,7 +127,7 @@ void record(store &States, std::string const &Vehicle, bool Drivercab, reading c
 //   so the cab cars at both ends of a unit share one file, the unit's odometer
 // - the shared screens in scripts/ (koliber_hasler_elektroniczny, koliber_unicontrols_tramex[_ic]), in
 //   <scripts directory>/kilometry/<name>_przebieg.txt, the whole name
-std::optional<double> read_legacy(std::istream &Input);
+std::optional<double> read_legacy(std::istream const &Input);
 std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory, std::string const &Vehicle,
                                    std::filesystem::path const &Scriptsdirectory = "scripts");
 

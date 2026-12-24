@@ -81,8 +81,8 @@ int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/Dyn
 
 bool TDynamicObject::bDynamicRemove{false}; // NOSONAR(cpp:S5421) a member of the class of the game, set by the code tested
 
-double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, // NOSONAR: signature from vehicle/DynObj.h
-                            TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName, float Load, // NOSONAR: as above
+double TDynamicObject::Init(std::string const &Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, // NOSONAR: signature from vehicle/DynObj.h
+                            TTrack *Track, double fDist, std::string DriverType, double fVel, std::string_view TrainName, float Load, // NOSONAR: as above
                             std::string const &LoadType, bool Reversed, std::string) // NOSONAR: as above
 {
 	test::note(std::format(R"(made {}: {} {} {} on {} at {} with {} at {} km/h, train "{}", {} of "{}"{})", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,

@@ -158,7 +158,7 @@ OnCommandGet(std::span<char const> const Message)
                         *order,
                         pRozkaz->fPar[0], pRozkaz->fPar[1],
                         nullptr,
-                        stopExt ); // floaty są z przodu
+                        TStopReason::stopExt ); // floaty są z przodu
                     WriteLog("AI command: " + *order);
                 }
             }
