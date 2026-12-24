@@ -928,6 +928,9 @@ TEST_CASE("a text of a run the document can't take stays in the window, and a ch
 	REQUIRE(std::string{script.Current().Text()} == before);
 	typed.Key(ImGuiKey_S, {ImGuiMod_Ctrl});
 	CHECK_FALSE(window.Changed());
+	CHECK_FALSE(window.StatusIsError());
+	// nothing is asked about a save with nothing to save: the question about the format would take what is typed next
+	REQUIRE(ImGui::GetTopMostPopupModal() == nullptr);
 	script.GoTo(before.size(), before.size());
 	typed.Frames();
 	typed.Type("event c multiple 0 none a endevent\n");

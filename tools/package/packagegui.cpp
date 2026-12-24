@@ -846,8 +846,14 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (Changed())
-		saveNewest();
+	if (false == Changed() || false == scriptDone())
+		return;
+	// what was typed is taken back: the file is as it was, and isn't written, nor its format asked about
+	if (false == Changed()) {
+		setStatus({}, false);
+		return;
+	}
+	saveNewest();
 }
 
 void Window::SaveNewest(bool const accepted) {
