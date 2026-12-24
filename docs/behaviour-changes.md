@@ -177,7 +177,7 @@ existing data.
   and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
   the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
   file of #768 goes in). Needs: nothing.
-- **A shunting AI driver goes by the nearest signal behind it** (eu07/maszyna#587, #PRNR). With two signals of the opposite
+- **A shunting AI driver goes by the nearest signal behind it** (eu07/maszyna#587, #1207). With two signals of the opposite
   direction on one track it took the one whose event comes first in the track: with the farther one at stop there, it didn't
   change direction for the nearer one at proceed and stood for good. Notices: sceneries with more than one such signal on
   a track. Needs: nothing.
