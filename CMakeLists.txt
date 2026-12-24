@@ -1747,6 +1747,11 @@ endif()
 if(ENABLE_MCC AND MSVC)
     message(STATUS "Enabling multi-processor compilation for MSVC.")
 	add_compile_options(/MP)
+	# the game and its core library are made above, where add_compile_options() doesn't reach any more.
+	# C and C++ alone: rc.exe refuses /MP
+	foreach(target ${PROJECT_NAME} eu07_core)
+		target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/MP>")
+	endforeach()
 endif()
 
 set(EU07_AVX2_TARGET OFF)
