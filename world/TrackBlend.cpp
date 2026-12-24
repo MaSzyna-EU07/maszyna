@@ -223,6 +223,23 @@ blending setup( TTrack const &Track, kind const Kind ) {
     return result;
 }
 
+joined_ballast ballast_at( TTrack const &Track, int const End ) {
+
+    if( End >= end_count( Track ) || material_of( Track, kind::ballast, End ) == null_handle ) {
+        return {};
+    }
+    auto *const other { neighbour( Track, End ) };
+    glm::dvec3 point;
+    if( glm::dvec3 inward; other == nullptr || other == &Track || false == end_frame( Track, End, point, inward ) ) {
+        return {};
+    }
+    auto const otherend { end_toward( *other, &Track, point ) };
+    if( otherend < 0 || material_of( *other, kind::ballast, otherend ) == null_handle ) {
+        return {};
+    }
+    return { other, otherend };
+}
+
 weighing::weighing( blending const *Blending ) :
     m_previous { current } {
 

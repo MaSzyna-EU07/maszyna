@@ -1062,6 +1062,7 @@ set(CORE_SOURCES
 "utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
+"world/TrackBedJoint.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
