@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <format>
 #include <span>
+#include <thread>
 
 const std::array<const char*, 15> uart_baudrates_list = {
     "300",
@@ -102,11 +103,7 @@ bool uart_input::setup_port()
     if(!port) {
         find_ports();
     }
-    if (port) {
-      sp_close(port);
-      sp_free_port(port);
-      port = nullptr;
-    }
+    close_port();
 
     last_setup = std::chrono::high_resolution_clock::now();
 
@@ -127,30 +124,33 @@ bool uart_input::setup_port()
             find_ports();
         }
         error_notified = true;
+        sp_free_port(port);
         port = nullptr;
         return false;
     }
 
-	sp_port_config *config;
+	sp_port_config *config{nullptr};
+	bool const configured{sp_new_config(&config) == SP_OK &&
+		sp_set_config_baudrate(config, status->baud) == SP_OK &&
+		sp_set_config_flowcontrol(config, SP_FLOWCONTROL_NONE) == SP_OK &&
+		sp_set_config_bits(config, 8) == SP_OK &&
+		sp_set_config_stopbits(config, 1) == SP_OK &&
+		sp_set_config_parity(config, SP_PARITY_NONE) == SP_OK &&
+		sp_set_config(port, config) == SP_OK};
+	if (config != nullptr)
+		sp_free_config(config);
 
-    if (sp_new_config(&config) != SP_OK ||
-		sp_set_config_baudrate(config, status->baud) != SP_OK ||
-		sp_set_config_flowcontrol(config, SP_FLOWCONTROL_NONE) != SP_OK ||
-		sp_set_config_bits(config, 8) != SP_OK ||
-		sp_set_config_stopbits(config, 1) != SP_OK ||
-		sp_set_config_parity(config, SP_PARITY_NONE) != SP_OK ||
-		sp_set_config(port, config) != SP_OK) {
+    if (false == configured) {
         if(!error_notified) {
             status->is_connected = false;
             ErrorLog("uart: cannot set config");
         }
         error_notified = true;
-        port = nullptr;
+        // left open it couldn't be opened again until the game is closed, not even at a speed it can do
+        close_port();
         find_ports();
         return false;
     }
-
-	sp_free_config(config);
 
     if (sp_flush(port, SP_BUF_BOTH) != SP_OK) {
         if(!error_notified) {
@@ -158,10 +158,12 @@ bool uart_input::setup_port()
             ErrorLog("uart: cannot flush");
         }
         error_notified = true;
-        port = nullptr;
+        close_port();
         find_ports();
         return false;
     }
+
+    output_stalled = false;
 
     if(error_notified || ! status->is_connected) {
         error_notified = false;
@@ -174,6 +176,22 @@ bool uart_input::setup_port()
     return true;
 }
 
+void uart_input::close_port()
+{
+    if (port == nullptr)
+        return;
+    sp_close(port);
+    sp_free_port(port);
+    port = nullptr;
+}
+
+int uart_input::write( std::span<std::uint8_t const> const Bytes )
+{
+    // ten bits a byte, with those of its start and its end. zero would be to wait for ever, and the game with it
+    auto const needed{Bytes.size() * 10 * 1000 / static_cast<std::size_t>(std::max(UartStatus.baud, 1))};
+    return static_cast<int>(sp_blocking_write(port, Bytes.data(), Bytes.size(), static_cast<unsigned int>(needed) + 250));
+}
+
 uart_input::~uart_input()
 {
   if (!port)
@@ -184,11 +202,18 @@ uart_input::~uart_input()
 	buffer[1] = 0xEF;
 	buffer[2] = 0xEF;
 	buffer[3] = 0xEF;
-	sp_blocking_write(port, (void*)buffer.data(), buffer.size(), 0);
-	sp_drain(port);
+	if (false == output_stalled && write(buffer) == static_cast<int>(buffer.size()))
+	{
+		// until the last bytes are out, but not for ever: sp_drain() alone waits as long as the device doesn't take them
+		using namespace std::chrono_literals;
+		auto const until{std::chrono::steady_clock::now() + 500ms};
+		while (sp_output_waiting(port) > 0 && std::chrono::steady_clock::now() < until)
+			std::this_thread::sleep_for(5ms);
+		if (sp_output_waiting(port) == 0)
+			sp_drain(port);
+	}
 
-    sp_close(port);
-    sp_free_port(port);
+    close_port();
 }
 
 namespace fs = std::filesystem;
@@ -204,6 +229,12 @@ uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_co
     Entry
         >> bindingpin
         >> bindingtypename;
+
+    if( auto const pincount { old_packet.size() * 8 }; bindingpin >= pincount ) {
+        // a packet has no such pin
+        WriteLog( std::format("Uart binding for input pin {} left out, the pins are 0 to {}", bindingpin, pincount - 1) );
+        return;
+    }
 
     auto const typelookup = Types.find( bindingtypename );
     if( typelookup == Types.end() ) {
@@ -298,7 +329,26 @@ float secondsBetween(std::chrono::high_resolution_clock::time_point const Since,
 // the 16 bits of a lever, in the range set for it
 double leverPosition(int const Raw, float const Min, float const Max)
 {
-	return (static_cast<float>(Raw) - Min) / (Max - Min);
+	auto const raw{static_cast<float>(Raw)};
+	auto const range{Max - Min};
+	if (false == (std::abs(range) > 0.f))
+	{
+		// no range set for it (uarttune): at one end or the other, not a number divided by zero
+		return raw > Min ? 1.0 : 0.0;
+	}
+	return (raw - Min) / range;
+}
+
+// the reading of a meter which shows Units at the Max: from none to all of them, and no more than the 16 bits sent
+std::uint16_t meterReading(float const Value, float const Max, float const Units)
+{
+	auto const reading{Value / Max * Units};
+	if (false == (reading > 0.f))
+	{
+		// below the scale, or no number at all, with none set for it (uarttune)
+		return 0;
+	}
+	return static_cast<std::uint16_t>(std::clamp(reading, 0.f, std::clamp(Units, 0.f, 65535.f)));
 }
 
 int joined(std::uint8_t const Low, std::uint8_t const High)
@@ -322,12 +372,7 @@ void uart_input::poll()
 
 	if (!status->enabled)
 	{
-		if (port)
-		{
-			sp_close(port);
-			sp_free_port(port);
-			port = nullptr;
-		}
+		close_port();
 		status->is_connected = false;
 		return;
 	}
@@ -361,7 +406,7 @@ void uart_input::poll()
 		return;
 	}
 
-	if (!data_pending && sp_output_waiting(port) == 0)
+	if (!data_pending && !output_stalled && sp_output_waiting(port) == 0)
 	{
 		sendState(*t);
 	}
@@ -436,10 +481,17 @@ void uart_input::synchronize()
 	unsigned char sc = 0;
 	while (sync_fail < 60)
 	{
-		if (sp_blocking_read(port, &sc, 1, 10) < 0)
+		auto const count{static_cast<int>(sp_blocking_read(port, &sc, 1, 10))};
+		if (count < 0)
 		{
 			setup_port();
 			return;
+		}
+		if (count == 0)
+		{
+			// no byte came in the time: the one before isn't to be counted again
+			sync_fail++;
+			continue;
 		}
 		if (conf.debug)
 			WriteLog(std::format("uart: read byte: {}", (int)sc));
@@ -484,6 +536,12 @@ void uart_input::postPins(std::array<std::uint8_t, 16> const &Packet) const
 		auto const action{type != input_type_t::impulse || state ? GLFW_PRESS : GLFW_RELEASE};
 		auto const command{type != input_type_t::toggle || state ? command1 : command2};
 
+		if (command == user_command::none)
+		{
+			// none given in the binding, or an unknown one
+			continue;
+		}
+
 		// TODO: pass correct entity id once the missing systems are in place
 		relay.post(command, 0, 0, action, 0);
 	}
@@ -503,7 +561,7 @@ void uart_input::postLevers(std::array<std::uint8_t, 16> const &Packet) const
 	}
 	else if (conf.mainenable)
 	{
-		auto const desiredpercent{Packet[6] * 0.01};
+		auto const desiredpercent{std::min(Packet[6] * 0.01, 1.0)};
 		post(mastercontrollerset, desiredpercent > 0.01 ? 1 + (simulation::Train->Occupied()->MainCtrlPosNo - 1) * desiredpercent : Packet[6]);
 		simulation::Train->Occupied()->SetEimicAnalog(desiredpercent);
 	}
@@ -541,17 +599,17 @@ void uart_input::sendState(TTrain const &Train)
 	auto const trainstate = Train.get_state();
 
 	SYSTEMTIME const time = simulation::Time.data();
-	uint16_t const tacho = Global.iPause ? 0 : static_cast<uint16_t>(trainstate.velocity * conf.tachoscale);
-	auto tank_press = (uint16_t)std::min(conf.tankuart, trainstate.reservoir_pressure * 0.1f / conf.tankmax * conf.tankuart);
-	auto pipe_press = (uint16_t)std::min(conf.pipeuart, trainstate.pipe_pressure * 0.1f / conf.pipemax * conf.pipeuart);
-	auto brake_press = (uint16_t)std::min(conf.brakeuart, trainstate.brake_pressure * 0.1f / conf.brakemax * conf.brakeuart);
-	auto pantograph_press = (uint16_t)std::min(conf.pantographuart, trainstate.pantograph_pressure * 0.1f / conf.pantographmax * conf.pantographuart );
-	auto hv_voltage = (uint16_t)std::min(conf.hvuart, trainstate.hv_voltage / conf.hvmax * conf.hvuart);
-	auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
-	auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
-	auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
+	uint16_t const tacho = Global.iPause ? 0 : static_cast<uint16_t>(std::clamp(trainstate.velocity * conf.tachoscale, 0.f, 65535.f));
+	auto tank_press = meterReading(trainstate.reservoir_pressure * 0.1f, conf.tankmax, conf.tankuart);
+	auto pipe_press = meterReading(trainstate.pipe_pressure * 0.1f, conf.pipemax, conf.pipeuart);
+	auto brake_press = meterReading(trainstate.brake_pressure * 0.1f, conf.brakemax, conf.brakeuart);
+	auto pantograph_press = meterReading(trainstate.pantograph_pressure * 0.1f, conf.pantographmax, conf.pantographuart);
+	auto hv_voltage = meterReading(trainstate.hv_voltage, conf.hvmax, conf.hvuart);
+	auto current1 = meterReading(trainstate.hv_current[0], conf.currentmax, conf.currentuart);
+	auto current2 = meterReading(trainstate.hv_current[1], conf.currentmax, conf.currentuart);
+	auto current3 = meterReading(trainstate.hv_current[2], conf.currentmax, conf.currentuart);
 	auto odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
-	auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
+	auto lv_voltage = meterReading(trainstate.lv_voltage, conf.lvmax, conf.lvuart);
 	if( trainstate.cab > 0 ) {
 		// NOTE: moving from a cab to engine room doesn't change cab indicator
 		m_trainstatecab = trainstate.cab - 1;
@@ -641,9 +699,18 @@ void uart_input::sendState(TTrain const &Train)
 		WriteLog("uart: tx: " + hexText(buffer));
 	}
 
-	if (sp_blocking_write(port, buffer.data(), buffer.size(), 0) < 0)
+	auto const sent{write(buffer)};
+	if (sent < 0)
 	{
 		setup_port();
+		return;
+	}
+	if (sent < static_cast<int>(buffer.size()))
+	{
+		// what it does is still taken, but each state sent would hold the game up again
+		ErrorLog("uart: '" + UartStatus.port_name + "' doesn't take the state of the train, none is sent until it's connected again");
+		output_stalled = true;
+		sp_flush(port, SP_BUF_OUTPUT);
 		return;
 	}
 	UartStatus.packets_sent++;

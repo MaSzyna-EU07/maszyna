@@ -5,6 +5,7 @@
 #include "utilities/stringhash.h"
 #include "utilities/uartconfig.h"
 #include <array>
+#include <span>
 #include <unordered_map>
 class cParser;
 class TTrain;
@@ -63,6 +64,9 @@ private:
     // takes the binding from the entry, if it holds one
     void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
+    void close_port();
+    // writes the bytes, waiting no longer than they take at the speed of the port and a while more. returns: how many went, or a negative sp_return
+    int write( std::span<std::uint8_t const> Bytes );
     void find_ports();
     // the parts of poll()
     void applySelection( uart_status &Status );
@@ -83,6 +87,7 @@ private:
     conf_t conf;
 	bool data_pending = false;
     bool error_notified = false;
+    bool output_stalled = false; // the device didn't take what was sent to it: nothing more is sent until the port is set up again
     std::uint8_t m_trainstatecab { 0 }; // helper, keeps track of last active cab. 0: front cab, 1: rear cab
 };
 
