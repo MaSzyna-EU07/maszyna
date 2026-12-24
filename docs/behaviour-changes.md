@@ -78,6 +78,9 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
+- **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over**, and `errors.txt` tells of it. The first number is
+  the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake in the
+  entry. Needs: nothing.
 
 ## AI
 
