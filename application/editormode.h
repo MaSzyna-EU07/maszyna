@@ -2779,6 +2779,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void insert_curved_switch(int const Direction, int const Side);
 	// a crossover between two tracks running side by side along a curve (editormodeconnectioncurve.cpp)
 	struct curve_mapping;
+	class CurvedCrossover;
 	// Beyond: the straights past the ends of the curve go with it up to that far, and a straight track that near the curve is taken
 	// as its part
 	static bool curve_of(TTrack &Track, editor_track::straight_tolerance const &Tolerance, double const Gauge, std::vector<curve_sample> &Frame, std::vector<TTrack *> &Tracks, double const Beyond = 0.0);
@@ -3060,6 +3061,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the list of the switch tool built again with the own templates, keeping the armed one or arming the one whose label starts with Arm
 	void switch_templates_refresh(std::string const &Arm = {});
 	void render_switch_designer();
+	// the parts of its window: the list of the templates and the points clicked, the template chosen; the ones which edit a template tell
+	// whether they changed it, Pointing: the value of it under the mouse
+	void renderTemplateList();
+	void renderTemplateClicking();
+	void renderTemplateEditor();
+	bool copyCatalogueTemplate(switch_design::design const &Entry);
+	bool renderQuickTemplate(switch_design::design &Entry, int &Pointing);
+	bool renderStraightBlade(switch_design::design &Entry);
+	bool renderTemplateMore(switch_design::design &Entry, bool const Editable, int &Pointing);
+	void renderTemplateDrawing(switch_design::design const &Entry);
+	void renderTemplateKeeping();
+	void renderTemplatePlacing(switch_design::design const &Entry, bool const Editable);
+	bool saveOwnTemplates();
 	void switch_designer_click(glm::dvec3 const &Point);
 	void switch_designer_measure();
 	void switch_designer_finish();
