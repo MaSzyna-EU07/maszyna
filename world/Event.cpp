@@ -1846,7 +1846,12 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
     { // animacja z pliku VMD
         {
             m_animationfilename = token;
-            std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
+            // the name comes from the data: a path leading out of the folder of the simulator isn't opened, and reads as empty
+            std::ifstream file;
+            if( true == DataPathAllowed( paths::models + m_animationfilename ) ) {
+                file.open( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate );
+            }
+            file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
             // animation data and its size, previously held in params 8 and 7

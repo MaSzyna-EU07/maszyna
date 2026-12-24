@@ -4510,6 +4510,10 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 
     replace_slashes( File );
     erase_extension( File );
+    // the name comes from the data: a terrain file leading out of the folder of the simulator isn't read
+    if( false == DataPathAllowed( Global.asCurrentSceneryPath, File ) ) {
+        return;
+    }
     // the parser gives the name in lowercase, the files may be named in another case; the binary file is made next to the text
     File = FileStemOnDisk( Global.asCurrentSceneryPath, File, { ".txtf", ".btf" } );
     if( std::ranges::find( binary.terrain_textfiles, File ) != binary.terrain_textfiles.end() ) {

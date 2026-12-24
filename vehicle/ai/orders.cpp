@@ -190,7 +190,7 @@ void TController::startTimetable( std::string &newCommand ) {
     m_lastannouncement = announcement_t::idle;
     drivingFlags.primary = true; // skoro dostał rozkład, to jest teraz głównym
     if( auto lookup =
-        FileExists(
+        DataFileExists(
             { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
             { ".ogg", ".flac", ".wav" } ); false == lookup.first.empty() ) {
         //  wczytanie dźwięku odjazdu podawanego bezpośrenido
@@ -200,7 +200,7 @@ void TController::startTimetable( std::string &newCommand ) {
     else {
         newCommand += "radio";
         lookup =
-            FileExists(
+            DataFileExists(
                 { Global.asCurrentSceneryPath + newCommand, paths::sounds + newCommand },
                 { ".ogg", ".flac", ".wav" } );
         if( false == lookup.first.empty() ) {

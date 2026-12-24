@@ -78,6 +78,13 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
+- **A name of the data doesn't lead out of the folder of the game** (#1144). A model, texture, material, sound, include,
+  terrain file or animation is looked for only by a relative path which stays in the folder of the game: `..` which stays
+  inside works as before (`models/../dynamic/...`), a drive letter, a network share or a step up above the folder of the
+  game is a missing file, with a line in the log (`Bad file: "..." leads outside of the folder of the simulator`). The
+  `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
+  sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
+  folder of the game.
 - **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
   test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
   once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
