@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scripting/lua.h"
+#include "utilities/Globals.h"
 #include "world/Event.h"
 #include "utilities/Logs.h"
 #include "world/MemCell.h"

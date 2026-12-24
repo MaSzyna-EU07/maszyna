@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -59,6 +58,12 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	{
 		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
 		scndCtrlPosNo = MotorParametersArraySize;
+	}
+	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
+	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
+	{
+		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
+		MainCtrlPosNo = last;
 	}
 
 	CompleteDieselElectricDefinition();

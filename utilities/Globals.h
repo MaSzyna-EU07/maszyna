@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "vehicle/Camera.h"
-#include "utilities/Float3d.h"
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
@@ -22,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #ifdef WITH_UART
-#include "utilities/uart.h"
+#include "utilities/uartconfig.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -32,6 +31,17 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a viewport besides the main one (extra_viewports), named by the renderers
+struct extraviewport_config {
+	std::string monitor;
+
+	int width;
+	int height;
+	float draw_range;
+
+    viewport_proj_config projection;
 };
 
 struct global_settings {
@@ -536,7 +546,7 @@ struct global_settings {
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
     int iPoKeysPWM[ 7 ] = { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
-    uart_input::conf_t uart_conf;
+    uart_config uart_conf;
     std::map<std::string, bool *> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
@@ -808,6 +818,9 @@ struct global_settings {
     // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
     // the world, on the tops and the windward sides); false: none, as before
     bool gfx_catenary_snow = false;
+    // gfx.catenary.far_supports: the poles, gantries and beams of the catenary whose models have phases of detail change them twice as
+    // far, and the last one is seen to 2000 m rather than 500 m. off by default: the existing sceneries look and run as they did
+    bool gfx_catenary_far_supports = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
@@ -1127,15 +1140,6 @@ struct global_settings {
 	std::string exec_on_exit;
     std::string prepend_scn;
 
-	struct extraviewport_config {
-		std::string monitor;
-
-		int width;
-		int height;
-		float draw_range;
-
-        viewport_proj_config projection;
-	};
 	std::vector<extraviewport_config> extra_viewports;
 
 	struct pythonviewport_config {
