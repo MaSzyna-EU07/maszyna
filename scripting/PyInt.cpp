@@ -530,7 +530,10 @@ auto python_taskqueue::init() -> bool
 	stringiomodule = PyImport_ImportModule("io");
 	stringioclassname = stringiomodule != nullptr ? PyObject_GetAttrString(stringiomodule, "StringIO") : nullptr;
 	stringioobject = stringioclassname != nullptr ? PyObject_CallObject(stringioclassname, nullptr) : nullptr;
-	m_stderr = {(stringioobject == nullptr ? nullptr : PySys_SetObject("stderr", stringioobject) != 0 ? nullptr : stringioobject)};
+	if (stringioobject != nullptr && PySys_SetObject("stderr", stringioobject) == 0)
+		m_stderr = stringioobject;
+	else
+		m_stderr = nullptr;
 
 	if (false == run_file("abstractscreenrenderer"))
 	{
