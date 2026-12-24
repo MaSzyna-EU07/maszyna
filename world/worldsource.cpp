@@ -2367,6 +2367,23 @@ std::string binaryRegionRuns(std::string &content, std::map<std::size_t, marked_
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
+// a piece of a run of a region file of the binary form: a text (0), an instance record (1, or world_source_prefab::
+// typed_instance_piece with typed values) or a record (world_source_record::record_piece). the one place which knows the kinds, for the
+// load and for the editors alike; the reason why it can't be read otherwise
+std::string readRegionPiece(world_source_binary::FieldReader &fields, world_source_record::Piece &piece) {
+	auto const kind{fields.U8()};
+	if (kind == 0) {
+		piece.text = fields.Text();
+		return {};
+	}
+	if (kind == world_source_record::record_piece)
+		return read_statement_record(fields, piece.record.emplace());
+	auto const typed{kind == world_source_prefab::typed_instance_piece};
+	if ((kind != 1 && false == typed) || false == world_source_prefab::Read(fields, piece.instance.emplace(), typed))
+		return "its fields are broken";
+	return {};
+}
+
 // the runs of a region file of version 6 or 7 of the binary form, its fields in Content: each run its text with the directives of its
 // instance records given back, byte for byte, the definitions of the records noted for the parser (world_source_prefab::Note()), and
 // the statements of its records (version 7) made again of their fields (world_source_record::Statement()).
@@ -2387,24 +2404,18 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 			run.index = static_cast<std::size_t>(fields.U64());
 			run.layer = fields.Text();
 			for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
-				auto const kind{fields.U8()};
-				if (kind == 0) {
-					run.text += fields.Text();
-					continue;
-				}
-				if (kind == world_source_record::record_piece) {
+				world_source_record::Piece piece;
+				if (auto failure{readRegionPiece(fields, piece)}; false == failure.empty())
+					return failure;
+				if (piece.record.has_value())
 					// a record of version 7: its statement made again of its fields
-					world_source_record::Record record;
-					if (auto failure{read_statement_record(fields, record)}; false == failure.empty())
-						return failure;
-					run.text += world_source_record::Statement(record);
-					continue;
+					run.text += world_source_record::Statement(*piece.record);
+				else if (piece.instance.has_value()) {
+					world_source_prefab::Note(piece.instance->file, piece.instance->definition);
+					run.text += world_source_prefab::Directive(*piece.instance);
 				}
-				world_source_prefab::Instance instance;
-				if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(fields, instance, kind == world_source_prefab::typed_instance_piece))
-					return "its fields are broken";
-				world_source_prefab::Note(instance.file, instance.definition);
-				run.text += world_source_prefab::Directive(instance);
+				else
+					run.text += piece.text;
 			}
 			read.push_back(std::move(run));
 		}
@@ -2856,26 +2867,6 @@ std::string ReadPackageFile(std::string_view const bytes, PackageFile &result) {
 	return {};
 }
 
-namespace {
-
-// a piece read from the fields, its bytes noted; the reason why it can't be read otherwise
-std::string readPiece(world_source_binary::FieldReader &fields, StoredPiece &stored) {
-	stored.begin = fields.Position();
-	auto const kind{fields.U8()};
-	if (kind == 0)
-		stored.piece.text = fields.Text();
-	else if (kind == world_source_record::record_piece) {
-		if (auto failure{world_source_record::Read(fields, stored.piece.record.emplace())}; false == failure.empty())
-			return failure;
-	}
-	else if (kind != 1 || false == world_source_prefab::Read(fields, stored.piece.instance.emplace()))
-		return "its fields are broken";
-	stored.end = fields.Position();
-	return {};
-}
-
-} // namespace
-
 std::string ReadStoredRegion(std::string_view const bytes, StoredRegion &result) {
 	std::uint32_t version{0};
 	result.packedSize = bytes.size();
@@ -2898,8 +2889,11 @@ std::string ReadStoredRegion(std::string_view const bytes, StoredRegion &result)
 			continue;
 		}
 		for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
-			if (auto failure{readPiece(fields, run.pieces.emplace_back())}; false == failure.empty())
+			auto &stored{run.pieces.emplace_back()};
+			stored.begin = fields.Position();
+			if (auto failure{readRegionPiece(fields, stored.piece)}; false == failure.empty())
 				return failure;
+			stored.end = fields.Position();
 		}
 	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
