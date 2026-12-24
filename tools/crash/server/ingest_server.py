@@ -141,6 +141,53 @@ def read_note(path: Path) -> dict | None:
     return data if isinstance(data, dict) and isinstance(data.get("crash_id"), str) and UUID.match(data["crash_id"]) else None
 
 
+# what a damaged entry raises as it unpacks: a bad deflate stream, a bad checksum, a method zipfile can't read
+DAMAGED = (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError)
+
+
+def package_entries(archive: zipfile.ZipFile, limits: Limits) -> set[str]:
+    """The names of the entries of a package, once they are the ones a package has and none is too large."""
+    names = {}
+    unpacked = 0
+    for info in archive.infolist():
+        if info.filename not in PACKAGE_NAMES or info.is_dir():
+            raise PackageError("an unexpected entry in the package")
+        names[info.filename] = info
+        unpacked += info.file_size
+    if unpacked > limits.max_unpacked:
+        raise PackageError("unpacks too large")
+    if REPORT_JSON not in names:
+        raise PackageError("no report.json")
+    if names[REPORT_JSON].file_size > limits.max_report:
+        raise PackageError("report.json too large")
+    return set(names)
+
+
+def package_report(archive: zipfile.ZipFile, crash_id: str) -> dict:
+    """The report.json of a package, once it is a report of the crash."""
+    try:
+        report = json.loads(archive.read(REPORT_JSON).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise PackageError("report.json is no JSON") from error
+    except DAMAGED as error:
+        raise PackageError("a damaged entry") from error
+    if not isinstance(report, dict) or not str(report.get("schema", "")).startswith("eu07.crash/"):
+        raise PackageError("report.json is no eu07.crash report")
+    if report.get("crash_id") != crash_id:
+        raise PackageError("report.json names another crash")
+    return report
+
+
+def check_dump(archive: zipfile.ZipFile) -> None:
+    try:
+        with archive.open(UPLOAD_DUMP) as dump:
+            signature = dump.read(4)
+    except DAMAGED as error:
+        raise PackageError("a damaged entry") from error
+    if signature != b"MDMP":
+        raise PackageError("crash.upload.dmp is no minidump")
+
+
 def check_package(body: bytes, crash_id: str, limits: Limits) -> dict:
     """The report.json of a package, once the package passes; PackageError says why it doesn't."""
     try:
@@ -148,39 +195,10 @@ def check_package(body: bytes, crash_id: str, limits: Limits) -> dict:
     except zipfile.BadZipFile as error:
         raise PackageError("not a zip") from error
     with archive:
-        names = {}
-        unpacked = 0
-        for info in archive.infolist():
-            if info.filename not in PACKAGE_NAMES or info.is_dir():
-                raise PackageError("an unexpected entry in the package")
-            names[info.filename] = info
-            unpacked += info.file_size
-        if unpacked > limits.max_unpacked:
-            raise PackageError("unpacks too large")
-        if REPORT_JSON not in names:
-            raise PackageError("no report.json")
-        if names[REPORT_JSON].file_size > limits.max_report:
-            raise PackageError("report.json too large")
-        # what a damaged entry raises as it unpacks: a bad deflate stream, a bad checksum, a method zipfile can't read
-        damaged = (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError)
-        try:
-            report = json.loads(archive.read(REPORT_JSON).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            raise PackageError("report.json is no JSON") from error
-        except damaged as error:
-            raise PackageError("a damaged entry") from error
-        if not isinstance(report, dict) or not str(report.get("schema", "")).startswith("eu07.crash/"):
-            raise PackageError("report.json is no eu07.crash report")
-        if report.get("crash_id") != crash_id:
-            raise PackageError("report.json names another crash")
+        names = package_entries(archive, limits)
+        report = package_report(archive, crash_id)
         if UPLOAD_DUMP in names:
-            try:
-                with archive.open(UPLOAD_DUMP) as dump:
-                    signature = dump.read(4)
-            except damaged as error:
-                raise PackageError("a damaged entry") from error
-            if signature != b"MDMP":
-                raise PackageError("crash.upload.dmp is no minidump")
+            check_dump(archive)
         return report
 
 
@@ -253,6 +271,29 @@ class Store:
                     notes.append(data)
         return sorted(notes, key=lambda data: data.get("received_unix", 0))
 
+    def _remove_report(self, note: Path, data: dict) -> None:
+        """The package of the note, the note, and its entry of the index."""
+        note.with_name(f"{data['crash_id']}.zip").unlink(missing_ok=True)
+        note.unlink()
+        # a note written before the short id was checked may name any path
+        short_id = valid_short_id(data.get("short_id"))
+        index = self.root / "index" / short_id if short_id else None
+        if index and index.is_file() and index.read_text(encoding="ascii").strip() == data["crash_id"]:
+            # only the entry of this report: a short id another report kept stays with it
+            index.unlink()
+
+    @staticmethod
+    def _remove_stale_parts(month: Path) -> None:
+        """What an upload cut off by a crash of the server left."""
+        for part in month.glob("*.part"):
+            try:
+                stale = part.stat().st_mtime < time.time() - 3600
+            except FileNotFoundError:
+                # put in its place by an upload since the listing: nothing left over
+                continue
+            if stale:
+                part.unlink(missing_ok=True)
+
     def remove_older_than(self, days: int) -> int:
         """The retention: packages received more than days ago go, with their notes and index entries."""
         limit = time.time() - days * 86400
@@ -263,24 +304,9 @@ class Store:
                 data = read_note(note)
                 if data is None or data.get("received_unix", 0) >= limit:
                     continue
-                (month / f"{data['crash_id']}.zip").unlink(missing_ok=True)
-                note.unlink()
-                # a note written before the short id was checked may name any path
-                short_id = valid_short_id(data.get("short_id"))
-                index = self.root / "index" / short_id if short_id else None
-                if index and index.is_file() and index.read_text(encoding="ascii").strip() == data["crash_id"]:
-                    # only the entry of this report: a short id another report kept stays with it
-                    index.unlink()
+                self._remove_report(note, data)
                 removed += 1
-            # what an upload cut off by a crash of the server left
-            for part in month.glob("*.part"):
-                try:
-                    stale = part.stat().st_mtime < time.time() - 3600
-                except FileNotFoundError:
-                    # put in its place by an upload since the listing: nothing left over
-                    continue
-                if stale:
-                    part.unlink(missing_ok=True)
+            self._remove_stale_parts(month)
         return removed
 
     def file_path(self, area: str, relative: str) -> Path:
