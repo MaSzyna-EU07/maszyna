@@ -257,6 +257,10 @@ aren't in the repository, as the file isn't in the game's data):
   The heavier ones stay under 33 km/h on the full field (31.4 km/h with five wagons of 40 t, 21.8 with ten). Before the
   `speedKept` of the button's steps the train of three wagons went back to 11 without the press and repeated that every
   27 s, some fifty times in the climb;
+- the AI up 20, 22 and 24 per mille (the line of `td_upgrade_long.scn` with its rise scaled, coal wagons of 0 to 40 t): in
+  eight of the trains (2 to 4 wagons) PB picked up once, at about 28 to 29 km/h, after a press at about 31.5 km/h, and the
+  AI did not shunt again in that climb; in the lighter ones the field stayed shunted, the heavier never got to the speed of
+  the press. No train repeated the shunting, and every one got up the gradient.
 - stopping at a signal and at a platform it does as with the game's file, within 3 m (140 against 139 m to the signal
   from 11 km/h, 1401 m both to the platform of td.scn); the two checks of those cases it fails, the game's file fails too;
 - the data as it is, this branch against its base (staging f0097f684): the 8 cases of the repository with an SM42 or an
