@@ -780,7 +780,7 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 		view.SelectTemplate(document, "cell.inc");
 		auto *const edited{view.EditedBody()};
 		REQUIRE(edited != nullptr);
-		auto &body{*edited};
+		auto &body{*edited}; // NOSONAR: REQUIRE above ends the case where it is null
 		body.parameters.front().fallback = typed;
 		body.parameters.front().name = typed;
 		auto const status{view.SaveDefinition(document)};
