@@ -62,8 +62,8 @@ int activation_key( std::string const &Token ) {
     }
     // this launcher may be activated by radio message
     std::map<std::string, int, std::less<>> const messages {
-        { "radio_call1", radio_message::call1 },
-        { "radio_call3", radio_message::call3 }
+        { "radio_call1", static_cast<int>( radio_message::call1 ) },
+        { "radio_call3", static_cast<int>( radio_message::call3 ) }
     };
     auto const lookup = messages.find( Token );
     return lookup != messages.end() ? lookup->second :
@@ -76,8 +76,8 @@ int activation_key( std::string const &Token ) {
 std::string activation_key_token( int const Key ) {
 
     if( Key == 0 ) { return "none"; }
-    if( Key == radio_message::call1 ) { return "radio_call1"; }
-    if( Key == radio_message::call3 ) { return "radio_call3"; }
+    if( Key == static_cast<int>( radio_message::call1 ) ) { return "radio_call1"; }
+    if( Key == static_cast<int>( radio_message::call3 ) ) { return "radio_call3"; }
     if( Key < 0 ) { return std::to_string( Key ); }
 
     auto const key { Key & 0xff };
@@ -170,12 +170,8 @@ void TEventLauncher::set_activation_time() {
         }
 
         WriteLog(
-            "EventLauncher at "
-            + std::to_string( iHour ) + ":"
-            + ( iMinute < 10 ? "0" : "" ) + std::to_string( iMinute )
-            + " (" + asEvent1Name
-            + ( asEvent2Name != "none" ? " / " + asEvent2Name : "" )
-            + ")" ); // wyświetlenie czasu
+            std::format( "EventLauncher at {}:{:02} ({}{})", iHour, iMinute, asEvent1Name,
+                asEvent2Name != "none" ? " / " + asEvent2Name : std::string {} ) ); // wyświetlenie czasu
     }
 }
 
@@ -187,7 +183,7 @@ bool TEventLauncher::check_activation_key() const {
 
 	bool result = Console::Pressed(key);
 
-	auto modifier = static_cast<char>(iKey >> 8);
+	auto const modifier = iKey >> 8;
 	if (modifier & GLFW_MOD_SHIFT)
 		result &= Global.shiftState;
 	if (modifier & GLFW_MOD_CONTROL)

@@ -646,12 +646,12 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 		std::scoped_lock const lock{m_storedLock};
 		stored = m_stored;
 	}
-	for (auto const &name : stored) {
+	for (auto const &storedName : stored) {
 		// as the load read it (read_stored_file()): a template a record named from its definition, the rest from its stored file
-		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + name, [](std::string const &path) { return FileOnDisk(path); }, bytes)
-		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
-			return std::format(R"(the stored file of "{}" can't be read)", name);
-		if (auto const failure{exportText(target, relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
+		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + storedName, [](std::string const &path) { return FileOnDisk(path); }, bytes)
+		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + storedName)), bytes))
+			return std::format(R"(the stored file of "{}" can't be read)", storedName);
+		if (auto const failure{exportText(target, relative(m_sceneryFolder, storedName), bytes)}; false == failure.empty())
 			return failure;
 		++files;
 	}

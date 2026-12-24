@@ -805,7 +805,7 @@ void TController::ordersInitTimetableStops() {
     Mtable::TMTableLine const *t;
     for (int i = 0; i <= TrainParams.StationCount; ++i)
     {
-        t = TrainParams.TimeTable + i;
+        t = TrainParams.TimeTable.data() + i;
         if (DebugModeFlag) {
             // normalnie nie ma po co tego wypisywa?
             WriteLog( std::format( "{} {}:{:f}, {}:{:f} {}", t->StationName, t->Ah, t->Am, t->Dh, t->Dm, t->StationWare ) );

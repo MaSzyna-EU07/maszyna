@@ -282,7 +282,7 @@ std::string TController::NextStop() const
     // dodać godzinę odjazdu
     // the name the way the timetable spells it, in utf-8 as the user interface takes it
     auto nextstop{ TrainParams.station_caption( asNextStop ) };
-    auto const *t{ TrainParams.TimeTable + TrainParams.StationIndex };
+    auto const *t{ TrainParams.TimeTable.data() + TrainParams.StationIndex };
     if( t->Ah >= 0 ) {
         // przyjazd
         nextstop += std::format( "  przyj.{}:{}", t->Ah, to_minutes_str( t->Am, true, 3 ) );

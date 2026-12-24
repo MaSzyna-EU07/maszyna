@@ -123,31 +123,29 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
 {
     bool OK;
     OK = false;
-    if (StationIndex <= StationCount) // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
-    {
-        if (NewName == NextStationName) // jeśli dojechane do następnego
-        { // Ra: wywołanie może być powtarzane, jak stoi na W4
-            if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
-                Direction = -1;
-            else
-                Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
-            // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
-            LastStationLatency =
-                CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
-            // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
-            // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
-            if (StationIndex < StationCount) {
-                // jeśli nie ostatnia stacja
-                NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
-                // Ra: nowa prędkość rozkładowa na kolejnym odcinku
-                TTVmax = TimeTable[StationIndex + 1].vmax;
-            }
-            else {
-                // gdy ostatnia stacja, nie ma następnej stacji
-                NextStationName = "";
-            }
-            OK = true;
+    if (StationIndex <= StationCount // Ra: "<=", bo ostatni przystanek jest traktowany wyjątkowo
+        && NewName == NextStationName) // jeśli dojechane do następnego
+    { // Ra: wywołanie może być powtarzane, jak stoi na W4
+        if (TimeTable[StationIndex + 1].km - TimeTable[StationIndex].km < 0) // to jest bez sensu
+            Direction = -1;
+        else
+            Direction = 1; // prowizorka bo moze byc zmiana kilometrazu
+        // ustalenie, czy opóźniony (porównanie z czasem odjazdu)
+        LastStationLatency =
+            CompareTime(hh, mm, TimeTable[StationIndex].Dh, TimeTable[StationIndex].Dm);
+        // inc(StationIndex); //przejście do następnej pozycji StationIndex<=StationCount
+        // Ra: "<", bo dodaje 1 przy przejściu do następnej stacji
+        if (StationIndex < StationCount) {
+            // jeśli nie ostatnia stacja
+            NextStationName = TimeTable[StationIndex + 1].StationName; // zapamiętanie nazwy
+            // Ra: nowa prędkość rozkładowa na kolejnym odcinku
+            TTVmax = TimeTable[StationIndex + 1].vmax;
         }
+        else {
+            // gdy ostatnia stacja, nie ma następnej stacji
+            NextStationName = "";
+        }
+        OK = true;
     }
     return OK; /*czy jest nastepna stacja*/
 }
@@ -484,7 +482,7 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
     if( StationCount > 0 ) {
         // timetable stations data, if there's any
         for( auto stationidx = 1; stationidx <= StationCount; ++stationidx ) {
-            auto const stationlabel { "train_station" + std::to_string( stationidx ) + "_" };
+            auto const stationlabel { std::format( "train_station{}_", stationidx ) };
             auto const &timetableline { TimeTable[ stationidx ] };
             Output->insert( stationlabel + "name", Bezogonkow( timetableline.StationName ) );
             Output->insert( stationlabel + "fclt", Bezogonkow( timetableline.StationWare ) );
