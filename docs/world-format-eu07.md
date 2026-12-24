@@ -2044,7 +2044,7 @@ of such a statement keeps it text, as there is no line end to move it to.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
+  before. The editor's save always writes the records (`StoredRecords::newest`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
