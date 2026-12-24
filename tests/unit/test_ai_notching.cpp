@@ -99,3 +99,28 @@ TEST_CASE("ai notching: time going back, as after a snapshot is loaded, starts t
 	CHECK(ammeter.rate() == doctest::Approx(0.0));
 	CHECK(ammeter.advice() == step::up);
 }
+
+// the overspeed relay on the excitation of the SM31 (OverspeedExcitationOff=80)
+
+TEST_CASE("ai notching: a vehicle without an overspeed relay on its excitation is notched up at any speed") {
+	CHECK(ai_notching::by_speed(79.9, 0.0, 0.0) == step::up);
+	CHECK(ai_notching::by_speed(120.0, 0.5, 0.0) == step::up);
+}
+
+TEST_CASE("ai notching: at a steady speed the controller is held from 1.5 km/h under the relay and taken back from 0.5") {
+	CHECK(ai_notching::by_speed(78.0, 0.0, 80.0) == step::up);
+	CHECK(ai_notching::by_speed(78.5, 0.0, 80.0) == step::hold);
+	CHECK(ai_notching::by_speed(79.4, 0.0, 80.0) == step::hold);
+	CHECK(ai_notching::by_speed(79.5, 0.0, 80.0) == step::down);
+	CHECK(ai_notching::by_speed(80.5, 0.0, 80.0) == step::down);
+}
+
+TEST_CASE("ai notching: speeding up, the speed is read 5 s ahead") {
+	// 0.2 m/s2 is 3.6 km/h in 5 s
+	CHECK(ai_notching::by_speed(74.0, 0.2, 80.0) == step::up);
+	CHECK(ai_notching::by_speed(75.0, 0.2, 80.0) == step::hold);
+	CHECK(ai_notching::by_speed(76.0, 0.2, 80.0) == step::down);
+	// slowing down, the speed there is counts
+	CHECK(ai_notching::by_speed(78.0, -0.3, 80.0) == step::up);
+	CHECK(ai_notching::by_speed(79.6, -0.3, 80.0) == step::down);
+}

@@ -24,8 +24,10 @@
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 // eu07-package (tools/package): the files of the source of the world format shown, unpacked to the text form and packed back to the
 // same bytes, their runs edited and saved through the game's writer with the untouched files left as they were, and the edits that
@@ -590,6 +592,33 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	CHECK(failure.find("as they were before the save") != std::string::npos);
 	fs::remove_all(blocker);
 	CHECK(filesOf(folder) == before);
+}
+
+TEST_CASE("a terrain file stored with records is edited and saved as records again") {
+	Scratch scratch{"terrain"};
+	auto const stored{scratch.path / "files" / "a.txtf.eu07"};
+	std::string const terrain{"// Object1\nnode 1000 0 none triangles grass\n0 0 0 0 1 0 0 0 end\n1 0 0 0 1 0 1 0 end\n0 0 1 0 1 0 0 1\nendtri\n"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	REQUIRE(world_source::StoreFile(stored.string(), "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(stored) == "");
+	CHECK(document.ReadOnly().empty());
+	auto edited{document.NodeText(document.Nodes()[1])};
+	edited.replace(edited.find("grass"), 5, "sand");
+	REQUIRE(document.Edit(document.Nodes()[1], edited) == "");
+	REQUIRE(document.Save() == "");
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::record_version);
+	std::string name;
+	std::string bytes;
+	auto records{world_source::StoredRecords::none};
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes, &records) == "");
+	CHECK(records == world_source::StoredRecords::made);
+	CHECK(bytes.find("triangles sand") != std::string::npos);
+	static_cast<void>(world_source_record::TakeCensus());
 }
 
 TEST_CASE("a stored file and the index of a scenario are edited and saved through the game's writers") {

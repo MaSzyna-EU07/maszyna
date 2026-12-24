@@ -34,6 +34,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cctype>
 #include <format>
 #include <span>
 #include <string_view>
@@ -1149,17 +1150,25 @@ struct ToLower
 	}
 };
 
+namespace
+{
+// the names the same letter for letter, in any case as ::tolower() takes it when Anycase: what comparing the names put in lowercase
+// gave, without a copy of each name for each submodel of the model looked through
+bool sameName(std::string_view const Name, std::string_view const Search, bool const Anycase)
+{
+	if (Name.size() != Search.size())
+		return false;
+	if (false == Anycase)
+		return Name == Search;
+	return std::ranges::equal(Name, Search, [](char const Left, char const Right) { return static_cast<char>(::tolower(Left)) == static_cast<char>(::tolower(Right)); });
+}
+} // namespace
+
 TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 {
 	TSubModel *result;
-	std::string search_lc = search;
-	if (i)
-		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
-	std::string pName_lc = pName;
-	if (i)
-		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
 	if (pName.size() && search.size())
-		if (pName_lc == search_lc)
+		if (sameName(pName, search, i))
 			return this;
 	if (Next)
 	{

@@ -78,6 +78,13 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
+- **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
+  test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
+  once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
+  one listing of its folder. What the load writes itself (TreeGenX trees, power lines, converted models) is looked for
+  on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
+  the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
+  time, as before. Needs: nothing.
 
 ## AI
 
@@ -193,6 +200,14 @@ existing data.
   a standing trainset taken to go the way its first vehicle is at, and the others stay passive from the start. Notices:
   sceneries with two or more drivers in one trainset, none of the 4441 trainsets of the game data of 2026-12-24; a player who
   takes a locomotive with a driver other than the leading one finds the timetable with the leading one. Needs: nothing.
+- **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
+  (#1068). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
+  the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
+  took the controller to 0 and notched up again, and the load regulator needed about 18 s to bring 20 kN back, so the
+  speed went between 73 and 80 km/h. Now the AI reads the speed 5 s ahead at the rate it rises, takes no further
+  position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
+  Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
+  without the key are driven as before. Needs: nothing.
 
 ## Cab controls
 
