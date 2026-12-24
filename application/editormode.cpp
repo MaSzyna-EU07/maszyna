@@ -7207,19 +7207,19 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 	switch (Area)
 	{
 	case surroundings:
-		return Dark ? 0x2bc49b : 0x12866a;
+		return ui_style::teal.On(Dark);
 	case tracks:
-		return Dark ? 0x5b82ff : 0x2a55e5;
+		return ui_style::blue.On(Dark);
 	case roads:
-		return Dark ? 0xff8a45 : 0xe0601a;
+		return ui_style::orange.On(Dark);
 	case terrain:
-		return Dark ? 0x86c447 : 0x4f8a1f;
+		return ui_style::leaf.On(Dark);
 	case catenary:
-		return Dark ? 0xb48cff : 0x7447d1;
+		return ui_style::violet.On(Dark);
 	case power:
-		return Dark ? 0xf2c230 : 0xb08300;
+		return ui_style::gold.On(Dark);
 	case models:
-		return Dark ? 0xf06292 : 0xc2185b;
+		return ui_style::pink.On(Dark);
 	default:
 		break;
 	}

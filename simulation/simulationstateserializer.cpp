@@ -2103,8 +2103,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	if( false == state->input.ok() )
 		throw invalid_scenery_exception();
 
-	// a test run keeps what it reads of the disk until the loading ends (load_cache)
-	load_cache::enable(Global.test.enabled);
+	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
+	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
+	load_cache::enable(load_cache::ForLoad());
 
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
