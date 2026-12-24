@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcelimits.h"
 #include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
@@ -1831,6 +1832,9 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 		return "it isn't where its name puts it";
 	auto const folder{Path.substr(0, Path.size() - where.size())};
 	auto const count{reader.U64()};
+	// the texts the packages stand for, each read once however many times it is named, and the length of the text put together
+	std::map<std::string, std::string, std::less<>> packages;
+	std::uint64_t size{0};
 	for (std::uint64_t index = 0; index < count && false == reader.Failed(); ++index) {
 		auto const kind{static_cast<stored_part>(reader.U8())};
 		auto const value{reader.Text()};
@@ -1855,11 +1859,15 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, world_source_prefab::Directive(instance), {});
 			continue;
 		}
-		if (package header; kind == stored_part::package && world_source_paths::Inside(value) && read_header(folder + std::string{value}, header)) {
-			Part(kind, value, LfLineEnds(header.stands_for));
-			continue;
-		}
-		return std::format(R"(its package "{}" can't be read)", value);
+		auto known{packages.find(value)};
+		if (package header; kind == stored_part::package && known == packages.end() && world_source_paths::Inside(value) && read_header(folder + std::string{value}, header))
+			known = packages.try_emplace(std::string{value}, LfLineEnds(header.stands_for)).first;
+		if (kind != stored_part::package || known == packages.end())
+			return std::format(R"(its package "{}" can't be read)", value);
+		size += known->second.size();
+		if (size > world_source_limits::most_scenario_text)
+			return "its text is longer than the game takes of a scenario";
+		Part(kind, value, known->second);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }

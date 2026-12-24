@@ -160,6 +160,27 @@ std::string line_tables::description( std::string const &Symbol ) const {
     return lookup != m_types.end() ? lookup->second : std::string {};
 }
 
+line_tables::type_speeds line_tables::speeds( std::string_view const Symbol ) const {
+
+    std::map<int, double> lengths;
+    for( auto const &entry : m_lines | std::views::values ) {
+        for( auto const &span : entry.spans ) {
+            if( span.speed > 0 && span.network == Symbol ) { lengths[ span.speed ] += span.to - span.from; }
+        }
+    }
+    type_speeds result;
+    auto longest { 0.0 };
+    for( auto const &[ speed, length ] : lengths ) {
+        result.km += length;
+        result.highest = std::max( result.highest, speed );
+        if( length > longest ) {
+            longest = length;
+            result.typical = speed;
+        }
+    }
+    return result;
+}
+
 double layout_tables::messenger_outward( double const Radius ) const {
 
     if( Radius <= 0.0 || m_messengeroutward.empty() ) { return 0.0; }

@@ -260,6 +260,7 @@ class cParser //: public std::stringstream
             items.clear();
             head = 0; }
     };
+	bool includeTaken(std::string_view includefile);
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
 	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
@@ -346,6 +347,14 @@ class cParser //: public std::stringstream
 	int m_recordDepth { 0 };
 	// the tape this parser replays
 	parser_tape::reader *m_replay { nullptr };
+	// the files included for one the outermost parser reads, that parser's, and what of their limits was told of (includeTaken())
+	struct includes_count {
+		std::size_t opened { 0 };
+		bool deepTold { false };
+		bool manyTold { false };
+	};
+	std::shared_ptr<includes_count> mIncludes;
+	int mIncludeDepth { 0 }; // how many files the one read is included in
 };
 
 

@@ -4090,7 +4090,7 @@ bool editor_mode::catenary_names_valid()
 
 bool editor_mode::gather_catenary_blocks(save_pass &Pass)
 {
-    Pass.catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector"};
+    Pass.catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector", "substation"};
     for (auto const &file : catenary_scene_files())
     {
         if (false == catenary_scene_file_inline(file) || false == catenary_scene_file_changed(file))
