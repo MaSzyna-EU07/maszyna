@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/locallights.h"
 #include "rendering/common/skylight.h"
 #include "rendering/common/weatherstate.h"
+#include "rendering/common/precipitationtexture.h"
 #include "rendering/common/shadowfit.h"
 #include "rendering/common/gpuparticles.h"
 #include "rendering/common/temporalaa.h"
@@ -944,7 +945,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	gfx::InsectPlaces insectPlaces; // the places of the insects on the classic terrain (renderInsectPlaces())
 	texture_handle m_headlightstexture{-1};
 	texture_handle m_precipitationtexture{-1};
-	float m_precipitationovercast{-1.f};
+	gfx::precipitation_texture m_precipitationchoice; // the clouds and the weather it was taken for
 	double m_precipitationrotation{0.0};
 	// the editor overlay
 	gfx::geometrybank_handle m_editor_overlay_bank{};

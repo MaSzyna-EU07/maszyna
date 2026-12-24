@@ -3938,19 +3938,8 @@ void vulkan14_renderer::render_precipitation()
 		resume_rendering();
 		return;
 	}
-	if (m_precipitationovercast != Global.Overcast)
-	{
-		m_precipitationovercast = Global.Overcast;
-		std::string const densitysuffix{(m_precipitationovercast < 1.35 ? "_light" : "_medium")};
-		if (Global.Weather == "rain:")
-		{
-			m_precipitationtexture = Fetch_Texture("fx/rain" + densitysuffix);
-		}
-		else if (Global.Weather == "snow:")
-		{
-			m_precipitationtexture = Fetch_Texture("fx/snow" + densitysuffix);
-		}
-	}
+	if (auto const texture{m_precipitationchoice.changed(Global.Overcast, Global.Weather)}; texture.has_value())
+		m_precipitationtexture = Fetch_Texture(*texture);
 	::glPushMatrix();
 	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
 	// world taken into them
