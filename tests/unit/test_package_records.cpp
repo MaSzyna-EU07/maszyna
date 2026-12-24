@@ -252,7 +252,7 @@ TEST_CASE("a package of records (version 7) is edited and saved with its records
 	std::vector<std::string> warnings;
 	REQUIRE(document.EditRecord(recordNamed(document, "cell_a"), cell, warnings) == "");
 	REQUIRE(document.Save() == "");
-	CHECK(regionVersion(path) == static_cast<char>(world_source_record::record_version));
+	CHECK(regionVersion(path) == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
 	CHECK(read.runs[1].text.starts_with("node -1 0 cell_a memcell 10 0 20 text 7.25 2 none endmemcell\n"));

@@ -2010,6 +2010,7 @@ bool editor_mode::update()
         m_chunklist.scanned = false; // the files are read again when the terrain is the field of work again
     draw_selection_overlay();
     render_context_menu();
+    renderContextCard();
     steps.step("windows");
 
     // --- ImGui: Editor Settings & History windows ---
@@ -5555,6 +5556,7 @@ void editor_mode::render_view_menu()
     command_menu_item(track_labels);
     command_menu_item(show_lanes);
     command_menu_item(cursor_capture);
+    command_menu_item(context_card);
     command_menu_item(structure_gauge);
     command_menu_item(wireframe);
     catenary_view_menu();
@@ -9965,6 +9967,14 @@ bool editor_mode::right_button(int const Action, int const Mods)
             track_context_press();
         else if (is_release(Action))
             track_context_release();
+    }
+    // the card of the selected element: of the models and the scenery templates of the surroundings so far
+    else if (EditorSettings.context_card() && current_work_area() == work_area::surroundings)
+    {
+        if (is_press(Action))
+            contextCardPress();
+        else if (is_release(Action))
+            contextCardRelease();
     }
     // game-engine style look: hide & grab the cursor while flying, restore it on release
     Application.set_cursor(is_press(Action) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);

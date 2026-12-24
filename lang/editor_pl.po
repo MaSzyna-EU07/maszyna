@@ -26463,6 +26463,36 @@ msgstr "Eksport do .scn nie powiódł się: %s"
 msgid "Exported to .scn: %zu files in the folder %s"
 msgstr "Wyeksportowano do .scn: %zu plików w folderze %s"
 
+msgid "Context card on right click"
+msgstr "Menu podręczne PPM"
+
+msgid "A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."
+msgstr "Krótkie kliknięcie prawym przyciskiem myszy w widoku otwiera obok jednego zaznaczonego elementu jego kartę: najczęściej zmieniane właściwości i polecenia. Przytrzymany przycisk obraca kamerę jak dotąd. Po wyłączeniu prawy przycisk działa tak jak bez karty."
+
+msgid "Select one element with LMB first: the right mouse button opens the card of the one selected element"
+msgstr "Najpierw zaznacz jeden element lewym przyciskiem: prawy przycisk otwiera kartę jednego zaznaczonego elementu"
+
+msgid "This template"
+msgstr "Ten szablon"
+
+msgid "This model"
+msgstr "Ten model"
+
+msgid "a group of %d model"
+msgid_plural "a group of %d models"
+msgstr[0] "grupa %d modelu"
+msgstr[1] "grupa %d modeli"
+msgstr[2] "grupa %d modeli"
+
+msgid "All properties in the inspector"
+msgstr "Wszystkie właściwości w inspektorze"
+
+msgid "Opens the inspector, which has all the properties of the selected element; the card has the most used ones"
+msgstr "Otwiera inspektor ze wszystkimi właściwościami zaznaczonego elementu; karta ma te najczęściej używane"
+
+msgid "The properties of this element are in the inspector"
+msgstr "Właściwości tego elementu są w inspektorze"
+
 msgid "Next pole"
 msgstr "Następny słup"
 
