@@ -142,6 +142,7 @@ std::unordered_map<user_command, std::pair<user_command, user_command>> const co
     {user_command::compartmentlightsdisable, {user_command::compartmentlightstoggle, user_command::none}},
     {user_command::batteryenable, {user_command::batterytoggle, user_command::none}},
     {user_command::batterydisable, {user_command::batterytoggle, user_command::none}},
+    {user_command::tempomatdisable, {user_command::tempomattoggle, user_command::none}},
 };
 
 std::pair<user_command, user_command> driver_mode::drivermode_input::command_fallback(user_command const Command) const

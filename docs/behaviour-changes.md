@@ -243,6 +243,10 @@ existing data.
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
   Needs: nothing.
+- **The off button of the cruise control (`tempomatoff_sw:`) only switches it off.** It sent the command of the on/off button,
+  so pressed with the cruise control off it switched it on. It has a command of its own now, `tempomatdisable`, without a key;
+  the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
+  In multiplayer the button needs a server of a build with the command. Needs: nothing.
 
 ## Physics and scenery
 
