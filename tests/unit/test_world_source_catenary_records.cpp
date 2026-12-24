@@ -127,6 +127,11 @@ catenary::suspension fullSuspension() {
 	entry.sign_skin = 2;
 	entry.sign_back = true;
 	entry.sign_above = true;
+	entry.sign2 = "we8b";
+	entry.sign2_skin = 2;
+	entry.sign2_above = true;
+	entry.foundation_lift = 0.25;
+	entry.number = catenary::pole_number{12, 34, true};
 	return entry;
 }
 
@@ -182,6 +187,8 @@ catenary::gantry fullGantry() {
 	line.points[1][2] = 60.125;
 	line.guys[0] = {catenary::pole_guy{90.0, 8.1, 0.0, 35, false, 1}};
 	line.guys[1] = {catenary::pole_guy{270.0, 9.0, 0.5, 22, true, 0}, catenary::pole_guy{0.0, 8.1, 0.0, 35, false, 0}};
+	line.reversed = true;
+	line.number = catenary::pole_number{7, 2, false};
 	return line;
 }
 
@@ -214,6 +221,11 @@ catenary::anchor fullAnchor() {
 	line.guys = {catenary::pole_guy{180.0, 8.1, 0.0, 35, false, 3}};
 	line.foundation_variant = 1;
 	line.foundation_skin = 4;
+	line.file = "kotwienia.txt";
+	line.shift = 1.5;
+	line.safety_up = true;
+	line.number = catenary::pole_number{7, 1, true};
+	line.foundation_lift = -0.5;
 	return line;
 }
 
@@ -331,6 +343,31 @@ TEST_CASE("every entry of the catenary the editor writes, with every key, become
 		static_cast<void>(made(CatenaryType(), entry));
 }
 
+TEST_CASE("the keys #1050 added to the reader of the catenary become fields of the records") {
+	for (std::string const entry :
+	     {"node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 pole_lift 0.5 number 12 34 endsuspension", "node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 number 0 999 manual guy 45 8.1 0.2 35 1 2 endsuspension",
+	      "node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 foundation 1 2 foundation_lift -3 arrester 0.5 endsuspension",
+	      "node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign we9a 2 back above sign2 we1 endsuspension", "node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we8b above endsuspension",
+	      "node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 dismantled bare endsuspension", "node -1 0 c_1 chain power pwr dismantled bare suspensions s_1 s_2 endchain",
+	      "node 1000 0 g_1 gantry beam E100 level high side 1 reversed skin b mast 3113 -4.9 0 60 tip 4.9 0 60 number 7 2 endgantry",
+	      "node 1000 0 g_1 gantry beam E100 mast 3113 -4.9 0 60 mast 3113 4.9 0 60 number 9999 1 manual endgantry",
+	      "node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 on s_1 file kotwienia.txt toward 0 5.6 120 distance 100 endanchor",
+	      "node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 rope_height 7.25 shift -1.5 insulators messenger endanchor",
+	      "node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 guide old safety up dismantled cut endanchor", "node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 safety down endanchor",
+	      "node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 pole_lift -1 number 7 1 manual guy 180 8.1 0 35 0 3 foundation 1 4 foundation_lift 0.5 endanchor"}) {
+		INFO(entry);
+		auto const record{made(CatenaryType(), entry)};
+		CHECK(world_source_record::Check(record).empty());
+	}
+	// the values the reader of the catenary refuses stay text: a number of a support out of its range, a manual which isn't one, a lift
+	// over 3 m, a safety neither up nor down, a second indicator turned back
+	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 number 12 0 endsuspension").empty());
+	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 number 12 3 by_hand endsuspension").empty());
+	CHECK(false == refused("node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 foundation_lift 3.5 endanchor").empty());
+	CHECK(false == refused("node 1000 0 k_1 anchor device 0461 pole 1611-11 0 0 200 toward 0 5.6 120 safety sideways endanchor").empty());
+	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign2 we1 back endsuspension").empty());
+}
+
 TEST_CASE("an entry of the catenary stays text where its record wouldn't be read as it is") {
 	// keys out of the order of the editor, which the words of the fields would put back otherwise
 	CHECK(refused("node 1000 0 s_1 suspension lean 1 support k_1 endsuspension") == "its keys aren't in the order the editor writes them");
@@ -341,9 +378,9 @@ TEST_CASE("an entry of the catenary stays text where its record wouldn't be read
 	// a number the reader takes as a word: the mast of a guy of a gantry is 1 or 2, written so
 	CHECK(false == refused("node 1000 0 g gantry beam E100 mast 3113 0 0 0 tip 1 0 0 guy 1.0 0 8.1 0 35 0 0 endgantry").empty());
 	// a value out of the range the game takes
-	CHECK(false == refused("node 1000 0 s_1 suspension lean 20 endsuspension").empty());
+	CHECK(false == refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 lean 20 endsuspension").empty());
 	// an entry the reader of the catenary reports a fault of: the sign we1 has one variant of its texture
-	CHECK(refused("node 1000 0 s_1 suspension sign we1 2 endsuspension").starts_with("the reader of the catenary reports: "));
+	CHECK(refused("node 1000 0 s_1 suspension support Konstrukcja_1 messenger p_1 sign we1 2 endsuspension").starts_with("the reader of the catenary reports: "));
 	// an end word the reader of a file doesn't take
 	CHECK(false == refused("node 1000 0 s_1 suspension support k_1 ENDSUSPENSION").empty());
 }
