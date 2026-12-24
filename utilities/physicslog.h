@@ -20,6 +20,10 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <thread>
 
+// the name of a vehicle as the name of the file of a log of it, without the extension: a plain name in the folder of the logs,
+// whatever the scenery calls the vehicle
+std::string vehicle_log_name(std::string const &Name);
+
 // the physics logs, <folder>/<name>.dat, what no file name may have on Windows replaced in the name (a spawned vehicle's
 // has a ':'), the same on every system. the lines given are kept, and written every two seconds by a thread of its own,
 // each file opened only for the moment it is written to: the logs of hundreds of vehicles hold no files open, and the

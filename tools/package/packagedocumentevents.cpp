@@ -14,7 +14,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <format>
+#include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "utilities/utilities.h"
@@ -117,41 +120,10 @@ bool apart(std::string_view const bytes) {
 	return separating(bytes.front()) || bytes.starts_with("//") || bytes.starts_with("/*");
 }
 
-// the lead of a record as it goes into the run: white space and closed comments only, a comment to the end of the line given its line
-// end, so that the statement after it isn't commented out. returns the empty string, or why it can't go in
-std::string checkedLead(std::string_view const lead, std::string &fixed) {
-	fixed.clear();
-	std::size_t place{0};
-	while (place < lead.size()) {
-		auto const rest{lead.substr(place)};
-		if (separating(rest.front())) {
-			fixed += rest.front();
-			++place;
-			continue;
-		}
-		if (rest.starts_with("//")) {
-			auto const lineEnd{rest.find('\n')};
-			fixed += rest.substr(0, lineEnd == std::string_view::npos ? rest.size() : lineEnd + 1);
-			if (lineEnd == std::string_view::npos)
-				fixed += '\n';
-			place += lineEnd == std::string_view::npos ? rest.size() : lineEnd + 1;
-			continue;
-		}
-		if (false == rest.starts_with("/*"))
-			return "the comments ahead of the statement hold text which isn't a comment (start it with //)";
-		auto const close{rest.find("*/", 2)};
-		if (close == std::string_view::npos)
-			return "a comment ahead of the statement opened with /* isn't closed with */";
-		fixed += rest.substr(0, close + 2);
-		place += close + 2;
-	}
-	return {};
-}
-
 // whether the text is white space and closed comments alone
 bool onlyComments(std::string_view const text) {
-	std::string ignored;
-	return checkedLead(text, ignored).empty() && false == EndsInLineComment(text);
+	std::string comments{text};
+	return MendComments(comments).empty() && false == EndsInLineComment(text);
 }
 
 } // namespace
@@ -354,7 +326,7 @@ std::string Document::checkedRecord(std::size_t const run, world_source_record::
 	if (auto const failure{world_source_record::Check(edited)}; false == failure.empty())
 		return std::format("the record isn't as its form has it: {}", failure);
 	auto record{edited};
-	if (auto const failure{checkedLead(edited.lead, record.lead)}; false == failure.empty())
+	if (auto failure{MendComments(record.lead)}; false == failure.empty())
 		return failure;
 	// the statement read back as the load reads it: one record of the type, nothing but white space and comments around it (a value
 	// holding an end word or an include would make more of it)
@@ -437,6 +409,46 @@ PrefabIndex const &Document::Prefabs() const {
 	if (m_prefabs.has_value())
 		return *m_prefabs;
 	return m_prefabs.emplace(runSources(), SceneryFolder());
+}
+
+std::string Document::RepointInstance(std::size_t const instance, std::uint64_t const definition) {
+	return RepointInstances({instance}, definition);
+}
+
+std::string Document::RepointInstances(std::vector<std::size_t> const &instances, std::uint64_t const definition) {
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	if (m_kind != FileKind::package || m_packageFile.version < world_source_binary::prefab_version)
+		return std::format("a package of version {} keeps its templates as their files: an instance names a definition of its own in a package of version {} or newer", m_packageFile.version, world_source_binary::prefab_version);
+	struct Change {
+		std::size_t begin{0};
+		std::size_t end{0};
+		std::string directive;
+	};
+	std::map<std::size_t, std::vector<Change>> changes;
+	std::set<std::string, std::less<>> files;
+	for (auto const instance : instances) {
+		auto const &entry{Prefabs().Instances()[instance]};
+		auto const file{VariantFile(entry.file, definition)};
+		auto directive{DirectiveText(file, entry.parameters)};
+		if (directive.empty())
+			return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
+		files.insert(file);
+		changes[entry.source].emplace_back(entry.begin, entry.end, std::move(directive));
+	}
+	for (auto const &file : files) {
+		world_source_prefab::Note(file, definition);
+		m_repointed.emplace_back(file, definition);
+	}
+	for (auto &[run, ofRun] : changes) {
+		// from the last one, so that the places of the others stay
+		std::ranges::sort(ofRun, std::ranges::greater{}, &Change::begin);
+		auto text{runText(run)};
+		for (auto const &change : ofRun)
+			text.replace(change.begin, change.end - change.begin, change.directive);
+		setRun(run, std::move(text));
+	}
+	return {};
 }
 
 std::string Document::EditInstance(std::size_t const instance, std::vector<std::string> const &parameters) {
