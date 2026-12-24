@@ -4161,6 +4161,270 @@ std::vector<TTrack *> junction_node::release_links()
 	return released;
 }
 
+namespace
+{
+
+// ways a vehicle is going to take, or is on: the one its driver picked, or any of them if the driver didn't pick yet
+unsigned waysOf(junction_node::gate_data const &gate, TDynamicObject *vehicle)
+{
+	auto const all{(1u << gate.ways.size()) - 1u};
+	if (gate.ways.size() < 2)
+	{
+		return all;
+	}
+	auto const code{vehicle->RouteWish(gate.link)};
+	for (std::size_t way = 0; way < gate.ways.size(); ++way)
+	{
+		if (gate.ways[way].code == code)
+		{
+			return 1u << way;
+		}
+	}
+	return all;
+}
+
+// true if the vehicle is on a fork, and picked another way than the one leading to the junction (Wish; 0 if there's no choice there)
+bool headsElsewhere(TDynamicObject *vehicle, TTrack *lane, int const wish)
+{
+	if (wish == 0)
+	{
+		return false;
+	}
+	// on a fork: the ones which picked another lane aren't coming this way
+	auto const picked{vehicle->RouteWish(lane)};
+	return picked != 0 && picked != wish;
+}
+
+// the vehicle nearest to the junction on the lane leading in, and how far from the end of the lane it is
+std::pair<TDynamicObject *, double> firstInLine(junction_node::gate_data const &gate)
+{
+	TDynamicObject *first{nullptr};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t idx = 0; idx < gate.approach.size(); ++idx)
+	{
+		auto *lane{gate.approach[idx]};
+		auto const wish{idx < gate.wishes.size() ? gate.wishes[idx] : 0};
+		for (auto *vehicle : lane->Dynamics)
+		{
+			if (vehicle == nullptr || headsElsewhere(vehicle, lane, wish))
+			{
+				continue;
+			}
+			auto const position{vehicle->GetPosition()};
+			auto const distance{glm::distance(world_geometry::plan_xz(position), world_geometry::plan_xz(gate.line))};
+			if (distance < nearest)
+			{
+				nearest = distance;
+				first = vehicle;
+			}
+		}
+	}
+	return {first, nearest};
+}
+
+// sees who's first in line on the lane leading in, and who's on the ways through. returns: false if there's nobody
+bool watchGate(junction_node::gate_data &gate)
+{
+	auto const [first, nearest]{firstInLine(gate)};
+	if (first != gate.first)
+	{
+		gate.first = first;
+		gate.committed = false;
+		gate.stopped = false;
+		gate.waited = 0.0;
+		gate.idle = 0.0;
+	}
+	gate.inside = 0;
+	for (auto *vehicle : gate.link->Dynamics)
+	{
+		if (vehicle != nullptr)
+		{
+			gate.inside |= waysOf(gate, vehicle);
+		}
+	}
+	if (first != nullptr)
+	{
+		gate.distance = nearest;
+		gate.speed = std::abs(first->physics->V());
+		gate.halflength = 0.5 * first->physics->Dim.L;
+		gate.taken = waysOf(gate, first);
+		gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
+	}
+	else
+	{
+		gate.taken = 0;
+		gate.active = false;
+		gate.blocked = false;
+	}
+	return first != nullptr || gate.inside != 0;
+}
+
+// how much right of way the traffic of the lane has
+int rankOf(std::vector<junction_node::arm_data> const &arms, junction_node::gate_data const &gate)
+{
+	auto const priority{arms[gate.arm].priority};
+	if (priority == junction_node::right_of_way::priority)
+	{
+		return 2;
+	}
+	return priority == junction_node::right_of_way::none ? 1 : 0;
+}
+
+// true if any of the ways marked for one lane gets in the way of any marked for another
+bool clash(junction_node::gate_data const &gate, unsigned const ways, std::size_t const other, unsigned const otherways)
+{
+	for (std::size_t way = 0; way < gate.ways.size(); ++way)
+	{
+		if ((ways & (1u << way)) == 0)
+		{
+			continue;
+		}
+		for (auto const &[rival, rivalway] : gate.ways[way].conflicts)
+		{
+			if (rival == other && (otherways & (1u << rivalway)) != 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// true if the first vehicle of the lane can only turn left
+bool turnsLeft(junction_node::gate_data const &gate)
+{
+	if (gate.taken == 0)
+	{
+		return false;
+	}
+	for (std::size_t way = 0; way < gate.ways.size(); ++way)
+	{
+		if ((gate.taken & (1u << way)) != 0 && gate.ways[way].kind != junction_node::turn_left)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// true if the first vehicle of one lane goes ahead of the first vehicle of another
+bool precedes(std::vector<junction_node::arm_data> const &arms, junction_node::gate_data const &rival, junction_node::gate_data const &gate)
+{
+	if (rankOf(arms, rival) != rankOf(arms, gate))
+	{
+		return rankOf(arms, rival) > rankOf(arms, gate);
+	}
+	// neither has the right of way over the other: the one coming from the right goes first,
+	// and so does the one coming from the opposite side, if its way is turned across
+	auto const bearing{turn_angle(-arms[gate.arm].direction, arms[rival.arm].direction)};
+	if (bearing < -glm::radians(20.0) && bearing > -glm::radians(160.0))
+	{
+		return true;
+	}
+	return std::abs(bearing) <= glm::radians(20.0) && turnsLeft(gate) && false == turnsLeft(rival);
+}
+
+// true if the first vehicle of the lane has to wait for the traffic of another one
+bool heldBy(std::vector<junction_node::arm_data> const &arms, junction_node::gate_data const &gate, junction_node::gate_data const &rival, std::size_t const other)
+{
+	if (rival.arm == gate.arm)
+	{
+		return false;
+	}
+	// the ones driving through the junction, and the ones which were let in
+	if (rival.inside != 0 && clash(gate, gate.taken, other, rival.inside))
+	{
+		return true;
+	}
+	if (rival.first == nullptr || false == rival.active || false == clash(gate, gate.taken, other, rival.taken))
+	{
+		return false;
+	}
+	if (rival.committed)
+	{
+		return true;
+	}
+	// the ones to give way to. one which stands waiting for somebody else isn't waited for:
+	// it'll be told to wait for this one in turn, once this one is let in
+	return precedes(arms, rival, gate) && false == (rival.blocked && rival.speed < 0.5);
+}
+
+// true if the first vehicle of the lane has still to make its stop at the stop sign
+bool heldBySign(junction_node::gate_data &gate, junction_node::right_of_way const priority)
+{
+	if (priority != junction_node::right_of_way::stop || gate.stopped)
+	{
+		return false;
+	}
+	// the stop has to be made, whatever the traffic
+	if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0)
+	{
+		gate.stopped = true;
+		return false;
+	}
+	return true;
+}
+
+// lets the first vehicle of the lane in, or counts how long it's been standing. Elapsed: seconds since the last look
+void commitGate(junction_node::gate_data &gate, bool const blocked, double const elapsed)
+{
+	if (blocked)
+	{
+		gate.committed = false;
+		if (gate.speed < 0.5)
+		{
+			gate.waited += elapsed;
+		}
+	}
+	else if (gate.committed)
+	{
+		// a vehicle which was let in and doesn't go, for whatever reason, isn't waited for forever
+		gate.idle = (gate.speed < 0.5 ? gate.idle + elapsed : 0.0);
+		if (gate.idle > gate_patience)
+		{
+			gate.committed = false;
+			gate.idle = 0.0;
+		}
+	}
+	else if (gate.distance < gate.halflength + gate_commit)
+	{
+		gate.committed = true;
+		gate.idle = 0.0;
+	}
+}
+
+// the first vehicle of the lane is to wait, for the traffic of the other lanes or at the stop sign
+bool isBlocked(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> &gates, std::size_t const index)
+{
+	auto &gate{gates[index]};
+	auto blocked{false};
+	for (std::size_t other = 0; other < gates.size() && false == blocked; ++other)
+	{
+		blocked = heldBy(arms, gate, gates[other], other);
+	}
+	if (heldBySign(gate, arms[gate.arm].priority))
+	{
+		blocked = true;
+	}
+	return blocked;
+}
+
+// the lanes are gone through from the ones with the right of way, and among these from the one waiting the longest
+std::vector<std::size_t> gateOrder(std::vector<junction_node::arm_data> const &arms, std::vector<junction_node::gate_data> const &gates)
+{
+	std::vector<std::size_t> order(gates.size());
+	for (std::size_t index = 0; index < order.size(); ++index)
+	{
+		order[index] = index;
+	}
+	std::ranges::stable_sort(order, [&arms, &gates](std::size_t const Left, std::size_t const Right) {
+		return rankOf(arms, gates[Left]) != rankOf(arms, gates[Right]) ? rankOf(arms, gates[Left]) > rankOf(arms, gates[Right]) : gates[Left].waited > gates[Right].waited;
+	});
+	return order;
+}
+
+} // namespace
+
 // tells the vehicles heading for the junction whether they can drive on
 void junction_node::update(double const Deltatime)
 {
@@ -4176,88 +4440,12 @@ void junction_node::update(double const Deltatime)
 	auto const elapsed{gate_period - m_scan};
 	m_scan = gate_period;
 
-	// ways a vehicle is going to take, or is on: the one its driver picked, or any of them if the driver didn't pick yet
-	auto const ways_of = [](gate_data const &Gate, TDynamicObject *Vehicle) {
-		auto const all{(1u << Gate.ways.size()) - 1u};
-		if (Gate.ways.size() < 2)
-		{
-			return all;
-		}
-		auto const code{Vehicle->RouteWish(Gate.link)};
-		for (std::size_t way = 0; way < Gate.ways.size(); ++way)
-		{
-			if (Gate.ways[way].code == code)
-			{
-				return 1u << way;
-			}
-		}
-		return all;
-	};
 	// who's first in line on each lane leading in, and who's on the ways through
 	auto traffic{false};
 	for (auto &gate : m_gates)
 	{
-		TDynamicObject *first{nullptr};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t idx = 0; idx < gate.approach.size(); ++idx)
-		{
-			auto *lane{gate.approach[idx]};
-			auto const wish{idx < gate.wishes.size() ? gate.wishes[idx] : 0};
-			for (auto *vehicle : lane->Dynamics)
-			{
-				if (vehicle == nullptr)
-				{
-					continue;
-				}
-				if (wish != 0)
-				{
-					// on a fork: the ones which picked another lane aren't coming this way
-					auto const picked{vehicle->RouteWish(lane)};
-					if (picked != 0 && picked != wish)
-					{
-						continue;
-					}
-				}
-				auto const position{vehicle->GetPosition()};
-				auto const distance{glm::distance(world_geometry::plan_xz(position), world_geometry::plan_xz(gate.line))};
-				if (distance < nearest)
-				{
-					nearest = distance;
-					first = vehicle;
-				}
-			}
-		}
-		if (first != gate.first)
-		{
-			gate.first = first;
-			gate.committed = false;
-			gate.stopped = false;
-			gate.waited = 0.0;
-			gate.idle = 0.0;
-		}
-		gate.inside = 0;
-		for (auto *vehicle : gate.link->Dynamics)
-		{
-			if (vehicle != nullptr)
-			{
-				gate.inside |= ways_of(gate, vehicle);
-			}
-		}
-		if (first != nullptr)
-		{
-			gate.distance = nearest;
-			gate.speed = std::abs(first->physics->V());
-			gate.halflength = 0.5 * first->physics->Dim.L;
-			gate.taken = ways_of(gate, first);
-			gate.active = gate.distance < std::max(gate_zone, gate.speed * gate_gap) + gate.halflength;
-		}
-		else
-		{
-			gate.taken = 0;
-			gate.active = false;
-			gate.blocked = false;
-		}
-		traffic = traffic || first != nullptr || gate.inside != 0;
+		auto const watched{watchGate(gate)};
+		traffic = traffic || watched;
 	}
 	if (false == traffic)
 	{
@@ -4274,72 +4462,7 @@ void junction_node::update(double const Deltatime)
 	m_quiet = false;
 
 	auto const &arms{m_state.arms};
-	auto const rank = [&arms](gate_data const &Gate) {
-		auto const priority{arms[Gate.arm].priority};
-		if (priority == right_of_way::priority)
-		{
-			return 2;
-		}
-		return priority == right_of_way::none ? 1 : 0;
-	};
-	// true if any of the ways marked for one lane gets in the way of any marked for another
-	auto const clash = [this](std::size_t const Gate, unsigned const Ways, std::size_t const Other, unsigned const Otherways) {
-		auto const &gate{m_gates[Gate]};
-		for (std::size_t way = 0; way < gate.ways.size(); ++way)
-		{
-			if ((Ways & (1u << way)) == 0)
-			{
-				continue;
-			}
-			for (auto const &[rival, rivalway] : gate.ways[way].conflicts)
-			{
-				if (rival == Other && (Otherways & (1u << rivalway)) != 0)
-				{
-					return true;
-				}
-			}
-		}
-		return false;
-	};
-	auto const turns_left = [](gate_data const &Gate) {
-		if (Gate.taken == 0)
-		{
-			return false;
-		}
-		for (std::size_t way = 0; way < Gate.ways.size(); ++way)
-		{
-			if ((Gate.taken & (1u << way)) != 0 && Gate.ways[way].kind != turn_left)
-			{
-				return false;
-			}
-		}
-		return true;
-	};
-	// true if the first vehicle of one lane goes ahead of the first vehicle of another
-	auto const precedes = [&](gate_data const &Rival, gate_data const &Gate) {
-		if (rank(Rival) != rank(Gate))
-		{
-			return rank(Rival) > rank(Gate);
-		}
-		// neither has the right of way over the other: the one coming from the right goes first,
-		// and so does the one coming from the opposite side, if its way is turned across
-		auto const bearing{turn_angle(-arms[Gate.arm].direction, arms[Rival.arm].direction)};
-		if (bearing < -glm::radians(20.0) && bearing > -glm::radians(160.0))
-		{
-			return true;
-		}
-		return std::abs(bearing) <= glm::radians(20.0) && turns_left(Gate) && false == turns_left(Rival);
-	};
-	// the lanes are gone through from the ones with the right of way, and among these from the one waiting the longest
-	std::vector<std::size_t> order(m_gates.size());
-	for (std::size_t index = 0; index < order.size(); ++index)
-	{
-		order[index] = index;
-	}
-	std::ranges::stable_sort(order, [&](std::size_t const Left, std::size_t const Right) {
-		return rank(m_gates[Left]) != rank(m_gates[Right]) ? rank(m_gates[Left]) > rank(m_gates[Right]) : m_gates[Left].waited > m_gates[Right].waited;
-	});
-	for (auto const index : order)
+	for (auto const index : gateOrder(arms, m_gates))
 	{
 		auto &gate{m_gates[index]};
 		if (gate.first == nullptr || false == gate.active)
@@ -4350,69 +4473,8 @@ void junction_node::update(double const Deltatime)
 			gate.order->m_velocity = -1.0;
 			continue;
 		}
-		auto blocked{false};
-		for (std::size_t other = 0; other < m_gates.size() && false == blocked; ++other)
-		{
-			auto const &rival{m_gates[other]};
-			if (rival.arm == gate.arm)
-			{
-				continue;
-			}
-			// the ones driving through the junction, and the ones which were let in
-			if (rival.inside != 0 && clash(index, gate.taken, other, rival.inside))
-			{
-				blocked = true;
-			}
-			if (rival.first == nullptr || false == rival.active || false == clash(index, gate.taken, other, rival.taken))
-			{
-				continue;
-			}
-			if (rival.committed)
-			{
-				blocked = true;
-			}
-			// the ones to give way to. one which stands waiting for somebody else isn't waited for:
-			// it'll be told to wait for this one in turn, once this one is let in
-			else if (precedes(rival, gate) && false == (rival.blocked && rival.speed < 0.5))
-			{
-				blocked = true;
-			}
-		}
-		if (arms[gate.arm].priority == right_of_way::stop && false == gate.stopped)
-		{
-			// the stop has to be made, whatever the traffic
-			if (gate.speed < 0.3 && gate.distance < gate.halflength + 6.0)
-			{
-				gate.stopped = true;
-			}
-			else
-			{
-				blocked = true;
-			}
-		}
-		if (blocked)
-		{
-			gate.committed = false;
-			if (gate.speed < 0.5)
-			{
-				gate.waited += elapsed;
-			}
-		}
-		else if (gate.committed)
-		{
-			// a vehicle which was let in and doesn't go, for whatever reason, isn't waited for forever
-			gate.idle = (gate.speed < 0.5 ? gate.idle + elapsed : 0.0);
-			if (gate.idle > gate_patience)
-			{
-				gate.committed = false;
-				gate.idle = 0.0;
-			}
-		}
-		else if (gate.distance < gate.halflength + gate_commit)
-		{
-			gate.committed = true;
-			gate.idle = 0.0;
-		}
+		auto const blocked{isBlocked(arms, m_gates, index)};
+		commitGate(gate, blocked, elapsed);
 		gate.blocked = blocked;
 		gate.order->m_velocity = (blocked ? 0.0 : -1.0);
 	}
