@@ -22,6 +22,10 @@ using test::vehicle;
 
 namespace {
 
+struct no_st44_circuit : std::logic_error {
+	no_st44_circuit() : std::logic_error("the vehicle has no main circuit of the ST44") {}
+};
+
 test::track const flat{0.15, 0.0};
 constexpr double dt{0.01};
 
@@ -29,7 +33,7 @@ constexpr double dt{0.01};
 physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
 	auto const *circuit{dynamic_cast<physics::st44::MainCircuit const *>(Mover.DieselCircuit())};
 	if (circuit == nullptr) {
-		throw std::logic_error("the vehicle has no main circuit of the ST44");
+		throw no_st44_circuit{};
 	}
 	return *circuit;
 }
@@ -38,7 +42,7 @@ physics::st44::MainCircuit const &circuit_of(physics::Vehicle const &Mover) {
 physics::st44::MainCircuit &circuit_for_test(physics::Vehicle &Mover) {
 	auto *circuit{dynamic_cast<physics::st44::MainCircuit *>(Mover.DieselCircuitForTest())};
 	if (circuit == nullptr) {
-		throw std::logic_error("the vehicle has no main circuit of the ST44");
+		throw no_st44_circuit{};
 	}
 	return *circuit;
 }

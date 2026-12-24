@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <span>
@@ -96,7 +97,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape Form, Box const &To);
 double constexpr tileSize{1000.0}; // m, the side of a tile of a file of a layer
 
 // the file of a layer: its objects sorted into tiles, an object in each tile its extent reaches
-bool WriteLayerFile(std::string const &Path, Shape Form, std::vector<Feature> const &Features, std::string &Error);
+bool WriteLayerFile(std::filesystem::path const &Path, Shape Form, std::vector<Feature> const &Features, std::string &Error);
 
 // what a file of a layer holds, read from its start alone
 struct Contents

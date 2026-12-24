@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <cmath>
 #include <limits>
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <span>
 #include <sstream>
+#include <string_view>
 
 namespace alignment_store
 {
@@ -86,7 +88,7 @@ void sample(record &Record)
 	auto const to{std::clamp(Record.kept_to(), from, Record.result.length)};
 	auto const count{static_cast<std::size_t>(std::ceil((to - from) / kStep))};
 	for (std::size_t i = 0; i <= count; ++i)
-		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + i * kStep)).position));
+		Record.samples.push_back(plan_of(alignment::evaluate(Record.result, std::min(to, from + static_cast<double>(i) * kStep)).position));
 	Record.high = Record.samples.empty() ? glm::dvec2{0.0} : Record.samples.front();
 	Record.low = Record.high;
 	for (auto const &point : Record.samples)
@@ -471,7 +473,7 @@ void read_kept(record &Entry, std::istringstream &Line)
 	}
 }
 
-void read_part(record &Entry, std::string const &Keyword, std::istringstream &Line, scene::layer_context const &Context)
+void read_part(record &Entry, std::string_view const Keyword, std::istringstream &Line, scene::layer_context const &Context)
 {
 	auto &design{Entry.design};
 	if (Keyword == "source")
@@ -620,7 +622,7 @@ std::optional<hit> project(record const &Entry, std::size_t const Index, glm::dv
 			return std::nullopt;
 	}
 	auto const &elements{entry.result.elements};
-	auto const found{std::upper_bound(elements.begin(), elements.end(), chainage, [](double const Value, alignment::element const &E) { return Value < E.chainage; })};
+	auto const found{std::ranges::upper_bound(elements, chainage, {}, &alignment::element::chainage)};
 	return hit{static_cast<int>(Index), static_cast<int>(std::max<std::ptrdiff_t>(0, std::distance(elements.begin(), found) - 1)), chainage, offset};
 }
 
@@ -633,10 +635,8 @@ bool lies_along(record const &Entry, segment_data const &Path)
 {
 	geometry::bezier const curve{Path};
 	auto const reach{tolerance + approximation(curve)};
-	for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-		if (false == project(Entry, 0, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance).has_value())
-			return false;
-	return true;
+	static constexpr std::array places{0.0, 0.25, 0.5, 0.75, 1.0};
+	return std::ranges::all_of(places, [&Entry, &curve, reach](double const T) { return project(Entry, 0, plan_of(curve.point(T)), T == 0.25 || T == 0.75 ? reach : tolerance).has_value(); });
 }
 
 bool lies_along(record const &Entry, TTrack const &Track)
@@ -650,7 +650,7 @@ std::vector<std::pair<double, double>> bare(std::size_t const Index)
 	auto const margin{tolerance + kStep};
 	auto const inside = [&](glm::dvec2 const &Point) { return Point.x >= entry.low.x - margin && Point.y >= entry.low.y - margin && Point.x <= entry.high.x + margin && Point.y <= entry.high.y + margin; };
 	std::vector<std::pair<double, double>> covered;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
@@ -933,7 +933,7 @@ int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 				auto known{gaps.find(r)};
 				if (known == gaps.end())
 					known = gaps.try_emplace(r, bare(r)).first;
-				if (std::none_of(known->second.begin(), known->second.end(), [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
+				if (std::ranges::none_of(known->second, [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
 					continue;
 				Departure = found->offset;
 				result = found->record;
@@ -1014,7 +1014,7 @@ std::vector<glm::dvec3> clicks_along(alignment::result const &Result, double con
 	return along;
 }
 
-int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string const &Source, double const Fit, std::vector<glm::dvec3> const &Clicks)
+int store(alignment::design const &Design, alignment::result const &Result, double const Origin, scene::layer_handle const Layer, std::string_view const Source, double const Fit, std::vector<glm::dvec3> const &Clicks)
 {
 	load();
 	record entry;
@@ -1045,6 +1045,7 @@ int store(alignment::design const &Design, alignment::result const &Result, doub
 	}
 	else if ((index = merge(entry)) >= 0)
 	{
+		// joined to a record there already
 	}
 	else
 	{

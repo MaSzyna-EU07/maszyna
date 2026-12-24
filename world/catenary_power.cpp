@@ -25,9 +25,12 @@ namespace catenary_power {
 
 namespace {
 
-settings Settings;
-bool SettingsLoaded { false };
-std::mutex SettingsMutex;
+struct settings_store {
+    settings values;
+    bool loaded { false };
+    std::mutex mutex;
+};
+settings_store Store;
 
 // najmniejszy opór gałęzi: łączniki „bez oporu” nie mogą dawać nieskończonej przewodności (macierz traci uwarunkowanie)
 double const kMinResistance { 1.0e-4 };
@@ -37,16 +40,16 @@ double const kSwitchResistance { 5.0e-4 };
 } // namespace
 
 void load_settings( std::string const &Path ) {
-    std::scoped_lock lock { SettingsMutex };
-    SettingsLoaded = true;
-    Settings = settings();
+    std::scoped_lock lock { Store.mutex };
+    Store.loaded = true;
+    Store.values = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
     if( false == file.is_open() ) { return; }
     std::map<std::string, double *, std::less<>> numbers {
-        { "rail", &Settings.rail }, { "feeder", &Settings.feeder }, { "cabin", &Settings.cabin }, { "leakage", &Settings.leakage },
-        { "regen_limit", &Settings.regen_limit },
-        { "copper_contact", &Settings.copper_contact }, { "copper_rope", &Settings.copper_rope },
-        { "aluminium", &Settings.aluminium }, { "bronze", &Settings.bronze } };
+        { "rail", &Store.values.rail }, { "feeder", &Store.values.feeder }, { "cabin", &Store.values.cabin }, { "leakage", &Store.values.leakage },
+        { "regen_limit", &Store.values.regen_limit },
+        { "copper_contact", &Store.values.copper_contact }, { "copper_rope", &Store.values.copper_rope },
+        { "aluminium", &Store.values.aluminium }, { "bronze", &Store.values.bronze } };
     std::string text;
     while( std::getline( file, text ) ) {
         if( auto const comment { text.find( "//" ) }; comment != std::string::npos ) { text.erase( comment ); }
@@ -62,8 +65,8 @@ void load_settings( std::string const &Path ) {
 }
 
 settings const &current_settings() {
-    if( false == SettingsLoaded ) { load_settings(); }
-    return Settings;
+    if( false == Store.loaded ) { load_settings(); }
+    return Store.values;
 }
 
 int circuit::add_node() {

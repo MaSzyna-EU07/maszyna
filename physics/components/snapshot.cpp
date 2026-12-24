@@ -543,8 +543,13 @@ struct physics::Vehicle::snapshot_members
 		if (V.dieselGenerator.HasTables())
 		{
 			auto const generator{V.dieselGenerator.Save()};
-			Entry.set("generator", snap::numbers_text(std::vector<double>{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
-			                                                               static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0}));
+			std::vector numbers{generator.excitation, generator.field, generator.loadRegulator, generator.filteredPower,
+			                    static_cast<double>(generator.position), generator.current, generator.emergency ? 1.0 : 0.0};
+			// whether the table of the last step was one of DEGenUIShunt, only for a generator which has them: the others'
+			// snapshots stay as they were
+			if (V.dieselGenerator.HasShuntTables())
+				numbers.emplace_back(generator.shunted ? 1.0 : 0.0);
+			Entry.set("generator", snap::numbers_text(numbers));
 		}
 		if (V.shuntRelay.config.currentBlock > 0.0)
 		{
@@ -654,11 +659,11 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.dieselGovernor.Restore({values[0] != 0.0, values[1], values[2], values[3], values[4]});
 		}
-		if (auto const values{snap::text_numbers(Entry.text("generator"))}; values.size() == 7 && V.dieselGenerator.HasTables())
+		if (auto const values{snap::text_numbers(Entry.text("generator"))}; (values.size() == 7 || values.size() == 8) && V.dieselGenerator.HasTables())
 		{
-			// -1, no position yet
+			// -1, no position yet; the eighth number, the table of DEGenUIShunt, only of a generator with them
 			if (auto const position{snap::whole_number(values[4], -1, static_cast<int>(DieselGenerator::positions) - 1)}; position.has_value())
-				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0});
+				V.dieselGenerator.Restore({values[0], values[1], values[2], values[3], *position, values[5], values[6] != 0.0, values.size() == 8 && values[7] != 0.0});
 			else
 				Entry.refuse("generator", "its position isn't one of the controller");
 		}

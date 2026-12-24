@@ -31,6 +31,8 @@ public:
     std::deque<TTranscript> aLines;
 
 private:
+// methods
+    void UpdateRefreshTime();
 // members
     float fRefreshTime { 360 }; // wartośc zaporowa
 

@@ -78,7 +78,7 @@ public:
 
 	// the catenary file the editor puts new poles into, kept per scenery; empty: it follows the active layer
 	std::string catenary_file(std::string const &Scenery) const;
-	void catenary_file(std::string const &Scenery, std::string const &File);
+	void catenary_file(std::string const &Scenery, std::string_view File);
 	// the rules of the checks of the catenary (the points of Iet-107, as "3.3.4.4") whose remarks the editor doesn't show (the user
 	// 2026-12-18: they know how it hangs, the check sometimes talks nonsense); for every scenery
 	std::set<std::string> const &catenary_muted() const { return m_catenary_muted; }
@@ -140,6 +140,9 @@ public:
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
+	// a click of the right mouse button opens the card of the selected element (View > Context card on right click)
+	bool context_card() const { return m_context_card; }
+	void context_card(bool const Open) { m_context_card = Open; }
 	std::uint32_t top_rails() const { return m_top_rails; }
 	void top_rails(std::uint32_t const Colour) { m_top_rails = Colour; }
 	// the heights of the tracks laid on the ground: fitted to it as the tracks go onto the terrain, the points clicked on it with
@@ -155,7 +158,7 @@ public:
 	// View > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
 	// so that a new view needs no change here
 	std::string const &catenary_view() const { return m_catenary_view; }
-	void catenary_view(std::string const &Views) { m_catenary_view = Views; }
+	void catenary_view(std::string_view const Views) { m_catenary_view = Views; }
 	// the free camera: its speed, how many times faster Ctrl makes it, and in the top view as fast as the view is zoomed
 	struct camera_settings
 	{
@@ -176,9 +179,9 @@ private:
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;
 	camera_settings m_camera;
-	std::map<std::string, std::pair<double, double>> m_orthophoto_origins;
-	std::map<std::string, nmt_sheets> m_sheets;
-	std::map<std::string, std::string> m_catenary_files;
+	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
+	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
+	std::map<std::string, std::string, std::less<>> m_catenary_files;
 	std::set<std::string> m_catenary_muted;
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
@@ -195,9 +198,10 @@ private:
 	bool m_track_tools_more{false};
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
-	std::map<std::string, std::pair<double, bool>> m_terrain_model_offsets;
+	std::map<std::string, std::pair<double, bool>, std::less<>> m_terrain_model_offsets;
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
+	bool m_context_card{false}; // off: the right mouse button does what it did before the card
 	lay_heights m_heights{lay_heights::points};
 	std::string m_catenary_view;
 };

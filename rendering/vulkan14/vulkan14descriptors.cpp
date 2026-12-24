@@ -169,7 +169,7 @@ void push_set::push(command_stream *Commands, VkPipelineLayout Layout, void cons
 	Commands->push_descriptor_set_with_template2(&info, m_bindings.size() * m_stride, bind_point);
 }
 
-VkPipelineLayout make_pipeline_layout(VkDevice Device, std::vector<VkDescriptorSetLayout> const &Sets, std::vector<VkPushConstantRange> const &PushConstants, std::string const &Name)
+VkPipelineLayout make_pipeline_layout(VkDevice Device, std::span<VkDescriptorSetLayout const> const Sets, std::span<VkPushConstantRange const> const PushConstants, std::string const &Name)
 {
 	VkPipelineLayoutCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;

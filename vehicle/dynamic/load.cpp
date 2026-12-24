@@ -425,8 +425,8 @@ TDynamicObject::continuousLoadRow() {
     for( auto const *vehicle : row ) {
         names.push_back( vehicle->name() );
     }
-    auto const sameBothWays { std::ranges::equal( names, std::views::reverse( names ) ) };
-    if( sameBothWays ?
+    if( auto const sameBothWays { std::ranges::equal( names, std::views::reverse( names ) ) };
+        sameBothWays ?
             std::less<TDynamicObject const *>{}( row.back(), row.front() ) :
             continuous_load::TakenFromRear( names ) ) {
         std::ranges::reverse( row );
