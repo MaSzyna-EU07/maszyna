@@ -33,7 +33,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "world/catenary_scene.h"
-#include "world/catenary_suspension.h"
 
 #include <iostream>
 
@@ -122,10 +121,6 @@ double GetTime() {
 
 bool catenary_disconnector_switch(std::string const &, int) {
 	return false;
-}
-
-char const *catenary::disconnector_state_name(int) {
-	return "";
 }
 
 namespace simulation {
