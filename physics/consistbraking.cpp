@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "physics/brakes.h"
 #include "utilities/utilities.h"
+#include "utilities/physicslog.h"
 
 // the state shared by the steps of the blending
 struct physics::ConsistBrakeBlending::Step {
@@ -196,7 +197,7 @@ void physics::ConsistBrakeBlending::OpenLog(Step const &state, Vehicle const &Le
     if (state.Fzad > 1 && !log.is_open() && false == logUnavailable && Lead.Vel > 1)
     {
         log.open(
-            std::format( "MEDLOGS/{}_{}.csv", Lead.Name, ++logCount ),
+            std::format( "MEDLOGS/{}_{}.csv", vehicle_log_name( Lead.Name ), ++logCount ),
             std::ios::in | std::ios::out | std::ios::trunc );
         if( false == log.is_open() ) {
             // no MEDLOGS folder (the usual case, the game doesn't come with one): not tried again for this vehicle.
