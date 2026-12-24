@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/TractionPower.h"
 #include "rendering/renderer.h"
@@ -409,6 +410,64 @@ bool apply_memcell(record const &Entry)
 	if (Entry.value("sent", false))
 		cell->StopCommandSent();
 	return true;
+}
+
+// what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
+void capture_signals(document &Document)
+{
+	for (auto const name : Signals.Names())
+	{
+		auto const &state{*Signals.Find(name)};
+		auto const &asked{state.asked};
+		auto &entry{Document.add("signal", name)};
+		entry.set("intent", static_cast<int>(asked.intent.kind));
+		if (asked.intent.speed.kmh.has_value())
+			entry.set("speed", *asked.intent.speed.kmh);
+		if (asked.intent.leftTrack)
+			entry.set("lefttrack", true);
+		if (asked.intent.absolute)
+			entry.set("absolute", true);
+		if (asked.intent.hump.has_value())
+			entry.set("hump", static_cast<int>(*asked.intent.hump));
+		if (asked.aspect.has_value())
+			entry.set("aspect", asked.aspect->name);
+		if (asked.shuntingSpeed.has_value())
+			entry.set("shunting", *asked.shuntingSpeed);
+		if (asked.dark)
+			entry.set("dark", true);
+		if (false == asked.lights.empty())
+			entry.set("lights", numbers_text(std::vector<double>(asked.lights.begin(), asked.lights.end())));
+		if (state.substituteUntil.has_value())
+			entry.set("substitute", *state.substituteUntil - Timer::GetTime());
+	}
+}
+
+bool apply_signal(record const &Entry)
+{
+	auto constexpr fastest{1000};
+	signalling::SignalRequest asked;
+	if (auto kind{0}; Entry.get("intent", kind, 0, static_cast<int>(signalling::IntentKind::shunting)))
+		asked.intent.kind = static_cast<signalling::IntentKind>(kind);
+	if (auto speed{0}; Entry.get("speed", speed, 0, fastest))
+		asked.intent.speed = signalling::SpeedLimit::Of(speed);
+	asked.intent.leftTrack = Entry.value("lefttrack", false);
+	asked.intent.absolute = Entry.value("absolute", false);
+	if (auto hump{0}; Entry.get("hump", hump, 0, static_cast<int>(signalling::Hump::closeUp)))
+		asked.intent.hump = static_cast<signalling::Hump>(hump);
+	if (Entry.has("aspect"))
+	{
+		asked.aspect = signalling::Aspect{Entry.text("aspect")};
+		asked.aspect->leftTrack = asked.intent.leftTrack;
+	}
+	if (auto speed{0}; Entry.get("shunting", speed, 0, fastest))
+		asked.shuntingSpeed = speed;
+	asked.dark = Entry.value("dark", false);
+	for (auto const light : text_numbers(Entry.text("lights")))
+		asked.lights.push_back(whole_number(light, -1, 100).value_or(0));
+	std::optional<double> until;
+	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
+		until = Timer::GetTime() + left;
+	return Signals.Restore(Entry.name, asked, until);
 }
 
 void capture_tracks(document &Document)
@@ -1515,6 +1574,7 @@ document capture()
 	capture_time(result);
 	capture_weather(result);
 	capture_memcells(result);
+	capture_signals(result);
 	capture_tracks(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
@@ -1584,6 +1644,8 @@ apply_summary apply(document const &Document, bool const Force)
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::Particles.snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
+	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	apply_each(Document, "signal", summary, apply_signal);
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};

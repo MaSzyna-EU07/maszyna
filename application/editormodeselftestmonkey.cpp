@@ -399,7 +399,7 @@ std::string invariants_text(std::size_t const History)
 
 } // namespace
 
-editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_monkey(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "monkey")

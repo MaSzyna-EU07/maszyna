@@ -1193,7 +1193,7 @@ std::optional<std::string> texture_named(std::filesystem::directory_entry const 
 {
 	if (false == Entry.is_regular_file(error))
 		return std::nullopt;
-	if (auto const extension{Entry.path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
+	if (auto const extension{Entry.path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".mat")
 		return std::nullopt;
 	auto lower{Entry.path().stem().string()};
 	std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });

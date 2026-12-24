@@ -46,7 +46,7 @@ public:
     void on_cursor_pos( double Horizontal, double Vertical ) override;
     void on_mouse_button( int Button, int Action, int Mods ) override;
     void on_scroll( double Xoffset, double Yoffset ) override;
-	void on_window_resize( int w, int h ) override { ; }
+	void on_window_resize( int w, int h ) override { /* nothing depends on the size of the window */ }
     void on_event_poll() override;
     bool is_command_processor() const override;
     void begin_render() override;
@@ -138,12 +138,11 @@ private:
     double fTime50Hz { 0.0 }; // bufor czasu dla komunikacji z PoKeys
     double const m_primaryupdaterate { 1.0 / 100.0 };
     double const m_secondaryupdaterate { 1.0 / 50.0 };
-    double m_primaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for core fixed step routines
     double m_secondaryupdateaccumulator { m_secondaryupdaterate }; // keeps track of elapsed simulation time, for less important fixed step routines
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
     double m_fixedstepaccumulator { 0.0 }; // with physics.fixedstep: the simulation time not yet taken by a step of the physics
     double m_drawnleftover { 0.0 }; // with physics.fixedstep: the accumulator as of the moment the frame is drawn, see fixed_step::drawn_leftover()
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
 	bool m_cursorcentred { false }; // the cursor was put at (0, 0) after its last position, so the next one is a move from there

@@ -896,7 +896,7 @@ void ui_layer::draw_cursor(bool const Draw)
 	set_cursor(m_cursorvisible ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
 }
 
-void ui_layer::set_progress(std::string const &Text)
+void ui_layer::set_progress(std::string_view const Text)
 {
 	m_progresstext = Text;
 }

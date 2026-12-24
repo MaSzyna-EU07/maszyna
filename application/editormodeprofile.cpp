@@ -279,7 +279,7 @@ std::vector<std::string> editor_mode::profile_library_lines(scene::layer_handle 
 	return lines;
 }
 
-void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
+void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers) const
 {
 	std::ranges::sort(Layers);
 	Layers.erase(std::ranges::unique(Layers).begin(), Layers.end());
@@ -382,7 +382,7 @@ void editor_mode::fitted_mark_layer(scene::layer_handle const layer, std::set<st
 	scene::Layers.mark(layer, kFittedMark, std::move(lines));
 }
 
-void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand)
+void editor_mode::fitted_set(std::span<TTrack *const> const Tracks, bool const Hand)
 {
 	fitted_load();
 	std::vector<scene::layer_handle> layers;

@@ -145,6 +145,7 @@ public:
     basic_event *m_sibling { nullptr }; // kolejny event z tą samą nazwą - od wersji 378
     std::string m_name;
     bool m_ignored { false }; // replacement for tp_ignored
+    bool m_exportable { true }; // export helper; the events a signal makes for itself aren't exported
     bool m_passive { false }; // false gdy ma nie być dodawany do kolejki (skanowanie sygnałów)
     int m_inqueue { 0 }; // ile razy dodany do kolejki
     bool m_lostcalllogged { false }; // a lost call was already logged during the current stay in the queue

@@ -435,7 +435,7 @@ struct editor_mode::selftest_fit_places
 };
 
 // the orthophoto and its area, the power lines
-editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::string_view const command, std::istringstream &words)
 {
 	if (command == "orthophoto")
 	{
@@ -463,7 +463,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::strin
 	// the window adding a luminaire is drawn in the work area of the power lines
 	if (command == "powerwizard")
 		choose_work_area(work_area::power);
-	if (command.starts_with("power") && power_tool().selftest(command, words))
+	if (command.starts_with("power") && power_tool().selftest(std::string{command}, words))
 		return selftest_result::handled;
 	if (command == "orthoarea")
 	{
@@ -568,7 +568,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_settings(std::istringstre
 }
 
 // the settings of the orthophoto and of the terrain model, the WMS layers
-editor_mode::selftest_result editor_mode::selftest_terrain_layers(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_layers(std::string_view const command, std::istringstream &words)
 {
 	if (command == "orthoareapause")
 	{
@@ -709,7 +709,7 @@ std::string editor_mode::selftest_model_text(std::vector<editor_track::route_sam
 }
 
 // a track running up to a turntable, told in the log
-void editor_mode::selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend)
+void editor_mode::selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend) const
 {
 	auto const &points{table.table->m_paths.front().points};
 	auto route{editor_track::run_route(*track, 80.0, path)};
@@ -752,7 +752,7 @@ void editor_mode::selftest_log_turntable(nmt_state::turntable const &table)
 }
 
 // the terrain model: its stats, its chunks and the tracks put onto it
-editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string_view const command, std::istringstream &words)
 {
 	if (command == "orthostats")
 	{
@@ -817,7 +817,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_model(std::string con
 }
 
 // how the tracks lie: the short ones, the turntables, the grade lines fitted, the heights across them
-editor_mode::selftest_result editor_mode::selftest_terrain_tracks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_tracks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "shorttracks")
 	{
@@ -881,7 +881,7 @@ editor_mode::selftest_result editor_mode::selftest_fitted_state(std::istringstre
 }
 
 // nmtprobe [track] [step]
-editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream &words) const
 {
 	// heights across the tracks: the rail top, the top of the ballast under the rails, the model, the ground under the axis
 	// and beside the track
@@ -918,7 +918,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream 
 }
 
 // the offer of the terrain, the terrain growing around the laying
-editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string_view const command, std::istringstream &words)
 {
 	if (command == "nmtoffer")
 	{
@@ -990,7 +990,7 @@ void editor_mode::selftest_seam_step(glm::dvec2 const &corner, int const dx, int
 }
 
 // the steps of the ground where two chunks in memory meet
-editor_mode::selftest_result editor_mode::selftest_terrain_seams()
+editor_mode::selftest_result editor_mode::selftest_terrain_seams() const
 {
 	std::vector<editor_terrain *> chunks;
 	m_streamer.collect(chunks);
@@ -1043,7 +1043,7 @@ editor_mode::selftest_result editor_mode::selftest_danglers() const
 }
 
 // the chunks in memory and the brushes
-editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terrainseams")
 		return selftest_terrain_seams();
@@ -1082,7 +1082,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_chunks(std::string co
 		else
 			changed = m_streamer.paint(x, z, radius, 1.0, static_cast<std::uint16_t>(value));
 		forget_ground();
-		WriteLog(format("SELFTEST %s %.1f %.1f: %s", command.c_str(), x, z, changed ? "changed" : "nothing changed"));
+		WriteLog(format("SELFTEST %s %.1f %.1f: %s", std::string{command}.c_str(), x, z, changed ? "changed" : "nothing changed"));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
@@ -1119,7 +1119,7 @@ editor_mode::selftest_result editor_mode::selftest_track_bed_cut()
 }
 
 // the modifiers of the terrain, its cuts, the layers of its paint and its touch-ups
-editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terrainmodifier")
 	{
@@ -1199,7 +1199,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 }
 
 // terrainwaterdefault <material>, terrainwater <index> <material> <size>
-editor_mode::selftest_result editor_mode::selftest_terrain_water(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_water(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terrainwaterdefault")
 	{
@@ -1224,12 +1224,12 @@ editor_mode::selftest_result editor_mode::selftest_terrain_water(std::string con
 	std::string list;
 	for (auto const &body : m_streamer.water())
 		list += format(" [%s: %s, %.1f m]", body.name.c_str(), body.material.empty() ? "default" : body.material.c_str(), body.size);
-	WriteLog("SELFTEST " + command + ": default " + m_streamer.manifest().water_material + list);
+	WriteLog("SELFTEST " + std::string{command} + ": default " + m_streamer.manifest().water_material + list);
 	return selftest_result::handled;
 }
 
 // the chunks selected, the water, the chunks added and the holes
-editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terrainselect")
 	{
@@ -1290,7 +1290,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_selected(std::string 
 }
 
 // the areas cut and sown, the kinds of the grass
-editor_mode::selftest_result editor_mode::selftest_terrain_areas(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_areas(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terraincutarea" || command == "terraingrassarea")
 	{
@@ -1303,7 +1303,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_areas(std::string con
 			outline.emplace_back(x, z);
 		auto const changed{command == "terraincutarea" ? m_streamer.cut(outline, value != 0) : m_streamer.grass(outline, static_cast<std::uint16_t>(std::max(0, value)), value < 0)};
 		forget_ground();
-		WriteLog(format("SELFTEST %s: %s", command.c_str(), changed ? "changed" : "nothing changed"));
+		WriteLog(format("SELFTEST %s: %s", std::string{command}.c_str(), changed ? "changed" : "nothing changed"));
 		return selftest_result::handled;
 	}
 	if (command == "terraingrasskind")
@@ -1695,7 +1695,7 @@ editor_mode::selftest_result editor_mode::selftest_grade_lines(std::istringstrea
 }
 
 // the tools of the terrain, the tracks and their grade lines told to files
-editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string_view const command, std::istringstream &words)
 {
 	if (command == "terraintool")
 	{
@@ -1790,7 +1790,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_convert()
 }
 
 // the terrain pulled to the tracks, the ground in memory and at a point, the ground of the files converted
-editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_view const command, std::istringstream &words)
 {
 	if (command == "trackterrain")
 	{
@@ -1831,7 +1831,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string co
 	return selftest_result::unhandled;
 }
 
-editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain(std::string_view const command, std::istringstream &words)
 {
 	for (auto const group : {&editor_mode::selftest_terrain_orthophoto, &editor_mode::selftest_terrain_layers, &editor_mode::selftest_terrain_model, &editor_mode::selftest_terrain_tracks, &editor_mode::selftest_terrain_fit, &editor_mode::selftest_terrain_chunks, &editor_mode::selftest_terrain_modifiers, &editor_mode::selftest_terrain_selected, &editor_mode::selftest_terrain_areas, &editor_mode::selftest_terrain_reports, &editor_mode::selftest_terrain_ground})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/signals.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
@@ -634,7 +635,6 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::State.update_regions(deltatime);
 
 	// fixed step, simulation time based updates
-	//  m_primaryupdateaccumulator += dt; // unused for the time being
 	m_secondaryupdateaccumulator += deltatime;
 	int updatecount = 1;
 	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
@@ -743,6 +743,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_events.start();
 	simulation::Events.update();
 	simulation::Region->update_events();
+	simulation::Signals.Update();
 	simulation::TrackPoints.FollowCells();
 	Timer::subsystem.sim_events.stop();
 	Timer::subsystem.sim_lights.start();

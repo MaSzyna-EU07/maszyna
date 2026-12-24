@@ -57,6 +57,8 @@ class SignalNetwork
 	bool Ask(std::string_view Name, SignalRequest const &Request, double Now);
 	// the same by the event of a template (s10, sz1); true as well where its condition doesn't hold and nothing changes
 	bool AskByAlias(std::string_view Name, std::string_view Event, double Now);
+	// what was asked of the signal before, for a snapshot put back: it isn't checked, and the substitute signal goes out when it was to
+	void Restore(std::string_view Name, SignalRequest const &Request, std::optional<double> SubstituteUntil);
 	// puts out the substitute signals whose time has passed
 	void Update(double Now);
 

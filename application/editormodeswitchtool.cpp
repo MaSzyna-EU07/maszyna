@@ -259,7 +259,7 @@ void editor_mode::render_switch_settings(switch_kind const kind)
 			field_row("Name##switchname");
 			// the names the editor gives are plain ASCII (editor_track::name_valid): a letter outside of it is dropped as it's typed
 			bool dropped{false};
-			ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+			ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name.data(), tool.name.size(), ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
 			if (dropped)
 				tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
 			item_tooltip("Name of the next switch, its drive events are named after it; empty: the next free z1, z2...; a number at the end goes up with each switch");
@@ -365,7 +365,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 
 // a track with no rail profile, as the sceneries of the older editors have them: the templates of all the rails are offered.
 // the profile set at once on all the tracks laid with the same rails and no profile, so a scenery is put right in a few clicks
-void editor_mode::render_rail_profile_hint(TTrack &Track)
+void editor_mode::render_rail_profile_hint(TTrack const &Track)
 {
 	ImGui::SameLine();
 	ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("Track with no rail profile"));

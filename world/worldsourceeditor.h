@@ -105,9 +105,9 @@ private:
 	std::string scenarioOnDisk() const;
 	// the stored files an index lists (earlier; none when they aren't all known), with those read in this session (NoteStored())
 	std::optional<std::vector<std::string>> storedFiles(std::optional<std::vector<std::string>> const &earlier) const;
-	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first. returns the
-	// empty string on success, the reason of the failure otherwise
-	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots);
+	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first; storedAs: the
+	// text the stored scenario reads as now. returns the empty string on success, the reason of the failure otherwise
+	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots, std::string &storedAs);
 	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
 	// which couldn't be put back otherwise
 	std::string restore(std::vector<Snapshot> &snapshots);
@@ -126,6 +126,11 @@ private:
 	// the texts before the last write, and what it replaced, for TakeBack()
 	std::map<std::string, std::shared_ptr<std::string const>, std::less<>> m_textsBefore;
 	std::vector<Snapshot> m_lastWrite;
+	// the text the stored scenario reads as after the last save of the editor, which a record writes in its own form (time 8:05 for
+	// 08:05): what scenarioOnDisk() compares the disk with. none before a save, when that is the text it was read as. and before the last
+	// write, for TakeBack()
+	std::optional<std::string> m_storedAs;
+	std::optional<std::string> m_storedAsBefore;
 	// the packages whose package file was copied in this session, and whether the stored scenario was
 	std::set<std::size_t> m_backedUp;
 	bool m_scenarioBackedUp{false};

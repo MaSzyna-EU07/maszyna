@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruimodel.h"
+#include "application/modelview.h"
 
 #include "application/editorprojection.h"
 
@@ -4835,6 +4836,22 @@ constexpr float degrees_per_pixel{0.5f};
 constexpr float metres_per_pixel{0.005f};
 constexpr ImU32 hint_colour{IM_COL32(255, 220, 90, 255)};
 
+// whether the primitive is drawn with the camera right at the model: of the most detailed level, with no node above it shown only from
+// some distance on
+bool closeUp(eu07m::model const &Model, eu07m::primitive_record const &Primitive)
+{
+	if ((Primitive.flags & eu07m::primitive_flags::lod_mask) != 0)
+		return false;
+	auto node{static_cast<std::int64_t>(Primitive.node)};
+	while ((node >= 0) && (node < static_cast<std::int64_t>(Model.nodes.size())))
+	{
+		if (Model.nodes[static_cast<std::size_t>(node)].range_min_sq > 0.f)
+			return false;
+		node = Model.nodes[static_cast<std::size_t>(node)].parent;
+	}
+	return true;
+}
+
 // a hint beside the cursor, with a dark edge so that it reads on the sky as well as on the ground
 void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 {
@@ -4843,6 +4860,69 @@ void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 	List.AddText(at, hint_colour, Text);
 }
 } // namespace
+
+namespace
+{
+using model_facts = eu07m_model_panel::facts;
+
+// the box of a part, in its Space, taken into the box of the model
+void addBox(std::optional<model_facts> &Facts, glm::dmat4 const &Space, box const &Box)
+{
+	auto const &[low, high]{Box};
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		auto const point{point_of(Space, glm::dvec3{(corner & 1) != 0 ? high.x : low.x, (corner & 2) != 0 ? high.y : low.y, (corner & 4) != 0 ? high.z : low.z})};
+		if (false == Facts.has_value())
+			Facts = model_facts{point, point, 0};
+		Facts->low = glm::min(Facts->low, point);
+		Facts->high = glm::max(Facts->high, point);
+	}
+}
+
+std::size_t closeUpTriangles(eu07m::model const &Model)
+{
+	std::size_t result{0};
+	for (auto const &primitive : Model.primitives)
+	{
+		if (closeUp(Model, primitive))
+			result += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+	}
+	return result;
+}
+} // namespace
+
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::FactsOf(TModel3d &Model)
+{
+	// the vertices of a streamed model are read when it's drawn; they're wanted here
+	Model.pin_geometry();
+	std::vector<std::string> faults;
+	auto const converted{eu07m::convert(Model, faults)};
+	std::vector<TSubModel *> submodels;
+	collect_submodels(Model.GetSMRoot(), submodels);
+	std::optional<facts> result;
+	for (std::uint32_t node = 0; node < converted.nodes.size() && node < submodels.size(); ++node)
+	{
+		if (auto const bounds{node_box(converted, node)}; bounds.has_value())
+			addBox(result, model_space(*submodels[node]), *bounds);
+	}
+	if (result.has_value())
+		result->triangles = closeUpTriangles(converted);
+	return result;
+}
+
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
+{
+	std::optional<facts> result;
+	for (std::size_t node = 0; node < m_boxes.size() && node < m_submodels.size(); ++node)
+	{
+		if (false == m_boxes[node].has_value() || m_submodels[node] == nullptr)
+			continue;
+		addBox(result, posedSpace(*m_submodels[node]), *m_boxes[node]);
+	}
+	if (result.has_value())
+		result->triangles = closeUpTriangles(m_model);
+	return result;
+}
 
 part_poses *eu07m_model_panel::poseHolder() const
 {
@@ -5366,7 +5446,7 @@ void eu07m_model_panel::showLook(TSubModel &Part, t3d_edit::Look const &Look, t3
 			{
 				name.erase(0, std::string_view{paths::models}.size());
 			}
-			Global.asCurrentTexturePath = std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
+			Global.asCurrentTexturePath = model_view::Opened(name) ? model_view::TextureFolder(Global.model_view) : std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
 		}
 	}
 	m_source->SetEditorLook(Part, Look, newmap);
