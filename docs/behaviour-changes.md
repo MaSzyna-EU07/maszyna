@@ -36,6 +36,11 @@ existing data.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
+- **An object lost outside the region is named in errors.txt** (#1193). Models, tracks, wires, event launchers and sounds with a range
+  were left out without a word when placed beyond 250 km from the zero of a scenery; only shapes and lines were told of. Each
+  is told of once now, the first 50 of them. Memory cells and sounds without a range (0 or below, as -1) work out there as
+  before, so they aren't told of. Notices: new lines in errors.txt for sceneries with such lost objects. Needs: the places of
+  those objects corrected in the scenery.
 - **The region cache `<scenery>.sbt` is written through a temporary file and checked whole when read** (#351): a
   damaged file is turned down ("Bad file: ... ignored") and the scenery loads from the text and writes the cache again.
   Format unchanged.
@@ -78,11 +83,13 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
-- **An object lost outside the region is named in errors.txt.** Models, tracks, wires, event launchers and sounds with a range
-  were left out without a word when placed beyond 250 km from the zero of a scenery; only shapes and lines were told of. Each
-  is told of once now, the first 50 of them. Memory cells and sounds without a range (0 or below, as -1) work out there as
-  before, so they aren't told of. Notices: new lines in errors.txt for sceneries with such lost objects. Needs: the places of
-  those objects corrected in the scenery.
+- **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
+  test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
+  once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
+  one listing of its folder. What the load writes itself (TreeGenX trees, power lines, converted models) is looked for
+  on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
+  the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
+  time, as before. Needs: nothing.
 
 ## AI
 
@@ -191,6 +198,14 @@ existing data.
   tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
+- **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
+  (#1068). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
+  the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
+  took the controller to 0 and notched up again, and the load regulator needed about 18 s to bring 20 kN back, so the
+  speed went between 73 and 80 km/h. Now the AI reads the speed 5 s ahead at the rate it rises, takes no further
+  position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
+  Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
+  without the key are driven as before. Needs: nothing.
 
 ## Cab controls
 
