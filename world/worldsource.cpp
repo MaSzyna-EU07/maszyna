@@ -2395,6 +2395,99 @@ bool olderRegion(std::filesystem::path const &file) {
 	return false == version.has_value() || *version < world_source_binary::NewestVersion(world_source_binary::region_type);
 }
 
+// the version of the package file, before its regions are packed. earlierVersion: of the package file there before, kept by a write of
+// some of the regions only (0: none kept)
+std::uint32_t versionBefore(package const &written, int const earlierVersion) {
+	auto version{world_source_binary::first_version};
+	if (false == written.binary)
+		return version;
+	// a package of version 6 or 7 before: the files of its regions not written anew may hold instance records and records, and the
+	// package file keeps its version
+	if (earlierVersion >= static_cast<int>(world_source_binary::prefab_version))
+		version = static_cast<std::uint32_t>(earlierVersion);
+	if (written.newest)
+		version = std::max(version, world_source_binary::NewestVersion(world_source_binary::package_type));
+	return version;
+}
+
+// the folders of the regions made in the folder of the package
+void makeFolders(std::filesystem::path const &folder, package const &written, std::error_code &error) {
+	std::filesystem::create_directories(folder / "logic", error);
+	if (false == static_cast<bool>(error) && std::ranges::any_of(written.runs, [](run const &Run) { return Run.surroundings; }))
+		std::filesystem::create_directories(folder / "surroundings", error);
+}
+
+// the text of the package file up to the stamps of the files
+std::string packageText(package const &written, std::vector<std::string> const &layers) {
+	auto text{package_head(written)};
+	for (auto const &file : written.files)
+		text += std::format("file {}\n", file);
+	// the files of the map the runs were read from, in their order (a reader before them passes the lines over)
+	for (auto const &layer : layers)
+		text += std::format("layer {}\n", layer);
+	for (auto const &name : regionNames(written, written.binary))
+		text += std::format("region {}\n", name);
+	return text;
+}
+
+// writes the file of the region into its path. returns the empty string on success, the reason of the failure otherwise
+std::string writeRegion(std::filesystem::path const &path, package const &written, std::pair<bool, std::uint64_t> const &place, std::uint32_t &version,
+                        std::set<std::filesystem::path> &files, write_counts &counts) {
+	auto const &[surroundings, region]{place};
+	std::vector<std::string> marks;
+	std::string packed;
+	file_parts parts;
+	if (written.binary) {
+		packed = regionFields(written, region, surroundings, version);
+		if (packed.empty())
+			return std::format("the file \"{}\" can't be packed", path.string());
+		parts.emplace_back(packed);
+	}
+	else
+		parts = region_parts(written, region, surroundings, marks);
+	if (false == put_file(path, parts, files, counts))
+		return std::format("the file \"{}\" can't be written", path.string());
+	return {};
+}
+
+// writes the files of the regions, or of those of onlyRegions where given: the others are kept. returns the empty string on success,
+// the reason of the failure otherwise
+std::string writeRegions(std::filesystem::path const &folder, package const &written, std::set<std::pair<bool, std::uint64_t>> const &regions,
+                         std::set<std::pair<bool, std::uint64_t>> const *onlyRegions, std::uint32_t &version, std::set<std::filesystem::path> &files,
+                         write_counts &counts) {
+	auto const newest{written.binary && written.newest};
+	for (auto const &place : regions) {
+		auto const path{folder / (place.first ? surroundings_file_name(place.second, written.binary) : region_file_name(place.second, written.binary))};
+		if (auto const asked{onlyRegions == nullptr || onlyRegions->contains(place)}; false == asked && false == (newest && olderRegion(path))) {
+			files.insert(path.lexically_normal());
+			++counts.kept;
+			continue;
+		}
+		if (auto const failure{writeRegion(path, written, place, version, files, counts)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
+// the package file in the binary form, empty when it can't be packed
+std::string packedPackage(package const &written, std::string const &standsFor, std::vector<std::string> const &layers,
+                          std::set<std::pair<bool, std::uint64_t>> const &regions, std::uint32_t version) {
+	// the text it stands for as the records of its include directives where they give it back byte for byte (version 7), after the
+	// fields of version 5, which hold it empty then
+	std::vector<world_source_record::Record> includes;
+	auto const asRecords{world_source_record::Making() && world_source_scenario::IncludeRecords(standsFor, includes)};
+	auto fields{packageFields(written, asRecords ? std::string_view{} : std::string_view{standsFor}, layers, regions)};
+	if (asRecords) {
+		version = std::max(version, world_source_binary::record_version);
+		world_source_binary::FieldWriter records;
+		records.U32(static_cast<std::uint32_t>(includes.size()));
+		for (auto const &include : includes)
+			world_source_record::Write(records, include);
+		fields += records.Bytes();
+	}
+	return world_source_binary::Pack(world_source_binary::package_type, {fields}, version);
+}
+
 } // namespace
 
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
@@ -2408,14 +2501,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	package earlier;
 	package_lines earlierLines;
 	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
-	// a package of version 6 or 7 before: the files of its regions not written anew may hold instance records and records, and the
-	// package file keeps its version
-	auto fileVersion{world_source_binary::first_version};
-	if (binary && hasEarlier && onlyRegions != nullptr && earlierLines.version >= static_cast<int>(world_source_binary::prefab_version))
-		fileVersion = static_cast<std::uint32_t>(earlierLines.version);
-	auto const newest{binary && Package.newest};
-	if (newest)
-		fileVersion = std::max(fileVersion, world_source_binary::NewestVersion(world_source_binary::package_type));
+	auto fileVersion{versionBefore(Package, hasEarlier && onlyRegions != nullptr ? earlierLines.version : 0)};
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -2425,10 +2511,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		if (error)
 			return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
 	}
-	std::filesystem::create_directories(folder / "logic", error);
-	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
-		std::filesystem::create_directories(folder / "surroundings", error);
-	if (error)
+	if (makeFolders(folder, Package, error); error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
 	if (false == binary && false == put_file(folder / stands_for_file, {standsFor}, files, counts))
@@ -2437,35 +2520,10 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &part : Package.runs)
 		regions.emplace(part.surroundings, part.region);
-	auto text{package_head(Package)};
-	for (auto const &file : Package.files)
-		text += std::format("file {}\n", file);
-	// the files of the map the runs were read from, in their order (a reader before them passes the lines over)
 	auto const layers{runLayers(Package)};
-	for (auto const &layer : layers)
-		text += std::format("layer {}\n", layer);
-	for (auto const &[surroundings, region] : regions) {
-		auto const name{surroundings ? surroundings_file_name(region, binary) : region_file_name(region, binary)};
-		text += std::format("region {}\n", name);
-		if (auto const asked{onlyRegions == nullptr || onlyRegions->contains({surroundings, region})}; false == asked && false == (newest && olderRegion(folder / name))) {
-			files.insert((folder / name).lexically_normal());
-			++counts.kept;
-			continue;
-		}
-		std::vector<std::string> marks;
-		std::string packed;
-		file_parts parts;
-		if (binary) {
-			packed = regionFields(Package, region, surroundings, fileVersion);
-			if (packed.empty())
-				return std::format("the file \"{}\" can't be packed", (folder / name).string());
-			parts.emplace_back(packed);
-		}
-		else
-			parts = region_parts(Package, region, surroundings, marks);
-		if (false == put_file(folder / name, parts, files, counts))
-			return std::format("the file \"{}\" can't be written", (folder / name).string());
-	}
+	auto text{packageText(Package, layers)};
+	if (auto const failure{writeRegions(folder, Package, regions, onlyRegions, fileVersion, files, counts)}; false == failure.empty())
+		return failure;
 	// the files of the regions the package no longer has, of the other form, and of writes cut short, so none of them is left to be
 	// read with the others
 	if (auto const failure{remove_others(folder, files, counts.removed, binary)}; false == failure.empty())
@@ -2474,20 +2532,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	if (binary) {
-		// the text it stands for as the records of its include directives where they give it back byte for byte (version 7), after the
-		// fields of version 5, which hold it empty then
-		std::vector<world_source_record::Record> includes;
-		auto const asRecords{world_source_record::Making() && world_source_scenario::IncludeRecords(standsFor, includes)};
-		auto fields{packageFields(Package, asRecords ? std::string_view{} : std::string_view{standsFor}, layers, regions)};
-		if (asRecords) {
-			fileVersion = std::max(fileVersion, world_source_binary::record_version);
-			world_source_binary::FieldWriter records;
-			records.U32(static_cast<std::uint32_t>(includes.size()));
-			for (auto const &include : includes)
-				world_source_record::Write(records, include);
-			fields += records.Bytes();
-		}
-		text = world_source_binary::Pack(world_source_binary::package_type, {fields}, fileVersion);
+		text = packedPackage(Package, standsFor, layers, regions, fileVersion);
 		if (text.empty())
 			return std::format("the file \"{}\" can't be packed", (folder / package_file).string());
 	}
