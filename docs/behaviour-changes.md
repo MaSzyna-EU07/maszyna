@@ -139,10 +139,11 @@ existing data.
 - **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
   `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
-  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
-  Only where the driver brakes with the independent brake: a train with wagons, or two EU04 coupled by control, is braked
-  with the train brake as before. Other vehicles, train running and coming up to other vehicles are as before. Needs:
-  nothing.
+  sooner by the distance run while it fills: 4 s for the ET21 (11 m at 10 km/h), longer the lower the pressure the cylinder
+  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#PRNR): a train with wagons,
+  or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
+  signal in shunting.
+  Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
   looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
   game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains

@@ -569,7 +569,11 @@ by #409). They stop after 145 m and 141 m.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
-cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+cylinder fills, and stops after 49 m and 90 m. `eu04_td_shunt_slow_red_signal` is the same from 91 m with an EU04, whose
+cylinder gets 2.8 bar at most and fills slower than the 4 s allowed for an ET21: it stood 1 m past the signal, now the
+time goes with the pressure and it stops after 87 m. From 20 km/h and more these locomotives still run past the signal
+here, as the AI takes some 10 s from the start to get ready; coming up to it over 500 m they stop before it from up to
+40 km/h.
 `sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
 brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
 

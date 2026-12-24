@@ -571,7 +571,10 @@ TController::final_approach_range( double const Vel ) const {
         return fMaxProximityDist;
     }
     // shunting, the range is some 10 m, which at 10 km/h is run before a brake worked by time acts
-    return fMaxProximityDist + braking_curve::fill_run( Vel, occupied->brakes.IndependentPosition() > 0.0 );
+    return fMaxProximityDist + braking_curve::fill_run(
+        Vel,
+        occupied->brakes.IndependentPosition() > 0.0,
+        braking_curve::fill_time( occupied->brakes.config.maxCylinderPressure[ 0 ] ) );
 }
 
 // the final approach to a stop, inside the proximity range: Vel is the present speed in the direction of travel
