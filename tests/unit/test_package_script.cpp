@@ -862,7 +862,7 @@ TEST_CASE("a template is written as a script in its own file, saved as a new one
 	CHECK(question->Active);
 	window.ChooseTemplateUse(1);
 	// a name which another content has, or which is none, isn't taken
-	for (auto const *const name : {"tpl/cell.inc", "tpl/two words.inc", "tpl/cell", ""}) {
+	for (auto const *const name : {"tpl/cell.inc", "tpl/two words.inc", "tpl/cell", "", "../cell", "\\\\server\\share\\cell", "con"}) {
 		window.NameNewTemplate(name);
 		CHECK(window.NewTemplateFault() != "");
 	}

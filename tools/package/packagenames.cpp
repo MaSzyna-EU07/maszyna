@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageprefabs.h"
 #include "world/worldsource.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
@@ -149,12 +150,16 @@ std::string shownText(std::string bytes) {
 
 // the text of a file of the folder of the sceneries: the file as it is, the stored one, the definition of a template
 std::optional<std::string> readText(fs::path const &folder, std::string const &file, bool &unread) {
+	// the name is one an include gives: it leads to a file of the sceneries or to none, as for the game
+	auto const path{world_source_paths::In(folder, file)};
+	if (false == path.has_value())
+		return std::nullopt;
 	std::string bytes;
-	if (world_source::ReadBytes((folder / file).generic_string(), bytes))
+	if (world_source::ReadBytes(path->generic_string(), bytes))
 		return shownText(std::move(bytes));
 	std::error_code error;
 	// there, and not read: what it defines isn't known
-	unread = fs::exists(folder / file, error);
+	unread = fs::exists(*path, error);
 	if (false == fs::exists(folder / "source", error))
 		return std::nullopt;
 	if (auto const stored{folder / "source" / "files" / (file + ".eu07")}; fs::exists(stored, error)) {
@@ -163,7 +168,7 @@ std::optional<std::string> readText(fs::path const &folder, std::string const &f
 		unread = true;
 	}
 	// a map which is there as its package alone
-	for (auto const &package : world_source::PackageFolders((folder / "").generic_string(), (folder / file).generic_string())) {
+	for (auto const &package : world_source::PackageFolders((folder / "").generic_string(), path->generic_string())) {
 		world_source::package read;
 		if (false == world_source::ReadPackage(package, read).empty()) {
 			unread = true;

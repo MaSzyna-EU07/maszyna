@@ -40,6 +40,10 @@ struct NamesScratch {
 	}
 };
 
+void writeOutside(fs::path const &path) {
+	std::ofstream{path, std::ios::binary} << "event outside multiple 0 none endevent\n";
+}
+
 } // namespace
 
 TEST_CASE("the names of a file are read with their lines, comments and the lists of numbers passed over") {
@@ -92,6 +96,14 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	CHECK(package_tool::ReadSceneryNames(folder.path, "map/none.ctr", {}).Scenarios().empty());
 	folder.Write("four.scn", "include lost.scm end\ninclude lonely.ctr end\n");
 	folder.Write("lonely.ctr", "event lonely multiple 0 none endevent\n");
+	// a name which leads out of the folder is no file of the sceneries, whatever is there
+	writeOutside(folder.path.parent_path() / "outside.ctr");
+	folder.Write("six.scn", "include ../outside.ctr end\ninclude out.ctr end\n");
+	folder.Write("out.ctr", "event inside multiple 0 none endevent\n");
+	auto const inside{package_tool::ReadSceneryNames(folder.path, "out.ctr", {})};
+	CHECK(inside.Find("inside") != nullptr);
+	CHECK(inside.Find("outside") == nullptr);
+	fs::remove(folder.path.parent_path() / "outside.ctr");
 	// the game finds nothing in it either; one which is there and can't be read may define any name
 	CHECK_FALSE(package_tool::ReadSceneryNames(folder.path, "lonely.ctr", {}).Incomplete());
 	fs::create_directories(folder.path / "lost.scm");

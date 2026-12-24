@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagetexts.h"
 #include "utilities/utilities.h"
+#include "world/worldsourcepaths.h"
 
 namespace package_tool {
 
@@ -467,16 +468,16 @@ void Window::answerScript(ScriptView::Asked const &asked) {
 
 void Window::openAt(std::string const &file, std::size_t const line) {
 	std::error_code error;
-	auto path{m_namesOf.first / fs::path{file}};
-	if (false == fs::exists(path, error))
+	auto path{world_source_paths::In(m_namesOf.first, file)};
+	if (path.has_value() && false == fs::exists(*path, error))
 		path = m_namesOf.first / "source" / "files" / fs::path{file + ".eu07"};
-	if (false == fs::exists(path, error)) {
+	if (false == path.has_value() || false == fs::exists(*path, error)) {
 		setStatus(std::format("It is in \"{}\", line {}, which can't be opened here.", file, line), false);
 		return;
 	}
 	m_openLine = line;
-	m_openFile = path;
-	RequestOpen(path);
+	m_openFile = *path;
+	RequestOpen(*path);
 }
 
 std::optional<std::size_t> Window::recordInScript() const {

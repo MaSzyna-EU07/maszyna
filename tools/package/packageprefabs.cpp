@@ -457,7 +457,10 @@ std::string TemplateNameFault(fs::path const &sceneryFolder, TemplateNames const
 		return "a template needs a name";
 	if (name.find_first_of(" \t;\"'()<>|?*:") != std::string_view::npos || name.find("//") != std::string_view::npos || name.find("..") != std::string_view::npos || name.front() == '/')
 		return "a name of a template has no spaces nor special characters";
-	if (std::error_code error; fs::exists(sceneryFolder / fs::path{name}, error))
+	auto const path{world_source_paths::In(sceneryFolder, name)};
+	if (false == path.has_value())
+		return "a name of a template has no spaces nor special characters";
+	if (std::error_code error; fs::exists(*path, error))
 		return "a file of the scenery has this name, and the game would read that one";
 	auto const used{names.find(lower)};
 	if (used != names.end() && std::ranges::any_of(used->second, [definition](std::uint64_t const each) { return each != definition; }))
