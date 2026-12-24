@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/powerline_pole.h"
+#include "utilities/Globals.h"
 
 #include "model/AnimModel.h"
 #include "scene/scenelayers.h"

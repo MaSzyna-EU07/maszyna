@@ -311,6 +311,41 @@ std::size_t &nesting() {
 }
 constexpr std::size_t nesting_limit{16};
 
+
+// the fields of the declared parameters of a definition: their count, then each its number, name, type and value without one
+std::string declarationFields(std::vector<Declaration> const &declared) {
+	world_source_binary::FieldWriter fields;
+	fields.U32(static_cast<std::uint32_t>(declared.size()));
+	for (auto const &declaration : declared) {
+		fields.U32(declaration.number);
+		fields.Text(declaration.name);
+		fields.U8(static_cast<std::uint8_t>(declaration.type));
+		fields.U8(declaration.fallback.has_value() ? 1 : 0);
+		fields.Text(declaration.fallback.value_or(std::string{}));
+	}
+	return fields.Bytes();
+}
+
+bool readDeclarations(world_source_binary::FieldReader &fields, std::vector<Declaration> &declared) {
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		Declaration declaration;
+		declaration.number = fields.U32();
+		if (declaration.number == 0 || declaration.number > parameter_limit)
+			return false;
+		declaration.name = fields.Text();
+		auto const type{fields.U8()};
+		if (type > last_parameter_type)
+			return false;
+		declaration.type = static_cast<ParameterType>(type);
+		auto const fallback{fields.U8() != 0};
+		auto const value{fields.Text()};
+		if (fallback)
+			declaration.fallback = std::string{value};
+		declared.push_back(std::move(declaration));
+	}
+	return false == fields.Failed();
+}
+
 } // namespace
 
 std::string_view NodeEnd(std::string_view const type) {
@@ -333,6 +368,8 @@ std::uint64_t Name(Definition const &definition) {
 			bytes[index] = static_cast<char>((nested.definition >> (8 * index)) & 0xff);
 		name = world_logic_cache::fnv1a(std::string_view{bytes.data(), bytes.size()}, name);
 	}
+	if (false == definition.declared.empty())
+		name = world_logic_cache::fnv1a(declarationFields(definition.declared), name);
 	return name;
 }
 
@@ -433,7 +470,8 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		// as the parser reads the number of a parameter (cParser::substituteParameters())
 		auto const number{static_cast<std::uint32_t>(std::atoi(bytes.substr(place + 2, close - place - 2).c_str()))};
 		made.places.push_back({place, number});
-		made.parameters = std::max(made.parameters, number);
+		if (number <= parameter_limit)
+			made.parameters = std::max(made.parameters, number);
 	}
 	// every template it includes, wherever the directive is: the parser opens one at any token, inside a statement too
 	Tokens all{bytes};
@@ -495,16 +533,22 @@ std::string Pack(Definition const &definition) {
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
 	fields.U64(definition.bytes.size());
-	return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
+	if (definition.declared.empty())
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
+	// the declared parameters after the bytes, in a file of version 7
+	auto const declared{declarationFields(definition.declared)};
+	return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes, declared}, world_source_binary::record_version);
 }
 
 std::string Unpack(std::string_view const packed, std::uint64_t const definition, Definition &result) {
 	std::string unpacked;
-	if (auto const failure{world_source_binary::Unpack(packed, definition_type, unpacked)}; false == failure.empty())
+	std::uint32_t version{0};
+	if (auto const failure{world_source_binary::Unpack(packed, definition_type, unpacked, &version)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	Definition read;
-	read.parameters = fields.U32();
+	// one stored before the limit may have a broken number as its highest
+	read.parameters = std::min(fields.U32(), parameter_limit);
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		auto const offset{fields.U64()};
 		read.places.push_back({offset, fields.U32()});
@@ -522,6 +566,8 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 	}
 	read.leavesRotation = fields.U8() != 0;
 	read.bytes = fields.Text();
+	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
+		return "its fields are broken";
 	if (false == fields.Done())
 		return "its fields are broken";
 	if (Name(read) != definition)
@@ -597,7 +643,7 @@ std::optional<std::uint64_t> Noted(std::string const &file) {
 	return found->second.front();
 }
 
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes) {
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *const definitionRead) {
 	if (false == name.starts_with(sceneryFolder))
 		return false;
 	std::uint64_t definition{0};
@@ -624,7 +670,15 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
 	bytes = std::move(read.bytes);
+	if (definitionRead != nullptr) {
+		read.bytes = bytes;
+		*definitionRead = std::move(read);
+	}
 	return true;
+}
+
+std::string NotedName(std::string_view const file) {
+	return noted_name(file);
 }
 
 } // namespace world_source_prefab

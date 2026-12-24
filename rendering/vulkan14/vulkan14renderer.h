@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/geometrybank.h"
 #include "rendering/light.h"
 #include "rendering/lightarray.h"
+#include "utilities/Globals.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
@@ -84,7 +85,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// lifecycle
 	bool Init(GLFWwindow *Window) override;
-	bool AddViewport(global_settings::extraviewport_config const &conf) override;
+	bool AddViewport(extraviewport_config const &conf) override;
 	bool AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale) override;
 	void RemoveTextureWindow(GLFWwindow const *Window) override;
 	void Shutdown() override;

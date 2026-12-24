@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "query.h"
-#include "utilities/Globals.h"
 
 #include <cstring>
 
