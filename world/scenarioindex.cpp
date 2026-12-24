@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/worldsource.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourcebinary.h"
 
 #include <algorithm>
@@ -484,7 +485,8 @@ std::string StarterText(Index const &index, FileReader const &read) {
 
 FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std::string const &)> onDisk) {
 	return [folder = std::move(sceneryFolder), disk = std::move(onDisk)](std::string const &name, std::string &bytes) {
-		return world_source::ScenarioText(folder, name, disk, bytes);
+		// the name of a file a scenario includes, or of one its index lists
+		return world_source_paths::Inside(name) && world_source::ScenarioText(folder, name, disk, bytes);
 	};
 }
 
