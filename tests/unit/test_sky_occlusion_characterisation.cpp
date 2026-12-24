@@ -593,6 +593,35 @@ TEST_CASE("sky occlusion: the camera flies past the gathers") {
 	CHECK(gathered() - before == 64);
 }
 
+// on a curved body the maps are laid out anew about the camera every 10 km of its way: a camera flying on has them gathered one tile
+// in a frame too, a jump of the camera all at once
+TEST_CASE("sky occlusion: the camera flies past the anchor of the maps") {
+	sky_scene scene{true};
+	scene.build();
+	scene.frames(3);
+	auto const gathered = [&scene]() {
+		auto const info{scene.maps->info()};
+		auto const from{info.find("gathered ") + std::string_view{"gathered "}.size()};
+		return std::stoi(info.substr(from, info.find(' ', from) - from));
+	};
+	scene.camera.x = 9800.0;
+	scene.frames();
+	auto most{0};
+	for (auto frame{0}; frame < 4; ++frame) {
+		// past 10 km from where the maps were laid out, 100 m in a frame
+		scene.camera.x += 100.0;
+		auto const before{gathered()};
+		scene.frame();
+		most = std::max(most, gathered() - before);
+	}
+	CHECK(most == 1);
+	// a jump past the reach of the anchor: the whole square at once
+	scene.camera.x += 20000.0;
+	auto const before{gathered()};
+	scene.frame();
+	CHECK(gathered() - before == 64);
+}
+
 TEST_CASE("sky occlusion: the maps come and go") {
 	std::string text;
 	test::log_capture const log;

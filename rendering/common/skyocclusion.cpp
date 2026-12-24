@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <bit>
 #include <format>
+#include <utility>
 
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -871,6 +872,8 @@ bool sky_occlusion::prepare(scene::basic_region const *Region, glm::dvec3 const 
 		return false;
 	if ((Region != m_region) || anchor_moved(Camera))
 	{
+		// the same scenery and the camera hasn't jumped: the square isn't held up for, the frame isn't either
+		m_reanchored = (Region == m_region) && (glm::length(to_map(Camera) - m_camera) < static_cast<double>(m_layout.tile) * m_layout.tiles / 2);
 		clear();
 		m_region = Region;
 		set_anchor(Camera);
@@ -946,7 +949,8 @@ std::vector<std::pair<int, int>> sky_occlusion::wanted_slots(int &Empty) const
 // the tiles which came in or whose scenery changed, the nearest first, one in a frame so the frame isn't held up; all at once when
 // most of the square came in with the frame (the start, a jump of the camera), so the thread lays them all out before it works out
 // the occlusion (which reads the tiles around) and does it once for each. a camera flying faster than the gathers keep up with leaves
-// the square mostly empty too, but gathering it all at once there holds up a frame every second or so
+// the square mostly empty too, and so do the maps laid out anew about a camera flying on past the reach of their anchor on a curved
+// body, but gathering it all at once there holds up a frame every second or so, or every 10 km
 void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped)
 {
 	auto const count{m_layout.tiles * m_layout.tiles};
@@ -1037,8 +1041,9 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	auto const moved{move_square()};
 	auto const reassigned{moved > 0};
 	auto const keylightmoved{follow_keylight(Keylight)};
+	auto const reanchored{std::exchange(m_reanchored, false)};
 	std::vector<raster_job> jobs;
-	gather_wanted(Region, jobs, moved > m_layout.tiles * m_layout.tiles / 2);
+	gather_wanted(Region, jobs, (moved > m_layout.tiles * m_layout.tiles / 2) && (false == reanchored));
 	if (jobs.empty())
 		check_signatures(Region);
 	give_work(jobs, reassigned, keylightmoved);

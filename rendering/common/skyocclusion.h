@@ -370,6 +370,8 @@ class sky_occlusion
 	bool m_curved{false};
 	glm::dvec3 m_anchor{0.0};
 	glm::dmat3 m_frame{1.0};
+	// the maps were laid out anew about the camera flying on past the reach of the anchor: gathered a slice at a time, as in flight
+	bool m_reanchored{false};
 	glm::vec3 m_keylight{0.f, 1.f, 0.f}; // the direction the thread was given last
 	// the copy of the maps the cpu samples (sample()): the heights, and the occlusion as floats
 	std::vector<glm::vec4> m_heights;
