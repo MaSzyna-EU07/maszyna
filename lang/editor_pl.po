@@ -34115,4 +34115,76 @@ msgctxt "eu07-package"
 msgid "its name leads out of the folder of the sceneries"
 msgstr "jego nazwa prowadzi poza folder scenerii"
 
+msgctxt "eu07-package"
+msgid "foundation lift"
+msgstr "podniesienie fundamentu"
+
+msgctxt "eu07-package"
+msgid "the cast foundation raised or lowered against the pole"
+msgstr "lany fundament podniesiony albo obniżony względem słupa"
+
+msgctxt "eu07-package"
+msgid "km"
+msgstr "km"
+
+msgctxt "eu07-package"
+msgid "the km of the line"
+msgstr "kilometr linii"
+
+msgctxt "eu07-package"
+msgid "the number of the support on it"
+msgstr "numer słupa na tym kilometrze"
+
+msgctxt "eu07-package"
+msgid "manual"
+msgstr "ręcznie"
+
+msgctxt "eu07-package"
+msgid "given by hand, not numbered again by the editor"
+msgstr "nadany ręcznie, edytor go nie zmienia przy numerowaniu"
+
+msgctxt "eu07-package"
+msgid "the number of the support in the plan of the line"
+msgstr "numer słupa w planie linii"
+
+msgctxt "eu07-package"
+msgid "sign2"
+msgstr "druga tabliczka"
+
+msgctxt "eu07-package"
+msgid "a second indicator on its pole, facing the other way"
+msgstr "drugi wskaźnik na słupie, zwrócony w przeciwną stronę"
+
+msgctxt "eu07-package"
+msgid "the beam turned end for end"
+msgstr "belka obrócona końcami"
+
+msgctxt "eu07-package"
+msgid "down"
+msgstr "w dół"
+
+msgctxt "eu07-package"
+msgid "the file of the catenary of its pole or gantry, where that is in another one"
+msgstr "plik sieci z jego słupem albo bramką, gdy są w innym pliku"
+
+msgctxt "eu07-package"
+msgid "the anchoring moved along the track"
+msgstr "kotwienie przesunięte wzdłuż toru"
+
+msgctxt "eu07-package"
+msgid "safety"
+msgstr "zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "the way the arms of the safety device go, up or down"
+msgstr "kierunek ramion urządzenia zabezpieczającego: w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "Number"
+msgstr "Numer"
+
+msgctxt "eu07-package"
+msgid "Sign2"
+msgstr "Druga tabliczka"
+
 # eu07-package: end
