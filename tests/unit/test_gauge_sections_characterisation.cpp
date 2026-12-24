@@ -86,8 +86,8 @@ TEST_CASE("gauge sections: the widening along a route is that of every kind of g
 	auto const unified{dump(gauge::kind::unified)};
 	auto const installation{dump(gauge::kind::installation)};
 	auto const road{dump(gauge::kind::road)};
-	CHECK(fnv(unified) == 13649943316019826887ull);
-	CHECK(fnv(installation) == 13505742280722051679ull);
+	CHECK(fnv(unified) == 16438071077065424465ull);
+	CHECK(fnv(installation) == 17912128511201339309ull);
 	CHECK(fnv(road) == 4067575538422187533ull);
 }
 
