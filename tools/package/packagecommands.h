@@ -68,6 +68,10 @@ struct StatementText {
 struct BinaryText {
 	std::map<std::string, std::size_t, std::less<>> kinds;
 	std::vector<StatementText> found;
+	// the files holding the word include outside the comments: an include directive left as text, which ends with end and so isn't
+	// found by its end word. some stay text on purpose (a directive over two lines, a template with no definition), so they don't fail
+	// the scan
+	std::vector<StatementText> includes;
 	std::vector<std::pair<std::filesystem::path, std::string>> unreadable;
 };
 BinaryText FindStatementText(std::filesystem::path const &folder);

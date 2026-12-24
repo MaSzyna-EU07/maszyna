@@ -430,6 +430,24 @@ char const *kind_name(collision::vehicle_kind const Kind)
 	}
 }
 
+// what the ends riding up would lead to, for the log of the collision monitor
+std::string climb_outcome(collision::override_result const &Climbed, std::string const &Name, std::string const &Othername)
+{
+	if (Climbed.first && Climbed.second)
+	{
+		return "both would leave the rails";
+	}
+	if (Climbed.first)
+	{
+		return std::format("{} would ride up onto {}", Name, Othername);
+	}
+	if (Climbed.second)
+	{
+		return std::format("{} would ride up onto {}", Othername, Name);
+	}
+	return "both would stay on the rails";
+}
+
 } // namespace
 namespace
 {
@@ -590,10 +608,7 @@ bool physics::Vehicle::crush_hit(VehicleEnd const End, double const dt)
 			auto const crush2{othercoupler.crush + hit.crush2};
 			auto const climbed{collision::override_of(climbing_of(crush1, crush2))};
 			auto const torn{std::max(crush1, crush2) >= collision::draw_gear_crush};
-			std::string const outcome{climbed.first && climbed.second ? std::string{"both would leave the rails"}
-			                          : climbed.first                 ? Name + " would ride up onto " + othervehicle->Name
-			                          : climbed.second                ? othervehicle->Name + " would ride up onto " + Name
-			                                                          : std::string{"both would stay on the rails"}};
+			auto const outcome{climb_outcome(climbed, Name, othervehicle->Name)};
 			WriteLog(std::format("collision monitor: {} and {} collided at {:.0f} km/h: the {} end of {} ({:.1f} t {}) would crush by {:.2f} m, the {} end of {} ({:.1f} t {}) by {:.2f} m, "
 			                     "at {:.0f} kN; draw gear {}; {}",
 			                     Name, othervehicle->Name, closing * 3.6, end_name(End), Name, totalMass / 1000.0, kind_name(collision_kind()), crush1, end_name(otherend), othervehicle->Name,

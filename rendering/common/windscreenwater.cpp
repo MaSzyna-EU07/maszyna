@@ -232,7 +232,7 @@ void windscreen_water::build(TModel3d &Cab)
 			}
 		}
 		auto const material{Submodel->m_material};
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::find(m_cabmaterials.begin(), m_cabmaterials.end(), material) == m_cabmaterials.end()))
+		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(m_cabmaterials, material) == m_cabmaterials.end()))
 			m_cabmaterials.push_back(material);
 		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && std::ranges::none_of(m_kinds, [material](auto const &Kind) { return Kind.first == material; }))
 		{
@@ -240,7 +240,7 @@ void windscreen_water::build(TModel3d &Cab)
 			if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
 				m_kinds.emplace_back(material, glass_kind(opengl));
 		}
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::find(materials.begin(), materials.end(), material) == materials.end()) && is_glass(m_host.material(material)))
+		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(materials, material) == materials.end()) && is_glass(m_host.material(material)))
 		{
 			materials.push_back(material);
 		}
@@ -260,7 +260,7 @@ void windscreen_water::build(TModel3d &Cab)
 	for (auto const material : materials)
 	{
 		std::vector axes(texels * 2, glm::vec4{0.f});
-		VisitSubmodels(root, [this, material, &inside, &axes](TSubModel *Submodel) { rasterize(Submodel, material, inside, axes); });
+		VisitSubmodels(root, [this, material, &inside, &axes](TSubModel const *Submodel) { rasterize(Submodel, material, inside, axes); });
 		auto &glass{m_glasses[m_glasscount]};
 		glass = windscreen_water::glass{};
 		glass.material = material;
@@ -460,9 +460,8 @@ void windscreen_water::update(double const Seconds)
 		if (auto const state{(glass.baked ? 1 : 0) | (glass.snow ? 2 : 0) | (glass_kind(material) << 2) | (snowed ? 16 : 0)}; state != m_logged[slot])
 		{
 			m_logged[slot] = state;
-			WriteLog("windscreen water: glass " + std::to_string(slot + 1) + (glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)") +
-			         (glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water") + ", its material now " +
-			         std::to_string(glass_kind(material)) + " (0 none, 1 water, 2 snow)" + (snowed ? ", its snow simulated" : ""));
+			WriteLog(std::format("windscreen water: glass {}{}{}, its material now {} (0 none, 1 water, 2 snow){}", slot + 1, glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)",
+			                     glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water", glass_kind(material), snowed ? ", its snow simulated" : ""));
 		}
 		anysnow = anysnow || snowed;
 		auto const simulated{glass.baked && (false == glass.snow) && is_water_glass(material)};

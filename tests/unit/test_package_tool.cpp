@@ -829,6 +829,17 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(scan.found[1].word == "endcatenary");
 	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 2\n"));
 	CHECK(run({"scan", path}) == 1);
+	CHECK(scan.includes.empty());
+	// an include directive left as text, which ends with end: listed apart, not failing the scan
+	std::filesystem::remove(scratch.path / "files/maps/c.ctr.eu07");
+	std::filesystem::remove(scratch.path / "files/maps/d.scm.eu07");
+	store("maps/d.ctr", "// include x.inc end\nInclude tpl/a.inc 1 end\n", world_source::StoredRecords::none);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.found.empty());
+	REQUIRE(scan.includes.size() == 1);
+	CHECK(scan.includes.front().file.filename() == "d.ctr.eu07");
+	CHECK(package_tool::BinaryTextReport(scan).find("files holding an include directive as text: 1\n") != std::string::npos);
+	CHECK(run({"scan", path}) == 0);
 	CHECK(run({"scan", path + "/missing"}) == 1);
 	CHECK(run({"scan"}) == 2);
 	// fields which aren't those of a stored file can't be read

@@ -1839,6 +1839,14 @@ byte as before. `world/worldsourceprefab.h`.
   (a random set, a file named by a parameter), where it is nested in a definition of a template which stays in the stored files, or
   where a package taken over reads it; the log says how many templates left the stored files. One nested in definitions which all
   leave goes as well: reading a definition notes those nested in it, so the parser reads their text from their definitions.
+- **The stored files of version 8.** A stored file holds what version 8 brought where the writes make records: an include directive
+  of a template whose definition gives it back byte for byte is an instance record with typed values (a piece of the kind 4: the
+  instance as a stored scenario has it), where the definitions are made (`world_source_prefab::Maker()`), and the reader notes its
+  definition, so that the parser reads the template from it; a template (a file with its parameters `(pN)` in it) that stays a
+  stored file holds the body of its definition (`world_source_prefab_records::MakeBody()`): its statements as records with the
+  parameters as slots, where the game reads them with any value as it reads the template, the rest text with its `(pN)`. It is
+  read back to its text with the same words as the template, the parameters written `(pN)`, the numbers in their shortest form. A
+  template whose definition can't be made (one it includes has none) and a file of neither are of version 7 as before.
 - **The values of the parameters** (version 8 of the region files). An instance record of a region file of version 8 (a piece of
   the kind 3) holds each value of a parameter by its kind: uint8 0 and a text, 1 and a float64, 2 and an int64. A value is a
   number only where its shortest form (`world_source_record::Word()`) gives its spelling back (`12.5`, `7`, `-3`); one written
@@ -1846,7 +1854,7 @@ byte as before. `world/worldsourceprefab.h`.
   spelling wherever it stands. A region file with instance records is of version 8, and so is its package; the pieces of the kind
   1 (version 6) are still read. The census logs how many values became numbers and how many stay texts.
 - **The newest version by kind.** `world_source_binary::NewestVersion()` tells the newest version this build writes a kind of file
-  in: 8 for a package, a region and a definition, 7 for a scenario and a stored file, 5 for an index and a profile of the rails.
+  in: 8 for a package, a region, a definition, a stored scenario and a stored file, 5 for an index and a profile of the rails.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
@@ -2143,7 +2151,9 @@ that line end is inside its words.
   files) and lists those whose fields hold the text of a statement: an end word of one (`endmodel`, `endevent` and the like) as a
   word of its own, outside the comments; then the files by kind and version. Its exit code is 0 where no file does: the check before
   the files go to the SVN. A word only finds text: a field holding such a word as its value (a file of the scenery which begins
-  inside a statement, its words held by a record) is listed as well.
+  inside a statement, its words held by a record) is listed as well. The files holding the word `include` outside the comments, an
+  include directive left as text (which ends with `end`, no end word of a statement), are listed apart and don't change the exit
+  code: some stay text on purpose (a directive over two lines, one of a template with no definition).
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2343,7 +2353,7 @@ it reads as before. One holding a word the loader begins a statement with stays 
 no file of pctga holds (`weather`, `editorterrain`) aren't types yet; `assignment` and `reversed` are a part of the trainset.
 
 **The editor's saves in the newest version.** A save of the scenery editor writes each file it writes in the newest version of its
-kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario and a stored file 7, a definition of a prefab 6,
+kind (`world_source_binary::NewestVersion()`: a package, a region, a stored scenario, a stored file and a definition of a prefab 8,
 the index 5), whatever `eu07.ini` says and whatever the file was: a package of version 5 or 6, or of the text form (3 and 4), is
 written whole (`world_source::package::newest`), every region file of it of version 7 and the files of the text form gone; a stored
 scenario and a stored file are of version 7 though they hold no record (`StoredRecords::newest`: a file with no statement is one

@@ -286,11 +286,12 @@ void fill_probe_views(vk14::scene_state const &scene, PassViews &views, bool con
 std::array<PassViews, 3> pass_set_images(vk14::scene_state const &scene)
 {
 	std::array<PassViews, 3> result{};
-	static_assert(vk14::scene_state::set_count == 3, "the pass sets");
+	static_assert(vk14::pass_set_count == 3, "the pass sets");
 	for (std::size_t set = 0; set < result.size(); ++set)
 	{
-		auto const colour{set == vk14::scene_state::set_colour};
-		auto const plain{set == vk14::scene_state::set_plain};
+		auto const kind{static_cast<vk14::pass_set_kind>(set)};
+		auto const colour{kind == vk14::pass_set_kind::set_colour};
+		auto const plain{kind == vk14::pass_set_kind::set_plain};
 		fill_environment_views(scene, result[set], colour, plain);
 		fill_weather_views(scene, result[set], colour);
 		fill_light_views(scene, result[set], colour);
@@ -461,7 +462,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		}
 		scenesets.push_back(scene.raytracing->layout());
 	}
-	scene.scene_layout = vk14::make_pipeline_layout(device, scenesets, {graphicsconstants}, "scene");
+	scene.scene_layout = vk14::make_pipeline_layout(device, scenesets, std::array{graphicsconstants}, "scene");
 	if ((scene.scene_layout == VK_NULL_HANDLE) || (false == scene.material_set.create_template(device, scene.scene_layout, "material textures")))
 	{
 		Reason = "no layout of the pipelines of the scene";
@@ -481,7 +482,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			Reason = "no layout of the post-processing";
 			return false;
 		}
-		scene.post_layout = vk14::make_pipeline_layout(device, {scene.post_set.layout}, {graphicsconstants}, "post-processing");
+		scene.post_layout = vk14::make_pipeline_layout(device, std::array{scene.post_set.layout}, std::array{graphicsconstants}, "post-processing");
 		if ((scene.post_layout == VK_NULL_HANDLE) || (false == scene.post_set.create_template(device, scene.post_layout, "post-processing images")))
 		{
 			Reason = "no layout of the pipelines of the post-processing";
@@ -501,7 +502,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			return false;
 		}
 		VkPushConstantRange const computeconstants{VK_SHADER_STAGE_COMPUTE_BIT, 0, PUSH_CONSTANTS_SIZE};
-		scene.cluster_layout = vk14::make_pipeline_layout(device, {scene.cluster_set.layout}, {computeconstants}, "light clusters");
+		scene.cluster_layout = vk14::make_pipeline_layout(device, std::array{scene.cluster_set.layout}, std::array{computeconstants}, "light clusters");
 		if ((scene.cluster_layout == VK_NULL_HANDLE) || (false == scene.cluster_set.create_template(device, scene.cluster_layout, "cluster buffers")))
 		{
 			Reason = "no layout of the compute passes of the light clusters";
@@ -1182,7 +1183,7 @@ void vulkan14_renderer::update_pass_sets()
 		scene.pass_pool = VK_NULL_HANDLE;
 	}
 	scene.headlights_sampler = headlightssampler;
-	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::scene_state::set_count), scene.pass_sets.data());
+	scene.pass_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), scene.pass_sets.data());
 	if (scene.pass_pool == VK_NULL_HANDLE)
 	{
 		return;
@@ -1197,7 +1198,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto const device{ctx.device.handle()};
-	auto const count{static_cast<std::uint32_t>(vk14::scene_state::set_count)};
+	auto const count{static_cast<std::uint32_t>(vk14::pass_set_count)};
 	using namespace vk14::bindings;
 	auto const &pass_images{scene.pass_images};
 	auto const *sets{Cull != nullptr ? Cull->sets.data() : scene.pass_sets.data()};
@@ -1309,7 +1310,7 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 		{
 			ctx.deletions.push(ctx.uploads.current_value(), [device, pool = Cull->set_pool]() { vkDestroyDescriptorPool(device, pool, nullptr); });
 		}
-		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::scene_state::set_count), Cull->sets.data());
+		Cull->set_pool = make_pass_pool(device, scene.pass_layout, static_cast<std::uint32_t>(vk14::pass_set_count), Cull->sets.data());
 		if (Cull->set_pool == VK_NULL_HANDLE)
 		{
 			draw.cull_sets = nullptr;
@@ -1344,15 +1345,15 @@ void vulkan14_renderer::bind_pass_set()
 	info.descriptorSetCount = 1;
 	if (draw.cull_sets != nullptr)
 	{
-		info.pDescriptorSets = &draw.cull_sets[draw.set];
+		info.pDescriptorSets = &draw.cull_sets[static_cast<std::size_t>(draw.set)];
 	}
 	else if (m_main != nullptr)
 	{
-		info.pDescriptorSets = &draw.pass_sets[draw.set];
+		info.pDescriptorSets = &draw.pass_sets[static_cast<std::size_t>(draw.set)];
 	}
 	else
 	{
-		info.pDescriptorSets = &scene.pass_sets[draw.set];
+		info.pDescriptorSets = &scene.pass_sets[static_cast<std::size_t>(draw.set)];
 	}
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
@@ -1387,7 +1388,7 @@ void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 	info.layout = Kernel.layout();
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
-	info.pDescriptorSets = &scene.pass_sets[vk14::scene_state::set_colour];
+	info.pDescriptorSets = &scene.pass_sets[static_cast<std::size_t>(vk14::pass_set_kind::set_colour)];
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
 	m_commands->bind_descriptor_sets2(&info);
@@ -1829,13 +1830,9 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			}
 		}
 		// material-based parameters
-		switch (entry.defaultparam)
+		if (entry.defaultparam == gfx::shader_param_default::glossiness)
 		{
-		case gfx::shader_param_default::glossiness:
 			src = glm::vec4{material.glossiness};
-			break;
-		default:
-			break;
 		}
 		if (entry.size == 1)
 		{
@@ -1847,7 +1844,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			model_ubs.param[entry.location][static_cast<glm::vec4::length_type>(entry.offset + j)] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
-	if (material.opacity)
+	if (material.opacity.has_value())
 	{
 		model_ubs.opacity = (m_draw->blending ? -material.opacity.value() : material.opacity.value());
 	}
@@ -2571,11 +2568,12 @@ template <class State> bool depthPassSkips(State const &Draw, bool const Triangl
 // the blending the state of the walk asks for
 template <class State> vk14::blend_mode walkBlend(State const &Draw)
 {
+	using enum vk14::blend_mode;
 	if (Draw.glare || Draw.additive)
 	{
-		return vk14::blend_mode::scene_additive;
+		return scene_additive;
 	}
-	return Draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none;
+	return Draw.blending ? scene_alpha : none;
 }
 
 // the draw call of the chunk, with the index buffer of the chunk bound unless it is
@@ -2791,15 +2789,15 @@ std::string vk14::scene_pipeline_record::line() const
 	return result;
 }
 
-bool vk14::scene_pipeline_record::parse(std::string const &Line)
+bool vk14::scene_pipeline_record::parse(std::string_view const Line)
 {
 	std::vector<std::string> fields;
 	std::size_t start{0};
 	while (true)
 	{
 		auto const end{Line.find('|', start)};
-		fields.push_back(list_value(Line.substr(start, end == std::string::npos ? std::string::npos : end - start)));
-		if (end == std::string::npos)
+		fields.push_back(list_value(Line.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start)));
+		if (end == std::string_view::npos)
 		{
 			break;
 		}

@@ -54,6 +54,6 @@ float sway_reach(TModel3d const &Model);
 void reset();
 // the scenery being loaded, empty once it's loaded: the first tree of it whose model has to be made has the models of all its trees
 // made at once, on all the processors
-void Loading(std::string const &Scenery);
+void Loading(std::string_view Scenery);
 
 } // namespace treegenx

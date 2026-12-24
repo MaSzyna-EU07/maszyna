@@ -171,9 +171,9 @@ class AirCompressor
 	{
 		CompressorStep step;
 		// assorted operational logic
-		auto const maxpressure{config.list[cl_MaxFactor][listPosition] * config.maxPressure};
-		auto const minpressure{config.list[cl_MinFactor][listPosition] * config.minPressure};
-		auto const speed{config.list[cl_SpeedFactor][listPosition] * config.speed};
+		auto const maxpressure{listFactor(TCompressorList::cl_MaxFactor) * config.maxPressure};
+		auto const minpressure{listFactor(TCompressorList::cl_MinFactor) * config.minPressure};
+		auto const speed{listFactor(TCompressorList::cl_SpeedFactor) * config.speed};
 		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
@@ -241,10 +241,12 @@ class AirCompressor
 	}
 
   private:
+	// the factor of the programmer at the position of its switch
+	double listFactor(TCompressorList const row) const { return config.list[static_cast<std::size_t>(row)][listPosition]; }
 	// checking the impact on the compressor allowance
 	void updateAllowance(CompressorInputs const &inputs)
 	{
-		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
+		if (auto const allowfactor{listFactor(TCompressorList::cl_Allow)}; allowfactor > 0.5)
 		{
 			allow = allowfactor > 1.5;
 		}

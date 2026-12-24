@@ -128,7 +128,7 @@ gl::shader::shader(const std::string &filename, const std::string &defines) : na
 
     if (false == source.has_source)
         throw shader_exception("cannot read shader: " + gfx::shader_source_dir(gfx::shader_api::opengl46) + filename);
-    **this = compile_source(source);
+    *HandleAddress() = compile_source(source);
 }
 
 bool gl::shader::load_binary(gfx::shader_source const &Source)
@@ -164,7 +164,7 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
         glDeleteShader(id);
         return false;
     }
-    **this = id;
+    *HandleAddress() = id;
     m_binary = true;
     return true;
 }
@@ -193,7 +193,7 @@ GLuint gl::shader::compile_source(gfx::shader_source const &Source) const
 GLuint gl::shader::source_object() const
 {
     if (false == m_binary)
-        return *this;
+        return Handle();
     if (*m_source_object == 0)
         *m_source_object = compile_source(preprocess(name, m_defines, false));
     return *m_source_object;
@@ -203,7 +203,7 @@ gl::shader::~shader()
 {
     if (*m_source_object != 0)
         glDeleteShader(*m_source_object);
-    glDeleteShader(*this);
+    glDeleteShader(Handle());
 }
 
 void gl::program::init()
@@ -214,13 +214,13 @@ void gl::program::init()
     // them here. a program linked from SPIR-V doesn't know the names, nothing is found then
     for (auto const &[texturename, textureentry] : texture_conf)
     {
-        GLint loc = glGetUniformLocation(*this, texturename.c_str());
+        GLint loc = glGetUniformLocation(Handle(), texturename.c_str());
         if (loc >= 0)
             glUniform1i(loc, static_cast<GLint>(textureentry.id));
     }
 
     auto const unit = [this](char const *Name, std::size_t const Unit) {
-        GLint loc = glGetUniformLocation(*this, Name);
+        GLint loc = glGetUniformLocation(Handle(), Name);
         if (loc >= 0)
             glUniform1i(loc, static_cast<GLint>(Unit));
     };
@@ -231,18 +231,16 @@ void gl::program::init()
     // the 2d diffuse texture of the materials, which makes their draws fail (GL_INVALID_OPERATION)
     unit("envmap_ggx", gl::ENV_GGX_TEX);
 
-	GLuint index;
+	if (auto const index{glGetUniformBlockIndex(Handle(), "scene_ubo")}; index != GL_INVALID_INDEX)
+		glUniformBlockBinding(Handle(), index, gl::SCENE_UBO_BINDING);
 
-	if ((index = glGetUniformBlockIndex(*this, "scene_ubo")) != GL_INVALID_INDEX)
-		glUniformBlockBinding(*this, index, gl::SCENE_UBO_BINDING);
-
-	if ((index = glGetUniformBlockIndex(*this, "model_ubo")) != GL_INVALID_INDEX)
-		glUniformBlockBinding(*this, index, gl::MODEL_UBO_BINDING);
+	if (auto const index{glGetUniformBlockIndex(Handle(), "model_ubo")}; index != GL_INVALID_INDEX)
+		glUniformBlockBinding(Handle(), index, gl::MODEL_UBO_BINDING);
 }
 
 gl::program::program()
 {
-    **this = glCreateProgram();
+    *HandleAddress() = glCreateProgram();
 }
 
 gl::program::program(std::vector<std::reference_wrapper<const gl::shader>> const &shaders) : program()
@@ -268,12 +266,12 @@ bool gl::program::ReadsCompactLayout() const
     // the tangent frame as a quaternion. the built-in inputs have no location (-1)
     constexpr std::array<GLint, 4> compactlocations{0, 2, 4, 5};
     GLint count{0};
-    glGetProgramInterfaceiv(*this, GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
+    glGetProgramInterfaceiv(Handle(), GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
     for (GLint index = 0; index < count; ++index)
     {
         GLenum const property{GL_LOCATION};
         GLint location{-1};
-        glGetProgramResourceiv(*this, GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
+        glGetProgramResourceiv(Handle(), GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
         if ((location >= 0) && (std::ranges::find(compactlocations, location) == compactlocations.end()))
             return false;
     }
@@ -335,11 +333,11 @@ void gl::program::link()
     if (allbinary && (false == m_attached.empty()))
     {
         for (auto const *s : m_attached)
-            glAttachShader(*this, *s);
-        glLinkProgram(*this);
-        glGetProgramiv(*this, GL_LINK_STATUS, &status);
+            glAttachShader(Handle(), s->Handle());
+        glLinkProgram(Handle());
+        glGetProgramiv(Handle(), GL_LINK_STATUS, &status);
         for (auto const *s : m_attached)
-            glDetachShader(*this, *s);
+            glDetachShader(Handle(), s->Handle());
         if (status == GL_TRUE)
         {
             m_binary = true;
@@ -349,7 +347,7 @@ void gl::program::link()
             std::string names;
             for (auto const *s : m_attached)
                 names += (names.empty() ? "" : ", ") + s->name;
-            WriteLog("program of " + names + ": the SPIR-V binaries can't be linked (" + program_log(*this) + "), compiled from the sources", logtype::shader);
+            WriteLog("program of " + names + ": the SPIR-V binaries can't be linked (" + program_log(Handle()) + "), compiled from the sources", logtype::shader);
         }
     }
     if (status == GL_FALSE)
@@ -358,23 +356,23 @@ void gl::program::link()
         for (auto const *s : m_attached)
             objects.push_back(s->source_object());
         for (auto const object : objects)
-            glAttachShader(*this, object);
-        glLinkProgram(*this);
-        glGetProgramiv(*this, GL_LINK_STATUS, &status);
+            glAttachShader(Handle(), object);
+        glLinkProgram(Handle());
+        glGetProgramiv(Handle(), GL_LINK_STATUS, &status);
         for (auto const object : objects)
-            glDetachShader(*this, object);
+            glDetachShader(Handle(), object);
         m_binary = false;
     }
     m_attached.clear();
     if (status == GL_FALSE)
-        throw shader_exception("failed to link program: " + program_log(*this));
+        throw shader_exception("failed to link program: " + program_log(Handle()));
 
     init();
 }
 
 gl::program::~program()
 {
-    glDeleteProgram(*this);
+    glDeleteProgram(Handle());
 }
 
 void gl::program::bind(GLuint i)

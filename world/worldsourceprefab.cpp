@@ -165,8 +165,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	bool spaces{true};
 	for (std::size_t word = 1; word < words.size(); ++word) {
 		auto const separator{text.substr(words[word - 1].second, words[word].first - words[word - 1].second)};
-		auto const written{text.substr(words[word].first, words[word].second - words[word].first)};
-		if (separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
+		if (auto const written{text.substr(words[word].first, words[word].second - words[word].first)}; separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
 			// a comment or a quote in the directive: its words aren't what the parser reads
 			result.refusal = "a directive of another form";
 			return result;
@@ -216,7 +215,7 @@ struct scan_state {
 };
 
 // a transformation statement of the keyword read
-bool read_transformation(Tokens &tokens, std::string const &keyword, scan_state &state) {
+bool read_transformation(Tokens &tokens, std::string_view const keyword, scan_state &state) {
 	auto read{false};
 	auto const numbers{read_three<float>(tokens, read)};
 	if (keyword == "rotate")
@@ -485,7 +484,7 @@ bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool con
 		instance.parameters.push_back(std::move(*value));
 	}
 	instance.marks = fields.Text();
-	auto const flags{fields.U8()};
+	std::uint32_t const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
 	if ((flags & 1) != 0) {
 		// one between the words: include, the file, each parameter, end
@@ -535,12 +534,13 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 	if (nesting() >= nesting_limit)
 		return "templates nested too deep";
 	++nesting();
-	struct leave {
-		leave() = default;
-		leave(leave const &) = delete;
-		leave &operator=(leave const &) = delete;
-		~leave() { --nesting(); }
-	} const left;
+	struct Leave {
+		Leave() = default;
+		Leave(Leave const &) = delete;
+		Leave &operator=(Leave const &) = delete;
+		~Leave() { --nesting(); }
+	};
+	Leave const left;
 	Definition made;
 	for (auto place{bytes.find("(p")}; place != std::string::npos; place = bytes.find("(p", place + 2)) {
 		auto const close{bytes.find(')', place)};
@@ -566,7 +566,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const definition{nested != nullptr ? nested(included) : std::nullopt};
 		if (false == definition.has_value())
 			return std::format("the template \"{}\" it includes has no definition", included);
-		made.nested.push_back({included, *definition});
+		made.nested.emplace_back(included, *definition);
 	}
 	// its statements, as far as the scan knows them
 	Tokens tokens{bytes};
@@ -575,7 +575,7 @@ std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Defi
 		auto const keyword{tokens.Lower()};
 		if (keyword == "include") {
 			auto const directive{read_directive(tokens, bytes, tokens.Begin())};
-			made.statements.push_back({StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{}});
+			made.statements.emplace_back(StatementKind::include, keyword, directive.instance.has_value() ? directive.instance->file : std::string{});
 			continue;
 		}
 		if (false == skip_statement(tokens, keyword, state, &made.statements))
@@ -644,11 +644,11 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		if (kind > static_cast<std::uint8_t>(StatementKind::include))
 			return "its fields are broken";
 		std::string keyword{fields.Text()};
-		read.statements.push_back({static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()}});
+		read.statements.emplace_back(static_cast<StatementKind>(kind), std::move(keyword), std::string{fields.Text()});
 	}
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		std::string file{fields.Text()};
-		read.nested.push_back({std::move(file), fields.U64()});
+		read.nested.emplace_back(std::move(file), fields.U64());
 	}
 	read.leavesRotation = fields.U8() != 0;
 	if (version >= world_source_binary::prefab_record_version) {
@@ -713,8 +713,7 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	// where the text not yet in a piece begins
 	std::size_t from{0};
 	while (tokens.Next()) {
-		auto const keyword{tokens.Lower()};
-		if (keyword != "include") {
+		if (auto const keyword{tokens.Lower()}; keyword != "include") {
 			auto const statement{tokens.Begin()};
 			if (false == skip_statement(tokens, keyword, state, nullptr)) {
 				// the rest stays text: the templates its directives name are read from their files
@@ -743,13 +742,13 @@ std::vector<Piece> Pieces(std::string_view const text) {
 			continue;
 		}
 		if (marked > from)
-			pieces.push_back({std::string{text.substr(from, marked - from)}, std::nullopt});
+			pieces.emplace_back(std::string{text.substr(from, marked - from)}, std::nullopt);
 		count_instance(instance);
 		pieces.push_back({{}, std::move(instance)});
 		from = directive.end;
 	}
 	if (from < text.size() || pieces.empty())
-		pieces.push_back({std::string{text.substr(from)}, std::nullopt});
+		pieces.emplace_back(std::string{text.substr(from)}, std::nullopt);
 	return pieces;
 }
 

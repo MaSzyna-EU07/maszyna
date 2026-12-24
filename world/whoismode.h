@@ -24,7 +24,7 @@ inline constexpr int question_bits{alternative | load | name};
 enum class question {
 	train = 0, // +0: train name, the stations left, a stop at the next station
 	destination = 1, // +8: destination, direction in the consist, engine power
-	load = 2, // +16: load type, load amount, max load amount
+	vehicle_load = 2, // +16: load type, load amount, max load amount
 	vehicle_type = 3, // +24: vehicle type, consist brake level, obstacle distance
 	vehicle_name = 4, // +32: vehicle name
 	next_station = 5, // +40: next station name, a stop there
@@ -40,7 +40,7 @@ constexpr question question_of(int const Flags) {
 	if ((Flags & name) != 0)
 		return (Flags & alternative) != 0 ? question::next_station : question::vehicle_name;
 	if ((Flags & load) != 0)
-		return (Flags & alternative) != 0 ? question::vehicle_type : question::load;
+		return (Flags & alternative) != 0 ? question::vehicle_type : question::vehicle_load;
 	return (Flags & alternative) != 0 ? question::destination : question::train;
 }
 
