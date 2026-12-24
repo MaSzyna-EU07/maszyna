@@ -33673,4 +33673,48 @@ msgctxt "eu07-package"
 msgid "Sign2"
 msgstr "Druga tabliczka"
 
+msgctxt "eu07-package"
+msgid "area area"
+msgstr "obszar"
+
+msgctxt "eu07-package"
+msgid "parent"
+msgstr "obwód nadrzędny"
+
+msgctxt "eu07-package"
+msgid "the circuit the others belong to"
+msgstr "obwód torowy, do którego należą pozostałe"
+
+msgctxt "eu07-package"
+msgid "children"
+msgstr "obwody podrzędne"
+
+msgctxt "eu07-package"
+msgid "the circuits which belong to it"
+msgstr "obwody torowe, które do niego należą"
+
+msgctxt "eu07-package"
+msgid "heightmap terrain"
+msgstr "teren z mapy wysokości"
+
+msgctxt "eu07-package"
+msgid "heightmap terrain heightmap_terrain"
+msgstr "teren z mapy wysokości"
+
+msgctxt "eu07-package"
+msgid "the name of the terrain in terrain/ of the simulator, the first word; none for the name of the scenery file"
+msgstr "nazwa terenu w folderze terrain/ symulatora, pierwsze słowo; brak oznacza nazwę pliku scenerii"
+
+msgctxt "eu07-package"
+msgid "condition of the old builds"
+msgstr "warunek starych wersji"
+
+msgctxt "eu07-package"
+msgid "condition of the old builds cond"
+msgstr "warunek starych wersji"
+
+msgctxt "eu07-package"
+msgid "the condition, which the old builds read; this one passes over it"
+msgstr "warunek, który czytały stare wersje; ta go pomija"
+
 # eu07-package: end
