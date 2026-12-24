@@ -1165,6 +1165,442 @@ glm::dvec3 road_node::state::tangent(double const T) const
 
 road_node::road_node(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
 
+namespace
+{
+
+// property of a lane of a road, kept until the number of the lanes is known
+struct LaneProperty
+{
+	std::string lane;
+	std::string property;
+	float value;
+};
+
+// permission to change between two lanes, kept the same way
+struct ChangeProperty
+{
+	std::string first;
+	std::string second;
+	std::string mode;
+};
+
+// a road being read from the scenery
+struct RoadReading
+{
+	cParser &input;
+	road_node::state &state;
+	std::string const &label; // what the road is called in the log
+	// properties of the lanes can precede the statement which sets how many of them there are, so they wait until everything is read
+	std::vector<LaneProperty> laneproperties;
+	std::vector<ChangeProperty> changeproperties;
+	// lanes at the end of the axis, if these are other than the ones at its start
+	std::array<int, 2> endlanes{-1, -1};
+};
+
+// the functions below read the values of a property of a road; the ones which are given the name of the property tell whether it's one of theirs
+
+bool readRoadLanes(RoadReading &reading, std::string_view const token)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	if (token == "lanes")
+	{
+		// lanes <along the axis> <against the axis>
+		input.getTokens(2);
+		input >> state.forward >> state.backward;
+		return true;
+	}
+	if (token == "lanesto")
+	{
+		// lanesto <along the axis> <against the axis>
+		input.getTokens(2);
+		input >> reading.endlanes[0] >> reading.endlanes[1];
+		return true;
+	}
+	if (token == "width")
+	{
+		input.getTokens();
+		input >> state.lanewidth;
+		return true;
+	}
+	if (token == "velocity")
+	{
+		input.getTokens();
+		input >> state.velocity;
+		return true;
+	}
+	if (token == "taper")
+	{
+		// taper <at the start> <at the end>
+		input.getTokens(2);
+		input >> state.taper[0] >> state.taper[1];
+		return true;
+	}
+	if (token == "lane")
+	{
+		// lane <lane> <width|velocity> <value>
+		LaneProperty property;
+		property.lane = input.getToken<std::string>();
+		property.property = input.getToken<std::string>();
+		property.value = 0.f;
+		input.getTokens();
+		input >> property.value;
+		reading.laneproperties.emplace_back(property);
+		return true;
+	}
+	if (token == "change")
+	{
+		// change <lane> <neighbouring lane> <both|none|ab|ba>
+		ChangeProperty property;
+		property.first = input.getToken<std::string>();
+		property.second = input.getToken<std::string>();
+		property.mode = input.getToken<std::string>();
+		reading.changeproperties.emplace_back(property);
+		return true;
+	}
+	return false;
+}
+
+bool readRoadSurface(RoadReading &reading, std::string_view const token)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	if (token == "surface")
+	{
+		state.surface = input.getToken<std::string>();
+		replace_slashes(state.surface);
+		return true;
+	}
+	if (token == "surfacetype")
+	{
+		auto const type{input.getToken<std::string>()};
+		if (false == road_surface::from_name(type, state.surfacetype))
+		{
+			ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + reading.label + ", paved is used instead");
+		}
+		return true;
+	}
+	if (token == "texlength")
+	{
+		input.getTokens();
+		input >> state.texturelength;
+		return true;
+	}
+	if (token == "texangle")
+	{
+		// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
+		float angle{0.f};
+		input.getTokens();
+		input >> angle;
+		// an angle which isn't a number would make every coordinate of the image one: the image as before
+		if (std::isfinite(angle))
+			state.textureangle = angle;
+		return true;
+	}
+	if (token == "rough")
+	{
+		// rough <metres up and down> <metres a wave>
+		input.getTokens(2);
+		input >> state.rough >> state.roughscale;
+		// no more than the panel offers: the vehicles go by the axis, not by the waves
+		state.rough = std::isfinite(state.rough) ? std::clamp(state.rough, 0.f, 0.25f) : 0.f;
+		state.roughscale = std::isfinite(state.roughscale) ? state.roughscale : 0.5f;
+		state.roughscale = std::max(0.5f, state.roughscale);
+		return true;
+	}
+	return false;
+}
+
+void readRoadSide(RoadReading &reading)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	// side <left|right|both> <none|shoulder|sidewalk> <width> <material>
+	auto const where{input.getToken<std::string>()};
+	auto const type{input.getToken<std::string>()};
+	road_node::side_data side;
+	input.getTokens();
+	input >> side.width;
+	side.material = input.getToken<std::string>();
+	replace_slashes(side.material);
+	side.type = side_of(type);
+	if (type != "shoulder" && type != "sidewalk" && type != "none")
+	{
+		ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + reading.label);
+	}
+	if (where == "left" || where == "both")
+	{
+		state.sides[0] = side;
+	}
+	if (where == "right" || where == "both")
+	{
+		state.sides[1] = side;
+	}
+	if (where != "left" && where != "right" && where != "both")
+	{
+		ErrorLog("Bad road: unknown side \"" + where + "\" defined for " + reading.label);
+	}
+}
+
+void readRoadKerbs(RoadReading &reading)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	// kerbs <left|right|both> <width> <material>
+	auto const where{input.getToken<std::string>()};
+	state.kerbs = {where == "left" || where == "both", where == "right" || where == "both"};
+	if (where != "left" && where != "right" && where != "both")
+	{
+		ErrorLog("Bad road: unknown side \"" + where + "\" defined for the kerbs of " + reading.label);
+	}
+	input.getTokens();
+	input >> state.kerbwidth;
+	state.kerbmaterial = input.getToken<std::string>();
+	replace_slashes(state.kerbmaterial);
+}
+
+void readRoadBank(RoadReading &reading)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	// bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>
+	auto const where{input.getToken<std::string>()};
+	road_node::bank_data bank;
+	bank.set = true;
+	input.getTokens(4);
+	input >> bank.width[0] >> bank.drop[0] >> bank.width[1] >> bank.drop[1];
+	if (where == "left" || where == "both")
+	{
+		state.banks[0] = bank;
+	}
+	if (where == "right" || where == "both")
+	{
+		state.banks[1] = bank;
+	}
+	if (where != "left" && where != "right" && where != "both")
+	{
+		ErrorLog("Bad road: unknown side \"" + where + "\" defined for a bank of " + reading.label);
+	}
+}
+
+bool readRoadEdges(RoadReading &reading, std::string_view const token)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	if (token == "side")
+	{
+		readRoadSide(reading);
+		return true;
+	}
+	if (token == "kerb")
+	{
+		input.getTokens();
+		input >> state.kerbheight;
+		return true;
+	}
+	if (token == "slope")
+	{
+		// slope <width> <drop>
+		input.getTokens(2);
+		input >> state.slope.x >> state.slope.y;
+		return true;
+	}
+	if (token == "kerbs")
+	{
+		readRoadKerbs(reading);
+		return true;
+	}
+	if (token == "bank")
+	{
+		readRoadBank(reading);
+		return true;
+	}
+	if (token == "bankmaterial")
+	{
+		state.bankmaterial = input.getToken<std::string>();
+		replace_slashes(state.bankmaterial);
+		return true;
+	}
+	if (token == "barrier")
+	{
+		// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>
+		auto const text{input.getToken<std::string>()};
+		if (road_barrier::entry barrier; road_barrier::parse(text, barrier))
+		{
+			replace_slashes(barrier.material);
+			state.barriers.emplace_back(barrier);
+		}
+		else
+		{
+			ErrorLog("Bad road: barrier \"" + text + "\" defined for " + reading.label + " isn't one, it's left out");
+		}
+		return true;
+	}
+	return false;
+}
+
+void readRoadMedian(RoadReading &reading)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	// median <gap|painted|island> <width at the start> <width at the end> <material>
+	auto const type{input.getToken<std::string>()};
+	state.median.type = median_of(type);
+	if (type != "gap" && type != "island" && type != "painted")
+	{
+		ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + reading.label);
+	}
+	input.getTokens(2);
+	input >> state.median.width[0] >> state.median.width[1];
+	state.median.material = input.getToken<std::string>();
+	replace_slashes(state.median.material);
+}
+
+// markings, what keeps the directions apart, and what the road is to its drivers
+bool readRoadTraffic(RoadReading &reading, std::string_view const token)
+{
+	auto &input{reading.input};
+	auto &state{reading.state};
+	if (token == "markings")
+	{
+		auto const colour{input.getToken<std::string>()};
+		state.markings = marking_of(colour);
+		if (colour != "white" && colour != "orange" && colour != "none")
+		{
+			ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + reading.label);
+		}
+		return true;
+	}
+	if (token == "friction")
+	{
+		input.getTokens();
+		input >> state.friction;
+		return true;
+	}
+	if (token == "environment")
+	{
+		state.environment = input.getToken<std::string>();
+		return true;
+	}
+	if (token == "weight")
+	{
+		input.getTokens();
+		input >> state.weight;
+		return true;
+	}
+	if (token == "median")
+	{
+		readRoadMedian(reading);
+		return true;
+	}
+	if (token == "medianround")
+	{
+		// medianround <at the start> <at the end>
+		input.getTokens(2);
+		input >> state.median.round[0] >> state.median.round[1];
+		return true;
+	}
+	if (token == "roundabout")
+	{
+		state.roundabout = true;
+		return true;
+	}
+	return false;
+}
+
+// gives the road the lanes it has at the end of its axis, if these are other than the ones at its start
+void applyRoadEndLanes(road_node::state &state, std::array<int, 2> const &endlanes, std::string const &label)
+{
+	if (endlanes[0] < 0 && endlanes[1] < 0)
+	{
+		return;
+	}
+	if (std::max(0, endlanes[0]) + std::max(0, endlanes[1]) <= 0)
+	{
+		ErrorLog("Bad road: " + label + " has no lanes at its end, a single one is used instead");
+	}
+	state.lanes_between(state.forward, state.backward, endlanes[0], endlanes[1]);
+	// the traffic going along the axis gets on the piece at its start, the one going against it at its end
+	std::array<int, 2> const gains {state.lanes_at(1, true) - state.lanes_at(0, true), state.lanes_at(0, false) - state.lanes_at(1, false)};
+	std::array<int, 2> const leaving {state.lanes_at(1, true), state.lanes_at(0, false)};
+	std::array<int, 2> const arriving {state.lanes_at(0, true), state.lanes_at(1, false)};
+	for (int direction = 0; direction < 2; ++direction)
+	{
+		if (arriving[direction] > 0 && gains[direction] > 2)
+		{
+			ErrorLog("Bad road: " + label + " gains more than two lanes at once, the ones past the second can't be got on");
+		}
+		if (arriving[direction] > 0 && leaving[direction] == 0)
+		{
+			ErrorLog("Bad road: " + label + " has lanes which lead nowhere, as their direction ends within it");
+		}
+	}
+}
+
+void applyLaneProperties(road_node::state &state, std::vector<LaneProperty> const &laneproperties, std::string const &label)
+{
+	for (auto const &property : laneproperties)
+	{
+		auto const lane{state.lane_index(property.lane)};
+		if (lane < 0)
+		{
+			ErrorLog("Bad road: " + label + " has no lane \"" + property.lane + "\"");
+			continue;
+		}
+		if (property.property == "width")
+		{
+			state.lanes[lane].width = std::max(1.f, property.value);
+		}
+		else if (property.property == "velocity")
+		{
+			state.lanes[lane].velocity = property.value;
+		}
+		else
+		{
+			ErrorLog("Bad road: unknown lane property: \"" + property.property + "\" defined for " + label);
+		}
+	}
+}
+
+void applyLaneChanges(road_node::state &state, std::vector<ChangeProperty> const &changeproperties, std::string const &label)
+{
+	for (auto const &property : changeproperties)
+	{
+		auto const first{state.lane_index(property.first)};
+		auto const second{state.lane_index(property.second)};
+		if (first < 0 || second < 0 || std::abs(first - second) != 1)
+		{
+			ErrorLog("Bad road: lanes \"" + property.first + "\" and \"" + property.second + "\" aren't neighbours on " + label);
+			continue;
+		}
+		// the permissions are stored for the pair taken left to right
+		auto const firstonleft{first < second};
+		auto &change{state.changes[std::min(first, second)]};
+		if (property.mode == "both")
+		{
+			change = road_node::change_both;
+		}
+		else if (property.mode == "none")
+		{
+			change = road_node::change_none;
+		}
+		else if (property.mode == "ab")
+		{
+			change = (firstonleft ? road_node::change_toright : road_node::change_toleft);
+		}
+		else if (property.mode == "ba")
+		{
+			change = (firstonleft ? road_node::change_toleft : road_node::change_toright);
+		}
+		else
+		{
+			ErrorLog("Bad road: unknown lane change mode: \"" + property.mode + "\" defined for " + label);
+		}
+	}
+}
+
+} // namespace
+
 // restores content of the node from provided input stream; reads up to and including the closing 'endroad'
 void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 {
@@ -1173,254 +1609,11 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	m_state = state{};
 	m_state.axis.deserialize(Input, Offset);
 
-	// properties of the lanes can precede the statement which sets how many of them there are, so they wait until everything is read
-	struct lane_property
-	{
-		std::string lane;
-		std::string property;
-		float value;
-	};
-	struct change_property
-	{
-		std::string first;
-		std::string second;
-		std::string mode;
-	};
-	std::vector<lane_property> laneproperties;
-	std::vector<change_property> changeproperties;
-	// lanes at the end of the axis, if these are other than the ones at its start
-	std::array<int, 2> endlanes{-1, -1};
-
+	RoadReading reading{Input, m_state, label};
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "endroad")
 	{
-		if (token == "lanes")
-		{
-			// lanes <along the axis> <against the axis>
-			Input.getTokens(2);
-			Input >> m_state.forward >> m_state.backward;
-		}
-		else if (token == "lanesto")
-		{
-			// lanesto <along the axis> <against the axis>
-			Input.getTokens(2);
-			Input >> endlanes[0] >> endlanes[1];
-		}
-		else if (token == "width")
-		{
-			Input.getTokens();
-			Input >> m_state.lanewidth;
-		}
-		else if (token == "velocity")
-		{
-			Input.getTokens();
-			Input >> m_state.velocity;
-		}
-		else if (token == "taper")
-		{
-			// taper <at the start> <at the end>
-			Input.getTokens(2);
-			Input >> m_state.taper[0] >> m_state.taper[1];
-		}
-		else if (token == "lane")
-		{
-			// lane <lane> <width|velocity> <value>
-			lane_property property;
-			property.lane = Input.getToken<std::string>();
-			property.property = Input.getToken<std::string>();
-			property.value = 0.f;
-			Input.getTokens();
-			Input >> property.value;
-			laneproperties.emplace_back(property);
-		}
-		else if (token == "change")
-		{
-			// change <lane> <neighbouring lane> <both|none|ab|ba>
-			change_property property;
-			property.first = Input.getToken<std::string>();
-			property.second = Input.getToken<std::string>();
-			property.mode = Input.getToken<std::string>();
-			changeproperties.emplace_back(property);
-		}
-		else if (token == "surface")
-		{
-			m_state.surface = Input.getToken<std::string>();
-			replace_slashes(m_state.surface);
-		}
-		else if (token == "surfacetype")
-		{
-			auto const type{Input.getToken<std::string>()};
-			if (false == road_surface::from_name(type, m_state.surfacetype))
-			{
-				ErrorLog("Bad road: unknown surface type \"" + type + "\" defined for " + label + ", paved is used instead");
-			}
-		}
-		else if (token == "texlength")
-		{
-			Input.getTokens();
-			Input >> m_state.texturelength;
-		}
-		else if (token == "texangle")
-		{
-			// texangle <degrees>: the image of the surface laid flat over the world, turned by that much
-			float angle{0.f};
-			Input.getTokens();
-			Input >> angle;
-			// an angle which isn't a number would make every coordinate of the image one: the image as before
-			if (std::isfinite(angle))
-				m_state.textureangle = angle;
-		}
-		else if (token == "side")
-		{
-			// side <left|right|both> <none|shoulder|sidewalk> <width> <material>
-			auto const where{Input.getToken<std::string>()};
-			auto const type{Input.getToken<std::string>()};
-			side_data side;
-			Input.getTokens();
-			Input >> side.width;
-			side.material = Input.getToken<std::string>();
-			replace_slashes(side.material);
-			side.type = side_of(type);
-			if (type != "shoulder" && type != "sidewalk" && type != "none")
-			{
-				ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + label);
-			}
-			if (where == "left" || where == "both")
-			{
-				m_state.sides[0] = side;
-			}
-			if (where == "right" || where == "both")
-			{
-				m_state.sides[1] = side;
-			}
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for " + label);
-			}
-		}
-		else if (token == "kerb")
-		{
-			Input.getTokens();
-			Input >> m_state.kerbheight;
-		}
-		else if (token == "slope")
-		{
-			// slope <width> <drop>
-			Input.getTokens(2);
-			Input >> m_state.slope.x >> m_state.slope.y;
-		}
-		else if (token == "markings")
-		{
-			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = marking_of(colour);
-			if (colour != "white" && colour != "orange" && colour != "none")
-			{
-				ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + label);
-			}
-		}
-		else if (token == "friction")
-		{
-			Input.getTokens();
-			Input >> m_state.friction;
-		}
-		else if (token == "environment")
-		{
-			m_state.environment = Input.getToken<std::string>();
-		}
-		else if (token == "weight")
-		{
-			Input.getTokens();
-			Input >> m_state.weight;
-		}
-		else if (token == "median")
-		{
-			// median <gap|painted|island> <width at the start> <width at the end> <material>
-			auto const type{Input.getToken<std::string>()};
-			m_state.median.type = median_of(type);
-			if (type != "gap" && type != "island" && type != "painted")
-			{
-				ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + label);
-			}
-			Input.getTokens(2);
-			Input >> m_state.median.width[0] >> m_state.median.width[1];
-			m_state.median.material = Input.getToken<std::string>();
-			replace_slashes(m_state.median.material);
-		}
-		else if (token == "medianround")
-		{
-			// medianround <at the start> <at the end>
-			Input.getTokens(2);
-			Input >> m_state.median.round[0] >> m_state.median.round[1];
-		}
-		else if (token == "kerbs")
-		{
-			// kerbs <left|right|both> <width> <material>
-			auto const where{Input.getToken<std::string>()};
-			m_state.kerbs = {where == "left" || where == "both", where == "right" || where == "both"};
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for the kerbs of " + label);
-			}
-			Input.getTokens();
-			Input >> m_state.kerbwidth;
-			m_state.kerbmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.kerbmaterial);
-		}
-		else if (token == "bank")
-		{
-			// bank <left|right|both> <width at the start> <drop at the start> <width at the end> <drop at the end>
-			auto const where{Input.getToken<std::string>()};
-			bank_data bank;
-			bank.set = true;
-			Input.getTokens(4);
-			Input >> bank.width[0] >> bank.drop[0] >> bank.width[1] >> bank.drop[1];
-			if (where == "left" || where == "both")
-			{
-				m_state.banks[0] = bank;
-			}
-			if (where == "right" || where == "both")
-			{
-				m_state.banks[1] = bank;
-			}
-			if (where != "left" && where != "right" && where != "both")
-			{
-				ErrorLog("Bad road: unknown side \"" + where + "\" defined for a bank of " + label);
-			}
-		}
-		else if (token == "bankmaterial")
-		{
-			m_state.bankmaterial = Input.getToken<std::string>();
-			replace_slashes(m_state.bankmaterial);
-		}
-		else if (token == "roundabout")
-		{
-			m_state.roundabout = true;
-		}
-		else if (token == "rough")
-		{
-			// rough <metres up and down> <metres a wave>
-			Input.getTokens(2);
-			Input >> m_state.rough >> m_state.roughscale;
-			// no more than the panel offers: the vehicles go by the axis, not by the waves
-			m_state.rough = std::isfinite(m_state.rough) ? std::clamp(m_state.rough, 0.f, 0.25f) : 0.f;
-			m_state.roughscale = std::isfinite(m_state.roughscale) ? m_state.roughscale : 0.5f;
-			m_state.roughscale = std::max(0.5f, m_state.roughscale);
-		}
-		else if (token == "barrier")
-		{
-			// barrier <side>:<kind>:<offset>:<from>:<to>:<start>:<length>:<end>:<length>:<material>
-			auto const text{Input.getToken<std::string>()};
-			if (road_barrier::entry barrier; road_barrier::parse(text, barrier))
-			{
-				replace_slashes(barrier.material);
-				m_state.barriers.emplace_back(barrier);
-			}
-			else
-			{
-				ErrorLog("Bad road: barrier \"" + text + "\" defined for " + label + " isn't one, it's left out");
-			}
-		}
-		else
+		if (false == (readRoadLanes(reading, token) || readRoadSurface(reading, token) || readRoadEdges(reading, token) || readRoadTraffic(reading, token)))
 		{
 			ErrorLog("Bad road: unknown property: \"" + token + "\" defined for " + label);
 		}
@@ -1432,89 +1625,14 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		ErrorLog("Bad road: " + label + " has no lanes, a single one is used instead");
 	}
 	auto const environment{m_state.environment};
-	if (endlanes[0] >= 0 || endlanes[1] >= 0)
-	{
-		if (std::max(0, endlanes[0]) + std::max(0, endlanes[1]) <= 0)
-		{
-			ErrorLog("Bad road: " + label + " has no lanes at its end, a single one is used instead");
-		}
-		m_state.lanes_between(m_state.forward, m_state.backward, endlanes[0], endlanes[1]);
-		// the traffic going along the axis gets on the piece at its start, the one going against it at its end
-		std::array<int, 2> const gains {m_state.lanes_at(1, true) - m_state.lanes_at(0, true), m_state.lanes_at(0, false) - m_state.lanes_at(1, false)};
-		std::array<int, 2> const leaving {m_state.lanes_at(1, true), m_state.lanes_at(0, false)};
-		std::array<int, 2> const arriving {m_state.lanes_at(0, true), m_state.lanes_at(1, false)};
-		for (int direction = 0; direction < 2; ++direction)
-		{
-			if (arriving[direction] > 0 && gains[direction] > 2)
-			{
-				ErrorLog("Bad road: " + label + " gains more than two lanes at once, the ones past the second can't be got on");
-			}
-			if (arriving[direction] > 0 && leaving[direction] == 0)
-			{
-				ErrorLog("Bad road: " + label + " has lanes which lead nowhere, as their direction ends within it");
-			}
-		}
-	}
+	applyRoadEndLanes(m_state, reading.endlanes, label);
 	m_state.normalize();
 	if (environment != m_state.environment)
 	{
 		ErrorLog("Bad road: unknown environment \"" + environment + "\" defined for " + label);
 	}
-
-	for (auto const &property : laneproperties)
-	{
-		auto const lane{m_state.lane_index(property.lane)};
-		if (lane < 0)
-		{
-			ErrorLog("Bad road: " + label + " has no lane \"" + property.lane + "\"");
-			continue;
-		}
-		if (property.property == "width")
-		{
-			m_state.lanes[lane].width = std::max(1.f, property.value);
-		}
-		else if (property.property == "velocity")
-		{
-			m_state.lanes[lane].velocity = property.value;
-		}
-		else
-		{
-			ErrorLog("Bad road: unknown lane property: \"" + property.property + "\" defined for " + label);
-		}
-	}
-	for (auto const &property : changeproperties)
-	{
-		auto const first{m_state.lane_index(property.first)};
-		auto const second{m_state.lane_index(property.second)};
-		if (first < 0 || second < 0 || std::abs(first - second) != 1)
-		{
-			ErrorLog("Bad road: lanes \"" + property.first + "\" and \"" + property.second + "\" aren't neighbours on " + label);
-			continue;
-		}
-		// the permissions are stored for the pair taken left to right
-		auto const firstonleft{first < second};
-		auto &change{m_state.changes[std::min(first, second)]};
-		if (property.mode == "both")
-		{
-			change = change_both;
-		}
-		else if (property.mode == "none")
-		{
-			change = change_none;
-		}
-		else if (property.mode == "ab")
-		{
-			change = (firstonleft ? change_toright : change_toleft);
-		}
-		else if (property.mode == "ba")
-		{
-			change = (firstonleft ? change_toleft : change_toright);
-		}
-		else
-		{
-			ErrorLog("Bad road: unknown lane change mode: \"" + property.mode + "\" defined for " + label);
-		}
-	}
+	applyLaneProperties(m_state, reading.laneproperties, label);
+	applyLaneChanges(m_state, reading.changeproperties, label);
 
 	location(m_state.point(0.5));
 }
