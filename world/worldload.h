@@ -193,6 +193,9 @@ std::unique_ptr<Statement> ReadIncludeRecord(std::uint32_t Form, std::uint32_t V
 // the file (from the scenery folder) as an include of no parameters makes it of the records of its stored file; none where it goes the
 // text way (Reason: why)
 std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason);
+// the include directive of the file and the parameters, as the text way gives it to the parser for an include made into text: each word
+// quoted where the parser would split it (world_source_record::Quoted()), so that a parameter with a space stays one
+std::string IncludeDirective(std::string_view File, std::span<std::string const> Parameters);
 // the text made as the text way makes it, of the type of the tag (none: the text of a run), counted in the census with the reason
 // unless that is empty
 std::unique_ptr<Statement> TextStatement(Origin const &Where, std::string Text, std::uint32_t Tag, std::string Reason);

@@ -353,7 +353,7 @@ int &includeDepth() {
 	return depth;
 }
 
-std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const &instance, Origin const &where, std::string &reason);
+std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const &instance, std::string directive, Origin const &where, std::string &reason);
 
 // the word the parser puts for a parameter the include doesn't give: none; (pN) as written where it gives none at all
 using missing_word = std::string (*)(std::uint32_t);
@@ -446,9 +446,9 @@ std::string readIncluded(included_body const &body, std::span<std::string const>
 		inside.templateLine += piece.linesAhead;
 		std::unique_ptr<Statement> statement;
 		if (piece.instance.has_value())
-			statement = instanceOfRecords(*piece.instance, inside, reason);
+			statement = instanceOfRecords(*piece.instance, world_source_prefab::Directive(*piece.instance), inside, reason);
 		else if (auto const nested{nestedInstance(piece, body, words, missing)}; nested.has_value())
-			statement = instanceOfRecords(*nested, inside, reason);
+			statement = instanceOfRecords(*nested, IncludeDirective(nested->file, nested->parameters), inside, reason);
 		else if (trackbeds && piece.tag == world_source_scenery::ShapeType().tag)
 			statement = std::make_unique<left_out_statement>(inside);
 		else
@@ -479,9 +479,10 @@ bool rewrittenTree(std::string_view const file) {
 }
 
 // the instance made of the records of its definition, where the parser would read the template of that definition and the loader reads
-// all of them; none otherwise (Reason: why), so that it goes the text way
-std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const &instance, Origin const &where, std::string &reason) {
-	auto file{instance.file};
+// all of them; none otherwise (Reason: why), so that it goes the text way, with the directive. the file is compared lowered, as the
+// parser lowers the file of an include
+std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const &instance, std::string directive, Origin const &where, std::string &reason) {
+	auto file{Lower(instance.file)};
 	replace_slashes(file);
 	if (leftOut(file))
 		return std::make_unique<left_out_statement>(where);
@@ -498,7 +499,7 @@ std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance const
 		reason = "its template on the disk isn't the text of its definition";
 		return nullptr;
 	}
-	auto made{std::make_unique<included_statement>(where, world_source_prefab::Directive(instance), std::move(name), instance, onDisk.has_value())};
+	auto made{std::make_unique<included_statement>(where, std::move(directive), std::move(name), instance, onDisk.has_value())};
 	if (reason = readIncluded(*body, instance.parameters, *made, where); false == reason.empty())
 		return nullptr;
 	return made;
@@ -520,7 +521,7 @@ std::unique_ptr<Statement> includeOfRecords(std::string file, std::vector<std::s
 	}
 	auto &store{templates()};
 	auto name{Global.asCurrentSceneryPath + file};
-	if (kept(store.files, name, [&name]() { return hashOnDisk(name); }).has_value()) {
+	if (FileExists(FileOnDiskQuiet(name))) {
 		reason = "its file is on the disk, as text";
 		return nullptr;
 	}
@@ -530,11 +531,7 @@ std::unique_ptr<Statement> includeOfRecords(std::string file, std::vector<std::s
 		return nullptr;
 	}
 	auto const body{kept(store.bodies, stored, [&stored]() { return readStored(FileOnDiskQuiet(stored)); })};
-	auto directive{std::format("include {}", file)};
-	for (auto const &parameter : parameters)
-		directive += std::format(" {}", parameter);
-	directive += " end";
-	auto made{std::make_unique<included_statement>(where, std::move(directive), std::move(name), std::nullopt, false)};
+	auto made{std::make_unique<included_statement>(where, IncludeDirective(file, parameters), std::move(name), std::nullopt, false)};
 	if (reason = readIncluded(*body, parameters, *made, where); false == reason.empty())
 		return nullptr;
 	return made;
@@ -616,9 +613,10 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 	if ((kind != 1 && kind != world_source_prefab::typed_instance_piece) || false == world_source_prefab::Read(fields, instance, kind == world_source_prefab::typed_instance_piece))
 		return "its fields are broken";
 	// the parser of the directive counts the lines of the marks ahead of it
-	auto const lines{linesOf(world_source_prefab::Directive(instance))};
+	auto directive{world_source_prefab::Directive(instance)};
+	auto const lines{linesOf(directive)};
 	std::string reason;
-	if (auto made{instanceOfRecords(instance, where, reason)}; made != nullptr)
+	if (auto made{instanceOfRecords(instance, std::move(directive), where, reason)}; made != nullptr)
 		run.statements.push_back(std::move(made));
 	else
 		run.statements.push_back(std::make_unique<text_statement>(where, std::move(instance), std::move(reason)));
@@ -990,6 +988,14 @@ void Count(Statement const &Made) {
 
 std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason) {
 	return includeOfRecords(std::move(File), {}, Where, Reason);
+}
+
+std::string IncludeDirective(std::string_view const File, std::span<std::string const> const Parameters) {
+	auto directive{std::format("include {}", world_source_record::Quoted(File))};
+	for (auto const &parameter : Parameters)
+		directive += std::format(" {}", world_source_record::Quoted(parameter));
+	directive += " end";
+	return directive;
 }
 
 std::unique_ptr<Statement> TextStatement(Origin const &Where, std::string Text, std::uint32_t const Tag, std::string Reason) {

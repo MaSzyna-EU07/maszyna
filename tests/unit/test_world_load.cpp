@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -328,28 +329,35 @@ std::string writeInstancePackage(test::scratch_folder const &Folder, std::string
 	return Folder.path("package");
 }
 
-// the statements of the run of the package, read with the reader of the memory cells, the scenery folder the scratch folder's
-std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string const &Package) {
+// what Of gives of each statement of the run of the package, read with the reader of the memory cells, the scenery folder the scratch
+// folder's
+template <typename Of>
+auto readStatements(test::scratch_folder const &Folder, std::string const &Package, Of const &of) {
 	auto const scenery{Global.asCurrentSceneryPath};
 	Global.asCurrentSceneryPath = Folder.path("scenery/");
 	test::readerOf = &cellReader;
 	world_load::ForgetTemplates();
 	cellsRead().cells.clear();
-	std::vector<bool> text;
+	std::vector<std::invoke_result_t<Of const &, world_load::Statement const &>> read;
 	{
 		world_load::PackageLoad load{Package};
 		CHECK(load.Failure().empty());
 		for (auto const &region : load.Regions()) {
 			for (auto const &run : region->runs) {
 				for (auto const &statement : run.statements)
-					text.push_back(statement->Text());
+					read.push_back(of(*statement));
 			}
 		}
 	}
 	test::readerOf = nullptr;
 	world_load::ForgetTemplates();
 	Global.asCurrentSceneryPath = scenery;
-	return text;
+	return read;
+}
+
+// whether each statement of the run of the package goes the text way
+std::vector<bool> readInstances(test::scratch_folder const &Folder, std::string const &Package) {
+	return readStatements(Folder, Package, [](world_load::Statement const &statement) { return statement.Text(); });
 }
 
 std::string const cellTemplate{"// a cell and its pair\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n\nnode -1 0 (p1)_b memcell 0 0 0 text 1 2 none endmemcell\n"};
@@ -405,6 +413,24 @@ TEST_CASE("an instance of a classic tree goes the text way with treegenx.classic
 	Global.treegenx_classic = true;
 	CHECK(readInstances(folder, package) == std::vector<bool>{true});
 	Global.treegenx_classic = classic;
+}
+
+TEST_CASE("an include made into text keeps a parameter with a space as one word, quoted") {
+	std::vector<std::string> const parameters{"none", "Baltyk Glowny", "a;b", R"(do="Wejherowo"&x)", "0"};
+	CHECK(world_load::IncludeDirective("peronowe/tablica_kierunek.inc", parameters) ==
+	      R"(include peronowe/tablica_kierunek.inc none "Baltyk Glowny" "a;b" do="Wejherowo"&x 0 end)");
+	CHECK(world_load::IncludeDirective("sample/cells.scm", {}) == "include sample/cells.scm end");
+}
+
+TEST_CASE("an instance of a template named in capitals is compared lowered, as the parser lowers it: Tra/ is left out with loadtraction off") {
+	test::scratch_folder const folder{"world_load_instance_capitals"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include Tra/Wires.inc cell_x Hello end\n", {}, "Tra/Wires.inc")};
+	auto const kinds{[](world_load::Statement const &statement) { return std::string{statement.Kind()}; }};
+	CHECK(readStatements(folder, package, kinds) == std::vector<std::string>{"instance of a prefab"});
+	auto const traction{Global.bLoadTraction};
+	Global.bLoadTraction = false;
+	CHECK(readStatements(folder, package, kinds) == std::vector<std::string>{"left out"});
+	Global.bLoadTraction = traction;
 }
 
 namespace {
@@ -471,6 +497,18 @@ TEST_CASE("an include goes the text way, with the reason, where its file is on t
 	Global.bLoadTraction = traction;
 	REQUIRE(left != nullptr);
 	CHECK(left->Kind() == "left out");
+}
+
+TEST_CASE("an include of a classic tree goes the text way with treegenx.classic, which rewrites it there") {
+	test::scratch_folder const folder{"world_load_include_tree"};
+	storeFile(folder, "tree.inc", "node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\n");
+	std::string refusal;
+	CHECK(readInclude(folder, "include tree.inc x Hello end", refusal) != nullptr);
+	auto const classic{Global.treegenx_classic};
+	Global.treegenx_classic = true;
+	CHECK(readInclude(folder, "include tree.inc x Hello end", refusal) == nullptr);
+	Global.treegenx_classic = classic;
+	CHECK(refusal == "a classic tree, which treegenx.classic rewrites");
 }
 
 TEST_CASE("an instance of a template which includes another is made of the records of both definitions") {
