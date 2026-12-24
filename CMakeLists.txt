@@ -217,6 +217,7 @@ set(SOURCES
 "world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
+"world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
@@ -1211,6 +1212,8 @@ set(CORE_SOURCES
 "world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and the names of files its files give, made into paths inside the folder of the sceneries alone
+"world/worldsourcepaths.cpp"
 # and its binary form, deterministic and packed
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
@@ -1750,6 +1753,11 @@ endif()
 if(ENABLE_MCC AND MSVC)
     message(STATUS "Enabling multi-processor compilation for MSVC.")
 	add_compile_options(/MP)
+	# the game and its core library are made above, where add_compile_options() doesn't reach any more.
+	# C and C++ alone: rc.exe refuses /MP
+	foreach(target ${PROJECT_NAME} eu07_core)
+		target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/MP>")
+	endforeach()
 endif()
 
 set(EU07_AVX2_TARGET OFF)

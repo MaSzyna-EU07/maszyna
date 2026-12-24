@@ -41,9 +41,11 @@ public:
 	// selects the record of the preview (its place among the records the template makes)
 	void SelectPreview(std::size_t record) { m_previewRecord = record; }
 	bool Pending() const;
+	// whether the definition shown is edited and not saved as a new one
+	bool DefinitionPending() const { return m_body.has_value() && *m_body != m_originalBody; }
 	std::optional<ViewStatus> Apply(Document &document);
 
-	// the definitions in place of the instances, and the template whose definition is shown (the first whose name holds the text)
+	// the definitions in place of the instances, and the template whose definition is shown (the one of the name, else the first whose name holds the text)
 	void ShowDefinitions(bool show) { m_definitions = show; }
 	void SelectTemplate(Document const &document, std::string_view file);
 	// the body of the definition shown, as edited, and the record of it selected
@@ -61,6 +63,7 @@ private:
 	void drawParameters(TemplateInfo const &info);
 	void drawPreview(TemplateInfo const &info, float bottom);
 	void selectInstance(Document const &document, std::size_t instance);
+	void resetInstance();
 	void drawSelectQuestion(Document const &document);
 	void preview(TemplateInfo const &info);
 
@@ -82,6 +85,9 @@ private:
 	// another instance clicked while the form isn't applied: the question whether to drop it
 	std::optional<std::size_t> m_askedInstance;
 
+	// the definition of the very template of the name shown, of the document; none for an empty name
+	void openTemplate(std::string file, Document const *document);
+	void drawTemplateQuestion(Document const &document);
 	void drawTemplates(Document const &document, float bottom);
 	std::optional<ViewStatus> drawDefinition(Document &document, float bottom);
 	void drawDeclarations();
@@ -92,6 +98,10 @@ private:
 	std::string m_template;
 	std::optional<world_source_prefab_records::Body> m_body;
 	world_source_prefab_records::Body m_originalBody;
+	// whether the definition is written in Windows-1250: the body shown is UTF-8
+	bool m_cp1250{false};
+	// another template clicked while the definition is edited: the question whether to drop it
+	std::optional<std::string> m_askedTemplate;
 	std::size_t m_bodyRecord{0};
 	std::optional<std::uint64_t> m_saved;
 	std::optional<std::vector<UseEntry>> m_uses;

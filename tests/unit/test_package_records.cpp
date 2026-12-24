@@ -8,6 +8,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "imgui/imgui.h"
@@ -610,4 +611,199 @@ TEST_CASE("a directive refuses a value with a comment anywhere in it or the word
 	std::ofstream{folder.path / "tpl" / "many.inc", std::ios::binary} << "node -1 0 (p100000) memcell 0 0 0 x 1 2 none endmemcell\n";
 	auto const info{package_tool::FindTemplate(folder.path, "tpl/many.inc")};
 	CHECK(info.parameters.size() <= 999);
+}
+
+namespace {
+
+// a package of version 6 with the instances given of the templates given, whose files are in the folder of the sceneries
+fs::path writeTemplatesPackage(fs::path const &scenery, std::vector<std::pair<std::string, std::string>> const &templates, std::string const &text) {
+	static std::vector<std::pair<std::string, std::string>> known;
+	known = templates;
+	for (auto const &[file, bytes] : templates) {
+		fs::create_directories((scenery / file).parent_path());
+		std::ofstream{scenery / file, std::ios::binary} << bytes;
+	}
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(0, text, false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
+		auto const found{std::ranges::find(known, file, &std::pair<std::string, std::string>::first)};
+		world_source_prefab::Definition definition;
+		if (found == known.end() || false == world_source_prefab::MakeDefinition(found->second, nullptr, definition).empty())
+			return std::nullopt;
+		return world_source_prefab::Name(definition);
+	}};
+	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
+	world_source_prefab::MakeDefinitions(maker);
+	auto const written{world_source::write(path.string(), package)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(written.empty());
+	return path;
+}
+
+std::string const twoEvents{"event (p1)_a logvalues 0 (p1) endevent\nevent (p1)_b logvalues 0 (p1) endevent\n"};
+
+// the definition stored under the name
+world_source_prefab::Definition storedDefinition(fs::path const &scenery, std::uint64_t const name) {
+	std::ifstream input{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), name)}, std::ios::binary};
+	std::string const packed{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::Unpack(packed, name, definition) == "");
+	return definition;
+}
+
+std::size_t recordCount(world_source_prefab_records::Body const &body) {
+	return static_cast<std::size_t>(std::ranges::count_if(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }));
+}
+
+} // namespace
+
+TEST_CASE("a definition is stored only as the game reads its records: the comments closed, the statements apart, one word for none") {
+	world_source_checks::Register();
+	RecordsScratch folder{"definitionchecks"};
+	auto const scenery{folder.path / "scenery"};
+	fs::create_directories(scenery);
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(twoEvents, nullptr, definition).empty());
+	auto const original{world_source_prefab_records::MakeBody(definition)};
+	REQUIRE(recordCount(original) == 2);
+	auto const second{[](world_source_prefab_records::Body &body) -> Record & {
+		auto const found{std::ranges::find_if(body.pieces.rbegin(), body.pieces.rend(), [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+		REQUIRE(found != body.pieces.rend());
+		return *found->record;
+	}};
+	std::uint64_t name{0};
+	// a comment without a line end, and none at all: both events are there, whatever is typed
+	for (std::string const lead : {"// note", "", " /* a */", "\n// note"}) {
+		CAPTURE(lead);
+		auto body{original};
+		second(body).lead = lead;
+		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
+		// stored as records (version 8), read back as the load reads them
+		CHECK(recordCount(world_source_prefab_records::BodyOf(storedDefinition(scenery, name))) == 2);
+	}
+	auto const stored{std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{})};
+	auto const refused{[&scenery, &name](world_source_prefab_records::Body const &body) { return false == package_tool::StoreDefinition(scenery, body, name).empty(); }};
+	for (std::string const lead : {"note", "/* open"}) {
+		CAPTURE(lead);
+		auto body{original};
+		second(body).lead = lead;
+		CHECK(refused(body));
+	}
+	for (std::string const word : {"", "two words", "a;b", "end", "a//b"}) {
+		CAPTURE(word);
+		auto body{original};
+		body.parameters.front().fallback = word;
+		CHECK(refused(body));
+	}
+	auto faulty{original};
+	second(faulty).values.clear();
+	CHECK(refused(faulty));
+	auto past{original};
+	past.parameters.push_back({world_source_prefab::parameter_limit + 1, {}, world_source_prefab::ParameterType::any, std::nullopt});
+	CHECK(refused(past));
+	CHECK(std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{}) == stored);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("the very template named is opened and pointed away, not one whose name holds it, and an edited one isn't dropped") {
+	world_source_checks::Register();
+	RecordsScratch folder{"definitionview"};
+	auto const scenery{folder.path / "scenery"};
+	auto const path{writeTemplatesPackage(scenery, {{"a/cell.inc", twoEvents}, {"cell.inc", "event (p1)_c logvalues 0 (p1) endevent\n"}},
+	                                      "include a/cell.inc x end\ninclude cell.inc y end\ninclude cell.inc z end\n")};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	package_tool::PrefabView view;
+	view.SelectTemplate(document, "cell.inc");
+	auto *const edited{view.EditedBody()};
+	REQUIRE(edited != nullptr);
+	CHECK(recordCount(*edited) == 1);
+	CHECK_FALSE(view.DefinitionPending());
+	edited->parameters.front().name = "cell";
+	CHECK(view.DefinitionPending());
+	// an instance selected leaves the definition as edited
+	view.Select(document, "a/cell.inc");
+	CHECK(view.DefinitionPending());
+	auto const saved{view.SaveDefinition(document)};
+	REQUIRE(saved.has_value());
+	CHECK_FALSE(saved->error);
+	CHECK_FALSE(view.DefinitionPending());
+	// edited again, it isn't what would be pointed to
+	auto *const again{view.EditedBody()};
+	REQUIRE(again != nullptr);
+	again->parameters.front().name = "other";
+	auto const other{view.Repoint(document)};
+	REQUIRE(other.has_value());
+	CHECK(other->error);
+	again->parameters.front().name = "cell";
+	auto const pointed{view.Repoint(document)};
+	REQUIRE(pointed.has_value());
+	CHECK_FALSE(pointed->error);
+	auto const &instances{document.Prefabs().Instances()};
+	REQUIRE(instances.size() == 3);
+	CHECK(instances[0].file == "a/cell.inc");
+	CHECK(instances[1].file.starts_with("cell~"));
+	CHECK(instances[1].parameters == std::vector<std::string>{"y"});
+	CHECK(instances[2].file == instances[1].file);
+	CHECK(instances[2].parameters == std::vector<std::string>{"z"});
+	// none is left with it: pressed again it does nothing, to the other template neither
+	CHECK(view.EditedBody() == nullptr);
+	auto const none{view.Repoint(document)};
+	REQUIRE(none.has_value());
+	CHECK(none->error);
+	CHECK(document.Prefabs().Instances()[0].file == "a/cell.inc");
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_prefab::Forget();
+}
+
+TEST_CASE("a Polish letter typed into a definition is written as its package has its letters") {
+	world_source_checks::Register();
+	std::string const typed{"\xC5\xBC" "aba"}; // z with a dot above, in UTF-8
+	struct Case {
+		std::string bytes;
+		std::string run;
+		std::string written;
+	};
+	std::string const plain{"event (p1)_a logvalues 0 cell endevent\n"};
+	for (auto const &[bytes, run, written] : {Case{"// \xB9\n" + plain, "include cell.inc x end\n", "\xBF" "aba"}, Case{plain, "// \xB9\ninclude cell.inc x end\n", "\xBF" "aba"}, Case{"// \xC4\x85\n" + plain, "include cell.inc x end\n", typed}}) {
+		CAPTURE(bytes);
+		RecordsScratch folder{"definitionletters"};
+		auto const scenery{folder.path / "scenery"};
+		package_tool::Document document;
+		REQUIRE(document.Open(writeTemplatesPackage(scenery, {{"cell.inc", bytes}}, run) / "package.eu07") == "");
+		package_tool::PrefabView view;
+		view.SelectTemplate(document, "cell.inc");
+		auto *const edited{view.EditedBody()};
+		REQUIRE(edited != nullptr);
+		auto &body{*edited}; // NOSONAR: REQUIRE above ends the case where it is null
+		body.parameters.front().fallback = typed;
+		body.parameters.front().name = typed;
+		auto const status{view.SaveDefinition(document)};
+		REQUIRE(status.has_value());
+		REQUIRE_FALSE(status->error);
+		auto const prefabs{scenery / "source" / "prefabs"};
+		auto found{0};
+		for (auto const &entry : fs::directory_iterator{prefabs}) {
+			auto const definition{storedDefinition(scenery, std::stoull(entry.path().stem().string(), nullptr, 16))};
+			if (definition.declared.empty())
+				continue;
+			++found;
+			CHECK(definition.declared.front().fallback == std::optional{written});
+			// stored as records (version 8): the text of its records is that of the template
+			CHECK(world_source_prefab_records::TextOf(definition) == bytes);
+			auto shown{world_source_prefab_records::BodyOf(definition)};
+			static_cast<void>(package_tool::ShowBody(shown));
+			CHECK(shown.parameters.front().name == typed);
+			CHECK(shown.parameters.front().fallback == std::optional{typed});
+		}
+		CHECK(found == 1);
+		static_cast<void>(world_source_record::TakeCensus());
+		world_source_prefab::Forget();
+	}
 }

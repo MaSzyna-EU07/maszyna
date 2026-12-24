@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "ubo.h"
-#include "utilities/Globals.h"
 
 namespace gl
 {

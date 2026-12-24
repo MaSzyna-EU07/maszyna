@@ -52,7 +52,7 @@ std::vector<std::string> const TTrain::fPress_labels = {
 
     "ch1:  ", "ch2:  ", "ch3:  ", "ch4:  ", "ch5:  ", "ch6:  ", "ch7:  ", "ch8:  ", "ch9:  ", "ch0:  "};
 
-TTrain::TTrain()
+TTrain::TTrain() : m_radiovolume{ Global.DefaultRadioVolume }
 {
 
 	// McZapkie-240302 - przyda sie do tachometru
