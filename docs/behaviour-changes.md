@@ -229,6 +229,10 @@ existing data.
 
 ## Cab controls
 
+- **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
+  vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
+  EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
+  `eu07_odometers.txt` stay as they are. Notices: players of the electric units on their first run. Needs: nothing.
 - **A lone two-state `main_sw` with a latch needs two presses to switch on after a trip** (#277). The single toggle
   lever of the line breaker (no `main_on_bt`/`main_off_bt` in the cab) stays where it was put; after the breaker was
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
