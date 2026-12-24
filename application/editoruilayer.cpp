@@ -476,6 +476,8 @@ void editor_ui::lay_islands() const
 	in.tool_content = m_toolheight;
 	in.tray = m_trayshown && false == m_nodebankpanel.suppressed; // the track mode hides the bank, so the tray takes no room there
 	in.sets = m_setsshown;
+	in.tool_shown = m_tooloptionsopen;
+	in.inspector_shown = m_inspectoropen;
 	m_islandlayout = editor_islands::compute(in);
 }
 
@@ -1343,8 +1345,6 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 
 void editor_ui::render_tool_options()
 {
-	if (islands())
-		m_tooloptionsopen = true;
 	if (false == m_tooloptionsopen)
 		return;
 	auto const island{place_island(island::tool)};
@@ -1400,7 +1400,7 @@ void editor_ui::render_tool_options()
 		else if (active == workspace::power)
 			name = STR_C("Power lines");
 		if (island)
-			island_heading(STR_C("Tool options"), name);
+			island_heading(STR_C("Tool options"), name, &m_tooloptionsopen);
 		else
 			ImGui::SeparatorText(name);
 		if (active != workspace::none)
@@ -1433,15 +1433,28 @@ void editor_ui::render_tool_options()
 	ImGui::End();
 }
 
-void editor_ui::island_heading(char const *Kind, char const *Name)
+void editor_ui::island_heading(char const *Kind, char const *Name, bool *const Open)
 {
 	ui_style::IslandHeading(Kind, Name, ui_layer::font_bold);
+	if (Open == nullptr)
+		return;
+	// the button to close the window, at its top right corner; the window comes back from the View menu
+	auto const cursor{ImGui::GetCursorPos()};
+	auto const &style{ImGui::GetStyle()};
+	ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - ImGui::GetFrameHeight() - style.WindowPadding.x, style.WindowPadding.y));
+	ImGui::PushID(Kind);
+	if (ImGui::SmallButton("x"))
+		*Open = false;
+	ImGui::PopID();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Close the window; it comes back from View > Interface"));
+	ImGui::SetCursorPos(cursor);
 }
 
 void editor_ui::render_inspector()
 {
 	auto const island{place_island(island::inspector)};
-	if (false == island && false == m_inspectoropen)
+	if (false == m_inspectoropen)
 		return;
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(420, 480), ImGuiCond_FirstUseEver);
@@ -1454,7 +1467,7 @@ void editor_ui::render_inspector()
 			std::string name;
 			if (m_node != nullptr)
 				name = m_node->name().empty() ? std::string{STR_C("(no name)")} : m_node->name();
-			island_heading(STR_C("Selection"), name.c_str());
+			island_heading(STR_C("Selection"), name.c_str(), &m_inspectoropen);
 		}
 		if (mode() == nodebank_panel::TRACK)
 		{
@@ -1700,13 +1713,7 @@ void editor_ui::render_menu_contents()
 			ImGui::EndMenu();
 		}
 	}
-	auto const menu_windows{ImGui::BeginMenu(STR_C("Windows"))};
-	ui::note_menu_title("Windows");
-	if (menu_windows)
-	{
-		render_windows_entries();
-		ImGui::EndMenu();
-	}
+	// the windows are in the View menu, with the rest of what is about the looks of the editor
 	if (m_menuoptions)
 		m_menuoptions();
 }
@@ -1721,12 +1728,8 @@ void editor_ui::render_windows_entries()
 	command_item(editor_settings);
 	render_debug_windows_entries();
 	ImGui::Separator();
-	// in the islands the options of the tool and the selection are always there, as cards on the right
-	if (false == islands())
-	{
-		command_item(tool_options);
-		command_item(inspector);
-	}
+	command_item(tool_options);
+	command_item(inspector);
 	command_item(scene);
 	command_item(node_bank);
 	command_item(model_sets);
@@ -1823,9 +1826,9 @@ bool editor_ui::window_command_on(editor_commands::command const Id) const
 	case memory_cells:
 		return m_memcellspanel.is_open;
 	case tool_options:
-		return island || m_tooloptionsopen;
+		return m_tooloptionsopen;
 	case inspector:
-		return island || m_inspectoropen;
+		return m_inspectoropen;
 	case docks:
 		// the docks unpinned, hidden at the edges
 		return false == island && false == m_autohide.empty();
@@ -1842,12 +1845,12 @@ bool editor_ui::window_command_enabled(editor_commands::command const Id) const
 	case node_bank:
 		// in insert, brush and area fill the mode keeps the tray shown
 		return false == islands() || m_trayforced || false == m_trayshown;
-	case tool_options:
-	case inspector:
 	case reset_layout:
 	case docks:
-		// the islands are always there and have no docks
+		// the islands have no docks
 		return false == islands();
+	case tool_options:
+	case inspector:
 	case log:
 	case quit:
 	case layers:

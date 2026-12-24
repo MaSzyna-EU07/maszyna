@@ -27162,6 +27162,39 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
 
+msgid "An event name has letters, digits and _ - : + . ( ) only, and isn't a number alone"
+msgstr "Nazwa eventu składa się z liter, cyfr i znaków _ - : + . ( ), i nie jest samą liczbą"
+
+msgid "Close the window; it comes back from View > Interface"
+msgstr "Zamyka okno; wraca z menu Widok > Interfejs"
+
+msgid "Interface"
+msgstr "Interfejs"
+
+msgid "Map and underlay"
+msgstr "Mapa i podkład"
+
+msgid "Windows"
+msgstr "Okna"
+
+msgid "Take the properties"
+msgstr "Weź właściwości"
+
+msgid "Lanes"
+msgstr "Pasy"
+
+msgid "Sides, kerbs and banks"
+msgstr "Pobocza, krawężniki i skarpy"
+
+msgid "Barriers"
+msgstr "Bariery"
+
+msgid "Terrain to the road"
+msgstr "Teren do drogi"
+
+msgid "Build from here"
+msgstr "Buduj stąd"
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages

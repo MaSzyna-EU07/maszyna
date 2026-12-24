@@ -1931,9 +1931,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the event to add to the path, typed
 	TTrack const *m_track_events_for{nullptr};
 	std::array<char, 128> m_track_event{};
+	// the event of the list being renamed in place: its list and place in it, -1 for none, and the name typed
+	int m_track_event_edit_list{-1};
+	std::size_t m_track_event_edit_index{0};
+	std::array<char, 128> m_track_event_edit{};
+	bool m_track_event_edit_focus{false};
 	int m_track_event_list{0};
 	std::string m_track_events_missing;
-	void render_path_events(TTrack &Track);
+	void render_path_events(TTrack &Track, bool const Bare = false);
 	std::string m_track_mode_notice;
 	struct route_design
 	{
@@ -5360,6 +5365,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
+	// menu of the piece of road a click of the right mouse button lands on, in the road window with the select tool
+	struct road_context
+	{
+		glm::dvec3 ground{0.0};
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f};
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false};
+	};
+	road_context m_road_context;
+	std::optional<road_node::state> m_road_style; // the layout taken from a piece to be pasted on another
+	void road_context_press();
+	void road_context_release();
+	void render_road_context();
 	void road_cancel();
 	// sets the width of the road at the selected points, or the height of each of them
 	void road_point_width(float const Width);

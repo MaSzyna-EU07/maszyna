@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
+#include "editor/editorContextClick.hpp"
 #include "application/editorcommandmenu.h"
 #include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
@@ -3316,6 +3317,143 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	if (road_lanes_layout(State))
 		changed = true;
 	return changed;
+}
+
+void editor_mode::road_context_press()
+{
+	auto &context{m_road_context};
+	auto const &io{ImGui::GetIO()};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	context.ground = camera + GfxRenderer->Mouse_Position();
+	context.armed = glm::distance(context.ground, camera) <= kReach;
+	context.pressed = std::chrono::steady_clock::now();
+	context.angle = Camera.Angle;
+	context.mouse = {io.MousePos.x, io.MousePos.y};
+}
+
+void editor_mode::road_context_release()
+{
+	auto &context{m_road_context};
+	if (false == context.armed)
+		return;
+	context.armed = false;
+	// a click by the time and the turn of the camera alone, as the menu of the tracks
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(Camera.Angle - context.angle), 0.0}))
+		context.pending = true;
+}
+
+void editor_mode::render_road_context()
+{
+	auto &tool{m_roadtool};
+	auto &context{m_road_context};
+	if (context.pending)
+	{
+		context.pending = false;
+		if (tool.window && tool.tool == 0)
+		{
+			tool.mouse = context.ground;
+			if (auto *under{editor_road::nearest(context.ground, 1.5)}; under != nullptr)
+			{
+				tool.points.clear();
+				tool.marker = nullptr;
+				road_select(under);
+				junction_select(nullptr);
+				ImGui::OpenPopup("##roadcontext");
+				ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
+			}
+			else
+				tool.status = STR_C("No road here");
+		}
+	}
+	if (false == ImGui::BeginPopup("##roadcontext"))
+		return;
+	auto *road{tool.selected};
+	if (road == nullptr || false == tool.window)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	std::string reason;
+	bool const editable{editor_road::can_edit(*road, &reason)};
+	auto const &layout{road->definition()};
+	ImGui::TextDisabled("%s  (%.1f m, %d + %d)", road->name().c_str(), layout.length(), layout.forward, layout.backward);
+	ImGui::Separator();
+	// the properties of the piece clicked, to be taken over by another one
+	if (ImGui::MenuItem(STR_C("Take the properties")))
+		m_road_style = layout;
+	item_tooltip("Remembers the lanes, the surface, the kerbs, the banks and the rest of the layout of this piece, not its course");
+	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && m_road_style.has_value()))
+	{
+		auto style{*m_road_style};
+		style.axis = layout.axis;
+		style.taper = layout.taper;
+		tool.settings = style;
+		road_apply();
+	}
+	item_tooltip("Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road");
+	ImGui::Separator();
+	// the sections of the layout, each on its own and as the road window has it
+	auto const section = [&](char const *Name, auto const &Draw) {
+		if (false == ImGui::BeginMenu(Name))
+			return;
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields need
+		if (Draw(tool.settings))
+			road_apply();
+		ImGui::EndMenu();
+	};
+	section(STR_C("Surface"), [this](road_node::state &State) { return render_road_surface(State); });
+	section(STR_C("Lanes"), [this](road_node::state &State) {
+		auto changed{render_road_lane_counts(State)};
+		return road_traffic_layout(State) || changed;
+	});
+	section(STR_C("Sides, kerbs and banks"), [this](road_node::state &State) {
+		bool changed{false};
+		std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
+		for (int side = 0; side < 2; ++side)
+		{
+			ImGui::PushID(side);
+			changed = render_road_side(sidenames[side], State.sides[side]) || changed;
+			ImGui::PopID();
+		}
+		changed = render_road_kerbs(State) || changed;
+		changed = road_shoulder_layout(State) || changed;
+		// a bank led to the ground by its button is made on its own
+		return render_road_banks(State, changed) ? false : changed;
+	});
+	if (ImGui::BeginMenu(STR_C("Barriers")))
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f));
+		render_road_barriers();
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
+	if (ui::command_menu_item(editor_commands::command::roads_split, editable))
+		road_split();
+	if (ui::command_menu_item(editor_commands::command::roads_profile, true))
+		road_profile_window_toggle();
+	if (ImGui::MenuItem(STR_C("Terrain to the road")))
+		road_terrain(false);
+	item_tooltip("The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside");
+	if (ImGui::MenuItem(STR_C("Build from here")))
+	{
+		road_choose_tool(1);
+		road_click_start(context.ground);
+	}
+	item_tooltip("Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked");
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Look at it")))
+	{
+		auto const &axis{layout.axis};
+		auto const middle{(axis.points[segment_data::point::start] + axis.points[segment_data::point::end]) * 0.5};
+		focus_sphere(middle, std::max(20.0, layout.length() * 0.6));
+	}
+	if (ImGui::MenuItem(STR_C("Copy the name"), nullptr, false, false == road->name().empty()))
+		ImGui::SetClipboardText(road->name().c_str());
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Delete"), "Del", false, editable))
+		road_delete();
+	ImGui::EndPopup();
 }
 
 void editor_mode::road_choose_tool(int const Tool)

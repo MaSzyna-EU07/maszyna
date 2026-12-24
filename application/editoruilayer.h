@@ -34,6 +34,8 @@ class editor_ui : public ui_layer
 {
 
   public:
+	// the windows of the editor, each an entry of the table; the View menu has them
+	void render_windows_entries();
 	// constructors
 	editor_ui();
 	// methods
@@ -346,7 +348,6 @@ class editor_ui : public ui_layer
 	void render_menu_contents() override;
 	// the entry of a menu for a command of the table, drawn and run by the editor mode
 	void command_item(editor_commands::command const Id) const;
-	void render_windows_entries();
 	int palette() const override;
 	int accent() const override;
 	// the docks and the islands change places before the frame, while imgui is between frames
@@ -433,7 +434,7 @@ class editor_ui : public ui_layer
 	void lay_islands() const;
 	void render_islands_status() const;
 	// the entry of the model sets of the windows menu, with its description
-	static void island_heading(char const *Kind, char const *Name);
+	static void island_heading(char const *Kind, char const *Name, bool *Open = nullptr);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail() const;
 	void render_capsule() const;
