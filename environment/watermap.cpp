@@ -36,15 +36,20 @@ double segment_distance2(glm::dvec2 const &Point, glm::dvec2 const &A, glm::dvec
 	return glm::dot(offset, offset);
 }
 
-// the square of the distance of a point from a triangle, 0 within it
-double triangle_distance2(glm::dvec2 const &Point, water_map::triangle const &Triangle)
+// true if the point lies within the triangle, or on its sides
+bool within(glm::dvec2 const &Point, water_map::triangle const &Triangle)
 {
 	auto const ab{cross(Triangle.b - Triangle.a, Point - Triangle.a)};
 	auto const bc{cross(Triangle.c - Triangle.b, Point - Triangle.b)};
 	auto const ca{cross(Triangle.a - Triangle.c, Point - Triangle.c)};
 	auto const area{cross(Triangle.b - Triangle.a, Triangle.c - Triangle.a)};
-	auto const inside{(area != 0.0) && (((ab >= 0.0) && (bc >= 0.0) && (ca >= 0.0)) || ((ab <= 0.0) && (bc <= 0.0) && (ca <= 0.0)))};
-	if (inside)
+	return (area != 0.0) && (((ab >= 0.0) && (bc >= 0.0) && (ca >= 0.0)) || ((ab <= 0.0) && (bc <= 0.0) && (ca <= 0.0)));
+}
+
+// the square of the distance of a point from a triangle, 0 within it
+double triangle_distance2(glm::dvec2 const &Point, water_map::triangle const &Triangle)
+{
+	if (within(Point, Triangle))
 		return 0.0;
 	return std::min({segment_distance2(Point, Triangle.a, Triangle.b), segment_distance2(Point, Triangle.b, Triangle.c), segment_distance2(Point, Triangle.c, Triangle.a)});
 }
@@ -159,7 +164,7 @@ void water_map::build(glm::dvec2 const &Centre, std::vector<triangle> const &Wat
 	m_corner = glm::floor(Centre / cellsize) * cellsize - glm::dvec2{0.5 * size()};
 	clear();
 	// how near the nearest triangle comes to the middle of each cell it marks, squared
-	std::vector<float> nearest(m_cells.size(), NONE);
+	std::vector nearest(m_cells.size(), NONE);
 	for (auto const &entry : Water)
 		stamp(entry, nearest);
 	spread();
@@ -213,8 +218,8 @@ void water_map::spread()
 		return;
 	auto const count{m_cells.size()};
 	// along z: for each cell the distance in cells to the nearest water of its column, squared, and the row of that water
-	std::vector<float> column2(count, NONE);
-	std::vector<int> row(count, -1);
+	std::vector column2(count, NONE);
+	std::vector row(count, -1);
 	line_transform line{m_side};
 	for (int x = 0; x < m_side; ++x)
 	{
@@ -228,7 +233,7 @@ void water_map::spread()
 		}
 	}
 	// along x: the nearest water of all the columns, the level taken from where it lies
-	std::vector<cell> result(count, cell{m_reach, 0.f});
+	std::vector result(count, cell{m_reach, 0.f});
 	for (int z = 0; z < m_side; ++z)
 	{
 		for (int x = 0; x < m_side; ++x)

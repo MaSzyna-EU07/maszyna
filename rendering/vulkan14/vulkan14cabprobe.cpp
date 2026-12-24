@@ -423,7 +423,7 @@ void vulkan14_renderer::render_cab_probe()
 	commands->begin_rendering(&rendering);
 	remember_rendering(rendering, uses);
 	// one sided walls face the probe from either side
-	start_draws(scene.cabprobe_formats, static_cast<int>(target.size), static_cast<int>(target.size), vk14::scene_state::set_plain, false);
+	start_draws(scene.cabprobe_formats, static_cast<int>(target.size), static_cast<int>(target.size), vk14::pass_set_kind::set_plain, false);
 	m_draw->cullface = false;
 	walk_blending(false);
 	upload_scene_block();

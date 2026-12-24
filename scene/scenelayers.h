@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 
 namespace scene
@@ -261,7 +262,7 @@ class node_layers
 	{
 		m_templates.emplace(Name);
 	}
-	std::set<std::string> const &templates() const
+	std::set<std::string, std::less<>> const &templates() const
 	{
 		return m_templates;
 	}
@@ -296,7 +297,7 @@ class node_layers
 	}
 	// drops the definitions of the shapes of specified materials from the writable layer files on save; only from specified layers, if given.
 	// returns: amount of the shapes to drop, and of the ones which stay as their files can't be rewritten
-	std::pair<std::size_t, std::size_t> erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Layers = nullptr);
+	std::pair<std::size_t, std::size_t> erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Chosen = nullptr);
 	// indicates the scenario initialization (FirstInit) is being performed. Span: location of the directive.
 	// Infile: the directive comes straight from the layer file being loaded
 	void initialization(source_span const &Span, bool Infile);
@@ -358,12 +359,12 @@ class node_layers
 	void removed(instance_handle Instance, bool Removed);
 	// registers include directive made in the editor, to be written to the file of specified layer on save.
 	// the directive has to be prepared for the placement in effect at the end of that file. returns: handle to the include
-	instance_handle place(layer_handle Layer, std::string const &File, std::string const &Directive);
+	instance_handle place(layer_handle Layer, std::string_view File, std::string const &Directive);
 	// text of the directive of specified include, as changed in the editor or as it stands in the scenery file.
 	// returns: empty text if the directive can't be read
 	std::string directive(instance_handle Instance) const;
 	// replaces the directive of specified include, the scenery file receives it on save. NOTE: the nodes aren't touched
-	bool modify(instance_handle Instance, std::string const &Directive, std::string const &File = {});
+	bool modify(instance_handle Instance, std::string const &Directive, std::string_view File = {});
 	// takes the models specified include was loaded with out of the scene, once the editor shows its own in their place
 	void rebuilt(instance_handle Instance);
 	// true if specified node was replaced by the editor with a node showing the current state of its include
@@ -416,7 +417,7 @@ class node_layers
 	std::unordered_set<basic_node const *> m_renamed; // nodes given another name since the load or the last save
 	std::vector<shape_source> m_shapes;
 	bool m_shapeserased{false}; // the binary terrain file holds shapes which the save drops
-	std::set<std::string> m_templates; // *.inc templates used by the scenery
+	std::set<std::string, std::less<>> m_templates; // *.inc templates used by the scenery
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
 	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
 	// only when saved

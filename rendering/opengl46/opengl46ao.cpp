@@ -66,17 +66,17 @@ void opengl46_ao::compute(opengl_texture &Depth, opengl_texture &Raw, opengl_tex
 
 	// horizon search
 	Depth.bind(0);
-	glProgramUniformMatrix4fv(*m_main_program, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-	glProgramUniform2f(*m_main_program, 1, Global.gfx_postfx_ao_radius, Projection[0][0] * 0.5f * static_cast<float>(Raw.get_width()));
-	glProgramUniform4f(*m_main_program, 2, Projection[0][3], Projection[1][3], Projection[2][3], Projection[3][3]);
-	glProgramUniform2i(*m_main_program, 3, Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps);
+	glProgramUniformMatrix4fv(m_main_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniform2f(m_main_program->Handle(), 1, Global.gfx_postfx_ao_radius, Projection[0][0] * 0.5f * static_cast<float>(Raw.get_width()));
+	glProgramUniform4f(m_main_program->Handle(), 2, Projection[0][3], Projection[1][3], Projection[2][3], Projection[3][3]);
+	glProgramUniform2i(m_main_program->Handle(), 3, Global.gfx_postfx_ao_slices, Global.gfx_postfx_ao_steps);
 	glBindImageTexture(0, Raw.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 	m_main_program->dispatch(groups_x, groups_y);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
 
 	// smoothing
 	Raw.bind(1);
-	glProgramUniformMatrix4fv(*m_denoise_program, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniformMatrix4fv(m_denoise_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
 	glBindImageTexture(0, Smooth.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R8);
 	m_denoise_program->dispatch(groups_x, groups_y);
 	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
@@ -94,8 +94,8 @@ void opengl46_ao::apply(int const Mode, opengl_texture &Depth, opengl_texture &O
 	m_vao->bind();
 	Depth.bind(0);
 	Occlusion.bind(1);
-	glProgramUniformMatrix4fv(*m_apply_program, 0, 1, GL_FALSE, glm::value_ptr(glm::inverse(Projection)));
-	glProgramUniform4f(*m_apply_program, 1, (Mode == 1 ? 1.f : 0.f), Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_bounce, 0.f);
+	glProgramUniformMatrix4fv(m_apply_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(glm::inverse(Projection)));
+	glProgramUniform4f(m_apply_program->Handle(), 1, (Mode == 1 ? 1.f : 0.f), Global.gfx_postfx_ao_strength, Global.gfx_postfx_ao_bounce, 0.f);
 
 	// result = image * occlusion; the blending state is put back as it was
 	auto const blending{glIsEnabled(GL_BLEND) == GL_TRUE};

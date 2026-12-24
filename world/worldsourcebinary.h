@@ -89,6 +89,8 @@ public:
 	double F64();
 	std::string_view Text();
 	bool Failed() const { return m_failed; }
+	// how many of the bytes are read
+	std::size_t Position() const { return m_position; }
 	// every field read, nothing left after them
 	bool Done() const { return false == m_failed && m_position == m_bytes.size(); }
 

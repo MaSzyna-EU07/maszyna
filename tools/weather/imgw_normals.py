@@ -185,17 +185,54 @@ def monthly_archives(first, last):
     return urls
 
 
-def gather(arguments):
-    """Sums of every element for every station and month: sums[code][month][element] = [sum, count], and the names each station
-    had: a station keeps its code over the years, its name changes (LODZ in some years, LODZ-LUBLINEK in others)."""
+def monthly_columns(arguments):
+    """The columns of the monthly data by the prefix of the names of the files which have them."""
     formats = {}
     for kind in ("d", "t"):
         data = fetch(f"{MONTHLY}s_m_{kind}_format.txt", arguments.cache, arguments.offline)
         if data is None:
             sys.exit(f"the format file s_m_{kind}_format.txt isn't there (the cache: {arguments.cache})")
         formats[kind] = format_names(data.decode("cp1250", errors="replace"))
-    daily = find_columns(formats["d"], DAILY_COLUMNS, "monthly (s_m_d)")
-    term = find_columns(formats["t"], TERM_COLUMNS, "monthly (s_m_t)")
+    return {"s_m_d": find_columns(formats["d"], DAILY_COLUMNS, "monthly (s_m_d)"),
+            "s_m_t": find_columns(formats["t"], TERM_COLUMNS, "monthly (s_m_t)")}
+
+
+def month_of(row, first, last):
+    """The month of a row of the monthly data, None for a row without one or out of the years of the normal."""
+    if len(row) < 4 or not row[2].strip().isdigit() or not row[3].strip().isdigit():
+        return None
+    year, month = int(row[2]), int(row[3])
+    return month if first <= year <= last and 1 <= month <= 12 else None
+
+
+def measured(row, columns):
+    """(element, number) of the columns of a row which were measured."""
+    for key, column in columns.items():
+        number = value(row, column)
+        if number is not None:
+            yield key, number
+
+
+def add_archive(archive, monthly, arguments, sums, names):
+    """Adds the measured values of an archive to the sums, and the names of its stations; a station or a month is in the sums
+    only once it has a value."""
+    for prefix, columns in monthly.items():
+        for row in read_rows(archive, prefix):
+            month = month_of(row, arguments.first, arguments.last)
+            if month is None:
+                continue
+            station = row[0].strip()
+            names[station].add(fold(row[1]).upper())
+            for key, number in measured(row, columns):
+                cell = sums[station][month][key]
+                cell[0] += number
+                cell[1] += 1
+
+
+def gather(arguments):
+    """Sums of every element for every station and month: sums[code][month][element] = [sum, count], and the names each station
+    had: a station keeps its code over the years, its name changes (LODZ in some years, LODZ-LUBLINEK in others)."""
+    monthly = monthly_columns(arguments)
     sums = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: [0.0, 0])))
     names = defaultdict(set)
     for url in monthly_archives(arguments.first, arguments.last):
@@ -203,21 +240,7 @@ def gather(arguments):
         if archive is None:
             continue
         print(f"  {url.rsplit('/', 1)[-1]}")
-        for prefix, columns in (("s_m_d", daily), ("s_m_t", term)):
-            for row in read_rows(archive, prefix):
-                if len(row) < 4 or not row[2].strip().isdigit() or not row[3].strip().isdigit():
-                    continue
-                year, month = int(row[2]), int(row[3])
-                if not (arguments.first <= year <= arguments.last and 1 <= month <= 12):
-                    continue
-                station = row[0].strip()
-                names[station].add(fold(row[1]).upper())
-                for key, column in columns.items():
-                    number = value(row, column)
-                    if number is not None:
-                        cell = sums[station][month][key]
-                        cell[0] += number
-                        cell[1] += 1
+        add_archive(archive, monthly, arguments, sums, names)
     return sums, names
 
 
@@ -316,6 +339,44 @@ def write_cpp(path, stations, first, last):
         file.write("\n".join(lines) + "\n")
 
 
+def known_places(coords):
+    """The places of the stations: the approximate ones, with the rows of the file of --coords, when it is given, over them."""
+    places = dict(STATIONS)
+    if coords:
+        # --coords went through inside()
+        with open(coords, encoding="utf-8") as file:  # NOSONAR
+            for row in csv.reader(file, delimiter=";"):
+                if len(row) >= 4:
+                    places[fold(row[0]).upper()] = (float(row[1]), float(row[2]), float(row[3]))
+    return places
+
+
+def rose_rows(code, arguments):
+    """The rows of the wind roses of a station, none without its hourly data."""
+    rose = roses(code, arguments)
+    if not rose:
+        return []
+    return ["rose {} {}".format(season, " ".join(f"{share:.3f}" for share in shares))
+            for season, shares in zip(("winter", "spring", "summer", "autumn"), rose)]
+
+
+def complete_stations(sums, names, places, least, arguments):
+    """(name, rows) of the stations with a known place and enough years of temperatures."""
+    stations = []
+    for code, name, place in sorted((code, *place_of(names[code], places)) for code in sums):
+        if place is None:
+            print(f"  {name}: no place known, left out (see --coords)", file=sys.stderr)
+            continue
+        rows = station_rows(name, place, sums[code], least)
+        if rows is None:
+            print(f"  {name}: fewer than {least} years of temperatures, left out", file=sys.stderr)
+            continue
+        if arguments.roses:
+            rows.extend(rose_rows(code, arguments))
+        stations.append((name, rows))
+    return stations
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--out", default="climate/stations.txt", help="the table to write")
@@ -336,13 +397,7 @@ def main():
     if arguments.coords:
         arguments.coords = inside(arguments.coords, "--coords")
 
-    places = dict(STATIONS)
-    if arguments.coords:
-        # --coords went through inside()
-        with open(arguments.coords, encoding="utf-8") as file:  # NOSONAR
-            for row in csv.reader(file, delimiter=";"):
-                if len(row) >= 4:
-                    places[fold(row[0]).upper()] = (float(row[1]), float(row[2]), float(row[3]))
+    places = known_places(arguments.coords)
 
     print("monthly data:")
     sums, names = gather(arguments)
@@ -351,30 +406,14 @@ def main():
     least = min(arguments.least, arguments.last - arguments.first + 1)
     lines = ["# climate normals of the synoptic stations of IMGW-PIB, {}-{}, made by tools/weather/imgw_normals.py".format(arguments.first, arguments.last),
              "# source of the data: Instytut Meteorologii i Gospodarki Wodnej - Panstwowy Instytut Badawczy; the data were processed"]
-    written = 0
-    stations = []
-    for code, name, place in sorted((code, *place_of(names[code], places)) for code in sums):
-        if place is None:
-            print(f"  {name}: no place known, left out (see --coords)", file=sys.stderr)
-            continue
-        rows = station_rows(name, place, sums[code], least)
-        if rows is None:
-            print(f"  {name}: fewer than {least} years of temperatures, left out", file=sys.stderr)
-            continue
-        if arguments.roses:
-            rose = roses(code, arguments)
-            if rose:
-                rows.extend("rose {} {}".format(season, " ".join(f"{share:.3f}" for share in shares))
-                            for season, shares in zip(("winter", "spring", "summer", "autumn"), rose))
-        stations.append((name, rows))
-        written += 1
+    stations = complete_stations(sums, names, places, least, arguments)
     for _, rows in sorted(stations):
         lines.extend(rows)
     # --out went through inside(), the folder and the file in it
     os.makedirs(os.path.dirname(arguments.out) or ".", exist_ok=True)  # NOSONAR
     with open(arguments.out, "w", encoding="ascii", newline="\n") as file:  # NOSONAR
         file.write("\n".join(lines) + "\n")
-    print(f"{written} stations written to {arguments.out}")
+    print(f"{len(stations)} stations written to {arguments.out}")
     if arguments.cpp:
         write_cpp(arguments.cpp, [(name, [row for row in rows if not row.startswith("rose")]) for name, rows in stations], arguments.first, arguments.last)
         print(f"and to {arguments.cpp}")

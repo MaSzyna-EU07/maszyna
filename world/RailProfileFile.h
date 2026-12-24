@@ -62,7 +62,7 @@ std::string StoredName( std::string const &SceneryFolder, std::string const &Nam
 
 // whether the game reads a profile whose text isn't there from its file of the binary form: with the stored files of the world source
 // (set where cParser::ReadStoredFiles() is), and the folder of the sceneries it is in
-void ReadStored( bool Read, std::string const &SceneryFolder );
+void ReadStored( bool Read, std::string_view SceneryFolder );
 // the points of the profile of the name from its file of the binary form, where the game reads them (ReadStored()); false if it doesn't,
 // or there is none, or it can't be read (the reason in the log)
 bool ReadStoredProfile( std::string const &Name, std::vector<Point> &Points );

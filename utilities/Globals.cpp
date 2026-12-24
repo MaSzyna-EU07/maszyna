@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/snowwake.h"
 #include "utilities/Logs.h"
 #include "utilities/inionlysettings.h"
+#include "utilities/pwmoutputs.h"
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
 #include "world/worldimport.h"
@@ -1173,6 +1174,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "file.loadcache")
+    {
+        ParseOne(Parser, file_loadcache, 1, false);
+        return true;
+    }
+
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
@@ -2147,7 +2154,8 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         int pwm_no = 0;
         Parser >> pwm_out >> pwm_no;
 
-        iPoKeysPWM[pwm_out] = pwm_no;
+        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
         return true;
     }
 
@@ -3449,6 +3457,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
+    export_as_text( Output, "file.loadcache", file_loadcache );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );

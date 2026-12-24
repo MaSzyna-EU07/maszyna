@@ -72,6 +72,11 @@ std::string DirectiveText(std::string_view file, std::vector<std::string> const 
 std::string VariantFile(std::string_view file, std::uint64_t definition);
 std::string TemplateBase(std::string_view file);
 
+// the body of a template of Windows-1250 with its words and texts as the window shows them (UTF-8); whether it was of it. and back, for
+// the definition written: false if an edit has a character Windows-1250 hasn't
+bool ShowBody(world_source_prefab_records::Body &body);
+bool Cp1250Body(world_source_prefab_records::Body &body);
+
 // an instance of a template in a package of the folder of the sceneries
 struct UseEntry {
 	std::filesystem::path package;
@@ -82,10 +87,6 @@ struct UseEntry {
 // the instances of the template (of either kind of name, TemplateBase()) in the packages of the folder source/ of the folder of the
 // sceneries, in the order of their folders; the packages which can't be read are left out
 std::vector<UseEntry> FindUses(std::filesystem::path const &sceneryFolder, std::string_view file);
-// the body as the window shows it, of a template of Windows-1250 in UTF-8 (true for one), and the edited one back in its own bytes; false
-// where a character typed has none
-bool ShowBody(world_source_prefab_records::Body &body);
-bool Cp1250Body(world_source_prefab_records::Body &body);
 // the definition of the edited body written into the store of the prefabs of the folder of the sceneries, unless it is there; its name.
 // the reason why it can't be written otherwise: a record which isn't as its form has it or which the game would read otherwise, a value
 // for none which is no word of a directive
@@ -97,6 +98,7 @@ public:
 	PrefabIndex(std::vector<EventSource> const &sources, std::filesystem::path const &sceneryFolder);
 
 	std::vector<InstanceEntry> const &Instances() const { return m_instances; }
+	std::uint64_t Serial() const { return m_serial; }
 	// the templates, in the order of their names, and their instances
 	std::vector<std::string> const &Files() const { return m_files; }
 	TemplateInfo const &Template(std::string const &file) const;
@@ -108,6 +110,7 @@ private:
 	std::vector<InstanceEntry> m_instances;
 	std::vector<std::string> m_files;
 	std::vector<TemplateInfo> m_templates;
+	std::uint64_t m_serial{NextSerial()};
 };
 
 } // namespace package_tool

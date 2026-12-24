@@ -1135,7 +1135,8 @@ material_manager::find_on_disk( std::string const &Materialname ) {
     }
 
     auto const materialname { ToLower( Materialname ) };
-    return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
+    return DataFileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
 }
 
 //---------------------------------------------------------------------------

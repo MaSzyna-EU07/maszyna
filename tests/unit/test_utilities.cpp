@@ -4,14 +4,17 @@
 #include "scratch.h"
 
 #include <cmath>
+#include <functional>
 #include <limits>
 
 #include "utilities/Globals.h"
+#include "utilities/functionref.h"
 #include "utilities/utilities.h"
 #include "utilities/uuid.hpp"
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <thread>
 #include <type_traits>
 
@@ -1170,4 +1173,38 @@ TEST_CASE("utilities: points in a line make no triangle, and a set of points has
 	CHECK(high.x == 1.0);
 	CHECK(high.y == 5.0);
 	CHECK(high.z == 9.0);
+}
+
+TEST_CASE("utilities: a function reference calls the object it was made from, not a copy of it") {
+	int calls{0};
+	auto const add{[&calls](int const Value) {
+		++calls;
+		return calls + Value;
+	}};
+	function_ref<int(int)> const reference{add};
+	CHECK(reference(10) == 11);
+	// a copy of the reference leads to the same object
+	auto const copy{reference};
+	CHECK(copy(10) == 12);
+	CHECK(calls == 2);
+
+	std::function<int(int)> kept{add};
+	function_ref<int(int)> const through{kept};
+	kept = [](int const Value) { return -Value; };
+	CHECK(through(10) == -10);
+}
+
+TEST_CASE("utilities: a function reference passes references, moved values and exceptions on") {
+	auto const grow{[](std::string &Text, std::unique_ptr<int> Value) { Text += std::to_string(*Value); }};
+	function_ref<void(std::string &, std::unique_ptr<int>)> const reference{grow};
+	std::string text{"n"};
+	reference(text, std::make_unique<int>(7));
+	CHECK(text == "n7");
+
+	std::function<void()> const empty;
+	CHECK_THROWS_AS(function_ref<void()>{empty}(), std::bad_function_call);
+
+	// a lambda which changes its own state would change the one of the caller: it can't be referred to
+	auto const counter{[count = 0]() mutable { return ++count; }};
+	CHECK_FALSE(std::is_constructible_v<function_ref<int()>, decltype(counter) &>);
 }

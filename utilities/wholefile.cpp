@@ -87,15 +87,15 @@ file_parts::~file_parts()
 	}
 }
 
-bool file_parts::read(std::uint64_t const Offset, std::size_t const Size, void *const Output)
+bool file_parts::read(std::uint64_t const Offset, std::span<std::byte> const Output)
 {
-	if ((m_file == nullptr) || (Offset > m_size) || (Size > m_size - Offset))
+	if ((m_file == nullptr) || (Offset > m_size) || (Output.size() > m_size - Offset))
 	{
 		return false;
 	}
-	if (Size == 0)
+	if (Output.empty())
 	{
 		return true;
 	}
-	return seek_to(m_file, Offset, SEEK_SET) && (std::fread(Output, 1, Size, m_file) == Size);
+	return seek_to(m_file, Offset, SEEK_SET) && (std::fread(Output.data(), 1, Output.size(), m_file) == Output.size());
 }

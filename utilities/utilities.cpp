@@ -19,10 +19,15 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <mutex>
 #include <ranges>
 #include <format>
+#include <string>
+#include <optional>
+#include <filesystem>
 #include <functional>
+#include <iterator>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "utilities/utilities.h"
@@ -760,7 +765,95 @@ std::mutex lock;
 std::atomic<bool> active{false};
 std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
 std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
+
+// the name with its ASCII letters in lowercase and / between its folders, as Windows finds it in any case
+std::string asciiLowered(std::string_view const Name)
+{
+	std::string lowered{Name};
+	std::ranges::transform(lowered, lowered.begin(), [](char const Letter) { return (Letter >= 'A' && Letter <= 'Z') ? static_cast<char>(Letter - 'A' + 'a') : Letter; });
+	std::ranges::replace(lowered, '\\', '/');
+	return lowered;
+}
+
+// the folders of the assets: the cache answers whether a file exists only for a file of theirs, as nothing else writes there while a
+// scenery loads. the rest (the scenery and its caches, the terrain, the profile) is looked for on the disk each time
+constexpr std::array asset_folders{std::string_view{"dynamic/"}, std::string_view{"sounds/"}, std::string_view{"models/"}, std::string_view{"textures/"}};
+// what a load writes into them itself, which the cache never answers for nor keeps: the models and textures of the trees of TreeGenX
+// (model/TreeGenXModels.cpp, world/trees), the models of the poles of the power lines with the texts of their luminaires and their
+// materials (world/powerline_pole.cpp), and with convertmodels the binary copies of the text models (.e3d, model/Model3d.cpp). the
+// models of EU07M (.ng3d) and the stores of their folders (.ng3p, model/eu07m) are made by eu07 -eu07m and the editor, not by a load,
+// and kept out all the same. a new writer of a load into a folder of the assets is added here (test_load_cache_listing.cpp)
+constexpr std::array written_folders{std::string_view{"models/treegenx/"}, std::string_view{"models/generated/"}, std::string_view{"textures/generated/"}};
+constexpr std::array written_kinds{std::string_view{".ng3d"}, std::string_view{".ng3p"}};
+
+// whether the name (asciiLowered()) is of a file the load may write itself: in a folder of the writers, the folder itself included,
+// or of a kind they write
+bool written(std::string_view const Name)
+{
+	auto const inFolder{[Name](std::string_view const Folder) { return Name.starts_with(Folder) || Name == Folder.substr(0, Folder.size() - 1); }};
+	if (std::ranges::any_of(written_folders, inFolder) || std::ranges::any_of(written_kinds, [Name](std::string_view const Kind) { return Name.ends_with(Kind); }))
+		return true;
+	// TModel3d::Init() writes the binary copy of a text model where convertmodels has its first bit
+	return (Global.iConvertModels & 1) != 0 && Name.ends_with(".e3d");
+}
+
+// whether the cache answers for the name (asciiLowered()): a file of the assets the load doesn't write itself
+bool answered(std::string_view const Name)
+{
+	return std::ranges::any_of(asset_folders, [Name](std::string_view const Folder) { return Name.starts_with(Folder); }) && false == written(Name);
+}
+
+#ifdef _WIN32
+// the names in a folder of the assets, in lowercase: one listing of the folder answers whether any of its files exists, where a look
+// at the disk for each name took ~0.1 ms (the sounds of a vehicle are looked for in five formats, in its folder and the common one)
+std::unordered_map<std::string, std::unordered_set<std::string, string_hash, std::equal_to<>>, string_hash, std::equal_to<>> folders;
+
+// whether a name the cache answers for is one the listing of its folder answers for too: of ASCII only (Windows folds the case of
+// other letters by rules of its own), without a part of a path the listing wouldn't match (.., a drive, a folder at the end)
+bool listable(std::string_view const Name)
+{
+	if (Name.empty() || Name.back() == '/' || Name.back() == '.' || Name.back() == ' ')
+		return false;
+	if (std::ranges::any_of(Name, [](char const Letter) { return static_cast<unsigned char>(Letter) >= 0x80 || Letter == ':'; }))
+		return false;
+	return Name.find("..") == std::string_view::npos && Name.find("./") == std::string_view::npos && Name.find("//") == std::string_view::npos;
+}
+
+// the names of the folder, listed once in a load; none for a folder that isn't there. names outside of ASCII are left out, as
+// nothing listable() lets through can match them
+std::unordered_set<std::string, string_hash, std::equal_to<>> const &listing(std::string const &Folder)
+{
+	auto const [entry, fresh]{folders.try_emplace(Folder)};
+	if (false == fresh)
+		return entry->second;
+	std::error_code error;
+	for (std::filesystem::directory_iterator item{std::filesystem::path{Folder}, error}, end; (false == bool(error)) && (item != end); item.increment(error))
+	{
+		auto const name{item->path().filename().wstring()};
+		if (std::ranges::any_of(name, [](wchar_t const Letter) { return Letter >= 0x80; }))
+			continue;
+		std::string ascii(name.size(), '\0');
+		std::ranges::transform(name, ascii.begin(), [](wchar_t const Letter) { return static_cast<char>(Letter); });
+		entry->second.insert(asciiLowered(ascii));
+	}
+	return entry->second;
+}
+
+// whether the file is there, by the listing of its folder; nothing for a name the listing doesn't answer for. under the lock
+std::optional<bool> listed(std::string const &name)
+{
+	if (false == listable(name))
+		return std::nullopt;
+	auto const slash{name.rfind('/')};
+	return listing(name.substr(0, slash)).contains(std::string_view{name}.substr(slash + 1));
+}
+#endif
 } // namespace
+
+bool ForLoad()
+{
+	return Global.test.enabled || (Global.file_loadcache && false == Global.editor_session);
+}
 
 void enable(bool const Enable)
 {
@@ -768,6 +861,9 @@ void enable(bool const Enable)
 	active = Enable;
 	files.clear();
 	existing.clear();
+#ifdef _WIN32
+	folders.clear();
+#endif
 }
 
 bool enabled()
@@ -786,29 +882,38 @@ std::shared_ptr<std::string const> file(std::string const &Name)
 	return found != files.end() ? found->second : nullptr;
 }
 
-void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content)
+void keep_file(std::string const &Name, std::string const &Content)
 {
-	if (false == active)
+	if (false == active || Content.size() > kept_file_size || written(asciiLowered(Name)))
 		return;
+	auto kept{std::make_shared<std::string const>(Content)};
 	std::scoped_lock guard{lock};
 	if (active)
-		files.insert_or_assign(Name, std::move(Content));
+		files.insert_or_assign(Name, std::move(kept));
 }
 
 std::optional<bool> exists(std::string const &Name)
 {
 	if (false == active)
 		return std::nullopt;
+	auto const name{asciiLowered(Name)};
+	if (false == answered(name))
+		return std::nullopt;
 	std::scoped_lock guard{lock};
 	if (false == active)
 		return std::nullopt;
-	auto const found{existing.find(Name)};
-	return found != existing.end() ? std::optional<bool>{found->second} : std::nullopt;
+	if (auto const found{existing.find(Name)}; found != existing.end())
+		return found->second;
+#ifdef _WIN32
+	return listed(name);
+#else
+	return std::nullopt;
+#endif
 }
 
 void keep_exists(std::string const &Name, bool const Exists)
 {
-	if (false == active)
+	if (false == active || false == answered(asciiLowered(Name)))
 		return;
 	std::scoped_lock guard{lock};
 	if (active)
@@ -1262,6 +1367,109 @@ std::pair<std::string, std::string> FileExists(std::vector<std::string> const &N
 	}
 	// nothing found
 	return {{}, {}};
+}
+
+namespace
+{
+// how deep Path leads below the folder it starts in, Depth deep itself: nothing for a path which steps up above the folder of the
+// simulator on the way
+std::optional<int> path_depth(std::string_view const Path, int Depth)
+{
+	std::size_t start{0};
+	while (start <= Path.size())
+	{
+		auto const end{std::min(Path.find_first_of("/\\", start), Path.size())};
+		if (auto const part{Path.substr(start, end - start)}; part.find_first_not_of(". ") != std::string_view::npos)
+		{
+			++Depth;
+		}
+		// "..", and the names Windows may take for it: the dots and the spaces at the end of a name are dropped there. a name of
+		// one dot (".", ". ") or none is the folder itself
+		else if (std::ranges::count(part, '.') >= 2 && --Depth < 0)
+		{
+			return std::nullopt;
+		}
+		start = end + 1;
+	}
+	return Depth;
+}
+
+// true for a name which isn't the one of a file, but says something of the texture: its traits ("kolo:st"), or that it's made
+// ("make:script?parameters"). a colon with a separator after it is the one of a drive or an address
+bool names_no_file(std::string_view const Name)
+{
+	auto const colon{Name.find(':')};
+	return colon != std::string_view::npos && data_path_safe(Name.substr(0, colon)) &&
+	       (colon + 1 == Name.size() || (Name[colon + 1] != '/' && Name[colon + 1] != '\\'));
+}
+} // namespace
+
+bool data_path_safe(std::string_view const Folder, std::string_view const Name)
+{
+	if (Name.empty() || Name.find(':') != std::string_view::npos || Name.find('\0') != std::string_view::npos)
+	{
+		return false;
+	}
+	if (Folder.empty())
+	{
+		// from the folder of the simulator: a leading separator is the root of the drive, or a share of the network
+		return Name.front() != '/' && Name.front() != '\\' && path_depth(Name, 0).has_value();
+	}
+	// as deep as the folder goes, steps up included. the caller may have made it of a name of the data: in one which leads
+	// outside itself nothing is looked for
+	auto const depth{path_depth(Folder, 0)};
+	return depth.has_value() && path_depth(Name, *depth).has_value();
+}
+
+bool data_path_safe(std::string_view const Path)
+{
+	return data_path_safe({}, Path);
+}
+
+bool DataPathAllowed(std::string_view const Folder, std::string_view const Name)
+{
+	if (data_path_safe(Folder, Name))
+	{
+		return true;
+	}
+	static std::mutex reportedmutex;
+	static std::unordered_set<std::string, string_hash, std::equal_to<>> reported;
+	auto const path{std::string{Folder} + std::string{Name}};
+	// a thread reading ahead of the load, or one whose log is muted, may write to no log at all: the path is told of again when
+	// the load comes to it
+	bool first{cParser::ReadingAhead() || LogMuted()};
+	if (false == first)
+	{
+		std::scoped_lock const lock{reportedmutex};
+		first = reported.emplace(path).second;
+	}
+	if (first)
+	{
+		ErrorLog("Bad file: \"" + path + "\" leads outside of the folder of the simulator, it isn't looked for", logtype::file);
+	}
+	return false;
+}
+
+bool DataPathAllowed(std::string_view const Path)
+{
+	return DataPathAllowed({}, Path);
+}
+
+std::pair<std::string, std::string> DataFileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions)
+{
+	// a name with a leading separator after the folder it's looked for in is still found there: only when no path is left, it's logged
+	std::vector<std::string> allowed;
+	allowed.reserve(Names.size());
+	std::ranges::copy_if(Names, std::back_inserter(allowed), [](std::string const &Name) { return data_path_safe(Name); });
+	if (allowed.empty())
+	{
+		if (false == Names.empty() && false == names_no_file(Names.front()))
+		{
+			DataPathAllowed(Names.front());
+		}
+		return {{}, {}};
+	}
+	return FileExists(allowed, Extensions);
 }
 
 // returns time of last modification for specified file

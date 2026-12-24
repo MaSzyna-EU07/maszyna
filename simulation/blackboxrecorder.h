@@ -60,7 +60,7 @@ public:
 	void horn_requested(TDynamicObject const *Vehicle, double Duration, double Tone, glm::dvec3 const &Position);
 	// where the user looks from, every frame; written when it changes, at most twice a second. Owner: the vehicle the
 	// camera goes with; the time and its number are filled in here
-	void camera(blackbox::camera_state Camera, TDynamicObject const *Owner);
+	void camera(blackbox::camera_state const &Camera, TDynamicObject const *Owner);
 
 private:
 	struct coupler_entry {

@@ -182,7 +182,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		// a file of the data of a model opened by itself (eu07 -model) is read from there before the game's own
 		auto const own{model_view::InOwnData(Path + Stream)};
 		std::filesystem::path const name{own.empty() ? Path + Stream : own};
-		// read before in the loading of a test run (load_cache)
+		// read before in the loading of the scenery (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{
 			mBuffer = *kept;
@@ -197,8 +197,8 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		if (false == mFailBit && load_cache::enabled())
 		{
-			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
-			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
+			load_cache::keep_file(Path + Stream, mBuffer);
 		}
 		}
 		// content of *.inc files is potentially grouped together
@@ -755,6 +755,21 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
+// whether the file an include names may be opened: only one in the folder of the simulator
+bool cParser::includeAllowed(std::string_view const includefile) const {
+	// the loader puts the includes of the terrain files ahead of the next token, in a text with no folder of its own: named from
+	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one). the names are read in
+	// lowercase, the folder may have capitals
+	std::string_view const scenery{Global.asCurrentSceneryPath};
+	auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
+	                     std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	if (mPath.empty() && inscenery)
+	{
+		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
+	}
+	return DataPathAllowed(mPath, includefile);
+}
+
 // whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
 // loader reads
 bool cParser::includeTaken(std::string_view const includefile) {
@@ -792,6 +807,13 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	if (!allowTraction) {
 		// skip include block until "end" (original behavior in token-mode include)
 		skipIncludeBlock();
+		return;
+	}
+	// the name comes from the data: an include leading out of the folder of the simulator isn't opened. its parameters go with
+	// it, off the parser which gave the name: for a file read by its lines (.fiz) that's one of the line alone
+	if (false == includeAllowed(includefile))
+	{
+		readParameters(srcParser);
 		return;
 	}
 

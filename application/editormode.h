@@ -433,6 +433,29 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
+	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// on (application/editormodecontext.cpp)
+	struct ContextCard
+	{
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f}; // of the camera as the button went down
+		glm::dvec3 position{0.0}; // of the camera then
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false}; // the button was clicked: the card opens with the next frame, if there is one element to open it for
+		bool shown{false}; // drawn in the last frame
+		scene::basic_node *node{nullptr}; // what the card is of: the node selected as it opened,
+		scene::instance_handle instance{0}; // or the include of a scenery template
+		glm::vec2 low{0.f}; // the corners of the card on the screen
+		glm::vec2 high{0.f};
+	};
+	ContextCard contextCard;
+	void contextCardPress();
+	void contextCardRelease();
+	bool contextCardDrawing() const; // a tool is in the middle of drawing, the click isn't for the card
+	void openContextCard();
+	void renderContextCard();
+	void renderContextCardCommands();
 
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
