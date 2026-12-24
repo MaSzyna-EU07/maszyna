@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
@@ -2277,6 +2278,12 @@ next_choice( std::vector<std::size_t> &Choice, tube_fits const &Fits ) {
     return false;
 }
 
+// the parts of the roles of Fits put down as the chosen ones
+void
+keep_tubes( tube_fits const &Fits, std::map<std::string, std::string, std::less<>> const &Overrides, tube_choice &Won ) {
+    for( auto const &role : std::views::keys( Fits ) ) { Won.tubes[ role ] = Overrides.at( role ); }
+}
+
 // the combination of parts with the fewest remarks of the solver, the strut lowered when Swapped insulators need it
 void
 choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tube_choice &Won ) {
@@ -2300,7 +2307,7 @@ choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tub
                 Job.result.values[ "strut_mount.drop" ] = drop;
                 Job.solved = true;
                 Won.drop = drop;
-                for( auto const &fit : Fits ) { Won.tubes[ fit.first ] = overrides[ fit.first ]; }
+                keep_tubes( Fits, overrides, Won );
             }
             // bez uwag zależnych od doboru: dalsze rury nie wygrają (wygrywa tylko mniej uwag), a przy obu mocowaniach przesuniętych jest ich do 144
         } while( next_choice( choice, Fits ) && best > baseline );
@@ -2311,7 +2318,7 @@ choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tub
 // the parts chosen for the same data before, or the best combination found now
 void
 solve_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped ) {
-    static std::unordered_map<std::string, tube_choice> choices;
+    static std::unordered_map<std::string, tube_choice, string_hash, std::equal_to<>> choices;
     auto const choicekey { tube_choice_key( Job.suspension.data, Job.pole, Job.attach.y - Job.wire.y, Job.input, Job.turned ) };
     if( auto const known { choices.find( choicekey ) }; known != choices.end() ) {
         auto overrides { Job.input.overrides };
@@ -2327,7 +2334,7 @@ solve_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped ) {
         return;
     }
     if( choices.size() >= 1024 ) { choices.clear(); }
-    choices.emplace( choicekey, won );
+    choices.try_emplace( choicekey, won );
 }
 
 void
@@ -4849,7 +4856,7 @@ device_for_network( catenary::tensioner_catalog const &Devices, catenary::tensio
     catenary::tensioner_device const *kind { nullptr };
     for( auto const &other : Devices.devices() ) {
         if( other.fixed != Device.fixed || other.only != Device.only || other.type( Type ) == nullptr ) { continue; }
-        if( other.name.substr( 0, other.name.find( '-' ) ) == card ) { return &other; }
+        if( std::string_view( other.name ).substr( 0, other.name.find( '-' ) ) == card ) { return &other; }
         if( kind == nullptr ) { kind = &other; }
     }
     return kind;
@@ -5546,7 +5553,7 @@ early_messenger_point( scene_chain const &Chain, std::size_t const Point, double
         if( fromend == 0 ) {
             Rope[ 0 ] = Wire[ 0 ]; Rope[ 1 ] = Wire[ 1 ] + 1.0; Rope[ 2 ] = Wire[ 2 ];
         }
-        else if( auto const *anchor { anchor_named( Chain.file, end == 0 ? Chain.data.anchor_start : Chain.data.anchor_end ) }; anchor->solved ) {
+        else if( auto const *anchor { anchor_named( Chain.file, end == 0 ? Chain.data.anchor_start : Chain.data.anchor_end ) }; anchor != nullptr && anchor->solved ) {
             std::ranges::copy( anchor->messenger, Rope );
         }
     }
@@ -5604,8 +5611,7 @@ pulloff_run( scene_chain const &Chain, std::size_t const Span, std::size_t &Firs
     for( auto point { First }; point <= Last; ++point ) {
         std::array<double, 3> wire;
         std::array<double, 3> rope;
-        bool anchored;
-        if( false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
+        if( bool anchored; false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
         if( point > First ) { Full += std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
         if( point == Span ) { Offset = Full; }
         std::copy( wire.data(), wire.data() + 3, previous.data() );
@@ -5754,10 +5760,8 @@ pole_neighbour( scene_chain const &Chain, std::size_t const Position, Wanted_ co
 std::string const &
 rope_holder( scene_chain const &Chain, std::size_t const Position ) {
     auto const &name { Chain.data.suspensions[ Position ] };
-    auto const &holder { catenary::messenger_holder( Chain.data, name ) };
-    if( holder != name ) { return holder; }
-    auto const index { suspension_named( Chain.file, name ) };
-    if( index >= Suspensions.size() || false == wires_only_entry( Suspensions[ index ].data ) ) { return name; }
+    if( auto const &holder { catenary::messenger_holder( Chain.data, name ) }; holder != name ) { return holder; }
+    if( auto const index { suspension_named( Chain.file, name ) }; index >= Suspensions.size() || false == wires_only_entry( Suspensions[ index ].data ) ) { return name; }
     auto const *holding { pole_neighbour( Chain, Position, messenger_only_entry ) };
     return holding != nullptr ? holding->name : name;
 }
@@ -12074,6 +12078,19 @@ add_earthings( catenary::suspension_file const &File, std::string const &Filenam
     PendingFile.clear();
 }
 
+// czas dokładania treści pliku sieci do sceny, liczony tylko przy wczytywaniu
+class content_timer {
+public:
+    explicit content_timer( load_timing &Timing ) : timing { Timing } {}
+    content_timer( content_timer const & ) = delete;
+    content_timer &operator=( content_timer const & ) = delete;
+    ~content_timer() { if( false == Initialized ) { timing.files += seconds_since( start ); } }
+
+private:
+    load_timing &timing;
+    std::chrono::steady_clock::time_point start { std::chrono::steady_clock::now() };
+};
+
 // wpisy rozebranego pliku (albo jednego wpisu node ze scenerii) do sceny: podwieszenia czekają na catenary_scene_resolve(),
 // bramki, kotwienia i łańcuchy są od razu
 void
@@ -12083,12 +12100,7 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         timing = load_timing {};
         timing.running = true;
     }
-    auto const contentstart { std::chrono::steady_clock::now() };
-    struct counted {
-        load_timing &timing;
-        std::chrono::steady_clock::time_point start;
-        ~counted() { if( false == Initialized ) { timing.files += seconds_since( start ); } }
-    } const count { timing, contentstart };
+    content_timer const count { timing };
     add_suspensions( File, Filename );
     pole_grid_scope const poles;
     add_gantries_and_anchors( File, Filename );
@@ -12546,10 +12558,10 @@ renew_swung_chains( std::size_t const First ) {
     for( auto &chain : Chains ) {
         if( chain.removed || chain.data.middle.empty() ) { continue; }
         chain.swing_temperature = Global.AirTemperature;
-        auto const swung = [ &chain, First ]( std::string const &Name ) {
-            auto const index { suspension_named( chain.file, Name ) };
-            return index >= First && index < Suspensions.size() && Suspensions[ index ].swing != 0.0; };
-        if( std::ranges::none_of( chain.data.suspensions, swung ) ) { continue; }
+        if( auto const swung = [ &chain, First ]( std::string const &Name ) {
+                auto const index { suspension_named( chain.file, Name ) };
+                return index >= First && index < Suspensions.size() && Suspensions[ index ].swing != 0.0; };
+            std::ranges::none_of( chain.data.suspensions, swung ) ) { continue; }
         for( std::size_t span = 0; span < chain.spans.size(); ++span ) { rebuild_span( chain, span ); }
     }
 }
@@ -12788,14 +12800,18 @@ chain_pole( scene_chain const &Chain, std::size_t const K ) {
     return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? &Suspensions[ index ].data : nullptr;
 }
 
+// brak któregoś słupa albo dwa różne słupy
+bool
+poles_differ( catenary::suspension const *First, catenary::suspension const *Second ) {
+    return First == nullptr || Second == nullptr || std::hypot( Second->pole[ 0 ] - First->pole[ 0 ], Second->pole[ 2 ] - First->pole[ 2 ] ) >= 0.05;
+}
+
 // ostatnie miejsce listy na tym samym słupie, idąc od K krokiem Step
 std::size_t
 last_on_pole( scene_chain const &Chain, std::size_t K, int const Step ) {
     while( Step < 0 ? K > 0 : K + 1 < Chain.data.suspensions.size() ) {
         auto const next { Step < 0 ? K - 1 : K + 1 };
-        auto const *own { chain_pole( Chain, K ) };
-        auto const *other { chain_pole( Chain, next ) };
-        if( own == nullptr || other == nullptr || std::hypot( other->pole[ 0 ] - own->pole[ 0 ], other->pole[ 2 ] - own->pole[ 2 ] ) >= 0.05 ) { break; }
+        if( poles_differ( chain_pole( Chain, K ), chain_pole( Chain, next ) ) ) { break; }
         K = next;
     }
     return K;
@@ -15428,19 +15444,20 @@ catenary_anchor_get( std::size_t const Index ) {
 
 catenary_anchor_pole
 catenary_anchor_pole_state( std::size_t const Index ) {
-    if( Index >= Anchors.size() || Anchors[ Index ].removed ) { return catenary_anchor_pole::ok; }
+    using enum catenary_anchor_pole;
+    if( Index >= Anchors.size() || Anchors[ Index ].removed ) { return ok; }
     auto const &anchor { Anchors[ Index ] };
     auto const &data { anchor.data };
-    if( data.on.empty() && data.gantry.empty() ) { return catenary_anchor_pole::ok; }
+    if( data.on.empty() && data.gantry.empty() ) { return ok; }
     auto const polefile { anchor_pole_file( anchor ) };
-    if( false == data.file.empty() && false == file_loaded( polefile ) ) { return catenary_anchor_pole::no_file; }
+    if( false == data.file.empty() && false == file_loaded( polefile ) ) { return no_file; }
     if( false == data.on.empty() ) {
         auto const index { suspension_named( polefile, data.on ) };
-        return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? catenary_anchor_pole::ok : catenary_anchor_pole::missing;
+        return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? ok : missing;
     }
     auto const found { std::ranges::any_of( Gantries, [ & ]( scene_gantry const &Gantry ) {
         return false == Gantry.removed && Gantry.file == polefile && Gantry.data.name == data.gantry && false == Gantry.data.masts[ data.mast ].empty(); } ) };
-    return found ? catenary_anchor_pole::ok : catenary_anchor_pole::missing;
+    return found ? ok : missing;
 }
 
 std::string
