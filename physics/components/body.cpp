@@ -27,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <ranges>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
@@ -73,6 +75,46 @@ std::vector<std::pair<physics::Vehicle *, int>> coupledLine(physics::Vehicle &Ve
 		}
 	}
 	return train;
+}
+
+// the damage as EngineDescription() tells it: of several the last one here. powered: with an engine rather than a load to damage
+std::string_view damageDescription(DamageSet const &damage, bool const powered, bool const flatWheels)
+{
+	using enum VehicleDamage;
+	std::string_view description{"OK"};
+	if (damage.HasAll(thinWheel))
+	{
+		description = powered ? "Thin wheel" : "Load shifted";
+	}
+	if (flatWheels || damage.HasAll(wheelWear))
+	{
+		description = "Wheel wear";
+	}
+	if (damage.HasAll(bearing))
+	{
+		description = "Bearing damaged";
+	}
+	if (damage.HasAll(coupling))
+	{
+		description = "Coupler broken";
+	}
+	if (damage.HasAll(loadDamage))
+	{
+		description = powered ? "Ventilator damaged" : "Load damaged";
+	}
+	if (damage.HasAll(loadDestroyed))
+	{
+		description = powered ? "Engine damaged" : "LOAD DESTROYED";
+	}
+	if (damage.HasAll(axle))
+	{
+		description = "Axle broken";
+	}
+	if (damage.HasAll(derailed))
+	{
+		description = "DERAILED";
+	}
+	return description;
 }
 
 } // namespace
@@ -1360,64 +1402,15 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 // *************************************************************************************************
 std::string physics::Vehicle::EngineDescription(int what) const
 {
-	std::string outstr{"OK"};
-	if (what == 0)
+	if (what != 0)
 	{
-		if (DamageFlag == DamageSet::FromBits(255)) // every damage but the pantograph
-		{
-			outstr = "WRECKED";
-		}
-		else
-		{
-			using enum VehicleDamage;
-			if (DamageFlag.HasAll(thinWheel))
-			{
-				if (Power > 0.1)
-					outstr = "Thin wheel";
-				else
-					outstr = "Load shifted";
-			}
-			if (wheelFlat > 5.0 || DamageFlag.HasAll(wheelWear))
-			{
-				outstr = "Wheel wear";
-			}
-			if (DamageFlag.HasAll(bearing))
-			{
-				outstr = "Bearing damaged";
-			}
-			if (DamageFlag.HasAll(coupling))
-			{
-				outstr = "Coupler broken";
-			}
-			if (DamageFlag.HasAll(loadDamage))
-			{
-				if (Power > 0.1)
-					outstr = "Ventilator damaged";
-				else
-					outstr = "Load damaged";
-			}
-			if (DamageFlag.HasAll(loadDestroyed))
-			{
-				if (Power > 0.1)
-					outstr = "Engine damaged";
-				else
-					outstr = "LOAD DESTROYED";
-			}
-			if (DamageFlag.HasAll(axle))
-			{
-				outstr = "Axle broken";
-			}
-			if (DamageFlag.HasAll(derailed))
-			{
-				outstr = "DERAILED";
-			}
-		}
+		return "Invalid qualifier";
 	}
-	else
+	if (DamageFlag == DamageSet::FromBits(255)) // every damage but the pantograph
 	{
-		outstr = "Invalid qualifier";
+		return "WRECKED";
 	}
-	return outstr;
+	return std::string{damageDescription(DamageFlag, Power > 0.1, wheelFlat > 5.0)};
 }
 
 // *************************************************************************************************
