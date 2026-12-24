@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #ifndef EDITOR_FOREIGN_STANDALONE
 #include "stdafx.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 #endif
 #include "editor/editorForeign.hpp"
 #include "editor/editorKruger.hpp"
@@ -249,14 +250,15 @@ bool read_number(std::string_view const Text, double &Out)
 }
 
 // the first word of a line: what the source gives
-bool parse_kind(std::string const &What, source &Out, std::string &Problem)
+bool parseKind(std::string const &What, source &Out, std::string &Problem)
 {
+	using enum kind;
 	if (What == "ortho")
-		Out.what = kind::ortho;
+		Out.what = ortho;
 	else if (What == "terrain")
-		Out.what = kind::terrain;
+		Out.what = terrain;
 	else if (What == "map")
-		Out.what = kind::map;
+		Out.what = map;
 	else
 	{
 		Problem = "not ortho, terrain or map: " + What;
@@ -266,14 +268,15 @@ bool parse_kind(std::string const &What, source &Out, std::string &Problem)
 }
 
 // the third word of a line: the service the source is
-bool parse_service(std::string const &Type, source &Out, std::string &Problem)
+bool parseService(std::string const &Type, source &Out, std::string &Problem)
 {
+	using enum service;
 	if (Type == "wms")
-		Out.type = service::wms;
+		Out.type = wms;
 	else if (Type == "wcs")
-		Out.type = service::wcs;
+		Out.type = wcs;
 	else if (Type == "xyz")
-		Out.type = service::xyz;
+		Out.type = xyz;
 	else
 	{
 		Problem = "not wms, wcs or xyz: " + Type;
@@ -283,7 +286,7 @@ bool parse_service(std::string const &Type, source &Out, std::string &Problem)
 }
 
 // area=west,south,east,north
-bool parse_area(std::string const &Value, source &Out, std::string &Problem)
+bool parseArea(std::string const &Value, source &Out, std::string &Problem)
 {
 	std::array<double, 4> values;
 	std::istringstream parts{Value};
@@ -305,7 +308,7 @@ bool parse_area(std::string const &Value, source &Out, std::string &Problem)
 }
 
 // the keys given as text (but the area); false if the key isn't one of them
-bool text_key(std::string const &Key, std::string const &Value, source &Out)
+bool textKey(std::string_view const Key, std::string_view const Value, source &Out)
 {
 	if (Key == "url")
 		Out.url = Value;
@@ -329,7 +332,7 @@ bool text_key(std::string const &Key, std::string const &Value, source &Out)
 }
 
 // the keys given as numbers; false if the key isn't one of them
-bool number_key(std::string const &Key, double const Number, source &Out)
+bool numberKey(std::string_view const Key, double const Number, source &Out)
 {
 	if (Key == "crs")
 		Out.epsg = static_cast<int>(Number);
@@ -370,7 +373,7 @@ bool number_key(std::string const &Key, double const Number, source &Out)
 }
 
 // one key=value word of a line
-bool parse_key(std::string const &Word, source &Out, std::string &Problem)
+bool parseKey(std::string const &Word, source &Out, std::string &Problem)
 {
 	auto const equals{Word.find('=')};
 	if (equals == std::string::npos)
@@ -382,16 +385,16 @@ bool parse_key(std::string const &Word, source &Out, std::string &Problem)
 	auto const value{Word.substr(equals + 1)};
 	double number{0.0};
 	auto const numeric{read_number(value, number)};
-	if (text_key(key, value, Out))
+	if (textKey(key, value, Out))
 		return true;
 	if (key == "area")
-		return parse_area(value, Out, Problem);
+		return parseArea(value, Out, Problem);
 	if (false == numeric)
 	{
 		Problem = "not a number: " + Word;
 		return false;
 	}
-	if (number_key(key, number, Out))
+	if (numberKey(key, number, Out))
 		return true;
 	Problem = "unknown key " + key;
 	return false;
@@ -408,10 +411,10 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		Problem = "too few words";
 		return false;
 	}
-	if (false == parse_kind(what, Out, Problem))
+	if (false == parseKind(what, Out, Problem))
 		return false;
 	Out.name = name;
-	if (false == parse_service(type, Out, Problem))
+	if (false == parseService(type, Out, Problem))
 		return false;
 	if (Out.what == kind::terrain)
 		Out.blend = Out.type == service::xyz ? 150.0 : 30.0;
@@ -419,7 +422,7 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		Out.epsg = 3857;
 	std::string word;
 	while (words >> word)
-		if (false == parse_key(word, Out, Problem))
+		if (false == parseKey(word, Out, Problem))
 			return false;
 	if (Out.url.empty())
 	{
@@ -556,7 +559,7 @@ void write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 			return;
 		}
 	}
-	fs::rename(temporary, Path, fault);
+	RenameHeld(temporary, Path, fault);
 	if (fault)
 		fs::remove(temporary, fault);
 }
@@ -1720,7 +1723,7 @@ bool opaque(std::vector<std::uint8_t> const &Image)
 }
 
 // the pixels of the source Index put under what the sources before it left; which source is on top where it is the first
-void lay_under(std::vector<std::uint8_t> &Below, std::vector<std::uint8_t> const &Layer, std::vector<float> &Owner, std::size_t const Index, std::size_t const Count)
+void layUnder(std::vector<std::uint8_t> &Below, std::vector<std::uint8_t> const &Layer, std::vector<float> &Owner, std::size_t const Index, std::size_t const Count)
 {
 	for (std::size_t i = 0; i < Count; ++i)
 	{
@@ -1741,7 +1744,7 @@ void lay_under(std::vector<std::uint8_t> &Below, std::vector<std::uint8_t> const
 }
 
 // the source on top at each pixel, and how far the holes of what was there spread from its edge
-struct feathering
+struct Feathering
 {
 	std::vector<float> const &owner;
 	std::vector<float> const &distance;
@@ -1750,7 +1753,7 @@ struct feathering
 };
 
 // what was there over the sources, its edge faded into the source which fills the hole next to it
-void lay_over(std::vector<std::uint8_t> &Rgba, std::vector<std::uint8_t> const &Below, feathering const &Feather, std::size_t const Count)
+void layOver(std::vector<std::uint8_t> &Rgba, std::vector<std::uint8_t> const &Below, Feathering const &Feather, std::size_t const Count)
 {
 	for (std::size_t i = 0; i < Count; ++i)
 	{
@@ -1802,7 +1805,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 		sample_rgba(native, item, grid, layer);
 		if (item.what != kind::map)
 			clear_black(layer, grid.width, grid.height);
-		lay_under(below, layer, owner, index, count);
+		layUnder(below, layer, owner, index, count);
 		if (opaque(below))
 			break;
 	}
@@ -1819,7 +1822,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	std::vector<float> nearest;
 	if (limit > 0.f)
 		spread(Pixels, Pixels, holes, owner, limit, distance, nearest);
-	lay_over(Rgba, below, {owner, distance, nearest, limit}, count);
+	layOver(Rgba, below, {owner, distance, nearest, limit}, count);
 	return ok;
 }
 

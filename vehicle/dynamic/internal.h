@@ -39,7 +39,6 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "vehicle/dynamic/parallelchecks.h"

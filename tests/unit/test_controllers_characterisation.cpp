@@ -174,7 +174,7 @@ std::vector<speed_state> speed_states(int const Mains)
 	constexpr std::array demands{-0.5, 0.0, 0.5};
 	for (auto const main : positions(Mains))
 		for (std::size_t index = 0; index < 144; ++index)
-			list.push_back({main, (index & 1) != 0, (index & 2) != 0, (index & 4) != 0, velocities[index / 8 % 3], demands[index / 24 % 3], (index / 72) != 0 ? 2 : 0});
+			list.emplace_back(main, (index & 1) != 0, (index & 2) != 0, (index & 4) != 0, velocities[index / 8 % 3], demands[index / 24 % 3], (index / 72) != 0 ? 2 : 0);
 	return list;
 }
 

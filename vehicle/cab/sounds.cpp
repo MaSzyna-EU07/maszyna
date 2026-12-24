@@ -47,393 +47,10 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/cab/internal.h"
 
 
-void TTrain::update_sounds(double const Deltatime)
-{
-
-	double volume{0.0};
-	double const brakevolumescale{0.5};
-
-	// Winger-160404 - syczenie pomocniczego (luzowanie)
-	if (m_lastlocalbrakepressure != -1.f)
-	{
-		// calculate rate of pressure drop in local brake cylinder, once it's been initialized
-		auto const brakepressuredifference{occupied->brakes.independentCylinderPressure - m_lastlocalbrakepressure};
-		m_localbrakepressurechange = static_cast<float>(std::lerp(m_localbrakepressurechange, 10 * (brakepressuredifference / Deltatime), 0.1f));
-	}
-	m_lastlocalbrakepressure = static_cast<float>(occupied->brakes.independentCylinderPressure);
-	// local brake, release
-	if (rsSBHiss)
-	{
-		if (m_localbrakepressurechange < -0.05f && occupied->brakes.independentCylinderPressure > occupied->brakes.cylinderPressure - 0.05)
-		{
-			rsSBHiss->gain(static_cast<float>(std::clamp(rsSBHiss->m_amplitudeoffset + rsSBHiss->m_amplitudefactor * -m_localbrakepressurechange * 0.05, 0.0, 1.5)));
-			rsSBHiss->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else
-		{
-			// don't stop the sound too abruptly
-			volume = std::max(0.0, rsSBHiss->gain() - 0.1 * Deltatime);
-			rsSBHiss->gain(static_cast<float>(volume));
-			if (volume < 0.05)
-			{
-				rsSBHiss->stop();
-			}
-		}
-	}
-	// local brake, engage
-	if (rsSBHissU)
-	{
-		if (m_localbrakepressurechange > 0.05f)
-		{
-			rsSBHissU->gain(static_cast<float>(std::clamp(rsSBHissU->m_amplitudeoffset + rsSBHissU->m_amplitudefactor * m_localbrakepressurechange * 0.05, 0.0, 1.5)));
-			rsSBHissU->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else
-		{
-			// don't stop the sound too abruptly
-			volume = std::max(0.0, rsSBHissU->gain() - 0.1 * Deltatime);
-			rsSBHissU->gain(static_cast<float>(volume));
-			if (volume < 0.05)
-			{
-				rsSBHissU->stop();
-			}
-		}
-	}
-
-	// McZapkie-280302 - syczenie
-	// TODO: softer volume reduction than plain abrupt stop, perhaps as reusable wrapper?
-	if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a || occupied->brakes.config.driverValveType == TBrakeHandle::FVel6)
-	{
-		// upuszczanie z PG
-		if (rsHiss)
-		{
-			fPPress = std::lerp(fPPress, static_cast<float>(occupied->brakes.driverValve->GetSound(s_fv4a_b)), 0.05f);
-			volume = fPPress > 0 ? rsHiss->m_amplitudefactor * fPPress * 0.25 + rsHiss->m_amplitudeoffset : 0;
-			if (volume * brakevolumescale > 0.05)
-			{
-				rsHiss->gain(static_cast<float>(volume * brakevolumescale));
-				rsHiss->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHiss->stop();
-			}
-		}
-		// napelnianie PG
-		if (rsHissU)
-		{
-			fNPress = std::lerp(fNPress, static_cast<float>(occupied->brakes.driverValve->GetSound(s_fv4a_u)), 0.25f);
-			volume = fNPress > 0 ? rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0;
-			if (volume * brakevolumescale > 0.05)
-			{
-				rsHissU->gain(static_cast<float>(volume * brakevolumescale));
-				rsHissU->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHissU->stop();
-			}
-		}
-		// upuszczanie przy naglym
-		if (rsHissE)
-		{
-			volume = occupied->brakes.driverValve->GetSound(s_fv4a_e) * rsHissE->m_amplitudefactor + rsHissE->m_amplitudeoffset;
-			if (volume * brakevolumescale > 0.05)
-			{
-				rsHissE->gain(static_cast<float>(volume * brakevolumescale));
-				rsHissE->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHissE->stop();
-			}
-		}
-		// upuszczanie sterujacego fala
-		if (rsHissX)
-		{
-			volume = occupied->brakes.driverValve->GetSound(s_fv4a_x) * rsHissX->m_amplitudefactor + rsHissX->m_amplitudeoffset;
-			if (volume * brakevolumescale > 0.05)
-			{
-				rsHissX->gain(static_cast<float>(volume * brakevolumescale));
-				rsHissX->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHissX->stop();
-			}
-		}
-		// upuszczanie z czasowego
-		if (rsHissT)
-		{
-			volume = occupied->brakes.driverValve->GetSound(s_fv4a_t) * rsHissT->m_amplitudefactor + +rsHissT->m_amplitudeoffset;
-			if (volume * brakevolumescale > 0.05)
-			{
-				rsHissT->gain(static_cast<float>(volume * brakevolumescale));
-				rsHissT->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHissT->stop();
-			}
-		}
-	}
-	else
-	{
-		// jesli nie FV4a
-		// upuszczanie z PG
-		if (rsHiss)
-		{
-			fPPress = static_cast<float>((4.0f * fPPress + std::max(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
-			volume = fPPress > 0.0f ? 2.0 * rsHiss->m_amplitudefactor * fPPress + rsHiss->m_amplitudeoffset : 0.0;
-			if (volume > 0.05)
-			{
-				rsHiss->gain(static_cast<float>(volume));
-				rsHiss->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHiss->stop();
-			}
-		}
-		// napelnianie PG
-		if (rsHissU)
-		{
-			fNPress = static_cast<float>((4.0f * fNPress + std::min(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
-			volume = fNPress < 0.0f ? -1.0 * rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.0;
-			if (volume > 0.01)
-			{
-				rsHissU->gain(static_cast<float>(volume));
-				rsHissU->play(sound_flags::exclusive | sound_flags::looping);
-			}
-			else
-			{
-				rsHissU->stop();
-			}
-		}
-	} // koniec nie FV4a
-
-	// brakes
-	if (rsBrake)
-	{
-		if (occupied->brakes.unitForce > 10.0 && occupied->Vel > 0.05)
-		{
-
-			auto const brakeforceratio{
-			    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles() * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0)};
-			// HACK: in external view mute the sound rather than stop it, in case there's an opening bookend it'd (re)play on sound restart after returning inside
-			volume = FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax()))) * rsBrake->m_amplitudefactor;
-			rsBrake->pitch(static_cast<float>(rsBrake->m_frequencyoffset + occupied->Vel * rsBrake->m_frequencyfactor));
-			rsBrake->gain(static_cast<float>(volume));
-			rsBrake->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else
-		{
-			rsBrake->stop();
-		}
-	}
-
-	// ambient sound
-	// since it's typically ticking of the clock we can center it on tachometer or on middle of compartment bounding area
-	if (rsFadeSound)
-	{
-		rsFadeSound->play(sound_flags::exclusive | sound_flags::looping);
-	}
-
-	if (dsbSlipAlarm)
-	{
-		// alarm przy poslizgu dla 181/182 - BOMBARDIER
-		if (controlled->SlippingWheels() && DynamicObject->GetVelocity() > 1.0)
-		{
-			dsbSlipAlarm->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else
-		{
-			dsbSlipAlarm->stop();
-		}
-	}
-
-	// dzwiek wiatru rozbijajacego sie o szyby w kabinie
-	if (rsWindSound)
-	{
-		if (!FreeFlyModeFlag && !Global.CabWindowOpen && DynamicObject->GetVelocity() > 0.5)
-			update_sounds_resonancenoise(*rsWindSound);
-		else
-			rsWindSound->stop(FreeFlyModeFlag);
-	}
-
-	// dzwiek rezonansu (taki drugi runningnoise w sumie)
-	if (rsResonanceNoise)
-	{
-		if (!FreeFlyModeFlag && !Global.CabWindowOpen && DynamicObject->GetVelocity() > 0.5)
-		{
-
-			update_sounds_resonancenoise(*rsResonanceNoise);
-		}
-		else
-			rsResonanceNoise->stop(FreeFlyModeFlag);
-	}
-
-	// szum w czasie jazdy
-	if (rsRunningNoise)
-	{
-		if (false == FreeFlyModeFlag && false == Global.CabWindowOpen && DynamicObject->GetVelocity() > 0.5)
-		{
-
-			update_sounds_runningnoise(*rsRunningNoise);
-		}
-		else
-		{
-			// don't play the optional ending sound if the listener switches views
-			rsRunningNoise->stop(true == FreeFlyModeFlag);
-		}
-	}
-	// hunting oscillation noise
-	if (rsHuntingNoise)
-	{
-		if (false == FreeFlyModeFlag && false == Global.CabWindowOpen && DynamicObject->GetVelocity() > 0.5 && DynamicObject->IsHunting)
-		{
-
-			update_sounds_runningnoise(*rsHuntingNoise);
-			// modify calculated sound volume by hunting amount
-			auto const huntingamount = std::lerp(
-			    0.0, 1.0, std::clamp((occupied->Vel - DynamicObject->HuntingShake.fadein_begin) / (DynamicObject->HuntingShake.fadein_end - DynamicObject->HuntingShake.fadein_begin), 0.0, 1.0));
-
-			rsHuntingNoise->gain(static_cast<float>(rsHuntingNoise->gain() * huntingamount));
-		}
-		else
-		{
-			// don't play the optional ending sound if the listener switches views
-			rsHuntingNoise->stop(true == FreeFlyModeFlag);
-		}
-	}
-	// rain sound
-	if (m_rainsound)
-	{
-		if (false == FreeFlyModeFlag && false == Global.CabWindowOpen && Global.Weather == "rain:")
-		{
-			if (m_rainsound->is_combined())
-			{
-				m_rainsound->pitch(static_cast<float>(Global.Overcast - 1.0));
-			}
-			m_rainsound->gain(m_rainsound->m_amplitudeoffset + m_rainsound->m_amplitudefactor * 1.f);
-			m_rainsound->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else
-		{
-			m_rainsound->stop();
-		}
-	}
-
-	if (dsbHasler)
-	{
-		if (fTachoCount >= 3.f)
-		{
-			auto const soundfrequency{(true == dsbHasler->is_combined() ? fTachoVelocity * 0.01 : dsbHasler->m_frequencyoffset + dsbHasler->m_frequencyfactor)};
-			dsbHasler->pitch(static_cast<float>(soundfrequency));
-			dsbHasler->gain(dsbHasler->m_amplitudeoffset + dsbHasler->m_amplitudefactor);
-			dsbHasler->play(sound_flags::exclusive | sound_flags::looping);
-		}
-		else if (fTachoCount < 1.f)
-		{
-			dsbHasler->stop();
-		}
-	}
-
-	// power-reliant sounds
-	if (occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable())
-	{
-
-		updateEtcsSounds();
-
-		// buzzer shp
-		if (occupied->SecuritySystem.is_cabsignal_beeping())
-		{
-			if (dsbBuzzerShp && false == dsbBuzzerShp->is_playing())
-			{
-				dsbBuzzerShp->pitch(dsbBuzzerShp->m_frequencyoffset + dsbBuzzerShp->m_frequencyfactor);
-				dsbBuzzerShp->gain(dsbBuzzerShp->m_amplitudeoffset + dsbBuzzerShp->m_amplitudefactor);
-				dsbBuzzerShp->play(sound_flags::looping);
-			}
-		}
-		else
-		{
-			if (dsbBuzzerShp && true == dsbBuzzerShp->is_playing())
-			{
-				dsbBuzzerShp->stop();
-			}
-		}
-
-		// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
-		// hunter-091012: rozdzielenie alarmow
-		if (occupied->SecuritySystem.is_beeping())
-		{
-			if (dsbBuzzer && false == dsbBuzzer->is_playing())
-			{
-				dsbBuzzer->pitch(dsbBuzzer->m_frequencyoffset + dsbBuzzer->m_frequencyfactor);
-				dsbBuzzer->gain(dsbBuzzer->m_amplitudeoffset + dsbBuzzer->m_amplitudefactor);
-				dsbBuzzer->play(sound_flags::looping);
-#ifdef _WIN32
-				Console::BitsSet(1 << 14); // ustawienie bitu 16 na PoKeys
-#endif
-			}
-		}
-		else
-		{
-			if (dsbBuzzer && true == dsbBuzzer->is_playing())
-			{
-				dsbBuzzer->stop();
-#ifdef _WIN32
-				Console::BitsClear(1 << 14); // ustawienie bitu 16 na PoKeys
-#endif
-			}
-		}
-		// distance meter alert
-		if (m_distancecounterclear)
-		{
-			auto const *owner{(DynamicObject->ctOwner != nullptr ? DynamicObject->ctOwner : DynamicObject->Mechanik)};
-			if (m_distancecounter > owner->ConsistLength())
-			{
-				// play assigned sound if the train travelled its full length since meter activation
-				// TBD: check all combinations of directions and active cab
-				m_distancecounter = -1.f; // turn off the meter after its task is done
-				m_distancecounterclear->pitch(m_distancecounterclear->m_frequencyoffset + m_distancecounterclear->m_frequencyfactor);
-				m_distancecounterclear->gain(m_distancecounterclear->m_amplitudeoffset + m_distancecounterclear->m_amplitudefactor);
-				m_distancecounterclear->play(sound_flags::exclusive);
-			}
-		}
-	}
-	else
-	{
-		// stop power-reliant sounds if power is cut
-		if (dsbBuzzer && true == dsbBuzzer->is_playing())
-		{
-			dsbBuzzer->stop();
-#ifdef _WIN32
-			Console::BitsClear(1 << 14); // ustawienie bitu 16 na PoKeys
-#endif
-		}
-
-		if (dsbBuzzerShp && dsbBuzzerShp->is_playing())
-		{
-			dsbBuzzerShp->stop();
-		}
-		if (etcsWarningSound && etcsWarningSound->is_playing())
-		{
-			etcsWarningSound->stop();
-		}
-
-		if (m_distancecounterclear)
-		{
-			m_distancecounterclear->stop();
-		}
-	}
-
-	update_sounds_radio();
-	update_sounds_fmradio(Deltatime);
-}
-
 namespace
 {
+
+constexpr int continuous{sound_flags::exclusive | sound_flags::looping};
 
 void playOnce(std::optional<sound_source> &Sound, int const Flags)
 {
@@ -444,7 +61,320 @@ void playOnce(std::optional<sound_source> &Sound, int const Flags)
 	Sound->play(Flags);
 }
 
+// plays the sound at the volume, or stops it when that's not above the threshold
+void playAbove(sound_source &Sound, double const Volume, double const Threshold)
+{
+	if (Volume > Threshold)
+	{
+		Sound.gain(static_cast<float>(Volume));
+		Sound.play(continuous);
+	}
+	else
+	{
+		Sound.stop();
+	}
+}
+
+// the hiss of the independent brake while its pressure changes at the rate
+void playPressureChange(std::optional<sound_source> &Sound, float const Rate, bool const Audible, double const Deltatime)
+{
+	if (false == Sound.has_value())
+		return;
+	if (Audible)
+	{
+		Sound->gain(static_cast<float>(std::clamp(Sound->m_amplitudeoffset + Sound->m_amplitudefactor * Rate * 0.05, 0.0, 1.5)));
+		Sound->play(continuous);
+		return;
+	}
+	// don't stop the sound too abruptly
+	auto const volume{std::max(0.0, Sound->gain() - 0.1 * Deltatime)};
+	Sound->gain(static_cast<float>(volume));
+	if (volume < 0.05)
+	{
+		Sound->stop();
+	}
+}
+
+// of the driver's brake valves of the FV4a kind
+constexpr double valveVolumeScale{0.5};
+
+// the hiss of one of the outlets of such a valve
+void playOutlet(std::optional<sound_source> &Sound, TDriverHandle &Valve, int const Outlet)
+{
+	if (false == Sound.has_value())
+		return;
+	auto const volume{Valve.GetSound(Outlet) * Sound->m_amplitudefactor + Sound->m_amplitudeoffset};
+	playAbove(*Sound, volume * valveVolumeScale, 0.05);
+}
+
+// starts or stops the buzzer. returns: true if it wasn't in that state already
+bool switchBuzzer(std::optional<sound_source> &Sound, bool const State)
+{
+	if (false == Sound.has_value() || Sound->is_playing() == State)
+		return false;
+	if (State)
+		playOnce(Sound, sound_flags::looping);
+	else
+		Sound->stop();
+	return true;
+}
+
 } // namespace
+
+void TTrain::update_sounds(double const Deltatime)
+{
+	updateIndependentBrakeSounds(Deltatime);
+	// McZapkie-280302 - syczenie
+	// TODO: softer volume reduction than plain abrupt stop, perhaps as reusable wrapper?
+	if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a || occupied->brakes.config.driverValveType == TBrakeHandle::FVel6)
+	{
+		updateFv4aSounds();
+	}
+	else
+	{
+		updateDriverValveSounds();
+	}
+	updateBlocksSound();
+
+	// ambient sound
+	// since it's typically ticking of the clock we can center it on tachometer or on middle of compartment bounding area
+	if (rsFadeSound)
+	{
+		rsFadeSound->play(continuous);
+	}
+
+	if (dsbSlipAlarm)
+	{
+		// alarm przy poslizgu dla 181/182 - BOMBARDIER
+		if (controlled->SlippingWheels() && DynamicObject->GetVelocity() > 1.0)
+		{
+			dsbSlipAlarm->play(continuous);
+		}
+		else
+		{
+			dsbSlipAlarm->stop();
+		}
+	}
+
+	updateSpeedSounds();
+	updateRainSound();
+	updateHaslerSound();
+
+	if (occupied->lowVoltage.Is24vAvailable() || occupied->lowVoltage.Is110vAvailable())
+	{
+		updatePoweredSounds();
+	}
+	else
+	{
+		stopPoweredSounds();
+	}
+
+	update_sounds_radio();
+	update_sounds_fmradio(Deltatime);
+}
+
+// Winger-160404 - syczenie pomocniczego (luzowanie)
+void TTrain::updateIndependentBrakeSounds(double const Deltatime)
+{
+	if (m_lastlocalbrakepressure != -1.f)
+	{
+		// calculate rate of pressure drop in local brake cylinder, once it's been initialized
+		auto const brakepressuredifference{occupied->brakes.independentCylinderPressure - m_lastlocalbrakepressure};
+		m_localbrakepressurechange = static_cast<float>(std::lerp(m_localbrakepressurechange, 10 * (brakepressuredifference / Deltatime), 0.1f));
+	}
+	m_lastlocalbrakepressure = static_cast<float>(occupied->brakes.independentCylinderPressure);
+	// local brake, release
+	playPressureChange(rsSBHiss, -m_localbrakepressurechange, m_localbrakepressurechange < -0.05f && occupied->brakes.independentCylinderPressure > occupied->brakes.cylinderPressure - 0.05, Deltatime);
+	// local brake, engage
+	playPressureChange(rsSBHissU, m_localbrakepressurechange, m_localbrakepressurechange > 0.05f, Deltatime);
+}
+
+// the driver's brake valves of the FV4a kind, which tell how loud each of their outlets is
+void TTrain::updateFv4aSounds()
+{
+	auto &valve{*occupied->brakes.driverValve};
+	// upuszczanie z PG
+	if (rsHiss)
+	{
+		fPPress = std::lerp(fPPress, static_cast<float>(valve.GetSound(s_fv4a_b)), 0.05f);
+		auto const volume{fPPress > 0 ? rsHiss->m_amplitudefactor * fPPress * 0.25 + rsHiss->m_amplitudeoffset : 0.0};
+		playAbove(*rsHiss, volume * valveVolumeScale, 0.05);
+	}
+	// napelnianie PG
+	if (rsHissU)
+	{
+		fNPress = std::lerp(fNPress, static_cast<float>(valve.GetSound(s_fv4a_u)), 0.25f);
+		auto const volume{fNPress > 0 ? rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.f};
+		playAbove(*rsHissU, volume * valveVolumeScale, 0.05);
+	}
+	// upuszczanie przy naglym
+	playOutlet(rsHissE, valve, s_fv4a_e);
+	// upuszczanie sterujacego fala
+	playOutlet(rsHissX, valve, s_fv4a_x);
+	// upuszczanie z czasowego
+	playOutlet(rsHissT, valve, s_fv4a_t);
+}
+
+// the other driver's brake valves, by the air through them
+void TTrain::updateDriverValveSounds()
+{
+	// upuszczanie z PG
+	if (rsHiss)
+	{
+		fPPress = static_cast<float>((4.0f * fPPress + std::max(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
+		playAbove(*rsHiss, fPPress > 0.0f ? 2.0 * rsHiss->m_amplitudefactor * fPPress + rsHiss->m_amplitudeoffset : 0.0, 0.05);
+	}
+	// napelnianie PG
+	if (rsHissU)
+	{
+		fNPress = static_cast<float>((4.0f * fNPress + std::min(0.0, occupied->brakes.driverValveFlow)) / (4.0f + 1.0f));
+		playAbove(*rsHissU, fNPress < 0.0f ? -1.0 * rsHissU->m_amplitudefactor * fNPress + rsHissU->m_amplitudeoffset : 0.0, 0.01);
+	}
+}
+
+// the brake blocks on the wheels
+void TTrain::updateBlocksSound()
+{
+	if (false == rsBrake.has_value())
+		return;
+	if (occupied->brakes.unitForce > 10.0 && occupied->Vel > 0.05)
+	{
+		auto const brakeforceratio{
+		    std::clamp(occupied->brakes.unitForce / std::max(1.0, occupied->BrakeForceR(1.0, occupied->Vel) / (occupied->NAxles() * std::max(1, occupied->brakes.config.blocksPerAxle))), 0.0, 1.0)};
+		// HACK: in external view mute the sound rather than stop it, in case there's an opening bookend it'd (re)play on sound restart after returning inside
+		auto const volume{FreeFlyModeFlag ? 0.0 : rsBrake->m_amplitudeoffset + std::sqrt(brakeforceratio * std::lerp(0.4, 1.0, occupied->Vel / (1 + occupied->Vmax()))) * rsBrake->m_amplitudefactor};
+		rsBrake->pitch(static_cast<float>(rsBrake->m_frequencyoffset + occupied->Vel * rsBrake->m_frequencyfactor));
+		rsBrake->gain(static_cast<float>(volume));
+		rsBrake->play(continuous);
+	}
+	else
+	{
+		rsBrake->stop();
+	}
+}
+
+// the noises of the ride, heard in a closed cab. the optional ending sounds aren't played if the listener switches views
+void TTrain::updateSpeedSounds()
+{
+	auto const audible{false == FreeFlyModeFlag && false == Global.CabWindowOpen && DynamicObject->GetVelocity() > 0.5};
+	// dzwiek wiatru rozbijajacego sie o szyby w kabinie, dzwiek rezonansu (taki drugi runningnoise w sumie)
+	for (auto *sound : {&rsWindSound, &rsResonanceNoise})
+	{
+		if (false == sound->has_value())
+			continue;
+		if (audible)
+			update_sounds_resonancenoise(**sound);
+		else
+			(*sound)->stop(FreeFlyModeFlag);
+	}
+	// szum w czasie jazdy
+	if (rsRunningNoise && audible)
+	{
+		update_sounds_runningnoise(*rsRunningNoise);
+	}
+	else if (rsRunningNoise)
+	{
+		rsRunningNoise->stop(FreeFlyModeFlag);
+	}
+	// hunting oscillation noise
+	if (rsHuntingNoise && audible && DynamicObject->IsHunting)
+	{
+		update_sounds_runningnoise(*rsHuntingNoise);
+		// modify calculated sound volume by hunting amount
+		auto const huntingamount = std::lerp(
+		    0.0, 1.0, std::clamp((occupied->Vel - DynamicObject->HuntingShake.fadein_begin) / (DynamicObject->HuntingShake.fadein_end - DynamicObject->HuntingShake.fadein_begin), 0.0, 1.0));
+
+		rsHuntingNoise->gain(static_cast<float>(rsHuntingNoise->gain() * huntingamount));
+	}
+	else if (rsHuntingNoise)
+	{
+		rsHuntingNoise->stop(FreeFlyModeFlag);
+	}
+}
+
+void TTrain::updateRainSound()
+{
+	if (false == m_rainsound.has_value())
+		return;
+	if (FreeFlyModeFlag || Global.CabWindowOpen || Global.Weather != "rain:")
+	{
+		m_rainsound->stop();
+		return;
+	}
+	if (m_rainsound->is_combined())
+	{
+		m_rainsound->pitch(static_cast<float>(Global.Overcast - 1.0));
+	}
+	m_rainsound->gain(m_rainsound->m_amplitudeoffset + m_rainsound->m_amplitudefactor * 1.f);
+	m_rainsound->play(continuous);
+}
+
+// the ticking of the speedometer
+void TTrain::updateHaslerSound()
+{
+	if (false == dsbHasler.has_value())
+		return;
+	if (fTachoCount >= 3.f)
+	{
+		auto const soundfrequency{(true == dsbHasler->is_combined() ? fTachoVelocity * 0.01 : dsbHasler->m_frequencyoffset + dsbHasler->m_frequencyfactor)};
+		dsbHasler->pitch(static_cast<float>(soundfrequency));
+		dsbHasler->gain(dsbHasler->m_amplitudeoffset + dsbHasler->m_amplitudefactor);
+		dsbHasler->play(continuous);
+	}
+	else if (fTachoCount < 1.f)
+	{
+		dsbHasler->stop();
+	}
+}
+
+// power-reliant sounds
+void TTrain::updatePoweredSounds()
+{
+	updateEtcsSounds();
+
+	// buzzer shp
+	switchBuzzer(dsbBuzzerShp, occupied->SecuritySystem.is_cabsignal_beeping());
+	// McZapkie-141102: SHP i czuwak, TODO: sygnalizacja kabinowa
+	// hunter-091012: rozdzielenie alarmow
+	switchAlerterBuzzer(occupied->SecuritySystem.is_beeping());
+
+	// distance meter alert
+	if (false == m_distancecounterclear.has_value())
+		return;
+	auto const *owner{(DynamicObject->ctOwner != nullptr ? DynamicObject->ctOwner : DynamicObject->Mechanik)};
+	if (m_distancecounter > owner->ConsistLength())
+	{
+		// play assigned sound if the train travelled its full length since meter activation
+		// TBD: check all combinations of directions and active cab
+		m_distancecounter = -1.f; // turn off the meter after its task is done
+		playOnce(m_distancecounterclear, sound_flags::exclusive);
+	}
+}
+
+// stop power-reliant sounds if power is cut
+void TTrain::stopPoweredSounds()
+{
+	switchAlerterBuzzer(false);
+	switchBuzzer(dsbBuzzerShp, false);
+	switchBuzzer(etcsWarningSound, false);
+	if (m_distancecounterclear)
+	{
+		m_distancecounterclear->stop();
+	}
+}
+
+void TTrain::switchAlerterBuzzer(bool const State)
+{
+	if (false == switchBuzzer(dsbBuzzer, State))
+		return;
+#ifdef _WIN32
+	// ustawienie bitu 16 na PoKeys
+	if (State)
+		Console::BitsSet(1 << 14);
+	else
+		Console::BitsClear(1 << 14);
+#endif
+}
 
 void TTrain::updateEtcsSounds()
 {

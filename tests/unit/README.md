@@ -20,6 +20,10 @@ what they found.
   report and fails the build; the game binary gets removed, so the next build links it again and
   reruns them. They also run when only the tests, a definition in `data/` or `run_tests.cmake`
   changed (Ninja and Makefile generators). `-DWITH_TESTS=OFF` builds the game without them.
+  They run in several processes at once, each taking a range of the tests (one process a core, and
+  three ranges a process; about 40 s on 12 threads instead of three minutes in one process). Set
+  `EU07_UNIT_TESTS_JOBS` in the environment for another number of processes at once; `1` runs all
+  of them in one process. The reports of the ranges are in `tests/unit/run_tests/` of the build.
 - **From the IDE**: run or debug the `eu07_unit_tests` target. CLion recognises doctest and lists the
   test cases, so a single one can be run or debugged from the gutter.
 - **By hand**: `ctest --test-dir <build dir> --build-config Release`, or the binary itself, which takes

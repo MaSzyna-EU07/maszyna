@@ -56,7 +56,7 @@ void step( circuit &Circuit, double const Dt, std::string &Trace ) {
 
 source feed( int const Node, double const Voltage, double const Internal, bool const Recuperation ) {
     source item;
-    item.name = "S" + std::to_string( Node );
+    item.name = std::format( "S{}", Node );
     item.node = Node;
     item.voltage = Voltage;
     item.internal = Internal;

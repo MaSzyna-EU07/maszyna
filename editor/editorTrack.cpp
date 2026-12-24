@@ -22,7 +22,6 @@ http:
 #include "world/Event.h"
 #include "world/MemCell.h"
 #include "rendering/renderer.h"
-#include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
@@ -1112,7 +1111,7 @@ editor_track::snap_target editor_track::find_free_end(TTrack const *Self, int co
 	return found.empty() ? snap_target{} : found.front();
 }
 
-std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude)
+std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::span<TTrack const *const> const Exclude)
 {
 	std::vector<snap_target> result;
 	auto const excluded = [&](TTrack const *Other) { return std::ranges::find(Exclude, Other) != Exclude.end(); };

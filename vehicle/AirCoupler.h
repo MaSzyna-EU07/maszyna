@@ -69,6 +69,16 @@ public:
             TurnOn();
         }
     };
+    // a lamp lit: dimmed with its xOn model, or with the plain On one when that is missing
+    inline void TurnOnDimmed( bool const Dimmed )
+    {
+        if( Dimmed ) {
+            TurnxOnWithOnAsFallback();
+        }
+        else {
+            TurnOn();
+        }
+    };
     // if the xOn model is missing, activate plain Off instead
     inline void TurnxOnWithOffAsFallback()
     {

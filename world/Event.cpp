@@ -241,6 +241,14 @@ basic_event::deserialize( cParser &Input, scene::scratch_data &Scratchpad ) {
 }
 
 void
+basic_event::collect_names( std::vector<std::string> &Names ) const {
+
+    for( auto const &target : m_targets ) {
+        Names.push_back( std::get<std::string>( target ) );
+    }
+}
+
+void
 basic_event::deserialize_targets( std::string const &Input ) {
 
     cParser targetparser { Input };
@@ -421,6 +429,11 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
         if( token == "condition" ) {
             m_conditions.deserialize( Input, m_name );
             // NOTE: condition deserialization leaves preloaded next token
+        }
+        else {
+            // a word mistyped or one too many; without moving past it the load would never end
+            ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}", it's skipped)", m_name, token ) );
+            Input.getTokens();
         }
     }
 }
@@ -822,6 +835,15 @@ std::string
 copyvalues_event::type() const {
 
     return "copyvalues";
+}
+
+void
+copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
 }
 
 // deserialize() subclass details
@@ -1323,6 +1345,15 @@ texture_event::collect_references( references &References ) const {
     }
 }
 
+void
+multi_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &child : m_children ) {
+        Names.push_back( std::get<std::string>( child ) );
+    }
+}
+
 std::vector<std::string> multi_event::dump_children_names() const {
     std::vector<std::string> result;
     for (auto const &childevent : m_children) {
@@ -1501,6 +1532,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+void
+sound_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &sound : m_sounds ) {
+        Names.push_back( std::get<std::string>( sound ) );
+    }
+}
+
 // run() subclass details
 void
 sound_event::run_() {
@@ -1629,6 +1669,15 @@ texture_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
 
     Input.getTokens(); // preload next token
+}
+
+void
+texture_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
 }
 
 // run() subclass details
@@ -3179,7 +3228,7 @@ event_manager::export_as_text( std::ostream &Output ) const {
 
     Output << "// events\n";
     for( auto const *event : m_events ) {
-        if( event->group() == null_handle ) {
+        if( event->group() == null_handle && event->m_exportable ) {
             event->export_as_text( Output );
         }
     }

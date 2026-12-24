@@ -11,6 +11,7 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <charconv>
@@ -20,6 +21,8 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <format>
 #include <functional>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <unordered_set>
 
 #include "utilities/utilities.h"
@@ -1161,12 +1164,53 @@ bool WriteFileWhole(std::filesystem::path const &Path, std::string_view const Co
 			return false;
 		}
 	}
-	std::filesystem::rename(temporary, Path, error);
-	if (false == static_cast<bool>(error))
+	if (RenameHeld(temporary, Path, error))
 		return true;
 	std::error_code leftover;
 	std::filesystem::remove(temporary, leftover);
 	return false;
+}
+
+namespace
+{
+
+// the errors of a file held by another program, which lets it go after a moment: not a folder in the place of the file, which Windows
+// refuses with the same error
+bool heldError(std::error_code const &Error, std::filesystem::path const &To)
+{
+#ifdef _WIN32
+	if (Error.category() != std::system_category() || (Error.value() != ERROR_SHARING_VIOLATION && Error.value() != ERROR_LOCK_VIOLATION && Error.value() != ERROR_ACCESS_DENIED))
+		return false;
+	std::error_code ignored;
+	return false == std::filesystem::is_directory(To, ignored);
+#else
+	static_cast<void>(Error);
+	static_cast<void>(To);
+	return false;
+#endif
+}
+
+} // namespace
+
+bool RenameHeld(std::filesystem::path const &From, std::filesystem::path const &To, std::error_code &Error, RenameWait &Wait)
+{
+	constexpr std::chrono::milliseconds step{20};
+	std::filesystem::rename(From, To, Error);
+	while (Wait.left.count() > 0 && heldError(Error, To))
+	{
+		// the time slept, which on Windows is longer than asked for
+		auto const start{std::chrono::steady_clock::now()};
+		std::this_thread::sleep_for(std::min(step, Wait.left));
+		Wait.left -= std::min(Wait.left, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start));
+		std::filesystem::rename(From, To, Error);
+	}
+	return false == static_cast<bool>(Error);
+}
+
+bool RenameHeld(std::filesystem::path const &From, std::filesystem::path const &To, std::error_code &Error)
+{
+	RenameWait wait;
+	return RenameHeld(From, To, Error, wait);
 }
 
 std::size_t FilesInAnotherCase()

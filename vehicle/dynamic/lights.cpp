@@ -38,7 +38,6 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
@@ -221,6 +220,32 @@ int TDynamicObject::ActiveCab() const {
 
 int TDynamicObject::OccupiedCab() const {
     return physics->CabOccupied();
+}
+
+bool TDynamicObject::wiperMaskByCab() const {
+    return physics::Wipers::MaskByCab( static_cast<int>( dWiperPos.size() ), physics->wipers.config.cabWipers );
+}
+
+int TDynamicObject::WiperMaskCab() const {
+    if( false == wiperMaskByCab() ) {
+        return ActiveCab();
+    }
+    // the masks are those of the cab drawn, the one the crew is in: with CabWipers its wipers, whether it is driven from or not
+    auto const occupied { OccupiedCab() };
+    return ( occupied != 0 ) ? occupied : ActiveCab();
+}
+
+double TDynamicObject::WiperAngle( int const Wiper ) const {
+    return physics->wipers.Angle( Wiper );
+}
+
+std::array<int, 4> TDynamicObject::WiperMaskChannels( int const Cab ) const {
+    auto const count { static_cast<int>( dWiperPos.size() ) };
+    std::array<int, 4> channels {};
+    for( auto channel { 0 }; channel < 4; ++channel ) {
+        channels[ channel ] = physics::Wipers::MaskChannelWiper( channel, count, Cab, physics->wipers.config.cabWipers );
+    }
+    return channels;
 }
 
 float TDynamicObject::CompartmentLightIntensity() const {

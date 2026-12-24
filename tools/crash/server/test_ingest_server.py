@@ -151,6 +151,20 @@ class ServerTest(unittest.TestCase):
                     for index, crash in enumerate(str(uuid.uuid4()) for _ in range(2))]
         self.assertEqual(statuses, [201, 429], "five an hour from one address")
 
+    def test_uploads_are_limited_in_all(self) -> None:
+        self.service_config.behind_proxy = True
+        self.service_config.limits.total_per_hour = 2
+        statuses = [self.request("PUT", f"/v1/reports/{crash}", package(crash, install=f"install-{index}"),
+                                 headers={"X-Forwarded-For": f"192.0.2.{index}"})[0]
+                    for index, crash in enumerate(str(uuid.uuid4()) for _ in range(3))]
+        self.assertEqual(statuses, [201, 201, 429], "each from an address and an install of its own")
+
+    def test_a_nearly_full_disk_takes_no_reports(self) -> None:
+        self.service_config.limits.min_free_disk = 1 << 62
+        crash = str(uuid.uuid4())
+        self.assertEqual(self.request("PUT", f"/v1/reports/{crash}", package(crash))[0], 507)
+        self.assertEqual(list((self.root / "reports").rglob("*.zip")), [])
+
     def test_a_forwarded_address_counts_only_behind_a_declared_proxy(self) -> None:
         def upload(index: int, forwarded: str) -> int:
             crash = str(uuid.uuid4())
@@ -212,10 +226,11 @@ class ServerTest(unittest.TestCase):
     def test_a_short_id_stays_with_the_first_report_naming_it(self) -> None:
         first = str(uuid.uuid4())
         second = str(uuid.uuid4())
-        self.assertEqual(self.request("PUT", f"/v1/reports/{first}", package(first))[0], 201)
+        body = package(first)  # built once: the zip entries carry the time they were written
+        self.assertEqual(self.request("PUT", f"/v1/reports/{first}", body)[0], 201)
         self.assertEqual(self.request("PUT", f"/v1/reports/{second}", package(second))[0], 201)
         status, data = self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)
-        self.assertEqual((status, data), (200, package(first)))
+        self.assertEqual((status, data), (200, body))
         # the retention of the second report leaves the short id of the first
         note = next(path for path in (self.root / "reports").rglob("*.json") if path.stem == second)
         data = json.loads(note.read_text())

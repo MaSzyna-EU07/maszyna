@@ -9,9 +9,9 @@ from the data to migrate (such as the SVN working copy), so that the root of its
 packages go into scenery\source there, never into the data. For each scenario (each .scn of the root of the scenery
 folder, or those of -Scenario):
 
-1. eu07 --build-caches <scenario> writes the packages of its maps (and its caches, which are removed after the gate, so
+1. eu07 --build-caches <scenario> writes the packages of its maps in their binary form (and its caches, which are removed after the gate, so
    that only the packages take space);
-2. a run in --test mode of -TestSeconds from the files (world.source no, world.binary no);
+2. a run in --test mode of -TestSeconds from the files (world.source no, world.source.read no, world.binary no);
 3. the same run from the packages (world.source yes, world.binary.standalone yes);
 4. the gate: every package the build wrote is read in place of its includes in run 3, no package is out of date or
    refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte: those of the AI drivers
@@ -19,7 +19,7 @@ folder, or those of -Scenario):
    vehicle has none, so only the read of its packages is checked; the summary gives the number of logs compared.
 
 -Output gets summary.txt, one line per scenario (converted, or failed with the reason), the logs of every run under
-logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there. A package is named by the first file of its
+logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there, without the stored files no index of a scenario lists (eu07 -prune-stored-files). A package is named by the first file of its
 map and a tag of the include directives it stands for, so scenarios which include the same map with the same directives
 share it and those with others get their own. Should a later build still change the files of a package an earlier
 scenario read, summary.txt lists that scenario as written over, as its package may no longer stand for it.
@@ -119,7 +119,8 @@ function Get-LogLines([string] $Folder, [string] $Pattern) {
 
 # the gate of one scenario: the empty string when it passes, the reason otherwise
 function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $Folders, [ref] $Compared) {
-    $built = Invoke-Run (Join-Path $Logs 'build') @() "--build-caches $Name"
+    # the packages in their binary form, which goes into the SVN (world.binary.standalone)
+    $built = Invoke-Run (Join-Path $Logs 'build') @('world.binary.standalone yes') "--build-caches $Name"
     $written = @(Get-LogLines (Join-Path $Logs 'build') 'World source written: ') + @(Get-LogLines (Join-Path $Logs 'build') 'taken over from the package written before')
     $Packages.Value = $written.Count
     # the folders of the packages, and whether the build wrote any of their files
@@ -133,7 +134,7 @@ function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $F
     if ($built -ne 0) { return "the build of the packages ended with $built" }
     if ($written.Count -eq 0) { return 'no package was written' }
     $test = "--test -s $Name --test-timeout $TestSeconds"
-    $files = Invoke-Run (Join-Path $Logs 'files') @('world.source no', 'world.binary no') $test
+    $files = Invoke-Run (Join-Path $Logs 'files') @('world.source no', 'world.source.read no', 'world.binary no') $test
     if ($files -in 'timeout', 'memory') { return "the run from the files: $files" }
     $packed = Invoke-Run (Join-Path $Logs 'packages') @('world.source yes', 'world.binary.standalone yes', 'world.binary no') $test
     if ($packed -in 'timeout', 'memory') { return "the run from the packages: $packed" }
@@ -206,6 +207,12 @@ foreach ($name in $Scenario) {
     }
 }
 $source = Join-Path $scenery 'source'
+# the stored files no index of a scenario lists, which no scenario reads any more (a template or a catenary file a later build of a
+# scenario stopped reading); a load never removes one
+if (Test-Path $source) {
+    $pruned = Start-Process -FilePath $Exe -ArgumentList '-prune-stored-files scenery' -WorkingDirectory $Game -WindowStyle Hidden -PassThru -Wait
+    "pruned`tthe stored files no scenario reads`texit code $($pruned.ExitCode)" | Out-File -Append -Encoding utf8 $summary
+}
 # moved rather than copied, as it may take gigabytes; on the same drive that is a rename
 if (Test-Path $source) { Move-Item $source (Join-Path $Output 'source') }
 $changed = @(Get-ChildItem -LiteralPath $data -Recurse -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue |

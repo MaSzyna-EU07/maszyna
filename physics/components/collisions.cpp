@@ -124,7 +124,7 @@ namespace
 {
 
 // the force of a hit by the legacy rule, and the models it is taken in
-struct legacy_hit
+struct LegacyHit
 {
 	double force; // [N]
 	bool physical; // the physical model of the couplers
@@ -133,7 +133,7 @@ struct legacy_hit
 
 // the damage of a hit by the legacy rule: the coupler smashed by chance, the vehicles derailed by the difference of their
 // velocities weighed by their masses, or the road vehicles made wrecks
-void legacy_hit_damage(physics::Vehicle &Vehicle, VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd, legacy_hit const &Hit)
+void legacyHitDamage(physics::Vehicle &Vehicle, VehicleEnd const End, physics::Vehicle &Other, VehicleEnd const OtherEnd, LegacyHit const &Hit)
 {
 	auto const &thiscoupler{Vehicle.Couplers[End]};
 	// the physical model breaks the coupling and crushes the buffers by the force of the hit (coupler_stop_hit())
@@ -246,7 +246,7 @@ void physics::Vehicle::CollisionDetect(VehicleEnd const End, double const dt)
 	// the new model crushes the ends and derails the vehicles by the crush, see crush_hit()
 	if (Global.crash_damage && false == crushing)
 	{
-		legacy_hit_damage(*this, End, *othervehicle, otherend, {CCF, physical, roads});
+		legacyHitDamage(*this, End, *othervehicle, otherend, {CCF, physical, roads});
 	}
 
 	// adjust velocity and acceleration of affected vehicles. the physical model changes the velocities alone: the

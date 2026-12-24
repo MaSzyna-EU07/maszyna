@@ -14,6 +14,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "scene/scenenode.h"
 
+namespace launcher_words {
+struct Definition;
+}
+
 // radio-transmitted event launch messages
 enum radio_message {
     call3 = -3,
@@ -55,6 +59,10 @@ public:
 
 private:
 // methods
+    // Load() details: the condition of the definition, each of its values, and the time the launcher goes by
+    void load_condition( launcher_words::Definition const &Definition );
+    double load_condition_value( std::string const &Word, int const Flag );
+    void set_activation_time();
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream

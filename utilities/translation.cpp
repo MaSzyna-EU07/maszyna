@@ -475,6 +475,10 @@ std::string locale::label_cab_control(std::string const &Label)
 	    { "wiper4_sw:", STRN("wiper switch") },
 	    { "wiper4cutoff_sw:", STRN("wiper cut-off valve") },
 	    { "wiper4drive:", STRN("wiper drive handle") },
+	    { "wiper1reducer:", STRN("wiper air reducer") },
+	    { "wiper2reducer:", STRN("wiper air reducer") },
+	    { "wiper3reducer:", STRN("wiper air reducer") },
+	    { "wiper4reducer:", STRN("wiper air reducer") },
 	};
 
 	auto const it = cabcontrols_labels.find( Label );

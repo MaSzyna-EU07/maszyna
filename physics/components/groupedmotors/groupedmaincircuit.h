@@ -53,6 +53,7 @@ class GroupedMainCircuit : public DieselElectricMainCircuit
 	bool IsIdleForced() const override { return grouped().IsIdleForced(); }
 	bool IsEngineHeldIdling() const override { return grouped().IsEngineHeldIdling(); }
 	bool IsOvercurrentTripped() const override { return grouped().groups.IsAnyTripped(); }
+	double OvercurrentThreshold() const override { return grouped().groups.config.overcurrent; }
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 
 	// the numbers of a snapshot the models write alike, after those of their own: the emergency contactor and the voltage

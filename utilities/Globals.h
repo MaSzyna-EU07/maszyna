@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "vehicle/Camera.h"
-#include "utilities/Float3d.h"
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
@@ -22,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #ifdef WITH_UART
-#include "utilities/uart.h"
+#include "utilities/uartconfig.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -32,6 +31,17 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a viewport besides the main one (extra_viewports), named by the renderers
+struct extraviewport_config {
+	std::string monitor;
+
+	int width;
+	int height;
+	float draw_range;
+
+    viewport_proj_config projection;
 };
 
 struct global_settings {
@@ -100,6 +110,8 @@ struct global_settings {
 	std::string SceneryFile;
     std::string local_start_vehicle{ "EU07-424" };
     std::string editor_enter_vehicle; // vehicle placed in the editor, to be entered when the driving goes on
+    // eu07 -model: the file of the model shown alone in the editor, whole, with / between the folders
+    std::string model_view;
     bool editor_session{ false }; // scenery was opened for editing (-edit): loader keeps track of scenery layers and hands over to the editor
     bool editor_open{ false }; // the editor is in use: the time of the simulation stands still, the lamps of the models go by the frames drawn
     // integration test mode (--test, eu07/maszyna#541); the limits can be set in the scenery's config block (test.*)
@@ -190,6 +202,18 @@ struct global_settings {
     // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
     // includes are read from their files, as always
     bool world_source{ false };
+    // world.source.read: without world.source, a scenario one of whose include directives opens a file with a package of the source it can
+    // read (scenery/source/, world_source::IncludesPackages()) is read as with world.source: its maps from the packages which stand for
+    // its text and are current, or whose map files aren't there (stage E3, as with world.binary.standalone), and a file it reads as a file
+    // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
+    // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
+    bool world_source_read{ true };
+    // world.prefab.records: a template read from its definition in the store of the prefabs (a package of version 6 or newer) is made
+    // into records with the slots of its parameters once, and each instance of it is put together of them with its values, the
+    // parameters declared by an edited definition (its names, types and values for none) taken into account
+    // (world/worldsourceprefabrecords.h); the objects are the same as of the text. on by default; off: the parser puts the values
+    // into the text of the template, as before, and the values for none of an edited definition aren't used
+    bool world_prefab_records{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -272,6 +296,9 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // road vehicles the AI drives with nobody in them go by a light model instead of the forces of the train model, see
+    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible(). off by default
+    bool physics_roadsimple{ false };
     bool physics_parallelupdate{ false }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
     // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
@@ -519,7 +546,7 @@ struct global_settings {
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
     int iPoKeysPWM[ 7 ] = { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
-    uart_input::conf_t uart_conf;
+    uart_config uart_conf;
     std::map<std::string, bool *> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
@@ -763,6 +790,10 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
     // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
     bool gfx_grass_light = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as the ground under them (gfx.grass.light off) are shaded by the sward, the
+    // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
+    // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
+    bool gfx_grass_shade = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -840,8 +871,8 @@ struct global_settings {
     // (vulkan) the passes leave checkpoints where the gpu has them (VK_NV_device_diagnostic_checkpoints): the report of a lost device
     // in the log tells the pass the gpu got to
     bool gfx_vulkan_checkpoints { true };
+    // a vr headset, through openxr: on for one run with the argument -vr
     bool vr = false;
-    std::string vr_backend;
 
     float gfx_distance_factor_max { 3.f };
     float gfx_shadow_angle_min { -0.2f };
@@ -959,6 +990,9 @@ struct global_settings {
     // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
+    // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
+    // (gfx::water_surroundings), which don't draw the fog yet; no: no map
+    bool gfx_water_fog { false };
     // the occlusion of the sky and of the sun by the scenery around the camera (opengl 4.6 and vulkan, gfx::sky_occlusion, the track T):
     // tunnels, the ground under bridges and roofs, cuttings and the foot of slopes are dark by their geometry, worked out in the
     // background from the scenery seen from above. 0 off (nothing is occluded), 1 low (256 m around the camera, texels of 1 m),
@@ -1103,15 +1137,6 @@ struct global_settings {
 	std::string exec_on_exit;
     std::string prepend_scn;
 
-	struct extraviewport_config {
-		std::string monitor;
-
-		int width;
-		int height;
-		float draw_range;
-
-        viewport_proj_config projection;
-	};
 	std::vector<extraviewport_config> extra_viewports;
 
 	struct pythonviewport_config {

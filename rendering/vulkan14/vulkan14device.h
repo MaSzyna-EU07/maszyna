@@ -46,7 +46,8 @@ class device
 
 	// picks the gpu. Surface: the window to show images in, null before there's one (the presentation is then asked of
 	// glfw). Verbose: every gpu and why it can't be used goes to the log. false: no usable gpu, Reason tells why
-	bool select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason);
+	// Required: the only gpu which will do (the one of the vr headset), null: any
+	bool select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason, VkPhysicalDevice Required = VK_NULL_HANDLE);
 	// makes the VkDevice of the gpu picked by select()
 	// Wanted: the extensions a library asks for (dlss), taken where the device has them, with the features of vulkan 1.2 it uses
 	bool create(instance const &Instance, std::string &Reason, std::vector<std::string> const &Wanted = {});

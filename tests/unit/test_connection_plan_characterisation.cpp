@@ -159,7 +159,8 @@ std::string const kC{"Rz 49E1-190-1:9"};
 // crossovers, double crossovers and scissors over one spacing, with equal and unequal switches, both ways along the track
 void spacing_cases(cases_list &List, int const Spacing10, std::string const &A, std::string const &B)
 {
-	for (auto const type : {kind::crossover, kind::double_crossover, kind::scissors})
+	using enum kind;
+	for (auto const type : {crossover, double_crossover, scissors})
 		for (int mixed = 0; mixed < 2; ++mixed)
 			for (int forward : {1, -1})
 				List.emplace_back(std::format("{} {} {} {}", connection::word(type), Spacing10, mixed, forward),
