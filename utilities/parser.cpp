@@ -179,7 +179,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		// a file of the data of a model opened by itself (eu07 -model) is read from there before the game's own
 		auto const own{model_view::InOwnData(Path + Stream)};
 		std::filesystem::path const name{own.empty() ? Path + Stream : own};
-		// read before in the loading of a test run (load_cache)
+		// read before in the loading of the scenery (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{
 			mBuffer = *kept;
@@ -194,7 +194,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		if (false == mFailBit && load_cache::enabled())
 		{
-			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
+			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
 			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
 		}
 		}
