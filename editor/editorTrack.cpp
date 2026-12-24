@@ -1367,6 +1367,23 @@ void editor_track::damage(TTrack &Track, int const Damage)
 		Track.iAction &= ~0x80;
 }
 
+namespace
+{
+
+// takes the track off the ends of both paths of the switch
+void detachFrom(TSwitchExtension &Extension, TTrack const *Track)
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		if (Extension.pPrevs[i] == Track)
+			Extension.pPrevs[i] = nullptr;
+		if (Extension.pNexts[i] == Track)
+			Extension.pNexts[i] = nullptr;
+	}
+}
+
+} // namespace
+
 void editor_track::disconnect(TTrack &Track)
 {
 	for (auto *neighbour : neighbours(Track))
@@ -1374,13 +1391,7 @@ void editor_track::disconnect(TTrack &Track)
 		if (has_switch_paths(*neighbour))
 		{
 			auto &extension{*neighbour->SwitchExtension};
-			for (int i = 0; i < 2; ++i)
-			{
-				if (extension.pPrevs[i] == &Track)
-					extension.pPrevs[i] = nullptr;
-				if (extension.pNexts[i] == &Track)
-					extension.pNexts[i] = nullptr;
-			}
+			detachFrom(extension, &Track);
 			bind_switch_path(*neighbour, extension.CurrentIndex);
 		}
 		else
@@ -1425,25 +1436,54 @@ void editor_track::join(TTrack &Track)
 		break;
 	}
 	case tt_Switch:
-	{
-		for (int i = 0; i < 2; ++i)
-		{
-			auto const &segment{Track.SwitchExtension->Segments[i]};
-			for (auto const &point : {segment->FastGetPoint_0(), segment->FastGetPoint_1()})
-			{
-				std::tie(other, endpointid) = simulation::Region->find_path(point, &Track);
-				if (other != nullptr && other->eType == tt_Normal)
-					join(*other);
-			}
-		}
-		// and a switch right after another one
-		Track.join_switches();
+		joinSwitch(Track);
 		break;
-	}
 	default:
 		break;
 	}
 }
+
+// the regular paths ending at the ends of the paths of the switch joined to it
+void editor_track::joinSwitch(TTrack &Switch)
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		auto const &segment{Switch.SwitchExtension->Segments[i]};
+		for (auto const &point : {segment->FastGetPoint_0(), segment->FastGetPoint_1()})
+		{
+			auto *other{std::get<0>(simulation::Region->find_path(point, &Switch))};
+			if (other != nullptr && other->eType == tt_Normal)
+				join(*other);
+		}
+	}
+	// and a switch right after another one
+	Switch.join_switches();
+}
+
+namespace
+{
+
+// connects the start or the end of the track to the end given of the other one: 0 its start, 1 its end, 2 and 3 those of the
+// second path of a switch
+void connectEnd(TTrack &Track, bool const Prevside, TTrack *Other, int const End)
+{
+	if (End % 2 != 0)
+	{
+		if (Prevside)
+			Track.ConnectPrevNext(Other, End);
+		else
+			Track.ConnectNextNext(Other, End);
+	}
+	else
+	{
+		if (Prevside)
+			Track.ConnectPrevPrev(Other, End);
+		else
+			Track.ConnectNextPrev(Other, End);
+	}
+}
+
+} // namespace
 
 void editor_track::connect(TTrack &Track, bool const Prevside, TTrack *Other, int const Endpointid)
 {
@@ -1453,16 +1493,8 @@ void editor_track::connect(TTrack &Track, bool const Prevside, TTrack *Other, in
 	switch (Endpointid)
 	{
 	case 0:
-		if (Prevside)
-			Track.ConnectPrevPrev(Other, 0);
-		else
-			Track.ConnectNextPrev(Other, 0);
-		break;
 	case 1:
-		if (Prevside)
-			Track.ConnectPrevNext(Other, 1);
-		else
-			Track.ConnectNextNext(Other, 1);
+		connectEnd(Track, Prevside, Other, Endpointid);
 		break;
 	case 2:
 	case 3:
@@ -1472,22 +1504,8 @@ void editor_track::connect(TTrack &Track, bool const Prevside, TTrack *Other, in
 		if (false == has_switch_paths(*Other))
 			break;
 		auto const path{(Endpointid - 2) / 2};
-		auto const atend{((Endpointid - 2) % 2) != 0};
 		bind_switch_path(*Other, path);
-		if (Prevside)
-		{
-			if (atend)
-				Track.ConnectPrevNext(Other, path ? 3 : 1);
-			else
-				Track.ConnectPrevPrev(Other, path ? 2 : 0);
-		}
-		else
-		{
-			if (atend)
-				Track.ConnectNextNext(Other, path ? 3 : 1);
-			else
-				Track.ConnectNextPrev(Other, path ? 2 : 0);
-		}
+		connectEnd(Track, Prevside, Other, Endpointid - 2);
 		store_switch_path(*Other, path);
 		bind_switch_path(*Other, Other->SwitchExtension->CurrentIndex);
 		break;
@@ -1534,6 +1552,64 @@ void editor_track::store_switch_path(TTrack &Switch, int const Path)
 	}
 }
 
+namespace
+{
+
+bool isRegular(TTrack const &Track)
+{
+	return Track.eType == tt_Normal && editor_track::is_supported(Track);
+}
+
+// whether a run of tracks can go on through the track along the main track of a switch
+bool isPassable(TTrack const &Track)
+{
+	return Track.eType == tt_Switch && has_switch_paths(Track) && editor_track::is_supported(Track);
+}
+
+// takes the switch met after the previous track into the chain; the track behind it, none where the chain can't go on through it
+TTrack *chainThrough(TTrack *Switch, TTrack const *Previous, editor_track::chain &Chain)
+{
+	// only along the main track, the way in decides the way out
+	auto const &extension{*Switch->SwitchExtension};
+	bool const atstart{extension.pPrevs[0] == Previous};
+	if (atstart == (extension.pNexts[0] == Previous))
+		return nullptr;
+	Chain.switches.emplace_back(Switch, atstart, Chain.tracks.size());
+	return atstart ? extension.pNexts[0] : extension.pPrevs[0];
+}
+
+// walks from the first track out through its end or its start; false when the last one isn't met on the way
+bool walkChain(TTrack *From, TTrack const *To, bool const Throughend, bool const Switches, editor_track::chain &Chain)
+{
+	Chain.tracks = {From};
+	Chain.forward = {Throughend};
+	Chain.switches.clear();
+	TTrack const *previous{From};
+	TTrack *current{Throughend ? From->trNext : From->trPrev};
+	while (current != nullptr && current != From && Chain.tracks.size() + Chain.switches.size() < 10000)
+	{
+		if (Switches && isPassable(*current))
+		{
+			auto *beyond{chainThrough(current, previous, Chain)};
+			previous = current;
+			current = beyond;
+			continue;
+		}
+		if (false == isRegular(*current))
+			return false;
+		auto const entersatstart{current->trPrev == previous};
+		Chain.tracks.push_back(current);
+		Chain.forward.push_back(entersatstart);
+		if (current == To)
+			return true;
+		previous = current;
+		current = entersatstart ? current->trNext : current->trPrev;
+	}
+	return false;
+}
+
+} // namespace
+
 bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches)
 {
 	Chain = {};
@@ -1542,8 +1618,7 @@ bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std:
 		Error = "Select the first and the last path of the fragment";
 		return false;
 	}
-	auto const regular = [](TTrack const *Track) { return Track->eType == tt_Normal && is_supported(*Track); };
-	if (false == regular(From) || false == regular(To))
+	if (false == isRegular(*From) || false == isRegular(*To))
 	{
 		Error = "The fragment has to consist of regular paths, without switches";
 		return false;
@@ -1551,52 +1626,11 @@ bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std:
 
 	Chain.tracks = {From};
 	Chain.forward = {true};
-	if (From != To)
+	if (From != To && false == walkChain(From, To, true, Switches, Chain) && false == walkChain(From, To, false, Switches, Chain))
 	{
-		bool found{false};
-		for (auto const throughend : {true, false})
-		{
-			Chain.tracks = {From};
-			Chain.forward = {throughend};
-			Chain.switches.clear();
-			TTrack const *previous{From};
-			TTrack *current{throughend ? From->trNext : From->trPrev};
-			while (current != nullptr && current != From && Chain.tracks.size() + Chain.switches.size() < 10000)
-			{
-				if (Switches && current->eType == tt_Switch && has_switch_paths(*current) && is_supported(*current))
-				{
-					// only along the main track, the way in decides the way out
-					auto const &extension{*current->SwitchExtension};
-					bool const atstart{extension.pPrevs[0] == previous};
-					if (atstart == (extension.pNexts[0] == previous))
-						break;
-					Chain.switches.emplace_back(current, atstart, Chain.tracks.size());
-					previous = current;
-					current = atstart ? extension.pNexts[0] : extension.pPrevs[0];
-					continue;
-				}
-				if (false == regular(current))
-					break;
-				auto const entersatstart{current->trPrev == previous};
-				Chain.tracks.push_back(current);
-				Chain.forward.push_back(entersatstart);
-				if (current == To)
-				{
-					found = true;
-					break;
-				}
-				previous = current;
-				current = entersatstart ? current->trNext : current->trPrev;
-			}
-			if (found)
-				break;
-		}
-		if (false == found)
-		{
-			Chain = {};
-			Error = Switches ? "The selected paths aren't connected along the main tracks of the switches" : "The selected paths aren't connected by a chain of regular paths (switches end the chain)";
-			return false;
-		}
+		Chain = {};
+		Error = Switches ? "The selected paths aren't connected along the main tracks of the switches" : "The selected paths aren't connected by a chain of regular paths (switches end the chain)";
+		return false;
 	}
 	for (auto const &passage : Chain.switches)
 	{
