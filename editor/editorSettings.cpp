@@ -357,6 +357,8 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 		file = Value;
 		std::ranges::replace(file, '|', ' ');
 	}
+	else if (Key == "catenary_muted")
+		m_catenary_muted.insert(Value);
 	else if (Key == "wms_layer")
 	{
 		if (auto const layer{readLayer(Value)})
@@ -443,6 +445,8 @@ void editorSettings::writeSceneries(std::ostream &Stream) const
 		std::ranges::replace(file, ' ', '|');
 		Stream << entry.first << " " << file << "\n";
 	}
+	for (auto const &rule : m_catenary_muted)
+		Stream << "catenary_muted " << rule << "\n";
 }
 
 bool editorSettings::save() const

@@ -791,6 +791,25 @@ existing data.
   nothing but the time of the frame.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
+- **Fixed: the steel ropes of the new catenary didn't age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
+  the cantilevers and the guys take one of four looks (new, used, old, extreme) by the texture of the fittings of their anchor or
+  suspension; they were always drawn as new galvanised steel. Notices: everyone, in sceneries with the new catenary and used or
+  old fittings. Needs: nothing.
+- **Fixed: disconnectors, connections and arrester leads of the new catenary were missing after a load** (#1050) until their span was
+  changed in the editor; they stand from the start now. The thimble of a pull-off rope lies flat at the pole and at the insulator.
+  Notices: everyone, in sceneries with the new catenary. Needs: nothing.
+- **The messenger goes straight past the pole of a holder standing beside it** (#1050): where another cantilever listed in the
+  chain next to it holds the messenger (a messenger only cantilever between spread pull-offs, or one named by `messenger_from`),
+  the messenger goes straight from that holder to its next point rather than bending at each cantilever, and the contact wires go
+  straight between the cantilevers holding them. Notices: everyone, in sceneries with such cantilevers. Needs: nothing.
+- **The group earthing goes through the tension overlaps found from the points of the wire** (#1050), at both ends of a chain,
+  rather than from the spans at its very ends: the poles of two chains overlapping get into one section more often, and its wire
+  can be drawn where it was missing. Notices: everyone, in sceneries with group earthing. Needs: nothing.
+- **`gfx.catenary.far_supports`** (#1050, new, `no` by default): with `yes` the poles, gantries and beams of the new catenary
+  whose models have phases of detail (`_LOD<n>`) change them twice as far, and the last one is seen to 2000 m rather than 500 m.
+  Read as the scenery loads. Models without phases keep their range.
+- **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
+  entry; no existing scenery has any.
 - **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
@@ -811,9 +830,22 @@ existing data.
   Ctrl+Shift+A; ~ (orthophoto) is F8 and F8 (wireframe) is Ctrl+Shift+O; Ctrl+~ is Ctrl+Shift+~, Ctrl+M (minimap) is
   F12, Ctrl+Space (unpin the docks) is Ctrl+Shift+Space, Ctrl+G / Ctrl+Shift+G (group / ungroup) are Ctrl+Shift+G /
   Ctrl+Shift+U. In the Catenary field of work C (continue the chain) is Ctrl+Shift+C, X (swap the cantilevers) is
-  Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
+  Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. Since #1050 the letters, digits and End pressed alone run their
+  commands again, in every field of work (see below). AltGr with a letter no longer acts as Ctrl with it. Notices:
   everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
   Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A letter, a digit or End pressed alone runs its command again** (#1050), in every field of work: the one of its
+  Ctrl+Shift key, except that O is the top view and V the speed of the tracks, as before #829, and A and S alone do nothing.
+  The Ctrl+Shift keys work as well. Notices: everyone who uses the editor. Needs: nothing.
+- **Splitting a track (K) keeps its heights** (#1050): the point of the split took the height of the ground and the ballast, a
+  break of the grade; that is an entry of the menu of the track now ("Split here, a break of the grade"). Notices: authors
+  laying tracks; nothing already in a scenery changes. Needs: nothing.
+- **The catenary editor writes entries the current release can't read** (#1050), only where their features are used: in a
+  suspension `number`, `sign2`, `foundation_lift`; in an anchor `file`, `shift`, `number`, `foundation_lift`, `safety`; in a
+  gantry `reversed`, `number`, the beam `none`. The release logs an error for them. A catenary saved without these features is
+  read by it as before. Notices: authors who give such a scenery to players of the release. Needs: the next release.
+- **Renaming a chain, a disconnector, a substation, or the poles after their chain clears the undo and the redo of the
+  catenary** (#1050): their steps have the old names. Notices: authors of catenary. Needs: nothing.
 - **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
   (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
   simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
