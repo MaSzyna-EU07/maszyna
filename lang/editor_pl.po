@@ -32141,7 +32141,7 @@ msgstr "Wysokość liny środkowej"
 
 msgctxt "eu07-package"
 msgid "Overrides"
-msgstr "Zamienniki"
+msgstr "Wyjątki"
 
 msgctxt "eu07-package"
 msgid "Pole"
