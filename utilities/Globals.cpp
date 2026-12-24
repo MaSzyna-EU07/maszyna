@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vao.h"
 
+#include <format>
+
 void global_settings::LoadIniFile(std::string asFileName)
 {
 	// initialize season data in case the main config file doesn't
@@ -1461,7 +1463,7 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         Parser >> pwm_out >> pwm_no;
 
         if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
-            ErrorLog("Bad config: pwm " + std::to_string(pwm_out) + " " + std::to_string(pwm_no) + " passed over, both numbers go from 0 to " + std::to_string(std::size(iPoKeysPWM) - 1));
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
         return true;
     }
 
