@@ -867,6 +867,9 @@ existing data.
   Read as the scenery loads. Models without phases keep their range.
 - **`gfx.catenary.pole_numbers`** (#1050, new, `yes` by default): the number plates of the supports with a `number` in their
   entry; no existing scenery has any.
+- **A texture used with other traits (`name:st`) is a texture of its own** (eu07/maszyna#605). Whoever asked for it first
+  decided for all how its edges are treated. A file used both ways is now loaded twice. Notices: data makers whose
+  texture is used with traits in one place and without them in another. Needs: nothing.
 - **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
   pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
   grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
