@@ -186,6 +186,11 @@ existing data.
   tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
+- **Passengers get off at the last stop they can use, not at a technical one after it** (eu07/maszyna#600). With a
+  timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
+  technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
+  and the group which gets on is the larger one of the start of a run. Points passed without a stop between these
+  don't count. Notices: scenarios whose train goes on to a siding or a depot by its timetable. Needs: nothing.
 
 ## Cab controls
 
