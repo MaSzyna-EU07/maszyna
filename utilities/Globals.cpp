@@ -1183,6 +1183,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_binary_standalone, 1, false);
         return true;
     }
+    if (token == "world.prefab.records")
+    {
+        ParseOne(Parser, world_prefab_records, 1, false);
+        return true;
+    }
     if (token == "world.terrain")
     {
         ParseOne(Parser, world_terrain, 1, false);
@@ -3435,6 +3440,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
+    export_as_text( Output, "world.prefab.records", world_prefab_records );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
