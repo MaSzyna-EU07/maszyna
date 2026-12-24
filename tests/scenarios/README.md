@@ -850,6 +850,10 @@ is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h 
 Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
 after the stop and before the next leg.
 
+`eu07_td_push_shp_magnet` (fragment `td_shp_magnet.scn`, eu07/maszyna#592): an EU07 pushes three coaches over an SHP magnet
+on the open line, no signal in sight. The cab signal has to come on as the locomotive gets to the magnet, after 283 m; before,
+it did as the first coach got there, after 206 m.
+
 `eu07_td_reinspect_brakes_after_coupling` (fragment `td_reinspect_brakes.scn`, eu07/maszyna#350 and #282) is about the
 wagon inspector of the AI (`TController::AutoRewident()`) on a train formed by coupling. An EU07 stands cold on the line
 from Stacja1 (`koniec`) and a cut stands 45 m ahead of it, braked, with nobody in it: 16 coaches with P alone (BDhpumn)
@@ -1095,6 +1099,8 @@ the row instead, logged by builds from this branch on.
 - `distance` `min`, `max`: total distance travelled. The physicslog has no position, so the
   distance comes from integrating the vehicle speed (the wheel speed would count the slip of the
   wheels as way); on td.scn every vehicle's first stop after Stacja1 came out at 1400 m (+-4), and the red signal stop at 140 m.
+- `security_light` `min_distance` `max_distance` `after`: the light of the security system comes on first between the two
+  distances run, e.g. over an SHP magnet; not counting the first `after` metres (default 20), where the system tests itself.
 - `slips` `within`: the lead vehicle's wheels slip or lock at some point (within `within`
   seconds if given), so a slippery rail case does what it's meant to.
 - `slip_clears` `moving_speed`, `stop_speed`, `within` (*vehicle speed*): once stopped after
