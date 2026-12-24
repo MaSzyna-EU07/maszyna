@@ -1,0 +1,24 @@
+{
+  "description": "eu07/maszyna#588: a car on a road of its own on td.scn runs at 40 km/h to a signal at stop 38 m past crossroads, read by an event of the road before them: crosses them and stops at the signal, 230 m on. The distance used to be counted to the crossroads only and the car stopped 50 m short, before them.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road_signal_beyond_crossroads.scn",
+  "vars": {
+    "car": "road\\golf none golf"
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 80,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 10,
+      "min_distance": 215,
+      "max_distance": 233
+    }
+  ]
+}

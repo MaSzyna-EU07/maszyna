@@ -829,6 +829,10 @@ set off by event launchers, at an hour or with a delay; `vars.trainsets` are the
 A vehicle with a user in it is left alone by the command, which the test mode can't show: nobody
 sits in a vehicle there.
 
+`golf_td_signal_beyond_crossroads` (fragment `td_road_signal_beyond_crossroads.scn`, eu07/maszyna#588): a Golf runs to a signal
+at stop 38 m past crossroads, read by an event of the road before them. It has to stop at the signal; it used to stop before
+the crossroads, 50 m short.
+
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
 prepared for hauling, the parameter `H` after its own coupling (`0.H`: the pullee mode of
