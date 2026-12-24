@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldtiles.h"
 
 namespace world_source {
@@ -1364,6 +1365,15 @@ std::string readPackageFields(std::string_view const Bytes, package_lines &Lines
 		stamp.content = fields.U64();
 		Lines.stamps.push_back(stamp);
 	}
+	// of version 7: the text it stands for as the records of its include directives, after the fields of version 5
+	if (fileVersion >= world_source_binary::record_version && false == fields.Done() && false == fields.Failed()) {
+		std::vector<world_source_record::Record> includes;
+		for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+			if (auto const failure{world_source_record::Read(fields, includes.emplace_back())}; false == failure.empty())
+				return failure;
+		}
+		Lines.standsFor = world_source_scenario::IncludesText(includes);
+	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
@@ -1618,7 +1628,7 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		world_source_record::Record record;
 		if (kind != world_source_record::record_piece)
 			return "its fields are broken";
-		if (auto failure{world_source_record::Read(reader, record)}; false == failure.empty())
+		if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
 			return failure;
 		content += world_source_record::Statement(record);
 	}
@@ -1689,8 +1699,9 @@ bool ReadBytes(std::string const &path, std::string &bytes) {
 
 namespace {
 
-// the parts of a stored scenario: a text, or the folder of a package whose text goes there
-enum class stored_part : std::uint8_t { text, package };
+// the parts of a stored scenario: a text, the folder of a package whose text goes there, or a record of a statement (version 7) with the
+// line ends inside its statement as it was written
+enum class stored_part : std::uint8_t { text, package, record };
 
 // a place where the scenario has the text a package stands for: where, how long, and which of the runs
 struct placed_run {
@@ -1731,6 +1742,26 @@ std::string stored_file_text(std::string_view const Fields, std::uint32_t const 
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
+// the statement of a record part of a stored scenario: its record and the line ends inside its statement; none where it can't be read
+std::optional<std::string> storedRecord(std::string_view const Fields) {
+	world_source_binary::FieldReader reader{Fields};
+	world_source_record::Record record;
+	if (auto const failure{read_statement_record(reader, record)}; false == failure.empty()) {
+		ErrorLog(std::format("Bad world source: {}", failure));
+		return std::nullopt;
+	}
+	std::vector<std::uint32_t> lineEnds;
+	for (auto count{reader.U32()}; count > 0 && false == reader.Failed(); --count)
+		lineEnds.push_back(reader.U32());
+	if (false == reader.Done())
+		return std::nullopt;
+	if (false == world_source_record::LineEndsFit(lineEnds)) {
+		ErrorLog("Bad world source: the line ends of a record aren't in their order");
+		return std::nullopt;
+	}
+	return world_source_record::Statement(record, lineEnds);
+}
+
 // the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
 // sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
 // the package stands for
@@ -1751,6 +1782,13 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, value, {});
 			continue;
 		}
+		if (kind == stored_part::record) {
+			auto statement{storedRecord(value)};
+			if (false == statement.has_value())
+				return "a record of it can't be read";
+			Part(kind, *statement, {});
+			continue;
+		}
 		if (package header; kind == stored_part::package && read_header(folder + std::string{value}, header)) {
 			Part(kind, value, LfLineEnds(header.stands_for));
 			continue;
@@ -1763,7 +1801,7 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 // the text of a stored scenario (Path: its stored file on the disk), the runs put back from the packages
 std::string stored_scenario_text(std::string const &Path, std::string_view const Fields, std::string &Content) {
 	return stored_scenario_parts(Path, Fields, [&Content](stored_part const Kind, std::string_view const Value, std::string const &Standsfor) {
-		Content.append(Kind == stored_part::text ? Value : std::string_view{Standsfor});
+		Content.append(Kind == stored_part::package ? std::string_view{Standsfor} : Value);
 	});
 }
 
@@ -1775,26 +1813,69 @@ bool on_disk(std::string const &File, disk_path const &OnDisk) {
 
 } // namespace
 
-std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts) {
+namespace {
+
+// the parts of a stored scenario: its texts and the folders of its packages; where the writes make records (world_source_record::Making()),
+// the statements of the texts of the types of records as records, the rest of them as texts
+struct scenario_parts {
+	world_source_binary::FieldWriter fields;
+	std::uint64_t count{0};
+	// the statements of the types of records made records, and whether any was; the scenario, for the notes of the census
+	bool making{false};
+	std::string_view file;
+	bool records{false};
+
+	void Add(stored_part const kind, std::string_view const value) {
+		fields.U8(static_cast<std::uint8_t>(kind));
+		fields.Text(value);
+		++count;
+	}
+	void AddText(std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start) {
+		if (false == making) {
+			Add(stored_part::text, text);
+			return;
+		}
+		for (auto const &piece : world_source_record::RecordPieces(text, file, end, start)) {
+			if (false == piece.record.has_value()) {
+				Add(stored_part::text, piece.text);
+				continue;
+			}
+			world_source_binary::FieldWriter record;
+			world_source_record::Write(record, *piece.record);
+			record.U32(static_cast<std::uint32_t>(piece.lineEnds.size()));
+			for (auto const place : piece.lineEnds)
+				record.U32(place);
+			Add(stored_part::record, record.Bytes());
+			records = true;
+		}
+	}
+};
+
+} // namespace
+
+std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts,
+                          StoredRecords const records) {
 	auto const text{LfLineEnds(bytes)};
 	std::vector<std::string> texts;
 	for (auto const &run : runs)
 		texts.push_back(LfLineEnds(run.standsFor));
-	world_source_binary::FieldWriter fields;
-	fields.Text(name);
-	auto const placed{place_runs(text, texts)};
-	fields.U64(placed.size() * 2 + 1);
+	scenario_parts parts;
+	parts.making = records == StoredRecords::always || world_source_record::Making();
+	parts.file = name;
 	std::size_t from{0};
-	for (auto const &run : placed) {
-		fields.U8(static_cast<std::uint8_t>(stored_part::text));
-		fields.Text(std::string_view{text}.substr(from, run.at - from));
-		fields.U8(static_cast<std::uint8_t>(stored_part::package));
-		fields.Text(runs[run.run].folder);
+	auto const startOf{[&from]() { return from == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part; }};
+	for (auto const &run : place_runs(text, texts)) {
+		parts.AddText(std::string_view{text}.substr(from, run.at - from), world_source_record::TextEnd::part, startOf());
+		parts.Add(stored_part::package, runs[run.run].folder);
 		from = run.at + run.length;
 	}
-	fields.U8(static_cast<std::uint8_t>(stored_part::text));
-	fields.Text(std::string_view{text}.substr(from));
-	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {fields.Bytes()})};
+	parts.AddText(std::string_view{text}.substr(from), world_source_record::TextEnd::file, startOf());
+	world_source_binary::FieldWriter head;
+	head.Text(name);
+	head.U64(parts.count);
+	// version 7 where it holds records, so that a build which doesn't read them refuses it; byte for byte as before otherwise
+	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()},
+	                                            parts.records ? world_source_binary::record_version : world_source_binary::first_version)};
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
@@ -2322,8 +2403,20 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	if (binary) {
-		text = world_source_binary::Pack(world_source_binary::package_type, {packageFields(Package, standsFor, layers, regions)},
-		                                 fileVersion);
+		// the text it stands for as the records of its include directives where they give it back byte for byte (version 7), after the
+		// fields of version 5, which hold it empty then
+		std::vector<world_source_record::Record> includes;
+		auto const asRecords{world_source_record::Making() && world_source_scenario::IncludeRecords(standsFor, includes)};
+		auto fields{packageFields(Package, asRecords ? std::string_view{} : std::string_view{standsFor}, layers, regions)};
+		if (asRecords) {
+			fileVersion = std::max(fileVersion, world_source_binary::record_version);
+			world_source_binary::FieldWriter records;
+			records.U32(static_cast<std::uint32_t>(includes.size()));
+			for (auto const &include : includes)
+				world_source_record::Write(records, include);
+			fields += records.Bytes();
+		}
+		text = world_source_binary::Pack(world_source_binary::package_type, {fields}, fileVersion);
 		if (text.empty())
 			return std::format("the file \"{}\" can't be packed", (folder / package_file).string());
 	}

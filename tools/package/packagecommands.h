@@ -9,7 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -35,6 +38,23 @@ std::string PackPackage(std::filesystem::path const &text, std::filesystem::path
 // opened with the program, with its icon. returns the empty string on success, the reason otherwise (not on Windows)
 std::string RegisterAssociation(std::filesystem::path const &program);
 std::string UnregisterAssociation();
+
+// what the records leave as text in the files of the sceneries of a folder and its folders, by the kind of the file (.scn, .scm, .ctr,
+// .inc, .txtf): each file read whole into its pieces as its stored file is made (world_source_record::RecordPieces(), to the end of the
+// file). words: those the parser reads in the pieces of text, which the target of E3 has none of; left: the statements they are in, by
+// kind (no type of records yet, or why the record of a type isn't made), as the census counts them; lines: the files whose text made
+// of the pieces has a number of lines other than the file
+struct KindCensus {
+	std::size_t files{0};
+	std::size_t records{0};
+	std::size_t words{0};
+	std::size_t lines{0};
+	std::map<std::string, std::size_t, std::less<>> left;
+};
+using TextCensus = std::map<std::string, KindCensus, std::less<>>;
+TextCensus CountText(std::filesystem::path const &folder);
+// the census as eu07-package census writes it: a line of each kind, the statements left the most, then the words of all of them
+std::string CensusText(TextCensus const &census);
 
 std::string HelpText();
 
