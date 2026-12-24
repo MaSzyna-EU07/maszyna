@@ -302,7 +302,7 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	// edited: the definitions the records read named make them again, so the edited region keeps its instance records
+	// edited: the definitions the records read named make them again, so the edited region keeps its instance records in the newest version
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Describe().find("form: binary (version 8)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
@@ -314,7 +314,8 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	REQUIRE(run != document.Nodes().end());
 	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
 	REQUIRE(document.Save() == "");
-	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_record_version));
+	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
+	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
@@ -345,9 +346,17 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	CHECK(misnamed.Describe().find("its bytes aren't those of its name") != std::string::npos);
 }
 
-TEST_CASE("a run edited and saved changes its region file and the package file only") {
+TEST_CASE("a run edited and saved in a package of the newest version changes its region file and the package file only") {
 	Scratch scratch{"edit"};
 	auto const folder{writePackage(scratch.path, true)};
+	{
+		package_tool::Document older;
+		REQUIRE(older.Open(folder / "package.eu07") == "");
+		REQUIRE(older.SaveNewest() == "");
+	}
+	auto backups{folder};
+	backups += ".backup";
+	fs::remove_all(backups);
 	auto const before{filesOf(folder)};
 	auto const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
@@ -369,8 +378,6 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 		CHECK((after.at(name) != bytes) == (name == regionName));
 	}
 	// the files replaced are kept beside the folder, outside of it
-	auto backups{folder};
-	backups += ".backup";
 	auto const kept{filesOf(backups)};
 	CHECK(kept.size() == 2);
 	CHECK(kept.at("package.eu07.bak") == before.at("package.eu07"));
@@ -676,6 +683,8 @@ TEST_CASE("a profile of the rails is shown as its points, edited and saved throu
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 x\n0 0 0 0 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0\n").empty());
+	// two points in one line, of which the table reads the first
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0 -0.0275 -0.149 -1 0 1\n0 0 0 1 0.5\n").empty());
 	REQUIRE(document.Edit(document.Nodes()[1], "{{0.1, -0.15}, {1, 0}, {0}},\n{{-0.03, -0.15}, {-1, 0}, {1}},\n{{-0.03, -0.1}, {0, 1}, {0.5}},\n").empty());
 	CHECK(document.ProfilePoints().size() == 3);
 	REQUIRE(document.Save() == "");
@@ -714,6 +723,7 @@ TEST_CASE("the window is drawn over each kind of file") {
 		window.Open(file);
 		REQUIRE(window.HasDocument());
 		CHECK(frame(window) > 0);
+		window.ShowContents();
 		for (std::size_t node = 0; node < window.CurrentDocument().Nodes().size(); ++node) {
 			window.Select(node);
 			CHECK(frame(window) > 0);
