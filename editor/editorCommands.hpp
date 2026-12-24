@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIconList.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -140,6 +141,7 @@ enum class command : std::uint16_t
 	open_scenery,
 	save,
 	save_version,
+	repository,
 	export_dump,
 	// edit
 	undo,
@@ -162,6 +164,7 @@ enum class command : std::uint16_t
 	structure_gauge,
 	weather_time,
 	wireframe,
+	context_card,
 	// map
 	orthophoto_first,
 	orthophoto_settings,
@@ -229,6 +232,9 @@ enum class command : std::uint16_t
 	// the power lines
 	power_pole,
 	power_wire,
+	// added later, at the end: the numbers of the commands before it stay (self-test scripts)
+	catenary_hang,
+	catenary_next_remark,
 	count
 };
 
@@ -251,6 +257,11 @@ entry const &of(command const Id);
 entry const *find(chord const &Key, std::uint8_t const Active);
 // the key as it's written for the user: "F7", "Ctrl+S", "Ctrl+Shift+L"; empty without a key
 std::string text(chord const &Key);
+// a key pressed alone, the camera not flown: the Ctrl+Shift key it stands for, as the keys were before the table (a letter, a
+// digit or End for its own Ctrl+Shift key, O for the top view, V for the speed; A and S stay the camera's), none for the others
+std::optional<chord> from_bare(int const Key);
+// the key as the menus and the window of the shortcuts show it: the key alone where it works alone, else as text() has it
+std::string shown(chord const &Key);
 // the key of a command as text kept for the whole run, for the tables of the tools which hold their keys as C strings
 char const *key_text(command const Id);
 // whether the key keeps to the rules of the keys: F1-F12 alone for the main functions, Del alone, Ctrl only with the keys every

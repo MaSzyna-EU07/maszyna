@@ -276,15 +276,24 @@ test("a short id stays with the first report naming it when two are uploaded at 
     }
     return found;
   };
-  const first = randomUUID();
-  const second = randomUUID();
-  const uploads = await Promise.all([
-    call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) }),
-    call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) }),
-  ]);
+  // the crash ids in the order they come to the short id: either of the two uploads may be the first
+  const put = env.CRASHES.put.bind(env.CRASHES);
+  const named = [];
+  env.CRASHES.put = (key, value, options) => {
+    if (key.startsWith("index/")) {
+      named.push(value);
+    }
+    return put(key, value, options);
+  };
+  const one = randomUUID();
+  const other = randomUUID();
+  const packages = { [one]: pack(one), [other]: pack(other, { install: "two" }) };
+  const uploads = await Promise.all([one, other].map((crashId) =>
+    call(env, "PUT", `/v1/reports/${crashId}`, { body: packages[crashId] })));
   assert.deepEqual(uploads.map((upload) => upload.status), [201, 201]);
+  assert.equal(named.length, 2);
   const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
-  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), packages[named[0]]);
 });
 
 test("the dump is checked by its first bytes, unpacked no further", async () => {

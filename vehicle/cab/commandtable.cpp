@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -162,6 +161,22 @@ TTrain::commandhandler_map const TTrain::m_commandhandlers = {
     {user_command::wiper2handle, &TTrain::OnCommand_wiperhandle},
     {user_command::wiper3handle, &TTrain::OnCommand_wiperhandle},
     {user_command::wiper4handle, &TTrain::OnCommand_wiperhandle},
+    {user_command::wiper1handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper2handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper3handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper4handleset, &TTrain::OnCommand_wiperhandleset},
+    {user_command::wiper1reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper2reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper3reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper4reducerincrease, &TTrain::OnCommand_wiperreducerincrease},
+    {user_command::wiper1reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper2reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper3reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper4reducerdecrease, &TTrain::OnCommand_wiperreducerdecrease},
+    {user_command::wiper1reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper2reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper3reducerset, &TTrain::OnCommand_wiperreducerset},
+    {user_command::wiper4reducerset, &TTrain::OnCommand_wiperreducerset},
 
     {user_command::lightsset, &TTrain::OnCommand_lightsset},
 

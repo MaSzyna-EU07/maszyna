@@ -9,15 +9,21 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/parser.h"
+#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "world/worldsourcelimits.h"
 
+#include "application/modelview.h"
 #include <algorithm>
+#include <atomic>
+#include <format>
 #include <unordered_map>
+#include <utility>
 
 /*
     MaSzyna EU07 locomotive simulator parser
@@ -55,6 +61,13 @@ bool &reading_ahead()
 {
 	thread_local bool ahead{false};
 	return ahead;
+}
+
+// the reader of the files that aren't on the disk (cParser::ReadStoredFiles()), set by the load and read by the parsers of any thread
+std::atomic<cParser::stored_file_reader> &storedFiles()
+{
+	static std::atomic<cParser::stored_file_reader> reader{nullptr};
+	return reader;
 }
 
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
@@ -166,8 +179,10 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	case buffer_FILE:
 	{
 		// the file is read in one go, tokens are then extracted straight from the memory
-		std::filesystem::path const name{Path + Stream};
-		// read before in the loading of a test run (load_cache)
+		// a file of the data of a model opened by itself (eu07 -model) is read from there before the game's own
+		auto const own{model_view::InOwnData(Path + Stream)};
+		std::filesystem::path const name{own.empty() ? Path + Stream : own};
+		// read before in the loading of the scenery (load_cache)
 		if (auto const kept{load_cache::file(Path + Stream)}; kept != nullptr)
 		{
 			mBuffer = *kept;
@@ -175,10 +190,15 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		else
 		{
 		mFailBit = false == readWholeFile(name, mBuffer);
+		if (auto const stored{storedFiles().load()}; true == mFailBit && stored != nullptr)
+		{
+			// not on the disk: the file the store keeps of it, if it keeps one
+			mFailBit = false == stored(Path + Stream, mBuffer);
+		}
 		if (false == mFailBit && load_cache::enabled())
 		{
-			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
-			load_cache::keep_file(Path + Stream, std::make_shared<std::string const>(mBuffer));
+			// the copy for the cache only when there is one (a scenery loading): later reads don't copy each file they read
+			load_cache::keep_file(Path + Stream, mBuffer);
 		}
 		}
 		// content of *.inc files is potentially grouped together
@@ -232,6 +252,17 @@ void cParser::ReadAhead(bool const Ahead)
 bool cParser::ReadingAhead()
 {
 	return reading_ahead();
+}
+
+void cParser::ReadStoredFiles(stored_file_reader const Reader)
+{
+	storedFiles() = Reader;
+}
+
+bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
+{
+	auto const stored{storedFiles().load()};
+	return stored != nullptr && stored(Name, Bytes);
 }
 
 // destructor
@@ -449,81 +480,98 @@ void cParser::updateCharClasses(char const *Break)
 	mCharClassesValid = true;
 }
 
+// adds the run of regular characters, which only need to be added to the token
+void cParser::appendPlainRun(std::string &token, bool const toLower)
+{
+	auto const *const data{mBuffer.data()};
+	auto const size{mBuffer.size()};
+	auto const begin{static_cast<std::size_t>(mPosition)};
+	auto end{begin + 1};
+	while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
+	{
+		++end;
+	}
+	if (token.empty())
+	{
+		mTokenBegin = mPosition;
+	}
+	auto const converted{token.size()};
+	token.append(data + begin, end - begin);
+	if (toLower)
+	{
+		for (auto index{converted}; index < token.size(); ++index)
+		{
+			token[index] = toLowerChar(token[index]);
+		}
+	}
+	mPosition = static_cast<std::streamoff>(end);
+}
+
+// moves past the rest of a run of separators
+void cParser::skipSeparators()
+{
+	auto const *const data{mBuffer.data()};
+	auto const size{mBuffer.size()};
+	auto next{static_cast<std::size_t>(mPosition)};
+	while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
+		if (data[next] == '\n') {
+			++mLine;
+		}
+		++next;
+	}
+	mPosition = static_cast<std::streamoff>(next);
+}
+
+// takes a character which needs more than being added to the token. returns: true if the token ends there; separated: set if it was
+// ended by a separator, which isn't a part of it
+bool cParser::readSpecialChar(std::string &token, bool const toLower, bool &separated)
+{
+	char c = mBuffer[static_cast<std::size_t>(mPosition)];
+	++mPosition;
+	if (c == '\n') {
+		++mLine;
+	}
+
+	if (mCharClasses[static_cast<unsigned char>(c)] & char_break) {
+		// separator ends token (or continues skipping if token empty)
+		if (!token.empty()) {
+			separated = true;
+			return true;
+		}
+		// the rest of a run of separators is skipped right away
+		skipSeparators();
+		return false;
+	}
+
+	if (token.empty()) {
+		mTokenBegin = mPosition - 1;
+	}
+	if (toLower) c = toLowerChar(c);
+	token.push_back(c);
+
+	if (findQuotes(token)) {
+		return false; // glue quoted content
+	}
+	return skipComments && trimComments(token); // don't glue tokens separated by comment
+}
+
 void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *Break)
 {
 	token.clear();
 
 	updateCharClasses(Break);
-	char c = 0;
 	bool separated = false; // the token was ended by a separator, which isn't a part of it
 
-
 	while (token.empty() && hasChar()) {
-		while (hasChar()) {
-			auto const *const data{mBuffer.data()};
-			auto const size{mBuffer.size()};
-			auto const begin{static_cast<std::size_t>(mPosition)};
-			if (mCharClasses[static_cast<unsigned char>(data[begin])] == 0)
+		bool ended = false;
+		while (!ended && hasChar()) {
+			if (mCharClasses[static_cast<unsigned char>(mBuffer[static_cast<std::size_t>(mPosition)])] == 0)
 			{
-				// run of regular characters, which only need to be added to the token
-				auto end{begin + 1};
-				while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
-				{
-					++end;
-				}
-				if (token.empty())
-				{
-					mTokenBegin = mPosition;
-				}
-				auto const converted{token.size()};
-				token.append(data + begin, end - begin);
-				if (ToLower)
-				{
-					for (auto index{converted}; index < token.size(); ++index)
-					{
-						token[index] = toLowerChar(token[index]);
-					}
-				}
-				mPosition = static_cast<std::streamoff>(end);
-				continue;
+				appendPlainRun(token, ToLower);
 			}
-
-			c = data[begin];
-			++mPosition;
-			if (c == '\n') {
-				++mLine;
-			}
-
-			auto const uc = static_cast<unsigned char>(c);
-			if (mCharClasses[uc] & char_break) {
-				// separator ends token (or continues skipping if token empty)
-				if (!token.empty()) {
-					separated = true;
-					break;
-				}
-				// the rest of a run of separators is skipped right away
-				auto next{begin + 1};
-				while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
-					if (data[next] == '\n') {
-						++mLine;
-					}
-					++next;
-				}
-				mPosition = static_cast<std::streamoff>(next);
-				continue;
-			}
-
-			if (token.empty()) {
-				mTokenBegin = mPosition - 1;
-			}
-			if (ToLower) c = toLowerChar(c);
-			token.push_back(c);
-
-			if (findQuotes(token)) {
-				continue; // glue quoted content
-			}
-			if (skipComments && trimComments(token)) {
-				break; // don't glue tokens separated by comment
+			else
+			{
+				ended = readSpecialChar(token, ToLower, separated);
 			}
 		}
 	}
@@ -561,10 +609,18 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		token.erase(pos, close - pos + 1);
 
 		auto const nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
-		const std::string repl = nr >= 1 && nr - 1 < parameters.size()
+		std::string repl = nr >= 1 && nr - 1 < parameters.size()
 			? parameters[nr - 1]
 			: std::string("none");
 
+		// a template giving (p1)(p1) to the next one doubles the word at each: past the limit the rest of it is left out
+		bool const cut{repl.size() + token.size() > world_source_limits::most_word};
+		if (cut)
+		{
+			ErrorLog(std::format("Bad include: a word with its parameters put in is longer than {} characters, the rest of it is left out (\"{}\", line {})", world_source_limits::most_word, mName, mLine));
+			token.resize(pos);
+			repl.resize(std::min(repl.size(), world_source_limits::most_word - std::min(pos, world_source_limits::most_word)));
+		}
 		const size_t insertPos = pos;
 		token.insert(insertPos, repl);
 
@@ -576,6 +632,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		}
 
 		pos = insertPos + repl.size(); // continue after inserted text
+		if (cut) break;
 	}
 }
 
@@ -637,6 +694,8 @@ void cParser::openIncludeFile(std::string const &includefile, std::vector<std::s
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
+	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	mIncludeParser->mRewrite = mRewrite;
 	if (mRewrite && mIncludeParser->mSize > 0)
 	{
@@ -696,6 +755,33 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
+// whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
+// loader reads
+bool cParser::includeTaken(std::string_view const includefile) {
+	if (mIncludes == nullptr)
+	{
+		mIncludes = std::make_shared<includes_count>();
+	}
+	using namespace world_source_limits;
+	if (mIncludeDepth >= most_include_depth)
+	{
+		if (false == std::exchange(mIncludes->deepTold, true))
+		{
+			ErrorLog(std::format("Bad include: \"{}\" is included {} files deep in \"{}\", it isn't opened. does a file include itself?", includefile, mIncludeDepth, mName));
+		}
+		return false;
+	}
+	if (++mIncludes->opened > most_includes)
+	{
+		if (false == std::exchange(mIncludes->manyTold, true))
+		{
+			ErrorLog(std::format("Bad include: more than {} files are included, \"{}\" and those after it aren't opened", most_includes, includefile));
+		}
+		return false;
+	}
+	return true;
+}
+
 void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
 	replace_slashes(includefile);
 
@@ -727,6 +813,10 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	}
 
 	auto includeparameters{readParameters(srcParser)};
+	if (false == includeTaken(includefile))
+	{
+		return;
+	}
 	if (takeIncludeTape(includefile, includeparameters)) {
 		return;
 	}
@@ -764,6 +854,8 @@ bool cParser::substituteInclude(std::string includefile)
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
 	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	mIncludeParser->mIncludes = mIncludes;
+	mIncludeParser->mIncludeDepth = mIncludeDepth + 1;
 	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
 	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
@@ -1017,6 +1109,7 @@ void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 	} while (out.size() >= 7 && out[0] == 'i' && handleIncludeIfPresent(out, ToLower, Break));
 }
 
+// the checker of the records of an include directive reads the same tokens: readInclude() in world/worldsourcechecks.cpp
 std::vector<std::string> cParser::readParameters(cParser &Input)
 {
 

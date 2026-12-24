@@ -19,8 +19,10 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
+#include "rendering/common/vrview.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -346,6 +348,7 @@ void vulkan14_renderer::init_frame_data()
 	main.shadow = true;
 	main.window = 0;
 	main.draw_range = 1.0f;
+	setupVrViewports();
 
 	// preload some common textures
 	WriteLog("Loading common gfx data...");
@@ -752,6 +755,7 @@ bool vulkan14_renderer::Render()
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
 	scene.snowwake.BeginFrame(value, slot);
+	scene.snowCells.BeginFrame(value);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -852,16 +856,18 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get(),  scene.snowCellsEmpty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
 			clears.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT));
 		}
 		ctx.passes.begin_pass("frame setup", clears);
-		// the empty shadow maps hold the farthest depth, the empty images black
+		// the empty shadow maps hold the farthest depth, the empty images black, the empty cells of the snow a cell of nothing
+		// (no surface of the snow, no ceiling: snow.glsl)
 		VkClearDepthStencilValue const farthest{0.f, 0};
 		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+		VkClearColorValue const nocell{{-1.0e4f, 0.f, 1.0e4f, 0.f}};
 		std::vector<vk14::image_use> uses;
 		for (auto *image : standins)
 		{
@@ -872,7 +878,7 @@ bool vulkan14_renderer::Render()
 			}
 			else
 			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
+				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (image == scene.snowCellsEmpty.get()) ? &nocell : &black, 1, &subresourceRange);
 			}
 			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
 		}
@@ -944,7 +950,7 @@ bool vulkan14_renderer::Render()
 			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
 			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
 			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
-			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), false)};
+			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), vrBackend != nullptr)};
 			simulation::Particles.snow_sight(wakeview.sight.range);
 			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
 			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
@@ -1002,6 +1008,11 @@ bool vulkan14_renderer::Render()
 	scene.skyocclusion.flush(m_commands);
 	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
 	scene.snowwake.Flush(m_commands);
+	// the drifts of the snow, from the maps as they are now and the weather block of the frame
+	if (simulation::is_ready && (false == Global.gfx_skiprendering))
+	{
+		updateSnow();
+	}
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1016,13 +1027,18 @@ bool vulkan14_renderer::Render()
 	m_renderpass.draw_stats = debug_stats();
 	m_draw->draws = 0;
 
+	if (vrBackend)
+	{
+		// the poses of the headset and of the controllers the frame is drawn for (it waits for the compositor)
+		vrBackend->begin_frame();
+	}
 	auto const drawscene{simulation::is_ready && (false == Global.gfx_skiprendering)};
 	if (drawscene)
 	{
 		render_scene();
-		// nothing is picked in a main window which is minimized: its scene wasn't drawn
+		// nothing is picked in a main window which is minimized: its scene wasn't drawn. the controls are, along the pointer of a headset
 		auto const picking{(false == ctx.windows.empty()) && (false == ctx.windows.front()->minimized())};
-		if (picking && m_pickcontrolswanted && simulation::Train)
+		if ((picking || headsetRuns()) && m_pickcontrolswanted && simulation::Train)
 		{
 			render_picking(rendermode::pickcontrols);
 		}
@@ -1063,7 +1079,8 @@ bool vulkan14_renderer::Render()
 		std::size_t viewport{m_viewports.size()};
 		for (std::size_t i = 0; i < m_viewports.size(); ++i)
 		{
-			if (ctx.windows[m_viewports[i].window].get() == window)
+			// the right eye of a vr headset has no window
+			if ((m_viewports[i].window < ctx.windows.size()) && (ctx.windows[m_viewports[i].window].get() == window))
 			{
 				viewport = i;
 				break;
@@ -1091,6 +1108,10 @@ bool vulkan14_renderer::Render()
 		if (drawscene && (viewport < scene.targets.size()) && scene.targets[viewport].output)
 		{
 			present_viewport(viewport);
+		}
+		if (auto const textureWindow{std::ranges::find(textureWindows, window, &TextureWindow::swapchain)}; textureWindow != textureWindows.end())
+		{
+			presentTextureWindow(*textureWindow);
 		}
 		if (ismain)
 		{
@@ -1132,6 +1153,10 @@ bool vulkan14_renderer::Render()
 		scene.screenshotOfWindow = false;
 		scene.screenshotBgra = false;
 		copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
+	}
+	if (drawscene)
+	{
+		copyVrImages();
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
@@ -1243,7 +1268,7 @@ bool vulkan14_renderer::make_viewport_targets(std::size_t const Index)
 	auto const *reflections{targets.ssr_history.get()};
 	if (auto const dlss{viewport.main && upscalerActive() && (viewport.output_width > 0) && (viewport.output_height > 0)}; false == make_targets(ctx.memory, ctx.deletions, ctx.uploads.current_value(), scene.formats_count, ctx.device.caps().limits.framebufferColorSampleCounts & ctx.device.caps().limits.framebufferDepthSampleCounts, scene.bloom_format,
 	                          scene.history_format, targets, viewport.width, viewport.height, viewport.output_width, viewport.output_height, srgb, viewport.main && Global.gfx_taa(),
-	                          viewport.main && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
+	                          screenEffectsView(viewport) && (false == Global.gfx_skippipeline) && ((Global.gfx_ssr > 0) || (m_raytracingon && scene.raytracing)), dlss))
 	{
 		return false;
 	}
@@ -1276,7 +1301,7 @@ void vulkan14_renderer::render_scene()
 	}
 	for (std::size_t i = 0; i < m_viewports.size(); ++i)
 	{
-		if (auto const &viewport{m_viewports[i]}; (viewport.window < ctx.windows.size()) && ctx.windows[viewport.window]->minimized())
+		if (auto const &viewport{m_viewports[i]}; (false == viewport.eye()) && (viewport.window < ctx.windows.size()) && ctx.windows[viewport.window]->minimized())
 		{
 			// nothing of it is shown, and a window without a size has no projection to draw with
 			continue;
@@ -1485,7 +1510,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
 	{
-		if ((Viewport.proj_type == viewport_config::normal) && Viewport.main)
+		if (((Viewport.proj_type == viewport_config::normal) && Viewport.main) || (Viewport.eye() && (false == headsetRuns())))
 		{
 			float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 			// setup virtual screen
@@ -1497,6 +1522,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 			Viewport.projection.pc = glm::vec3(-screen_h.x, screen_h.y, -dist);
 			Viewport.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
 		}
+		setupVrEye(Viewport);
 		if (Global.headtrack_conf.magic_window)
 		{
 			Viewport.projection.pe = Global.viewport_move;
@@ -1504,7 +1530,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		TCamera const *cam = ((false == DebugCameraFlag) || (true == Ignoredebug)) ? &Global.pCamera : &Global.pDebugCamera;
 		camera.position() = cam->Pos;
 		cam->SetMatrix(viewmatrix);
-		if (!Global.headtrack_conf.magic_window)
+		if (!Global.headtrack_conf.magic_window || vrBackend)
 		{
 			camera.position() += Global.viewport_move * glm::mat3(viewmatrix);
 			viewmatrix = glm::dmat4(glm::inverse(Global.viewport_rotate)) * viewmatrix;
@@ -1610,6 +1636,14 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		if (EditorModeFlag && Viewport.main && Mode == rendermode::pickscenery)
 		{
 			zfar = editor_track_view_range(zfar, true);
+		}
+		if (headsetRuns())
+		{
+			// along the pointer of the controller
+			auto const pick{gfx::VrPickView(vrBackend->get_pick_transform(), camera.position(), viewmatrix)};
+			znear = pick.znear;
+			zfar = pick.zfar;
+			proj = pick.projection;
 		}
 		camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
 		editor_ortho_projection(Viewport, zfar, camera.projection(), frustumtest_proj);
@@ -1775,10 +1809,19 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
 			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
 		}
+		// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
+		// driver (worked out again when the driver moves in the cab)
+		if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
+		{
+			// the water of the glasses bakes the masks the materials read now
+			scene.water.masks_changed();
+		}
 		if (owner != nullptr)
 		{
 			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-			m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab()), static_cast<float>(m_wiperrain));
+			// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
+			auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
+			m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
 		}
 		else
 		{
@@ -1829,7 +1872,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		Timer::subsystem.gfx_reflections.stop();
 	}
 	// rough reflections read the prefiltered map with the environment map of the main view; the other views keep to the mipmaps
-	m_envmap_bound = (vp.main && Global.gfx_envmap_enabled && scene.env_map && scene.sky.ggx_ready);
+	m_envmap_bound = (sceneView(vp) && Global.gfx_envmap_enabled && scene.env_map && scene.sky.ggx_ready);
 	if (vp.main)
 	{
 		// the shadow maps of the cab lamp, the scenery lamps and the headlights
@@ -1913,11 +1956,11 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		{
 			m_draw->cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);
 		}
-		if (vp.main)
+		if (screenEffectsView(vp))
 		{
 			render_weather_view(OpenGLMatrices.data(GL_PROJECTION), glm::mat4{m_colorpass.pass_camera.modelview()}, m_colorpass.pass_camera.position(), fogtarget, (m_cablamplit && clustered) ? m_cablamps : 0);
 		}
-		m_weatherstate.setup_pass(vp.main, fogtarget);
+		m_weatherstate.setup_pass(screenEffectsView(vp), fogtarget);
 		upload_weather_block();
 	}
 
@@ -1930,27 +1973,37 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	auto const uses{colour_target_uses(targets)};
 	ctx.passes.begin_pass("sky", uses);
 	begin_colour_rendering(Index, true);
-	// as in the opengl renderer, the shadow map and the environment map are those of the main view only
-	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), vp.main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
+	// as in the opengl renderer, the shadow map and the environment map are those of the main view (and of both eyes of a vr headset)
+	start_draws(targets.formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), sceneView(vp) ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
 	upload_light_header();
 	if (clustered)
 	{
 		m_draw->cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);
 	}
+	// what the headset doesn't show of an eye, before anything is drawn there
+	renderVrMask(vp);
 
 	// the sky
 	walk_blending(true);
-	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	if (vp.eye())
+	{
+		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+	}
+	else
+	{
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	}
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 	upload_scene_block();
 	render_environment(&simulation::Environment);
 
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 	setup_shadow_matrices();
 	upload_scene_block();
 
 	// the probe of the cab, which the parts of the cab drawn in the colour pass of the main view read
-	if (vp.main)
+	if (sceneView(vp))
 	{
 		scene.cabprobe.setup_scene(scene_ubs, cab_probe_vehicle(), m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
 		m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
@@ -2022,14 +2075,21 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_draw->prepassed = false;
 
 	// the grass of the terrain, opaque, over the ground drawn
-	if (vp.main && (false == Global.bWireFrame))
+	if (sceneView(vp) && (false == Global.bWireFrame))
 	{
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
+		ctx.passes.begin_pass("snow");
+		renderSnow(future);
 		renderInsectPlaces(future);
 	}
 	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
 	renderMoths(future);
+	// the controllers of the vr headset
+	if (vrBackend)
+	{
+		Render_vr_models(vrBackend->get_render_models());
+	}
 
 	// ...translucent parts
 	ctx.passes.begin_pass("colour, translucent and cab");
@@ -2104,7 +2164,7 @@ void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto const &targets{scene.targets[Index]};
-	if ((false == Global.gfx_weather_occlusion) || (Global.gfx_gpucull != 0) || (false == m_viewports[Index].main) || (false == bool(targets.scene_depth)))
+	if ((false == Global.gfx_weather_occlusion) || (Global.gfx_gpucull != 0) || (false == screenEffectsView(m_viewports[Index])) || (false == bool(targets.scene_depth)))
 	{
 		return;
 	}
@@ -2287,7 +2347,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 // in the orthographic view of the editor (opengl46_renderer::Contact_Shadows_Wanted())
 bool vulkan14_renderer::contact_shadows_wanted(viewport_config const &Viewport) const
 {
-	if ((Global.gfx_contactshadows <= 0) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	if ((Global.gfx_contactshadows <= 0) || (false == screenEffectsView(Viewport)) || Global.bWireFrame || Global.gfx_skippipeline)
 	{
 		return false;
 	}
@@ -2320,7 +2380,7 @@ void vulkan14_renderer::setup_contact_shadows(std::size_t const Index)
 // surface from its depth as the contact shadows do: not in the orthographic view of the editor (opengl46_renderer::Ssr_View())
 bool vulkan14_renderer::ssr_wanted(viewport_config const &Viewport) const
 {
-	if ((Global.gfx_ssr <= 0) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	if ((Global.gfx_ssr <= 0) || (false == screenEffectsView(Viewport)) || Global.bWireFrame || Global.gfx_skippipeline)
 	{
 		return false;
 	}
@@ -2343,7 +2403,7 @@ void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool c
 bool vulkan14_renderer::raytracing_wanted(viewport_config const &Viewport) const
 {
 	// not while the set of the frame has no structure to trace through (ray_tracing::begin_frame() without memory for it)
-	if ((false == m_raytracingon) || (false == bool(m_context->scene.raytracing)) || (false == m_context->scene.raytracing->traceable(m_context->slot)) || (false == Viewport.main) || Global.bWireFrame ||
+	if ((false == m_raytracingon) || (false == bool(m_context->scene.raytracing)) || (false == m_context->scene.raytracing->traceable(m_context->slot)) || (false == screenEffectsView(Viewport)) || Global.bWireFrame ||
 	    Global.gfx_skippipeline)
 	{
 		return false;
@@ -3119,7 +3179,7 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 		auto const radius{glm::degrees(Radius)};
 		return std::clamp(1.f - (refraction(Elevation - radius) - refraction(Elevation + radius)) / (2.f * radius * 60.f), 0.5f, 1.f);
 	};
-	auto const mainview{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
+	auto const mainview{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && sceneView(*m_current_viewport)};
 	auto const draw_body = [&](std::array<glm::vec4, 3> const &Body) {
 		if (false == bind_scene_pipeline(*scene.celestial, *draw.targets, vk14::blend_mode::premultiplied, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP))
 		{
@@ -3220,7 +3280,7 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 	}
 	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in the
 	// other views and in the faces of the environment map
-	render_sky_weather(OpenGLMatrices.data(GL_PROJECTION), mainview);
+	render_sky_weather(scene_ubs.projection, mainview && screenEffectsView(*m_current_viewport));
 	::glPopMatrix();
 	model_ubs.fog_density = fogdensity;
 	m_sunlight.factor = 1.f;
@@ -4831,6 +4891,32 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	vk14::barriers(commands, {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access)});
 }
 
+namespace
+{
+
+// the full screen quad of the post-processing (quad.vert) with Pipeline into the rendering begun, of the size Extent: Image at every
+// texture binding of the post set, the parameters in Constants
+void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene, void *Pipeline, VkExtent2D const &Extent, vk14::descriptor const &Image, vk14::draw_constants const &Constants)
+{
+	vk14::set_draw_state(Commands, Extent);
+	Commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(Pipeline));
+	Commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
+	descriptors.fill(Image);
+	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(Scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
+	Scene.post_set.push(Commands, Scene.post_layout, descriptors.data());
+	VkPushConstantsInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
+	info.layout = Scene.post_layout;
+	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	info.size = sizeof(Constants);
+	info.pValues = &Constants;
+	Commands->push_constants2(&info);
+	Commands->draw(4, 1, 0, 0);
+}
+
+} // namespace
+
 // the output of a viewport drawn to its window turned upside down (decision K8), inside the rendering of the window; or to Target,
 // an image of the size of the window in the place of it (the frame generation, unorm)
 void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image const *Target, vk14::image const *Source)
@@ -4839,32 +4925,44 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	auto &scene{ctx.scene};
 	auto const &targets{scene.targets[Index]};
 	auto const &window{*ctx.windows[m_viewports[Index].window]};
-	auto const commands{m_commands};
 	auto const format{Target != nullptr ? Target->desc().format : window.format()};
 	auto const srgb{Target != nullptr ? false : window.srgb()};
 	VkExtent2D const extent{Target != nullptr ? VkExtent2D{Target->desc().extent.width, Target->desc().extent.height} : window.extent()};
 	// the output encoded already goes as it is; an srgb output to a window which isn't (no srgb format of the surface) is encoded
-	auto const pipeline{post_pipeline("present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
+	// an eye of a vr headset: the view of the window in it, not the whole of it stretched
+	vk14::draw_constants constants;
+	auto const eye{vrWindowView(m_viewports[Index], extent, constants)};
+	auto const pipeline{post_pipeline(eye ? "vrwindow.frag" : "present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
 	if (pipeline == nullptr)
 	{
 		return;
 	}
-	vk14::set_draw_state(commands, extent);
-	commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(pipeline));
-	commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
-	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
-	descriptors.fill(vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
-	scene.post_set.push(commands, scene.post_layout, descriptors.data());
+	drawPostQuad(m_commands, scene, pipeline, extent, vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), constants);
+}
+
+// the texture of a window of python.displaywindows (texturewindow.frag), inside the rendering of the window: the part of it set by
+// python.viewport, turned upside down as the output of a viewport is
+void vulkan14_renderer::presentTextureWindow(TextureWindow const &Window)
+{
+	auto &ctx{*m_context};
+	// the window stays black till the texture has an image
+	auto const *entry{Window.texture != nullptr ? ctx.images.find(Window.texture->get_id()) : nullptr};
+	if (entry == nullptr)
+	{
+		return;
+	}
+	auto const &swapchain{*Window.swapchain};
+	// the colour encoded once on its way to the window, as the opengl renderer does it (GL_FRAMEBUFFER_SRGB, or FBOUT with
+	// gfx.shadergamma)
+	auto const pipeline{post_pipeline("texturewindow.frag", static_cast<int>(swapchain.format()), swapchain.srgb() ? 0 : 1)};
+	if (pipeline == nullptr)
+	{
+		return;
+	}
 	vk14::draw_constants constants;
-	VkPushConstantsInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-	info.layout = scene.post_layout;
-	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	info.size = sizeof(constants);
-	info.pValues = &constants;
-	commands->push_constants2(&info);
-	commands->draw(4, 1, 0, 0);
+	constants.data[0] = glm::vec4(Window.offset, Window.scale);
+	drawPostQuad(m_commands, ctx.scene, pipeline, swapchain.extent(),
+	             vk14::image_descriptor(entry->sampler != VK_NULL_HANDLE ? entry->sampler : ctx.sampling.clamp_linear, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), constants);
 }
 
 // a pipeline of the post-processing: quad.vert with the fragment shader, to an image of the format. the copy to a window has the
@@ -5364,7 +5462,8 @@ void vulkan14_renderer::Update_Pick_Control()
 	}
 	if ((false == m_control_pick_requests.empty()) || m_pickhoverwanted)
 	{
-		m_pickposition = pick_position();
+		// with a vr headset the middle of the view along the pointer of the controller (gfx::VrPickView())
+		m_pickposition = headsetRuns() ? glm::ivec2(pick_buffer_size / 2 + 1) : pick_position();
 		m_pickcontrolswanted = true;
 	}
 }

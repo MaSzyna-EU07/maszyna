@@ -10,10 +10,18 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/wholefile.h"
 
+#include <filesystem>
+#include <system_error>
+
 whole_file read_whole_file(std::string const &Path)
 {
 	whole_file result;
 
+	// Linux opens a folder as a file, of 2^63 - 1 bytes
+	if (std::error_code error; false == std::filesystem::is_regular_file(Path, error))
+	{
+		return result;
+	}
 	auto *const file{std::fopen(Path.c_str(), "rb")};
 	if (file == nullptr)
 	{

@@ -3,7 +3,9 @@
 #include <libserialport.h>
 #include "input/command.h"
 #include "utilities/stringhash.h"
+#include "utilities/uartconfig.h"
 class cParser;
+class TTrain;
 #include <unordered_map>
 
 extern const char* const uart_baudrates_list[];
@@ -31,46 +33,7 @@ class uart_input
 {
 public:
 // types
-    struct conf_t {
-        bool enable = false;
-        std::string port;
-        int baud;
-        float updatetime;
-
-        float mainbrakemin = 0.0f;
-        float mainbrakemax = 65535.0f;
-        float localbrakemin = 0.0f;
-        float localbrakemax = 65535.0f;
-        float tankmax = 10.0f;
-        float tankuart = 65535.0f;
-        float pipemax = 10.0f;
-        float pipeuart = 65535.0f;
-        float brakemax = 10.0f;
-        float brakeuart = 65535.0f;
-        float pantographmax = 10.0f;
-        float pantographuart = 65535.0f;
-        float hvmax = 100000.0f;
-        float hvuart = 65535.0f;
-        float currentmax = 10000.0f;
-        float currentuart = 65535.0f;
-        float lvmax = 150.0f;
-        float lvuart = 65535.0f;
-		float tachoscale = 1.0f;
-		float dynamicbrakemin = 0.0f;
-		float dynamicbrakemax = 255.0f;
-
-        bool mainenable = true;
-        bool scndenable = true;
-        bool trainenable = true;
-        bool localenable = true;
-        bool radiovolumeenable = false;
-        bool radiochannelenable = false;
-		bool dynamicenable = false;
-
-        bool debug = false;
-
-		bool mainpercentage = false;
-    };
+    using conf_t = uart_config;
 
 // methods
     uart_input();
@@ -100,6 +63,13 @@ private:
     void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
     void find_ports();
+    // the parts of poll()
+    void applySelection( uart_status &Status );
+    bool receive();
+    void synchronize();
+    void postPins( std::array<std::uint8_t, 16> const &Packet ) const;
+    void postLevers( std::array<std::uint8_t, 16> const &Packet ) const;
+    void sendState( TTrain const &Train );
 
 // members
     sp_port *port = nullptr;

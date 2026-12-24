@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/gaugescale.h"
 #include "vehicle/universaldrag.h"
 
+#include <string_view>
+
 enum class TGaugeAnimation {
     // typ ruchu
     gt_Unknown, // na razie nie znany
@@ -80,6 +82,12 @@ public:
             mirror.m_offset = Offset; } }
     float scale() const {
         return m_scale; }
+    // what the control shows for Value: turns about the y axis of its submodel (turns()), or metres along the z axis (slides())
+    float ScaledValue( float Value ) const;
+    bool turns() const {
+        return m_animation == TGaugeAnimation::gt_Rotate; }
+    bool slides() const {
+        return m_animation == TGaugeAnimation::gt_Move; }
     // returns offset of submodel associated with the button from the model centre
     glm::vec3 model_offset() const;
     TGaugeType type() const;
@@ -114,13 +122,22 @@ private:
         universal_drag::direction drag { universal_drag::direction::none };
     };
 // methods
+    // the sounds of the control, the basic ones first and then those of the values
+    std::vector<sound_source *>
+        sounds();
+    // the part of the block type config after the base one
+    void
+        Load_block( cParser &Input, TGauge::scratch_data &Scratchpad, double const Multiplier );
+    void
+        Load_type( cParser &Input );
+    // imports the sound the key stands for, if it does
+    void
+        Load_sound( cParser &Input, std::string_view const Key );
     // imports member data pair from the config file
     bool
         Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad );
     static bool
         Load_scaletable( cParser &Input, TGauge::scratch_data &Scratchpad );
-    float
-        GetScaledValue() const;
     void
         UpdateAnimation( TSubModel *Submodel ) const;
     // shows the default or the active state submodel as the state says

@@ -307,6 +307,11 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		// off the track the grade is that of the ground under it, along its heading
 		RunningShape.dHtrack = Shape.dHtrack;
 	}
+	if (roadSimple.active)
+	{
+		// physics.roadsimple: the light model instead of the forces
+		return roadSimpleMovement(dt, NewLoc);
+	}
 
 	if (CategoryFlag == 4)
 		offsetTrackV = totalMass / (Dim.L * Dim.W * 1000.0);
@@ -417,6 +422,11 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 
 double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Shape*/, TTrackParam & /*Track*/, TLocation const &NewLoc, TRotation const & /*NewRot*/)
 {
+	if (roadSimple.active)
+	{
+		// physics.roadsimple: the light model instead of the forces
+		return roadSimpleMovement(dt, NewLoc);
+	}
 	location = NewLoc;
 
 	if (dL == 0) // oblicz przesuniecie
@@ -882,6 +892,13 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 
 	Vel = std::abs(travelSpeed) * 3.6; // prędkość w km/h
 
+	if (roadSimple.active)
+	{
+		// physics.roadsimple: the light model instead of the forces
+		roadSimpleForces(dt);
+		return;
+	}
+
 	// McZapkie-031103: sprawdzanie czy warto liczyc fizyke i inne updaty
 	// ABu 300105: cos tu mieszalem , dziala teraz troche lepiej, wiec zostawiam
 	{
@@ -956,6 +973,14 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	{
 		FT_factor = 1.0 / inductionMotor.inverterRatio;
 		FTrain *= FT_factor;
+	}
+	// the AI driver of a road vehicle presses the pedal no harder than a driver in traffic would, whatever force the data
+	// gives: the Ftmax of many cars is far more than their tyres could take
+	if (accelerationCap > 0.0)
+	{
+		// FTrain is scaled by FT_factor until the sum of the forces below
+		auto const most{accelerationCap * totalMass * FT_factor};
+		FTrain = std::clamp(FTrain, -most, most);
 	}
 
 	UpdateBrakeWeather(dt);

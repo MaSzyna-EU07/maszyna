@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 #include "physics/collision.h"
 #include "physics/bufferstop.h"
+#include "physics/roadmotion.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -329,7 +330,7 @@ struct TScheme
 	bool AutoSwitch = false; /*czy dana pozycja nastawniana jest recznie czy autom.*/
 	int ScndAct = 0; /*jesli ma bocznik w nastawniku, to ktory bocznik na ktorej pozycji*/
 };
-using TSchemeTable = TScheme[ResArraySize + 1]; /*tablica rezystorow rozr.*/
+using TSchemeTable = TScheme[ResArraySize + 2]; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
 struct TDEScheme
 {
 	double RPM = 0.0; /*obroty diesla*/
@@ -662,6 +663,10 @@ class Vehicle
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
+	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit: what the AI driver of a road vehicle
+	// lets it have (TController::Update(), car_following::briskAcceleration), held in ComputeTotalForce()
+	double AccelerationCap() const { return accelerationCap; }
+	void AccelerationCap(double const Cap) { accelerationCap = Cap; }
 	double LightPower = 0.0; /*moc pobierana na ogrzewanie/oswietlenie*/
 	bool const &EpFuse() const { return epFuse; } /*Czy jest wlaczony hamulec EP*/
 	double EpForce = 0.0; /*Poziom zadanej sily EP*/
@@ -805,6 +810,9 @@ class Vehicle
 	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
 	// the master controller under that position: the line contactors aren't asked for yet
 	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
+	// the motors of that circuit brake the vehicle by themselves (its RheostaticBrake:, say): the dynamic brake of
+	// Engine: EDBrake then gives the effort only
+	bool DieselCircuitBrakes() const;
 	// for the tests: the main circuit set otherwise
 	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)
@@ -1431,6 +1439,18 @@ class Vehicle
 	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
 	// as the valve asks, not released as the kinematic steps, which step no air, left them
 	void SettleConsistBrakes();
+	// physics.roadsimple: the vehicle goes by the light model of physics/roadmotion.h instead of its forces: ComputeTotalForce(),
+	// ComputeMovement() and FastComputeMovement() change its speed by what its driver asks for (SetRoadDemand()), the slope and
+	// the resistance, and step none of its engine, brakes, couplers or circuits. TDynamicObject::roadSimpleEligible() says when it
+	// may
+	void SetRoadSimple(bool Active);
+	bool RoadSimple() const { return roadSimple.active; }
+	// what the AI driver asks for, kept between its decisions: Way is the sign of the way it goes along the axis of the vehicle
+	// (TController::iDirection), 0 with none
+	void SetRoadDemand(road_motion::Demand const &Demand, int Way);
+	road_motion::Demand const &RoadDemand() const { return roadSimple.demand; }
+	road_motion::Limits const &RoadLimits() const { return roadSimple.limits; }
+	int RoadWay() const { return roadSimple.way; }
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
@@ -2050,6 +2070,7 @@ class Vehicle
 	void dieselCircuitBrakeAndSand(DieselElectricMainCircuit const &circuit);
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
+	void dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double force);
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
 	// the vehicle derails now, by the Reason, at the speed it has (DerailedBy(), DerailVelocity())
 	void noteDerailment(derailment::reason Reason);
@@ -2112,6 +2133,8 @@ class Vehicle
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
 	double dL = 0.0;
 	double FTrain = 0.0;
+	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit, see AccelerationCap()
+	double accelerationCap = 0.0;
 	double FTotal = 0.0; /*! calkowita sila dzialajaca na pojazd*/
 	double Ntotal = 0.0; /*!s siła nacisku klockow*/
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
@@ -2259,6 +2282,19 @@ class Vehicle
 	double accVert = 0.0;
 	double distCounter = 0.0;
 	double moveLength = 0.0;
+	// physics.roadsimple, see SetRoadSimple()
+	struct RoadSimpleState
+	{
+		bool active{false};
+		road_motion::Demand demand;
+		int way{0}; // [-1, 0, 1] along the axis of the vehicle
+		road_motion::Limits limits;
+		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
+	} roadSimple;
+	int roadSimpleWay() const;
+	double roadSimpleOutside(int Way) const;
+	void roadSimpleForces(double dt);
+	double roadSimpleMovement(double dt, TLocation const &NewLoc);
 	double wheelFlat = 0.0;
 	bool truckHunting{true};
 	double derailmentDistance = 0.0;

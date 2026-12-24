@@ -34,6 +34,8 @@ class SignallingSystem
 	virtual std::chrono::year_month_day ValidFrom() const = 0;
 	// the last day that edition was in force, none while it still is
 	virtual std::optional<std::chrono::year_month_day> ValidTo() const { return std::nullopt; }
+	// the head can show the aspect of the name, by its lamps, its stripe, its arms and its kind
+	virtual bool CanShow(std::string_view Name, Head const &Signal) const = 0;
 	// what the aspect means shown by the head
 	virtual Indication Interpret(Aspect const &Shown, Head const &Signal) const = 0;
 	// the aspect the head shows for the intent, with the indication of the next signal on the route where the head depends

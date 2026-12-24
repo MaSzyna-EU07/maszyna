@@ -9,6 +9,7 @@
 #include "world/worldsourcepatch.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -150,7 +151,7 @@ std::vector<world_source::package> build(test::scratch_folder const &folder) {
 	return result.packages;
 }
 
-// the bytes of each file of the package written into the folder, by its name in the folder; the line of the key left out
+// the bytes of each file of the package written into the folder, by its name in the folder
 std::map<std::string, std::string> written(std::string const &folder, world_source::package const &package) {
 	std::filesystem::remove_all(folder);
 	REQUIRE(world_source::write(folder, package).empty());
@@ -160,8 +161,6 @@ std::map<std::string, std::string> written(std::string const &folder, world_sour
 			continue;
 		std::string bytes;
 		REQUIRE(readFile(entry.path().string(), bytes));
-		if (auto const key{bytes.find("\nkey ")}; key != std::string::npos)
-			bytes.erase(key + 1, bytes.find('\n', key + 1) - key);
 		result.emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
 	}
 	return result;
@@ -303,12 +302,12 @@ std::string patchAll(std::vector<world_source::package> &packages, EditMaker con
 	return {};
 }
 
-// the packages patched are those a full build of the edited text writes, file for file, byte for byte, the key aside
+// the packages patched are those a full build of the edited text writes, file for file, byte for byte
 void checkSame(test::scratch_folder const &folder, std::vector<world_source::package> const &patched, std::vector<world_source::package> const &full) {
 	REQUIRE(patched.size() == full.size());
 	for (std::size_t index = 0; index < full.size(); ++index) {
 		CHECK(full[index].key != 0);
-		CHECK(patched[index].stands_for == full[index].stands_for);
+		CHECK(world_source::LfLineEnds(patched[index].stands_for) == world_source::LfLineEnds(full[index].stands_for));
 		CHECK(patched[index].stamps == full[index].stamps);
 		CHECK(patched[index].source == full[index].source);
 		auto const left{written(folder.path("patched/" + std::to_string(index)), patched[index])};
@@ -346,8 +345,8 @@ struct Fixture {
 		int changed{0};
 		REQUIRE(patchAll(earlier, edits, folder, changed) == "");
 		CHECK(changed == expectChanged);
-		// a package patched has no key, one left as it was keeps its own
-		CHECK((earlier.front().key == 0) == (expectChanged == 1));
+		// no package holds the key of its run (world_source::KeyFile()), patched or not
+		CHECK(earlier.front().key == 0);
 		checkSame(folder, earlier, build(folder));
 	}
 	// refused with a reason which says so
@@ -369,11 +368,12 @@ TEST_CASE("a package read back from its files is the package written") {
 	auto const read{readBack(folder, packages)};
 	auto const &left{packages.front()};
 	auto const &right{read.front()};
-	CHECK(right.stands_for == left.stands_for);
+	CHECK(right.stands_for == world_source::LfLineEnds(left.stands_for));
 	CHECK(right.files == left.files);
 	CHECK(right.stamps == left.stamps);
 	CHECK(right.source == left.source);
-	CHECK(right.key == left.key);
+	// the key of the run isn't in the package (world_source::KeyFile())
+	CHECK(right.key == 0);
 	CHECK(right.rotation == left.rotation);
 	REQUIRE(right.runs.size() == left.runs.size());
 	for (std::size_t index = 0; index < left.runs.size(); ++index) {
@@ -610,6 +610,12 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 	auto const otherfolder{folder.path("source/other.eu07")};
 	REQUIRE(world_source::write(otherfolder, other).empty());
 	auto const othertext{written(folder.path("othercopy"), other)};
+	// the packages of the scenario, which its version control keeps with it: not the one of another scenario
+	std::string error;
+	auto const packages{world_source_patch::ScenarioPackages(folder.path(), scenario, error)};
+	CHECK(error.empty());
+	REQUIRE(packages.size() == 1);
+	CHECK(std::filesystem::equivalent(packages.front(), packagefolder));
 
 	EditMaker edits{folder, {}};
 	edits.Replace("map/a.scm", "500.125 0.0 520.5", "502.75 0.5 521.125", glm::dvec2{502.75, 521.125});
@@ -626,7 +632,6 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 	CHECK(written(folder.path("patchedcopy"), patched) == written(folder.path("fullcopy"), full.front()));
 	world_source::package left;
 	REQUIRE(world_source::ReadPackage(otherfolder, left).empty());
-	CHECK(left.key == other.key);
 	CHECK(written(folder.path("othercopy"), left) == othertext);
 
 	SUBCASE("a refusal writes nothing") {
@@ -640,4 +645,50 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 		REQUIRE(world_source::ReadPackage(packagefolder, after).empty());
 		CHECK(written(folder.path("aftercopy"), after) == before);
 	}
+}
+
+TEST_CASE("a package of the binary form is patched after an edit in its form, into the files a full build writes") {
+	test::scratch_folder const folder{"world_source_patch_binary"};
+	writeScenery(folder);
+	std::string scenario;
+	REQUIRE(readFile(folder.path() + "main.scn", scenario));
+	auto earlier{build(folder)};
+	REQUIRE(earlier.size() == 1);
+	earlier.front().binary = true;
+	auto const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
+	REQUIRE(world_source::write(packagefolder, earlier.front()).empty());
+	// the times of the files put back, so a file written again is seen by its time whatever the resolution of the clock
+	std::map<std::string, std::filesystem::file_time_type> times;
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
+		if (false == entry.is_regular_file())
+			continue;
+		auto const old{entry.last_write_time() - std::chrono::hours{1}};
+		std::filesystem::last_write_time(entry.path(), old);
+		times[std::filesystem::relative(entry.path(), packagefolder).generic_string()] = old;
+	}
+
+	EditMaker edits{folder, {}};
+	edits.Replace("map/a.scm", "500.125 0.0 520.5", "502.75 0.5 521.125", glm::dvec2{502.75, 521.125});
+	world_source_patch::PatchCounts counts;
+	REQUIRE(world_source_patch::PatchPackages(folder.path(), folder.path() + "main.scn", scenario, edits.files, settings, &counts) == "");
+	CHECK(counts.patched == 1);
+	world_source::package patched;
+	REQUIRE(world_source::ReadPackage(packagefolder, patched).empty());
+	CHECK(patched.binary);
+	CHECK(patched.key == 0);
+	// the files of the regions not edited are left as they were, none of the text form is written
+	std::size_t changed{0};
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
+		if (false == entry.is_regular_file())
+			continue;
+		auto const name{std::filesystem::relative(entry.path(), packagefolder).generic_string()};
+		CHECK(name.ends_with(".eu07"));
+		if (name != "package.eu07" && entry.last_write_time() != times[name])
+			++changed;
+	}
+	CHECK(changed == 1);
+	auto full{build(folder).front()};
+	full.binary = true;
+	full.key = 0;
+	CHECK(written(folder.path("patchedcopy"), patched) == written(folder.path("fullcopy"), full));
 }

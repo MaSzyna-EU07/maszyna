@@ -102,13 +102,7 @@ void button_tooltip(tool_button const &Button)
 // a hook of an arrow: back to the left for undo, on to the right for redo, R its size from the centre
 void draw_history_arrow(ImDrawList *List, ImVec2 const &Centre, float const R, bool const Redo, ImU32 const Colour)
 {
-	auto const s{scale()};
-	auto const direction{Redo ? -1.0f : 1.0f};
-	ImVec2 const from{Centre.x + direction * R, Centre.y + R * 0.9f};
-	ImVec2 const to{Centre.x - direction * R * 0.2f, Centre.y - R * 0.55f};
-	List->AddBezierCubic(from, ImVec2(Centre.x + direction * R * 1.6f, Centre.y + R * 0.2f), ImVec2(Centre.x + direction * R * 1.2f, Centre.y - R * 0.6f), to, Colour, 1.8f * s);
-	List->AddLine(to, ImVec2(to.x - direction * R * 0.9f, to.y), Colour, 1.8f * s);
-	List->AddTriangleFilled(ImVec2(to.x - direction * R * 1.45f, to.y), ImVec2(to.x - direction * R * 0.75f, to.y - R * 0.5f), ImVec2(to.x - direction * R * 0.75f, to.y + R * 0.5f), Colour);
+	ui_style::DrawHistoryArrow(*List, Centre, R, Redo, Colour, scale());
 }
 
 ImU32 colour_of(int const Rgb, float const Alpha = 1.0f)
@@ -119,20 +113,12 @@ ImU32 colour_of(int const Rgb, float const Alpha = 1.0f)
 // a key of the keyboard as a small cap with its name, its left edge at the point, centred on its line; returns its width
 float key_cap(ImDrawList *List, ImVec2 const &Position, char const *Key, ImU32 const Colour)
 {
-	auto const s{scale()};
-	auto const text{ImGui::CalcTextSize(Key)};
-	auto const padx{4.0f * s};
-	auto const pady{1.0f * s};
-	ImVec2 const min{Position.x, Position.y - text.y * 0.5f - pady};
-	ImVec2 const max{Position.x + text.x + 2.0f * padx, Position.y + text.y * 0.5f + pady + 1.0f * s};
-	List->AddRect(min, max, (Colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 4.0f * s, 0, 1.0f * s);
-	List->AddText(ImVec2(min.x + padx, min.y + pady), Colour, Key);
-	return max.x - min.x;
+	return ui_style::DrawKeyCap(*List, Position, Key, Colour, scale());
 }
 
 float key_cap_width(char const *Key)
 {
-	return ImGui::CalcTextSize(Key).x + 8.0f * scale();
+	return ui_style::KeyCapWidth(Key, scale());
 }
 
 // the first letters of the label in place of the icon, if the renderer can't show images
@@ -381,8 +367,8 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
 		auto const page{catenary_page()};
 		Buttons.emplace_back(tool_button{icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
-		Buttons.emplace_back(tool_button{icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries: masts and beams, the cantilevers on their drops and masts"), page == 1, [this]() { catenary_choose_page(1); }});
-		Buttons.emplace_back(tool_button{icon::semi_gantry, STR_C("Semi-gantries"), nullptr, STR_C("Semi-gantries: the mast with its beam in one model (1901), T gantries; the cantilevers on their drops"), page == 4, [this]() { catenary_choose_page(4); }});
+		// the gantries and the semi-gantries on one page, switched in its panel (the user 2026-12-18)
+		Buttons.emplace_back(tool_button{icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"), page == 1 || page == 4, [this]() { catenary_choose_page(catenary_gantry_page()); }});
 		Buttons.emplace_back(tool_button{icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
 		Buttons.emplace_back(tool_button{icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
 		Buttons.emplace_back(tool_button{icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});

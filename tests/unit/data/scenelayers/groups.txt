@@ -1,0 +1,323 @@
+==== groups
+-- save: made
+  saved: Saved: root.scn, sub.scm. Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
+  file root.scn, before the save 295 bytes
+  file sub.scm, before the save 134 bytes
+  edit root.scn [0, 47) node - 0 ""
+  edit root.scn [47, 94) node - 0 ""
+  edit root.scn [238, 262) include - 0 ""
+  edit root.scn [285, 285) node - 0 "group$"
+  edit root.scn [285, 285) node of "m1" 0 "node -1 0 m1 model -1.500 1.000 -4.250 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$"
+  edit root.scn [285, 285) node of "s1" 0 "node -1 0 s1 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 endmodel$"
+  edit root.scn [285, 285) node of "n1" 0 "node -1 0 n1 model -4.500 4.000 -1.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$"
+  edit root.scn [285, 285) node - 0 "endgroup$"
+  edit sub.scm [40, 87) node - 0 ""
+  edit sub.scm [87, 134) node - 0 ""
+  edit sub.scm [134, 134) node - 0 "group$"
+  edit sub.scm [134, 134) node of "s2" 0 "node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 endmodel$"
+  edit sub.scm [134, 134) node of "m2" 0 "node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$"
+  edit sub.scm [134, 134) node - 0 "endgroup$"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    group$
+    node -1 0 m1 model -1.500 1.000 -4.250 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    node -1 0 s1 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 endmodel$
+    node -1 0 n1 model -4.500 4.000 -1.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    FirstInit$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    FirstInit$
+    <end>
+  sub.scm
+    origin 10 0 0$
+    rotate 0 90 0$
+    scale 2 2 2$
+    group$
+    node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 endmodel$
+    node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    <end>
+  sub.scm.bak
+    origin 10 0 0$
+    rotate 0 90 0$
+    scale 2 2 2$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed:
+-- save: the models of the groups moved
+  saved: Saved: root.scn, sub.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  file root.scn, before the save 461 bytes
+  file sub.scm, before the save 231 bytes
+  edit root.scn [173, 263) node of "m1" 0 "node -1 0 m1 model -1.500 1.000 -3.750 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel"
+  edit root.scn [264, 348) node of "s1" 0 "node -1 0 s1 model -1.500 1.000 -3.250 0 a.t3d none angles 0.000 90.000 0.000 endmodel"
+  edit sub.scm [46, 130) node of "s2" 0 "node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 scale 0.500 0.500 0.500 endmodel"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    group$
+    node -1 0 m1 model -1.500 1.000 -3.750 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    node -1 0 s1 model -1.500 1.000 -3.250 0 a.t3d none angles 0.000 90.000 0.000 endmodel$
+    node -1 0 n1 model -4.500 4.000 -1.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    FirstInit$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 10 0 0$
+    rotate 0 90 0$
+    scale 2 2 2$
+    group$
+    node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 scale 0.500 0.500 0.500 endmodel$
+    node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed:
+-- save: one dissolved
+  saved: Saved: root.scn, sub.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  file root.scn, before the save 463 bytes
+  file sub.scm, before the save 255 bytes
+  edit root.scn [453, 453) node of "m2" 0 "node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$"
+  edit sub.scm [46, 155) node - 0 ""
+  edit sub.scm [155, 246) node - 0 ""
+  edit sub.scm [255, 255) node of "s2" 0 "node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 scale 0.500 0.500 0.500 endmodel$"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    group$
+    node -1 0 m1 model -1.500 1.000 -3.750 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    node -1 0 s1 model -1.500 1.000 -3.250 0 a.t3d none angles 0.000 90.000 0.000 endmodel$
+    node -1 0 n1 model -4.500 4.000 -1.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    FirstInit$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    origin 10 0 0$
+    rotate 0 90 0$
+    scale 2 2 2$
+    group$
+    endgroup$
+    node -1 0 s2 model 1.000 2.000 3.000 0 a.t3d none angles 0.000 90.000 0.000 scale 0.500 0.500 0.500 endmodel$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 10 good, 0 bad
+  still changed:
+-- save: one with a model deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 554 bytes
+  edit root.scn [173, 264) node - 0 ""
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    group$
+    node -1 0 s1 model -1.500 1.000 -3.250 0 a.t3d none angles 0.000 90.000 0.000 endmodel$
+    node -1 0 n1 model -4.500 4.000 -1.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    endgroup$
+    node -1 0 m2 model -1.500 1.000 -4.500 -90.000 a.t3d none scale 0.500 0.500 0.500 endmodel$
+    FirstInit$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed:
+==== loose nodes left where they are
+-- save: dissolved
+  saved: Saved: root.scn. Changed nodes left unsaved (their files are included with parameters or more than once): 1, q1
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: 1 changed nodes not saved, their files are included with parameters or more than once: q1
+  file root.scn, before the save 295 bytes
+  edit root.scn [238, 262) include - 0 ""
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include part.inc 1 end$
+    FirstInit$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 c1 memcell 5 0 5 none 1 2 none endmemcell$
+    include sub.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    include part.inc 1 end$
+    FirstInit$
+    <end>
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed:
+==== a group which can't be written
+-- save: bad text
+  failed: Scenery not saved: unexpected layout of model definition of "s1"
+  log: Scenery not saved: unexpected layout of model definition of "s1"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed:
+==== a loose model which can't be written
+-- save: bad text
+  failed: Scenery not saved: unexpected layout of model definition of "s1"
+  log: Scenery not saved: unexpected layout of model definition of "s1"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  sub.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 9 good, 0 bad
+  still changed:
+==== a group of a file which is gone
+-- save: no file
+  failed: Scenery not saved: can't read file "sub.scm"
+  log: Scenery not saved: can't read file "sub.scm"
+  dropped.scm as it was
+  params.scm as it was
+  part.inc as it was
+  root.scn as it was
+  sub.scm is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 10 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include sub.scm end"
+  layer 3 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+  layer 4 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+  include 1 of part.inc: in 1 at "include part.inc 1 end", directive "" read as "include part.inc 1 end"
+  sources: 7 good, 2 bad [s1 40-86:  ... ] [s2 87-133:  ... ]
+  still changed:

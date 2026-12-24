@@ -1,0 +1,18 @@
+{
+traction_code: 32
+symbol: 2C120-2C-3
+contact_wire_num: 2
+contact_wire: Djp100
+contact_tension: 2118
+contact_wire_spacing: 0.08
+catenary_wire_num: 2
+catenary_wire: L120
+catenary_tension: 3176
+catenary_stack: 0.04
+y_wire: L120
+y_tension: 1588
+y_length: 51 22  0 14
+hanger_table: 11
+hanger_mass: 0.5
+height: 1.70
+}

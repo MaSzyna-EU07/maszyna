@@ -24,6 +24,7 @@ class PlIe1 final : public SignallingSystem
   public:
 	std::string_view Id() const override { return "pl.ie1"; }
 	std::chrono::year_month_day ValidFrom() const override { return std::chrono::year{2026} / std::chrono::January / 17; }
+	bool CanShow(std::string_view Name, Head const &Signal) const override;
 	Indication Interpret(Aspect const &Shown, Head const &Signal) const override;
 	std::optional<Aspect> Compose(Intent const &Asked, std::optional<Indication> const &Next, Head const &Signal) const override;
 	Aspect Repeat(Indication const &Repeated, Head const &Signal) const override;
@@ -31,8 +32,6 @@ class PlIe1 final : public SignallingSystem
 	Lamps LampsOf(Aspect const &Shown, Head const &Signal) const override;
 	std::optional<ShuntOrder> HandSignal(std::string_view Name) const override;
 	std::optional<std::string_view> HandSignalOf(ShuntOrder Order) const override;
-	// the head can show the aspect of the name, by its lamps, its stripe, its arms and its kind
-	bool CanShow(std::string_view Name, Head const &Signal) const;
 };
 
 } // namespace signalling

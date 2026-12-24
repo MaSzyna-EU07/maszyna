@@ -72,6 +72,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::open_scenery, STRN("Open scenery..."), STRN("Starts the editor again with another scenery, chosen from the scenery folder. Next to the list it shows the description of the scenery chosen and the changelog of its versions, opens one of the versions and deletes a scenery into the recycle bin. With anything here not saved it asks first. Esc closes it."), icon::open_scenery, chord{}, everywhere, group::file},
     {command::save, STRN("Save"), STRN("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."), icon::save, ctrl('S'), everywhere, group::file},
     {command::save_version, STRN("Save version..."), STRN("Saves the scenery and makes a version of it in its changelog: a time stamp given at the save, which stays, and a text of what changed since the last version, suggested from the files. It is confirmed before anything is written. Open scenery shows the changelog and goes back to a version."), icon::save_version, chord{}, everywhere, group::file},
+    {command::repository, STRN("Repository..."), STRN("Commits the files of this scenery to the repository the game folder is in, git or a working copy of svn: its scenery files, the catenary files, the files the editor makes for it and its heightmap terrain, never the rest of the simulator. The changes are listed with check boxes and the message is suggested from the changelog. git and svn run with your own settings and credentials."), icon::repository, chord{}, everywhere, group::file},
     {command::export_dump, STRN("Export scenery dump"), STRN("Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."), icon::export_dump, csf(11), everywhere, group::file},
     // edit
     {command::undo, STRN("Undo"), STRN("Takes back the last change made in the editor, such as a move, an object added or deleted, or a change of the tracks or the terrain. Pressed again, it goes further back. Ctrl+Y makes a change taken back again."), icon::undo, ctrl('Z'), everywhere, group::edit},
@@ -94,6 +95,7 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::structure_gauge, STRN("Structure gauge"), STRN("A window that checks the models along the tracks against the structure gauge and over the roads against the clearance, and lists those that stick into them, so they can be moved."), icon::gauge, csd(0), everywhere, group::view},
     {command::weather_time, STRN("Weather and time"), STRN("Sets the time of day, the day of the year, the visibility, the clouds and the air temperature, to see the scenery in the editor as it will look at that time. It doesn't change the scenery files."), icon::weather, csf(4), everywhere, group::view},
     {command::wireframe, STRN("Wireframe"), STRN("Draws the scene as the edges of its triangles, to see where the surfaces really lie: the ballast against the terrain, say. Pressed again, it draws them whole."), icon::wireframe, cs('O'), everywhere, group::view},
+    {command::context_card, STRN("Context card on right click"), STRN("A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."), icon::context_card, cs(keys::home), everywhere, group::view},
     // map
     {command::orthophoto_first, STRN("Download what the camera sees first"), STRN("The tiles of the orthophoto the camera looks at are downloaded before all the others waiting."), icon::download_first, cs(keys::grave_accent), everywhere, group::map},
     {command::orthophoto_settings, STRN("Orthophoto settings..."), STRN("Opens the window of the settings of the orthophoto, and closes it."), icon::orthophoto_settings, csf(8), everywhere, group::map},
@@ -161,6 +163,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     // the power lines
     {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
+    {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::wires, cs('H'), catenary, group::catenary_tools},
+    {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::place, cs('N'), catenary, group::catenary_tools},
 }};
 
 // the table is in the order of the commands, so a command is found by its number
@@ -267,13 +271,39 @@ std::string text(chord const &Key)
 	}
 }
 
+std::optional<chord> from_bare(int const Key)
+{
+	if (Key == keys::letter('O'))
+		return cs('A');
+	if (Key == keys::letter('V'))
+		return cs('S');
+	if (Key == keys::letter('A') || Key == keys::letter('S'))
+		return std::nullopt;
+	if ((Key >= keys::letter_a && Key <= keys::letter('Z')) || (Key >= keys::digit_0 && Key <= keys::digit(9)) || Key == keys::end)
+		return chord{Key, held::ctrl_shift};
+	return std::nullopt;
+}
+
+std::string shown(chord const &Key)
+{
+	if (Key.with != held::ctrl_shift)
+		return text(Key);
+	if (Key.key == keys::letter('A'))
+		return "O";
+	if (Key.key == keys::letter('S'))
+		return "V";
+	if (Key.key != keys::letter('O') && Key.key != keys::letter('V') && from_bare(Key.key).has_value())
+		return key_name(Key.key);
+	return text(Key);
+}
+
 char const *key_text(command const Id)
 {
 	// built once, on the first call: the table doesn't change while the editor runs
 	static auto const texts{[]() {
 		std::array<std::string, table.size()> result;
 		for (std::size_t index = 0; index < table.size(); ++index)
-			result[index] = text(table[index].key);
+			result[index] = shown(table[index].key);
 		return result;
 	}()};
 	return texts[static_cast<std::size_t>(Id)].c_str();
@@ -304,6 +334,7 @@ bool toggles(command const Id)
 	case open_scenery:
 	case save:
 	case save_version:
+	case repository:
 	case export_dump:
 	case undo:
 	case redo:
@@ -332,6 +363,8 @@ bool toggles(command const Id)
 	case catenary_continue:
 	case catenary_swap:
 	case catenary_span_step:
+	case catenary_hang:
+	case catenary_next_remark:
 	case ride_way:
 		return false;
 	default:

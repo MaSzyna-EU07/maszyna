@@ -20,7 +20,6 @@
 | launcher/ | Scenario/Vehicle Selection (built in starter) |
 | model/ | 3D models, materials, textures, resource manager |
 | network/ | Multiplayer Support |
-| openvrconfig/ | OpenVR action manifest and controller bindings |
 | physics/ | Vehicle physics: the physics, brakes, couplers, collisions, derailment |
 | ref/ | Third-party libraries (git submodules) |
 | rendering/ | Renderers (OpenGL 4.6 in rendering/opengl46/, Vulkan 1.4 in rendering/vulkan14/), geometry banks, particles, lights, frustum |
@@ -31,7 +30,7 @@
 | starter/ | eu07_starter: checks the system and starts the simulator, writes the minidump of a crash |
 | staticFiles/ | Files the release builds package with the executable (the Python module of the cab screens), renderer config, textures |
 | stb/ | stb_image and stb_image_write |
-| tests/ | Unit tests (tests/unit/) and scenario tests (tests/scenarios/) |
+| tests/ | Unit tests (tests/unit/, tests/engine/) and scenario tests (tests/scenarios/) |
 | tools/ | Development scripts: agent helpers, editor tools, test game, tree generator, DLSS SDK fetch |
 | utilities/ | Logging, timing, parsing, math, globals, crash reporter |
 | vehicle/ | Train, dynamic objects, driver, gauges, camera |

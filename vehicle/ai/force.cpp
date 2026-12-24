@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -72,6 +71,8 @@ TController::control_tractive_and_braking_force() {
 
     control_relays();
     control_motor_connectors();
+    control_motor_current();
+    control_overspeed_relay();
 
     // if the radio-stop was issued don't waste effort trying to fight it
     if( true == occupied->RadioStopFlag() // radio-stop
@@ -84,13 +85,7 @@ TController::control_tractive_and_braking_force() {
         return;
     }
 
-    // ensure train brake isn't locked
-    if( BrakeCtrlPosition == gbh_NP ) {
-        cue_action( driver_hint::trainbrakerelease );
-    }
-    control_releaser();
-    control_main_pipe();
-
+    control_brake_pipe();
     control_tractive_force();
     control_braking_force();
 
@@ -144,6 +139,51 @@ void TController::control_motor_connectors() {
 	}
 }
 
+// a diesel-electric whose main circuit has overcurrent relays of its own: the driver watches the ammeter, and takes the
+// controller a position back before the current of a group reaches the setting of its relay (ai_notching)
+void TController::control_motor_current() {
+
+    auto share { 0.0 };
+    pVehicle->for_each(
+        Coupling::control,
+        [&share]( TDynamicObject const *Vehicle ) {
+            auto const *circuit { Vehicle->physics->DieselCircuit() };
+            if( circuit == nullptr ) { return; }
+            if( auto const threshold { circuit->OvercurrentThreshold() }; threshold > 0.0 ) {
+                share = std::max( share, std::abs( circuit->GreatestMotorCurrent() ) / threshold );
+            } } );
+    motorAmmeter.update( share, ElapsedTime );
+    if( false == aiControlled ) { return; }
+    if( motorAmmeter.advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return; }
+    // not below the first position: the power stays on, the current of that position is the circuit's own
+    if( mvControlling->MainCtrlPowerPos() > 1 ) {
+        mvControlling->DecMainCtrl( 1 );
+    }
+}
+
+// what the speed leaves of the controller on a diesel-electric with an overspeed relay on its excitation
+ai_notching::step TController::overspeed_relay_advice() const {
+
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return ai_notching::step::up; }
+    return ai_notching::by_speed( mvControlling->Vel, AbsAccS, mvControlling->ExcitationGuard().config.overspeed );
+}
+
+// near the speed of that relay the driver takes the controller back a position at a time, down to 0 if it takes that
+void TController::control_overspeed_relay() {
+
+    if( false == aiControlled ) { return; }
+    if( overspeed_relay_advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->IsMainCtrlNoPowerPos() ) { return; }
+    if( ElapsedTime < overspeedStepBackTime ) {
+        // the time went back, as after a snapshot is loaded
+        overspeedStepBackTime = -1.0;
+    }
+    if( overspeedStepBackTime >= 0.0 && ElapsedTime - overspeedStepBackTime < ai_notching::overspeed_back_interval ) { return; }
+    mvControlling->DecMainCtrl( 1 );
+    overspeedStepBackTime = ElapsedTime;
+}
+
 void TController::control_tractive_force() {
 
     control_uphill_start();
@@ -182,7 +222,8 @@ void TController::control_tractive_force() {
     if( false == drivingFlags.press ) {
 		double SpeedCtrlMargin = mvControlling->SpeedCtrlUnit.IsActive && VelDesired > 5 ? 3 : 0;
         // jeśli nie dociskanie
-        if( AccDesired <= EU07_AI_NOACCELERATION ) {
+        if( ( AccDesired <= EU07_AI_NOACCELERATION )
+         || occupied->RoadSimple() ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         else if( velocity > VelDesired + SpeedCtrlMargin
@@ -381,6 +422,10 @@ void TController::increase_tractive_force() {
     if( true == occupied->DepartureSignal() ) {
         cue_action( driver_hint::departuresignaloff );
     }
+    // physics.roadsimple: the light model goes by handRoadDemand(), not by the controllers. they stay at zero, so that the forces
+    // taking the vehicle back start from there (control_tractive_force()), not from the position a driver adding power all the
+    // time it speeds up would have left them at
+    if( occupied->RoadSimple() ) { return; }
 
     cue_action( driver_hint::tractiveforceincrease );
 }
@@ -606,6 +651,18 @@ void TController::control_braking_force() {
     releaseBrakesAfterStop();
 }
 
+// what the train brake needs before it can brake: the handle out of the neutral position, the releaser let go and the high
+// pressure filling of the pipe ended. none of it needs the engine
+void TController::control_brake_pipe() {
+
+    // ensure train brake isn't locked
+    if( BrakeCtrlPosition == gbh_NP ) {
+        cue_action( driver_hint::trainbrakerelease );
+    }
+    control_releaser();
+    control_main_pipe();
+}
+
 void TController::apply_independent_brake_only() {
 
     if( occupied->brakes.config.localKind != TLocalBrake::ManualBrake ) {
@@ -774,4 +831,32 @@ bool TController::is_brake_charging_done() const {
         || std::ranges::any_of(
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
+}
+
+// physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle (physics::Vehicle::SetRoadDemand()), which
+// goes by it in each step of the physics till the next decision when the light model of physics/roadmotion.h takes it. it gives
+// power as increase_tractive_force() would, asked to speed up, once the doors are closed and the warning and the wait after it are
+// over (road_motion::GivesPower()); and it may speed up to the speed it may go at, within the least distance of a stop to the
+// speed there at the most
+void TController::handRoadDemand() {
+
+    if( false == is_car() ) { return; }
+    road_motion::Demand demand;
+    auto const acceleration { DesiredAcceleration() };
+    auto const withinstop { ActualProximityDist <= fMinProximityDist };
+    auto allowed { std::max( VelDesired, 0.0 ) };
+    if( withinstop ) {
+        allowed = std::min( allowed, std::max( VelNext, 0.0 ) );
+    }
+    demand.speed = allowed / 3.6;
+    demand.acceleration = acceleration;
+    road_motion::Driver driver;
+    driver.engine = iEngineActive;
+    driver.asks = ( acceleration > EU07_AI_NOACCELERATION );
+    driver.pressing = drivingFlags.press;
+    driver.waiting = ( fActionTime < 0.0 );
+    driver.doors = ( doors_open() || doors_permit_active() );
+    demand.power = road_motion::GivesPower( driver );
+    occupied->SetRoadDemand( demand, iDirection );
+    roadDemandHanded = roadDemandHanded || iEngineActive;
 }

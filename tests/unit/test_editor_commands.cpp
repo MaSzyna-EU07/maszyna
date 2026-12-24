@@ -21,8 +21,8 @@ TEST_CASE("editor commands: every command has a name, a description, an icon and
 		// a description says more than the name
 		CHECK(std::strlen(item.description) > std::strlen(item.label));
 		CHECK(item.picture != editor_icons::icon::count);
-		// the files of the scenery are opened and their versions saved from the File menu alone
-		if (item.id == command::open_scenery || item.id == command::save_version)
+		// the files of the scenery are opened, their versions saved and committed from the File menu alone
+		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository)
 			CHECK(item.key.key == 0);
 		else
 			CHECK(item.key.key != 0);
@@ -99,4 +99,28 @@ TEST_CASE("editor commands: a key finds its command only where it works") {
 	CHECK(find(of(command::ride_way).key, tracks) == nullptr);
 	CHECK(find(of(command::ride_way).key, tracks | ride)->id == command::ride_way);
 	CHECK(find({}, everywhere) == nullptr);
+}
+
+TEST_CASE("editor commands: a key alone stands for its Ctrl+Shift key, as before the table") {
+	using editor_commands::from_bare;
+	using editor_commands::keys::letter;
+	auto const ctrlShift = [](int const key) { return editor_commands::chord{key, held::ctrl_shift}; };
+	CHECK(from_bare(letter('K')) == ctrlShift(letter('K')));
+	CHECK(from_bare(editor_commands::keys::digit(3)) == ctrlShift(editor_commands::keys::digit(3)));
+	CHECK(from_bare(editor_commands::keys::end) == ctrlShift(editor_commands::keys::end));
+	// O the top view and V the speed, as they were; A and S stay the camera's
+	CHECK(from_bare(letter('O')) == ctrlShift(letter('A')));
+	CHECK(from_bare(letter('V')) == ctrlShift(letter('S')));
+	CHECK_FALSE(from_bare(letter('A')).has_value());
+	CHECK_FALSE(from_bare(letter('S')).has_value());
+	CHECK_FALSE(from_bare(editor_commands::keys::function(3)).has_value());
+	// the menus show the key alone where it works alone
+	CHECK(editor_commands::shown(editor_commands::of(command::tracks_split).key) == "K");
+	CHECK(editor_commands::shown(editor_commands::of(command::top_view).key) == "O");
+	CHECK(editor_commands::shown(editor_commands::of(command::tracks_speed).key) == "V");
+	CHECK(editor_commands::shown(editor_commands::of(command::wireframe).key) == "Ctrl+Shift+O");
+	CHECK(editor_commands::shown(editor_commands::of(command::tracks_paste_properties).key) == "Ctrl+Shift+V");
+	CHECK(editor_commands::shown(editor_commands::of(command::top_view_tracks).key) == "Ctrl+Shift+=");
+	CHECK(editor_commands::shown(editor_commands::of(command::save).key) == "Ctrl+S");
+	CHECK(std::string{editor_commands::key_text(command::tracks_lay)} == "L");
 }

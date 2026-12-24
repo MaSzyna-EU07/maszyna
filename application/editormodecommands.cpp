@@ -99,7 +99,8 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	switch (Id)
 	{
 	case save_version:
-		// a version needs the files the scenery was loaded from, as a save does
+	case repository:
+		// a version needs the files the scenery was loaded from, as a save does, and so does a commit
 		return false == scene::Layers.empty();
 	case save:
 		// save() itself tells a scenery not opened with -edit how to open it so
@@ -108,7 +109,7 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 		// not only the history: the catenary tool's own steps and a terrain change still pending are taken back too
 		return false == dragging;
 	case redo:
-		return false == dragging && false == g_redo.empty();
+		return false == dragging && (false == g_redo.empty() || (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_can_redo()));
 	case delete_selection:
 		// the selections of the roads and the catenary aren't m_node; delete_selected() finds what there is to delete
 		return true;
@@ -195,6 +196,8 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 		return m_environment_open;
 	case wireframe:
 		return Global.bWireFrame;
+	case context_card:
+		return EditorSettings.context_card();
 	case orthophoto_settings:
 		return m_orthophoto_window;
 	case tutorial:
@@ -299,6 +302,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case save_version:
 		m_saveversion.asked = true;
 		return true;
+	case repository:
+		repositoryWindow.asked = true;
+		return true;
 	case export_dump:
 		export_scenery();
 		return true;
@@ -311,6 +317,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		undo_last();
 		return true;
 	case redo:
+		// in the catenary tool its own changes taken back are done again first
+		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_redo())
+			return true;
 		redo_last();
 		return true;
 	case delete_selection:
@@ -371,6 +380,11 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	case wireframe:
 		Global.bWireFrame = false == Global.bWireFrame;
+		return true;
+	case context_card:
+		EditorSettings.context_card(false == EditorSettings.context_card());
+		EditorSettings.save();
+		contextCard.armed = false;
 		return true;
 	case orthophoto_first:
 		orthophoto_hurry();
@@ -436,14 +450,14 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		auto const under{split_spot()};
 		if (under.track == nullptr)
 			return false;
-		split_track_at(*under.track, under.point);
+		split_track_at(*under.track, under.point, false);
 		return true;
 	}
 	case tracks_take_properties:
 	{
 		// the selected track, or the one under the cursor when there are more of them
 		auto const tracks{selected_tracks()};
-		auto *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
+		auto const *from{tracks.size() == 1 ? tracks.front() : m_hover.track};
 		if (from == nullptr)
 		{
 			ui()->set_status(STR_C("Select one track, or point at one, to take its properties"), true);
@@ -471,6 +485,8 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case catenary_continue:
 	case catenary_swap:
 	case catenary_span_step:
+	case catenary_hang:
+	case catenary_next_remark:
 		return catenary_command(Id);
 	case power_pole:
 	case power_wire:
@@ -505,7 +521,11 @@ bool editor_mode::command_key(int const Key, int const Mods)
 		return false;
 	// while the camera flies (the right button held) Ctrl and Shift speed it up: the letters held with them are its own then
 	auto const flying{m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS};
-	auto const *found{editor_commands::find({Key, *with}, command_scopes())};
+	editor_commands::chord key{Key, *with};
+	// a letter, a digit or End alone, the camera not flown nor a drag going on, stands for its Ctrl+Shift key, as before the table
+	if (auto const bare{editor_commands::from_bare(Key)}; bare.has_value() && *with == editor_commands::held::nothing && false == flying && m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS)
+		key = *bare;
+	auto const *found{editor_commands::find(key, command_scopes())};
 	if (found == nullptr)
 		return false;
 	if (auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z}; flying && letter && *with == editor_commands::held::ctrl_shift)

@@ -814,7 +814,17 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .oil = diesel.heat.To,
 		    .oilWater = diesel.heat.Twy2,
 		});
+		if (dieselMainCircuit->HasOwnDynamicBrake() && DEDynamicBrake.source == diesel_electric_dynamic_brake::control::none)
+		{
+			// nothing sets the effort of the brake of the circuit, so it would never come on
+			WriteLog("RheostaticBrake: needs EDBrake of Engine: to set its effort, the vehicle has no dynamic brake without it");
+		}
 	}
+}
+
+bool physics::Vehicle::DieselCircuitBrakes() const
+{
+	return DieselCircuitInCharge() && dieselMainCircuit->HasOwnDynamicBrake();
 }
 
 bool physics::Vehicle::DieselCircuitInCharge() const
@@ -894,6 +904,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .brakeDemand = DEDynamicBrake.level,
 	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
 	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
 	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
@@ -961,6 +972,22 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
+	if (circuit.HasOwnDynamicBrake())
+	{
+		dieselCircuitOwnDynamicBrake(circuit, force);
+	}
+}
+
+// the motors of the circuit brake by themselves: the force of the dynamic brake is theirs. braking they work against the
+// turning whichever way the reverser is set, so the force along the reverser has either sign
+void physics::Vehicle::dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double const force)
+{
+	DEDynamicBrake.force = circuit.IsOwnDynamicBrakeOn() ? std::abs(force) : 0.0;
+	brakes.electrodynamic.on = DEDynamicBrake.force > 0.0;
+	if (DEDynamicBrake.blending)
+	{
+		brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
+	}
 }
 
 // what a main circuit which takes the effort set is given besides: the effort and the speed along the reverser, the
@@ -1188,6 +1215,11 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 	else
 	{
 		brake.level = 0.0;
+	}
+	if (DieselCircuitBrakes())
+	{
+		// the force comes from the motors of the main circuit, with its step
+		return;
 	}
 	brake.force = brake.level * dieselelectric_dynamic_brake_limit();
 	brakes.electrodynamic.on = brake.force > 0.0;

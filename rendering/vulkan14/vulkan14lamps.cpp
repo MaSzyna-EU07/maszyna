@@ -155,7 +155,7 @@ void vulkan14_renderer::render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	lamps.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? vk14::local_shadow_maps::shadow_cab() : nullptr};
+	auto const *cab{vehiclesrange > 0.0 ? vk14::local_shadow_maps::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : slots)

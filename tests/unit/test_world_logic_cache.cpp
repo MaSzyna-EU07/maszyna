@@ -221,7 +221,7 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 		std::filesystem::remove(part);
 		CHECK_FALSE(world_logic_cache::read(cachefile, 1, settings, back).empty());
 	}
-	SUBCASE("a stamp: another size decides without the bytes, the same time too, another time reads them") {
+	SUBCASE("a stamp: the same size and time decide without the bytes, another time or size reads them") {
 		auto const stamp{world_logic_cache::stamp_files({part}).front()};
 		CHECK(world_logic_cache::stamp_current(part, stamp));
 		auto other{stamp};
@@ -232,7 +232,10 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 		other = stamp;
 		other.time ^= 1;
 		CHECK(world_logic_cache::stamp_current(part, other));
+		// the same text at another size, as with the line ends of another checkout
 		other.size += 1;
+		CHECK(world_logic_cache::stamp_current(part, other));
+		other.content ^= 1;
 		CHECK_FALSE(world_logic_cache::stamp_current(part, other));
 		// a file that isn't there, stamped so
 		auto const absent{world_logic_cache::stamp_files({folder.path("absent.inc")}).front()};
@@ -240,6 +243,55 @@ TEST_CASE("the logic cache checks its files by their bytes when their times are 
 		CHECK(world_logic_cache::stamp_current(folder.path("absent.inc"), absent));
 		CHECK_FALSE(world_logic_cache::stamp_current(part, absent));
 	}
+}
+
+TEST_CASE("a stamp is of the text of its file: the line ends of another checkout don't count, a stamp of the bytes made before is taken") {
+	CHECK(world_logic_cache::text_hash("") == world_logic_cache::fnv1a(""));
+	CHECK(world_logic_cache::text_hash("a\r\nb\r\n") == world_logic_cache::fnv1a("a\nb\n"));
+	// a "\r" not ahead of a "\n" stays, as world_source::LfLineEnds() leaves it
+	CHECK(world_logic_cache::text_hash("a\rb\r\r\n\r") == world_logic_cache::fnv1a("a\rb\r\n\r"));
+	test::scratch_folder const folder{"stamp_line_ends"};
+	std::string_view const crlf{"node 1 0 a model 0 0 0 none 1 endmodel\r\n// end\r\n"};
+	std::string_view const lf{"node 1 0 a model 0 0 0 none 1 endmodel\n// end\n"};
+	auto const crlfFile{folder.write("crlf/part.inc", crlf)};
+	auto const lfFile{folder.write("lf/part.inc", lf)};
+	auto const crlfStamp{world_logic_cache::stamp_files({crlfFile}).front()};
+	auto const lfStamp{world_logic_cache::stamp_files({lfFile}).front()};
+	CHECK(crlfStamp.size == crlf.size());
+	CHECK(crlfStamp.content == lfStamp.content);
+	CHECK(crlfStamp.content == world_logic_cache::fnv1a(lf));
+	// made on a checkout of one line ends (svn:eol-style native), current on one of the other: another size, another time
+	CHECK(world_logic_cache::stamp_current(lfFile, crlfStamp));
+	CHECK(world_logic_cache::stamp_current(crlfFile, lfStamp));
+	// the patches of the editor replace bytes where the stamp had them: only the bytes of its size are its own
+	CHECK(world_logic_cache::stamp_of(crlfStamp, crlf));
+	CHECK_FALSE(world_logic_cache::stamp_of(crlfStamp, lf));
+	// a stamp of the bytes, as made before: taken at its size with another time, as before; on the other line ends not
+	world_logic_cache::file_stamp const bytes{crlfStamp.size, crlfStamp.time ^ 1, world_logic_cache::fnv1a(crlf)};
+	CHECK(bytes.content != crlfStamp.content);
+	CHECK(world_logic_cache::stamp_current(crlfFile, bytes));
+	CHECK(world_logic_cache::stamp_of(bytes, crlf));
+	CHECK_FALSE(world_logic_cache::stamp_current(lfFile, bytes));
+	// the text changed
+	folder.write("lf/part.inc", "node 2 0 a model 0 0 0 none 1 endmodel\n// end\n");
+	CHECK_FALSE(world_logic_cache::stamp_current(lfFile, crlfStamp));
+}
+
+TEST_CASE("a file is stamped in parts of 1 MiB: a line end across two parts is one, a carriage return alone at the end of one stays") {
+	test::scratch_folder const folder{"stamp_parts"};
+	std::string across(std::size_t{1} << 20, 'a');
+	across.back() = '\r';
+	auto alone{across};
+	across += "\nb\r";
+	alone += "b\n";
+	auto const acrossFile{folder.write("across.inc", across)};
+	auto const aloneFile{folder.write("alone.inc", alone)};
+	auto const stamps{world_logic_cache::stamp_files({acrossFile, aloneFile})};
+	REQUIRE(stamps.size() == 2);
+	CHECK(stamps[0].content == world_logic_cache::text_hash(across));
+	CHECK(stamps[0].content == world_logic_cache::fnv1a(std::string(across.size() - 4, 'a') + "\nb\r"));
+	CHECK(stamps[1].content == world_logic_cache::text_hash(alone));
+	CHECK(stamps[1].content == world_logic_cache::fnv1a(alone));
 }
 
 namespace {
@@ -270,8 +322,8 @@ TEST_CASE("the memo of the stamps: a file found the same by its bytes with anoth
 	// other bytes of the same size with the same time: only a check that takes the hash from the memo still finds the file current
 	std::string_view const other{"node 2 0 a model 0 0 0 none 1 endmodel\n"};
 	// the line of the file in the memo as a check writes it: the hash of its stamp at its size and time now
-	auto const memo_line{std::format("{:x} {:x} {:x} {}\n", stamps.front().size, static_cast<std::uint64_t>(installed.time_since_epoch().count()), stamps.front().content,
-	                                 std::filesystem::absolute(part).generic_string())};
+	auto const memo_line{std::format("{:x} {:x} {:x} {:x} {}\n", stamps.front().size, static_cast<std::uint64_t>(installed.time_since_epoch().count()), stamps.front().content,
+	                                 stamps.front().content, std::filesystem::absolute(part).generic_string())};
 	world_logic_cache::use_stamp_memo(memofile);
 
 	SUBCASE("the time changed, the bytes the same: read once, then taken from the memo of the next load") {
@@ -302,13 +354,14 @@ TEST_CASE("the memo of the stamps: a file found the same by its bytes with anoth
 	}
 	SUBCASE("a memo file that doesn't read whole is as none: the bytes are read") {
 		rewrite_keeping_time(folder, other, installed);
-		folder.write("profile/file_stamps.txt", "eu07 file stamps 1\n" + memo_line);
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 2\n" + memo_line);
 		world_logic_cache::use_stamp_memo(memofile);
 		CHECK(stamps_current(files, stamps));
-		folder.write("profile/file_stamps.txt", "eu07 file stamps 1\n" + memo_line + "1a 2b\n");
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 2\n" + memo_line + "1a 2b\n");
 		world_logic_cache::use_stamp_memo(memofile);
 		CHECK_FALSE(stamps_current(files, stamps));
-		folder.write("profile/file_stamps.txt", "eu07 file stamps 0\n" + memo_line);
+		// one of version 1, of the hash of the bytes alone
+		folder.write("profile/file_stamps.txt", "eu07 file stamps 1\n" + memo_line);
 		world_logic_cache::use_stamp_memo(memofile);
 		CHECK_FALSE(stamps_current(files, stamps));
 	}

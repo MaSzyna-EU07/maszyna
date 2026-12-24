@@ -8,10 +8,6 @@
 
 locale Translations;
 
-const char *locale::lookup_c(const char *msg, bool) { return msg; }
-
-const std::string &locale::lookup_s(const std::string &msg, bool) { return msg; }
-
 const char *locale::lookup_n(const char *singular, const char *plural, long long n) { return n == 1 ? singular : plural; }
 
 // editor/editorTrack.cpp reaches into the whole of the scenery (the tracks, the region, the includes), so it isn't linked: this is
@@ -61,11 +57,3 @@ track_rails::switch_blade const &TTrack::blade(int const) const
 	return none;
 }
 
-// as it stands in world/Segment.cpp, which is the whole of the track geometry
-void segment_data::translate(glm::dvec3 const &Offset)
-{
-	points[segment_data::point::start] += Offset;
-	points[segment_data::point::end] += Offset;
-	for (auto &piece : pieces)
-		piece.translate(Offset);
-}

@@ -173,12 +173,9 @@ void editor_mode::choose_switch_kind(switch_kind const Kind)
 	tool.armed = -1;
 }
 
-void editor_mode::render_switch_ui()
+// what to place, each with the templates and the options of its own only
+void editor_mode::render_switch_kinds(switch_kind const kind)
 {
-	auto &tool{m_switch};
-	auto const kind{current_switch_kind()};
-
-	// what to place, each with the templates and the options of its own only
 	struct choice
 	{
 		switch_kind kind;
@@ -188,25 +185,28 @@ void editor_mode::render_switch_ui()
 	choice const choices[] = {{switch_kind::single, "Switch", "A switch in a straight or a curve"},
 	                          {switch_kind::slip, "Slip switch", "Rkp or Rkpd dragged out on one straight with its crossing track, at a crossing of two straights at its skos, or bent into a curve of a side track"},
 	                          {switch_kind::crossing, "Crossing", "A crossing of two straights"}};
+	auto const gap{std::round(ImGui::GetFontSize() * 0.4f)};
+	auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
+	int shown{0};
+	for (auto const &entry : choices)
 	{
-		auto const gap{std::round(ImGui::GetFontSize() * 0.4f)};
-		auto const width{std::floor((ImGui::GetContentRegionAvail().x - gap) * 0.5f)};
-		int shown{0};
-		for (auto const &entry : choices)
-		{
-			if (entry.kind != switch_kind::single && false == switch_kind_offered(entry.kind))
-				continue;
-			if (shown % 2 == 1)
-				ImGui::SameLine(0.0f, gap);
-			else if (shown > 0)
-				ImGui::Dummy(ImVec2(0.0f, gap * 0.25f));
-			if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices), kind == entry.kind, width) && kind != entry.kind)
-				choose_switch_kind(entry.kind);
-			item_tooltip(entry.tooltip);
-			++shown;
-		}
+		if (entry.kind != switch_kind::single && false == switch_kind_offered(entry.kind))
+			continue;
+		if (shown % 2 == 1)
+			ImGui::SameLine(0.0f, gap);
+		else if (shown > 0)
+			ImGui::Dummy(ImVec2(0.0f, gap * 0.25f));
+		if (kind_tile(entry.label, STR_C(entry.label), static_cast<int>(&entry - choices), kind == entry.kind, width) && kind != entry.kind)
+			choose_switch_kind(entry.kind);
+		item_tooltip(entry.tooltip);
+		++shown;
 	}
-	// how to place it with the mouse
+}
+
+// how to place it with the mouse
+void editor_mode::render_switch_gestures(switch_kind const kind) const
+{
+	auto const &tool{m_switch};
 	std::vector<std::pair<char const *, char const *>> how;
 	switch (kind)
 	{
@@ -226,6 +226,63 @@ void editor_mode::render_switch_ui()
 		break;
 	}
 	gesture_rows(how);
+}
+
+// the connections of tracks, the name and the drive of the next switch, the templates from the scenery and the timbers
+void editor_mode::render_switch_settings(switch_kind const kind)
+{
+	auto &tool{m_switch};
+	// what the next switch laid is given: the switches of a connection, its name and its drive
+	if (kind != switch_kind::crossing)
+	{
+		ImGui::SeparatorText(STR_C("The next switch"));
+		item_tooltip("Settings taken by the next switch or connection laid; a drive chosen here is also put on the switch selected");
+	}
+	if (kind == switch_kind::single || kind == switch_kind::connection)
+		render_connection_options();
+	// the name and the drive of the next switch; a crossing has no moving parts
+	if (kind != switch_kind::crossing)
+	{
+		if (begin_fields("##switchnamefields", 0.3f))
+		{
+			field_row("Name##switchname");
+			// the names the editor gives are plain ASCII (editor_track::name_valid): a letter outside of it is dropped as it's typed
+			bool dropped{false};
+			ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name.data(), tool.name.size(), ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+			if (dropped)
+				tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
+			item_tooltip("Name of the next switch, its drive events are named after it; empty: the next free z1, z2...; a number at the end goes up with each switch");
+			ImGui::EndTable();
+		}
+		if (render_switch_drive_choice())
+			if (auto *track{selected_track()}; track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved)
+				apply_switch_drive_choice(*track);
+	}
+	// what's changed on all the switches of the scenery at once
+	ImGui::SeparatorText(STR_C("The whole scenery"));
+	item_tooltip("Changes all the switches and crossings already laid in the scenery at once, in one step of the undo");
+	render_switch_timbers();
+	// where the templates of the list come from
+	ImGui::SeparatorText(STR_C("Templates"));
+	item_tooltip("Where the templates on the list come from: the catalogue, the switches of the scenery and own templates");
+	if (ImGui::Button(STR_C("Collect from the scenery")))
+	{
+		tool.templates = editor_track::standard_switch_templates();
+		auto const found{editor_track::find_switch_templates()};
+		tool.templates.insert(tool.templates.end(), found.begin(), found.end());
+		tool.collected = true;
+		arm_switch();
+	}
+	item_tooltip("Looks for the switches of the scenery, to use their shapes as the templates");
+}
+
+void editor_mode::render_switch_ui()
+{
+	auto &tool{m_switch};
+	auto const kind{current_switch_kind()};
+
+	render_switch_kinds(kind);
+	render_switch_gestures(kind);
 
 	// the templates of the kind: by the speed, by the skos for the rail of the selected track, all of them under; the lengths and the
 	// rest of the label in the tooltip
@@ -238,7 +295,7 @@ void editor_mode::render_switch_ui()
 	}
 	else if (auto *track{selected_track()}; track != nullptr && (track->iCategoryFlag & 15) == 1 && track->m_profile1.first.empty())
 		render_rail_profile_hint(*track);
-	if (auto const picked{render_template_picker("##place", [&](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(kind)); }, rail, tool.armed, false)}; picked >= 0)
+	if (auto const picked{render_template_picker("##place", [kind](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(kind)); }, rail, tool.armed, false)}; picked >= 0)
 	{
 		tool.last = picked;
 		tool.armed = picked;
@@ -249,48 +306,7 @@ void editor_mode::render_switch_ui()
 	item_tooltip("The connections of tracks, the name and the drive of the next switch, the templates from the scenery, the timbers and the template editor");
 	if (more)
 	{
-		// what the next switch laid is given: the switches of a connection, its name and its drive
-		if (kind != switch_kind::crossing)
-		{
-			ImGui::SeparatorText(STR_C("The next switch"));
-			item_tooltip("Settings taken by the next switch or connection laid; a drive chosen here is also put on the switch selected");
-		}
-		if (kind == switch_kind::single || kind == switch_kind::connection)
-			render_connection_options();
-		// the name and the drive of the next switch; a crossing has no moving parts
-		if (kind != switch_kind::crossing)
-		{
-			if (begin_fields("##switchnamefields", 0.3f))
-			{
-				field_row("Name##switchname");
-				// the names the editor gives are plain ASCII (editor_track::name_valid): a letter outside of it is dropped as it's typed
-				bool dropped{false};
-				ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
-				if (dropped)
-					tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
-				item_tooltip("Name of the next switch, its drive events are named after it; empty: the next free z1, z2...; a number at the end goes up with each switch");
-				ImGui::EndTable();
-			}
-			if (render_switch_drive_choice())
-				if (auto *track{selected_track()}; track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved)
-					apply_switch_drive_choice(*track);
-		}
-		// what's changed on all the switches of the scenery at once
-		ImGui::SeparatorText(STR_C("The whole scenery"));
-		item_tooltip("Changes all the switches and crossings already laid in the scenery at once, in one step of the undo");
-		render_switch_timbers();
-		// where the templates of the list come from
-		ImGui::SeparatorText(STR_C("Templates"));
-		item_tooltip("Where the templates on the list come from: the catalogue, the switches of the scenery and own templates");
-		if (ImGui::Button(STR_C("Collect from the scenery")))
-		{
-			tool.templates = editor_track::standard_switch_templates();
-			auto const found{editor_track::find_switch_templates()};
-			tool.templates.insert(tool.templates.end(), found.begin(), found.end());
-			tool.collected = true;
-			arm_switch();
-		}
-		item_tooltip("Looks for the switches of the scenery, to use their shapes as the templates");
+		render_switch_settings(kind);
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
@@ -338,7 +354,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 
 // a track with no rail profile, as the sceneries of the older editors have them: the templates of all the rails are offered.
 // the profile set at once on all the tracks laid with the same rails and no profile, so a scenery is put right in a few clicks
-void editor_mode::render_rail_profile_hint(TTrack &Track)
+void editor_mode::render_rail_profile_hint(TTrack const &Track)
 {
 	ImGui::SameLine();
 	ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("Track with no rail profile"));

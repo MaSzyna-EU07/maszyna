@@ -29,6 +29,8 @@ struct catenary_settings {
     // domyślnie wyłączony - sześciokąt jak dotąd), do profile_range [m], dalej sześciokąt
     bool profiled_wire { false };
     float profile_range { 30.f };
+    // tablice numerowe konstrukcji wsporczych z wpisów "number" (użytkownik 2026-12-17, "gfx.catenary.pole_numbers no" w eu07.ini wyłącza)
+    bool pole_numbers { true };
 };
 extern catenary_settings CatenarySettings;
 
@@ -61,12 +63,12 @@ bool catenary_span_contact_gap( TTraction const &Traction, double &From, double 
 // punkt liny nośnej (Messenger) albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca przęsła, z przęsła
 // policzonego wg typu sieci (bez przerw na izolator); false, gdy przęsło nie jest liczone wg typu. Index: który przewód / która lina
 // w kolejności z przęsła (lina: 0 - górna, 1 - dolna w sieciach z dwiema liniami; false, gdy go nie ma); -1 = górna lina albo oś przewodów
-bool catenary_span_point( TTraction &Traction, double Along, bool Messenger, glm::dvec3 &Point, int Index = -1 );
+bool catenary_span_point( TTraction const &Traction, double Along, bool Messenger, glm::dvec3 &Point, int Index = -1 );
 // środki wieszaków przęsła (sceneria); puste, gdy przęsło nie liczone wg typu sieci
-std::vector<glm::dvec3> catenary_span_hangers( TTraction &Traction );
+std::vector<glm::dvec3> catenary_span_hangers( TTraction const &Traction );
 // sama lina nośna przęsła (sieć "dismantled messenger"): bryła liny (z linkami Y) i, gdy Hangers, wieszaków z uchwytami - tak, jak
 // przęsło by je narysowało, podniesione o Lift (przęsło-nosiciel leży niżej); false - przęsło nie jest liczone wg typu sieci
-bool catenary_span_messenger_solid( TTraction &Traction, double Lift, bool Hangers, std::vector<catenary::solid_vertex> &Solid );
+bool catenary_span_messenger_solid( TTraction const &Traction, double Lift, bool Hangers, std::vector<catenary::solid_vertex> &Solid );
 // symbol typu sieci przypisany przęsłu; pusty gdy brak
 std::string catenary_span_symbol( TTraction const &Traction );
 // kod typu sieci (traction_code, karta 0002) przęsła policzonego wg typu sieci; -1 gdy przęsło nie ma typu
@@ -77,16 +79,24 @@ bool catenary_span_lines( TTraction const &Traction, gfx::vertex_array &Vertices
 // osobno, bo rysowane są z różnych materiałów; pusty uchwyt oznacza, że nie ma czego rysować
 // kubełki lin aluminiowych przęsła wg stanu (catenary_solid::alu)
 inline constexpr std::size_t kAluStates { 5 };
+// kubełki farby tablic numerowych słupów (catenary_solid::paint, użytkownik 2026-12-17): [ tło żółte 0..2, cyfry czarne 3..5 ],
+// w każdym połysk wg stanu słupa: 0 nowy (błyszczy), 1 stary i najstarszy (odmalowywany, pośrodku), 2 przejściowy i beton (matowy)
+inline constexpr std::size_t kPaintLooks { 6 };
+// liny i linki stalowe (cięgła urządzeń naprężających, linki 4490, odciągi) wg tekstury osprzętu (użytkownik 2026-12-19: nie starzały
+// się przy sieci old / extreme): 0 nowa (ocynk), 1 przejściowa, 2 stara, 3 skrajna
+inline constexpr std::size_t kRopeLooks { 4 };
 
 struct catenary_solid {
     gfx::geometry_handle wires;
     gfx::geometry_handle fittings;
-    gfx::geometry_handle rope;      // bryła dołączona z zewnątrz (lina urządzenia naprężającego na końcu przęsła), stal
+    gfx::geometry_handle rope;      // bryła dołączona z zewnątrz (lina urządzenia naprężającego na końcu przęsła), stal nowa
+    std::array<gfx::geometry_handle, kRopeLooks - 1> rope_aged;  // to samo ze stali przejściowej, starej i skrajnej (kubełki 1..3)
     gfx::geometry_handle copper;    // bryła dołączona z zewnątrz w kolorze przewodów (linki 9811 wysięgników), jak przewody
     gfx::geometry_handle bronze;    // lina nośna z krzemobrązu (sieci KB)
     // bryły dołączone z zewnątrz, aluminium (liny AFL uszynienia, przewodów wzmacniających, kable LPN), wg stanu lin sekcji:
     // [0] bez stanu (dotychczasowy kolor), [1..4] nowe, przejściowe, czarne, zaśniedziałe
     std::array<gfx::geometry_handle, kAluStates> alu;
+    std::array<gfx::geometry_handle, kPaintLooks> paint;   // bryły dołączone z zewnątrz: tablice numerowe słupów (kubełki kPaintLooks)
     // osprzęt z modeli z teksturą (Jan 2026-12-04: uchwyty wieszaków 5420), zlepiony w jedną bryłę przęsła; materiał (material_handle)
     // z tekstury druty_osprzet_* wg stanu przęsła, 0 - brak
     gfx::geometry_handle textured;
@@ -103,13 +113,16 @@ void catenary_span_release( TTraction &Traction );
 // Copper - bryły w kolorze przewodów (linki 9811). Bez argumentu domyślnego: pusty wektor niepełnego typu jako argument domyślny
 // MSVC sprawdza już przy deklaracji i nie kompiluje (C2036) w plikach bez world/catenary_network.h
 // Lines - linki jako odcinki (pary punktów), rysowane z daleka w liniach przęsła
-bool catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
-    std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines );
+bool catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+    std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint );
 
 // skrzyżowania przewodów nad rozjazdami (karta 33-0561): przęsła, które w planie mogą krzyżować się z danym. Podaje je scena
 // (łańcuchy sieci), bo przęsło nie zna innych przęseł; nullptr = bez ogranicznika. Ogranicznik rysuje przęsło dolne, w bryłach
 using catenary_crossing_candidates = std::vector<TTraction *> ( * )( TTraction const &Span );
-extern catenary_crossing_candidates CatenaryCrossingCandidates;
+// the hook itself, kept in a function-local static: the scene sets it from its own static initialisation, which may run
+// before or after that of this file
+catenary_crossing_candidates &catenary_crossing_hook();
 
 // osprzęt przęseł z modeli (Jan 2026-12-04): części wczytuje i zlepia world/catenary_fittings.cpp (menedżer modeli, renderer),
 // rejestrując się przez catenary_fittings_register(); bez niej (testy) - bryły zastępcze jak dotąd. Układ części: oś przewodu wzdłuż Y
@@ -153,11 +166,13 @@ struct catenary_metal {
 catenary_metal const &catenary_span_metal( TTraction const &Traction, bool Fitting );
 // wygląd liny nośnej z krzemobrązu w stanie przęsła
 catenary_metal const &catenary_bronze_metal( TTraction const &Traction );
-// wygląd liny stalowej (cięgło 4490 urządzenia naprężającego)
-catenary_metal const &catenary_rope_metal();
+// wygląd liny stalowej (cięgło 4490 urządzenia naprężającego) w kubełku Look (kRopeLooks: nowa, przejściowa, stara, skrajna)
+catenary_metal const &catenary_rope_metal( std::size_t Look = 0 );
 // wygląd lin aluminiowo-stalowych AFL (uszynienie, przewody wzmacniające, kable LPN) w kubełku Bucket (catenary_solid::alu): 0 - dotychczasowy
 // zmatowiały, 1..4 - jak druty aluminiowe sieci w stanie nowe / przejściowe / czarne / zaśniedziałe
 catenary_metal const &catenary_alu_metal( std::size_t Bucket = 0 );
+// wygląd farby tablic numerowych w kubełku Bucket (catenary_solid::paint)
+catenary_metal const &catenary_paint_look( std::size_t Bucket );
 // materiał brył przęseł (przewody, liny, osprzęt zastępczy), oświetlany: textures/siec_trakcyjna/przewody.mat, bez niego wbudowany
 // "colored"; kolor bryły idzie z oświetlenia (diffuse). Pobierany przy tworzeniu pierwszej bryły (wątek główny); null_handle do
 // tego czasu - wtedy bryły rysowane jak dawniej, płaskim kolorem

@@ -419,10 +419,15 @@ std::uint64_t files_hash(std::vector<std::string> const &Files);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
 
-// the stamp of a file the parser read: its size, the time of its last change and the hash of its bytes (FNV-1a); all ones in each
+// FNV-1a of the bytes with each "\r\n" as "\n" (as world_source::LfLineEnds() has them): the hash of a file a stamp holds, so that a
+// checkout with the other line ends (the scenery files of the SVN are svn:eol-style native) has the same
+std::uint64_t text_hash(std::string_view Bytes);
+
+// the stamp of a file the parser read: its size, the time of its last change and the hash of its text (text_hash()); all ones in each
 // for a file that isn't there, all zeros for a name left empty, that of a text the program made. a file is as stamped when its size
-// is the same and its time too, or, the time being another, its bytes hash the same: an install by Steam or GOG, or a copy, doesn't
-// keep the times of the files, so a cache shipped in a release package is checked by the bytes of its files
+// is the same and its time too, or, the time being another, its text hashes the same: an install by Steam or GOG, or a copy, doesn't
+// keep the times of the files, so a cache shipped in a release package is checked by the text of its files. a stamp made before
+// 21.12.2026 holds the hash of the bytes (fnv1a()), which is taken too
 struct file_stamp {
 	std::uint64_t size{0};
 	std::uint64_t time{0};
@@ -433,10 +438,13 @@ struct file_stamp {
 inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P')};
 // the stamps of the files, in their order; each file is read whole
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
-// whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
-// with another time it's read and hashed, unless the memo of the stamps has the hash of its bytes at this size and time
+// whether the stamp is that of the bytes: of their size, and of their text or, made before 21.12.2026, of the bytes themselves
+bool stamp_of(file_stamp const &Stamp, std::string_view Bytes);
+// whether the file is as stamped: the size and the time of the stamp make it the same; otherwise it's read and hashed, unless the
+// memo of the stamps has the hashes of its bytes at this size and time. its text the same is enough at any size (the line ends of
+// another checkout), the bytes the same at the size of the stamp
 bool stamp_current(std::string const &Name, file_stamp const &Stamp);
-// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hash of the bytes of each file
+// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hashes of the bytes of each file
 // stamp_current() had to hash, by its full name, so that the next check of a cache installed with other times than its stamps (by
 // Steam, GOG or an update) takes the hash from it rather than reading the file again. read when a check first needs it, written by
 // sources_current() when a check added to it. one that isn't there or doesn't read whole is as empty; an empty name (the default)
