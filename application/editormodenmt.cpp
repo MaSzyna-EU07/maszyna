@@ -694,6 +694,26 @@ void editor_mode::nmt_under_anchors()
 	}
 }
 
+namespace
+{
+
+// the anchors of one square of the plan put into the sum and the weights of the offset at the place, those within the reach of it
+void add_anchor_weights(std::vector<glm::dvec3> const &Anchors, std::vector<std::size_t> const &Square, glm::dvec2 const &At, double const Outermost, double &Sum, double &Weights)
+{
+	for (auto const index : Square)
+	{
+		auto const &anchor{Anchors[index]};
+		auto const squared{(anchor.x - At.x) * (anchor.x - At.x) + (anchor.y - At.y) * (anchor.y - At.y)};
+		if (squared >= anchor_reach * anchor_reach)
+			continue;
+		auto const weight{1.0 / (squared + anchor_near * anchor_near) - Outermost};
+		Sum += anchor.z * weight;
+		Weights += weight;
+	}
+}
+
+} // namespace
+
 double editor_mode::nmt_offset_at(double const X, double const Z) const
 {
 	auto const &state{m_nmt_state};
@@ -709,18 +729,8 @@ double editor_mode::nmt_offset_at(double const X, double const Z) const
 		for (int dx = -span; dx <= span; ++dx)
 		{
 			auto const found{state.anchor_cells.find({column + dx, row + dz})};
-			if (found == state.anchor_cells.end())
-				continue;
-			for (auto const index : found->second)
-			{
-				auto const &anchor{state.anchors[index]};
-				auto const squared{(anchor.x - X) * (anchor.x - X) + (anchor.y - Z) * (anchor.y - Z)};
-				if (squared >= anchor_reach * anchor_reach)
-					continue;
-				auto const weight{1.0 / (squared + anchor_near * anchor_near) - outermost};
-				sum += anchor.z * weight;
-				weights += weight;
-			}
+			if (found != state.anchor_cells.end())
+				add_anchor_weights(state.anchors, found->second, {X, Z}, outermost, sum, weights);
 		}
 	return sum / weights;
 }
@@ -778,24 +788,36 @@ std::vector<heightmap::chunk_key> editor_mode::nmt_keys_around() const
 	return result;
 }
 
+namespace
+{
+
+// the chunks of the terrain which reach within the band of the place
+std::vector<heightmap::chunk_key> keys_within(glm::dvec3 const &Place, double const Band)
+{
+	std::vector<heightmap::chunk_key> keys;
+	auto const reach{static_cast<int>(std::ceil(Band / heightmap::chunk_size))};
+	auto const [column, row]{heightmap::chunk_at(Place.x, Place.z)};
+	for (int dz = -reach; dz <= reach; ++dz)
+		for (int dx = -reach; dx <= reach; ++dx)
+		{
+			heightmap::chunk_key const key{column + dx, row + dz};
+			auto const low{heightmap::chunk_corner(key)};
+			glm::dvec2 const nearest{std::clamp(Place.x, low.x, low.x + heightmap::chunk_size), std::clamp(Place.z, low.y, low.y + heightmap::chunk_size)};
+			if (glm::distance(nearest, glm::dvec2{Place.x, Place.z}) <= Band)
+				keys.push_back(key);
+		}
+	return keys;
+}
+
+} // namespace
+
 std::vector<heightmap::chunk_key> editor_mode::nmt_keys_along_tracks() const
 {
 	std::set<heightmap::chunk_key> keys;
-	auto const reach{static_cast<int>(std::ceil(m_nmt_state.band / heightmap::chunk_size))};
 	for (auto const &place : nmt_track_places(heightmap::chunk_size * 0.5))
-	{
-		auto const [column, row]{heightmap::chunk_at(place.position.x, place.position.z)};
-		for (int dz = -reach; dz <= reach; ++dz)
-			for (int dx = -reach; dx <= reach; ++dx)
-			{
-				heightmap::chunk_key const key{column + dx, row + dz};
-				auto const low{heightmap::chunk_corner(key)};
-				// the chunk reaches within the band of the track
-				glm::dvec2 const nearest{std::clamp(place.position.x, low.x, low.x + heightmap::chunk_size), std::clamp(place.position.z, low.y, low.y + heightmap::chunk_size)};
-				if (glm::distance(nearest, glm::dvec2{place.position.x, place.position.z}) <= m_nmt_state.band && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
-					keys.insert(key);
-			}
-	}
+		for (auto const &key : keys_within(place.position, m_nmt_state.band))
+			if (auto const low{heightmap::chunk_corner(key)}; in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
+				keys.insert(key);
 	return {keys.begin(), keys.end()};
 }
 
@@ -2651,6 +2673,19 @@ void editor_mode::render_nmt_banner()
 	ImGui::End();
 }
 
+namespace
+{
+
+// m of the track, a piece of it at each of the places along it, which lie under the ground found there or this little over it
+void add_buried(std::vector<glm::dvec3> const &Along, std::vector<double> const &Ground, std::vector<char> const &Found, double const Clearance, double const Piece, double &Hidden)
+{
+	for (std::size_t i = 0; i < Along.size(); ++i)
+		if (Found[i] != 0 && Along[i].y < Ground[i] + Clearance)
+			Hidden += Piece;
+}
+
+} // namespace
+
 void editor_mode::nmt_check_buried(std::size_t const From)
 {
 	auto &state{m_nmt_state};
@@ -2684,9 +2719,7 @@ void editor_mode::nmt_check_buried(std::size_t const From)
 			}
 			std::vector<char> found;
 			auto const ground{ground_heights(probes, true, &found)};
-			for (int i = 0; i < count; ++i)
-				if (found[i] != 0 && along[i].y < ground[i] + clearance)
-					hidden += length / count;
+			add_buried(along, ground, found, clearance, length / count, hidden);
 		}
 	if (hidden < noticed)
 		return;
@@ -3306,6 +3339,25 @@ std::size_t editor_mode::nmt_join_ends()
 	return joined;
 }
 
+namespace
+{
+
+// the ends of the paths of the track put to the turntables they run up to
+template <typename Turntable_>
+void add_rim_ends(TTrack &Track, std::vector<Turntable_> &Turntables)
+{
+	for (int path = 0; path < static_cast<int>(Track.m_paths.size()); ++path)
+		for (auto const atend : {false, true})
+		{
+			auto const end{end_of(Track, path, atend)};
+			for (auto &table : Turntables)
+				if (on_rim(end, table.centre, table.rim))
+					table.ends.emplace_back(&Track, path, atend);
+		}
+}
+
+} // namespace
+
 std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() const
 {
 	std::vector<nmt_state::turntable> result;
@@ -3328,14 +3380,7 @@ std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() con
 	{
 		if (track == nullptr || track->eType == tt_Table || false == rail(*track))
 			continue;
-		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-			for (auto const atend : {false, true})
-			{
-				auto const end{end_of(*track, path, atend)};
-				for (auto &table : result)
-					if (on_rim(end, table.centre, table.rim))
-						table.ends.emplace_back(track, path, atend);
-			}
+		add_rim_ends(*track, result);
 	}
 	return result;
 }
