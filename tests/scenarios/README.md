@@ -850,6 +850,10 @@ is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h 
 Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
 after the stop and before the next leg.
 
+`eu07_coaches_td_bank_standing_wagons` (fragment `td_bank_standing_wagons.scn`, eu07/maszyna#589): an EU07 couples to three
+coaches and pushes them on under `Bank` to two wagons standing on the line. It stops 44 m in front of them, after 886 m; with the
+distances left of the coupling it ran into them, after 928 m.
+
 `eu07_td_reinspect_brakes_after_coupling` (fragment `td_reinspect_brakes.scn`, eu07/maszyna#350 and #282) is about the
 wagon inspector of the AI (`TController::AutoRewident()`) on a train formed by coupling. An EU07 stands cold on the line
 from Stacja1 (`koniec`) and a cut stands 45 m ahead of it, braked, with nobody in it: 16 coaches with P alone (BDhpumn)

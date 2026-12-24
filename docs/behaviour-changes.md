@@ -172,6 +172,10 @@ existing data.
   still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
   are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
   stops at the signal, where it used to coast on. Needs: nothing.
+- **A banking AI driver stops where one of a train does** (eu07/maszyna#589, #PRNR). The order `Bank` had no distances of its
+  own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three coaches stopped 1 m past a
+  signal at stop and ran into standing wagons at 9 km/h. Now it keeps the distances and the speed margins of `Obey_train`.
+  Notices: sceneries which give `Bank` or `Loose_shunt -3`. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
