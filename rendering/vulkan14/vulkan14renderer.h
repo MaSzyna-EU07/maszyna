@@ -54,6 +54,9 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 class world_environment;
+class cSun;
+class cMoon;
+class CSkyDome;
 struct texture_source;
 struct VkExtent2D;
 struct VkRenderingInfo;
@@ -517,6 +520,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// a walk of the region (Render() or Render_Alpha()) whose draws may wait for their pipelines and textures (the stage M5)
 	void walk_region(scene::basic_region *Region, bool const Alpha);
 	void setup_pass(viewport_config &Viewport, renderpass_config &Config, rendermode const Mode, float const Znear = 0.f, float const Zfar = 1.f, bool const Ignoredebug = false);
+	// its parts: the camera and the projection of the kinds of passes
+	static float passRange(rendermode const Mode, float const Viewrange);
+	struct pass_view;
+	static void orthoProjection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum);
+	void setupColourView(viewport_config &Viewport, renderpass_config &Config, pass_view &View, float const Znear, float const Zfar, bool const Ignoredebug) const;
+	void setupShadowView(renderpass_config &Config, pass_view &View, float const Znear, float const Zfar);
+	void setupPickView(viewport_config const &Viewport, renderpass_config &Config, pass_view &View, rendermode const Mode) const;
+	void setupReflectionView(renderpass_config &Config, pass_view &View) const;
 	void setup_matrices();
 	// the colour of a viewport, with the passes it needs first: the sun shadows, the environment map, the light clusters
 	void render_viewport(std::size_t const Viewport);
@@ -562,6 +573,13 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void want_hover_pick(double Deltatime);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);
+	struct body_view;
+	void bindDrawState();
+	void drawSkydome(CSkyDome const &skydome, vk14::scene_program &Program);
+	void drawBody(std::array<glm::vec4, 3> const &Body);
+	void renderSun(cSun const &Sun, body_view const &View, glm::vec3 const &Suncolour, std::array<glm::vec4, 3> &Body);
+	void renderMoon(cSun const &Sun, cMoon const &Moon, body_view const &View, std::array<glm::vec4, 3> &Body);
+	void setupShadowTone(cSun const &Sun, cMoon const &Moon);
 	void render_particles();
 	void render_precipitation();
 	// its parts on the cpu: the texture for the weather, the cone turned by the wind and the motion of the camera, its draw
