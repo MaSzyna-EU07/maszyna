@@ -293,6 +293,10 @@ existing data.
 - **Commands of one server frame are no longer lost in multiplayer** (#929). A second command message of the same
   frame from a client for the same vehicle was dropped whole, so a key pressed and let go within one frame reached the
   server as pressed only. The commands are now added together. Notices: players of networked sessions. Needs: nothing.
+- **`!! RADIO-STOP !!` is shown only for the vehicle the player sits in.** In a network game it came up as well when only the
+  trains of the other players were stopped. A player with several manually driven trains in a scenery sees it only for the one
+  they are in; the others are stopped as before, without the caption. Notices: players of networked sessions, and those with
+  several trains of their own. Needs: nothing.
 - **The multiplayer server takes commands only from the clients it accepted** (#1145). Commands sent before the client's
   hello, or with a parameter which isn't a finite number, are passed over. A client of another version of the protocol,
   one coming before the server has its scenery or one saying hello twice is disconnected, with the reason in the
