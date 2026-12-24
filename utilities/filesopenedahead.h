@@ -23,8 +23,12 @@ http://mozilla.org/MPL/2.0/.
 // at the end of each load which ended whole
 namespace files_opened_ahead {
 
-// a load begins with the list of its scenario (a file named by ListName() in the cache folder): the threads open the files of the list,
-// and the files the load opens are noted. a load which was going on ends without its list being written
+// the file of the list of the scenario in the user's cache folder, named by ListName(); none without a cache folder
+std::filesystem::path ListFile(std::string_view Scenario);
+// the threads begin to open the files of the list as the program starts, before the load of the scenario given to it begins
+void OpenAhead(std::filesystem::path const &List);
+// a load begins with the list of its scenario: the threads open the files of the list, those started by OpenAhead() with this list go
+// on, and the files the load opens are noted. a load which was going on ends without its list being written
 void Begin(std::filesystem::path const &List);
 // a file the load opened, by the name it was opened with
 void Opened(std::string_view Name);

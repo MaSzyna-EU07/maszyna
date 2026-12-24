@@ -102,6 +102,28 @@ void stop(load_state &Load) {
 	Load.opened = {};
 }
 
+// the threads of the load set to open the files of the list, those of another load stopped
+void openList(load_state &Load, std::filesystem::path const &List) {
+	stop(Load);
+	Load.numbers = {};
+	Load.list = List;
+	auto names{ReadList(List)};
+	if (false == names.has_value() || names->empty()) {
+		return;
+	}
+	auto files{std::make_shared<listed_files>()};
+	files->names = std::move(*names);
+	files->states = std::make_unique<std::atomic<file_state>[]>(files->names.size());
+	for (std::size_t place = 0; place < files->names.size(); ++place) {
+		files->places.try_emplace(files->names[place], place);
+	}
+	Load.numbers.listed = files->names.size();
+	Load.files = files;
+	for (std::size_t thread = 0; thread < openers; ++thread) {
+		Load.threads.emplace_back([files](std::stop_token const &Stop) { openListed(Stop, files); });
+	}
+}
+
 std::uint64_t hashOf(std::string_view const Text) {
 	std::uint64_t hash{14695981039346656037ull};
 	for (auto const character : Text) {
@@ -192,24 +214,30 @@ bool WriteList(std::filesystem::path const &File, std::vector<std::string> const
 	return true;
 }
 
+std::filesystem::path ListFile(std::string_view const Scenario) {
+	return user_cache_path("filesahead/" + ListName(Scenario));
+}
+
+void OpenAhead(std::filesystem::path const &List) {
+	auto &load{current()};
+	std::scoped_lock const lock{load.lock};
+	openList(load, List);
+	if (load.files != nullptr) {
+		WriteLog(std::format("Files opened ahead: {} listed, opened from the start", load.numbers.listed));
+	}
+}
+
 void Begin(std::filesystem::path const &List) {
 	auto &load{current()};
 	std::scoped_lock const lock{load.lock};
-	stop(load);
-	load.numbers = {};
-	load.list = List;
-	if (auto names{ReadList(List)}; names.has_value() && false == names->empty()) {
-		auto files{std::make_shared<listed_files>()};
-		files->names = std::move(*names);
-		files->states = std::make_unique<std::atomic<file_state>[]>(files->names.size());
-		for (std::size_t place = 0; place < files->names.size(); ++place) {
-			files->places.try_emplace(files->names[place], place);
-		}
-		load.numbers.listed = files->names.size();
-		load.files = files;
-		for (std::size_t thread = 0; thread < openers; ++thread) {
-			load.threads.emplace_back([files](std::stop_token const &Stop) { openListed(Stop, files); });
-		}
+	// the threads started with the program (OpenAhead()) go on with the list of this scenario; what a load begun before noted is
+	// forgotten, so that its list isn't written with this one
+	if (load.files == nullptr || load.list != List) {
+		openList(load, List);
+	} else {
+		load.seen = {};
+		load.opened = {};
+		load.numbers = {.listed = load.numbers.listed};
 	}
 	load.noting.store(true);
 }

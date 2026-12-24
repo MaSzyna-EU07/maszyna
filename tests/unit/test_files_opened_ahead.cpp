@@ -105,3 +105,21 @@ TEST_CASE("files_opened_ahead: a load which ends whole leaves its files as the l
 	files_opened_ahead::End();
 	CHECK(files_opened_ahead::ReadList(list) == std::vector<std::string>{"models/none-e.e3d"});
 }
+
+TEST_CASE("files_opened_ahead: the threads started with the program go on into the load of the same scenario") {
+	test::scratch_folder const folder{"files_opened_ahead_start"};
+	auto const list{folder.root() / "list.txt"};
+	REQUIRE(files_opened_ahead::WriteList(list, {"models/none-a.e3d", "models/none-b.e3d"}));
+
+	files_opened_ahead::OpenAhead(list);
+	// nothing is noted before the load begins
+	files_opened_ahead::Opened("models/none-c.e3d");
+	CHECK(files_opened_ahead::Counts().unlisted == 0);
+	files_opened_ahead::Begin(list);
+	files_opened_ahead::Opened("models/none-a.e3d");
+	auto const counts{files_opened_ahead::Counts()};
+	CHECK(counts.listed == 2);
+	CHECK(counts.ahead + counts.during + counts.first == 1);
+	files_opened_ahead::Stop();
+	CHECK(files_opened_ahead::ReadList(list) == std::vector<std::string>{"models/none-a.e3d", "models/none-b.e3d"});
+}

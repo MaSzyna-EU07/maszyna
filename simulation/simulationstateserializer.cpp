@@ -2007,7 +2007,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	load_cache::enable(load_cache::ForLoad());
 	// the files the last load of the scenario opened, opened ahead of this one
 	if( true == Global.file_open_ahead ) {
-		if( auto const list { user_cache_path( "filesahead/" + files_opened_ahead::ListName( Scenariofile ) ) }; false == list.empty() ) {
+		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
 			files_opened_ahead::Begin( list );
 		}
 	}
