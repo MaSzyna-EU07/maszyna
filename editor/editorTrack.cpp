@@ -2683,125 +2683,170 @@ bool editor_track::find_route(TTrack *From, TTrack const *To, route &Route, std:
 	return true;
 }
 
+namespace
+{
+
+// a path of a way, how long the way is past it, and the paths it can go on along
+struct RouteStep
+{
+	route_node node;
+	double after{0.0};
+	std::vector<route_node> next;
+	std::size_t index{0};
+};
+
+// the search for a way to a track as long as given, passing the middle given
+struct RouteSearch
+{
+	static double constexpr kSlack{1.0}; // m
+	static double constexpr kMiddle{2.0}; // m, the length along a path being measured on its curve only roughly
+	static std::size_t constexpr kMost{200000}; // paths walked
+
+	TTrack const *to{nullptr};
+	double length{0.0};
+	glm::dvec3 middle{0.0};
+	std::size_t walked{0};
+
+	// how long the way is past the path, below 0 when the way can't go on along it
+	double along(route_node const &Node, double const Before) const;
+	bool walk(route_node const &First, editor_track::route &Route);
+};
+
+double RouteSearch::along(route_node const &Node, double const Before) const
+{
+	auto const half{length * 0.5};
+	bezier const curve{std::get<0>(Node)->m_paths[std::get<1>(Node)]};
+	auto const own{curve.plan_length(16)};
+	auto const after{Before + own};
+	if (after > length + kSlack)
+		return -1.0;
+	if (Before <= half && after >= half && own > 1e-6)
+	{
+		auto const share{(half - Before) / own};
+		if (geometry::plan_distance(curve.point(std::get<2>(Node) ? share : 1.0 - share), middle) > kMiddle + own * 0.02)
+			return -1.0;
+	}
+	return after;
+}
+
+void addSpan(editor_track::route &Route, route_node const &Node)
+{
+	auto const &[track, path, forward]{Node};
+	Route.spans.emplace_back(track, path, forward);
+}
+
+// depth first, a way given up as it gets longer than the route, or passes the half of it away from the middle; a line of some
+// thousand paths is walked without the depth of calls
+bool RouteSearch::walk(route_node const &First, editor_track::route &Route)
+{
+	auto const start{along(First, 0.0)};
+	if (start < 0.0)
+		return false;
+	std::vector<RouteStep> way{{First, start, route_next(First)}};
+	std::unordered_set<TTrack const *> on_way{std::get<0>(First)};
+	while (false == way.empty() && walked < kMost)
+	{
+		auto &top{way.back()};
+		if (top.index >= top.next.size())
+		{
+			on_way.erase(std::get<0>(top.node));
+			way.pop_back();
+			continue;
+		}
+		auto const node{top.next[top.index++]};
+		auto const *track{std::get<0>(node)};
+		if (on_way.contains(track))
+			continue;
+		++walked;
+		auto const after{along(node, top.after)};
+		if (after < 0.0)
+			continue;
+		if (track == to)
+		{
+			if (std::abs(after - length) > kSlack)
+				continue;
+			for (auto const &done : way)
+				addSpan(Route, done.node);
+			addSpan(Route, node);
+			return true;
+		}
+		on_way.insert(track);
+		way.emplace_back(node, after, route_next(node));
+	}
+	return false;
+}
+
+} // namespace
+
 bool editor_track::find_route_along(TTrack *From, TTrack const *To, double const Length, glm::dvec3 const &Middle, route &Route)
 {
 	Route = {};
 	if (From == nullptr || To == nullptr || From == To || false == is_supported(*From) || false == is_supported(*To))
 		return false;
-	// depth first, a way given up as it gets longer than the route, or passes the half of it away from the middle; a line of some
-	// thousand paths is walked without the depth of calls
-	double constexpr kSlack{1.0}; // m
-	double constexpr kMiddle{2.0}; // m, the length along a path being measured on its curve only roughly
-	std::size_t constexpr kMost{200000}; // paths walked
-	std::size_t walked{0};
-	auto const half{Length * 0.5};
-	// how long the way is past the path, below 0 when the way can't go on along it
-	auto const along = [&](route_node const &Node, double const Before) {
-		bezier const curve{std::get<0>(Node)->m_paths[std::get<1>(Node)]};
-		auto const own{curve.plan_length(16)};
-		auto const after{Before + own};
-		if (after > Length + kSlack)
-			return -1.0;
-		if (Before <= half && after >= half && own > 1e-6)
-		{
-			auto const share{(half - Before) / own};
-			if (geometry::plan_distance(curve.point(std::get<2>(Node) ? share : 1.0 - share), Middle) > kMiddle + own * 0.02)
-				return -1.0;
-		}
-		return after;
-	};
-	struct step
-	{
-		route_node node;
-		double after;
-		std::vector<route_node> next;
-		std::size_t index{0};
-	};
+	RouteSearch search{To, Length, Middle};
 	for (int i = 0; i < static_cast<int>(From->m_paths.size()); ++i)
 		for (auto const forward : {true, false})
-		{
-			route_node const first{From, i, forward};
-			auto const length{along(first, 0.0)};
-			if (length < 0.0)
-				continue;
-			std::vector<step> way{{first, length, route_next(first)}};
-			std::unordered_set<TTrack const *> on_way{From};
-			while (false == way.empty() && walked < kMost)
-			{
-				auto &top{way.back()};
-				if (top.index >= top.next.size())
-				{
-					on_way.erase(std::get<0>(top.node));
-					way.pop_back();
-					continue;
-				}
-				auto const node{top.next[top.index++]};
-				auto *track{std::get<0>(node)};
-				if (on_way.contains(track))
-					continue;
-				++walked;
-				auto const after{along(node, top.after)};
-				if (after < 0.0)
-					continue;
-				if (track == To)
-				{
-					if (std::abs(after - Length) > kSlack)
-						continue;
-					for (auto const &done : way)
-						Route.spans.emplace_back(std::get<0>(done.node), std::get<1>(done.node), std::get<2>(done.node));
-					Route.spans.emplace_back(track, std::get<1>(node), std::get<2>(node));
-					return true;
-				}
-				on_way.insert(track);
-				way.emplace_back(node, after, route_next(node));
-			}
-		}
+			if (search.walk({From, i, forward}, Route))
+				return true;
 	return false;
 }
+
+namespace
+{
+
+bool bends(TTrack const &Of, int const Path)
+{
+	bezier const curve{Of.m_paths[Path]};
+	auto const from{plan_of(curve.first(0.0))};
+	auto const to{plan_of(curve.first(1.0))};
+	return glm::length(from) > 1e-9 && glm::length(to) > 1e-9 && std::abs(std::atan2(from.x * to.y - from.y * to.x, glm::dot(from, to))) > 0.002;
+}
+
+// through a switch the run goes along its first path, the main one; but where that one bends and the other runs straight,
+// as in the quarters of a double slip, straight on
+int mainPathOf(TTrack const &Of)
+{
+	for (int i = 1; i < static_cast<int>(Of.m_paths.size()); ++i)
+		if (bends(Of, 0) && false == bends(Of, i))
+			return i;
+	return 0;
+}
+
+// the paths a run goes on along from the one given, up to the length
+std::vector<route_node> runFrom(route_node const &Start, double const Maximum)
+{
+	std::vector<route_node> nodes;
+	auto last{Start};
+	double length{0.0};
+	while (nodes.size() < 5000 && length < Maximum)
+	{
+		auto const candidates{route_next(last)};
+		if (candidates.empty())
+			return nodes;
+		auto chosen{candidates.front()};
+		for (auto const &candidate : candidates)
+			if (std::get<1>(candidate) == mainPathOf(*std::get<0>(candidate)))
+				chosen = candidate;
+		auto const *track{std::get<0>(chosen)};
+		if (track == std::get<0>(Start) || std::ranges::any_of(nodes, [track](route_node const &Other) { return std::get<0>(Other) == track; }))
+			return nodes;
+		nodes.push_back(chosen);
+		length += bezier(track->m_paths[std::get<1>(chosen)]).plan_length(8);
+		last = chosen;
+	}
+	return nodes;
+}
+
+} // namespace
 
 editor_track::route editor_track::run_route(TTrack &Track, double const Maximum, int const Path)
 {
 	route result;
 	if (false == is_supported(Track))
 		return result;
-	// through a switch the run goes along its first path, the main one; but where that one bends and the other runs straight,
-	// as in the quarters of a double slip, straight on
-	auto const bends = [](TTrack const &Of, int const Path) {
-		bezier const curve{Of.m_paths[Path]};
-		auto const from{plan_of(curve.first(0.0))};
-		auto const to{plan_of(curve.first(1.0))};
-		return glm::length(from) > 1e-9 && glm::length(to) > 1e-9 && std::abs(std::atan2(from.x * to.y - from.y * to.x, glm::dot(from, to))) > 0.002;
-	};
-	auto const main_of = [&](TTrack const &Of) {
-		for (int i = 1; i < static_cast<int>(Of.m_paths.size()); ++i)
-			if (bends(Of, 0) && false == bends(Of, i))
-				return i;
-		return 0;
-	};
-	auto const walk = [&](route_node Node) {
-		std::vector<route_node> nodes;
-		double length{0.0};
-		while (nodes.size() < 5000 && length < Maximum)
-		{
-			auto candidates{route_next(Node)};
-			if (candidates.empty())
-				break;
-			auto chosen{candidates.front()};
-			for (auto const &candidate : candidates)
-				if (std::get<1>(candidate) == main_of(*std::get<0>(candidate)))
-					chosen = candidate;
-			auto *track{std::get<0>(chosen)};
-			if (track == &Track || std::ranges::any_of(nodes, [&](route_node const &Other) { return std::get<0>(Other) == track; }))
-				break;
-			nodes.push_back(chosen);
-			length += bezier(track->m_paths[std::get<1>(chosen)]).plan_length(8);
-			Node = chosen;
-		}
-		return nodes;
-	};
-	auto const own{Path >= 0 && Path < static_cast<int>(Track.m_paths.size()) ? Path : main_of(Track)};
-	auto const ahead{walk({&Track, own, true})};
-	auto const behind{walk({&Track, own, false})};
+	auto const own{Path >= 0 && Path < static_cast<int>(Track.m_paths.size()) ? Path : mainPathOf(Track)};
+	auto const ahead{runFrom({&Track, own, true}, Maximum)};
+	auto const behind{runFrom({&Track, own, false}, Maximum)};
 	for (auto node = behind.rbegin(); node != behind.rend(); ++node)
 		if (std::ranges::none_of(ahead, [&](route_node const &Other) { return std::get<0>(Other) == std::get<0>(*node); }))
 			result.spans.emplace_back(std::get<0>(*node), std::get<1>(*node), false == std::get<2>(*node));
@@ -2837,6 +2882,50 @@ double editor_track::route_speed(route const &Route)
 	return 100.0;
 }
 
+namespace
+{
+
+// the sample of a curve, its chainage, position and span left to the caller
+editor_track::route_sample sampleAt(bezier const &Curve, segment_data const &Part, bool const Forward, double const T)
+{
+	auto derivative{Curve.first(T)};
+	if (false == Forward)
+		derivative = -derivative;
+	auto const second{Curve.second(T)};
+	auto const planar{std::hypot(derivative.x, derivative.z)};
+	editor_track::route_sample sample;
+	sample.cant = 1.5 * std::sin(std::abs(glm::radians(Part.rolls[0] + (Part.rolls[1] - Part.rolls[0]) * T)));
+	if (planar > 1e-9)
+	{
+		sample.direction = plan_of(derivative) / planar;
+		sample.grade = derivative.y / planar;
+		sample.curvature = (derivative.x * second.z - derivative.z * second.x) / (planar * planar * planar);
+	}
+	return sample;
+}
+
+// samples a curve of a path of the route, going on from the chainage given
+void samplePart(segment_data const &Part, bool const Forward, std::size_t const Span, double const Step, double &Chainage, std::vector<editor_track::route_sample> &Samples)
+{
+	bezier const curve{Part};
+	auto const count{std::max(2, static_cast<int>(std::ceil(curve.plan_length(16) / std::max(0.1, Step))))};
+	auto previous{plan_of(curve.point(Forward ? 0.0 : 1.0))};
+	for (int j = (Samples.empty() ? 0 : 1); j <= count; ++j)
+	{
+		auto const t{Forward ? static_cast<double>(j) / count : 1.0 - static_cast<double>(j) / count};
+		auto const position{curve.point(t)};
+		Chainage += glm::distance(previous, plan_of(position));
+		previous = plan_of(position);
+		auto sample{sampleAt(curve, Part, Forward, t)};
+		sample.chainage = Chainage;
+		sample.position = position;
+		sample.span = Span;
+		Samples.push_back(sample);
+	}
+}
+
+} // namespace
+
 std::vector<editor_track::route_sample> editor_track::sample_route(route &Route, double const Step)
 {
 	std::vector<route_sample> samples;
@@ -2856,35 +2945,7 @@ std::vector<editor_track::route_sample> editor_track::sample_route(route &Route,
 			std::ranges::reverse(parts);
 		span.from = chainage;
 		for (auto const *part : parts)
-		{
-			bezier const curve{*part};
-			auto const count{std::max(2, static_cast<int>(std::ceil(curve.plan_length(16) / std::max(0.1, Step))))};
-			auto previous{plan_of(curve.point(span.forward ? 0.0 : 1.0))};
-			for (int j = (samples.empty() ? 0 : 1); j <= count; ++j)
-			{
-				auto const t{span.forward ? static_cast<double>(j) / count : 1.0 - static_cast<double>(j) / count};
-				auto const position{curve.point(t)};
-				chainage += glm::distance(previous, plan_of(position));
-				previous = plan_of(position);
-				auto derivative{curve.first(t)};
-				if (false == span.forward)
-					derivative = -derivative;
-				auto const second{curve.second(t)};
-				auto const planar{std::hypot(derivative.x, derivative.z)};
-				route_sample sample;
-				sample.chainage = chainage;
-				sample.position = position;
-				sample.span = i;
-				sample.cant = 1.5 * std::sin(std::abs(glm::radians(part->rolls[0] + (part->rolls[1] - part->rolls[0]) * t)));
-				if (planar > 1e-9)
-				{
-					sample.direction = plan_of(derivative) / planar;
-					sample.grade = derivative.y / planar;
-					sample.curvature = (derivative.x * second.z - derivative.z * second.x) / (planar * planar * planar);
-				}
-				samples.push_back(sample);
-			}
-		}
+			samplePart(*part, span.forward, i, Step, chainage, samples);
 		span.to = chainage;
 	}
 	Route.length = chainage;
@@ -3786,6 +3847,25 @@ TTrack *editor_track::outside_neighbour(straight const &Line, bool const Atend)
 	return nullptr;
 }
 
+namespace
+{
+
+// the track met at an end of one of the members, and those met beyond a switch
+void addBeyond(TTrack *Neighbour, std::vector<TTrack *> const &Members, std::vector<TTrack *> &Affected)
+{
+	auto const member = [&Members](TTrack const *Track) { return std::ranges::find(Members, Track) != Members.end(); };
+	if (Neighbour == nullptr || member(Neighbour))
+		return;
+	add_unique(Affected, Neighbour);
+	if (false == has_switch_paths(*Neighbour))
+		return;
+	for (auto *next : editor_track::neighbours(*Neighbour))
+		if (false == member(next))
+			add_unique(Affected, next);
+}
+
+} // namespace
+
 std::vector<TTrack *> editor_track::straight_affected(std::vector<straight> const &Lines)
 {
 	std::vector<TTrack *> result;
@@ -3793,25 +3873,10 @@ std::vector<TTrack *> editor_track::straight_affected(std::vector<straight> cons
 		for (auto *track : line.tracks)
 			add_unique(result, track);
 	auto const members{result};
-	auto const member = [&](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
 	for (auto const *track : members)
-	{
 		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
-		{
 			for (auto const atend : {false, true})
-			{
-				auto *neighbour{neighbour_at(*track, i, atend)};
-				if (neighbour == nullptr || member(neighbour))
-					continue;
-				add_unique(result, neighbour);
-				if (false == has_switch_paths(*neighbour))
-					continue;
-				for (auto *next : neighbours(*neighbour))
-					if (false == member(next))
-						add_unique(result, next);
-			}
-		}
-	}
+				addBeyond(neighbour_at(*track, i, atend), members, result);
 	return result;
 }
 
