@@ -575,6 +575,9 @@ for, and to release when it asks for none.
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
 cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+`sm03_td_shunt_pull_up_red_signal` is the SM03 from 15 km/h, which stops some 15 m before the signal and pulls up
+again. Below the speed at which the clutch of a diesel-mechanical locomotive engages fully, the AI never took the first
+position of the master controller off, so it passed the signal at 3 km/h against the full brake and drove on.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the

@@ -816,9 +816,12 @@ bool TController::DecSpeed(bool force)
                 OK = mvControlling->DecMainCtrl(1);
         }
         else {
+            // the first position keeps a loco creeping with the clutch slipping; asked to brake or for no power, that one
+            // goes too, or it drives against the brake
             while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0
-                && mvControlling->MainCtrlPowerPos() > 1 ) {
-                OK = mvControlling->DecMainCtrl( 1 );
+                && ( mvControlling->MainCtrlPowerPos() > 1 || AccDesired <= EU07_AI_NOACCELERATION )
+                && mvControlling->DecMainCtrl( 1 ) ) {
+                OK = true;
             }
         }
 		if (force) { // przy aktywacji kabiny jest potrzeba natychmiastowego wyzerowania
