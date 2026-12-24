@@ -5,6 +5,7 @@
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -290,4 +291,30 @@ TEST_CASE("a region file of version 6 holds the same fields on any machine, and 
 	auto newer{packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
+}
+
+TEST_CASE("an editor's save of a package of records with no maker keeps the instances of the templates the records read name") {
+	test::scratch_folder const folder{"world_source_prefab_noted_save"};
+	templates() = {{"tpl/pole.inc", "node 300 0 (p1) model 0 0 0 Pole.dds 1 endmodel\n"}};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "include tpl/pole.inc Pole_1 end\ninclude tpl/other.inc x end\n", false, "map/a.scm");
+	package.binary = true;
+	// as the editor saves a package of records with world.binary.standalone off: in the newest version, with no maker
+	package.newest = true;
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
+	auto const pole{make_known("tpl/pole.inc")};
+	REQUIRE(pole.has_value());
+	world_source_prefab::Note("tpl/pole.inc", *pole); // NOSONAR: REQUIRE above ends the case where it is empty
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_prefab::Forget();
+	REQUIRE(written.empty());
+	// the template the records read name is an instance record, the other stays text
+	CHECK(world_source_prefab::TakeCensus().instances == 1);
+	static_cast<void>(world_source_record::TakeCensus());
+	std::string text;
+	REQUIRE(world_source::read(folder.path("package"), text).empty());
+	CHECK(text == package.runs.front().text);
 }

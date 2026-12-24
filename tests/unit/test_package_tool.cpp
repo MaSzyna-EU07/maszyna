@@ -24,8 +24,10 @@
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 
 // eu07-package (tools/package): the files of the source of the world format shown, unpacked to the text form and packed back to the
 // same bytes, their runs edited and saved through the game's writer with the untouched files left as they were, and the edits that
@@ -300,7 +302,7 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	// edited: the definitions the records read named make them again, so the edited region keeps its instance records
+	// edited: the definitions the records read named make them again, so the edited region keeps its instance records in the newest version
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
@@ -312,7 +314,8 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	REQUIRE(run != document.Nodes().end());
 	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
 	REQUIRE(document.Save() == "");
-	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
+	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
@@ -343,9 +346,17 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	CHECK(misnamed.Describe().find("its bytes aren't those of its name") != std::string::npos);
 }
 
-TEST_CASE("a run edited and saved changes its region file and the package file only") {
+TEST_CASE("a run edited and saved in a package of the newest version changes its region file and the package file only") {
 	Scratch scratch{"edit"};
 	auto const folder{writePackage(scratch.path, true)};
+	{
+		package_tool::Document older;
+		REQUIRE(older.Open(folder / "package.eu07") == "");
+		REQUIRE(older.SaveNewest() == "");
+	}
+	auto backups{folder};
+	backups += ".backup";
+	fs::remove_all(backups);
 	auto const before{filesOf(folder)};
 	auto const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
@@ -367,8 +378,6 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 		CHECK((after.at(name) != bytes) == (name == regionName));
 	}
 	// the files replaced are kept beside the folder, outside of it
-	auto backups{folder};
-	backups += ".backup";
 	auto const kept{filesOf(backups)};
 	CHECK(kept.size() == 2);
 	CHECK(kept.at("package.eu07.bak") == before.at("package.eu07"));
@@ -592,6 +601,33 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	CHECK(filesOf(folder) == before);
 }
 
+TEST_CASE("a terrain file stored with records is edited and saved as records again") {
+	Scratch scratch{"terrain"};
+	auto const stored{scratch.path / "files" / "a.txtf.eu07"};
+	std::string const terrain{"// Object1\nnode 1000 0 none triangles grass\n0 0 0 0 1 0 0 0 end\n1 0 0 0 1 0 1 0 end\n0 0 1 0 1 0 0 1\nendtri\n"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	REQUIRE(world_source::StoreFile(stored.string(), "a.txtf", terrain, counts, world_source::StoredRecords::made).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(stored) == "");
+	CHECK(document.ReadOnly().empty());
+	auto edited{document.NodeText(document.Nodes()[1])};
+	edited.replace(edited.find("grass"), 5, "sand");
+	REQUIRE(document.Edit(document.Nodes()[1], edited) == "");
+	REQUIRE(document.Save() == "");
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::record_version);
+	std::string name;
+	std::string bytes;
+	auto records{world_source::StoredRecords::none};
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes, &records) == "");
+	CHECK(records == world_source::StoredRecords::made);
+	CHECK(bytes.find("triangles sand") != std::string::npos);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
 TEST_CASE("a stored file and the index of a scenario are edited and saved through the game's writers") {
 	Scratch scratch{"files"};
 	package_tool::Document document;
@@ -647,6 +683,8 @@ TEST_CASE("a profile of the rails is shown as its points, edited and saved throu
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 x\n0 0 0 0 0\n").empty());
 	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0\n").empty());
+	// two points in one line, of which the table reads the first
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0 -0.0275 -0.149 -1 0 1\n0 0 0 1 0.5\n").empty());
 	REQUIRE(document.Edit(document.Nodes()[1], "{{0.1, -0.15}, {1, 0}, {0}},\n{{-0.03, -0.15}, {-1, 0}, {1}},\n{{-0.03, -0.1}, {0, 1}, {0.5}},\n").empty());
 	CHECK(document.ProfilePoints().size() == 3);
 	REQUIRE(document.Save() == "");
@@ -685,6 +723,7 @@ TEST_CASE("the window is drawn over each kind of file") {
 		window.Open(file);
 		REQUIRE(window.HasDocument());
 		CHECK(frame(window) > 0);
+		window.ShowContents();
 		for (std::size_t node = 0; node < window.CurrentDocument().Nodes().size(); ++node) {
 			window.Select(node);
 			CHECK(frame(window) > 0);

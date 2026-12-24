@@ -85,8 +85,7 @@ double cool(water_ice::surface &Surface, water_traits const &Traits, double cons
 {
 	auto const water{static_cast<double>(Surface.temperature)};
 	auto const air{static_cast<double>(Air)};
-	auto const next{air + (water - air) * std::exp(-Deltatime / Traits.cooling)};
-	if ((air >= 0.0) || (next >= 0.0))
+	if (auto const next{air + (water - air) * std::exp(-Deltatime / Traits.cooling)}; (air >= 0.0) || (next >= 0.0))
 	{
 		Surface.temperature = static_cast<float>(std::max(next, 0.0));
 		return 0.0;

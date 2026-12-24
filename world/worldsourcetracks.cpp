@@ -253,8 +253,7 @@ std::string readAttribute(Words &words, std::size_t const attribute, Group &grou
 	std::string word;
 	for (auto const digit : attribute_takes[attribute]) {
 		auto const member{static_cast<std::size_t>(hexDigit(digit))};
-		auto const &field{attribute_members[member]};
-		if (field.kind != FieldKind::group) {
+		if (auto const &field{attribute_members[member]}; field.kind != FieldKind::group) {
 			if (false == words.Take(word))
 				return missing;
 			group[member] = valueOf(field, word);
@@ -371,7 +370,6 @@ std::vector<std::string> trackWords(Record const &record) {
 	return words;
 }
 
-// a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
 // the values the entries of a list take (the attributes of a track, the entries of a span), each present: the statement written of an
 // entry without one would have its reader read the next word (endtrack as a number, none as a name). Takes: the members each entry
 // takes, as hexadecimal digits, by the index of its choice; Optional: an entry which may go without its members (noy), or none
@@ -388,6 +386,7 @@ std::string entriesConsistent(Value const &entries, std::span<std::string_view c
 	return {};
 }
 
+// a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
 std::string visibleCanonical(std::size_t const place, std::size_t const visible, std::string_view const word) {
 	if (place == visible && false == holdsParameter(word))
 		return word == "vis" ? "vis" : "unvis";
@@ -657,6 +656,22 @@ std::vector<std::string> profileWords(Record const &record) {
 }
 
 } // namespace
+
+std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Group const &values, std::size_t const member) {
+	using enum world_source_record::MemberUse;
+	auto const attribute{group.members == attribute_members.data()};
+	if ((false == attribute && group.members != tail_members.data()) || member == 0 || values.empty() || values.front().items.empty())
+		return std::nullopt;
+	auto const *const chosen{std::get_if<std::int64_t>(&values.front().items.front())};
+	auto const count{attribute ? attribute_takes.size() : tail_takes.size()};
+	if (chosen == nullptr || *chosen < 0 || static_cast<std::size_t>(*chosen) >= count)
+		return std::nullopt;
+	auto const takes{attribute ? attribute_takes[static_cast<std::size_t>(*chosen)] : tail_takes[static_cast<std::size_t>(*chosen)]};
+	if (std::ranges::none_of(takes, [member](char const digit) { return static_cast<std::size_t>(hexDigit(digit)) == member; }))
+		return unused;
+	// the end of an entry noy may be left out
+	return false == attribute && *chosen == no_y ? optional : needed;
+}
 
 world_source_record::Type const &TrackType() {
 	static world_source_record::Type const type{track_tag, 1, "track", "node", "track", track_forms, &readTrack, &trackWords, &trackCanonical, &trackConsistent};

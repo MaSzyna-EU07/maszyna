@@ -80,7 +80,9 @@ std::string ties_of(roadpoint_node const &Point)
 	{
 		text += std::format("  stop on {} at {} going {}, {} m wide\n", stop.track->name(), point(stop.position), point(stop.direction), number(stop.width));
 	}
-	return text + shapes_of(Point) + test::take_journal();
+	text += shapes_of(Point);
+	text += test::take_journal();
+	return text;
 }
 
 // the orders left on the tracks for the drivers
@@ -231,7 +233,12 @@ void reset()
 std::string crossing_report(std::string const &What, roadpoint_node &Crossing)
 {
 	Crossing.bind();
-	return What + ": " + ties_of(Crossing) + orders() + reach_of(Crossing);
+	// one after another: the first and the last of them take what is in the journal, and compilers go through the parts of one expression
+	// each in its own order
+	auto text{What + ": " + ties_of(Crossing)};
+	text += orders();
+	text += reach_of(Crossing);
+	return text;
 }
 
 template <typename Lay_> std::string crossing_with(std::string const &What, double const Clearance, double const Warning, Lay_ const &Lay)

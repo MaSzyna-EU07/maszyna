@@ -37,7 +37,7 @@ std::string lowered(std::string Text)
 }
 
 // a file of the scenery folder by its name, whatever the case of its letters
-std::filesystem::path scenery_file(std::string const &Name)
+std::filesystem::path scenery_file(std::filesystem::path const &Name)
 {
 	std::filesystem::path path{std::filesystem::path{Global.asCurrentSceneryPath} / Name};
 	std::error_code error;
@@ -54,7 +54,7 @@ std::filesystem::path scenery_file(std::string const &Name)
 		}
 		catch (std::exception const &)
 		{
-			// an entry whose name can't be read is skipped
+			// the name can't be put in the characters of the system, so it isn't the one looked for: on to the next entry
 		}
 	}
 	return path;
@@ -79,14 +79,12 @@ constexpr int marked_lines{200};
 
 } // namespace
 
-std::unique_ptr<std::istream> georeference::SceneryStream(std::string const &Name)
+std::unique_ptr<std::istream> georeference::SceneryStream(std::filesystem::path const &Name)
 {
-	auto file{std::make_unique<std::ifstream>(scenery_file(Name))};
-	if (file->is_open())
+	if (auto file{std::make_unique<std::ifstream>(scenery_file(Name))}; file->is_open())
 		return file;
 	std::string text;
-	auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())};
-	if (false == stored.empty())
+	if (auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())}; false == stored.empty())
 		world_source::ReadStoredFile(FileOnDisk(stored), text);
 	return std::make_unique<std::istringstream>(std::move(text));
 }
@@ -99,7 +97,8 @@ std::optional<glm::dvec2> origin_of_files()
 {
 	std::vector files{Global.SceneryFile};
 	std::string line;
-	for (std::size_t index = 0; index < files.size(); ++index)
+	std::size_t index{0};
+	while (index < files.size())
 	{
 		auto const stream{georeference::SceneryStream(files[index])};
 		int count{0};
@@ -114,6 +113,7 @@ std::optional<glm::dvec2> origin_of_files()
 			if (auto const name{included_name(line)})
 				files.emplace_back(*name);
 		}
+		++index;
 	}
 	return std::nullopt;
 }

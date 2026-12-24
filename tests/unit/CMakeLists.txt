@@ -168,8 +168,6 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
-	# and the suspensions and the supports of the catenary
-	"${CMAKE_SOURCE_DIR}/world/catenary_suspension.cpp"
 	# the catalogue of the cantilevers of the catenary and the cantilevers put together from it
 	"${CMAKE_SOURCE_DIR}/world/catenary_cantilever.cpp"
 	# and the catalogue of the structures of the catenary, with the choice of a card from it

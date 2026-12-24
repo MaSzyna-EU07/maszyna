@@ -106,7 +106,7 @@ std::vector<Masks::Triangle> glassTriangles(TSubModel *root, std::size_t const m
 	std::vector<Masks::Triangle> triangles;
 	VisitSubmodels(root, [material, &triangles](TSubModel const *submodel) {
 		ForEachUvTriangle(submodel, static_cast<material_handle>(material), [&triangles](std::array<glm::vec3, 3> const &positions, std::array<glm::vec2, 3> const &uvs) {
-			triangles.push_back(Masks::Triangle{positions, uvs});
+			triangles.emplace_back(positions, uvs);
 		});
 	});
 	return triangles;
@@ -123,7 +123,7 @@ std::vector<Masks::Place> layPlaces(std::vector<Masks::Triangle> const &triangle
 	for (std::size_t texel = 0; texel < laid.size(); ++texel)
 	{
 		if (laid[texel].w > 0.f)
-			places.push_back(Masks::Place{static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}, normals[texel], laid[texel].w >= 1.f});
+			places.emplace_back(static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}, normals[texel], laid[texel].w >= 1.f);
 	}
 	places.shrink_to_fit();
 	return places;
@@ -288,7 +288,7 @@ void Masks::forget(CabMasks &cab) const
 
 void Masks::Release()
 {
-	for (auto &held : cabs)
+	for (auto const &held : cabs)
 		forget(*held);
 	cabs.clear();
 	seenCab = nullptr;
@@ -336,7 +336,7 @@ void Masks::start(CabMasks &cab, TDynamicObject const &vehicle) const
 	// for the thread: the places of the glasses stay as they are while the job runs (collect() fills the empty ones after it),
 	// the triangles of the glasses still without places and the rubbers go with it
 	std::vector<JobGlass> glasses;
-	for (auto &glass : cab.glasses)
+	for (auto const &glass : cab.glasses)
 	{
 		auto &input{glasses.emplace_back()};
 		input.places = &glass.places;
@@ -417,7 +417,7 @@ bool Masks::Update(TDynamicObject const *vehicle)
 	auto const *model{(vehicle != nullptr) ? static_cast<void const *>(vehicle->mdKabina) : nullptr};
 	bool changed{false};
 	// the masks worked out meanwhile go into their textures, of the cabs not seen too
-	for (auto &held : cabs)
+	for (auto const &held : cabs)
 	{
 		if (collect(*held) && (held.get() == seenCab))
 			changed = true;
@@ -466,8 +466,7 @@ bool Masks::Update(TDynamicObject const *vehicle)
 	changed = show(seen) || changed;
 	// the driver moved in the cab by a centimetre or more: worked out again
 	glm::dvec3 eye{0.0};
-	auto const eyeseen{DriverEye(*vehicle, eye)};
-	if ((eyeseen != seen.eyeseen) || (eyeseen && (glm::distance(eye, seen.eye) >= 0.01)))
+	if (auto const eyeseen{DriverEye(*vehicle, eye)}; (eyeseen != seen.eyeseen) || (eyeseen && (glm::distance(eye, seen.eye) >= 0.01)))
 		seen.pending = true;
 	// at most four times a second while the driver moves: each mask worked out is uploaded and the water bakes it again
 	if (seen.pending && (false == seen.job.valid()) && (std::chrono::steady_clock::now() - seen.started >= std::chrono::duration<double>(restartAfter)))

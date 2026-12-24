@@ -497,6 +497,7 @@ std::unordered_map<std::string, user_command, transparent_string_hash, std::equa
     {"watershutterstoggle", user_command::watershutterstoggle},
     {"oilshutterstoggle", user_command::oilshutterstoggle},
     {"radiatorfantoggle", user_command::radiatorfantoggle},
+    {"tempomatdisable", user_command::tempomatdisable},
 	{"none", user_command::none}};
 
 } // namespace simulation

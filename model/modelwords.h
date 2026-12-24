@@ -27,9 +27,11 @@ inline bool IsKeyword(std::string_view const token) {
 // the values after lights or lightcolors up to the word after them, which it gives; each handed to Value_ with its index
 template <typename Value_> std::string ReadValues(cParser &parser, Value_ &&valueRead) {
 	auto token{parser.getToken<std::string>()};
-	for (auto index{0}; false == token.empty() && false == IsKeyword(token); ++index) {
+	auto index{0};
+	while (false == token.empty() && false == IsKeyword(token)) {
 		valueRead(index, token);
 		token = parser.getToken<std::string>();
+		++index;
 	}
 	return token;
 }

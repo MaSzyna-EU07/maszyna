@@ -151,7 +151,7 @@ std::string StoredName( std::string const &SceneryFolder, std::string const &Nam
     return std::format( "{}source/railprofiles/railprofile_{}.eu07", SceneryFolder, Name );
 }
 
-void ReadStored( bool const Read, std::string const &SceneryFolder ) {
+void ReadStored( bool const Read, std::string_view const SceneryFolder ) {
 
     auto &state { stored() };
     std::scoped_lock const lock { state.lock };

@@ -214,8 +214,8 @@ bool TController::PrepareEngine()
     if( true == isready ) {
         // jeśli dotychczas spał teraz nie ma powodu do stania
         eAction = TAction::actUnknown;
-        if( eStopReason == stopSleep ) {
-            eStopReason = stopNone;
+        if( eStopReason == TStopReason::stopSleep ) {
+            eStopReason = TStopReason::stopNone;
         }
         // może skanować sygnały i reagować na komendy
         drivingFlags.active = true;
@@ -329,7 +329,7 @@ bool TController::ReleaseEngine() {
     if (OK) {
         // jeśli się zatrzymał
         iEngineActive = false;
-        eStopReason = stopSleep; // stoimy z powodu wyłączenia
+        eStopReason = TStopReason::stopSleep; // stoimy z powodu wyłączenia
         eAction = TAction::actSleep; //śpi (wygaszony)
 
         OrderNext(DriverOrder::waitForOrders); //żeby nie próbował coś robić dalej
@@ -359,10 +359,10 @@ TController::PrepareHeating() {
                 ( heat.water.config.temp_min > 0 && heat.temperatura1 < heat.water.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.water_aux.config.temp_min > 0 && heat.temperatura2 < heat.water_aux.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.oil.config.temp_min > 0 && heat.To < heat.oil.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) ) ) };
-            auto const heateron { (
-                mvControlling->WaterHeater.config.temp_max > 0
-             || true == lowtemperature ) };
-            if( true == heateron ) {
+            if( auto const heateron { (
+                    mvControlling->WaterHeater.config.temp_max > 0
+                 || true == lowtemperature ) };
+                true == heateron ) {
                 // make sure the water pump is running before enabling the heater
                 if( false == mvControlling->WaterPump.is_active ) {
                     cue_action( waterpumpbreakeron );

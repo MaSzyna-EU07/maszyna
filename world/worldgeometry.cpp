@@ -149,7 +149,7 @@ double tightest_plan_radius(body const &Body, std::span<glm::dvec3 const> const 
 	if (Points.size() < 3)
 		return 0.0;
 	auto const curved{Body.curved()};
-	auto const origin{Points[Points.size() / 2]};
+	auto const &origin{Points[Points.size() / 2]};
 	auto const frame{local_frame(Body, origin)};
 	auto const plan = [curved, &frame, &origin](glm::dvec3 const &Point) {
 		if (!curved)
