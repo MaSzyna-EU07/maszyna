@@ -29,6 +29,11 @@ inline bool InputText(char const *label, std::string &text, ImGuiInputTextFlags 
 	return ImGui::InputText(label, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, ResizeText, &text);
 }
 
+// a field with a faint text in it while it is empty
+inline bool InputTextHint(char const *label, char const *hint, std::string &text, ImGuiInputTextFlags const flags) {
+	return ImGui::InputTextWithHint(label, hint, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, ResizeText, &text);
+}
+
 inline bool InputMultiline(char const *label, std::string &text, ImVec2 const size, ImGuiInputTextFlags const flags) {
 	return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize, ResizeText, &text);
 }

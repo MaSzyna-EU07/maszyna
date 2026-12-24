@@ -1493,6 +1493,18 @@ std::string Check(Record const &record) {
 	return {};
 }
 
+std::string CheckField(Field const &field, Value const &value) {
+	return checkValue(field, value);
+}
+
+MemberUse UseOf(Field const &group, Group const &values, std::size_t const member) {
+	if (auto const use{world_source_events::MemberUse(group, values, member)}; use.has_value())
+		return *use;
+	if (auto const use{world_source_tracks::MemberUse(group, values, member)}; use.has_value())
+		return *use;
+	return group.Group()[member].optional ? MemberUse::optional : MemberUse::needed;
+}
+
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record) {
 	std::vector<std::pair<std::string_view, std::string>> result;
 	if (auto const *form{FormOf(record)}; form != nullptr)
