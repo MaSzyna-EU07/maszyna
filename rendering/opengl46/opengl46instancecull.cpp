@@ -94,7 +94,7 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	if (!m_lodlist.empty())
 		m_lods->update(m_lodlist.data(), 0, static_cast<GLsizeiptr>(m_lodlist.size() * sizeof(float)));
 	// counts and cursors start at zero
-	glClearNamedBufferSubData(*m_counters, GL_R32UI, 0, countersize, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+	glClearNamedBufferSubData(m_counters->Handle(), GL_R32UI, 0, countersize, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
 	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
 	m_counters->update(header.data(), 0, sizeof(header));
 
@@ -103,26 +103,26 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	// planes moved to the camera of the pass, in double precision: the cpu tests world coordinates
 	std::array<glm::vec4, 6> planes{};
 	frustum_planes(planes);
-	glProgramUniformMatrix4fv(*m_shared->cull_program, 0, 1, GL_FALSE, glm::value_ptr(View));
-	glProgramUniform4fv(*m_shared->cull_program, 1, 6, glm::value_ptr(planes[0]));
-	glProgramUniform4f(*m_shared->cull_program, 7, m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange);
-	glProgramUniform4f(*m_shared->cull_program, 8, m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f);
-	glProgramUniform4ui(*m_shared->offsets_program, 0, m_entries, 0, 0, 0);
+	glProgramUniformMatrix4fv(m_shared->cull_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(View));
+	glProgramUniform4fv(m_shared->cull_program->Handle(), 1, 6, glm::value_ptr(planes[0]));
+	glProgramUniform4f(m_shared->cull_program->Handle(), 7, m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange);
+	glProgramUniform4f(m_shared->cull_program->Handle(), 8, m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f);
+	glProgramUniform4ui(m_shared->offsets_program->Handle(), 0, m_entries, 0, 0, 0);
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
 	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != 0));
 	if (m_occlusion)
 	{
-		glProgramUniformMatrix4fv(*m_shared->cull_program, 10, 1, GL_FALSE, glm::value_ptr(Occlusion->projection));
-		glProgramUniform4i(*m_shared->cull_program, 14, 1, Occlusion->levels, Occlusion->size.x, Occlusion->size.y);
-		glProgramUniform4f(*m_shared->cull_program, 15, Occlusion->screen.x, Occlusion->screen.y, 0.f, 0.f);
+		glProgramUniformMatrix4fv(m_shared->cull_program->Handle(), 10, 1, GL_FALSE, glm::value_ptr(Occlusion->projection));
+		glProgramUniform4i(m_shared->cull_program->Handle(), 14, 1, Occlusion->levels, Occlusion->size.x, Occlusion->size.y);
+		glProgramUniform4f(m_shared->cull_program->Handle(), 15, Occlusion->screen.x, Occlusion->screen.y, 0.f, 0.f);
 		glBindTextureUnit(0, Occlusion->pyramid);
 	}
 	else
 	{
-		glProgramUniform4i(*m_shared->cull_program, 14, 0, 0, 0, 0);
+		glProgramUniform4i(m_shared->cull_program->Handle(), 14, 0, 0, 0, 0);
 	}
 	m_twophase = (m_occlusion && Twophase);
-	glProgramUniform4ui(*m_shared->cull_program, 16, (m_twophase ? 1u : 0u), 0, 0, 0);
+	glProgramUniform4ui(m_shared->cull_program->Handle(), 16, (m_twophase ? 1u : 0u), 0, 0, 0);
 
 	// one invocation per record; past the count limit of one dimension the groups go into rows
 	auto const groups{(m_candidates + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
@@ -130,12 +130,12 @@ void opengl46_instance_cull::dispatch(glm::mat4 const &View, occlusion_setup con
 	auto const groups_y{(groups + groups_x - 1) / groups_x};
 
 	m_timer.begin();
-	glProgramUniform4ui(*m_shared->cull_program, 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 0);
+	glProgramUniform4ui(m_shared->cull_program->Handle(), 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 0);
 	m_shared->cull_program->dispatch(groups_x, groups_y);
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	m_shared->offsets_program->dispatch(1);
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT);
-	glProgramUniform4ui(*m_shared->cull_program, 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 1);
+	glProgramUniform4ui(m_shared->cull_program->Handle(), 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 1);
 	m_shared->cull_program->dispatch(groups_x, groups_y);
 	// the output and the counts go to draws, indirect draws and the copy for the cpu
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
@@ -166,8 +166,8 @@ void opengl46_instance_cull::dispatch_second(occlusion_setup const &Occlusion)
 
 	// the draws of the first phase bound buffers of their own, and other passes share the binding of the records
 	bind_buffers();
-	glProgramUniform4i(*m_shared->cull_program, 14, 1, Occlusion.levels, Occlusion.size.x, Occlusion.size.y);
-	glProgramUniform4f(*m_shared->cull_program, 15, Occlusion.screen.x, Occlusion.screen.y, 0.f, 0.f);
+	glProgramUniform4i(m_shared->cull_program->Handle(), 14, 1, Occlusion.levels, Occlusion.size.x, Occlusion.size.y);
+	glProgramUniform4f(m_shared->cull_program->Handle(), 15, Occlusion.screen.x, Occlusion.screen.y, 0.f, 0.f);
 	glBindTextureUnit(0, Occlusion.pyramid);
 
 	auto const groups{(m_candidates + gl::INSTANCE_CULL_GROUP_SIZE - 1) / gl::INSTANCE_CULL_GROUP_SIZE};
@@ -175,13 +175,13 @@ void opengl46_instance_cull::dispatch_second(occlusion_setup const &Occlusion)
 	auto const groups_y{(groups + groups_x - 1) / groups_x};
 
 	m_secondtimer.begin();
-	glProgramUniform4ui(*m_shared->cull_program, 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 2);
+	glProgramUniform4ui(m_shared->cull_program->Handle(), 9, static_cast<GLuint>(m_joblist.size()), m_candidates, m_entries, 2);
 	m_shared->cull_program->dispatch(groups_x, groups_y);
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	if (m_commandcount > 0)
 	{
 		m_commands->bind_base();
-		glProgramUniform4ui(*m_shared->commands_program, 0, m_commandcount, m_entries, 1, 0);
+		glProgramUniform4ui(m_shared->commands_program->Handle(), 0, m_commandcount, m_entries, 1, 0);
 		m_shared->commands_program->dispatch((m_commandcount + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
 	}
 	// the commands go to indirect draws, the matrices to the vertex shaders, the counts to the copy for the cpu
@@ -204,7 +204,7 @@ void opengl46_instance_cull::fill_commands(std::vector<gl::instance_draw_command
 	m_commands->update(Commands.data(), 0, size);
 	m_counters->bind_base();
 	m_commands->bind_base();
-	glProgramUniform4ui(*m_shared->commands_program, 0, m_commandcount, m_entries, 0, 0);
+	glProgramUniform4ui(m_shared->commands_program->Handle(), 0, m_commandcount, m_entries, 0, 0);
 	m_shared->commands_program->dispatch((m_commandcount + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
 	// the commands go to indirect draws, the matrices to the vertex shaders
 	gl::memory_barrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT);
@@ -212,9 +212,9 @@ void opengl46_instance_cull::fill_commands(std::vector<gl::instance_draw_command
 
 void opengl46_instance_cull::bind_draw() const
 {
-	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, *m_commands);
+	glBindBuffer(GL_DRAW_INDIRECT_BUFFER, m_commands->Handle());
 	// the way gl::ssbo binds, leaving the general binding point alone
-	GLuint const output{*m_output};
+	GLuint const output{m_output->Handle()};
 	glBindBuffersBase(GL_SHADER_STORAGE_BUFFER, gl::INSTANCE_SSBO_BINDING, 1, &output);
 }
 
@@ -235,7 +235,7 @@ void opengl46_instance_cull::send_records(std::uint32_t const First, scene::basi
 
 void opengl46_instance_cull::push_counts()
 {
-	m_readback->push(*m_counters);
+	m_readback->push(m_counters->Handle());
 }
 
 bool opengl46_instance_cull::pop_counts(std::uint32_t *Counts)

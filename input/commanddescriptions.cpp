@@ -496,6 +496,7 @@ commanddescription_sequence const Commands_descriptions = {
     {"watershutterstoggle", command_target::vehicle, command_mode::oneoff},
     {"oilshutterstoggle", command_target::vehicle, command_mode::oneoff},
     {"radiatorfantoggle", command_target::vehicle, command_mode::oneoff},
+    {"tempomatdisable", command_target::vehicle, command_mode::oneoff},
 };
 
 } // namespace simulation

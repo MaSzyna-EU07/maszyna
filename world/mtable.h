@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -28,7 +29,7 @@ struct TMTableLine : TMTableEntry
     sound_source name_sound{ sound_placement::engine };
 };
 
-using TMTable = TMTableLine[MaxTTableSize + 1];
+using TMTable = std::array<TMTableLine, MaxTTableSize + 1>;
 
 class TTrainParameters
 {

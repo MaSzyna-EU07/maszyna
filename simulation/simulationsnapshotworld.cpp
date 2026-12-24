@@ -474,7 +474,7 @@ void capture_tracks(document &Document)
 {
 	// what an event can change of a track: bit 0x100 of iAction marks the damage, 0x200 the speed limit
 	constexpr int changedbyevents{0x100 | 0x200};
-	for (auto *track : Paths.sequence())
+	for (auto const *track : Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Switch)
 			continue;
@@ -1320,8 +1320,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 	std::unordered_set<TDynamicObject const *> taken;
 	for (auto const *entry : entries)
 		taken.emplace(find_vehicle(entry->name));
-	auto const missing{load_driver_entries(entries, Left, Summary, taken)};
-	if (missing != 0)
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
 		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
 	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew

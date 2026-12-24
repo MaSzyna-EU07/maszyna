@@ -281,17 +281,18 @@ inline std::uint64_t scramble( std::uint64_t Value ) {
 }
 
 // what a draw is for, so the draws for one track don't go together
-enum purpose : std::uint64_t {
+enum class purpose : std::uint64_t {
     pass = 1,
     site = 2,
     place = 3,
     way = 4
 };
+using enum purpose;
 
 // a fraction 0 to 1
-inline double draw( std::uint64_t const Name, std::uint32_t const Seed, std::uint64_t const Purpose, std::uint64_t const Number = 0 ) {
+inline double draw( std::uint64_t const Name, std::uint32_t const Seed, purpose const Purpose, std::uint64_t const Number = 0 ) {
 
-    auto const value { scramble( scramble( scramble( Name ^ Purpose ) + Seed ) + Number ) };
+    auto const value { scramble( scramble( scramble( Name ^ static_cast<std::uint64_t>( Purpose ) ) + Seed ) + Number ) };
     // the 53 high bits
     return static_cast<double>( value >> 11 ) / 9007199254740992.0;
 }

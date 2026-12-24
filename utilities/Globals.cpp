@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/snowwake.h"
 #include "utilities/Logs.h"
 #include "utilities/inionlysettings.h"
+#include "utilities/pwmoutputs.h"
 #include "utilities/utilities.h"
 #include "world/catenary_span.h"
 #include "world/worldimport.h"
@@ -2153,7 +2154,8 @@ bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token
         int pwm_no = 0;
         Parser >> pwm_out >> pwm_no;
 
-        iPoKeysPWM[pwm_out] = pwm_no;
+        if (false == set_pwm_channel(iPoKeysPWM, pwm_out, pwm_no))
+            ErrorLog(std::format("Bad config: pwm {} {} passed over, both numbers go from 0 to {}", pwm_out, pwm_no, std::size(iPoKeysPWM) - 1));
         return true;
     }
 

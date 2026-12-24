@@ -27,6 +27,12 @@ def _cased_name(folder, name):
 		_cased_listings[folder] = listed
 	return listed[1].get(name.lower())
 
+def _part_on_disk(folder, part):
+	"""the part of a path in the folder as it's named on the disk; None when there's none"""
+	if part in ('.', '..') or os.path.exists(folder + part):
+		return part
+	return _cased_name(folder, part)
+
 def file_on_disk(path):
 	"""the file to open: as it's named on the disk, the path given when there's none (and on Windows, which finds it itself)"""
 	if not _case_sensitive or not isinstance(path, str) or os.path.exists(path):
@@ -36,16 +42,14 @@ def file_on_disk(path):
 	cased = '/' if text.startswith('/') else ''
 	for index, part in enumerate(parts):
 		last = index == len(parts) - 1
-		found = part
-		if part not in ('.', '..') and not os.path.exists(cased + part):
-			found = _cased_name(cased, part)
-			if found is None:
-				if not last:
-					return path
-				# a file not there yet goes into its folder as named on the disk: one written for the first time. The folder
-				# gets listed anew next time, the file being there by then
-				_cased_listings.pop(cased, None)
-				return cased + part
+		found = _part_on_disk(cased, part)
+		if found is None:
+			if not last:
+				return path
+			# a file not there yet goes into its folder as named on the disk: one written for the first time. The folder
+			# gets listed anew next time, the file being there by then
+			_cased_listings.pop(cased, None)
+			return cased + part
 		cased += found if last else found + '/'
 	return cased
 

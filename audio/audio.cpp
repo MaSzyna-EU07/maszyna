@@ -272,8 +272,10 @@ buffer_manager::create( std::string const &Filename ) {
             return emplace( filelookup );
         }
     }
-    if( filename.find( '/' ) != std::string::npos ) {
-        // if the filename includes path, try to use it directly
+    if( ( filename.find( '/' ) != std::string::npos )
+     && ( true == data_path_safe( filename ) ) ) {
+        // if the filename includes path, try to use it directly. a path leading out of the folder of the simulator is looked
+        // for only in the folders of the sounds
         lookup = find_buffer( filename );
         if( lookup != null_handle ) {
             return lookup;
@@ -491,8 +493,9 @@ buffer_manager::find_file( std::string const &Filename ) {
     if( auto const known { m_filelookups.find( Filename ) }; known != m_filelookups.end() ) {
         return known->second;
     }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
     auto const [ file, extension ] {
-        FileExists(
+        DataFileExists(
             { Filename },
             { ".ogg", ".flac", ".wav", ".opus", ".mp3" } ) };
 

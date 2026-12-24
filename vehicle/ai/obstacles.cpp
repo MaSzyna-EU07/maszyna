@@ -82,24 +82,24 @@ nextTrackBackward( TTrack *track, double &direction ) {
 } // namespace
 
 
-basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection, VehicleEnd const End)
+basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack const *Track, TDynamicObject const *Vehicle, int const Eventdirection, VehicleEnd const End)
 { // sprawdzanie eventu w torze, czy jest sygnałowym - skanowanie do tyłu
     // NOTE: this method returns only one event which meets the conditions, due to limitations in the caller
     // TBD, TODO: clean up the caller and return all suitable events, as in theory things will go awry if the track has more than one signal
     auto const dir{ Vehicle->VectorFront() * (double)Vehicle->DirectionGet() };
     auto const pos{ End == VehicleEnd::front ? Vehicle->RearPosition() : Vehicle->HeadPosition() };
     auto const &eventsequence { ( fDirection * Eventdirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &entry : eventsequence ) {
-        if( entry.second != nullptr
-         && entry.second->m_passive
-         && typeid(*entry.second) == typeid(getvalues_event) ) {
+    for( auto const &[ name, event ] : eventsequence ) {
+        if( event != nullptr
+         && event->m_passive
+         && typeid(*event) == typeid(getvalues_event) ) {
             // since we're checking for events behind us discard the sources in front of the scanning vehicle
-            auto const sl{ entry.second->input_location() }; // położenie komórki pamięci
+            auto const sl{ event->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
             auto const isahead { world_geometry::plan_dot( dir, sem ) > 0 };
             if( End == VehicleEnd::front ? isahead : !isahead ) {
                 // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
-                return entry.second;
+                return event;
             }
         }
     }
@@ -282,7 +282,7 @@ std::string TController::NextStop() const
     // dodać godzinę odjazdu
     // the name the way the timetable spells it, in utf-8 as the user interface takes it
     auto nextstop{ TrainParams.station_caption( asNextStop ) };
-    auto const *t{ TrainParams.TimeTable + TrainParams.StationIndex };
+    auto const *t{ TrainParams.TimeTable.data() + TrainParams.StationIndex };
     if( t->Ah >= 0 ) {
         // przyjazd
         nextstop += std::format( "  przyj.{}:{}", t->Ah, to_minutes_str( t->Am, true, 3 ) );

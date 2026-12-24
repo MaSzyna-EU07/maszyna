@@ -27,6 +27,9 @@ http://mozilla.org/MPL/2.0/.
 namespace vk14
 {
 
+// the kinds of the calls a stream keeps (vulkan14commands.cpp)
+enum class call_type : std::uint32_t;
+
 class command_stream
 {
   public:
@@ -209,7 +212,7 @@ class command_stream
 	};
 
 	// room for a call of Type with Size bytes of its own data after its header, aligned; the offset of the call
-	std::size_t add(std::uint32_t Type, std::size_t Size);
+	std::size_t add(call_type Type, std::size_t Size);
 	template <typename Type_> Type_ &payload(std::size_t Call)
 	{
 		return *reinterpret_cast<Type_ *>(m_data.data() + Call + header_size);
