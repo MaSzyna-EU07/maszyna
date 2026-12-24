@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "shader.h"
+#include "utilities/Globals.h"
 #include "glsl_common.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"

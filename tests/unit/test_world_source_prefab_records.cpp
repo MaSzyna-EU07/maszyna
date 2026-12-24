@@ -117,6 +117,18 @@ TEST_CASE("an instance made of the records reads as the template expanded by the
 	CHECK(world_source_prefab_records::Instantiate(body, {"cell_c", "t", "b", "7"}).find("node -1 0 cell_c memcell 7 0 0 t 1 2 none endmemcell") != std::string::npos);
 }
 
+TEST_CASE("a statement with words the game reads as others is a record in a template too, the note of them in its lead") {
+	world_source_checks::Register();
+	std::string const lamp{"origin (p2) (p3) (p4)\nrotate 0 (p5) 0\nnode -1 0 none model 0 0 0 0 lamp.t3d none lights 3.7.75 endmodel\nrotate 0 0 0\nendorigin\n"};
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(lamp))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 5);
+	// the lights as the game reads them, the words as written in a closed comment ahead of the statement, as the scan puts it
+	auto const model{std::ranges::find_if(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value() && piece.record->lead.find("/* ") != std::string::npos; })};
+	REQUIRE(model != body.pieces.end());
+	CHECK(model->record->lead.find("3.7.75") != std::string::npos);
+}
+
 TEST_CASE("a statement whose record would lose a parameter, in a flag or a choice, is kept as text as written") {
 	world_source_checks::Register();
 	// the flag of visible reads any word but true, yes and 1 as 0, the state of a disconnector only its words: no slot holds (p1) there
@@ -259,4 +271,44 @@ TEST_CASE("a definition with a statement which stays text keeps the text of its 
 	CHECK(definition.bytes == bytes);
 	CHECK(definition.body.empty());
 	CHECK(static_cast<std::uint8_t>(world_source_prefab::Pack(definition)[8]) == world_source_binary::prefab_version);
+}
+
+TEST_CASE("a broken number of a parameter in a template, or one past the limit, isn't counted among its parameters") {
+	world_source_checks::Register();
+	std::string const odd{"// see (p-1), (p), (p99999999) and (p1000)\nevent (p2)_log logvalues 0 (p2) endevent\n"};
+	auto const definition{definitionOf(odd)};
+	CHECK(definition.parameters == 2);
+	auto const body{world_source_prefab_records::MakeBody(definition)};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(body.parameters.size() == 2);
+	CHECK(world_source_prefab_records::TemplateBytes(body) == odd);
+	// a number past the limit in a word is left to the parser, as it is
+	std::string const past{"event (p1)_log logvalues 0 (p1000) endevent\n"};
+	auto const pastBody{world_source_prefab_records::MakeBody(definitionOf(past))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(pastBody.parameters.size() == 1);
+	CHECK(tokensOf(world_source_prefab_records::Instantiate(pastBody, {"a"}), {"a"}) == tokensOf(past, {"a"}));
+	// a definition stored with such a number before the limit
+	auto stored{definition};
+	stored.parameters = 0xffffffff;
+	world_source_prefab::Definition read;
+	REQUIRE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
+	CHECK(read.parameters == world_source_prefab::parameter_limit);
+	// a declared one can only be broken
+	stored.declared.push_back({0xffffffff, "x", ParameterType::any, std::nullopt});
+	CHECK_FALSE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
+}
+
+TEST_CASE("a value of more than one word has the case the parser gives it, in an instance of the records too") {
+	world_source_checks::Register();
+	world_source_prefab_records::ForgetRead();
+	world_source_prefab_records::NoteRead("tpl/cell.inc", definitionOf(cellTemplate));
+	static_cast<void>(world_source_record::TakeCensus());
+	for (std::vector<std::string> const &values : {std::vector<std::string>{"Main Hall", "Big Text", "Box", "1"}, std::vector<std::string>{"Cell;A", "say \"Hi You\"", "b//c", "2"}, std::vector<std::string>{"Cell_A", "Text"}}) {
+		CAPTURE(values.front());
+		auto const text{world_source_prefab_records::InstanceText("tpl/cell.inc", values)};
+		REQUIRE(text.has_value());
+		CHECK(tokensOf(*text, values) == tokensOf(cellTemplate, values));
+	}
+	world_source_prefab_records::ForgetRead();
 }

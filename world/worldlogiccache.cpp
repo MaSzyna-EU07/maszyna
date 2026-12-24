@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
+#include "world/worldsourcepaths.h"
 
 namespace world_logic_cache {
 
@@ -807,6 +808,9 @@ void save_stamp_memo() {
 bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
 	if (Name.empty())
 		return true;
+	// the files of a scenery are on this machine
+	if (world_source_paths::OnNetwork(Name))
+		return false;
 	auto const path{source_path(Name)};
 	auto const [size, time]{file_state(path)};
 	if (size == Stamp.size && time == Stamp.time)
@@ -891,6 +895,8 @@ namespace {
 
 // whether the file isn't there at all: not one that is there and can't be read (access denied, a directory, a share gone)
 bool not_found(std::string const &Name) {
+	if (world_source_paths::OnNetwork(Name))
+		return false;
 	std::error_code error;
 	return std::filesystem::status(source_path(Name), error).type() == std::filesystem::file_type::not_found;
 }
