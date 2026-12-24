@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "glsl_common.h"
+#include "utilities/Globals.h"
 #include "rendering/common/shadersource.h"
 #include <format>
 #include <iterator>

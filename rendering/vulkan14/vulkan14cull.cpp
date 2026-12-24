@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 
 #include "rendering/frustum.h"
-#include "utilities/Globals.h"
 
 #include <cstddef>
 

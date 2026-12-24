@@ -21,10 +21,11 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/memoryreport.h"
 #include "interfaces/IMaterial.h"
 #include "interfaces/ITexture.h"
-#include "utilities/Globals.h"
 #include "rendering/grasskind.h"
+#include "utilities/Classes.h"
 
 struct lighting_data;
+struct extraviewport_config;
 
 namespace skinning
 {
@@ -86,7 +87,7 @@ public:
     virtual ~gfx_renderer() = default;
 // methods
     virtual auto Init( GLFWwindow *Window ) -> bool = 0;
-    virtual bool AddViewport(const global_settings::extraviewport_config &conf) = 0;
+    virtual bool AddViewport(const extraviewport_config &conf) = 0;
     // a window of python.displaywindows, made without an opengl context, which the renderer shows the texture in with each frame:
     // at the texture coordinates (uv + Offset) / Scale, uv from the bottom left corner of the window. false: the renderer doesn't
     // draw such windows (the opengl one: the window draws it with its own context)

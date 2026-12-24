@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/opengl46/opengl46particles.h"
+#include "utilities/Globals.h"
 
 #include <cstddef>
 

@@ -330,7 +330,7 @@ struct TScheme
 	bool AutoSwitch = false; /*czy dana pozycja nastawniana jest recznie czy autom.*/
 	int ScndAct = 0; /*jesli ma bocznik w nastawniku, to ktory bocznik na ktorej pozycji*/
 };
-using TSchemeTable = TScheme[ResArraySize + 1]; /*tablica rezystorow rozr.*/
+using TSchemeTable = TScheme[ResArraySize + 2]; /*tablica rezystorow rozr., z pozycja po ostatniej (czytana jako nastepna)*/
 struct TDEScheme
 {
 	double RPM = 0.0; /*obroty diesla*/

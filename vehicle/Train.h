@@ -1123,7 +1123,7 @@ private:
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };
-    float m_radiovolume { Global.DefaultRadioVolume };
+    float m_radiovolume { 0.f }; // the constructor takes it from the settings (DefaultRadioVolume)
     // broadcast radio receiver
     bool m_fmradiopresent { false }; // the cab is equipped with the receiver
     audio::fmradio_type m_fmradiotype { audio::fmradio_type::cheap };
