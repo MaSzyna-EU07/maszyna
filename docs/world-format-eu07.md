@@ -2109,7 +2109,7 @@ that line end is inside its words.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
+  before. The editor's save always writes the records (`StoredRecords::newest`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The stored scenario of version 8** (23.12.2026) holds as well a part of the kind 3 for each include directive of a template in
   the scenario file itself whose instance record gives it back byte for byte (`world_source_prefab::Pieces()`, as in a region): the
