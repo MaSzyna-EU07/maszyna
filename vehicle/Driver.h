@@ -937,6 +937,7 @@ private:
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
     bool IsAnyMotorOverloadRelayOpen{ false }; // state of motor overload relays in all vehicles under control
+    bool shuntButtonBegun{ false }; // the controller is back on a position of the shunting button for a press of it (shuntByButton())
     bool IsAnyGroundRelayOpen{ false };
     bool IsAnyCompressorPresent { false };
     bool IsAnyCompressorEnabled{ false };

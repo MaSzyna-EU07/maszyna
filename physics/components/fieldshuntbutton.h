@@ -33,6 +33,11 @@ class FieldShuntButton
 	};
 	Config config;
 
+	// having taken the controller back for the button, the driver goes on with it down to this share of the speed he began
+	// at: the train slows down while the engine runs down, and held to the full speed he would notch up and begin again
+	// for ever
+	static constexpr double speedKept{0.9};
+
 	// what a driver notching up does about the button next (physics::Vehicle::FieldShuntButtonStep())
 	enum class Step
 	{

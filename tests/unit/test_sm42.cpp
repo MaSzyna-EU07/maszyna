@@ -276,6 +276,22 @@ TEST_CASE("sm42_v1: the driver's steps of the button, by the position and the sp
 	CHECK(loco->FieldShuntButtonStep() == none);
 	hold(driven, 40.0, 5.0);
 	CHECK(loco->FieldShuntButtonStep() == notchBack);
+	// back on 7 for the button the train slows down under the speed of the shunting while the engine runs down: having
+	// begun, he goes on with the button down to 0.9 of that speed. notching up through 7, he doesn't press it under the
+	// full speed, and doesn't begin from 11 under it
+	while (loco->MainCtrlPos() > 7 && loco->DecMainCtrl(1)) {
+		// all work is done in the condition loop
+	}
+	hold(driven, 32.0, 0.5);
+	CHECK(loco->FieldShuntButtonStep(true) == wait);
+	CHECK(loco->FieldShuntButtonStep() == none);
+	hold(driven, 30.0, 10.0);
+	CHECK(loco->FieldShuntButtonStep(true) == press);
+	CHECK(loco->FieldShuntButtonStep() == none);
+	hold(driven, 29.0, 1.0);
+	CHECK(loco->FieldShuntButtonStep(true) == none);
+	test::NotchUpHeld(driven, 11, 32.0);
+	CHECK(loco->FieldShuntButtonStep(true) == none);
 }
 
 TEST_CASE("sm42_v1: handed over by the AI, the passive vigilance device is let go") {

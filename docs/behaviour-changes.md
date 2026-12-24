@@ -85,7 +85,8 @@ existing data.
   `AwareSystem=Passive` it keeps the device pressed all the time it drives, and lets it go when a person takes over. With
   `ShuntButtonFirst`, on the last position at the speed of `Iup` of the first row of `MotorParamTable`, it takes the
   controller back to the button's last position, waits until the engine is down to the revolutions of that position,
-  presses the button and notches up again. Only vehicles with the new keys; none in the present data.
+  presses the button and notches up again; once the controller is back, it goes on with the button down to 0.9 of that
+  speed. Only vehicles with the new keys; none in the present data.
 - **AI on a diesel with a shunting gear drives in the shunting mode** (#275). For a `DieselEngine` with
   `ShuntModeAllow` (the SM03's 2Ls150 gear) the AI sets the shunting mode when its order is Shunt/Loose_shunt or the
   consist is over 224 t. Before, `CurrentSwitch()` took the call for the motor overload relay threshold and the mode

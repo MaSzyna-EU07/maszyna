@@ -95,6 +95,10 @@ All optional. Without them the code does what it did before.
     (`Vehicle::FieldShuntButtonStep()`). Pressed at once, with the engine still at the revolutions of the last position,
     the generator gives 40 % over the voltage of position 7 and the motors take about 300 A: the relay PB (272 A) would put
     the full field back. On a position of the button at that speed anyway, it presses the button before notching on.
+    Having taken the controller back, it goes on with the button down to 0.9 of that speed
+    (`FieldShuntButton::speedKept`): up a gradient the train slows down while the engine runs down, and held to the full
+    speed the AI notched up again, came back to 33 km/h and took the controller back once more, every 27 s for the whole
+    climb (the SM42 with three loaded coal wagons up 10 per mille, see the tests).
     Nothing else reads that column with `AutoRelay=No`.
 
 ## The SM42 against its model and its sources
@@ -195,7 +199,9 @@ doesn't know `AwareSystem=Passive`: the SM42 has no vigilance device there. (It 
 `MaxHoldTime=100000` for that build only, the passive device doesn't read it.) From the present files keep:
 
 - the line `BuffCoupl.` with its stiffnesses and forces (`kB`, `DmaxB`, `FmaxB`, `kC`, `DmaxC`, `FmaxC`, `beta`): no source of
-  this work gives them, and the new file has only `CType=Screw AllowedFlag=35`;
+  this work gives them, and the new file has only `CType=Screw AllowedFlag=35`. The file can't go in without them: in a
+  run with the line as it is here the coupler carried no more than about 59 kN, and the locomotive stood on 10 per mille
+  with ten loaded coal wagons, at 227 kN on its wheels;
 - the mass of the files which give another: `6d.fiz.inc` takes `M` as its first parameter, 72000 kg in `6da.fiz` and the
   five files including it, where the new file has the 74000 kg of the book for all;
 - the lists of the lights, the `TurboPos:` of the sound and any line the new file doesn't have.
@@ -230,5 +236,27 @@ excitation off, and needing no hand in neutral; two motors; the steps of 0.05 an
 the generator on its shunted table; what the new keys need told in the log; the button and the tables of the generator by
 themselves. The controller of the AI and the commands of the cab aren't in the unit tests: that the AI alone holds the
 device, and that the cab takes the press in neutral, is read in the code, not run.
+
+The AI driving, in the test mode of the simulator (`tests/scenarios/run.py --no-assets`, on a game folder; the cases
+aren't in the repository, as the file isn't in the game's data):
+
+- the file of this folder, with the `BuffCoupl.` line of the game's `6d.fiz.inc`, as `6d.fiz`: light on the timetable of
+  td.scn, with three coaches, from cold, to a signal at stop, shunting to a signal at stop, with 20 loaded coal wagons on
+  poor rails, with 35 coil wagons down 12 per mille, and up 10 per mille for 5.3 km with 3 to 10 coal wagons carrying 40 t and with 5 and 7
+  carrying 20 t.
+  Light, the AI takes the controller back at 33 km/h, presses the button 3.5 s later and is on 11 again 2 s after
+  that, each time it gets there; the relay PB never picked up. Up the gradient the trains of 3 and 4 wagons with 40 t and of 5 with 20 t get
+  to 33 km/h: the button is pressed once, at 32.3 to 32.5 km/h, 4 s after the controller went back, and the field stays
+  shunted for the rest of the climb, at up to 268 A a motor (42 km/h with three wagons).
+  The heavier ones stay under 33 km/h on the full field (31.4 km/h with five wagons of 40 t, 21.8 with ten). Before the
+  `speedKept` of the button's steps the train of three wagons went back to 11 without the press and repeated that every
+  27 s, some fifty times in the climb;
+- stopping at a signal and at a platform it does as with the game's file, within 3 m (140 against 139 m to the signal
+  from 11 km/h, 1401 m both to the platform of td.scn); the two checks of those cases it fails, the game's file fails too;
+- the data as it is, this branch against its base (staging f0097f684): the 8 cases of the repository with an SM42 or an
+  ST43, the same nine runs with the game's SM42 and with the SM31, ST43 and ST44 in their present and their new files (71
+  cases), and the missions `l053_poranek_tme222158_debica` and `baltyk_skm1_roj55324_shunting_signal` with their
+  shunters. The physicslogs are byte for byte the same, and so are the logs from `test: started` on, without the times
+  of the real clock.
 The first commit built with GCC 13 on Linux, the whole suite 3536/3536 before its last rename; with the changes of the
-review, the game and the whole suite with MSVC 19.52 on Windows, 3555/3555.
+review, the game and the whole suite with MSVC 19.52 on Windows, 3607/3607 after the merge of staging.
