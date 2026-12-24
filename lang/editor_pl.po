@@ -31344,4 +31344,8 @@ msgctxt "eu07-package"
 msgid "where the signal stands"
 msgstr "miejsce, w którym stoi sygnalizator"
 
+msgctxt "eu07-package"
+msgid "its name leads out of the folder of the sceneries"
+msgstr "jego nazwa prowadzi poza folder scenerii"
+
 # eu07-package: end

@@ -23,10 +23,10 @@ http://mozilla.org/MPL/2.0/.
 #include <system_error>
 #include <utility>
 
-#include "tools/package/packagedocument.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/worldsource.h"
+#include "world/worldsourcepaths.h"
 
 namespace package_tool {
 
@@ -207,8 +207,13 @@ TemplateInfo FindTemplate(fs::path const &sceneryFolder, std::string const &file
 			return info;
 		}
 	}
+	auto const path{world_source_paths::In(sceneryFolder, file)};
+	if (false == path.has_value()) {
+		info.problem = "its name leads out of the folder of the sceneries";
+		return info;
+	}
 	std::string bytes;
-	if (false == readFile(sceneryFolder / fs::path{file}, bytes)) {
+	if (false == readFile(*path, bytes)) {
 		if (info.problem.empty())
 			info.problem = "neither a definition the package names nor the file of the template is there";
 		return info;
