@@ -4908,6 +4908,316 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 	return shapes;
 }
 
+namespace
+{
+
+// a fan of triangles spanned from the centre, with the image laid out flat over the ground the way it goes on the main road
+void addJunctionSurface(std::vector<scene::shape_node> &shapes, junction_node::state const &state, std::vector<glm::dvec3> const &points)
+{
+	auto const &centre{state.centre};
+	auto const tile{static_cast<double>(texture_ratio(state.surface)) * state.texturelength};
+	auto const grain{junction_grain(state)};
+	auto const across{left_of(grain.along)};
+	auto const texturelength{static_cast<double>(state.texturelength)};
+	// seen from above in the plan of the scenery: the world itself on the plane
+	auto const origin{world_geometry::plan_xz(grain.origin)};
+	auto const vertex = [&grain, &across, &origin, tile, texturelength](glm::dvec3 const &Point, glm::vec3 const &Normal) {
+		auto const offset{world_geometry::plan_xz(Point) - origin};
+		return world_vertex{Point, Normal, {static_cast<float>(0.5 + glm::dot(offset, across) / tile), static_cast<float>((grain.station + glm::dot(offset, grain.along)) / texturelength)}};
+	};
+	std::vector<world_vertex> vertices;
+	for (std::size_t idx = 0; idx < points.size(); ++idx)
+	{
+		auto const &current{points[idx]};
+		auto const &next{points[(idx + 1) % points.size()]};
+		auto normal{glm::cross(current - centre, next - centre)};
+		if (glm::length2(normal) < 1e-12)
+		{
+			continue;
+		}
+		glm::vec3 const facing{glm::normalize(normal)};
+		vertices.emplace_back(vertex(centre, facing));
+		vertices.emplace_back(vertex(current, facing));
+		vertices.emplace_back(vertex(next, facing));
+	}
+	if (state.textureangle.has_value())
+	{
+		// laid over the world the way the roads joined to it are, so the image goes on across the junction without a seam
+		flatten_texture(vertices, 0, tile, state.texturelength, *state.textureangle);
+	}
+	if (false == vertices.empty())
+	{
+		scene::shape_node shape;
+		shape.make_terrain(GfxRenderer->Fetch_Material(state.surface), std::move(vertices), glm::dvec3{0.0});
+		shapes.emplace_back(std::move(shape));
+	}
+}
+
+// triangles of what lines the corners, gathered for each material, in the order the materials come up
+using LinedTriangles = std::vector<std::pair<std::string, std::vector<world_vertex>>>;
+
+std::vector<world_vertex> &trianglesFor(LinedTriangles &lined, std::string const &name)
+{
+	for (auto &[material, triangles] : lined)
+	{
+		if (material == name)
+		{
+			return triangles;
+		}
+	}
+	lined.emplace_back(name, std::vector<world_vertex>{});
+	return lined.back().second;
+}
+
+// the way out of the surface at each point of the corner. at its ends it's the way across the roads there,
+// so what lines the corner meets what the roads have along their edges
+std::vector<glm::dvec3> cornerOutwards(std::vector<glm::dvec3> const &corner, junction_node::arm_data const &arm, junction_node::arm_data const &next)
+{
+	std::vector<glm::dvec3> outwards(corner.size());
+	outwards.front() = flat(left_of(arm.direction), corner.front());
+	outwards.back() = -flat(left_of(next.direction), corner.back());
+	for (std::size_t point = 1; point + 1 < corner.size(); ++point)
+	{
+		// going around the junction the surface is on the left, and the way out of it on the right
+		auto const along{world_geometry::plan_xz(corner[point + 1]) - world_geometry::plan_xz(corner[point - 1])};
+		outwards[point] = (glm::length(along) > 1e-9 ? -flat(left_of(glm::normalize(along)), corner[point]) : outwards[point - 1]);
+	}
+	return outwards;
+}
+
+double cornerLength(std::vector<glm::dvec3> const &corner)
+{
+	double total{0.0};
+	for (std::size_t point = 0; point + 1 < corner.size(); ++point)
+	{
+		total += glm::distance(corner[point], corner[point + 1]);
+	}
+	return total;
+}
+
+// carries the profile of what lines a corner around it. total: length of the corner
+void addCornerLining(std::vector<world_vertex> &vertices, std::vector<edge_point> const &profile, std::vector<glm::dvec3> const &corner, std::vector<glm::dvec3> const &outwards, double const total, float const texturelength)
+{
+	double station{0.0};
+	for (std::size_t point = 0; point + 1 < corner.size(); ++point)
+	{
+		auto const length{glm::distance(corner[point], corner[point + 1])};
+		auto const tangent{corner[point + 1] - corner[point]};
+		auto const texturestart{static_cast<float>(station / texturelength)};
+		auto const textureend{static_cast<float>((station + length) / texturelength)};
+		auto const fractionstart{total > 0.0 ? station / total : 0.0};
+		auto const fractionend{total > 0.0 ? (station + length) / total : 0.0};
+		auto const upstart{world_geometry::up_at(corner[point])};
+		auto const upend{world_geometry::up_at(corner[point + 1])};
+		for (std::size_t band = 0; band + 1 < profile.size(); ++band)
+		{
+			auto const &inner{profile[band]};
+			auto const &outer{profile[band + 1]};
+			auto const leftstart{corner[point] + outwards[point] * (inner.offset + inner.grow * fractionstart) + upstart * (inner.height + inner.sink * fractionstart)};
+			auto const rightstart{corner[point] + outwards[point] * (outer.offset + outer.grow * fractionstart) + upstart * (outer.height + outer.sink * fractionstart)};
+			auto const leftend{corner[point + 1] + outwards[point + 1] * (inner.offset + inner.grow * fractionend) + upend * (inner.height + inner.sink * fractionend)};
+			auto const rightend{corner[point + 1] + outwards[point + 1] * (outer.offset + outer.grow * fractionend) + upend * (outer.height + outer.sink * fractionend)};
+			auto facing{glm::cross(tangent, leftstart - rightstart)};
+			glm::vec3 const normal{glm::length2(facing) < 1e-12 ? upstart : glm::normalize(facing)};
+			addQuad(vertices, {leftstart, normal, {inner.texture, texturestart}}, {rightstart, normal, {outer.texture, texturestart}}, {leftend, normal, {inner.texture, textureend}}, {rightend, normal, {outer.texture, textureend}});
+		}
+		station += length;
+	}
+}
+
+// the corners are lined the way the edges of a road are, so the kerbs, the shoulders, the sidewalks and the banks of the roads carry on around the junction
+void addJunctionLinings(std::vector<scene::shape_node> &shapes, junction_node::state const &state, std::vector<std::vector<glm::dvec3>> const &corners)
+{
+	auto const order{state.arm_order()};
+	LinedTriangles lined;
+	for (std::size_t idx = 0; idx < corners.size() && idx < order.size(); ++idx)
+	{
+		auto const &corner{corners[idx]};
+		if (corner.size() < 2)
+		{
+			continue;
+		}
+		auto const &arm{state.arms[order[idx]]};
+		auto const outwards{cornerOutwards(corner, arm, state.arms[order[(idx + 1) % order.size()]])};
+		auto const total{cornerLength(corner)};
+		// the bank of the corner is the one set for the road the corner starts at
+		for (auto const &lining : edge_linings(state, arm.bank))
+		{
+			addCornerLining(trianglesFor(lined, lining.material), lining.profile, corner, outwards, total, state.texturelength);
+		}
+	}
+	for (auto &[material, triangles] : lined)
+	{
+		if (triangles.empty())
+		{
+			continue;
+		}
+		scene::shape_node shape;
+		shape.make_terrain(GfxRenderer->Fetch_Material(material), std::move(triangles), glm::dvec3{0.0});
+		shapes.emplace_back(std::move(shape));
+	}
+}
+
+// over the surface along the vertical at the centre, which is the y of the world on the plane only
+struct MarkingLift
+{
+	glm::dvec3 lift;
+	glm::vec3 upwards;
+};
+
+// a stop line: across the lanes leading into the junction, right where the road ends
+void paintStopLine(std::vector<world_vertex> &vertices, junction_node::arm_data const &arm, double const armwidth, MarkingLift const &over)
+{
+	auto const &[lift, upwards]{over};
+	auto const across{flat(left_of(arm.direction), arm.position)};
+	auto const inwards{-flat(arm.direction, arm.position)};
+	auto const halfwidth{0.5 * armwidth};
+	auto const from{arm.position + across * (halfwidth - static_cast<double>(arm.incoming) * arm.width + 0.5 * line_width) + lift};
+	auto const to{arm.position + across * (halfwidth - edge_inset - line_width) + lift};
+	auto const leftstart{from + inwards * (stopline_inset + stopline_width)};
+	auto const rightstart{from + inwards * stopline_inset};
+	auto const leftend{to + inwards * (stopline_inset + stopline_width)};
+	auto const rightend{to + inwards * stopline_inset};
+	addPaintedQuad(vertices, upwards, leftstart, rightstart, leftend, rightend);
+}
+
+// a pedestrian crossing: stripes laid the way the road goes, side by side across it, past the place for a stop line
+void paintCrosswalk(std::vector<world_vertex> &vertices, junction_node::arm_data const &arm, double const armwidth, MarkingLift const &over)
+{
+	auto const &[lift, upwards]{over};
+	auto const across{flat(left_of(arm.direction), arm.position)};
+	auto const inwards{-flat(arm.direction, arm.position)};
+	auto const reach{0.5 * armwidth - edge_inset};
+	auto const stripes{std::max(1, static_cast<int>(std::floor((2.0 * reach + stopline_width) / (2.0 * stopline_width))))};
+	auto const first{-0.5 * (stripes * 2 - 1) * stopline_width};
+	for (int stripe = 0; stripe < stripes; ++stripe)
+	{
+		auto const offset{first + stripe * 2.0 * stopline_width};
+		auto const from{arm.position + across * offset + lift};
+		auto const to{arm.position + across * (offset + stopline_width) + lift};
+		auto const leftstart{from + inwards * (crosswalk_inset + arm.crosswalk)};
+		auto const rightstart{from + inwards * crosswalk_inset};
+		auto const leftend{to + inwards * (crosswalk_inset + arm.crosswalk)};
+		auto const rightend{to + inwards * crosswalk_inset};
+		addPaintedQuad(vertices, upwards, leftstart, rightstart, leftend, rightend);
+	}
+}
+
+// where the directions of the road of specified arm meet at the junction
+glm::dvec3 armDivide(junction_node::state const &state, std::size_t const arm)
+{
+	auto const &arms{state.arms};
+	return arms[arm].position + flat(left_of(arms[arm].direction), arms[arm].position) * (0.5 * state.arm_width(arm) - static_cast<double>(arms[arm].incoming) * arms[arm].width);
+}
+
+// a junction of two roads is where a road changes its lanes. the double line keeping the directions apart is led through it
+void paintDivide(std::vector<world_vertex> &vertices, junction_node::state const &state, MarkingLift const &over)
+{
+	auto const &[lift, upwards]{over};
+	auto const &arms{state.arms};
+	auto const p0{armDivide(state, 0)};
+	auto const p3{armDivide(state, 1)};
+	auto const reach{0.39 * glm::distance(p0, p3)};
+	auto const p1{p0 - flat(arms[0].direction, p0) * reach};
+	auto const p2{p3 - flat(arms[1].direction, p3) * reach};
+	auto const pair{0.5 * (line_width + line_spacing)};
+	int const steps{12};
+	glm::dvec3 previous{p0};
+	glm::dvec3 previousleft{flat(left_of(-arms[0].direction), p0)};
+	for (int step = 1; step <= steps; ++step)
+	{
+		auto const t{static_cast<double>(step) / steps};
+		auto const u{1.0 - t};
+		auto const current{u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3};
+		auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * t * (p2 - p1) + 3.0 * t * t * (p3 - p2)};
+		auto const heading{world_geometry::plan_xz_vector(direction)};
+		auto const left{glm::length(heading) > 1e-9 ? flat(left_of(glm::normalize(heading)), current) : previousleft};
+		for (auto const side : {-1.0, 1.0})
+		{
+			auto const leftstart{previous + previousleft * (side * pair + 0.5 * line_width) + lift};
+			auto const rightstart{previous + previousleft * (side * pair - 0.5 * line_width) + lift};
+			auto const leftend{current + left * (side * pair + 0.5 * line_width) + lift};
+			auto const rightend{current + left * (side * pair - 0.5 * line_width) + lift};
+			addPaintedQuad(vertices, upwards, leftstart, rightstart, leftend, rightend);
+		}
+		previous = current;
+		previousleft = left;
+	}
+}
+
+// the way from a point of the edge towards the centre
+glm::dvec3 inwardsAt(glm::dvec3 const &point, glm::dvec3 const &centre)
+{
+	auto const direction{world_geometry::level_vector(point, centre - point)};
+	return glm::length2(direction) > 1e-12 ? glm::normalize(direction) : glm::dvec3{0.0};
+}
+
+// an edge line carried around the corner
+void paintCorner(std::vector<world_vertex> &vertices, std::vector<glm::dvec3> const &corner, glm::dvec3 const &centre, MarkingLift const &over)
+{
+	auto const &[lift, upwards]{over};
+	for (std::size_t idx = 0; idx + 1 < corner.size(); ++idx)
+	{
+		// the line keeps its distance from the edge, on the side of the centre
+		auto const outer0{corner[idx] + inwardsAt(corner[idx], centre) * edge_inset + lift};
+		auto const inner0{corner[idx] + inwardsAt(corner[idx], centre) * (edge_inset + line_width) + lift};
+		auto const outer1{corner[idx + 1] + inwardsAt(corner[idx + 1], centre) * edge_inset + lift};
+		auto const inner1{corner[idx + 1] + inwardsAt(corner[idx + 1], centre) * (edge_inset + line_width) + lift};
+		world_vertex const innerstart{inner0, upwards, {0.f, 0.f}};
+		world_vertex const outerstart{outer0, upwards, {1.f, 0.f}};
+		world_vertex const outerend{outer1, upwards, {1.f, 1.f}};
+		world_vertex const innerend{inner1, upwards, {0.f, 1.f}};
+		// the corners are listed going around the junction the way which makes these face up
+		vertices.push_back(innerstart);
+		vertices.push_back(outerstart);
+		vertices.push_back(outerend);
+		vertices.push_back(innerstart);
+		vertices.push_back(outerend);
+		vertices.push_back(innerend);
+	}
+}
+
+void addJunctionMarkings(std::vector<scene::shape_node> &shapes, junction_node::state const &state, std::vector<std::vector<glm::dvec3>> const &corners)
+{
+	std::vector<world_vertex> vertices;
+	auto const &centre{state.centre};
+	MarkingLift const over{world_geometry::up_at(centre) * line_lift, glm::vec3{world_geometry::up_at(centre)}};
+	auto const &arms{state.arms};
+	for (std::size_t arm = 0; arm < arms.size(); ++arm)
+	{
+		if (false == arms[arm].stopline || arms[arm].incoming < 1)
+		{
+			continue;
+		}
+		paintStopLine(vertices, arms[arm], state.arm_width(arm), over);
+	}
+	for (std::size_t arm = 0; arm < arms.size(); ++arm)
+	{
+		if (arms[arm].crosswalk <= 0.f)
+		{
+			continue;
+		}
+		paintCrosswalk(vertices, arms[arm], state.arm_width(arm), over);
+	}
+	if (arms.size() == 2 && arms[0].incoming > 0 && arms[0].outgoing > 0 && arms[1].incoming > 0 && arms[1].outgoing > 0)
+	{
+		paintDivide(vertices, state, over);
+	}
+	for (auto const &corner : corners)
+	{
+		paintCorner(vertices, corner, centre, over);
+	}
+	if (false == vertices.empty())
+	{
+		scene::shape_node shape;
+		shape.make_terrain(GfxRenderer->Fetch_Material("colored"), std::move(vertices), glm::dvec3{0.0});
+		shape.lighting(markingPaint(state.markings));
+		shapes.emplace_back(std::move(shape));
+	}
+}
+
+} // namespace
+
 // generates geometry of the surface
 std::vector<scene::shape_node> junction_node::create_shapes() const
 {
@@ -4923,264 +5233,14 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 	{
 		return shapes;
 	}
-	auto const &centre{m_state.centre};
 	if (m_state.surface != "none")
 	{
-		// a fan of triangles spanned from the centre, with the image laid out flat over the ground the way it goes on the main road
-		auto const tile{static_cast<double>(texture_ratio(m_state.surface)) * m_state.texturelength};
-		auto const grain{junction_grain(m_state)};
-		auto const across{left_of(grain.along)};
-		auto const texturelength{static_cast<double>(m_state.texturelength)};
-		// seen from above in the plan of the scenery: the world itself on the plane
-		auto const origin{world_geometry::plan_xz(grain.origin)};
-		auto const vertex = [&grain, &across, &origin, tile, texturelength](glm::dvec3 const &Point, glm::vec3 const &Normal) {
-			auto const offset{world_geometry::plan_xz(Point) - origin};
-			return world_vertex{Point, Normal, {static_cast<float>(0.5 + glm::dot(offset, across) / tile), static_cast<float>((grain.station + glm::dot(offset, grain.along)) / texturelength)}};
-		};
-		std::vector<world_vertex> vertices;
-		for (std::size_t idx = 0; idx < points.size(); ++idx)
-		{
-			auto const &current{points[idx]};
-			auto const &next{points[(idx + 1) % points.size()]};
-			auto normal{glm::cross(current - centre, next - centre)};
-			if (glm::length2(normal) < 1e-12)
-			{
-				continue;
-			}
-			glm::vec3 const facing{glm::normalize(normal)};
-			vertices.emplace_back(vertex(centre, facing));
-			vertices.emplace_back(vertex(current, facing));
-			vertices.emplace_back(vertex(next, facing));
-		}
-		if (m_state.textureangle.has_value())
-		{
-			// laid over the world the way the roads joined to it are, so the image goes on across the junction without a seam
-			flatten_texture(vertices, 0, tile, m_state.texturelength, *m_state.textureangle);
-		}
-		if (false == vertices.empty())
-		{
-			scene::shape_node shape;
-			shape.make_terrain(GfxRenderer->Fetch_Material(m_state.surface), std::move(vertices), glm::dvec3{0.0});
-			shapes.emplace_back(std::move(shape));
-		}
+		addJunctionSurface(shapes, m_state, points);
 	}
-	// the corners are lined the way the edges of a road are, so the kerbs, the shoulders, the sidewalks and the banks of the roads carry on around the junction
-	{
-		auto const order{m_state.arm_order()};
-		// triangles are gathered for each material, in the order the materials come up
-		std::vector<std::pair<std::string, std::vector<world_vertex>>> lined;
-		auto const batch = [&lined](std::string const &Material) -> std::vector<world_vertex> & {
-			for (auto &[material, triangles] : lined)
-			{
-				if (material == Material)
-				{
-					return triangles;
-				}
-			}
-			lined.emplace_back(Material, std::vector<world_vertex>{});
-			return lined.back().second;
-		};
-		for (std::size_t idx = 0; idx < corners.size() && idx < order.size(); ++idx)
-		{
-			auto const &corner{corners[idx]};
-			if (corner.size() < 2)
-			{
-				continue;
-			}
-			// the way out of the surface at each point of the corner. at its ends it's the way across the roads there,
-			// so what lines the corner meets what the roads have along their edges
-			std::vector<glm::dvec3> outwards(corner.size());
-			outwards.front() = flat(left_of(m_state.arms[order[idx]].direction), corner.front());
-			outwards.back() = -flat(left_of(m_state.arms[order[(idx + 1) % order.size()]].direction), corner.back());
-			for (std::size_t point = 1; point + 1 < corner.size(); ++point)
-			{
-				// going around the junction the surface is on the left, and the way out of it on the right
-				auto const along{world_geometry::plan_xz(corner[point + 1]) - world_geometry::plan_xz(corner[point - 1])};
-				outwards[point] = (glm::length(along) > 1e-9 ? -flat(left_of(glm::normalize(along)), corner[point]) : outwards[point - 1]);
-			}
-			double total{0.0};
-			for (std::size_t point = 0; point + 1 < corner.size(); ++point)
-			{
-				total += glm::distance(corner[point], corner[point + 1]);
-			}
-			// the bank of the corner is the one set for the road the corner starts at
-			for (auto const &lining : edge_linings(m_state, m_state.arms[order[idx]].bank))
-			{
-				auto &vertices{batch(lining.material)};
-				auto const &profile{lining.profile};
-				double station{0.0};
-				for (std::size_t point = 0; point + 1 < corner.size(); ++point)
-				{
-					auto const length{glm::distance(corner[point], corner[point + 1])};
-					auto const tangent{corner[point + 1] - corner[point]};
-					auto const texturestart{static_cast<float>(station / m_state.texturelength)};
-					auto const textureend{static_cast<float>((station + length) / m_state.texturelength)};
-					auto const fractionstart{total > 0.0 ? station / total : 0.0};
-					auto const fractionend{total > 0.0 ? (station + length) / total : 0.0};
-					auto const upstart{world_geometry::up_at(corner[point])};
-					auto const upend{world_geometry::up_at(corner[point + 1])};
-					for (std::size_t band = 0; band + 1 < profile.size(); ++band)
-					{
-						auto const &inner{profile[band]};
-						auto const &outer{profile[band + 1]};
-						auto const leftstart{corner[point] + outwards[point] * (inner.offset + inner.grow * fractionstart) + upstart * (inner.height + inner.sink * fractionstart)};
-						auto const rightstart{corner[point] + outwards[point] * (outer.offset + outer.grow * fractionstart) + upstart * (outer.height + outer.sink * fractionstart)};
-						auto const leftend{corner[point + 1] + outwards[point + 1] * (inner.offset + inner.grow * fractionend) + upend * (inner.height + inner.sink * fractionend)};
-						auto const rightend{corner[point + 1] + outwards[point + 1] * (outer.offset + outer.grow * fractionend) + upend * (outer.height + outer.sink * fractionend)};
-						auto facing{glm::cross(tangent, leftstart - rightstart)};
-						glm::vec3 const normal{glm::length2(facing) < 1e-12 ? upstart : glm::normalize(facing)};
-						vertices.push_back({leftstart, normal, {inner.texture, texturestart}});
-						vertices.push_back({rightstart, normal, {outer.texture, texturestart}});
-						vertices.push_back({leftend, normal, {inner.texture, textureend}});
-						vertices.push_back({rightstart, normal, {outer.texture, texturestart}});
-						vertices.push_back({rightend, normal, {outer.texture, textureend}});
-						vertices.push_back({leftend, normal, {inner.texture, textureend}});
-					}
-					station += length;
-				}
-			}
-		}
-		for (auto &[material, triangles] : lined)
-		{
-			if (triangles.empty())
-			{
-				continue;
-			}
-			scene::shape_node shape;
-			shape.make_terrain(GfxRenderer->Fetch_Material(material), std::move(triangles), glm::dvec3{0.0});
-			shapes.emplace_back(std::move(shape));
-		}
-	}
+	addJunctionLinings(shapes, m_state, corners);
 	if (m_state.markings != road_node::marking_colour::none)
 	{
-		// edge lines carried around the corners
-		std::vector<world_vertex> vertices;
-		// over the surface along the vertical at the centre, which is the y of the world on the plane only
-		auto const lift{world_geometry::up_at(centre) * line_lift};
-		glm::vec3 const upwards{world_geometry::up_at(centre)};
-		auto const &arms{m_state.arms};
-		for (std::size_t arm = 0; arm < arms.size(); ++arm)
-		{
-			if (false == arms[arm].stopline || arms[arm].incoming < 1)
-			{
-				continue;
-			}
-			// a stop line: across the lanes leading into the junction, right where the road ends
-			auto const across{flat(left_of(arms[arm].direction), arms[arm].position)};
-			auto const inwards{-flat(arms[arm].direction, arms[arm].position)};
-			auto const halfwidth{0.5 * m_state.arm_width(arm)};
-			auto const from{arms[arm].position + across * (halfwidth - static_cast<double>(arms[arm].incoming) * arms[arm].width + 0.5 * line_width) + lift};
-			auto const to{arms[arm].position + across * (halfwidth - edge_inset - line_width) + lift};
-			auto const leftstart{from + inwards * (stopline_inset + stopline_width)};
-			auto const rightstart{from + inwards * stopline_inset};
-			auto const leftend{to + inwards * (stopline_inset + stopline_width)};
-			auto const rightend{to + inwards * stopline_inset};
-			vertices.push_back({leftstart, upwards, {0.f, 0.f}});
-			vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-			vertices.push_back({leftend, upwards, {0.f, 1.f}});
-			vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-			vertices.push_back({rightend, upwards, {1.f, 1.f}});
-			vertices.push_back({leftend, upwards, {0.f, 1.f}});
-		}
-		for (std::size_t arm = 0; arm < arms.size(); ++arm)
-		{
-			if (arms[arm].crosswalk <= 0.f)
-			{
-				continue;
-			}
-			// a pedestrian crossing: stripes laid the way the road goes, side by side across it, past the place for a stop line
-			auto const across{flat(left_of(arms[arm].direction), arms[arm].position)};
-			auto const inwards{-flat(arms[arm].direction, arms[arm].position)};
-			auto const reach{0.5 * m_state.arm_width(arm) - edge_inset};
-			auto const stripes{std::max(1, static_cast<int>(std::floor((2.0 * reach + stopline_width) / (2.0 * stopline_width))))};
-			auto const first{-0.5 * (stripes * 2 - 1) * stopline_width};
-			for (int stripe = 0; stripe < stripes; ++stripe)
-			{
-				auto const offset{first + stripe * 2.0 * stopline_width};
-				auto const from{arms[arm].position + across * offset + lift};
-				auto const to{arms[arm].position + across * (offset + stopline_width) + lift};
-				auto const leftstart{from + inwards * (crosswalk_inset + arms[arm].crosswalk)};
-				auto const rightstart{from + inwards * crosswalk_inset};
-				auto const leftend{to + inwards * (crosswalk_inset + arms[arm].crosswalk)};
-				auto const rightend{to + inwards * crosswalk_inset};
-				vertices.push_back({leftstart, upwards, {0.f, 0.f}});
-				vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-				vertices.push_back({leftend, upwards, {0.f, 1.f}});
-				vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-				vertices.push_back({rightend, upwards, {1.f, 1.f}});
-				vertices.push_back({leftend, upwards, {0.f, 1.f}});
-			}
-		}
-		if (arms.size() == 2 && arms[0].incoming > 0 && arms[0].outgoing > 0 && arms[1].incoming > 0 && arms[1].outgoing > 0)
-		{
-			// a junction of two roads is where a road changes its lanes. the double line keeping the directions apart is led through it
-			auto const divide = [&](std::size_t const Arm) { return arms[Arm].position + flat(left_of(arms[Arm].direction), arms[Arm].position) * (0.5 * m_state.arm_width(Arm) - static_cast<double>(arms[Arm].incoming) * arms[Arm].width); };
-			auto const p0{divide(0)};
-			auto const p3{divide(1)};
-			auto const reach{0.39 * glm::distance(p0, p3)};
-			auto const p1{p0 - flat(arms[0].direction, p0) * reach};
-			auto const p2{p3 - flat(arms[1].direction, p3) * reach};
-			auto const pair{0.5 * (line_width + line_spacing)};
-			int const steps{12};
-			glm::dvec3 previous{p0};
-			glm::dvec3 previousleft{flat(left_of(-arms[0].direction), p0)};
-			for (int step = 1; step <= steps; ++step)
-			{
-				auto const t{static_cast<double>(step) / steps};
-				auto const u{1.0 - t};
-				auto const current{u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3};
-				auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * t * (p2 - p1) + 3.0 * t * t * (p3 - p2)};
-				auto const heading{world_geometry::plan_xz_vector(direction)};
-				auto const left{glm::length(heading) > 1e-9 ? flat(left_of(glm::normalize(heading)), current) : previousleft};
-				for (auto const side : {-1.0, 1.0})
-				{
-					auto const leftstart{previous + previousleft * (side * pair + 0.5 * line_width) + lift};
-					auto const rightstart{previous + previousleft * (side * pair - 0.5 * line_width) + lift};
-					auto const leftend{current + left * (side * pair + 0.5 * line_width) + lift};
-					auto const rightend{current + left * (side * pair - 0.5 * line_width) + lift};
-					vertices.push_back({leftstart, upwards, {0.f, 0.f}});
-					vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-					vertices.push_back({leftend, upwards, {0.f, 1.f}});
-					vertices.push_back({rightstart, upwards, {1.f, 0.f}});
-					vertices.push_back({rightend, upwards, {1.f, 1.f}});
-					vertices.push_back({leftend, upwards, {0.f, 1.f}});
-				}
-				previous = current;
-				previousleft = left;
-			}
-		}
-		for (auto const &corner : corners)
-		{
-			for (std::size_t idx = 0; idx + 1 < corner.size(); ++idx)
-			{
-				// the line keeps its distance from the edge, on the side of the centre
-				auto const inwards = [&](glm::dvec3 const &Point) {
-					auto const direction{world_geometry::level_vector(Point, centre - Point)};
-					return glm::length2(direction) > 1e-12 ? glm::normalize(direction) : glm::dvec3{0.0};
-				};
-				auto const outer0{corner[idx] + inwards(corner[idx]) * edge_inset + lift};
-				auto const inner0{corner[idx] + inwards(corner[idx]) * (edge_inset + line_width) + lift};
-				auto const outer1{corner[idx + 1] + inwards(corner[idx + 1]) * edge_inset + lift};
-				auto const inner1{corner[idx + 1] + inwards(corner[idx + 1]) * (edge_inset + line_width) + lift};
-				// the corners are listed going around the junction the way which makes these face up
-				vertices.push_back({inner0, upwards, {0.f, 0.f}});
-				vertices.push_back({outer0, upwards, {1.f, 0.f}});
-				vertices.push_back({outer1, upwards, {1.f, 1.f}});
-				vertices.push_back({inner0, upwards, {0.f, 0.f}});
-				vertices.push_back({outer1, upwards, {1.f, 1.f}});
-				vertices.push_back({inner1, upwards, {0.f, 1.f}});
-			}
-		}
-		if (false == vertices.empty())
-		{
-			lighting_data paint;
-			paint.diffuse = (m_state.markings == road_node::marking_colour::white ? glm::vec4{0.92f, 0.92f, 0.92f, 1.f} : glm::vec4{0.95f, 0.5f, 0.08f, 1.f});
-			paint.ambient = paint.diffuse;
-			scene::shape_node shape;
-			shape.make_terrain(GfxRenderer->Fetch_Material("colored"), std::move(vertices), glm::dvec3{0.0});
-			shape.lighting(paint);
-			shapes.emplace_back(std::move(shape));
-		}
+		addJunctionMarkings(shapes, m_state, corners);
 	}
 	return shapes;
 }
