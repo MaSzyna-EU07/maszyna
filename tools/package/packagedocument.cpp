@@ -29,9 +29,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
-#include "world/worldsourcechecks.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 
@@ -1609,7 +1609,10 @@ bool Document::MapFilesThere() const {
 	auto const game{gameFolderOf(m_folder)};
 	std::error_code error;
 	return m_kind == FileKind::package && false == game.empty()
-	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) { return fs::exists(game / fs::path{file}, error); });
+	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) {
+		       auto const path{world_source_paths::In(game, file)};
+		       return path.has_value() && fs::exists(*path, error);
+	       });
 }
 
 void Document::openStoredScenario(std::string const &bytes) {
