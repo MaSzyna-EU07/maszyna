@@ -29,6 +29,10 @@ class ExcitationProtection
 	{
 		double overspeed{0.0}; // the speed the excitation goes off above [km/h]; 0, no overspeed relay
 		bool securityBraking{false}; // the excitation off while the security system brakes
+		// the engine held idling while the security system brakes, SecurityEngineIdle: the relay PBC of the SM42's vigilance
+		// device in the circuit of the solenoids of the governor (S. Bolewski, E. Kowalczyk, "Lokomotywy spalinowe serii
+		// SM42", p. 128; the schematic 2.2 of the SM/SP42)
+		bool securityIdle{false};
 	};
 	Config config;
 
@@ -48,10 +52,13 @@ class ExcitationProtection
 			}
 		}
 		securityBraking = config.securityBraking && SecurityBraking;
+		securityIdling = config.securityIdle && SecurityBraking;
 	}
 
 	// the excitation taken away
 	bool IsCut() const { return overspeedTripped || securityBraking; }
+	// the engine held idling by the security system braking
+	bool IsEngineIdled() const { return securityIdling; }
 	// the overspeed relay picked up, or its cut still held with the master controller not yet back at 0: the line contactors
 	// open and stay open
 	bool IsOverspeedTripped() const { return overspeedTripped; }
@@ -63,6 +70,7 @@ class ExcitationProtection
   private:
 	bool overspeedTripped{false};
 	bool securityBraking{false};
+	bool securityIdling{false};
 };
 
 } // namespace physics
