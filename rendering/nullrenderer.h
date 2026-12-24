@@ -88,7 +88,7 @@ public:
     float
         Framerate() override { return 10.0f; }
 
-    bool AddViewport(const global_settings::extraviewport_config &conf) override { return false; }
+    bool AddViewport(const extraviewport_config &conf) override { return false; }
     bool Debug_Ui_State(std::optional<bool>) override { return false; }
     void Shutdown() override { /* null implementation, nothing to do */ }
 

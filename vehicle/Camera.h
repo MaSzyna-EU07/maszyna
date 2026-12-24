@@ -9,10 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "input/command.h"
 #include "utilities/Classes.h"
 
 //---------------------------------------------------------------------------
+
+struct command_data;
 
 class TCamera {
 
