@@ -31,9 +31,12 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 #include "application/modelview.h"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <format>
 #include <span>
+#include <string_view>
 #include <filesystem>
 #include <initializer_list>
 #include <limits>
@@ -1780,26 +1783,31 @@ bool eu07m_up_to_date(std::string const &Eu07m, std::initializer_list<std::strin
 // Ruszane są tylko submodele głównego poziomu, którym model zostawił zakres domyślny (MaxDistance -1, MinDistance 0).
 // Wołane po Init(), żeby promień modelu był już policzony, a zakresy nie trafiały do zapisywanego pliku e3d.
 // Dotyczy wyłącznie modeli sieci trakcyjnej (katalog siec_trakcyjna); w innych modelach dopisek _LOD niczego nie zmienia.
-void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
+// true: the model has such phases
+bool assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 {
 	if (Root == nullptr)
-		return;
+		return false;
+	std::string path{Filename};
+	for (auto &character : path)
 	{
-		std::string path{Filename};
-		for (auto &character : path)
-		{
-			if (character == '\\')
-				character = '/';
-			else if (character >= 'A' && character <= 'Z')
-				character = static_cast<char>(character - 'A' + 'a');
-		}
-		if (path.find("siec_trakcyjna/") == std::string::npos)
-			return;
+		if (character == '\\')
+			character = '/';
+		else if (character >= 'A' && character <= 'Z')
+			character = static_cast<char>(character - 'A' + 'a');
 	}
+	if (path.find("siec_trakcyjna/") == std::string::npos)
+		return false;
+	// gfx.catenary.far_supports: the supports (poles, masts of gantries and semi-gantries, beams) change their phases twice as far and the
+	// last one stays to 2000 m: seen from afar, and close by the change of the first phase (and of the mapping of the snow on it) was too
+	// near (Jan 2026-12-21)
+	auto const support{Global.gfx_catenary_far_supports && std::ranges::any_of(std::array<std::string_view, 4>{"siec_trakcyjna/slupy/", "siec_trakcyjna/bramki/", "siec_trakcyjna/polbramki/", "siec_trakcyjna/dzwigary/"},
+	                                       [&path](std::string_view const Folder) { return path.find(Folder) != std::string::npos; })};
 	static constexpr std::array limits{0.f, 20.f, 40.f, 100.f, 300.f, 400.f};
 	constexpr std::size_t limitcount{limits.size()};
+	float const scale{support ? 2.f : 1.f};
 	auto const radius{Root->m_boundingradius};
-	float const vanish{(radius > 0.f && radius < 0.5f) ? 400.f : 500.f};
+	float const vanish{support ? 2000.f : ((radius > 0.f && radius < 0.5f) ? 400.f : 500.f)};
 	float const farthest{15000.f}; // zakres nadawany przy wczytaniu, gdy model nie podał własnego
 	struct lod_phase
 	{
@@ -1833,14 +1841,15 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 				break;
 			}
 		}
-		auto const nearlimit{limits[std::min(phase.index, limitcount - 1)]};
-		auto farlimit{phase.index + 1 < limitcount ? limits[phase.index + 1] : farthest};
+		auto const nearlimit{limits[std::min(phase.index, limitcount - 1)] * scale};
+		auto farlimit{phase.index + 1 < limitcount ? limits[phase.index + 1] * scale : farthest};
 		// the last phase starting at 400 m or farther (_LOD5 and on) of a small part would have an empty range: it's seen 100 m on
 		if (last)
 			farlimit = std::max(vanish, nearlimit + 100.f);
 		phase.submodel->fSquareMinDist = nearlimit * nearlimit;
 		phase.submodel->fSquareMaxDist = farlimit * farlimit;
 	}
+	return false == phases.empty();
 }
 
 // whether the submodel, the submodels under it or the ones after it hold a light point seen from afar
@@ -1917,7 +1926,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		LoadFromTextFile(textfile, dynamic);
 		if (!dynamic)
 			Init();
-		assign_lod_ranges(Root, name);
+		m_lodphases = assign_lod_ranges(Root, name);
 	}
 	else if (auto const eu07mfile{Global.modelformat_eu07m || opened == ".ng3d" ? file(".ng3d") : std::string{}};
 	         (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}) && LoadFromEU07M(eu07mfile, dynamic))
@@ -1925,20 +1934,20 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		// modelformat ng3d: the .ng3d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
 		asBinary = "";
 		Init();
-		assign_lod_ranges(Root, name);
+		m_lodphases = assign_lod_ranges(Root, name);
 	}
 	else if (false == binaryfile.empty() && binary_or_nothing_else(*this, binaryfile, textfile, dynamic))
 	{
 		asBinary = "";
 		Init();
-		assign_lod_ranges(Root, name);
+		m_lodphases = assign_lod_ranges(Root, name);
 	}
 	else if (false == textfile.empty())
 	{
 		LoadFromTextFile(textfile, dynamic);
 		if (!dynamic)
 			Init();
-		assign_lod_ranges(Root, name);
+		m_lodphases = assign_lod_ranges(Root, name);
 	}
 
 	mark_two_sided(Root, m_filename);
