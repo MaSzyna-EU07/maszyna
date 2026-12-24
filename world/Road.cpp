@@ -3542,19 +3542,85 @@ bool junction_node::as_road(road_node::state &Road) const
 	return true;
 }
 
-// makes paths leading through the junction, between the lanes of the roads attached to it at the moment
-void junction_node::create_links()
+namespace
 {
-	m_movements.clear();
-	auto const &arms{m_state.arms};
-	// lanes of the roads attached to the arms; a road is attached if one of its ends is where the arm is
-	struct arm_lanes
+
+// lanes of the roads attached to an arm of a junction; a road is attached if one of its ends is where the arm is
+struct ArmLanes
+{
+	std::vector<TTrack *> incoming;
+	std::vector<TTrack *> outgoing;
+	float weight{100.f}; // how willing the drivers are to leave by the road
+};
+
+enum class WayKind
+{
+	left,
+	straight,
+	right
+};
+
+// a road to leave the junction by
+struct ExitData
+{
+	std::size_t arm;
+	double turn;
+	WayKind kind;
+	TTrack *track;
+};
+
+// shape of the ways out of a lane leading into a junction
+struct WayShapes
+{
+	glm::dvec3 start;
+	glm::dvec3 startcontrol;
+	std::vector<glm::dvec3> ends;
+	std::vector<glm::dvec3> endcontrols;
+};
+
+// path of a lane of a road at an end of its axis (0: the start, 1: the end); nullptr if the road doesn't have the lane there
+TTrack *laneAtEnd(road_node const &road, std::string const &id, int const end)
+{
+	// the road may have other lanes at its other end; it's the ones it has here which count
+	auto const index{road.definition().lane_index(id)};
+	return index >= 0 ? road.lane_track(static_cast<std::size_t>(index), end) : nullptr;
+}
+
+// takes the lanes of a road whose end is where the arm of the junction is
+void attachRoadEnd(ArmLanes &lanes, junction_node::state const &state, std::size_t const arm, road_node const &road, bool const atend)
+{
+	auto const &arms{state.arms};
+	auto const &layout{road.definition()};
+	if (glm::distance(layout.axis.points[atend ? segment_data::point::end : segment_data::point::start], arms[arm].position) > junction_reach)
 	{
-		std::vector<TTrack *> incoming;
-		std::vector<TTrack *> outgoing;
-		float weight{100.f}; // how willing the drivers are to leave by the road
-	};
-	std::vector<arm_lanes> lanes(arms.size());
+		return;
+	}
+	lanes.weight = layout.weight;
+	auto const end{atend ? 1 : 0};
+	// the lanes heading for this end of the road lead into the junction, the others lead out of it
+	for (int lane = 1; lane <= arms[arm].incoming; ++lane)
+	{
+		auto *track{laneAtEnd(road, std::format("{}{}", atend ? "f" : "b", lane), end)};
+		if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_1()}, state.lane_point(arm, true, lane)) < junction_fit)
+		{
+			lanes.incoming[lane - 1] = track;
+		}
+	}
+	for (int lane = 1; lane <= arms[arm].outgoing; ++lane)
+	{
+		auto *track{laneAtEnd(road, std::format("{}{}", atend ? "b" : "f", lane), end)};
+		if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_0()}, state.lane_point(arm, false, lane)) < junction_fit)
+		{
+			lanes.outgoing[lane - 1] = track;
+		}
+	}
+}
+
+// lanes of the roads attached to each arm of the junction
+std::vector<ArmLanes> attachedLanes(junction_node::state const &state)
+{
+	auto const &arms{state.arms};
+	std::vector<ArmLanes> lanes(arms.size());
 	for (std::size_t arm = 0; arm < arms.size(); ++arm)
 	{
 		lanes[arm].incoming.assign(static_cast<std::size_t>(arms[arm].incoming), nullptr);
@@ -3565,119 +3631,326 @@ void junction_node::create_links()
 			{
 				continue;
 			}
-			auto const &layout{road->definition()};
-			for (auto const atend : {false, true})
+			attachRoadEnd(lanes[arm], state, arm, *road, false);
+			attachRoadEnd(lanes[arm], state, arm, *road, true);
+		}
+	}
+	return lanes;
+}
+
+// the flag of a way (turn_flags) and the kind of a way which turns by so much, more than sideways or not
+junction_node::turn_flags flagOf(WayKind const kind)
+{
+	switch (kind)
+	{
+	case WayKind::left:
+		return junction_node::turn_left;
+	case WayKind::right:
+		return junction_node::turn_right;
+	default:
+		return junction_node::turn_straight;
+	}
+}
+
+WayKind kindOf(double const turn, double const sideways)
+{
+	if (turn > sideways)
+	{
+		return WayKind::left;
+	}
+	return turn < -sideways ? WayKind::right : WayKind::straight;
+}
+
+// two ways of the same kind are told apart by which one is more to the left
+void tellApart(ExitData &left, ExitData &right)
+{
+	if (left.kind == WayKind::right)
+	{
+		left.kind = WayKind::straight;
+	}
+	else if (left.kind == WayKind::left)
+	{
+		right.kind = WayKind::straight;
+	}
+	else
+	{
+		left.kind = WayKind::left;
+		right.kind = WayKind::right;
+	}
+}
+
+// the other arms with a road to leave by, from the leftmost to the rightmost
+std::vector<ExitData> findExits(std::vector<junction_node::arm_data> const &arms, std::vector<ArmLanes> const &lanes, std::size_t const arm, glm::dvec2 const &heading)
+{
+	std::vector<ExitData> exits;
+	for (std::size_t other = 0; other < arms.size(); ++other)
+	{
+		if (other == arm || std::ranges::all_of(lanes[other].outgoing, [](TTrack const *Track) { return Track == nullptr; }))
+		{
+			continue;
+		}
+		exits.emplace_back( other, turn_angle(heading, arms[other].direction), WayKind::straight, nullptr );
+	}
+	std::ranges::sort(exits, [](ExitData const &Left, ExitData const &Right) { return Left.turn > Right.turn; });
+	if (exits.size() == 3)
+	{
+		exits[0].kind = WayKind::left;
+		exits[2].kind = WayKind::right;
+	}
+	else
+	{
+		auto const sideways{glm::radians(50.0)};
+		for (auto &exit : exits)
+		{
+			exit.kind = kindOf(exit.turn, sideways);
+		}
+		if (exits.size() == 2 && exits[0].kind == exits[1].kind)
+		{
+			tellApart(exits[0], exits[1]);
+		}
+	}
+	return exits;
+}
+
+// the exits a lane leading into the junction can be left by. Turns: what the scenery says about it, 0 for nothing
+std::vector<ExitData> pickWays(std::vector<ExitData> const &exits, int const turns, int const lane, int const lanecount)
+{
+	std::vector<ExitData> ways;
+	for (auto const &exit : exits)
+	{
+		auto const usual{lanecount == 1 || exit.kind == WayKind::straight || (exit.kind == WayKind::left && lane == 1) || (exit.kind == WayKind::right && lane == lanecount)};
+		auto const allowed{turns != 0 ? (turns & flagOf(exit.kind)) != 0 : usual};
+		if (allowed)
+		{
+			ways.emplace_back(exit);
+		}
+	}
+	if (ways.empty())
+	{
+		ways = exits;
+	}
+	return ways;
+}
+
+// the lane of the same number on the road to leave by, or the nearest one there is
+TTrack *nearestLane(std::vector<TTrack *> const &candidates, int const lane)
+{
+	for (int shift = 0; shift < static_cast<int>(candidates.size()); ++shift)
+	{
+		for (auto const index : {lane - 1 - shift, lane - 1 + shift})
+		{
+			if (index >= 0 && index < static_cast<int>(candidates.size()) && candidates[index] != nullptr)
 			{
-				if (glm::distance(layout.axis.points[atend ? segment_data::point::end : segment_data::point::start], arms[arm].position) > junction_reach)
-				{
-					continue;
-				}
-				lanes[arm].weight = layout.weight;
-				auto const end{atend ? 1 : 0};
-				// the lanes heading for this end of the road lead into the junction, the others lead out of it
-				for (int lane = 1; lane <= arms[arm].incoming; ++lane)
-				{
-					// the road may have other lanes at its other end; it's the ones it has here which count
-					auto const index{layout.lane_index(std::format("{}{}", atend ? "f" : "b", lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
-					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_1()}, m_state.lane_point(arm, true, lane)) < junction_fit)
-					{
-						lanes[arm].incoming[lane - 1] = track;
-					}
-				}
-				for (int lane = 1; lane <= arms[arm].outgoing; ++lane)
-				{
-					auto const index{layout.lane_index(std::format("{}{}", atend ? "b" : "f", lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
-					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_0()}, m_state.lane_point(arm, false, lane)) < junction_fit)
-					{
-						lanes[arm].outgoing[lane - 1] = track;
-					}
-				}
+				return candidates[index];
 			}
 		}
 	}
+	return candidates.back();
+}
 
-	enum class way
+// where the only road to leave by has more lanes than the one coming in, the road gets wider: the lanes it gains
+// are entered from the outermost lane. a path has up to three ways out, so that's two lanes gained at most
+void addGainedLanes(std::vector<ExitData> &ways, std::vector<TTrack *> const &candidates, int const lanecount)
+{
+	auto extra{static_cast<std::size_t>(lanecount)};
+	while (extra < candidates.size() && ways.size() < 3)
 	{
-		left,
-		straight,
-		right
-	};
-	struct exit_data
+		if (candidates[extra] != nullptr && candidates[extra] != ways.front().track)
+		{
+			auto way{ways.front()};
+			way.track = candidates[extra];
+			ways.emplace_back(way);
+		}
+		++extra;
+	}
+}
+
+// the ways out of a lane leading into the junction, none if there's nowhere to go. Turns: what the scenery says about them, 0 for nothing
+std::vector<ExitData> waysOut(std::vector<ExitData> const &exits, std::vector<ArmLanes> const &lanes, int const turns, int const lane, int const lanecount)
+{
+	auto ways{pickWays(exits, turns, lane, lanecount)};
+	for (auto &exit : ways)
 	{
-		std::size_t arm;
-		double turn;
-		way kind;
-		TTrack *track;
-	};
-	// the flag of a way (turn_flags) and the kind of a way which turns by so much, more than sideways or not
-	auto const flag_of = [](way const Kind) {
-		switch (Kind)
+		exit.track = nearestLane(lanes[exit.arm].outgoing, lane);
+	}
+	std::erase_if(ways, [](ExitData const &Exit) { return Exit.track == nullptr; });
+	if (ways.empty())
+	{
+		return ways;
+	}
+	if (ways.size() == 3)
+	{
+		// the legacy crossroads has the way straight ahead at its second point, the left one at the third and the right one at the fourth
+		std::swap(ways[0], ways[1]);
+	}
+	if (exits.size() == 1 && lane == lanecount)
+	{
+		addGainedLanes(ways, lanes[exits[0].arm].outgoing, lanecount);
+	}
+	return ways;
+}
+
+// shape of the ways: each leaves the lane coming in the way that lane goes, and joins the lane going out the way that one goes
+WayShapes shapeWays(std::vector<junction_node::arm_data> const &arms, glm::dvec2 const &heading, TTrack const &entry, std::vector<ExitData> const &ways)
+{
+	WayShapes shapes;
+	shapes.start = glm::dvec3{entry.CurrentSegment()->FastGetPoint_1()};
+	auto const &start{shapes.start};
+	double reach{0.0};
+	for (auto const &exit : ways)
+	{
+		glm::dvec3 const end{exit.track->CurrentSegment()->FastGetPoint_0()};
+		auto const span{glm::distance(start, end)};
+		shapes.ends.emplace_back(end);
+		// the slopes of the lanes are carried on, so a junction on a hill doesn't make a step
+		shapes.endcontrols.emplace_back(-(flat(arms[exit.arm].direction, end) + world_geometry::up_at(end) * lane_grade(*exit.track, false)) * (0.39 * span));
+		reach += 0.39 * span / static_cast<double>( ways.size() );
+	}
+	shapes.startcontrol = (flat(heading, start) + world_geometry::up_at(start) * lane_grade(entry, true)) * reach;
+	return shapes;
+}
+
+// adds the ways out of the lane to the gate, and their shapes to the movements through the junction
+void addWays(junction_node::gate_data &gate, std::vector<segment_data> &movements, std::vector<ExitData> const &ways, WayShapes const &shapes)
+{
+	// what a driver calls each way, once they picked it: the number of the path of the crossroads it's on, negative if it's taken against the path
+	std::array<int, 2> const codes2 {1, -2};
+	std::array<int, 3> const codes3 {1, 5, -4};
+	for (std::size_t idx = 0; idx < ways.size(); ++idx)
+	{
+		segment_data movement;
+		movement.points[segment_data::point::start] = shapes.start;
+		movement.points[segment_data::point::control1] = shapes.startcontrol;
+		movement.points[segment_data::point::control2] = shapes.endcontrols[idx];
+		movement.points[segment_data::point::end] = shapes.ends[idx];
+		movements.emplace_back(movement);
+		junction_node::way_data route;
+		route.exit = ways[idx].arm;
+		route.kind = flagOf(ways[idx].kind);
+		if (ways.size() == 3)
 		{
-		case way::left:
-			return turn_left;
-		case way::right:
-			return turn_right;
-		default:
-			return turn_straight;
+			route.code = codes3[idx];
 		}
-	};
-	auto const kind_of = [](double const Turn, double const Sideways) {
-		if (Turn > Sideways)
+		else if (ways.size() == 2)
 		{
-			return way::left;
+			route.code = codes2[idx];
 		}
-		return Turn < -Sideways ? way::right : way::straight;
-	};
+		route.track = ways[idx].track;
+		route.path = movement;
+		gate.ways.emplace_back(route);
+	}
+}
+
+// the path leading on from a lane as the scenery would define it: a road, or crossroads for more ways out than one
+std::string linkDefinition(junction_node::state const &state, float const width, WayShapes const &shapes)
+{
+	auto const &start{shapes.start};
+	auto const &startcontrol{shapes.startcontrol};
+	auto const &ends{shapes.ends};
+	auto const &endcontrols{shapes.endcontrols};
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
 	auto const write_point = [&text](glm::dvec3 const &Point) { text << Point.x << ' ' << Point.y << ' ' << Point.z << ' '; };
+	text << (ends.size() == 1 ? "road " : "cross ") << glm::distance(start, ends[0]) << ' ' << width << ' ' << state.friction << ' ' << state.sounddistance << ' ' << state.quality << " 0 " << state.environment << " unvis ";
+	// first path: from the lane coming in to the first way out
+	write_point(start);
+	text << "0 ";
+	write_point(startcontrol);
+	write_point(endcontrols[0]);
+	write_point(ends[0]);
+	text << "0 0 ";
+	if (ends.size() == 2)
+	{
+		// second path of a crossroads of three roads starts where the first one does
+		write_point(start);
+		text << "0 ";
+		write_point(startcontrol);
+		write_point(endcontrols[1]);
+		write_point(ends[1]);
+		text << "0 0 ";
+	}
+	else if (ends.size() == 3)
+	{
+		// second path of a crossroads of four roads runs between its third and fourth point
+		write_point(ends[1]);
+		text << "0 ";
+		write_point(endcontrols[1]);
+		write_point(endcontrols[2]);
+		write_point(ends[2]);
+		text << "0 0 ";
+	}
+	if (state.velocity > 0.f)
+	{
+		text << "velocity " << state.velocity << ' ';
+	}
+	text << "endtrack";
+	return text.str();
+}
 
+// ties a path with a single way out to the lanes
+void joinLanes(TTrack &entry, TTrack *link, TTrack &exit)
+{
+	entry.ConnectNextPrev(link, 0);
+	link->trNext = &exit;
+	link->iNextDirection = 0;
+	if (exit.trPrev == nullptr)
+	{
+		exit.trPrev = link;
+		exit.iPrevDirection = 1;
+	}
+}
+
+// ties a crossroads to the lanes, and sets the odds of its ways
+void joinCrossroads(TTrack *entry, TTrack *link, std::vector<ExitData> const &ways, std::vector<ArmLanes> const &lanes)
+{
+	auto &extension{*link->SwitchExtension};
+	// the points of the crossroads are stored as: first, second, fourth, third
+	extension.pPrevs[0] = entry;
+	extension.iPrevDirection[0] = 1;
+	extension.pNexts[0] = ways[0].track;
+	extension.iNextDirection[0] = 0;
+	extension.pPrevs[1] = (ways.size() == 3 ? ways[2].track : ways[1].track);
+	extension.iPrevDirection[1] = 0;
+	extension.pNexts[1] = (ways.size() == 3 ? ways[1].track : nullptr);
+	extension.iNextDirection[1] = 0;
+	link->Switch(0);
+	entry->trNext = link;
+	entry->iNextDirection = 0;
+	// odds of each way being picked go by how willing the drivers are to take the road it leads to.
+	// the routes of a crossroads are numbered: left, right, straight ahead
+	if (ways.size() == 3)
+	{
+		link->m_routeweights = {lanes[ways[1].arm].weight, lanes[ways[2].arm].weight, lanes[ways[0].arm].weight};
+	}
+	else
+	{
+		link->m_routeweights = {lanes[ways[0].arm].weight, lanes[ways[1].arm].weight, 0.f};
+	}
+	// the lanes going out get to know one of the paths leading to them, for whatever goes backwards
+	std::array<int, 2> const ends2 {1, 2};
+	std::array<int, 3> const ends3 {1, 3, 2};
+	for (std::size_t idx = 0; idx < ways.size(); ++idx)
+	{
+		if (ways[idx].track->trPrev == nullptr)
+		{
+			ways[idx].track->trPrev = link;
+			ways[idx].track->iPrevDirection = (ways.size() == 3 ? ends3[idx] : ends2[idx]);
+		}
+	}
+}
+
+} // namespace
+
+// makes paths leading through the junction, between the lanes of the roads attached to it at the moment
+void junction_node::create_links()
+{
+	m_movements.clear();
+	auto const &arms{m_state.arms};
+	auto const lanes{attachedLanes(m_state)};
 	for (std::size_t arm = 0; arm < arms.size(); ++arm)
 	{
 		auto const heading{-arms[arm].direction};
-		// the other arms with a road to leave by, from the leftmost to the rightmost
-		std::vector<exit_data> exits;
-		for (std::size_t other = 0; other < arms.size(); ++other)
-		{
-			if (other == arm || std::ranges::all_of(lanes[other].outgoing, [](TTrack const *Track) { return Track == nullptr; }))
-			{
-				continue;
-			}
-			exits.emplace_back( other, turn_angle(heading, arms[other].direction), way::straight, nullptr );
-		}
-		std::ranges::sort(exits, [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
-		if (exits.size() == 3)
-		{
-			exits[0].kind = way::left;
-			exits[2].kind = way::right;
-		}
-		else
-		{
-			auto const sideways{glm::radians(50.0)};
-			for (auto &exit : exits)
-			{
-				exit.kind = kind_of(exit.turn, sideways);
-			}
-			if (exits.size() == 2 && exits[0].kind == exits[1].kind)
-			{
-				// two ways of the same kind are told apart by which one is more to the left
-				if (exits[0].kind == way::right)
-				{
-					exits[0].kind = way::straight;
-				}
-				else if (exits[0].kind == way::left)
-				{
-					exits[1].kind = way::straight;
-				}
-				else
-				{
-					exits[0].kind = way::left;
-					exits[1].kind = way::right;
-				}
-			}
-		}
+		auto const exits{findExits(arms, lanes, arm, heading)};
 		auto const lanecount{static_cast<int>(lanes[arm].incoming.size())};
 		for (int lane = 1; lane <= lanecount; ++lane)
 		{
@@ -3689,200 +3962,30 @@ void junction_node::create_links()
 			// with more lanes than one the inner lane takes the left turns, the outer one the right turns, and all go straight;
 			// unless the scenery says which ways the lane can be left by
 			auto const turns{static_cast<std::size_t>(lane - 1) < arms[arm].turns.size() ? arms[arm].turns[lane - 1] : 0};
-			std::vector<exit_data> ways;
-			for (auto const &exit : exits)
-			{
-				auto const usual{lanecount == 1 || exit.kind == way::straight || (exit.kind == way::left && lane == 1) || (exit.kind == way::right && lane == lanecount)};
-				auto const allowed{turns != 0 ? (turns & flag_of(exit.kind)) != 0 : usual};
-				if (allowed)
-				{
-					ways.emplace_back(exit);
-				}
-			}
-			if (ways.empty())
-			{
-				ways = exits;
-			}
-			for (auto &exit : ways)
-			{
-				// the lane of the same number on the road to leave by, or the nearest one there is
-				auto const &candidates{lanes[exit.arm].outgoing};
-				for (int shift = 0; shift < static_cast<int>(candidates.size()) && exit.track == nullptr; ++shift)
-				{
-					for (auto const index : {lane - 1 - shift, lane - 1 + shift})
-					{
-						if (index >= 0 && index < static_cast<int>(candidates.size()) && candidates[index] != nullptr)
-						{
-							exit.track = candidates[index];
-							break;
-						}
-					}
-				}
-				if (exit.track == nullptr)
-				{
-					exit.track = candidates.back();
-				}
-			}
-			std::erase_if(ways, [](exit_data const &Exit) { return Exit.track == nullptr; });
+			auto const ways{waysOut(exits, lanes, turns, lane, lanecount)};
 			if (ways.empty())
 			{
 				continue;
 			}
-			if (ways.size() == 3)
-			{
-				// the legacy crossroads has the way straight ahead at its second point, the left one at the third and the right one at the fourth
-				std::swap(ways[0], ways[1]);
-			}
-			if (exits.size() == 1 && lane == lanecount)
-			{
-				// where the only road to leave by has more lanes than the one coming in, the road gets wider: the lanes it gains
-				// are entered from the outermost lane. a path has up to three ways out, so that's two lanes gained at most
-				auto const &candidates{lanes[exits[0].arm].outgoing};
-				auto extra{static_cast<std::size_t>(lanecount)};
-				while (extra < candidates.size() && ways.size() < 3)
-				{
-					if (candidates[extra] != nullptr && candidates[extra] != ways.front().track)
-					{
-						auto way{ways.front()};
-						way.track = candidates[extra];
-						ways.emplace_back(way);
-					}
-					++extra;
-				}
-			}
 
-			// shape of the ways: each leaves the lane coming in the way that lane goes, and joins the lane going out the way that one goes
-			glm::dvec3 const start{entry->CurrentSegment()->FastGetPoint_1()};
-			std::vector<glm::dvec3> ends;
-			std::vector<glm::dvec3> endcontrols;
-			double reach{0.0};
-			for (auto const &exit : ways)
-			{
-				glm::dvec3 const end{exit.track->CurrentSegment()->FastGetPoint_0()};
-				auto const span{glm::distance(start, end)};
-				ends.emplace_back(end);
-				// the slopes of the lanes are carried on, so a junction on a hill doesn't make a step
-				endcontrols.emplace_back(-(flat(arms[exit.arm].direction, end) + world_geometry::up_at(end) * lane_grade(*exit.track, false)) * (0.39 * span));
-				reach += 0.39 * span / static_cast<double>( ways.size() );
-			}
-			auto const startcontrol{(flat(heading, start) + world_geometry::up_at(start) * lane_grade(*entry, true)) * reach};
+			auto const shapes{shapeWays(arms, heading, *entry, ways)};
 			gate_data gate;
 			gate.arm = arm;
 			gate.lane = lane;
 			gate.entry = entry;
-			gate.line = start;
-			// what a driver calls each way, once they picked it: the number of the path of the crossroads it's on, negative if it's taken against the path
-			std::array<int, 2> const codes2 {1, -2};
-			std::array<int, 3> const codes3 {1, 5, -4};
-			for (std::size_t idx = 0; idx < ways.size(); ++idx)
-			{
-				segment_data movement;
-				movement.points[segment_data::point::start] = start;
-				movement.points[segment_data::point::control1] = startcontrol;
-				movement.points[segment_data::point::control2] = endcontrols[idx];
-				movement.points[segment_data::point::end] = ends[idx];
-				m_movements.emplace_back(movement);
-				way_data route;
-				route.exit = ways[idx].arm;
-				route.kind = flag_of(ways[idx].kind);
-				if (ways.size() == 3)
-				{
-					route.code = codes3[idx];
-				}
-				else if (ways.size() == 2)
-				{
-					route.code = codes2[idx];
-				}
-				route.track = ways[idx].track;
-				route.path = movement;
-				gate.ways.emplace_back(route);
-			}
-
-			text.str("");
-			text << (ways.size() == 1 ? "road " : "cross ") << glm::distance(start, ends[0]) << ' ' << arms[arm].width << ' ' << m_state.friction << ' ' << m_state.sounddistance << ' ' << m_state.quality << " 0 " << m_state.environment << " unvis ";
-			// first path: from the lane coming in to the first way out
-			write_point(start);
-			text << "0 ";
-			write_point(startcontrol);
-			write_point(endcontrols[0]);
-			write_point(ends[0]);
-			text << "0 0 ";
-			if (ways.size() == 2)
-			{
-				// second path of a crossroads of three roads starts where the first one does
-				write_point(start);
-				text << "0 ";
-				write_point(startcontrol);
-				write_point(endcontrols[1]);
-				write_point(ends[1]);
-				text << "0 0 ";
-			}
-			else if (ways.size() == 3)
-			{
-				// second path of a crossroads of four roads runs between its third and fourth point
-				write_point(ends[1]);
-				text << "0 ";
-				write_point(endcontrols[1]);
-				write_point(endcontrols[2]);
-				write_point(ends[2]);
-				text << "0 0 ";
-			}
-			if (m_state.velocity > 0.f)
-			{
-				text << "velocity " << m_state.velocity << ' ';
-			}
-			text << "endtrack";
-			auto *link{create_track(text.str(), m_links.size())};
+			gate.line = shapes.start;
+			addWays(gate, m_movements, ways, shapes);
+			auto *link{create_track(linkDefinition(m_state, arms[arm].width, shapes), m_links.size())};
 
 			// the path is tied to the lanes by hand: the lanes going out are shared by the paths from all the other arms,
 			// which is more than the automatic joining of path ends can express
 			if (ways.size() == 1)
 			{
-				entry->ConnectNextPrev(link, 0);
-				link->trNext = ways[0].track;
-				link->iNextDirection = 0;
-				if (ways[0].track->trPrev == nullptr)
-				{
-					ways[0].track->trPrev = link;
-					ways[0].track->iPrevDirection = 1;
-				}
+				joinLanes(*entry, link, *ways[0].track);
 			}
 			else if (link->SwitchExtension != nullptr)
 			{
-				auto &extension{*link->SwitchExtension};
-				// the points of the crossroads are stored as: first, second, fourth, third
-				extension.pPrevs[0] = entry;
-				extension.iPrevDirection[0] = 1;
-				extension.pNexts[0] = ways[0].track;
-				extension.iNextDirection[0] = 0;
-				extension.pPrevs[1] = (ways.size() == 3 ? ways[2].track : ways[1].track);
-				extension.iPrevDirection[1] = 0;
-				extension.pNexts[1] = (ways.size() == 3 ? ways[1].track : nullptr);
-				extension.iNextDirection[1] = 0;
-				link->Switch(0);
-				entry->trNext = link;
-				entry->iNextDirection = 0;
-				// odds of each way being picked go by how willing the drivers are to take the road it leads to.
-				// the routes of a crossroads are numbered: left, right, straight ahead
-				if (ways.size() == 3)
-				{
-					link->m_routeweights = {lanes[ways[1].arm].weight, lanes[ways[2].arm].weight, lanes[ways[0].arm].weight};
-				}
-				else
-				{
-					link->m_routeweights = {lanes[ways[0].arm].weight, lanes[ways[1].arm].weight, 0.f};
-				}
-				// the lanes going out get to know one of the paths leading to them, for whatever goes backwards
-				std::array<int, 2> const ends2 {1, 2};
-				std::array<int, 3> const ends3 {1, 3, 2};
-				for (std::size_t idx = 0; idx < ways.size(); ++idx)
-				{
-					if (ways[idx].track->trPrev == nullptr)
-					{
-						ways[idx].track->trPrev = link;
-						ways[idx].track->iPrevDirection = (ways.size() == 3 ? ends3[idx] : ends2[idx]);
-					}
-				}
+				joinCrossroads(entry, link, ways, lanes);
 			}
 			m_links.emplace_back(link);
 			gate.link = link;
