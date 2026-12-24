@@ -329,6 +329,8 @@ bool editorSettings::readTopView(std::string_view const Key, std::string const &
 		m_top_tracks = Value == "1" ? 0 : 1;
 	else if (Key == "top_tracks")
 		m_top_tracks = std::clamp(std::atoi(Value.c_str()), 0, 2);
+	else if (Key == "context_card")
+		m_context_card = Value == "1";
 	else if (Key == "top_rails")
 		m_top_rails = static_cast<std::uint32_t>(std::strtoul(Value.c_str(), nullptr, 16)) | 0xff000000u;
 	// under a key of its own since the laying goes from point to point unless told otherwise: the fitted heights chosen
@@ -420,6 +422,7 @@ void editorSettings::writeTools(std::ostream &Stream) const
 void editorSettings::writeTopView(std::ostream &Stream) const
 {
 	Stream << "top_tracks " << m_top_tracks << "\n";
+	Stream << "context_card " << (m_context_card ? 1 : 0) << "\n";
 	Stream << std::format("top_rails {:x}\n", m_top_rails & 0xffffffu);
 	Stream << "laying_heights " << heightsName(m_heights) << "\n";
 	for (auto const &layer : m_wms_layers)
