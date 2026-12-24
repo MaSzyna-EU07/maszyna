@@ -1257,27 +1257,48 @@ TEST_CASE("what is typed and not saved is kept beside the package when the progr
 	auto const path{writeRecordsPackage(folder.path, false)};
 	package_tool::Window window;
 	window.Open(path / "package.eu07");
-	CHECK_FALSE(window.Rescue().has_value());
+	auto const other{folder.path / "other" / "MaSzyna"};
+	CHECK_FALSE(window.Rescue(other).has_value());
 	auto &view{window.Records()};
 	view.Select(window.CurrentDocument(), "ev_set");
 	view.Edited().values[fieldNamed(view.Edited(), "delay")] = world_source_record::RealValue(4.5);
-	auto const kept{window.Rescue()};
+	auto const kept{window.Rescue(other)};
 	REQUIRE(kept.has_value());
 	CHECK(kept->parent_path() == folder.path);
 	std::ifstream input{*kept, std::ios::binary};
 	std::string const text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
 	CHECK(text.find("event ev_set updatevalues 4.5 cell_a") != std::string::npos);
 	// another one keeps the first
-	auto const second{window.Rescue()};
+	auto const second{window.Rescue(other)};
 	REQUIRE(second.has_value());
 	CHECK(second != kept);
 	// a change taken by the document, not saved
 	window.ShowRecords(false);
 	window.Select(window.FindNode("run 0"));
 	window.EditText("// typed\nevent ev_new multiple 0 none endevent\n");
-	auto const third{window.Rescue()};
+	auto const third{window.Rescue(other)};
 	REQUIRE(third.has_value());
 	std::ifstream run{*third, std::ios::binary};
 	std::string const written{std::istreambuf_iterator<char>{run}, std::istreambuf_iterator<char>{}};
 	CHECK(written.find("event ev_new multiple 0 none endevent") != std::string::npos);
+	CHECK_FALSE(fs::exists(other));
+}
+
+TEST_CASE("what is typed goes into the folder of the user's own where the one of the package is gone") {
+	RecordsScratch folder{"rescuegone"};
+	auto const path{writeRecordsPackage(folder.path / "map", false)};
+	package_tool::Window window;
+	window.Open(path / "package.eu07");
+	window.ShowRecords(false);
+	window.Select(window.FindNode("run 0"));
+	window.EditText("// typed\nevent ev_new multiple 0 none endevent\n");
+	fs::remove_all(folder.path / "map");
+	CHECK_FALSE(window.Rescue({}).has_value());
+	auto const other{folder.path / "other" / "MaSzyna"};
+	auto const kept{window.Rescue(other)};
+	REQUIRE(kept.has_value());
+	CHECK(kept->parent_path() == other);
+	std::ifstream input{*kept, std::ios::binary};
+	std::string const text{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	CHECK(text.find("event ev_new multiple 0 none endevent") != std::string::npos);
 }

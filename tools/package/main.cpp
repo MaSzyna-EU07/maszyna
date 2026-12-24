@@ -502,7 +502,7 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	}
 	catch (std::exception const &error) {
 		// the frame is left half drawn: nothing goes on from here, but what was typed is kept
-		tellTheEnd(error, window.Rescue());
+		tellTheEnd(error, window.Rescue(package_tool::SettingsFile().parent_path()));
 		return 1;
 	}
 	glDeleteTextures(1, &font);
