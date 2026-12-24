@@ -695,6 +695,10 @@ existing data.
   is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
   Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
   snapshots record another weekday. At any other time nothing changes. Needs: nothing.
+- **The clock taken from the system keeps its seconds** (#1195). With `scenario.time.current yes` or the live weather the
+  simulation started at the full minute, up to 59 s behind the clock of the system; now it starts at its second, still
+  behind by the time the scenery takes to load. Notices: the start against the timetable, up to 59 s later than before.
+  With the time of the scenery or `scenario.time.override` nothing changes. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
@@ -771,7 +775,7 @@ existing data.
   axle is a little quieter; no sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from
   50 km/h. Needs: nothing; the sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before
   it; the keys `sound.railsinging.volume`, `.range`, `.full`, `.decay` and `.nearboost` are read and do nothing.
-- **A caption goes away at its own end when sounds overlap** (eu07/maszyna#606). A caption which came later and ended
+- **A caption goes away at its own end when sounds overlap** (#1191, eu07/maszyna#606). A caption which came later and ended
   sooner stayed on the screen until the earlier one ended. Notices: players with the captions on. Needs: nothing.
 
 ## Rendering
