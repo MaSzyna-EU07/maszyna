@@ -172,6 +172,16 @@ existing data.
   still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
   are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
   stops at the signal, where it used to coast on. Needs: nothing.
+- **The AI saves the air of a train whose line breaker is open or whose engine has stopped** (#PRNR). Without the
+  compressor each release of the brake takes air from the main reservoir that doesn't come back. An ET22 with 25 loaded
+  wagons going down 5 per mille at 60 km/h without the voltage braked and let go until, after six minutes, less than
+  5 bar were left; from there on the driver let the brake off at every look, the train ran up to 102 km/h and passed a
+  signal at stop. Now the driver of such a train keeps the brake on once less than 6 bar are left (5.3 bar with the
+  electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
+  off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
+  With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
+  Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
+  braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position

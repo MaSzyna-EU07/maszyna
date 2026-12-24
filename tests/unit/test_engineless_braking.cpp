@@ -29,6 +29,21 @@ TEST_CASE("engineless braking: trains not driven yet, slipping wheels and human 
 	CHECK_FALSE(engineless_braking::DriverBrakes(false, true, false, 18.0));
 }
 
+TEST_CASE("engineless braking: the brake is not let off with the last of the air in the main reservoir") {
+	CHECK(engineless_braking::KeepsBrake({.main_reservoir = 5.9, .distance = 1000.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 6.1, .distance = 1000.0}));
+	// the electro-pneumatic brake leaves the pipe filled
+	CHECK(engineless_braking::KeepsBrake({.main_reservoir = 5.2, .electro_pneumatic = true, .distance = 1000.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 5.4, .electro_pneumatic = true, .distance = 1000.0}));
+}
+
+TEST_CASE("engineless braking: a slow brake is not let off right before a stop") {
+	CHECK(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = true, .stop_ahead = true, .distance = 90.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = true, .stop_ahead = true, .distance = 110.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = true, .stop_ahead = false, .distance = 90.0}));
+	CHECK_FALSE(engineless_braking::KeepsBrake({.main_reservoir = 8.0, .slow_brake = false, .stop_ahead = true, .distance = 90.0}));
+}
+
 TEST_CASE("engineless braking: a bus with its engine stopped stops short of the vehicle standing ahead") {
 	test::reseed_random();
 	// a diesel engine and a hydraulic brake of BrakeSystem=Individual, as the tractor of issue 980 has
