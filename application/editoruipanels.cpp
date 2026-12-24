@@ -2368,157 +2368,197 @@ void layers_panel::render_list()
 	ImGui::EndChild();
 }
 
+namespace
+{
+
+// how many layers go with the one which includes them
+int includedLayers(scene::layer_handle const Layer)
+{
+	auto included{0};
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+	{
+		auto const handle{static_cast<scene::layer_handle>(idx)};
+		if (handle != Layer && scene::Layers.listed(handle) && scene::Layers.is_descendant(handle, Layer))
+		{
+			++included;
+		}
+	}
+	return included;
+}
+
+} // namespace
+
 void layers_panel::render_popups()
 {
-	if (ImGui::BeginPopupModal(STR_C("New layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	renderNewLayer();
+	renderRemoval();
+	renderMerge();
+}
+
+void layers_panel::renderNewLayer()
+{
+	if (false == ImGui::BeginPopupModal(STR_C("New layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
-		ImGui::TextUnformatted(STR_C("File of the new layer, in the scenery directory:"));
-		ImGui::InputTextWithHint("##name", STR_C("name.scm"), m_newname.data(), m_newname.size());
-		if (ImGui::BeginCombo(STR_C("Included by"), layer_name(m_newparent).c_str()))
+		return;
+	}
+	ImGui::TextUnformatted(STR_C("File of the new layer, in the scenery directory:"));
+	ImGui::InputTextWithHint("##name", STR_C("name.scm"), m_newname.data(), m_newname.size());
+	renderParentChoice();
+	if (false == m_popuperror.empty())
+	{
+		ImGui::TextColored(status_errorcolor, "%s", m_popuperror.c_str());
+	}
+	if (ImGui::Button(STR_C("Create")))
+	{
+		auto const created{scene::Layers.create(m_newname.data(), m_newparent, m_popuperror)};
+		if (created != null_handle)
 		{
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-			{
-				auto const handle{static_cast<scene::layer_handle>(idx)};
-				if (false == scene::Layers.listed(handle) || scene::Layers.layer(handle).removed || scene::Layers.layer(handle).binary)
-				{
-					continue;
-				}
-				if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_newparent))
-				{
-					m_newparent = handle;
-				}
-			}
-			ImGui::EndCombo();
+			m_selected = created;
+			report(format(STR_C("Layer \"%s\" created and made active. Its file is written on save."), layer_name(created).c_str()));
+			ImGui::CloseCurrentPopup();
 		}
-		if (false == m_popuperror.empty())
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Cancel")))
+	{
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+void layers_panel::renderParentChoice()
+{
+	if (false == ImGui::BeginCombo(STR_C("Included by"), layer_name(m_newparent).c_str()))
+	{
+		return;
+	}
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+	{
+		auto const handle{static_cast<scene::layer_handle>(idx)};
+		if (false == scene::Layers.listed(handle) || scene::Layers.layer(handle).removed || scene::Layers.layer(handle).binary)
 		{
-			ImGui::TextColored(status_errorcolor, "%s", m_popuperror.c_str());
+			continue;
 		}
-		if (ImGui::Button(STR_C("Create")))
+		if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_newparent))
 		{
-			auto const created{scene::Layers.create(m_newname.data(), m_newparent, m_popuperror)};
-			if (created != null_handle)
+			m_newparent = handle;
+		}
+	}
+	ImGui::EndCombo();
+}
+
+void layers_panel::renderRemoval()
+{
+	if (false == ImGui::BeginPopupModal(STR_C("Remove layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		return;
+	}
+	if (false == scene::Layers.listed(m_selected))
+	{
+		ImGui::CloseCurrentPopup();
+	}
+	else
+	{
+		auto const &layer{scene::Layers.layer(m_selected)};
+		auto const included{includedLayers(m_selected)};
+		ImGui::Text(STR_C("Remove layer \"%s\" from the scenery?"), layer_name(m_selected).c_str());
+		ImGui::TextUnformatted(layer.created ? STR_C("The layer wasn't saved yet, so it leaves no file behind.") : STR_C("Its include directive is erased on save. The file itself stays on the disk."));
+		if (included > 0)
+		{
+			ImGui::Text(STR_C("%d layer(s) it includes are removed with it."), included);
+		}
+		if (auto const items{layer_content(layer)}; false == items.empty())
+		{
+			ImGui::Separator();
+			ImGui::TextUnformatted(STR_C("The layer holds:"));
+			ImGui::TextUnformatted(items.c_str());
+			ImGui::TextDisabled("%s", STR_C("Make sure the rest of the scenery doesn't refer to its tracks, events or memory cells."));
+		}
+		if (ImGui::Button(STR_C("Remove")))
+		{
+			auto const name{layer_name(m_selected)};
+			if (scene::Layers.remove(m_selected))
 			{
-				m_selected = created;
-				report(format(STR_C("Layer \"%s\" created and made active. Its file is written on save."), layer_name(created).c_str()));
-				ImGui::CloseCurrentPopup();
+				report(format(STR_C("Layer \"%s\" removed. It can be restored until the scenery is saved."), name.c_str()));
 			}
+			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 		{
 			ImGui::CloseCurrentPopup();
 		}
-		ImGui::EndPopup();
 	}
+	ImGui::EndPopup();
+}
 
-	if (ImGui::BeginPopupModal(STR_C("Remove layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+void layers_panel::renderMerge()
+{
+	if (false == ImGui::BeginPopupModal(STR_C("Merge layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
-		if (false == scene::Layers.listed(m_selected))
+		return;
+	}
+	if (false == scene::Layers.listed(m_selected))
+	{
+		ImGui::CloseCurrentPopup();
+	}
+	else
+	{
+		ImGui::Text(STR_C("Move content of layer \"%s\" to:"), layer_name(m_selected).c_str());
+		std::string reason;
+		renderTargetChoice(reason);
+		auto const possible{m_mergetarget != null_handle && scene::Layers.can_merge(m_selected, m_mergetarget, reason)};
+		auto const merged{action_button(STR_C("Merge"), possible, m_mergetarget != null_handle ? reason : STR("Pick the target layer"))};
+		if (possible && ImGui::IsItemHovered())
+		{
+			ImGui::SetTooltip("%s", STR_C("The text of the file is moved on save, the emptied file stays on the disk.\n"
+			                              "Merged into the layer which includes it, the content stays where the include was.\n"
+			                              "Merged into any other layer it's placed at its end, which changes the load order."));
+		}
+		if (merged)
+		{
+			auto const name{layer_name(m_selected)};
+			if (auto const target{m_mergetarget}; scene::Layers.merge(m_selected, target))
+			{
+				report(format(STR_C("Layer \"%s\" merged into \"%s\". The files are changed on save."), name.c_str(), layer_name(target).c_str()));
+				m_selected = target;
+			}
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Cancel")))
 		{
 			ImGui::CloseCurrentPopup();
 		}
-		else
-		{
-			auto const &layer{scene::Layers.layer(m_selected)};
-			auto included{0};
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-			{
-				auto const handle{static_cast<scene::layer_handle>(idx)};
-				if (handle != m_selected && scene::Layers.listed(handle) && scene::Layers.is_descendant(handle, m_selected))
-				{
-					++included;
-				}
-			}
-			ImGui::Text(STR_C("Remove layer \"%s\" from the scenery?"), layer_name(m_selected).c_str());
-			ImGui::TextUnformatted(layer.created ? STR_C("The layer wasn't saved yet, so it leaves no file behind.") : STR_C("Its include directive is erased on save. The file itself stays on the disk."));
-			if (included > 0)
-			{
-				ImGui::Text(STR_C("%d layer(s) it includes are removed with it."), included);
-			}
-			if (auto const items{layer_content(layer)}; false == items.empty())
-			{
-				ImGui::Separator();
-				ImGui::TextUnformatted(STR_C("The layer holds:"));
-				ImGui::TextUnformatted(items.c_str());
-				ImGui::TextDisabled("%s", STR_C("Make sure the rest of the scenery doesn't refer to its tracks, events or memory cells."));
-			}
-			if (ImGui::Button(STR_C("Remove")))
-			{
-				auto const name{layer_name(m_selected)};
-				if (scene::Layers.remove(m_selected))
-				{
-					report(format(STR_C("Layer \"%s\" removed. It can be restored until the scenery is saved."), name.c_str()));
-				}
-				ImGui::CloseCurrentPopup();
-			}
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Cancel")))
-			{
-				ImGui::CloseCurrentPopup();
-			}
-		}
-		ImGui::EndPopup();
 	}
+	ImGui::EndPopup();
+}
 
-	if (ImGui::BeginPopupModal(STR_C("Merge layer"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+void layers_panel::renderTargetChoice(std::string &Reason)
+{
+	if (false == ImGui::BeginCombo("##target", layer_name(m_mergetarget).c_str()))
 	{
-		if (false == scene::Layers.listed(m_selected))
-		{
-			ImGui::CloseCurrentPopup();
-		}
-		else
-		{
-			ImGui::Text(STR_C("Move content of layer \"%s\" to:"), layer_name(m_selected).c_str());
-			std::string reason;
-			auto targets{0};
-			if (ImGui::BeginCombo("##target", layer_name(m_mergetarget).c_str()))
-			{
-				for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-				{
-					auto const handle{static_cast<scene::layer_handle>(idx)};
-					if (false == scene::Layers.listed(handle) || false == scene::Layers.can_merge(m_selected, handle, reason))
-					{
-						continue;
-					}
-					++targets;
-					if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_mergetarget))
-					{
-						m_mergetarget = handle;
-					}
-				}
-				if (targets == 0)
-				{
-					ImGui::TextDisabled("%s", STR_C("no layer can take it"));
-				}
-				ImGui::EndCombo();
-			}
-			auto const possible{m_mergetarget != null_handle && scene::Layers.can_merge(m_selected, m_mergetarget, reason)};
-			auto const merged{action_button(STR_C("Merge"), possible, m_mergetarget != null_handle ? reason : STR("Pick the target layer"))};
-			if (possible && ImGui::IsItemHovered())
-			{
-				ImGui::SetTooltip("%s", STR_C("The text of the file is moved on save, the emptied file stays on the disk.\n"
-				                              "Merged into the layer which includes it, the content stays where the include was.\n"
-				                              "Merged into any other layer it's placed at its end, which changes the load order."));
-			}
-			if (merged)
-			{
-				auto const name{layer_name(m_selected)};
-				if (auto const target{m_mergetarget}; scene::Layers.merge(m_selected, target))
-				{
-					report(format(STR_C("Layer \"%s\" merged into \"%s\". The files are changed on save."), name.c_str(), layer_name(target).c_str()));
-					m_selected = target;
-				}
-				ImGui::CloseCurrentPopup();
-			}
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Cancel")))
-			{
-				ImGui::CloseCurrentPopup();
-			}
-		}
-		ImGui::EndPopup();
+		return;
 	}
+	auto targets{0};
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+	{
+		auto const handle{static_cast<scene::layer_handle>(idx)};
+		if (false == scene::Layers.listed(handle) || false == scene::Layers.can_merge(m_selected, handle, Reason))
+		{
+			continue;
+		}
+		++targets;
+		if (ImGui::Selectable(std::format("{}##{}", layer_name(handle), idx).c_str(), handle == m_mergetarget))
+		{
+			m_mergetarget = handle;
+		}
+	}
+	if (targets == 0)
+	{
+		ImGui::TextDisabled("%s", STR_C("no layer can take it"));
+	}
+	ImGui::EndCombo();
 }
 
 void includes_panel::open(std::string const &File)

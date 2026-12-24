@@ -267,6 +267,12 @@ class layers_panel : public ui_panel
 	// methods
 	void render_list();
 	void render_popups();
+	void renderNewLayer();
+	void renderParentChoice();
+	void renderRemoval();
+	void renderMerge();
+	// Reason: why the last layer asked about can't take the content
+	void renderTargetChoice(std::string &Reason);
 	void report(std::string_view const Status, bool const Error = false);
 	// members
 	scene::layer_handle m_selected{null_handle}; // layer the buttons act on
