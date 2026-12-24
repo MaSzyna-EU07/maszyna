@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldsource.h"
+#include "world/worldsourcerecord.h"
 
 #include <cmath>
 #include <filesystem>
@@ -1431,7 +1432,7 @@ wrap_round( std::vector<glm::dvec3> &Path, glm::dvec3 const &Centre, glm::dvec3 
 // luźny koniec linki: kawałki jak Cord wzdłuż Path. Cord to kopia: kawałki dokładane do Result.parts przenoszą ich tablicę w pamięci,
 // razem z linką
 void
-put_slack_cord( catenary::cantilever_result &Result, catenary::cantilever_placement const Cord, std::vector<glm::dvec3> const &Path, double const Length ) { // NOSONAR(cpp:S5817) kopia potrzebna, jak wyżej
+put_slack_cord( catenary::cantilever_result &Result, catenary::cantilever_placement const Cord, std::vector<glm::dvec3> const &Path, double const Length ) { // NOSONAR(cpp:S6032) kopia potrzebna, jak wyżej
     for( std::size_t k = 1; k < Path.size(); ++k ) {
         if( glm::length( Path[ k ] - Path[ k - 1 ] ) < 1e-4 ) { continue; }
         auto loose { Cord };
@@ -13763,7 +13764,7 @@ put_in_place( pending_file const &Item, RenameWait &Wait ) {
         return false == static_cast<bool>( error );
     }
     world_source::write_counts counts;
-    return world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts ).empty();
+    return world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ).empty();
 }
 
 } // namespace
