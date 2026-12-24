@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "scenario.h"
+#include "input/command.h"
 
 #include <cmath>
 
@@ -9,6 +10,7 @@
 // its switch, as it always was; on those whose secondary controller shunts the field of the traction motors
 // (the 6Dg, the ST45 and the BR285 among them) the cruise control has a switch of its own, apart from it
 
+using test::definition;
 using test::scenario;
 using namespace test::channels;
 
@@ -397,4 +399,31 @@ TEST_CASE("speed control apart: the switch of a cruise control without one of it
 	CHECK_FALSE(railbus.IsSpeedCtrlEngaged());
 	scenario.wait(5.0);
 	scenario.check();
+}
+
+TEST_CASE("speed control: switched off while it's off, it stays off (the off button of the 36WEa's cab)") {
+	for (auto const *name : {"impuls_v1/31we-a_pr", "21xm_v1/214ma", "6dg_v1/6dg"}) {
+		CAPTURE(name);
+		test::vehicle vehicle{definition::fiz(name), 0.0, "test", 1};
+		vehicle->CabActivisation(true);
+		REQUIRE_FALSE(vehicle->IsSpeedCtrlEngaged());
+		vehicle->SpeedCtrlSwitch(false);
+		CHECK_FALSE(vehicle->IsSpeedCtrlEngaged());
+		vehicle->SpeedCtrlSwitch(true);
+		REQUIRE(vehicle->IsSpeedCtrlEngaged());
+		// off by the first press, and still off after the second one
+		for (auto press = 0; press < 2; ++press) {
+			vehicle->SpeedCtrlSwitch(false);
+			CHECK_FALSE(vehicle->IsSpeedCtrlEngaged());
+			CHECK_FALSE(vehicle->SpeedCtrlUnit.IsActive);
+		}
+	}
+}
+
+TEST_CASE("speed control: the command of the off button has its description, and the commands before it keep their numbers") {
+	auto const &descriptions{simulation::Commands_descriptions};
+	REQUIRE(descriptions.size() == static_cast<std::size_t>(user_command::tempomatdisable) + 1);
+	CHECK(descriptions[static_cast<std::size_t>(user_command::tempomatdisable)].name == "tempomatdisable");
+	CHECK(descriptions[static_cast<std::size_t>(user_command::radiatorfantoggle)].name == "radiatorfantoggle");
+	CHECK(descriptions[static_cast<std::size_t>(user_command::tempomattoggle)].name == "tempomattoggle");
 }

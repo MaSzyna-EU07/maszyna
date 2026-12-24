@@ -646,7 +646,7 @@ drivermouse_input::default_bindings() {
             tempomattoggle,
             none } },
         { "tempomatoff_sw:", {
-            tempomattoggle,
+            tempomatdisable,
             none } },
         { "dirkey:", {
             reverserincrease,
