@@ -375,15 +375,15 @@ std::shared_ptr<chunk_data> chunk_data::resampled(float const Spacing, int const
 					if (taps > 0 && ix > 0 && iz > 0 && ix < chunk->cells && iz < chunk->cells)
 					{
 						double sum{0.0};
-						double weights{0.0};
+						double weightSum{0.0};
 						for (int dz = -taps; dz <= taps; ++dz)
 							for (int dx = -taps; dx <= taps; ++dx)
 							{
 								auto const weight{static_cast<double>((taps + 1 - std::abs(dx)) * (taps + 1 - std::abs(dz)))};
 								sum += weight * height_in(Source, x + dx * reach / taps, z + dz * reach / taps);
-								weights += weight;
+								weightSum += weight;
 							}
-						value = sum / weights;
+						value = sum / weightSum;
 					}
 					Target[static_cast<std::size_t>(iz) * chunk->side() + ix] = static_cast<float>(value);
 				}
@@ -424,7 +424,9 @@ std::shared_ptr<chunk_data> chunk_data::resampled(float const Spacing, int const
 				std::size_t heaviest{0};
 				for (std::size_t slot = 0; slot < count; ++slot)
 				{
-					auto const weight{total > 0.0 ? static_cast<int>(values[slot] * 255.0 / total) : (slot == 0 ? 255 : 0)};
+					auto weight{slot == 0 ? 255 : 0};
+					if (total > 0.0)
+						weight = static_cast<int>(values[slot] * 255.0 / total);
 					chunk->weights[slot * newside * newside + iz * newside + ix] = static_cast<std::uint8_t>(weight);
 					sum += weight;
 					if (values[slot] > values[heaviest])
@@ -857,8 +859,7 @@ double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool con
 		// the soft foot widens the bend of the slope into the ground (slopedHeight()) by this many metres of height, and the ground
 		// rises above the slope by up to a quarter of the whole bend, at the foot
 		auto const bend{0.25 * soften * std::min(std::abs(drop), 6.0) * band.smooth};
-		auto const tolerance{Tolerance + band.bumps};
-		if (drop < band.shallow - (tolerance + bend) || drop > band.steep + tolerance)
+		if (auto const tolerance{Tolerance + band.bumps}; drop < band.shallow - (tolerance + bend) || drop > band.steep + tolerance)
 			break;
 		kept = offset;
 	}
@@ -1090,11 +1091,11 @@ void readModifier(YAML::Node const &entry, std::vector<modifier> &modifiers)
 
 } // namespace
 
-bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error)
+bool load_manifest(std::filesystem::path const &Path, manifest &Manifest, std::string *Error)
 {
 	try
 	{
-		auto const document{YAML::LoadFile(Path)};
+		auto const document{YAML::LoadFile(Path.string())};
 		manifest result;
 		result.layers.clear();
 		if (auto const node{document["version"]})
@@ -1151,7 +1152,7 @@ bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Err
 		if (auto const node{document["patches_file"]})
 		{
 			result.patches_file = patches_file_name(node.as<std::string>());
-			auto const folder{std::filesystem::path(Path).parent_path()};
+			auto const folder{Path.parent_path()};
 			load_patches((folder / result.patches_file).string(), result.patches);
 		}
 		if (auto const node{document["modifiers"]}; node && node.IsSequence())
@@ -1247,7 +1248,7 @@ void writePatch(YAML::Emitter &out, surface_patch const &patch)
 
 } // namespace
 
-bool save_manifest(std::string const &Path, manifest const &Manifest, std::string *Error)
+bool save_manifest(std::filesystem::path const &Path, manifest const &Manifest, std::string *Error)
 {
 	YAML::Emitter out;
 	out.SetDoublePrecision(12);
@@ -1296,7 +1297,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 	if (false == sidecar.empty())
 	{
 		out << YAML::Key << "patches_file" << YAML::Value << sidecar;
-		auto const folder{std::filesystem::path(Path).parent_path()};
+		auto const folder{Path.parent_path()};
 		if (false == save_patches((folder / sidecar).string(), Manifest.patches))
 		{
 			if (Error != nullptr)
@@ -1377,11 +1378,11 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 		return false;
 	}
 	std::error_code ec;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
+	std::filesystem::create_directories(Path.parent_path(), ec);
 	if (false == WriteFileWhole(Path, std::string{out.c_str()} + '\n'))
 	{
 		if (Error != nullptr)
-			*Error = "can't write " + Path;
+			*Error = "can't write " + Path.string();
 		return false;
 	}
 	return true;
@@ -1639,7 +1640,7 @@ std::shared_ptr<chunk_data> pack_file::read(chunk_key const &Key, std::string *E
 	return chunk;
 }
 
-bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error)
+bool write_pack(std::filesystem::path const &Path, pack_key const &Key, std::vector<chunk_ptr> const &Chunks, bool const Compress, std::string *Error)
 {
 	struct slice_record
 	{
@@ -1761,15 +1762,16 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 
 	// written next to the old file first, so a failed write doesn't take the old content with it
 	std::error_code ec;
-	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
-	auto const temporary{Path + ".tmp"};
+	std::filesystem::create_directories(Path.parent_path(), ec);
+	std::filesystem::path temporary{Path};
+	temporary += ".tmp";
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		out.write(reinterpret_cast<char const *>(file.data()), file.size());
 		if (false == out.good())
 		{
 			if (Error != nullptr)
-				*Error = "can't write " + temporary;
+				*Error = "can't write " + temporary.string();
 			return false;
 		}
 	}
@@ -1782,7 +1784,7 @@ bool write_pack(std::string const &Path, pack_key const &Key, std::vector<chunk_
 		if (ec)
 		{
 			if (Error != nullptr)
-				*Error = "can't replace " + Path + ": " + ec.message();
+				*Error = "can't replace " + Path.string() + ": " + ec.message();
 			return false;
 		}
 	}
@@ -1957,24 +1959,20 @@ bool isEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> co
 	auto const &a{Outline[Prev]};
 	auto const &b{Outline[Curr]};
 	auto const &c{Outline[Next]};
-	for (auto const other : Ring)
-	{
-		if (other == Prev || other == Curr || other == Next)
-			continue;
-		if (insideTriangle(Outline[other], a, b, c))
-			return false;
-	}
-	return true;
+	return std::ranges::none_of(Ring, [&Outline, &a, &b, &c, Prev, Curr, Next](std::uint32_t const Other) {
+		return Other != Prev && Other != Curr && Other != Next && insideTriangle(Outline[Other], a, b, c);
+	});
 }
 
 // clips the first ear off the ring into the result; false when there is none
 bool clipEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> &Ring, std::vector<std::uint32_t> &Result)
 {
-	for (std::size_t i = 0; i < Ring.size(); ++i)
+	auto const count{Ring.size()};
+	for (std::size_t i = 0; i < count; ++i)
 	{
-		auto const prev{Ring[(i + Ring.size() - 1) % Ring.size()]};
+		auto const prev{Ring[(i + count - 1) % count]};
 		auto const curr{Ring[i]};
-		auto const next{Ring[(i + 1) % Ring.size()]};
+		auto const next{Ring[(i + 1) % count]};
 		if (cross(Outline[prev], Outline[curr], Outline[next]) <= 1e-12)
 			continue; // reflex or degenerate corner
 		if (false == isEar(Outline, Ring, prev, curr, next))

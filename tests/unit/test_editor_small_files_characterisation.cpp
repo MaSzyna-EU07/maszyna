@@ -185,6 +185,7 @@ nmt_follow 0
 nmt_area 1
 top_ballast 1
 top_tracks 7
+context_card 1
 top_rails a1b2c3
 laying_heights level
 camera_speed 99
@@ -236,6 +237,7 @@ TEST_CASE("editor settings: every key read and written back")
 	CHECK(sheets.folder == "D:/sheets of mine");
 	CHECK(sheets.correction == doctest::Approx(-0.15));
 	CHECK(settings.catenary_file("my line.scn") == "wires of mine.scm");
+	CHECK(settings.context_card());
 	REQUIRE(settings.save());
 	auto const written{folder.read("eu07_editor.ini")};
 	INFO(written);
@@ -269,6 +271,7 @@ nmt_shape 0
 nmt_follow 0
 nmt_area 1
 top_tracks 2
+context_card 1
 top_rails a1b2c3
 laying_heights level
 wms_layer 1;0.5;http://wms.test/a%3Bb;one,two;A%20title%25;No%252

@@ -24,6 +24,9 @@ existing data.
 - **The settings dump at the start of log.txt lists the `test.*` keys** (#266): `test.timeout`, `test.standstill`,
   `test.pass_on_standstill`, `test.fail_if_stop_overran`, `test.no_movement_before_pass` (and `test.wall_timeout`,
   `test.vehicle` when set), also in normal sessions, with their defaults. They are ignored outside the test mode.
+- **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
+  number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
+  in the entry. Needs: nothing.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles
@@ -36,6 +39,11 @@ existing data.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
+- **An object lost outside the region is named in errors.txt** (#1193). Models, tracks, wires, event launchers and sounds with a range
+  were left out without a word when placed beyond 250 km from the zero of a scenery; only shapes and lines were told of. Each
+  is told of once now, the first 50 of them. Memory cells and sounds without a range (0 or below, as -1) work out there as
+  before, so they aren't told of. Notices: new lines in errors.txt for sceneries with such lost objects. Needs: the places of
+  those objects corrected in the scenery.
 - **The region cache `<scenery>.sbt` is written through a temporary file and checked whole when read** (#351): a
   damaged file is turned down ("Bad file: ... ignored") and the scenery loads from the text and writes the cache again.
   Format unchanged.
@@ -78,6 +86,20 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
+- **A name of the data doesn't lead out of the folder of the game** (#1144). A model, texture, material, sound, include,
+  terrain file or animation is looked for only by a relative path which stays in the folder of the game: `..` which stays
+  inside works as before (`models/../dynamic/...`), a drive letter, a network share or a step up above the folder of the
+  game is a missing file, with a line in the log (`Bad file: "..." leads outside of the folder of the simulator`). The
+  `config` block of a scenery no longer changes `fmradio.stations`, `sceneryfile` and `multiplelogs`, which only eu07.ini
+  sets. Notices: authors of private sceneries which name files elsewhere on the disk. Needs: such files copied into the
+  folder of the game.
+- **A scenery load in play keeps what it reads until it ends, `file.loadcache`** (#1183; on by default). Before, only
+  test runs did. The files the parser reads of up to 1 MiB (templates, the `.fiz` and `.mmd` of the vehicles) are read
+  once for all their uses, and whether a file of `dynamic/`, `sounds/`, `models/` or `textures/` exists is answered by
+  one listing of its folder. What the load writes itself (TreeGenX trees, power lines, converted models) is looked for
+  on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
+  the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
+  time, as before. Needs: nothing.
 
 ## AI
 
@@ -119,6 +141,14 @@ existing data.
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
   sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
+- **A banking AI driver stops before a signal at stop or a vehicle in the way** (eu07/maszyna#589, #1178). The order `Bank`
+  had no distances of its own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three
+  coaches stopped 1 m past a signal at stop and ran into standing wagons at 9 km/h. Now it keeps the distances and the
+  speed margins of `Obey_train`, but not its last approach: within 50 m of the place to stop at it only brakes to a stand,
+  so it stops some 30-45 m short, where a train aims at 8-15 m before a signal, and doesn't draw up closer. A locomotive
+  banking without being coupled, as after `Loose_shunt -1 0`, takes the train it pushes for a vehicle in the way: behind a
+  standing one it no longer sets off, it waits until that train leaves. Notices: sceneries which give `Bank` or
+  `Loose_shunt -3`. Needs: nothing.
 - **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
   looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
   game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
@@ -127,6 +157,14 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
+  timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
+  technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
+  and the group which gets on is the larger one of the start of a run. Points passed without a stop between these
+  don't count. Where one stop is both the first and the last one, as on a return of empty coaches with a technical stop
+  at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
+  the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
+  a depot by its timetable. Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
@@ -172,10 +210,16 @@ existing data.
   still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
   are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
   stops at the signal, where it used to coast on. Needs: nothing.
-- **A banking AI driver stops where one of a train does** (eu07/maszyna#589, #1178). The order `Bank` had no distances of its
-  own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three coaches stopped 1 m past a
-  signal at stop and ran into standing wagons at 9 km/h. Now it keeps the distances and the speed margins of `Obey_train`.
-  Notices: sceneries which give `Bank` or `Loose_shunt -3`. Needs: nothing.
+- **The AI saves the air of a train whose line breaker is open or whose engine has stopped** (#1173). Without the
+  compressor each release of the brake takes air from the main reservoir that doesn't come back. An ET22 with 25 loaded
+  wagons going down 5 per mille at 60 km/h without the voltage braked and let go until, after six minutes, less than
+  5 bar were left; from there on the driver let the brake off at every look, the train ran up to 102 km/h and passed a
+  signal at stop. Now the driver of such a train keeps the brake on once less than 6 bar are left (5.3 bar with the
+  electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
+  off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
+  With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
+  Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
+  braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
@@ -190,9 +234,21 @@ existing data.
   tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
+- **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
+  (#1068). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
+  the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
+  took the controller to 0 and notched up again, and the load regulator needed about 18 s to bring 20 kN back, so the
+  speed went between 73 and 80 km/h. Now the AI reads the speed 5 s ahead at the rate it rises, takes no further
+  position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
+  Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
+  without the key are driven as before. Needs: nothing.
 
 ## Cab controls
 
+- **Both cabs of a unit nothing is known about show the same distance run.** The state of the odometer made up for such a
+  vehicle came from its whole name, the letter of the car included, so the two cabs of a unit (EN76-022a and EN76-022d,
+  EN57-001ra and EN57-001rb) started from different ones. It comes from the name of the unit now. The states saved in
+  `eu07_odometers.txt` stay as they are. Notices: players of the electric units on their first run. Needs: nothing.
 - **A lone two-state `main_sw` with a latch needs two presses to switch on after a trip** (#277). The single toggle
   lever of the line breaker (no `main_on_bt`/`main_off_bt` in the cab) stays where it was put; after the breaker was
   knocked out (the converter overload relay of the EP05) the first press puts the lever off, the second closes the
@@ -247,6 +303,11 @@ existing data.
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
   Needs: nothing.
+- **The off button of the cruise control (`tempomatoff_sw:`) only switches it off.** It sent the command of the on/off button,
+  so pressed with the cruise control off it switched it on. It has a command of its own now, `tempomatdisable`, without a key;
+  the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
+  In a network game every machine needs a build with the command: an older server disconnects the player who presses the
+  button, and an older client loses its connection when the command reaches it. Needs: nothing.
 
 ## Physics and scenery
 
@@ -710,6 +771,8 @@ existing data.
   axle is a little quieter; no sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from
   50 km/h. Needs: nothing; the sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before
   it; the keys `sound.railsinging.volume`, `.range`, `.full`, `.decay` and `.nearboost` are read and do nothing.
+- **A caption goes away at its own end when sounds overlap** (eu07/maszyna#606). A caption which came later and ended
+  sooner stayed on the screen until the earlier one ended. Notices: players with the captions on. Needs: nothing.
 
 ## Rendering
 

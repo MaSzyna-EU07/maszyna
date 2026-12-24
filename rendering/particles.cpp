@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/particles.h"
+#include "rendering/common/stringmap.h"
 
 #include "utilities/Timer.h"
 #include "utilities/Globals.h"
@@ -26,7 +27,7 @@ smoke_source::particle_emitter::deserialize( cParser &Input ) {
 
     if( Input.getToken<std::string>() != "{" ) { return; }
 
-    std::unordered_map<std::string, float &> const variablemap {
+    gfx::string_map<float &> const variablemap {
         { "min_inclination:", inclination[ value_limit::min ] },
         { "max_inclination:", inclination[ value_limit::max ] },
         { "min_velocity:", velocity[ value_limit::min ] },
@@ -450,7 +451,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
 bool
-smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) {
+smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const {
 
     m_opacitymodifier.update( Particle.opacity, Timedelta );
     // if the particle is dead we can bail out early...

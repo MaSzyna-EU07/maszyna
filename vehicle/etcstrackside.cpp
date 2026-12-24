@@ -263,7 +263,7 @@ void markersOf(RouteFacts &Facts, RoutePlace const &At, double const To, double 
 // the stretch of a track the route runs along taken into the facts
 void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double const Walked)
 {
-	auto *track{At.track};
+	auto const *track{At.track};
 	auto const velocity{track->VelocityGet()};
 	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
 	// run onto from the frog along the path it came off, from the blades along the one it is set to

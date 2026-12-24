@@ -429,7 +429,7 @@ struct node_layers::composition
 	EditTrail trail; // what of the text was carried over from the file and what was written, for save_result::edits
 
 	// text of the original file, from Begin up to End, follows
-	void copy(std::string const &Base, std::streamoff const Begin, std::streamoff const End)
+	void copy(std::string_view const Base, std::streamoff const Begin, std::streamoff const End)
 	{
 		text.append(Base, static_cast<std::size_t>(Begin), static_cast<std::size_t>(End - Begin));
 		trail.Copy(Begin, static_cast<std::size_t>(End - Begin));
@@ -1719,8 +1719,7 @@ class node_layers::save_state::FileWriter
 	bool writeTemporary(layer_handle const Output)
 	{
 		std::error_code failure;
-		auto const filepath{std::filesystem::path(layers.path(Output))};
-		if (filepath.has_parent_path())
+		if (auto const filepath{std::filesystem::path(layers.path(Output))}; filepath.has_parent_path())
 		{
 			std::filesystem::create_directories(filepath.parent_path(), failure);
 		}
@@ -1760,13 +1759,13 @@ class node_layers::save_state::FileWriter
 		for (auto const output : written)
 		{
 			std::error_code failure;
-			auto const filepath{layers.path(output)};
+			std::filesystem::path const filepath{layers.path(output)};
 			if (bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
 			    false == losesground || false == std::filesystem::exists(filepath, failure))
 			{
 				continue;
 			}
-			auto const backup{filepath + ".bak-" + stamp + "-przed-terenem-edytora"};
+			auto const backup{layers.path(output) + ".bak-" + stamp + "-przed-terenem-edytora"};
 			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, std::filesystem::copy_options::overwrite_existing, copyerror))
 			{
 				return noBackup(output, copyerror);

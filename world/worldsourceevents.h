@@ -9,7 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
@@ -50,6 +52,9 @@ enum class EventForm : std::uint32_t {
 	friction,
 	message
 };
+
+// what the choice of a group of these types makes of a member of it (world_source_record::UseOf()); none for another group
+std::optional<world_source_record::MemberUse> MemberUse(world_source_record::Field const &group, world_source_record::Group const &values, std::size_t member);
 
 world_source_record::Type const &EventType();
 world_source_record::Type const &MemoryCellType();

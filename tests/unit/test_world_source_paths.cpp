@@ -41,8 +41,8 @@ TEST_CASE("a name a file of the world source gives is taken only where it leads 
 		CAPTURE(std::string{name});
 		CHECK(Inside(name));
 	}
-	for (std::string_view const name : {"", ".", "map/..", "../a.scm", "map/../../a.scm", "map\\..\\..\\a.scm", "/a.scm", "\\a.scm", "//server/share/a.scm", "\\\\server\\share\\a.scm",
-	                                    "\\\\?\\C:\\a.scm", "C:/a.scm", "c:a.scm", "a.scm:stream", "nul", "map/NUL.scm", "com1.scm", "con /a.scm", "conout$", "map /a.scm", "a.scm.", "map/... /a.scm",
+	for (std::string_view const name : {"", ".", "map/..", "../a.scm", "map/../../a.scm", R"(map\..\..\a.scm)", "/a.scm", R"(\a.scm)", "//server/share/a.scm", R"(\\server\share\a.scm)",
+	                                    R"(\\?\C:\a.scm)", "C:/a.scm", "c:a.scm", "a.scm:stream", "nul", "map/NUL.scm", "com1.scm", "con /a.scm", "conout$", "map /a.scm", "a.scm.", "map/... /a.scm",
 	                                    "a\n.scm", "a*.scm", "a|b"}) {
 		CAPTURE(std::string{name});
 		CHECK_FALSE(Inside(name));
@@ -54,7 +54,7 @@ TEST_CASE("a name a file of the world source gives is taken only where it leads 
 		CAPTURE(std::string{name});
 		CHECK(Local(name));
 	}
-	for (std::string_view const name : {"", "//server/share/a.scm", "\\\\server\\share\\a.scm", "/\\server/a.scm", "\\\\.\\pipe\\a", "C://server/a.scm", "C:/a.scm:stream", "C:/nul", "c:c:/a.scm", "map/a\n.scm"}) {
+	for (std::string_view const name : {"", "//server/share/a.scm", R"(\\server\share\a.scm)", R"(/\server/a.scm)", R"(\\.\pipe\a)", "C://server/a.scm", "C:/a.scm:stream", "C:/nul", "c:c:/a.scm", "map/a\n.scm"}) {
 		CAPTURE(std::string{name});
 		CHECK_FALSE(Local(name));
 	}
@@ -63,7 +63,7 @@ TEST_CASE("a name a file of the world source gives is taken only where it leads 
 TEST_CASE("a package file of the text form names no region file outside of its folder") {
 	test::scratch_folder const folder{"world_source_region_outside"};
 	auto const outside{folder.write("other.scm", std::format("//$x 0\n{}", statement))};
-	for (auto const &name : {outside, std::string{"../../../other.scm"}, std::string{"\\\\127.0.0.1\\share\\a.scm"}, std::string{"//127.0.0.1/share/a.scm"}}) {
+	for (auto const &name : {outside, std::string{"../../../other.scm"}, std::string{R"(\\127.0.0.1\share\a.scm)"}, std::string{"//127.0.0.1/share/a.scm"}}) {
 		CAPTURE(name);
 		static_cast<void>(folder.write("scenery/source/a.eu07/package.eu07", std::format("version 3\nsource 0\nruns 1\nrotation 0 0 0\nregion {}\n", name)));
 		static_cast<void>(folder.write("scenery/source/a.eu07/stands_for.scm", "include a.scm end"));
@@ -75,7 +75,7 @@ TEST_CASE("a package file of the text form names no region file outside of its f
 
 TEST_CASE("a package which names a file of its map on a share or a device isn't read") {
 	test::scratch_folder const folder{"world_source_layer_outside"};
-	for (auto const &layer : {std::string{"\\\\127.0.0.1\\share\\a.scm"}, std::string{"//127.0.0.1/share/a.scm"}, folder.path("scenery") + "/a.scm:stream",
+	for (auto const &layer : {std::string{R"(\\127.0.0.1\share\a.scm)"}, std::string{"//127.0.0.1/share/a.scm"}, folder.path("scenery") + "/a.scm:stream",
 	                          folder.path("scenery") + "/nul"}) {
 		CAPTURE(layer);
 		world_source::package header;

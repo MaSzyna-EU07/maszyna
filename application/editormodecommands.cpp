@@ -196,6 +196,8 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 		return m_environment_open;
 	case wireframe:
 		return Global.bWireFrame;
+	case context_card:
+		return EditorSettings.context_card();
 	case orthophoto_settings:
 		return m_orthophoto_window;
 	case tutorial:
@@ -378,6 +380,11 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	case wireframe:
 		Global.bWireFrame = false == Global.bWireFrame;
+		return true;
+	case context_card:
+		EditorSettings.context_card(false == EditorSettings.context_card());
+		EditorSettings.save();
+		contextCard.armed = false;
 		return true;
 	case orthophoto_first:
 		orthophoto_hurry();

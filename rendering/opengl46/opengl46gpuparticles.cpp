@@ -92,9 +92,9 @@ void opengl46_gpu_particles::gpu_layout(std::uint32_t const Places, std::uint32_
 	auto const places{static_cast<GLsizeiptr>(Places)};
 	// the particles of the places kept go over to the new storage, the new places are dead
 	auto particles{std::make_unique<gl::ssbo>(places * static_cast<GLsizeiptr>(sizeof(gl::particle_smoke)), gl::PARTICLE_SSBO_BINDING)};
-	::glClearNamedBufferData(*particles, GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+	::glClearNamedBufferData(particles->Handle(), GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
 	if (m_particles && (Kept > 0))
-		::glCopyNamedBufferSubData(*m_particles, *particles, 0, 0, static_cast<GLsizeiptr>(Kept) * static_cast<GLsizeiptr>(sizeof(gl::particle_smoke)));
+		::glCopyNamedBufferSubData(m_particles->Handle(), particles->Handle(), 0, 0, static_cast<GLsizeiptr>(Kept) * static_cast<GLsizeiptr>(sizeof(gl::particle_smoke)));
 	m_particles = std::move(particles);
 
 	auto const ensure = [](std::unique_ptr<gl::ssbo> &Buffer, GLsizeiptr const Size, GLuint const Binding) {
@@ -119,10 +119,10 @@ void opengl46_gpu_particles::gpu_simulate(smoke_simulation const &Simulation, st
 	m_sources->bind_base();
 	m_owners->bind_base();
 	auto &program{*m_smokesimulate};
-	::glProgramUniform1ui(program, 0, Simulation.places);
-	::glProgramUniform4fv(program, 1, 1, glm::value_ptr(Simulation.step));
-	::glProgramUniform4fv(program, 2, 1, glm::value_ptr(Simulation.wind));
-	::glProgramUniform1ui(program, 3, static_cast<GLuint>(Simulation.seed));
+	::glProgramUniform1ui(program.Handle(), 0, Simulation.places);
+	::glProgramUniform4fv(program.Handle(), 1, 1, glm::value_ptr(Simulation.step));
+	::glProgramUniform4fv(program.Handle(), 2, 1, glm::value_ptr(Simulation.wind));
+	::glProgramUniform1ui(program.Handle(), 3, static_cast<GLuint>(Simulation.seed));
 	program.dispatch(groups(Simulation.places));
 	::glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 	m_simulatetimer.end();
@@ -167,19 +167,19 @@ void opengl46_gpu_particles::gpu_render_smoke(smoke_draw const &Draw, std::size_
 	m_smokeoutput->bind_base();
 	m_smokecommand->bind_base();
 	auto &program{*m_smokeprepare};
-	::glProgramUniform1ui(program, 0, Draw.places);
-	::glProgramUniform3fv(program, 1, 1, glm::value_ptr(Draw.origin));
-	::glProgramUniformMatrix4fv(program, 2, 1, GL_FALSE, glm::value_ptr(Draw.view));
-	::glProgramUniform4fv(program, 3, 1, glm::value_ptr(Draw.options));
-	::glProgramUniform4fv(program, 4, 5, glm::value_ptr(Draw.planes[0]));
+	::glProgramUniform1ui(program.Handle(), 0, Draw.places);
+	::glProgramUniform3fv(program.Handle(), 1, 1, glm::value_ptr(Draw.origin));
+	::glProgramUniformMatrix4fv(program.Handle(), 2, 1, GL_FALSE, glm::value_ptr(Draw.view));
+	::glProgramUniform4fv(program.Handle(), 3, 1, glm::value_ptr(Draw.options));
+	::glProgramUniform4fv(program.Handle(), 4, 5, glm::value_ptr(Draw.planes[0]));
 	program.dispatch(groups(Draw.places));
 	::glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 
-	::glProgramUniform4fv(*m_smokedraw, 0, 1, glm::value_ptr(Draw.soft));
-	draw(*m_smokeoutput, *m_smokecommand, *m_smokedraw);
+	::glProgramUniform4fv(m_smokedraw->Handle(), 0, 1, glm::value_ptr(Draw.soft));
+	draw(m_smokeoutput->Handle(), m_smokecommand->Handle(), *m_smokedraw);
 	m_smoketimer.end();
 
-	m_smokereadback->push(*m_smokecommand);
+	m_smokereadback->push(m_smokecommand->Handle());
 }
 
 void opengl46_gpu_particles::gpu_collect_precipitation(std::size_t &Drawn)
@@ -204,23 +204,23 @@ void opengl46_gpu_particles::gpu_render_precipitation(precipitation_draw const &
 	m_precipitationoutput->bind_base();
 	m_precipitationcommand->bind_base();
 	auto &program{*m_precipitationprepare};
-	::glProgramUniform4uiv(program, 0, 1, glm::value_ptr(Draw.counts));
-	::glProgramUniform4fv(program, 1, 3, glm::value_ptr(Draw.offsets[0]));
-	::glProgramUniform4fv(program, 4, 1, glm::value_ptr(Draw.sizes));
-	::glProgramUniform4fv(program, 5, 1, glm::value_ptr(Draw.velocity));
-	::glProgramUniform4fv(program, 6, 1, glm::value_ptr(Draw.timing));
-	::glProgramUniformMatrix4fv(program, 7, 1, GL_FALSE, glm::value_ptr(Draw.view));
-	::glProgramUniform4fv(program, 11, 1, glm::value_ptr(Draw.options));
-	::glProgramUniform4fv(program, 12, 5, glm::value_ptr(Draw.planes[0]));
+	::glProgramUniform4uiv(program.Handle(), 0, 1, glm::value_ptr(Draw.counts));
+	::glProgramUniform4fv(program.Handle(), 1, 3, glm::value_ptr(Draw.offsets[0]));
+	::glProgramUniform4fv(program.Handle(), 4, 1, glm::value_ptr(Draw.sizes));
+	::glProgramUniform4fv(program.Handle(), 5, 1, glm::value_ptr(Draw.velocity));
+	::glProgramUniform4fv(program.Handle(), 6, 1, glm::value_ptr(Draw.timing));
+	::glProgramUniformMatrix4fv(program.Handle(), 7, 1, GL_FALSE, glm::value_ptr(Draw.view));
+	::glProgramUniform4fv(program.Handle(), 11, 1, glm::value_ptr(Draw.options));
+	::glProgramUniform4fv(program.Handle(), 12, 5, glm::value_ptr(Draw.planes[0]));
 	program.dispatch(groups(Draw.count));
 	::glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
 
-	::glProgramUniform4fv(*m_precipitationdraw, 0, 1, glm::value_ptr(Draw.soft));
-	::glProgramUniform4fv(*m_precipitationdraw, 1, 1, glm::value_ptr(Draw.pixel));
-	draw(*m_precipitationoutput, *m_precipitationcommand, *m_precipitationdraw);
+	::glProgramUniform4fv(m_precipitationdraw->Handle(), 0, 1, glm::value_ptr(Draw.soft));
+	::glProgramUniform4fv(m_precipitationdraw->Handle(), 1, 1, glm::value_ptr(Draw.pixel));
+	draw(m_precipitationoutput->Handle(), m_precipitationcommand->Handle(), *m_precipitationdraw);
 	m_precipitationtimer.end();
 
-	m_precipitationreadback->push(*m_precipitationcommand);
+	m_precipitationreadback->push(m_precipitationcommand->Handle());
 }
 
 std::string opengl46_gpu_particles::info_times()

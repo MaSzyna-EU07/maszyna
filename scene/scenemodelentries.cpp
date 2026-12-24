@@ -89,11 +89,26 @@ class entry_reader
 	// reads definitions from specified place in the text, until the end of one reaches Limit or something else turns up.
 	// NOTE: line breaks are counted from the place the reading starts at
 	void read(std::size_t Begin, std::size_t Limit, bool Keywordread);
-	// members
-	model_entry_block block;
-	std::size_t cursor{0}; // end of the last definition read, or the place the reading started at
-	std::size_t linebreaks{0}; // line breaks ahead of the cursor
-	bool complete{false}; // the reading got as far as the limit
+	// the definitions read
+	model_entry_block &block()
+	{
+		return m_block;
+	}
+	// end of the last definition read, or the place the reading started at
+	std::size_t cursor() const
+	{
+		return m_cursor;
+	}
+	// line breaks ahead of the cursor
+	std::size_t linebreaks() const
+	{
+		return m_linebreaks;
+	}
+	// the reading got as far as the limit
+	bool complete() const
+	{
+		return m_complete;
+	}
 
   private:
 	// moves past the separators and the line comments. returns: false at a block comment
@@ -118,6 +133,10 @@ class entry_reader
 	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const;
 	std::uint32_t appearance(std::string_view Model, std::string_view Texture);
 	// members
+	model_entry_block m_block;
+	std::size_t m_cursor{0};
+	std::size_t m_linebreaks{0};
+	bool m_complete{false};
 	std::string_view m_text;
 	std::unordered_map<std::string_view, std::uint32_t> m_appearances; // by the part of the text which names the model and the texture
 	std::string_view m_recentkey;
@@ -297,8 +316,8 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 		std::ranges::transform(appearance.model, std::begin(appearance.model), [](char const Character) { return Character == '\\' ? '/' : to_lower(Character); });
 		appearance.texture.assign(Texture);
 		std::ranges::replace(appearance.texture, '\\', '/');
-		block.appearances.emplace_back(std::move(appearance));
-		lookup = m_appearances.try_emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
+		m_block.appearances.emplace_back(std::move(appearance));
+		lookup = m_appearances.try_emplace(key, static_cast<std::uint32_t>(m_block.appearances.size() - 1)).first;
 	}
 	m_recentkey = key;
 	m_recentappearance = lookup->second;
@@ -307,23 +326,23 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 
 void entry_reader::read(std::size_t const Begin, std::size_t const Limit, bool Keywordread)
 {
-	cursor = Begin;
-	linebreaks = 0;
-	while (cursor < Limit)
+	m_cursor = Begin;
+	m_linebreaks = 0;
+	while (m_cursor < Limit)
 	{
-		auto position{cursor};
-		auto breaks{linebreaks};
+		auto position{m_cursor};
+		auto breaks{m_linebreaks};
 		model_entry definition;
 		if (false == entry(position, breaks, Keywordread, definition))
 		{
 			break;
 		}
 		Keywordread = false;
-		block.entries.emplace_back(definition);
-		cursor = position;
-		linebreaks = breaks;
+		m_block.entries.emplace_back(definition);
+		m_cursor = position;
+		m_linebreaks = breaks;
 	}
-	complete = (cursor >= Limit);
+	m_complete = (m_cursor >= Limit);
 }
 
 // the places the text past the cursor is divided at between the threads, the last one is the limit of the window. a thread needs a
@@ -386,17 +405,17 @@ void join_pieces(std::vector<entry_reader> &Readers, std::vector<std::size_t> co
 	for (std::size_t idx = 0; idx < Readers.size(); ++idx)
 	{
 		auto &reader{Readers[idx]};
-		for (auto &definition : reader.block.entries)
+		for (auto &definition : reader.block().entries)
 		{
 			definition.line += Linebreaks;
 		}
-		Cursor = reader.cursor;
-		Linebreaks += reader.linebreaks;
-		if (false == reader.block.entries.empty())
+		Cursor = reader.cursor();
+		Linebreaks += reader.linebreaks();
+		if (false == reader.block().entries.empty())
 		{
-			Run.blocks.emplace_back(std::move(reader.block));
+			Run.blocks.emplace_back(std::move(reader.block()));
 		}
-		if (reader.cursor != Bounds[idx + 1])
+		if (reader.cursor() != Bounds[idx + 1])
 		{
 			break;
 		}
@@ -423,15 +442,15 @@ model_entry_run read_model_entries(std::string_view const Text, bool const Keywo
 
 	entry_reader lead{Text};
 	lead.read(0, std::min(Text.size(), Setup.lead), Keywordread);
-	if (lead.block.entries.empty())
+	if (lead.block().entries.empty())
 	{
 		return run;
 	}
-	auto cursor{lead.cursor};
-	auto linebreaks{lead.linebreaks};
-	run.blocks.emplace_back(std::move(lead.block));
+	auto cursor{lead.cursor()};
+	auto linebreaks{lead.linebreaks()};
+	run.blocks.emplace_back(std::move(lead.block()));
 
-	if (lead.complete && cursor < Text.size())
+	if (lead.complete() && cursor < Text.size())
 	{
 		read_ahead(Text, Setup, cursor, linebreaks, run);
 	}

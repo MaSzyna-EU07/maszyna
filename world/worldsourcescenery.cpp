@@ -67,8 +67,7 @@ template <typename Number_> bool streamRead(std::string_view const word, Number_
 		return true;
 	}
 	auto const lower{Lowered(word)};
-	auto const letters{(word.front() >= 'a' && word.front() <= 'z') || (word.front() >= 'A' && word.front() <= 'Z')};
-	if (error != std::errc::invalid_argument || false == wordsAsZero || lower.starts_with("inf") || lower.starts_with("nan") || (word != "-" && false == letters))
+	if (auto const letters{(word.front() >= 'a' && word.front() <= 'z') || (word.front() >= 'A' && word.front() <= 'Z')}; error != std::errc::invalid_argument || false == wordsAsZero || lower.starts_with("inf") || lower.starts_with("nan") || (word != "-" && false == letters))
 		return false;
 	value = Number_{};
 	return true;
@@ -166,7 +165,7 @@ std::string vertexNumbers(Cursor &cursor, Value &into, std::size_t const count) 
 		if (auto failure{cursor.Number(value)}; false == failure.empty())
 			return failure;
 		if (auto *made{std::get_if<world_source_record::TextTemplate>(&value)}; made != nullptr)
-			into.numberSlots.push_back({into.numbers.size(), std::move(*made)});
+			into.numberSlots.emplace_back(into.numbers.size(), std::move(*made));
 		into.numbers.push_back(std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 	}
 	return {};
@@ -523,8 +522,7 @@ std::string readSound(std::vector<std::string> const &words, Record &record, std
 	Cursor cursor{words, 5};
 	if (auto failure{numbers(cursor, record.values, 3)}; false == failure.empty())
 		return failure;
-	auto const file{Lowered(words[8])};
-	if (file == "[" || file == "{" || file == "endsound")
+	if (auto const file{Lowered(words[8])}; file == "[" || file == "{" || file == "endsound")
 		return "a random set of sound files, a block of a sound or no file";
 	record.values.push_back(TextValue(words[8]));
 	// what is between the file and endsound the game passes over (skip_until()); a word which may stand for a parameter stays
@@ -688,7 +686,7 @@ std::string readList(std::vector<std::string> const &words, Record &record, std:
 }
 
 std::vector<std::string> listWords(Record const &record, std::string_view const keyword, std::string_view const end) {
-	std::vector<std::string> words{std::string{keyword}};
+	std::vector words{std::string{keyword}};
 	for (auto const &value : record.values) {
 		for (auto const &item : value.items)
 			words.push_back(world_source_record::Word(item));
@@ -731,7 +729,7 @@ std::string readPlacement(std::vector<std::string> const &words, Record &record,
 }
 
 std::vector<std::string> placementWords(Record const &record) {
-	std::vector<std::string> words{std::string{placement_forms[record.form].name}};
+	std::vector words{std::string{placement_forms[record.form].name}};
 	for (auto const &value : record.values)
 		words.push_back(wordOf(value));
 	return words;
@@ -785,8 +783,7 @@ std::string soundCanonical(Record const &, std::size_t const place, std::string_
 // game takes for end whatever it is
 std::string launcherCanonical(Record const &record, std::size_t const place, std::string_view const word) {
 	auto const &values{record.values};
-	auto const closing{12 + (values[10].present ? 1 : 0) + (values[11].present ? 5 : 0)};
-	if (place == closing && std::get<std::int64_t>(values[12].items.front()) == 0)
+	if (auto const closing{12 + (values[10].present ? 1 : 0) + (values[11].present ? 5 : 0)}; place == closing && std::get<std::int64_t>(values[12].items.front()) == 0)
 		return "end";
 	return place == 8 || place == 10 ? readAs<double>(word) : placeCanonical(place, word);
 }
