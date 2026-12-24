@@ -92,6 +92,7 @@ node -1 0 hu_10 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
 0.0 0.0 0.0
 -3000.0 65.00 500.0 0.0
 0
+{{hu_10_event}}
 endtrack
 node -1 0 hu_11 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
@@ -205,6 +206,7 @@ node -1 0 hu_24 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
 0.0 0.0 0.0
 -3000.0 79.00 1900.0 0.0
 0
+{{hu_24_event}}
 endtrack
 node -1 0 hu_25 track normal 100.0 1.435 0.15 25.0 20 0 flat vis
  rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
@@ -487,6 +489,7 @@ node -1 0 hu_sem1_launcher eventlauncher 0 0 0 -1 none 1042 hu_sem1_go end
 node -1 0 hu_sem2_mem memcell -2997.3 91.00 2300.0 SetVelocity 0.0 0.0 none endmemcell
 event hu_sem2_info getvalues 5.0 hu_sem2_mem endevent
 
-trainset {{timetable}} hu_05 0.0 0.1
+trainset {{timetable}} {{start}}
 {{consist}}
 endtrainset
+{{banker}}

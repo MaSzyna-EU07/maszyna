@@ -515,6 +515,7 @@ bool TController::putOrderCommand( std::string_view const newCommand, double con
         }
         OrderNext( DriverOrder::bank );
         OrderCheck(); // jeśli jazda pociągowa teraz, to wykonać niezbędne operacje
+        CheckVehicles(); // in a train another driver leads the engine is prepared as a bank engine already
 
         return true;
     }

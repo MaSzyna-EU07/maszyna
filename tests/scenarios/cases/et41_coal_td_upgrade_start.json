@@ -5,6 +5,10 @@
   "fragment": "td_upgrade_signal_start.scn",
   "timetable": "td_freight_downgrade.txt",
   "vars": {
+    "start": "hu_05 0.0 0.1",
+    "hu_10_event": "",
+    "hu_24_event": "",
+    "banker": "",
     "consist": [
       "node -1 0 {{vehicle}} dynamic pkp\\et41_v2 41-045-a 203e-a 0 headdriver 55 0 enddynamic",
       "node -1 0 {{vehicle}}_b dynamic pkp\\et41_v2 41-045-b 203e-b 0 nobody 3 0 enddynamic",
