@@ -29,8 +29,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcesignal.h"
 #include "world/worldsourcetracks.h"
-#include "world/worldsourcecatenary.h"
 #include "world/worldsourcescenery.h"
+#include "world/worldsourcecatenary.h"
 
 namespace world_source_record {
 
@@ -253,6 +253,10 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 	}};
 	if (anyHolds("\r\n"))
 		return "a word left out of its record, or read as another, holds a line end, which would end the comment that names it";
+	// a parameter of a template (an .inc read with its parameters) is read only once the include puts its value in
+	auto const parameter{[](std::string_view const word) { return lowered(word).find("(p") != std::string::npos; }};
+	if (std::ranges::any_of(passed, parameter) || std::ranges::any_of(replaced, parameter, &std::pair<std::string, std::string>::first))
+		return "a word left out of its record, or read as another, is a parameter of a template, which the game reads as the include puts it in";
 	auto const ends{[](std::string_view const word) { return word.find("*/") != std::string_view::npos; }};
 	if (linesKept && (std::ranges::any_of(passed, ends) || std::ranges::any_of(replaced, ends, &std::pair<std::string, std::string>::first)))
 		return "a word left out of its record, or read as another, holds */, which would end the comment of its line that names it";
@@ -272,14 +276,14 @@ std::string noteWords(std::vector<std::string> const &passed, std::vector<std::p
 	return {};
 }
 
-// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
-// between them; of a type laying out its statements, as it lays them out
 // a word with ';' in it and nothing else the parser splits or reads otherwise (white space, a quote, a comment)
 bool splitAtSemicolonOnly(std::string_view const word) {
 	return word.find(';') != std::string_view::npos && word.find_first_of(" \t\r\n\"") == std::string_view::npos && word.find("//") == std::string_view::npos
 	       && word.find("/*") == std::string_view::npos;
 }
 
+// the words of the record, as its statement has them, with the line ends given (each the place of the word it follows) or one space
+// between them; of a type laying out its statements, as it lays them out
 std::string statementWords(Record const &record, std::span<std::uint32_t const> const lineEnds = {}) {
 	auto const *type{FindType(record.type)};
 	if (type != nullptr && type->LaidOut != nullptr)
@@ -1141,7 +1145,7 @@ std::vector<std::string> canonicalWords(Type const &type, Record const &record, 
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 32> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 35> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1154,6 +1158,9 @@ std::span<Type const *const> Types() {
 	                                                &LauncherType(),
 	                                                &IsolatedType(),
 	                                                &TerrainType(),
+	                                                &AreaType(),
+	                                                &HeightmapTerrainType(),
+	                                                &ConditionType(),
 	                                                &PlacementType(),
 	                                                &ConfigType(),
 	                                                &AtmoType(),
@@ -1170,9 +1177,9 @@ std::span<Type const *const> Types() {
 	                                                &VehicleType(),
 	                                                &IncludeType(),
 	                                                &world_source_catenary::CatenaryType(),
-                                                &world_source_catenary::CatenarySkinType(),
-                                                &world_source_catenary::CatenaryFileType(),
-                                                &world_source_signal::SignalType()};
+	                                                &world_source_catenary::CatenarySkinType(),
+	                                                &world_source_catenary::CatenaryFileType(),
+	                                                &world_source_signal::SignalType()};
 	return types;
 }
 

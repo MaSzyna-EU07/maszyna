@@ -89,11 +89,14 @@ private:
 		std::string folder;
 		world_source::package package;
 	};
-	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there)
+	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there). whole: the folder
+	// of a package written whole into the newest version, whose every file the snapshot holds, a file it doesn't hold being one the
+	// write made
 	struct Snapshot {
 		std::size_t place{0};
 		world_source::package package;
 		std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> files;
+		std::filesystem::path whole{};
 	};
 	// the place in m_packages of the package which holds the file, by its name relative to the folder of the sceneries; none
 	std::size_t holder(std::string_view name) const;

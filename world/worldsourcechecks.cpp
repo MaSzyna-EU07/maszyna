@@ -421,6 +421,27 @@ bool readTerrain(cParser &parser) {
 	return skipUntil(parser, "endterrain") && ended(parser);
 }
 
+bool readArea(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endarea") && ended(parser);
+}
+
+// a condition of the old builds: the loader reads each of its words as an unknown one, up to endcond
+bool readCondition(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endcond") && ended(parser);
+}
+
+// as state_serializer::deserialize_heightmapterrain() reads it: the words in their case up to the end word as written
+bool readHeightmap(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(false)}; false == token.empty(); token = parser.getToken<std::string>(false)) {
+		if (token == "endheightmap_terrain")
+			return ended(parser);
+	}
+	return false;
+}
+
 // origin, rotate and scale with their three numbers as state_serializer::deserialize_origin(), _rotate() and _scale() read them, and
 // the words of the ends and the groups alone
 bool readPlacement(cParser &parser) {
@@ -438,15 +459,6 @@ bool readPlacement(cParser &parser) {
 		parser >> values.x >> values.y >> values.z;
 	}
 	return ended(parser);
-}
-
-// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
-bool readSignal(cParser &parser) {
-	QuietLog const quiet;
-	if (false == readNodeHeader(parser, "signal"))
-		return false;
-	world_source_signal::PlacedSignal signal;
-	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
 }
 
 // an entry of the catenary as state_serializer::deserialize_node() reads its header and catenary_scene_node() its words, to its end word
@@ -488,6 +500,15 @@ bool readCatenaryFile(cParser &parser) {
 	return false;
 }
 
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
+}
+
 } // namespace
 
 void Register() {
@@ -519,6 +540,9 @@ void Register() {
 	world_source_record::SetChecker(world_source_scenery::launcher_tag, &readLauncher);
 	world_source_record::SetChecker(world_source_scenery::isolated_tag, &readIsolated);
 	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
+	world_source_record::SetChecker(world_source_scenery::area_tag, &readArea);
+	world_source_record::SetChecker(world_source_scenery::heightmap_tag, &readHeightmap);
+	world_source_record::SetChecker(world_source_scenery::condition_tag, &readCondition);
 	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
 	world_source_record::SetChecker(world_source_catenary::catenary_tag, &readCatenary);
 	world_source_record::SetChecker(world_source_catenary::catenary_skin_tag, &readCatenarySkin);
