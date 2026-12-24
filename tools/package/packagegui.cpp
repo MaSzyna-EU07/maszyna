@@ -106,6 +106,8 @@ std::string Window::pendingView() const {
 		return "the record in the form isn't applied";
 	if (m_view == prefabs && m_prefabView.Pending())
 		return "the values of the instance aren't applied";
+	if (m_view == prefabs && m_prefabView.DefinitionPending())
+		return "the definition edited is neither saved as a new one nor reverted";
 	return {};
 }
 
