@@ -1015,8 +1015,8 @@ What follows from it:
 
 - **Deterministic, in small files.** The same content gives the same bytes, and a package is split into small files by region and
   by layer, so an edit changes few files and an SVN commit stays small.
-- **Binary files in the SVN** are accepted as they are (decided 19.12.2026). A text dump of a package for `svn diff` may come
-  later as an optional tool; it isn't a step of the plan.
+- **Binary files in the SVN** are accepted as they are (decided 19.12.2026). Their text for `svn diff` and a person who opens one
+  is shown by `eu07-package` (section 13, "The tool eu07-package").
 - **Migration once.** A converter migrates every scenery of pctga to packages, and a migrated scenery has to load to the same scene:
   the physics log bit for bit, as the round trip of section 13 is checked. The SVN commit of the migration is the user's
   step.
@@ -1639,7 +1639,7 @@ file beside the packages: `scenery/source/files/<file>.eu07`, the file named as 
 are, line ends included. One stored file stands for the file for every scenario which reads it, so the templates many sceneries use
 are kept once. With the same switches the parser reads a file of the scenery that isn't on the disk from its stored file
 (`cParser::ReadStoredFiles()`); a file that is there wins, as it may have been edited since. So a scenery loads with nothing of its
-text but the scenario file, which stays text (step 3).
+text but the scenario file, and that is stored as well since 22.12.2026 (the stored scenario, below).
 
 - **Which files.** The split notes, for each include of the tape, whether its file is copied into a package (its statements held) or
   read as a file: a template, a file given parameters or opened by another template, an include inside a statement, the include of
@@ -1800,6 +1800,52 @@ the files of the maps the packages hold, the templates and the stored files of t
 the packages with the physics logs and the black box of a 30 s test run the same as from the files. The stored file of a template
 stays beside its definition (the compile writes every file read as a file), for the uses of it that stay text.
 
+**The stored scenario** (22.12.2026). With the maps in the packages and the files read as files stored, the scenario file is the
+last text a scenery needs. With `world.source` and `world.binary.standalone` the compiler stores it too, so that the scenario loads
+with no text at all and the SVN needn't hold its text (stage E3, the target of section 10): `scenery/source/files/<scenario>.eu07`
+(`source/files/td.scn.eu07`), a file of the binary form of the kind `ESSC` (`world_source::StoreScenario()`): the name of the
+scenario, then its parts one after another, each a byte of its kind and a text: a text of the scenario as it is (its line ends `\n`),
+or the folder of a package relative to the folder of the sceneries, which stands where the scenario has the text that package stands
+for. The places are those of the texts of the packages the compile wrote or took over, found in the scenario, the earlier and the
+longer first; so the text of a map is in its package only, and what the scenario has itself (its marks, `config`, `atmo`, `time`,
+the trainsets, `FirstInit`, its own tracks, signals, events and cells, the include directives of the templates) is in the stored
+scenario, packed as the packages are.
+
+- **Read** as a stored file is (`world_source::ReadStoredFile()`): the parts joined, each package giving the text it stands for, so
+  the parser gets the text of the scenario file with its line ends `\n` and its lines where they were, and the packages stand for it
+  as they did. A package of it that is gone, or broken, leaves the scenario unread, with the reason in the log.
+- **Loaded** when the scenario file isn't there and its stored scenario is: then the scenario is read from the world source,
+  whatever `world.source` says, the packages whose map files aren't there as their source (as with `world.binary.standalone`) and the
+  other files that aren't there from their stored files, without a line in the log for each of them. A scenario file that is there
+  wins, as the stored files do, so nothing changes for the sceneries as they are; such a scenario is new, and a release before this
+  one doesn't read it.
+- **The built-in launcher** lists such a scenario (`launcher/scenery_scanner.cpp`, `world_source::StoredOnlyScenarios()`: of
+  `source/files/*.scn.eu07` those whose scenario isn't there) with its trainsets and marks read from that text, and starts it as any other; its choice of a trainset goes by the
+  line of the scenario (`trainset_overrides`), and the lines are those of the file.
+- **A starter** which writes a copy of the scenario with its choices (StarterNG: `$<scenario>`, the trainsets, the weather and the
+  time rewritten) gets the text from `eu07 -scenario-text <scenery folder> <scenario> <file>`, which writes the text of the scenario
+  file, or of its stored scenario where the file isn't there (`world_source::ScenarioText()`), and then writes its copy from it as it
+  does now. StarterNG lists a scenario whose `.scn` isn't there and whose stored scenario is, and reads it from that text. The copy is a text
+  scenario file, read as one; where the scenario it was made of is stored only, the copy is read from the world source as that
+  scenario is, so the packages stand for its includes and the files that aren't there are read from their stored files. The index
+  of the scenario still gives a starter the trainsets and the statements it shows without that text. A scenario that can't be read
+  leaves the target file as it was.
+- **The editor** opens such a scenario as one whose maps the packages hold (`world_source_editor::MapStore`), and the scenario as
+  the text of its stored scenario (`MapStore::OpenScenario()`). A save writes what was edited in the maps into their packages and
+  what was edited in the scenario itself (its trainsets, `config`, its own nodes, the directives of its templates) into its stored
+  scenario, with the packages it had (`world_source::StoredScenarioRuns()`), and makes its index anew of the new text, the earlier
+  index giving the files it can't read; all of it or nothing, as the packages are written (a save that fails puts back the bytes it
+  replaced), and nothing is compiled after it, as the scenario loads from what was saved. A save is refused, before anything is
+  written, when the scenario file is there again or the stored scenario isn't the text the editor read; the first save of a session
+  copies the stored scenario to `<stored scenario>.bak` first. File / Repository tracks the stored scenario and its index, with the
+  packages its text names. "Export to .scn" writes the text of the stored scenario as the scenario file.
+- **The place** of such a scenario (`//$g`: `georeference::MainFileGeoreference()`, the place of the live weather, and the editor's
+  own, which places the orthophoto and the terrain model) is read from the text of its stored scenario, as from its file
+  (`georeference::SceneryStream()`).
+- **Compiled anew** only from its text: a load of a stored scenario only reads its packages, so with `--build-caches` it writes
+  nothing and says to export the scenario first. The converter's prune of the stored files (`world_source_editor::UnreadStoredFiles()`)
+  never counts a stored scenario as unread, since no index lists the scenario among the files read.
+
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
 include: it lists their trainsets, the player starts from one, and the copy written for the start carries the file. Those files
@@ -1814,30 +1860,453 @@ includes as missing. The compile that writes the packages (`write_world_source()
 | `version` | the version of the format, 1. A reader refuses a newer one and passes over the keys it doesn't know; a later field of a line goes at its end |
 | `scenario` | the scenario file, relative to the folder of the sceneries |
 | `mark` | each line of the scenario file starting with `//$` (`//$i`, `//$n`, `//$d`, `//$l`, `//$f`, `//$o`, `//$a`, ...): its number and the text after `//$`, as written |
-| `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces |
+| `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces. Only in the text a starter gets, put back from the scenario file (see below) |
 | `held` | each file the packages of the maps of the scenario hold (their `file` lines), relative to the folder of the sceneries: a starter takes these as there |
 | `storedfiles` | with `world.binary.standalone`: the number of the `stored` lines after it. An index without it was written before they were listed |
 | `stored` | each file the scenario and its packages read from their stored files when they aren't there, relative to the folder of the sceneries (the stored files above) |
 | `trainset` | the file it is written in, its first and last line there, its name and track in lower case, offset, speed and `reversed` (0 or 1) |
 | `description` | the `//$o` of the trainset before it |
 | `vehicle` | a vehicle of the trainset before it: name, folder, skin, `.mmd`, offset, driver, couplings, the parameters after them (`3.<parameters>`), load count and load type |
-| `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end |
+| `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end. Only in the text a starter gets, put back from the file (see below) |
+
+These are the keys of the text form, which `eu07 -scenario-index` writes for a starter and which the index was written in before
+step 5 (see "The statements of a scenario" below); the file itself is of the binary form now, and holds fields only: no `statement`
+and no `text`. `eu07 -scenario-index` puts those back (`scenario_index::StarterText()`) from the scenario file and from the files of
+the trainsets, each from the disk or, where it isn't there, from its stored file or stored scenario, which hold them as records
+(`scenario_index::SceneryFiles()`, `world_source::ScenarioText()`); a file it can't read gets no `text`. A reader of the text form
+passes over the two keys, and eu07-package shows and edits the fields without them, an index of the text form written before
+included. An index of the text form loses its `statement` and `text` lines when it is written again, in the binary form; that is
+safe only because each file they came from is on the disk or stored, where `eu07 -scenario-index` reads it back.
 
 The trainsets are those of the scenario file, then those of each `text` file in the order of the includes, read as the built-in
 launcher reads a scenario file: `scenario_index::ReadText()`, which `launcher/scenery_scanner.cpp` now reads with too, so the two
 can't differ. A float is written in the shortest form that reads back as the same float. A file included again is listed once.
-When the index is written again and a file it keeps can't be read (its map gone, stage E3), its text is taken from the index
-written before. A scenario whose name starts with `$` (a copy written by a starter for one start) gets none. The game doesn't read
+The files are read from the disk, or from their stored files where they aren't there. When the index is written again and a file
+can't be read either way, its trainsets are taken from the index written before. A scenario whose name starts with `$` (a copy written by a starter for one start) gets none. The game doesn't read
 the index, and the built-in launcher lists what it listed: it reads only the scenario file. StarterNG reads the index where there
 is one: a file the scenario includes that isn't there is read from its `text`, and an include of a file the index holds isn't
-reported as missing; a file that is there wins, as it may have been edited since. The text kept of these files is small (72
+reported as missing; a file that is there wins, as it may have been edited since. The text of these files is small (72
 scenarios of pctga include such files, of 0.5 to 59 KB). Step 3, which puts the scenario file into the package, adds what is left
 of it to the index with a new version.
 
 Check: unit tests (`test_scenario_index.cpp`) on a scenario with a trainset of its own and a file of consists included twice, with
 both kinds of line ends, a loose vehicle and vehicles with a load and parameters: the index lists exactly what `scenery_scanner`
-reads of the scenario file and of the file of consists, read back from its text it is the same, a file gone keeps its text from
-the index before, and a newer version is refused.
+reads of the scenario file and of the file of consists, read back from its text it is the same, the text a starter gets holds the
+statements and the file of consists as written, a file gone keeps its trainsets from the index before, and a newer version is
+refused.
+
+**Records** (version 7 of the package, 22.12.2026). The target of E3 is a world format with no text in it: every statement the game
+reads is kept as typed fields, not as the words of its statement. A package of version 6 still holds most of a run as text, and
+only the uses of the templates as instance records. Version 7 adds the records: a statement of a type of records is kept in a
+region file as the fields of its form, which the schema of its type describes. The first two types are the events and the memory
+cells; the others follow in the order of the table below, each as its own pull request on the same framework. The compiler writes
+records where it writes the instance records (`world.binary.standalone`); they are read where the packages are, with `world.source`
+and `world.binary.standalone`, and with `world.source.read` (on by default); with `world.source` and `world.binary.standalone` off
+nothing is written differently, and a package with no statement of a type of records is of version 6 or 5, byte for byte as before.
+A save of the editor into a package of version 7 keeps its records whatever the settings say: `world.binary.standalone` only
+decides whether a compile makes binary files where there were none. With `world.binary.standalone` on, an editor save into a
+package of version 5 or 6 that holds events or cells raises it to version 7, which the builds of `staging` before the records
+refuse, also where the files of the map are gone. A writer which has to leave the newest version asks for it with
+`world_source::package::newest`: every region file is then of version 7, those of an older version which it didn't ask for
+included, and a statement which can't be a record stays a piece of text. `world/worldsourcerecord.h`,
+the events and the cells in `world/worldsourceevents.h`.
+
+- **The schema.** A type of records (`world_source_record::Type`) has a tag (a fourcc: `EVNT`, `MEMC`), the version of its layout,
+  its name, the statements it takes (a keyword, or the type of a node) and its forms: the kinds of its statements with fields of
+  their own (an `updatevalues`, an `animation rotate`). A field (`world_source_record::Field`) says its name, its kind (a text, a
+  name of another object, a real number, an integer, a flag, a choice of words, a group of fields), whether it is a list or
+  optional, its unit, what a name refers to (an event, a memory cell, a track, a model), the words of a choice, the range the
+  editors keep a number in, a help line, and whether it may hold a parameter of a prefab. A list of vertices (the kind `vertices`,
+  of the triangles and the lines) is a list of points, each the numbers of the fields of its group (`x y z nx ny nz u v`), which a
+  record keeps one after another (`Value::numbers`) rather than as a value each, so that a large terrain file doesn't take a value
+  of the size of a text for each of its millions of numbers. The writer, the reader, the check
+  (`Check()`), the list of references (`References()`) and the field editors all go by the schema. A type gives three functions:
+  `Read` makes the fields of the words of a statement, `Words` gives the words of the statement of a record, and `Canonical`, where
+  the game reads two spellings the same, gives the one the check compares.
+- **Exact means read the same by the game.** A record is made only where the game's own parser reads its statement, made again
+  from the fields, to the same words as the statement written. The parser is the loader's own (`world/worldsourcechecks.cpp`:
+  `make_event()` and `basic_event::deserialize()` for an event; `ReadMemCellWords()` for a cell, which `TMemCell::Load()` reads it with), set as the checker of the type by the
+  game and by eu07-package. Both statements are read with the tape on, and their tokens have to be the same: the same text, or a
+  number that the game reads to the same value as `double`, `float`, `long long` and `int`, or a word `Canonical` makes the same
+  (the targets of an event split by `|` or `,`, a flag written `true`, `yes` or `1`). Both have to end where the statement ends. So
+  the bytes of the text aren't kept: a number is written in its shortest form that reads to the same bits (`0.50` as `0.5`), one
+  space goes between the words, and a word that needs quotes gets them. A number the game reads otherwise as an `int` than as a
+  `double` (`1e3`: 1 and 1000) has no such form, and its statement stays text. A real number past the range of the doubles or
+  denormal (`1e999`, `1e-320`), which the libraries of C++ read apart, makes no record on any system. A statement which doesn't pass stays
+  text, with its reason in the census.
+- **What a record keeps, and what it leaves out.** The comments and the editor's marks (`//$`) ahead of a statement are its lead, a
+  text field of the record, given back ahead of its statement. A comment between the words of a statement goes into the lead,
+  each on a line of its own, after the comments ahead of it; so does a comment glued to a word (`40// speed limit`), which the
+  parser counts as a part of the word's token. A word the game reads to no effect (a word the loop of an event doesn't know, the
+  extra words of a `copyvalues`, a pair of `else` in a `multiple`) is left out of the fields, as the game reads the same object
+  without it. It isn't lost: it is written into the lead as a comment (`// words of the statement which the game reads to no
+  effect, left out of its record: porpbaility 0.9`), counted in the census and logged with the statement and its file, since the
+  game's own message about it ("Bad event: ... has an unknown word") goes away once the scenery is read from its packages. The layer of a
+  record is that of its run, as for the text.
+- **Parameters of prefabs.** A value of a field the schema lets hold one may be a parameter (`(pN)` in a template), or a text put
+  together of words and parameters, which is how the templates write the names of their objects (`ev_(p1)_a`). A choice and a
+  flag hold none for now, as their words can't be written as a slot yet; a template with a parameter there stays text, with its
+  reason. pctga has 30 632
+  events with `(p` in them, all in templates. The definitions of the prefabs still keep the text of the templates (version 6); the
+  slots are there for when the definitions become lists of records (the type list below, step 6).
+- **The layout.** In a region file of version 7 a run is its number, its file of the map and its pieces, as in version 6; a piece
+  of the kind 2 is a record:
+
+  | Field | Type |
+  | --- | --- |
+  | type | uint32, the tag of the type |
+  | layout | uint32, the version of the layout of the type |
+  | form | uint32, the index of the form |
+  | lead | text |
+  | values | text: the values of the fields of the form, in their order |
+
+  A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
+  or a name as a text, a real number as a compact decimal (below), an integer or a choice as uint64, a flag as uint8), 1 a
+  parameter (uint32), 2 a text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its
+  fields. A list of vertices is a uint32 count of its points, then their numbers as compact decimals, then the parameters of a prefab
+  in place of some of them (`Value::numberSlots`): a varint count, a byte of 0 for a list without them, then of each the index of the
+  number (varint) and a uint8, 1 and the parameter (varint) or 2 and a text of parts (a varint count, each a uint8, 0 and a text or 1
+  and a varint parameter); the number there is 0. A slot stands only at a component whose field takes one, in the order of the
+  numbers (`Check()`), and `Statement()` writes it `(pN)` or as its text (`-(p7)`). A real or an integer field which takes a slot
+  may hold a text of parts too: a template writes `-(p6)` for a coordinate, and the parser puts the value in as text (`--0.5` for
+  -0.5, which it reads as 0), so the number is read from the text once it is put together. As the definitions of the prefabs are
+  read into records, a parameter stands as a sentinel, `-9876` and its number in five digits (`SentinelWord()`, `SlotOfWord()`), a
+  number no template has, which the readers read as a number and inside a word alike. A compact decimal is the digits of its shortest form (`std::to_chars()`) as a whole number,
+  twice that plus 1 if it is negative, and its exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3), both as varints (7 bits a byte, the
+  lowest first, the high bit set where another byte follows): `-9073.36` is the digits 907336 and the exponent -2, 4 bytes, and
+  reads back to the same bits, `-0` included. All little-endian, the
+  numbers by their bits, so the same record gives the same bytes on any machine; a unit test pins the hash of a region file of
+  version 7. The package file of a package with records is of version 7, with the fields of version 5.
+- **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
+  the editor of #1027, the editor's patch and "Export to `.scn`" work on it as on the text. A record of a type this build doesn't
+  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package; so is a record whose values
+  no writer of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a
+  condition without the value its test needs), from a file of another tool or a faulty one. Where the files of the map are still
+  on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
+  text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
+  written whole more often. The statements of models, triangles, lines, sounds, launchers and the placement are made again of their
+  records as well, so this happens more often with them too. That is safe, only slower. A build which reads up to
+  version 6 refuses the files of version 7 as newer than it reads. A build of `staging` from before the statements of a scenario
+  (below) already reads version 7, so it doesn't refuse their files as newer, but as broken: a file with a part or a record it
+  doesn't know with `its fields are broken`, a stored scenario whose package it can't read with `its package "..." can't be read`. The objects built directly of the fields, without the parser,
+  come later; the records are made so that the game reads the same objects either way.
+- **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
+  records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), the comments
+  moved into the leads, the words left out and the words the game reads as others; then a line for each statement kept as text,
+  each word left out and each word read as another, with the statement's name and its file (the stored files under `the records of
+  the stored files`). That list is the open work of the table below.
+- **eu07-package** reads a package of version 7, shows its runs with the statements of their records, and edits the records in a
+  form made of their schemas ("The tool eu07-package", the records), saving the edited regions with their records again.
+
+**The statements of a scenario** (steps 4, 5 and 8, `world/worldsourcescenario.h`). The statements a scenario has itself become
+records of these types, each made only where the game reads its statement made again as the one written
+(`world/worldsourcechecks.cpp` reads each as `simulation/simulationstateserializer.cpp` does):
+
+| Type | Tag | Fields |
+| --- | --- | --- |
+| `config` | `CONF` | the settings, a list of groups: the key (a word starting with a letter other than `true`, `false`, `yes`, `no`) and its values as written |
+| `atmo` | `ATMO` | the colour of old (3), the start and the end of the fog in m, the colour of the fog (3), the overcast (optional); the words after it, which the game reads past, are left out |
+| `time` | `TIME` | the hour and the minute (`08:05` and `8:05` read the same, the record writes `8:05`), the sunrise and the sunset of old as written |
+| `sky` | `SKYM` | the model; the words after it are left out |
+| `FirstInit` | `FINI` | none |
+| `endtrainset` with no trainset of its own ahead of it (`calkowo_v2/v2_dekoracje.scm`) | `ENDT` | none |
+| `lua` | `LUAS` | the file of the script |
+| `camera` | `CAMR` | the place in m, the pitch, heading and roll in degrees, the number (optional; the keys of the cameras use -1 to 9) |
+| `light`, `description`, `test` | `LGHT`, `DESC`, `TEST` | the words, which the game reads past |
+| `include` | `INCL` | the file and the parameters of a template, `(p1)` on; a directive which doesn't end with `end` as written, or names a list of files (`[...]`), stays text, but for the last one of a file which the end of the file ends (`baltyk_km.scn`): the parser reads its parameters to the end of the file as to `end` (`cParser::readParameters()`), so it is a record written with `end` |
+| vehicle (`node dynamic` alone) | `DYNC` | the ranges, the name, the folder, the skin, the `.mmd`, the track, the offset in m, the driver, the speed in km/h, the load count, the load type (optional), the destination (optional) |
+| `trainset` | `TRNS` | the name, the track, the offset in m, the speed in km/h, whether it is `reversed`, its vehicles (a list of groups: what is ahead of the vehicle as written, the ranges, the name, the folder, the skin, the `.mmd`, the offset, the driver, the couplings, the parameters after them, the load count, the load type, the destination), the assignment (optional: the language and the text) and what is ahead of `endtrainset` |
+
+No field of these types has a hard range: the loader reads the values as they are, so a value past the usual one is a record too, and
+the usual ranges are in the help of the fields. The scan takes an `endtrainset` alone as a statement and reads past a word no statement
+of the loader begins with (a mark written `/$n`), as the loader does, rather than leaving the rest of the file text. Where such words
+are alone on their line (`/$n Bałtyk`, the first line of `baltyk_euro2012.scn`), the stored scenario and the stored files keep them as
+a comment, `// ` put ahead of the first (`world_source_record::RecordPieces()`): the loader passes over them with an error in the log
+each, and over the comment without one. Where a statement shares their line, they stay text, so that it is read.
+
+A trainset keeps its lines: the marks of the starters (`//$o`), the vehicles commented out and the line ends between its vehicles
+are in what is ahead of each vehicle, given back as written (the fields kept as written, `Field::verbatim`, are only these: `lead`
+of a vehicle, `reversed lead`, `assignment lead` and `end lead` of a trainset; each holds nothing but white space, comments and the
+editor's marks, and the check refuses one holding a word the parser reads, as every value the game reads is a typed field of its
+own), so a starter and the built-in launcher read its lines and its
+description from the text made of the record as from the file. A vehicle added in an editor gets what is ahead of the one before
+it. Of the other types, a statement over several lines keeps its line ends (the places of the words after which a line ends, kept
+in the stored scenario beside the record), so the line of each statement after it is where it was; a comment on a line of the words
+of such a statement keeps it text, as there is no line end to move it to.
+
+- **What text a stored scenario can still hold.** Every statement of the scenario file is of a type of records, but the text between
+  the records stays a part of the kind 0 where it isn't the lead of the record after it: the comments and white space after the last
+  record, which hold no word the game reads. Words the game reads are left only in these cases, which `eu07-package census` counts:
+  a statement of a type of another step that isn't a record yet (the tracks, models and the rest of the steps 2 and 3, written in the
+  scenario file itself), a statement whose record isn't made (the census gives the reason: a value the game reads otherwise, an include
+  inside it, a comment on a line of its words), the words the loader passes over that share their line with a statement, and the rest
+  of a file after what the scan doesn't know (`cond ... endcond` of `ruch2011.ctr`, which step 1 is to take).
+- **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
+  region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
+  between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
+  before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
+  scenario of version 5 raises it to 7, which the builds named above then refuse.
+- **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
+  include directives that are records and the comments and white space between them, and the records give it back byte for byte
+  (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
+  records after them: a uint32 count, then each record. Otherwise the text stays where it was.
+- **The index of a scenario** is a file of the binary form of the kind `ESIX` (`scenario_index::Bytes()`), with a version of its
+  layout of its own (1): the scenario, the marks (line and text: the `//$` lines, marks of the editor and the starters), the held
+  files, whether the stored files are listed and which, and the trainsets with their vehicles; each list with a uint32 count ahead,
+  the numbers of the launcher as float32. It holds no statement and no text of a file: the stored scenario and the stored files
+  hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
+  (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
+  asks for it only when an include of a scenery isn't there, so the C# needs neither zstd nor a second reader of the layout.
+- **eu07-package** opens an index of either form, shows and edits its text form and writes it in the binary form.
+- **The check of the text left.** `eu07-package census <folder>` reads each file of the sceneries of the folder and its folders that
+  holds statements (`.scn`, `.scm`, `.ctr`, `.inc`, `.txtf`) into its pieces as its stored file is made, and writes for each kind the
+  files, the records, the words the parser reads in the pieces of text, the files whose lines differ, and the statements those words
+  are in, the commonest first; its exit code is 0 only where no word is left. Run over the `scenery` folder of pctga, it is the
+  measure of the target of E3: all of it binary records, no word left as text.
+
+**The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
+and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
+and the `.txt` timetables stay text. The `.key` files are a local cache, not a part of the data.
+
+| Step | Types | Where the text is now | Owner |
+| --- | --- | --- | --- |
+| 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
+| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files; the profiles in `models/tory` | feat/world-source-track-records |
+| 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`); the `.txtf` terrain files as records | the region files; the stored files (`ESFL`) of the `.txtf` | group (b), feat/world-source-geometry-records |
+| 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
+| 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
+| 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
+| 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
+| 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
+| - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
+
+**The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
+of files of their own:
+
+- **A track** (`TRCK`, `node ... track ... endtrack`): a form for each kind (`normal`, `switch`, `turn`, `table`, `road`, `cross`,
+  `river`, `tributary`), with the head of the node (the ranges and the name), the length, width, friction, the distance of its
+  sound, the quality and the damage, the environment (a choice), the textures and the bed as an optional group (`vis`; absent for
+  `unvis`), one path (two of a switch, a crossing and a tributary) as a group of its 15 numbers, and its attributes in their order:
+  a list of groups, each a choice of 33 keywords (`velocity`, `event0` ... `eventall2`, `isolated`, `railprofile`, `trackbed`,
+  `blades`, `sleepermodel`, `pieces1` ... and the rest TTrack::Load() reads) with the values that keyword takes, a name refers to an
+  event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
+  as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
+  `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
+  before (the words split without `;` are tried only where those split at it aren't the game's). A number the game reads through a
+  stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
+- **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
+  resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
+  height, the length of the segments, the wires, the offset of the wire, visible, and the entries after it in their order
+  (`parallel`, `type`, `rope2`, `tension`, `spread`, `pull`, `noy`, `gap`) as a list of groups.
+- **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
+  the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
+  left out.
+- **Templates of tracks, spans and power sources.** As a definition of a prefab is read into records, the sentinel of a parameter
+  (`SlotOfWord()`) is a slot of a track, a span or a power source wherever their field takes one: a name, a texture, a real or an
+  integer, and a number of a path written as a text of parts (`-(p4)`). Where the record holds a choice or a flag (the environment,
+  `vis` of a track, visible of a span, the end of `rope2`, the mode of a power source), or among the words the game passes over, the
+  statement stays text with the reason. Of the templates of pctga with parameters, 10 tracks (none holding a parameter itself)
+  and 5 power sources become records, and no span is in them.
+- **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
+  `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
+  `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
+  struct, and then build the object of it as before; the checkers of the types are the same readers. So a record is checked by the
+  very reading of the game.
+- **A profile of the rails** (`RPRF`, `world/RailProfileFile.h`): its points (x, y, the normal x and y, the coordinate u of the
+  texture: the rail, then the blade of a switch) as a list of vertices. The game reads `models/tory/railprofile_<name>.txt` as
+  before; the compile which writes the packages (`world.binary.standalone`) stores each profile it read from a text as a file of
+  the binary form of its own kind (`ERPF`, the record of the points), `scenery/source/railprofiles/railprofile_<name>.eu07`, and a
+  profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as its points, a
+  line of five numbers each, edited and saved through the game's writer, with a preview of the outline of the rail and the blade.
+  Its statement is bare numbers, so a record of it in a region file is refused as the file is read.
+- **The values of the entries.** A record whose attribute of a track or entry of a span lacks a value it takes is refused
+  (`Type::Consistent`), when it is checked and when it is read: its statement would have the game read the next word in its place
+  (`endtraction` as a number, `none` as a name). Only `noy` goes without its end.
+
+Check: unit tests (`test_world_source_track_records.cpp`): every kind of a track with every attribute, a span with every entry and
+the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words, a
+number read through a stream, a value with `;` and the words ended by `;` of an event, a comment glued to the end word, an attribute
+or an entry without its value refused; a profile of the rails from its text, its record and its file, its record refused in a region
+file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the gate on pctga
+is in the PR.
+
+**Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
+their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
+`Grouping()`, ...) make the fields. A type which takes several keywords or types of nodes lists them apart by spaces
+(`triangles triangle_strip triangle_fan`). It goes into the list of `world_source_record::Types()`, and its
+checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
+by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
+The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate
+of the physics logs on pctga.
+
+Check: unit tests (`test_world_source_record.cpp`): every form of an event and the memory cell made a record whose statement the
+game reads the same and whose fields read back the same; the case, the quotes and the numbers by their values; the comments inside
+a statement moved ahead of it, the words the game passes over left out; the refusals (a type the game doesn't know, a value
+missing, an include inside a statement, too many lights, an animation of an unknown kind); a record of an unknown type or a newer
+layout refused; the slots of a prefab; a run's records made only where the writes make them, with the census; a region file of
+version 7 the same bytes on any machine, read back to the same words, a newer one refused; a package without events and cells the
+same bytes with the records on and off. On the data: the gate on pctga is in the PR.
+
+**The records of what a scenery is built of** (step 3, group (b), `world/worldsourcescenery.h`). Eight types, their fields as the
+loader reads them, each checked by the loader's own reading of its statement (`world/worldsourcechecks.cpp`; the words of the models,
+the triangles, the lines and the launchers through the readers their loaders call too: `model/modelwords.h`, `scene/nodewords.h`,
+`world/launcherwords.h`):
+
+| Type | Tag | Statements | Forms and fields |
+| --- | --- | --- | --- |
+| model | `MODL` | `node ... model ... endmodel` | the ranges, the name, x y z, the angle, the model, the skin, then optional: the states of `lights`, the colours of `lightcolors`, `angles` x y z, `scale` x y z, the flag `notransition` |
+| triangles | `SHAP` | `node ... triangles`, `triangle_strip`, `triangle_fan` `... endtri` | a form each: the ranges, the name, the colours of the material (optional, `ambient:`, `diffuse:`, `specular:`, each r g b), the texture, the vertices (x y z, the normal, u v) |
+| lines | `LINE` | `node ... lines`, `line_strip`, `line_loop` `... endline` | a form each: the ranges, the name, r g b, the width, the points (x y z) |
+| sound | `SOND` | `node ... sound ... endsound` | the ranges, the name, x y z, the file |
+| event launcher | `LNCH` | `node ... eventlauncher ... end` | the ranges, the name, x y z, the radius, the key, the time, the event, the second event (optional), the condition (optional: the cell, the text, the two values, each optional for `*`), the flag `traintriggered` |
+| isolated circuit | `ISOL` | `isolated ... endisolated` | the name, the tracks |
+| terrain | `TERR` | `terrain ... endterrain` | the files |
+| placement | `PLCE` | `origin`, `endorigin`, `rotate`, `scale`, `endscale`, `group`, `endgroup` | a form each: x y z of `origin`, `rotate` and `scale` |
+
+The vertices and the points are lists of vertices (the kind `vertices`): the numbers of a terrain take 2 to 4 bytes each. What the
+game reads past without using it is left out: the word after each vertex but the last (any word but `endtri`, written `end`), a
+word inside a material which isn't a colour, the words of a sound between its file and `endsound`. What stays text, with its
+reason in the census: a number the game reads as a real is compared by its value in the type it is read into (a number written
+with an exponent becomes a record too); the options of a model in another order than the one above, or given twice; a sound with a
+block (`{`) or a random set (`[`) of files; a number the libraries read apart (`1e`, `0x10`, `inf`, out of the range of its type,
+denormal) or a parameter of a template, `(pN)`; a launcher with a word after it the loader reads apart. A number word the parser
+leaves to the stream is read as the stream reads it, the number at its start (`3.7.75` as 3.7, `0.97998<` as 0.97998) and a word of
+letters or a lone `-` as 0 (a launcher's time written as an event's name), and its record holds that value, with the word as
+written in a comment ahead of the record and in the log (`przeszkadzajka1 (read as 0)`), so that the author still sees it. That is
+`Make()`'s, for every type: a word whose token differs from the one its record writes, and which the type's `Canonical` makes the
+same, is noted so where the record writes a number or `end` in its place (a word read as a number, the value held, or as the end
+word), with nothing more for a type to do; not a word the record writes in another form of its own (`a,b` as `a|b` in a list of
+events), and never `*`, `none` or an empty word,
+the usual way to write nothing where a number goes, nor a number in another form (`5.08626e-006`). A statement whose word left out
+or read as another holds a line end (a quoted word over two lines) stays text, as the word would end its comment. The states of `lights`,
+which the model reads with `std::stof()`, only where a number starts the word (one without keeps the light's state: text). A word
+among the options of a model which the game passes over (`none`, `sem/slupy` after the skin) is left out and written in a comment
+ahead of the record (`Make()`), but not a number or `(pN)`, which may stand for a parameter of a template (`notransition` given as
+one): a model after an `endmodel'`, which the game reads as words passed over, stays text. A launcher ends where the game ends it,
+at the word after its events, after its condition, or the `end` after `traintriggered`: the scan takes the statement so far
+(`skp_retro_events.ctr` closes one with `endevent`, and the event after it is a statement of its own), and the record writes `end`
+there, with the word in the comment. Only a word which starts with `end` closes a record: with any other the launcher has no end,
+and the game takes the first word of the next statement for it, which a record would lose, so it stays text with that reason. Any
+word between two vertices of triangles but `endtri` is read as `end`, and named in the comment too; a number there puts the
+vertices out of step, and the shape stays text (`pole2.inc`). A statement holding a word which begins a statement or ends one of another kind (`node`, `event`, `trainset`, `endtrainset`,
+`origin`, `endorigin`, `endscale`, `group`, `endgroup`, `firstinit`), past its head, misses its own end word: the game
+reads on through what follows (a sound to the next `endsound`, triangles and lines taking the words for numbers, a launcher to an
+`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
+keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
+would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
+wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
+make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
+its statement; any other stored file keeps its bytes (version 5). The builds of `staging` before the records refuse a stored
+file of version 7 with "its fields are broken", not as newer than they read, and eu07-package opens one read only, as its writer
+would store it in version 5.
+
+**The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
+a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of
+the source with the game's own reader and writer (`world/worldsource.h`, `world/worldsourcebinary.h`, `world/scenarioindex.h`), so
+it reads and writes exactly what the game does. It is built with the game on Windows, Linux and macOS, into the folder of the game
+(`build/bin`), and goes into the downloads of the CI with it; `-DEU07_BUILD_PACKAGE_TOOL=OFF` builds the game without it.
+
+- **The window** (the program with a file, or a file dropped on it): `package.eu07` of a package of either form (its version, the
+  header of the binary form, the body, the source hash, the runs, the transformations ahead, the key, the files with their stamps,
+  the files of the map and the regions; the text it stands for; each region file with its runs, by their numbers and the files of
+  the map they were read from), a region file (it opens its package with it selected, or alone, read only, away from one), a stored
+  file (its name and text), a definition of a prefab in `source/prefabs` (its template, its parameters, statements and nested
+  templates, read only), the index of a scenario, a package of the text form. A region file of version 6 shows its instance records
+  as the include directives the game's reader gives back for them. The tree of the file on the left, the text of
+  what is selected on the right, with a search (Ctrl+F, F3). A text that isn't UTF-8 is shown as Windows-1250 and saved in it.
+- **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
+  `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
+  so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
+  stamps and source hash stay, as the files of its map didn't change. A stored file by `StoreFile()`, the index by
+  `scenario_index::Write()`. A run of ASCII takes the encoding of its package when Polish letters are typed into it: Windows-1250,
+  unless the texts of the package are of UTF-8. A text is taken for UTF-8 by the game's rule (`data_text_to_utf8()`): valid UTF-8
+  without a letter of U+0180 to U+07FF, which two capitals of Windows-1250 in a row make ("ÓŻ" is `D3 AF`). The files are written through a file beside them renamed over them. The first copy
+  of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
+  so that a repository keeping the folders whole doesn't take them along, each as `<file>.bak`, so that the editor doesn't take the
+  backup for a package), the others beside them (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
+  it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
+  `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
+  tile, as the editor's patch does. Read only, with the reason: a package or an index of a newer version than the build reads, a
+  file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
+  text a package stands for aside, which the writer no longer keeps), a region file away from its package, a stored scenario (shown as the game puts its text together from the packages), what the package file
+  says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
+  scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
+  on the window) with edits not saved asks first, as closing does.
+- **The events** (the box Events of the window, for a package or a region file): every event statement of the runs, with its
+  name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
+  `world/Event.cpp`, linked into the program with stand-ins of what the events reach when they run, `tools/package/eventstubs.cpp`).
+  A filter by the name, the type or a name an event refers to (its targets, the events a multiple sets off, the cell a copyvalues
+  copies from, the sounds of a sound, the cell of a texture), and for the event selected what names it: the multiples that set it
+  off, the nodes with its name among their words (a track's `event1`, a launcher, a cell) and the include directives with it among
+  their parameters (the templates). An event is edited as its statement (`event ... endevent`), added or deleted; the statement is
+  taken only when the parser takes it: one statement alone, a type the game knows, no error the parser logs, the parser standing on
+  `endevent` after it (with a value missing it takes `endevent` for the value and, in a scenery, reads on into what follows), no
+  comment after it left open. A statement without its `endevent` ends ahead of the next statement starting a line (`event`,
+  `node`); it is listed as refused, and a delete takes it alone. A name it refers to that no event or node of the package has is a
+  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node it names, or into the
+  last run of the logic of the package, as the editor puts a new node at the end of a map file, ahead of the lines that close the
+  origin and the scale of the run (`endscale`, `endorigin`), so that it is read with the run's transformation; a deleted one takes
+  its line with it, and a statement edited to end in a `//` comment gets a line end when something follows it on its line. A
+  statement is shown and saved in the encoding of its run as it was opened. Each is an edit of its run, saved as any (above); a
+  save waits while a statement in the view isn't applied. A scenario of the
+  binary form, once there is one, gives its texts to the same index (`package_tool::EventIndex`). `eu07-package events <file>
+  [<text>]` lists them on the command line.
+- **The prefabs** (the view Prefabs, for a package or a region file): the instances of the templates of the runs (their include
+  directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
+  form of the parameters of its template, each with its value and where the template uses it (the lines with
+  its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
+  only, with the text it expands to; applied, the directive is written again with the values, one space between its words. A
+  value with a break, a quote or a comment anywhere in it, or the word `end`, is refused. A template which includes another one
+  gets no definition when it is made from its file (no maker of the nested ones is given), only from the store of the prefabs.
+- **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
+  (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
+  them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
+  a filter by the name, the type or a name a record refers to; the record selected as a form built of the schema of its type alone,
+  so a new type needs nothing of the tool: the form of the record (the type's forms, changed keeping the fields of the same name),
+  each field by its kind (a text, a name, a number with its unit, range and help, an integer, a flag, a choice of its words), the
+  optional ones with a box for being there, the lists with buttons to add and take away, the groups as nodes, a list of vertices
+  as a table of a row a vertex and a column a number, and a slot of a prefab the record holds: a parameter (`(pN)`) or a text of
+  words and parameters (`ev_(p1)_a`), shown and edited but not offered in a record of a package, which no instance gives values
+  (offered in a record of a template). The lead (the comments ahead of the statement) is a box of its own; it takes white space
+  and closed comments only, a `//` comment given its line end.
+  The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
+  by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
+  another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their
+  words. Its statement (`Statement()`) is shown, read only. Applied, the statement is read back as the load reads it
+  (`RecordPieces()`): one record of its type and nothing around it but white space and comments, or it isn't taken (a value with an
+  end word or `include` in it). It replaces the bytes of the record alone in its run (its lead and statement, found again in the
+  text by the end word of its statement, a comment glued to the end word left to what follows), apart from the statement before it
+  by a line end where its lead is empty; a new one goes into the last run of the logic ahead of the lines closing its
+  transformation; a deleted one takes its line and the comments ahead of it, but not what stands on the line of the statement
+  before it. Another record selected, another view or another file while the form isn't applied asks first. Each is an edit of
+  its run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
+  wrote it made them: the templates by the definitions its records named, the statements of the types of records where the
+  package has records.
+- **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
+  package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
+  no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the
+  text form, versions 3 and 4, as `world.source` without `world.binary.standalone` writes it) and `eu07-package pack <text folder>
+  <package folder>` (back in the binary form, to the same bytes: a package unpacked, edited as text and packed is the package the
+  game writes). Their folder out is a new or an empty one, as the writer removes what else it finds in `logic/` and `surroundings/`
+  there; `--force` takes one which isn't, copied first to `<out>.previous` with its package file as `package.eu07.bak` (not
+  `<out>.bak`, the name of the editor's copy of a package file), and removes the key of its run kept apart. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
+  a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. `eu07-package census <folder>` counts
+  what the records leave as text (section 13, "The check of the text left"). On Windows the program is one of the
+  window, so in a console its output goes to the console it was started from, which doesn't wait for it: a pipe
+  (`eu07-package info <file> | more`) does.
+- **The association** of `.eu07` with the program, for the user and with no administrator: `eu07-package --register` writes
+  `HKCU\Software\Classes\.eu07` (the type `MaSzyna.Package`) and `HKCU\Software\Classes\MaSzyna.Package` with the icon of the
+  program and the command `"<program>" "%1"`; `eu07-package --unregister` removes the type, and the extension where it is still the
+  type's. A program the user chose for `.eu07` before in "Open with" stays chosen until another is.
+
+Check: unit tests (`test_package_tool.cpp`): a package of each layout (version 3 and 4, a tile of the surroundings, a run of
+Windows-1250) unpacked and packed again gives the same bytes in every file; each kind opens with what it holds; a run edited and
+saved changes its region file only, read back by the game with the run edited, no key and the stamps as they were, the files
+replaced kept beside the folder, the first copy of the session kept at the second save; Polish letters in a run of ASCII saved in
+the encoding of the package; a save refused for a package or a stored file changed on the disk since it was opened; a write which
+fails putting the files back; the edits named above refused with nothing written, an edit not taken counting as not saved; a
+stored file and the index edited and saved; `unpack` refusing a folder which isn't empty; the window drawn over each kind of file without a screen, each node selected, a search and the editor open.
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
@@ -1895,7 +2364,7 @@ Settled on 19.12.2026 (section 10, E3):
 | Version of the package | a version of its own: a newer exe reads older packages, and nothing is rebuilt from text; the caches derived from it stay keyed to the engine |
 | The scenario for the starter | in the new format too; StarterNG reads it once it is taught to |
 | The editor | one save, into the package, keeping everything the editor uses (comments, marks per layer, layers, includes, the parameters of templates, the catenary files; unknown tokens are dropped), deterministic, in small files by region and layer; `.scn` only through "Export to .scn" |
-| Binary files in the SVN | accepted; a text dump for `svn diff` may come later as an optional tool |
+| Binary files in the SVN | accepted; their text is shown and edited by `eu07-package` (section 13) |
 | Unknown tokens | not kept (the log says so once per file) |
 | Old `.scn` | still read by the game for good; saved by patching by byte spans until migrated |
 

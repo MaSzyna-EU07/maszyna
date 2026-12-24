@@ -457,19 +457,186 @@ TEST_CASE("sp32: on R the second stage of the brake comes in over 60 km/h and st
 	CHECK(std::abs(rising - 4.2) <= tolerance);
 }
 
-TEST_CASE("sp32: the rheostatic brake gives the model's force") {
-	// the speed [km/h] and the force of the model at full effort [kN]
-	constexpr std::array braked{std::pair{50.0, 122.0}, std::pair{100.0, 64.0}};
-	for (auto const &[speed, model] : braked) {
+// the vehicle held at the speed [km/h] with the lever of the rheostatic brake at the share given of its way, long enough
+// for the time relay and the effort to settle
+void brake_held(test::driven const &Driven, vehicle &Loco, double const Speed, double const Lever) {
+	make_ready(Driven);
+	test::HoldSpeed(Driven, Speed, 5.0);
+	REQUIRE(Loco->DynamicBrakeLevelSet(Lever));
+	test::HoldSpeed(Driven, Speed, 10.0);
+}
+
+TEST_CASE("sp32: the rheostatic brake gives the force and the currents of the model") {
+	// the model (HamulecED): the lever, the speed [km/h], the force [kN], the current of a resistor [A]
+	// and that of the fields [A]. the windings at the resistance the model has them at
+	struct point {
+		double lever;
+		double speed;
+		double force;
+		double current;
+		double field;
+	};
+	constexpr std::array points{
+	    point{1.0, 30.0, 94.9, 560.0, 820.0}, point{1.0, 50.0, 122.3, 820.0, 584.0}, point{1.0, 100.0, 63.8, 820.0, 208.0},
+	    point{0.5, 30.0, 50.9, 407.0, 410.0}, point{0.5, 80.0, 78.3, 820.0, 273.0},  point{0.125, 60.0, 12.0, 255.0, 102.0},
+	};
+	test::scratch_folder const folder{"sp32_brake"};
+	for (auto const &[lever, speed, force, current, field] : points) {
+		CAPTURE(lever);
 		CAPTURE(speed);
-		vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+		vehicle loco{definition::source(sp32_warm(folder)), 0.0, "sp32", 1};
 		auto const driven{test::driving(loco)};
-		make_ready(driven);
-		test::HoldSpeed(driven, speed, 5.0);
-		REQUIRE(loco->DynamicBrakeLevelSet(1.0));
-		test::HoldSpeed(driven, speed, 10.0);
-		MESSAGE(speed, " km/h: the rheostatic brake ", 0.001 * loco->DEDynamicBrake.force, " kN (model ", model, "), cylinders ", loco->brakes.cylinderPressure, " bar");
-		CHECK(0.001 * loco->DEDynamicBrake.force == doctest::Approx(model).epsilon(0.03));
+		brake_held(driven, loco, speed, lever);
+		auto const &brake{circuit_of(loco).brake};
+		MESSAGE(lever, " of the lever at ", speed, " km/h: ", 0.001 * loco->DEDynamicBrake.force, " kN (model ", force, "), resistors ", brake.Current(0), " A (", current,
+		        "), fields ", brake.FieldCurrent(), " A (", field, "), ", 0.001 * brake.ResistorPower(), " kW in the resistors");
+		CHECK(brake.IsBraking());
+		// within 4 %, or the 1.5 kN the losses of the motors differ by: the model has them by the square of the current
+		// whatever the speed, the motor of TractionMotor: by its cube and with the speed
+		CHECK(std::abs(0.001 * loco->DEDynamicBrake.force - force) <= std::max(0.04 * force, 1.5));
+		CHECK(brake.Current(0) == doctest::Approx(current).epsilon(0.03));
+		CHECK(brake.Current(1) == doctest::Approx(brake.Current(0)).epsilon(0.001));
+		CHECK(brake.FieldCurrent() == doctest::Approx(field).epsilon(0.04));
+		CHECK(brake.Current(0) <= 820.0 + 0.5);
+		CHECK(loco->Ft() < 0.0);
+		CHECK(loco->brakes.electrodynamic.on);
+	}
+}
+
+TEST_CASE("sp32: braking, the alternator feeds the fields, the ammeters show the resistors and their fans run") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driven{test::driving(loco)};
+	brake_held(driven, loco, 60.0, 1.0);
+	auto const &circuit{circuit_of(loco)};
+	REQUIRE(circuit.brake.IsBraking());
+	// the fields of the four motors in series on the alternator: a few volts a motor, the engine idling under their load
+	CHECK(circuit.Current() == doctest::Approx(circuit.brake.FieldCurrent()));
+	CHECK(circuit.Voltage() > 5.0);
+	CHECK(circuit.Voltage() < 60.0);
+	CHECK(circuit.ShaftPower() == doctest::Approx(circuit.Voltage() * circuit.Current() / circuit.alternator.config.efficiency));
+	CHECK(60.0 * loco->enrot == doctest::Approx(750.0).epsilon(0.03));
+	CHECK(loco->DieselCircuit()->AmmeterCurrent(1) == doctest::Approx(820.0).epsilon(0.01));
+	CHECK(loco->DieselCircuit()->AmmeterCurrent(2) == doctest::Approx(820.0).epsilon(0.01));
+	CHECK(loco->DieselCircuit()->AmmeterCurrent(0) == doctest::Approx(circuit.brake.FieldCurrent()));
+	CHECK(loco->Im == doctest::Approx(820.0).epsilon(0.01));
+	// 820 A in the 1.159 ohm of a resistor are the 950 V its fans have their rated speed at
+	CHECK(circuit.brake.FanSpeed() == doctest::Approx(1.0).epsilon(0.01));
+	// the lever back, the effort gone after it (EDBrakeRate): no current, no fans
+	REQUIRE(loco->DynamicBrakeLevelSet(0.0));
+	test::HoldSpeed(driven, 60.0, 3.0);
+	CHECK_FALSE(circuit.brake.IsBraking());
+	CHECK(circuit.brake.Current(0) == 0.0);
+	CHECK(circuit.brake.FanSpeed() == 0.0);
+	CHECK(loco->DEDynamicBrake.force == 0.0);
+	CHECK_FALSE(loco->brakes.electrodynamic.on);
+}
+
+TEST_CASE("sp32: the rheostatic brake with the reverser against the travel, as the manual sets it") {
+	// the manual (p. 139) wants the reverser against the direction of travel for this brake: the motors work against the
+	// turning all the same, and the vehicle reports the force and the brake as on
+	vehicle with{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const drivenWith{test::driving(with)};
+	brake_held(drivenWith, with, 60.0, 1.0);
+	vehicle against{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const drivenAgainst{test::driving(against)};
+	brake_held(drivenAgainst, against, -60.0, 1.0);
+	REQUIRE(circuit_of(against).brake.IsBraking());
+	REQUIRE(with->DEDynamicBrake.force > 50000.0);
+	CHECK(against->DEDynamicBrake.force == doctest::Approx(with->DEDynamicBrake.force).epsilon(0.001));
+	CHECK(against->brakes.electrodynamic.on);
+	// the force brakes: with the reverser forward and the vehicle running back it pushes forward
+	CHECK(against->Ft() == doctest::Approx(-with->Ft()).epsilon(0.001));
+	CHECK(against->Ft() > 0.0);
+}
+
+TEST_CASE("sp32: the time relays hold the change between driving and braking either way") {
+	vehicle loco{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driven{test::driving(loco)};
+	make_ready(driven);
+	test::HoldSpeed(driven, 60.0, 5.0);
+	auto const &circuit{circuit_of(loco)};
+	REQUIRE(circuit.brake.config.switchDelay == doctest::Approx(2.0));
+	REQUIRE(loco->DynamicBrakeLevelSet(1.0));
+	test::HoldSpeed(driven, 60.0, 1.5);
+	CHECK_FALSE(circuit.brake.IsBraking());
+	CHECK(loco->DEDynamicBrake.force == 0.0);
+	test::HoldSpeed(driven, 60.0, 1.0);
+	CHECK(circuit.brake.IsBraking());
+	CHECK(loco->DEDynamicBrake.force > 50000.0);
+	// the lever back and the controller on its first position at once: the line contactors wait for the relay
+	REQUIRE(loco->DynamicBrakeLevelSet(0.0));
+	test::NotchUpHeld(driven, 1, 60.0);
+	CHECK(circuit.Current() == doctest::Approx(0.0));
+	test::HoldSpeed(driven, 60.0, 1.0);
+	CHECK(circuit.Current() == doctest::Approx(0.0));
+	test::HoldSpeed(driven, 60.0, 3.0);
+	CHECK(circuit.Current() > 10.0);
+	CHECK_FALSE(circuit.brake.HoldsTraction());
+}
+
+TEST_CASE("sp32: without RheostaticBrake: the lever brakes by the force of EDBrakeFmax and EDBrakePmax as before") {
+	test::scratch_folder const folder{"sp32_lever"};
+	// the speed [km/h] and the force at full effort [kN]: 138 kN up to 44 km/h, 1730 kW over it
+	constexpr std::array braked{std::pair{50.0, 124.6}, std::pair{100.0, 62.3}};
+	for (auto const &[speed, force] : braked) {
+		CAPTURE(speed);
+		vehicle loco{definition::source(sp32_changed(folder, {{"\nRheostaticBrake: ", "\n// "}})), 0.0, "sp32", 1};
+		auto const driven{test::driving(loco)};
+		brake_held(driven, loco, speed, 1.0);
+		CHECK_FALSE(loco->DieselCircuitBrakes());
+		CHECK(0.001 * loco->DEDynamicBrake.force == doctest::Approx(force).epsilon(0.01));
+	}
+	// a section without a resistor is told in the log and left out
+	test::log_capture const log;
+	vehicle loco{definition::source(sp32_changed(folder, {{"Resistance=1.159 ", ""}})), 0.0, "sp32", 1};
+	CHECK_FALSE(loco->DieselCircuitBrakes());
+	CHECK(test::Logged(log, "RheostaticBrake: needs Resistance and FieldCurrent"));
+	// the file as it is says nothing of it
+	test::log_capture const quiet;
+	vehicle whole{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	CHECK(whole->DieselCircuitBrakes());
+	CHECK_FALSE(test::Logged(quiet, "RheostaticBrake"));
+}
+
+TEST_CASE("sp32: a snapshot keeps the time relays of the rheostatic brake, one of a build without them is still read") {
+	test::reseed_random();
+	vehicle first{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const driving_first{test::driving(first)};
+	make_ready(driving_first);
+	test::HoldSpeed(driving_first, 60.0, 5.0);
+	REQUIRE(first->DynamicBrakeLevelSet(1.0));
+	test::HoldSpeed(driving_first, 60.0, 1.0);
+	REQUIRE_FALSE(circuit_of(first).brake.IsBraking());
+	auto const saved{test::SnapshotOf(first.physics())};
+
+	test::reseed_random();
+	vehicle second{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	simulation::snapshot::apply_mover(second.physics(), saved);
+	CHECK(circuit_of(second).brake.Save().waited == doctest::Approx(circuit_of(first).brake.Save().waited));
+	CHECK(circuit_of(second).brake.Save().waited > 0.5);
+	auto const driving_second{test::driving(second)};
+	test::HoldSpeed(driving_first, 60.0, 0.5);
+	test::HoldSpeed(driving_second, 60.0, 0.5);
+	CHECK_FALSE(circuit_of(second).brake.IsBraking());
+	test::HoldSpeed(driving_first, 60.0, 3.0);
+	test::HoldSpeed(driving_second, 60.0, 3.0);
+	CHECK(circuit_of(second).brake.IsBraking());
+	CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(1e-4));
+
+	// the numbers of the circuit alone, then with what the vehicle writes after them: 9 or 10 numbers
+	using physics::sp32::MainCircuit;
+	auto const *circuit{first->DieselCircuit()};
+	auto const numbers{circuit->SaveNumbers()};
+	constexpr auto before{MainCircuit::stateSize + MainCircuit::outcomeSize};
+	REQUIRE(numbers.size() == before + MainCircuit::brakeSize);
+	for (auto const after : {std::size_t{0}, std::size_t{9}, std::size_t{10}}) {
+		CAPTURE(after);
+		std::vector old(numbers.begin(), numbers.begin() + static_cast<std::ptrdiff_t>(before));
+		old.resize(before + after, 0.0);
+		CHECK(circuit->NumbersOf(old).count == before);
+		auto now{numbers};
+		now.resize(numbers.size() + after, 0.0);
+		CHECK(circuit->NumbersOf(now).count == numbers.size());
 	}
 }
 

@@ -1009,9 +1009,8 @@ TEST_CASE("utilities: the folders of the XDG base directory spec, as Linux finds
 
 TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HOME has no MaSzyna folder") {
 	using path = std::filesystem::path;
-	// in the working folder, as the other tests do: a fixed name in the shared temp folder could be taken over by another user
-	auto const home{std::filesystem::current_path() / "eu07_unit_xdg_config_home"};
-	std::filesystem::remove_all(home);
+	test::scratch_folder const scratch{"xdg_config_home"};
+	auto const &home{scratch.root()};
 	auto const homename{home.string()};
 	// an absolute posix path which doesn't exist, on every system the tests run on
 	char const *const xdg{"/eu07_test_xdg_config_nowhere"};
@@ -1040,7 +1039,6 @@ TEST_CASE("utilities: the settings stay in ~/.config/MaSzyna while XDG_CONFIG_HO
 		CHECK(xdg_config_folder(configname.c_str(), homename.c_str()) == config / "MaSzyna");
 	}
 #endif
-	std::filesystem::remove_all(home);
 }
 
 // numbers -------------------------------------------------------------------------------------------------------------

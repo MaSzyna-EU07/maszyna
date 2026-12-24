@@ -162,7 +162,7 @@ bool scenarioloader_mode::update() {
 		if (simulation::State.deserialize_continue(state))
 			return true;
 	}
-	catch (invalid_scenery_exception &e) {
+	catch (invalid_scenery_exception const &) {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
 		text_models_ahead::Stop();

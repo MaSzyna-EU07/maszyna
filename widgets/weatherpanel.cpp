@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "environment/climate.h"
 #include "environment/weather.h"
+#include "rendering/common/watersurroundings.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
@@ -168,6 +169,8 @@ bool ui::weather_controls(world_weather &Weather)
 		changed = true;
 	}
 	snow_controls(Weather.snow(), Weather.ground_wind());
+	ice_controls(Weather.water());
+	water_fog_readout(Weather.water_fog_state());
 	return changed;
 }
 
@@ -196,4 +199,39 @@ void ui::snow_controls(snow_cover &Snow, glm::vec2 const &Wind)
 	ImGui::Text("drifts made by %.1f m/s from %.0f deg; wet %.0f%%, blowing %.0f%%, stuck to the windward faces %.0f%%", glm::length(driftwind),
 	            std::fmod(glm::degrees(std::atan2(-driftwind.x, driftwind.y)) + 180.f + 360.f, 360.f), Snow.wetness() * 100.f, Snow.blowing() * 100.f, Snow.plaster() * 100.f);
 	ImGui::Text("ice on the wires %.1f mm, %.0f kg/m3", Snow.wire_ice() * 1000.f, Snow.wire_ice_density());
+}
+
+void ui::ice_controls(water_ice &Water)
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("ice on the water");
+	auto const &still{Water.state(water_ice::water_kind::still)};
+	auto thickness{still.thickness};
+	auto lying{still.snow};
+	auto edited{false};
+	edited |= ImGui::SliderFloat("thickness on still water, m##icethickness", &thickness, 0.f, 0.6f, "%.3f");
+	edited |= ImGui::SliderFloat("snow on it, m##icesnow", &lying, 0.f, 0.5f, "%.2f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("the snow lies on ice of a centimetre and more; it keeps the frost off the ice");
+	if (edited)
+		Water.set(thickness, lying);
+	auto const &slow{Water.state(water_ice::water_kind::slow)};
+	auto const &fast{Water.state(water_ice::water_kind::fast)};
+	ImGui::Text("still %.1f cm, water %.1f C; slowly flowing %.1f cm, %.1f C; fast flowing %.1f cm, %.1f C", still.thickness * 100.f, still.temperature, slow.thickness * 100.f,
+	            slow.temperature, fast.thickness * 100.f, fast.temperature);
+	ImGui::Text("slush %.0f%% / %.0f%% / %.0f%%; water on the ice %.0f%%", still.slush * 100.f, slow.slush * 100.f, fast.slush * 100.f, still.melt * 100.f);
+}
+
+void ui::water_fog_readout(water_fog const &Fog)
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("fog over the water");
+	auto const still{Fog.steam(water_ice::water_kind::still)};
+	auto const slow{Fog.steam(water_ice::water_kind::slow)};
+	auto const fast{Fog.steam(water_ice::water_kind::fast)};
+	ImGui::Text("steam fog %.0f%% / %.0f%% / %.0f%% (still, slowly flowing, fast flowing); on flowing water %.1f m deep, %.0f m seen", still.strength * 100.f, slow.strength * 100.f,
+	            fast.strength * 100.f, slow.thickness, slow.visibility);
+	auto const valley{Fog.radiation()};
+	ImGui::Text("fog of the valleys %.0f%%, %.0f m deep, %.0f m seen", valley.strength * 100.f, valley.thickness, valley.visibility);
+	ImGui::TextWrapped("%s", gfx::water_surroundings::instance().info(Global.pCamera.Pos).c_str());
 }

@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/carfollowing.h"
+#include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -315,6 +317,12 @@ TController::Update( double const Timedelta ) {
 
     update_timers( Timedelta );
     update_logs( Timedelta );
+    // the AI drives a road vehicle no harder than a driver in traffic, whatever force the data gives it; a human driver has
+    // all of it
+    mvControlling->AccelerationCap(
+        ( AIControllFlag() && ( mvControlling->CategoryFlag & 2 ) ) ?
+            car_following::briskAcceleration :
+            0.0 );
 
     auto const reactiontime { std::min( ReactionTime, 2.0 ) };
 
@@ -362,7 +370,22 @@ TController::Update( double const Timedelta ) {
     if( iEngineActive ) {
         control_tractive_and_braking_force();
     }
+    else if( engineless_braking::DriverBrakes( aiControlled, is_car() || drives_train(), mvControlling->SlippingWheels(), occupied->Vel ) ) {
+        // the brakes work with the engine stalled or the line breaker open, too
+        control_brake_pipe();
+        control_braking_force();
+    }
+    handRoadDemand();
     SetTimeControllers();
+}
+
+// a train under way by its orders. one being prepared keeps to the shunting speed until its driver gets another, so a train
+// put into the scenery at speed would be braked for nothing; and the brake put on by the radio-stop is not to be let off
+bool TController::drives_train() const {
+
+    using enum DriverOrder;
+    return OrderCurrentGet().HasAny( changeDirection | connect | disconnect | shunt | looseShunt | obeyTrain | bank )
+        && false == occupied->RadioStopFlag();
 }
 
 //-----------koniec skanowania semaforow
@@ -429,6 +452,7 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         }
         aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
+        mvControlling->AccelerationCap( 0.0 );
         // the limits of the curves without one are the AI's (curveSpeedLimit())
         limitCurves();
         if( aiwasdriving ) {

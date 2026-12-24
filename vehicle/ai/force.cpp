@@ -86,13 +86,7 @@ TController::control_tractive_and_braking_force() {
         return;
     }
 
-    // ensure train brake isn't locked
-    if( BrakeCtrlPosition == gbh_NP ) {
-        cue_action( driver_hint::trainbrakerelease );
-    }
-    control_releaser();
-    control_main_pipe();
-
+    control_brake_pipe();
     control_tractive_force();
     control_braking_force();
 
@@ -222,7 +216,8 @@ void TController::control_tractive_force() {
     if( false == drivingFlags.press ) {
 		double SpeedCtrlMargin = mvControlling->SpeedCtrlUnit.IsActive && VelDesired > 5 ? 3 : 0;
         // jeśli nie dociskanie
-        if( AccDesired <= EU07_AI_NOACCELERATION ) {
+        if( ( AccDesired <= EU07_AI_NOACCELERATION )
+         || occupied->RoadSimple() ) {
             cue_action( driver_hint::mastercontrollersetzerospeed );
         }
         else if( velocity > VelDesired + SpeedCtrlMargin
@@ -420,6 +415,10 @@ void TController::increase_tractive_force() {
     if( true == occupied->DepartureSignal() ) {
         cue_action( driver_hint::departuresignaloff );
     }
+    // physics.roadsimple: the light model goes by handRoadDemand(), not by the controllers. they stay at zero, so that the forces
+    // taking the vehicle back start from there (control_tractive_force()), not from the position a driver adding power all the
+    // time it speeds up would have left them at
+    if( occupied->RoadSimple() ) { return; }
 
     cue_action( driver_hint::tractiveforceincrease );
 }
@@ -645,6 +644,18 @@ void TController::control_braking_force() {
     releaseBrakesAfterStop();
 }
 
+// what the train brake needs before it can brake: the handle out of the neutral position, the releaser let go and the high
+// pressure filling of the pipe ended. none of it needs the engine
+void TController::control_brake_pipe() {
+
+    // ensure train brake isn't locked
+    if( BrakeCtrlPosition == gbh_NP ) {
+        cue_action( driver_hint::trainbrakerelease );
+    }
+    control_releaser();
+    control_main_pipe();
+}
+
 void TController::apply_independent_brake_only() {
 
     if( occupied->brakes.config.localKind != TLocalBrake::ManualBrake ) {
@@ -813,4 +824,32 @@ bool TController::is_brake_charging_done() const {
         || std::ranges::any_of(
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
+}
+
+// physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle (physics::Vehicle::SetRoadDemand()), which
+// goes by it in each step of the physics till the next decision when the light model of physics/roadmotion.h takes it. it gives
+// power as increase_tractive_force() would, asked to speed up, once the doors are closed and the warning and the wait after it are
+// over (road_motion::GivesPower()); and it may speed up to the speed it may go at, within the least distance of a stop to the
+// speed there at the most
+void TController::handRoadDemand() {
+
+    if( false == is_car() ) { return; }
+    road_motion::Demand demand;
+    auto const acceleration { DesiredAcceleration() };
+    auto const withinstop { ActualProximityDist <= fMinProximityDist };
+    auto allowed { std::max( VelDesired, 0.0 ) };
+    if( withinstop ) {
+        allowed = std::min( allowed, std::max( VelNext, 0.0 ) );
+    }
+    demand.speed = allowed / 3.6;
+    demand.acceleration = acceleration;
+    road_motion::Driver driver;
+    driver.engine = iEngineActive;
+    driver.asks = ( acceleration > EU07_AI_NOACCELERATION );
+    driver.pressing = drivingFlags.press;
+    driver.waiting = ( fActionTime < 0.0 );
+    driver.doors = ( doors_open() || doors_permit_active() );
+    demand.power = road_motion::GivesPower( driver );
+    occupied->SetRoadDemand( demand, iDirection );
+    roadDemandHanded = roadDemandHanded || iEngineActive;
 }

@@ -28,7 +28,7 @@ A package is a .zip of report.json (eu07.crash/1 as the starter anonymized it, w
 crash.upload.dmp and log.txt. The server checks what it can without trusting the sender: the size, the id, that the
 zip holds only those names, that report.json names the same crash, that the dump is a minidump. The same crash id sent
 again is accepted and not stored twice, so the starter may retry a broken upload whole. Uploads are limited per
-address and per install. Nothing identifying is kept beyond the report itself: the address is used for the limits only,
+address, per install and in all, and stop while the disk is nearly full. Nothing identifying is kept beyond the report itself: the address is used for the limits only,
 as a salted hash, in memory.
 """
 
@@ -78,6 +78,10 @@ class Limits:
     max_symbol: int = 1024 * 1024 * 1024
     per_address_per_hour: int = 30
     per_install_per_day: int = 20
+    # of all the senders together: the addresses and the install ids are the sender's to change
+    total_per_hour: int = 300
+    # no report is taken once the disk of the data has less free than this
+    min_free_disk: int = 2 * 1024 * 1024 * 1024
     max_unpacked: int = 512 * 1024 * 1024
     # report.json is the one entry read whole: the dump is checked by its first bytes, the log not at all
     max_report: int = 1024 * 1024
@@ -430,6 +434,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not service.limiter.allow("address:" + service.limiter.key(self.address()), limits.per_address_per_hour, 3600):
             self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from here, try later")
+            return
+        # after the limit of the address, so what one address is refused doesn't use up the share of the others
+        if not service.limiter.allow("total", limits.total_per_hour, 3600):
+            self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports at the moment, try later")
+            return
+        if shutil.disk_usage(service.config.data).free < limits.min_free_disk:
+            self.refuse(HTTPStatus.INSUFFICIENT_STORAGE, "no room for reports at the moment")
             return
         body = self.read_body(limits.max_package)
         if body is None:

@@ -153,6 +153,21 @@ mouse_slider::bind_universal( int const Index, universal_drag::direction const D
 }
 
 void
+mouse_slider::BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position ) {
+
+    m_command = Command;
+    m_universal.reset();
+    m_universaldrag.emplace( Drag, Position );
+    m_value = m_universaldrag->position();
+    m_valuerange = 1.0;
+    m_analogue = true;
+    m_invertrange = false;
+    // as for a universal: the cursor is hidden for the drag and put back where it was when the drag ends
+    m_cursorposition = glm::dvec2( Global.cursor_pos );
+    Application.set_cursor( GLFW_CURSOR_DISABLED );
+}
+
+void
 mouse_slider::release() {
 
     m_command = user_command::none;
@@ -205,7 +220,6 @@ drivermouse_input::init() {
     m_updatedelay = std::lerp( 0.25, 1.0, systemkeyboarddelay / 3.0 );
 #endif
 
-    default_bindings();
     recall_bindings();
 
     return true;
@@ -475,6 +489,40 @@ drivermouse_input::button( int const Button, int const Action ) {
                             m_slider.bind_universal( *universal, drag, simulation::Train->universal_position( *universal ) );
                             return;
                         }
+                        // the handle on the drive of a wiper with drag: in its definition is dragged to any position of the
+                        // wiper, and stays there; without it, it is held as before
+                        if( mousecommand >= wiper1handle && mousecommand <= wiper4handle ) {
+                            auto const wiper { static_cast<int>( mousecommand ) - static_cast<int>( wiper1handle ) };
+                            if( auto const handledrag { simulation::Train->WiperHandleDragDirection( wiper ) };
+                                handledrag != universal_drag::direction::none ) {
+                                mousecommand = none;
+                                if( false == pickwaiting ) {
+                                    // the button was let go before the handle was found under the cursor: nothing to drag
+                                    return;
+                                }
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1handleset ) + wiper ),
+                                    handledrag,
+                                    simulation::Train->WiperHandlePosition( wiper ) );
+                                return;
+                            }
+                        }
+                        // the knob of the reducer of a wiper with drag: is dragged to any setting, else turned while held
+                        if( mousecommand >= wiper1reducerincrease && mousecommand <= wiper4reducerincrease ) {
+                            auto const wiper { static_cast<int>( mousecommand ) - static_cast<int>( wiper1reducerincrease ) };
+                            if( auto const knobdrag { simulation::Train->WiperReducerDragDirection( wiper ) };
+                                knobdrag != universal_drag::direction::none ) {
+                                mousecommand = none;
+                                if( false == pickwaiting ) {
+                                    return;
+                                }
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1reducerset ) + wiper ),
+                                    knobdrag,
+                                    simulation::Train->WiperReducerSetting( wiper ) );
+                                return;
+                            }
+                        }
                     }
 
 					switch( mousecommand ) {
@@ -562,22 +610,23 @@ drivermouse_input::command() const {
 
 // returns pair of bindings associated with specified cab control
 std::pair<user_command, user_command>
-drivermouse_input::bindings( std::string const &Control ) const {
+drivermouse_input::bindings( std::string const &Control ) {
 
-    auto const lookup{ m_buttonbindings.find( Control ) };
+    auto const &table{ default_bindings() };
+    auto const lookup{ table.find( Control ) };
 
-    if( lookup != m_buttonbindings.end() )
+    if( lookup != table.end() )
         return { lookup->second.left, lookup->second.right };
     else {
         return { user_command::none, user_command::none };
     }
 }
 
-void
+drivermouse_input::buttonbindings_map const &
 drivermouse_input::default_bindings() {
     using enum user_command;
     // pierwsza komenda jest od zwiekszania a druga od zmniejszania - ewentualnie kolejno lewy i prawy przycisk
-    m_buttonbindings = {
+    static buttonbindings_map const table {
         { "jointctrl:", {
             jointcontrollerset,
             none } },
@@ -1303,8 +1352,21 @@ drivermouse_input::default_bindings() {
         { "wiper4drive:",{
 			wiper4handle,
 			none } },
+        { "wiper1reducer:",{
+			wiper1reducerincrease,
+			wiper1reducerdecrease } },
+        { "wiper2reducer:",{
+			wiper2reducerincrease,
+			wiper2reducerdecrease } },
+        { "wiper3reducer:",{
+			wiper3reducerincrease,
+			wiper3reducerdecrease } },
+        { "wiper4reducer:",{
+			wiper4reducerincrease,
+			wiper4reducerdecrease } },
 
     };
+    return table;
 }
 
 user_command

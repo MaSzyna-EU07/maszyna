@@ -214,10 +214,20 @@ class roadpoint_node : public scene::basic_node
 	bool importVehicle(cParser &Input, std::string const &Type, std::string const &Label);
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
+	void bind_stops();
+	void bind_orders();
+	void bind_queue();
+	void bind_spawn();
+	void bind_crosswalk();
+	void bind_despawn();
 	void bind_memcell();
+	void make_vehicle(std::string const &Basename, vehicle_data const &Definition);
 	void update_crossing(double const Deltatime);
 	void scanRails();
 	void update_spawn(double const Deltatime);
+	void take_stuck(double const Deltatime);
+	bool obstructed() const;
+	pooled_vehicle const *draw_waiting() const;
 	void update_despawn();
 	void close(bool const Closed);
 	// members

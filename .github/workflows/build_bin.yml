@@ -20,11 +20,6 @@ on:
     branches: [staging]
 
   workflow_dispatch:
-    inputs:
-      openvr:
-        description: Build Windows binaries with SteamVR support
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -172,7 +167,7 @@ jobs:
       ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
       ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
     concurrency:
-      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openvr && 'openvr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
 
     strategy:
@@ -201,7 +196,7 @@ jobs:
         shell: pwsh
         run: |
           $pythonExe = "${{ steps.python.outputs.python-path }}"
-          & $pythonExe -m pip install --no-cache-dir Pillow
+          & $pythonExe -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
           & $pythonExe -c "from PIL import Image; print('Pillow:', Image.__version__)"
 
       - name: Show environment
@@ -298,11 +293,6 @@ jobs:
           Write-Host "Python root: $pythonRoot"
           Write-Host "Extra CMake flags: ${{ matrix.variant.cmake_flags }}"
 
-          $vrFlags = @()
-          if ('${{ inputs.openvr }}' -eq 'true') {
-            $vrFlags = @('-DWITH_OPENVR=ON')
-          }
-
           # the CMake of the runner, not the one of Visual Studio which vcvars64.bat puts on PATH
           $cmake = (Get-Command cmake).Source
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -320,7 +310,6 @@ jobs:
             -DMSVC_EMBEDDED_DEBUG_INFO=ON `
             -DENABLE_MCC=OFF `
             "-DPython3_ROOT_DIR=$pythonRoot" `
-            @vrFlags `
             ${{ matrix.variant.cmake_flags }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -363,6 +352,13 @@ jobs:
           KEY: ${{ steps.ccache-save.outputs.saved-key }}
         run: |
           "${{ matrix.variant.suffix }}=$env:KEY" >> $env:GITHUB_OUTPUT
+
+      # eu07-package ships beside the game (tools/package): a program of the window, whose output goes into the pipe
+      - name: Check eu07-package
+        shell: pwsh
+        run: |
+          & "build/bin/$env:CONFIG_WIN/eu07-package.exe" --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Copy shaders and translations
         shell: pwsh
@@ -620,7 +616,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           if (-not $exe) { throw "the simulator's executable isn't in $bin" }
           $work = Join-Path $env:RUNNER_TEMP 'crashtest'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -692,7 +688,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -719,7 +715,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -751,7 +747,7 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
+          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
           path: |
             build/bin/${{ env.CONFIG_WIN }}/
           if-no-files-found: error
@@ -760,7 +756,7 @@ jobs:
       - name: Upload Windows debug symbols
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
+          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
           path: |
             build/pdb/${{ env.CONFIG_WIN }}/*.pdb
             build/bin/${{ env.CONFIG_WIN }}/*.map
@@ -1052,7 +1048,6 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE="${CONFIG_LINUX}" \
             -DWITH_ZMQ=OFF \
-            -DWITH_OPENVR=OFF \
             -DUSE_LTO=OFF \
             ${{ matrix.variant.cmake_flags }} \
             -DPython3_EXECUTABLE="${{ steps.python.outputs.python-path }}" \
@@ -1093,7 +1088,7 @@ jobs:
       # game looks for them there first ($ORIGIN): each one it loads from outside build/bin has to be one of the system
       - name: Check the bundled libraries
         run: |
-          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' -perm -u+x | head -n 1)"
+          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' ! -name 'eu07-package' -perm -u+x | head -n 1)"
           test -n "$GAME"
           echo "Game: $GAME"
           readelf -d "$GAME" | grep -E 'R(UN)?PATH'
@@ -1113,6 +1108,16 @@ jobs:
             fi
           done < build/bin/bundled_libs.txt
 
+      # eu07-package ships beside the game (tools/package) and runs from its folder as the game does
+      - name: Check eu07-package
+        run: |
+          ldd build/bin/eu07-package
+          if ldd build/bin/eu07-package | grep -q 'not found'; then
+            echo "::error::eu07-package needs a library that is neither bundled nor in the system"
+            exit 1
+          fi
+          build/bin/eu07-package --help
+
       - name: Prepare Linux Python environment
         run: |
           PYTHON_ROOT="$(python -c 'import sys; print(sys.base_prefix)')"
@@ -1130,7 +1135,7 @@ jobs:
             "$PYTHON_HOME/lib/python${PYTHON_VERSION}/"
 
           "$PYTHON_HOME/bin/python" -m pip install --upgrade pip
-          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir Pillow
+          "$PYTHON_HOME/bin/python" -m pip install --no-cache-dir --require-hashes --only-binary :all: -r .github/pillow-requirements.txt
 
           "$PYTHON_HOME/bin/python" -c "from PIL import Image; print('Pillow:', Image.__version__)"
           
@@ -1185,10 +1190,15 @@ jobs:
       - name: Install macOS dependencies
         run: brew install ninja ccache libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
 
-      # the compiler cache (ccache): see .github/actions/ccache-restore. The version of Apple's Clang is in the key
+      # the compiler cache (ccache): see .github/actions/ccache-restore. The key has the build of Apple Clang, not only the
+      # 21.0.0 of -dumpversion: another Xcode may change nothing but the build, and ccache tells the compilers apart by the
+      # file of c++, which is the same xcrun shim for each Xcode. Clang refuses a precompiled header made by another build
       - name: Compiler cache key
         id: ccache-key
-        run: echo "key=ccache-macos-arm64-clang$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+        run: |
+          VERSION="$(clang --version | sed -n '1s/.*(clang-\([0-9.]*\)).*/\1/p')"
+          test -n "$VERSION"
+          echo "key=ccache-macos-arm64-clang$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Restore the compiler cache
         uses: ./.github/actions/ccache-restore
@@ -1209,7 +1219,7 @@ jobs:
             -DCMAKE_BUILD_TYPE="${CONFIG_MACOS}" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
             -DWITH_ZMQ=OFF \
-            -DWITH_OPENVR=OFF \
+            -DWITH_OPENXR=OFF \
             -DWITH_CRASHPAD=OFF \
             -DUSE_LTO=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -1334,11 +1344,15 @@ jobs:
   publish:
     name: Publish public download
     needs: [changes, windows, linux, macos]
-    # a failed or skipped macos job leaves out only the macOS download
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.openvr && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    # a failed or skipped macos job leaves out only the macOS download. Only branches publish: a manual run on a tag
+    # has no release of its own.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && startsWith(github.ref, 'refs/heads/') && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # the provenance attestation of the downloads
+      id-token: write
+      attestations: write
     concurrency:
       group: publish-${{ github.ref }}
       cancel-in-progress: false
@@ -1398,21 +1412,85 @@ jobs:
             (cd maszyna-windows-x64-noavx2 && zip -qr9 ../maszyna-windows-x64-noavx2.zip .)
             tar -czf maszyna-linux-x64-noavx2.tar.gz -C maszyna-linux-x64-noavx2 .
           fi
+          # the checksums of the downloads, published along with them
+          sha256sum -- maszyna-*.zip maszyna-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
           ls -la
+
+      # The release of a branch is the tag build-<branch>, each / of the name made a -. Only names the tag spells
+      # unchanged get one: any other character would be dropped, and the name would then reach the tag of another
+      # branch (master+ the tag build-master). The tags build-master and build-staging, the official downloads, are
+      # master's and staging's alone, and a release of another branch with the same tag (feat/x and feat-x) is left
+      # alone.
+      - name: Choose the release tag of the branch
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$'; then
+            echo "::error::The branch name has characters a release tag can't spell, the build is not published."
+            exit 1
+          fi
+          slug="${BRANCH//\//-}"
+          # in any letter case, so no build-Master stands beside build-master
+          case "${slug,,}" in
+            master|staging)
+              if [ "$BRANCH" != "${slug,,}" ]; then
+                echo "::error::Only the branch ${slug,,} publishes the release build-${slug,,}."
+                exit 1
+              fi
+              ;;
+            *) ;;
+          esac
+          # only "release not found" means there is none: after any other failure whose release it is isn't known
+          if existing="$(gh release view "build-$slug" --json name --jq .name 2>/tmp/release-error)"; then
+            if [ "$existing" != "Build: $BRANCH" ]; then
+              # the release of a branch that is gone gives its tag up
+              other="${existing#Build: }"
+              if [ "$other" = "$existing" ] || ! gone="$(git ls-remote --heads \
+                  "${{ github.server_url }}/$GH_REPO" "refs/heads/$other")" || [ -n "$gone" ]; then
+                echo "::error::The release build-$slug is the build of another branch ($existing), not replaced."
+                exit 1
+              fi
+              echo "The branch of the release ($existing) is gone, the release is replaced."
+            fi
+          elif ! grep -qi 'release not found' /tmp/release-error; then
+            cat /tmp/release-error
+            echo "::error::The release build-$slug couldn't be looked up, the build is not published."
+            exit 1
+          fi
+          echo "tag=build-$slug" >> "$GITHUB_OUTPUT"
+
+      # `gh attestation verify <download> --repo MaSzyna-EU07/maszyna --source-ref refs/heads/<branch>` then checks that
+      # the file was built here, from that branch. The downloads are published without it too, when the signing service
+      # is down say; the notes of the release tell of it only when it was made
+      - name: Attest the provenance of the downloads
+        id: attest
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
 
       - name: Publish rolling release of the branch
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          ATTESTED: ${{ steps.attest.outcome }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          slug="$(printf '%s' "$BRANCH" | tr '/ ' '--' | tr -cd '[:alnum:]._-')"
-          tag="build-$slug"
+          tag="$TAG"
+          checks="SHA-256 checksums: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/SHA256SUMS."
+          if [ "$ATTESTED" = success ]; then
+            checks+=" That a file was built here from this branch: \`gh attestation verify <file> --repo $GH_REPO --source-ref refs/heads/$BRANCH\`"
+          fi
           base="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
 
-          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz)
+          assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz dist/SHA256SUMS)
           links=("- Windows: $base/maszyna-windows-x64.zip" "- Linux: $base/maszyna-linux-x64.tar.gz")
           if [ -f dist/maszyna-macos-arm64.zip ]; then
             assets+=(dist/maszyna-macos-arm64.zip)
@@ -1432,6 +1510,8 @@ jobs:
             "${links[@]}" \
             "" \
             "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
+            "" \
+            "$checks" \
             "" \
             "On macOS the game is installed from the GOG installer: ${{ github.server_url }}/${{ github.repository }}/blob/$SHA/docs/macos.md")"
 

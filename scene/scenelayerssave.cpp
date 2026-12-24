@@ -36,7 +36,11 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 // scenery save for sceneries opened for editing.
 // the scenery files are patched rather than generated: text of a file is carried over as it is, except for the
@@ -111,6 +115,228 @@ void restorePackages(LayerStore &Store)
 	}
 }
 
+constexpr layer_handle rootLayer{1}; // the scenario file
+
+bool isBlank(char const Char)
+{
+	return Char == ' ' || Char == '\t';
+}
+
+// the place the blanks ahead of the location begin at, not looking past the limit
+std::streamoff blanksBegin(std::string_view const Text, std::streamoff Location, std::streamoff const Limit)
+{
+	while (Location > Limit && isBlank(Text[static_cast<std::size_t>(Location - 1)]))
+	{
+		--Location;
+	}
+	return Location;
+}
+
+// true if the location is at the start of a line
+bool startsLine(std::string_view const Text, std::streamoff const Location)
+{
+	return Location == 0 || Text[static_cast<std::size_t>(Location - 1)] == '\n';
+}
+
+// the place a file with the scenario initialization receives additions at: ahead of the initialization, on a line of its own where
+// the initialization has one
+std::streamoff placeAhead(std::string_view const Text, std::streamoff const Init)
+{
+	auto const linebegin{blanksBegin(Text, Init, 0)};
+	return startsLine(Text, linebegin) ? linebegin : Init;
+}
+
+// what goes from the text along with a definition removed from it: if the definition had a line for itself the whole line does,
+// instead of being left blank. the text ahead of Begin and past Limit is taken by other changes
+source_span removedSpan(std::string_view const Text, source_span const &Definition, std::streamoff const Begin, std::streamoff const Limit)
+{
+	auto const size{static_cast<std::streamoff>(Text.size())};
+	auto const at = [Text](std::streamoff const Location) { return Text[static_cast<std::size_t>(Location)]; };
+	auto const linebegin{blanksBegin(Text, Definition.begin, Begin)};
+	auto lineend{Definition.end};
+	while (lineend < Limit && isBlank(at(lineend)))
+	{
+		++lineend;
+	}
+	auto endsline{lineend == size};
+	if (lineend + 1 < Limit && at(lineend) == '\r' && at(lineend + 1) == '\n')
+	{
+		lineend += 2;
+		endsline = true;
+	}
+	else if (lineend < Limit && at(lineend) == '\n')
+	{
+		lineend += 1;
+		endsline = true;
+	}
+	return startsLine(Text, linebegin) && endsline ? source_span{linebegin, lineend} : Definition;
+}
+
+// takes out the line break the text ends with, if there's one
+void dropNewline(std::string &Text)
+{
+	if (false == Text.ends_with('\n'))
+	{
+		return;
+	}
+	Text.pop_back();
+	if (Text.ends_with('\r'))
+	{
+		Text.pop_back();
+	}
+}
+
+// the definition of the node as it is now, without the line break at its end
+std::string definitionText(basic_node const &Node)
+{
+	std::string text;
+	Node.export_as_text(text);
+	text.erase(text.find_last_not_of(" \t\r\n") + 1);
+	return text;
+}
+
+// the definition of the node with its points given from the offset
+std::string textAt(TTrack &Path, glm::dvec3 const &Offset)
+{
+	auto const paths{Path.m_paths};
+	for (auto &path : Path.m_paths)
+	{
+		path.translate(-Offset);
+	}
+	auto text{definitionText(Path)};
+	Path.m_paths = paths;
+	return text;
+}
+
+std::string textAt(road_node &Road, glm::dvec3 const &Offset)
+{
+	auto const definition{Road.definition()};
+	auto local{definition};
+	local.axis.points[segment_data::point::start] -= Offset;
+	local.axis.points[segment_data::point::end] -= Offset;
+	Road.define(local);
+	auto text{definitionText(Road)};
+	Road.define(definition);
+	return text;
+}
+
+std::string textAt(sweep_node &Sweep, glm::dvec3 const &Offset)
+{
+	auto const definition{Sweep.definition()};
+	auto local{definition};
+	for (auto &piece : local.pieces)
+	{
+		piece.points[segment_data::point::start] -= Offset;
+		piece.points[segment_data::point::end] -= Offset;
+	}
+	Sweep.define(local);
+	auto text{definitionText(Sweep)};
+	Sweep.define(definition);
+	return text;
+}
+
+std::string textAt(junction_node &Junction, glm::dvec3 const &Offset)
+{
+	auto const definition{Junction.definition()};
+	auto local{definition};
+	local.centre -= Offset;
+	for (auto &arm : local.arms)
+	{
+		arm.position -= Offset;
+	}
+	Junction.define(local);
+	auto text{definitionText(Junction)};
+	Junction.define(definition);
+	return text;
+}
+
+std::string textAt(roadpoint_node &Point, glm::dvec3 const &Offset)
+{
+	auto const definition{Point.definition()};
+	auto local{definition};
+	local.position -= Offset;
+	Point.define(local);
+	auto text{definitionText(Point)};
+	Point.define(definition);
+	return text;
+}
+
+std::string textAt(TrackPoint &Point, glm::dvec3 const &Offset)
+{
+	auto const definition{Point.Definition()};
+	auto local{definition};
+	local.position -= Offset;
+	Point.Define(local);
+	auto text{definitionText(Point)};
+	Point.Define(definition);
+	return text;
+}
+
+std::string textAt(powerline_entry const &Line, glm::dvec3 const &Offset)
+{
+	return Line.TextAt(Offset);
+}
+
+// true if the node was removed in the editor
+template <typename Node_>
+bool removedInEditor(Node_ const &Node)
+{
+	return Node.m_editorremoved;
+}
+
+bool removedInEditor(powerline_entry const &Line)
+{
+	return Line.editorRemoved;
+}
+
+// true if the node is one the save writes. the lanes of the roads aren't saved, they're generated from the definition of the road
+template <typename Node_>
+bool isSaved(Node_ const &)
+{
+	return true;
+}
+
+bool isSaved(TTrack const &Path)
+{
+	return (Path.iCategoryFlag & 0x80) == 0 && Path.m_road == nullptr;
+}
+
+// what the save says of the files it wrote
+std::string savedMessage(save_result const &Result)
+{
+	if (Result.files.empty())
+	{
+		return STR_C("No changes to save");
+	}
+	std::string files;
+	for (auto const &file : Result.files)
+	{
+		files += file + (&file != &Result.files.back() ? ", " : "");
+	}
+	auto message{format(STR_C("Saved: %s"), files.c_str())};
+	for (auto const &backup : Result.backups)
+	{
+		message += format(STR_C(". Backup before the ground was taken out: %s"), std::filesystem::path(backup).filename().string().c_str());
+	}
+	return message;
+}
+
+// and of the changed nodes it couldn't write, also in the log
+std::string unwrittenMessage(std::vector<std::string> const &Unwritten)
+{
+	std::string names;
+	for (std::size_t i = 0; i < std::min<std::size_t>(Unwritten.size(), 5); ++i)
+	{
+		names += (i > 0 ? ", " : "") + Unwritten[i];
+	}
+	if (Unwritten.size() > 5)
+	{
+		names += ", ...";
+	}
+	WriteLog(std::format("Scenery save: {} changed nodes not saved, their files are included with parameters or more than once: {}", Unwritten.size(), names), logtype::generic);
+	return format(STR_C("Changed nodes left unsaved (their files are included with parameters or more than once): %zu, %s"), Unwritten.size(), names.c_str());
+}
+
 } // namespace
 
 // changes to make in the text of a single scenery file
@@ -130,6 +356,50 @@ struct node_layers::file_patch
 		SaveEditKind kind{SaveEditKind::node}; // what the change concerns, for save_result::edits
 	};
 	std::vector<edit> edits;
+
+	// puts the changes in the order of the file, the ones without a place of their own at the place of the additions
+	void arrange(std::streamoff const Addition)
+	{
+		for (auto &edit : edits)
+		{
+			if (edit.begin < 0)
+			{
+				edit.end = Addition;
+				edit.begin = edit.end;
+			}
+		}
+		std::ranges::stable_sort(edits, [](edit const &Left, edit const &Right) { return Left.begin < Right.begin; });
+	}
+	// true if one of the changes takes the place of the given part of the file
+	bool replaces(source_span const &Span) const
+	{
+		return std::ranges::any_of(edits, [&Span](edit const &Edit) { return Edit.begin == Span.begin && Edit.end == Span.end; });
+	}
+	// true if the changes, in the order of the file, neither overlap nor reach past a file of the given size
+	bool fits(std::streamoff const Size) const
+	{
+		std::streamoff cursor{0};
+		for (auto const &edit : edits)
+		{
+			if (edit.begin < cursor || edit.end < edit.begin || edit.end > Size)
+			{
+				return false;
+			}
+			cursor = edit.end;
+		}
+		return true;
+	}
+	// what the change with the given index takes out of the text of the file, past the place the change before it ended at
+	source_span replaced(std::size_t const Index, std::string_view const Text, std::streamoff const Cursor) const
+	{
+		auto const &edit{edits[Index]};
+		source_span const span{edit.begin, edit.end};
+		if (false == edit.text.empty() || edit.inlined != null_handle || span.end <= span.begin)
+		{
+			return span;
+		}
+		return removedSpan(Text, span, Cursor, Index + 1 < edits.size() ? edits[Index + 1].begin : static_cast<std::streamoff>(Text.size()));
+	}
 };
 
 // text of a scenery file after the changes, with the new locations of what it defines
@@ -182,6 +452,86 @@ struct node_layers::composition
 	{
 		trail = {};
 		trail.Write(text.size(), Kind, Replaced);
+	}
+
+	// what the change writes follows, in place of the given part of the file
+	void replace(file_patch::edit const &Edit, source_span const &Replaced)
+	{
+		// the line break leading the replacement isn't needed if the text ahead happens to end with one
+		auto const lead{(text.empty() || text.back() == '\n') ? std::size_t{0} : Edit.lead};
+		auto const offset{static_cast<std::streamoff>(text.size() + lead)};
+		source_span const span{offset, offset + static_cast<std::streamoff>(Edit.length)};
+		if (Edit.node != nullptr)
+		{
+			nodes.emplace_back(Edit.node, span, true);
+		}
+		if (Edit.site != null_handle)
+		{
+			sites.emplace_back(Edit.site, span);
+		}
+		if (Edit.instance != 0)
+		{
+			instances.emplace_back(Edit.instance, span);
+		}
+		text.append(Edit.text, Edit.lead - lead, std::string::npos);
+		trail.Write(Edit.text.size() - (Edit.lead - lead), Edit.kind, Replaced, Edit.node, Edit.instance);
+	}
+	// content of an included file follows, in place of its include directive
+	void inlined(composition &Included, std::string_view const Base, source_span const &Directive, std::string_view const Eol)
+	{
+		if (auto const next{static_cast<std::size_t>(Directive.end)}; next < Base.size() && (Base[next] == '\r' || Base[next] == '\n'))
+		{
+			// the line break which followed the directive ends the included text now, a second one would leave a blank line
+			dropNewline(Included.text);
+		}
+		else
+		{
+			ensure_newline(Included.text, Eol);
+		}
+		Included.written(SaveEditKind::include, Directive);
+		append(Included);
+	}
+	// a line written by the save, on a line of its own, follows. returns: where the line is
+	source_span addLine(std::string const &Line, std::string const &Eol, SaveEditKind const Kind, basic_node const *Node = nullptr, instance_handle const Instance = 0)
+	{
+		newline(Eol);
+		auto const offset{static_cast<std::streamoff>(text.size())};
+		add(Line + Eol, Kind, Node, Instance);
+		return {offset, offset + static_cast<std::streamoff>(Line.size())};
+	}
+	void addLines(std::vector<std::string> const &Lines, std::string const &Eol, SaveEditKind const Kind)
+	{
+		for (auto const &line : Lines)
+		{
+			addLine(line, Eol, Kind);
+		}
+	}
+	// what is added to the file follows; with the scenario initialization in the text it goes ahead of it
+	void addition(composition &Added, std::string const &Eol)
+	{
+		if (Added.text.empty())
+		{
+			return;
+		}
+		if (false == init.valid())
+		{
+			newline(Eol);
+			append(Added);
+			return;
+		}
+		// the scenario initialization is meant to be followed by nothing but the vehicles, so the additions go ahead
+		// of it. they take whole lines, with the initialization left at the start of a line the way it was
+		Added.newline(Eol);
+		if (auto const location{blanksBegin(text, init.begin, 0)}; startsLine(text, location))
+		{
+			insert(location, Added);
+			return;
+		}
+		composition separated;
+		separated.text = Eol;
+		separated.trail.Pad(Eol.size());
+		separated.append(Added);
+		insert(init.begin, separated);
 	}
 
 	// adds another piece of text at the end
@@ -243,8 +593,46 @@ struct node_layers::composition
 	}
 };
 
+// the save of a scenery: its stages, and what they work out for each other
 struct node_layers::save_state
 {
+	// locations in the original text past which everything is shifted by given amount
+	using shift_list = std::vector<std::pair<std::streamoff, std::streamoff>>;
+	using layer_lines = std::map<layer_handle, std::vector<std::string>>;
+
+	// additional statements to write, see node_layers::save()
+	struct Statements
+	{
+		std::vector<std::string> const &root;
+		std::vector<std::string> const &trailing;
+		layer_lines const &layers;
+	};
+	// the stages, in their order
+	class NodeChanges;
+	class LineChanges;
+	class LayerChanges;
+	class TextWriter;
+	class FileWriter;
+	class Bookkeeping;
+
+	// what is added to the files besides the new definitions, by target layer
+	struct Additions
+	{
+		layer_lines marks; // new comment lines with the data of the editor
+		layer_lines blocks; // new node definitions written as a whole
+		std::map<layer_handle, std::vector<instance_handle>> includes; // directives made in the editor
+	};
+	// layer changes
+	struct LayerMoves
+	{
+		std::map<layer_handle, std::vector<layer_handle>> appended; // merged layers placed at the end of their target
+		std::set<layer_handle> absorbed; // merged layers which cease to exist as files
+		std::set<layer_handle> detached; // layers whose include directives are replaced
+	};
+
+	explicit save_state(node_layers &Owner) : layers{Owner} {}
+
+	node_layers &layers;
 	std::map<layer_handle, std::string> content; // original text of the files
 	std::map<layer_handle, file_patch> patches;
 	std::map<layer_handle, std::vector<basic_node const *>> nodes; // unchanged nodes defined in each file
@@ -252,6 +640,133 @@ struct node_layers::save_state
 	std::map<layer_handle, std::vector<instance_handle>> instances; // unchanged includes of templates in each file
 	std::string eol{"\r\n"};
 	std::string error;
+
+	// changed and deleted nodes
+	std::set<basic_node const *> rewritten;
+	std::set<basic_node const *> relocated; // models written anew with their group, or out of it
+	std::map<layer_handle, std::vector<std::pair<basic_node const *, std::string>>> created; // new definitions, by target layer
+	std::vector<std::string> unwritten; // changes which can't be written, as their definition stands for more than one node
+	std::vector<basic_node *> saved; // nodes which have their changes in the files after the save
+	std::vector<basic_node const *> dropped; // nodes which are gone from the files after the save
+
+	Additions additions;
+	LayerMoves moves;
+
+	std::vector<layer_handle> outputs; // files to write
+	std::vector<layer_handle> composed; // and the ones whose text ends up in them
+	std::map<layer_handle, composition> texts; // new texts of the files to write
+
+	// works out the new texts of the files. returns: false, with the error, if the scenery can't be saved
+	bool prepare(Statements const &Lines, node_blocks const *Blocks);
+	// loads text of specified layer file, if it wasn't loaded yet
+	bool load(layer_handle const Layer)
+	{
+		if (layers.layer(Layer).created || content.contains(Layer))
+		{
+			return true;
+		}
+		std::string text;
+		if (false == (layers.Stored(Layer) ? loadStored(Layer, text) : loadFile(Layer, text)))
+		{
+			return false;
+		}
+		content.try_emplace(Layer, std::move(text));
+		return true;
+	}
+	// a layer is saved if it's still a part of the scenery, as a file of its own
+	bool isOutput(layer_handle const Layer) const
+	{
+		return layers.listed(Layer) && false == layers.layer(Layer).removed && false == layers.layer(Layer).binary;
+	}
+	// text of the definition with the given origin. NOTE: the layer file has to be loaded. returns: false if the file doesn't hold it
+	bool definition(basic_node const &Node, node_source const &Source, std::string &Text)
+	{
+		auto const &file{content[Source.layer]};
+		if (Source.span.end > static_cast<std::streamoff>(file.size()))
+		{
+			error = "definition of \"" + Node.name() + "\" is out of bounds of file \"" + layers.layer(Source.layer).name + "\"";
+			return false;
+		}
+		Text = file.substr(static_cast<std::size_t>(Source.span.begin), static_cast<std::size_t>(Source.span.end - Source.span.begin));
+		return true;
+	}
+	// replaces the given part of the layer file
+	void pushEdit(layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node, SaveEditKind const Kind = SaveEditKind::node)
+	{
+		file_patch::edit edit;
+		edit.begin = Span.begin;
+		edit.end = Span.end;
+		edit.length = Text.size();
+		edit.text = std::move(Text);
+		edit.node = Node;
+		edit.kind = Kind;
+		patches[Layer].edits.emplace_back(std::move(edit));
+	}
+	// adds to the new text of the file what the changes didn't touch in it, which only moves along with the text around it
+	void carryOver(layer_handle const Layer, shift_list const &Shifts, composition &Output) const
+	{
+		if (auto const lookup{nodes.find(Layer)}; lookup != nodes.end())
+		{
+			for (auto const *node : lookup->second)
+			{
+				Output.nodes.emplace_back(node, shifted(layers.m_sources.at(node).span, Shifts), false);
+			}
+		}
+		if (auto const lookup{includes.find(Layer)}; lookup != includes.end())
+		{
+			for (auto const included : lookup->second)
+			{
+				Output.sites.emplace_back(included, shifted(layers.layer(included).sites.front().span, Shifts));
+			}
+		}
+		if (auto const lookup{instances.find(Layer)}; lookup != instances.end())
+		{
+			for (auto const included : lookup->second)
+			{
+				Output.instances.emplace_back(included, shifted(layers.instance(included).span, Shifts));
+			}
+		}
+	}
+	static source_span shifted(source_span Span, shift_list const &Shifts)
+	{
+		auto const lookup{std::ranges::upper_bound(Shifts, Span.begin, {}, &std::pair<std::streamoff, std::streamoff>::first)};
+		auto const offset{lookup == std::begin(Shifts) ? 0 : std::prev(lookup)->second};
+		Span.begin += offset;
+		Span.end += offset;
+		return Span;
+	}
+
+  private:
+	bool loadStored(layer_handle const Layer, std::string &Text)
+	{
+		// the packages which hold it are written only by the editor while it holds them
+		if (false == layers.Read(Layer, Text))
+		{
+			error = "can't read file \"" + layers.layer(Layer).name + "\"";
+			return false;
+		}
+		return true;
+	}
+	bool loadFile(layer_handle const Layer, std::string &Text)
+	{
+		auto const &source{layers.layer(Layer)};
+		std::error_code failure;
+		auto const filepath{std::filesystem::path(layers.path(Layer))};
+		auto const filesize{std::filesystem::file_size(filepath, failure)};
+		auto const filetime{failure ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(filepath, failure)};
+		if (failure || false == read_file(layers.path(Layer), Text))
+		{
+			error = "can't read file \"" + source.name + "\"";
+			return false;
+		}
+		if (filesize != source.filesize || filetime != source.filetime || Text.size() != filesize)
+		{
+			// locations of the definitions are no longer valid
+			error = "file \"" + source.name + "\" was changed outside of the editor since the scenery was loaded";
+			return false;
+		}
+		return true;
+	}
 };
 
 // produces text of specified file with the changes applied
@@ -268,181 +783,1283 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 	auto const basesize{static_cast<std::streamoff>(base.size())};
 	auto const eol{detect_eol(base, State.eol)};
 
-	std::vector<file_patch::edit> edits;
+	file_patch patch;
 	if (auto const lookup{State.patches.find(Layer)}; lookup != State.patches.end())
 	{
-		edits = lookup->second.edits;
+		patch = lookup->second;
 	}
 	// what's added to the file goes ahead of the scenario initialization, if the file takes a part in it
 	auto const &init{layer(Layer).init};
 	auto const hasinit{init.valid() && init.end <= basesize};
-	auto addition{basesize};
-	if (hasinit)
+	patch.arrange(hasinit ? placeAhead(base, init.begin) : basesize);
+	if (false == patch.fits(basesize))
 	{
-		addition = init.begin;
-		// on a line of its own, where the initialization has one
-		auto linebegin{addition};
-		while (linebegin > 0 && (base[linebegin - 1] == ' ' || base[linebegin - 1] == '\t'))
-		{
-			--linebegin;
-		}
-		if (linebegin == 0 || base[linebegin - 1] == '\n')
-		{
-			addition = linebegin;
-		}
-	}
-	auto initedited{false}; // the directive standing for the initialization is replaced or removed
-	for (auto &edit : edits)
-	{
-		if (edit.begin < 0)
-		{
-			edit.end = addition;
-			edit.begin = edit.end;
-		}
-		initedited |= hasinit && edit.begin == init.begin && edit.end == init.end;
-	}
-	std::ranges::stable_sort(edits, [](file_patch::edit const &Left, file_patch::edit const &Right) { return Left.begin < Right.begin; });
-	std::streamoff cursor{0};
-	for (auto const &edit : edits)
-	{
-		if (edit.begin < cursor || edit.end < edit.begin || edit.end > basesize)
-		{
-			State.error = "conflicting changes in file \"" + layer(Layer).name + "\"";
-			return false;
-		}
-		cursor = edit.end;
+		State.error = "conflicting changes in file \"" + layer(Layer).name + "\"";
+		return false;
 	}
 
-	// locations in the original text past which everything is shifted by given amount
-	std::vector<std::pair<std::streamoff, std::streamoff>> shifts;
-	cursor = 0;
-	for (std::size_t idx = 0; idx < edits.size(); ++idx)
+	save_state::shift_list shifts;
+	std::streamoff cursor{0};
+	for (std::size_t idx = 0; idx < patch.edits.size(); ++idx)
 	{
-		auto const &edit{edits[idx]};
-		auto begin{edit.begin};
-		auto end{edit.end};
-		if (edit.text.empty() && edit.inlined == null_handle && end > begin)
-		{
-			// a definition is removed. if it had a line for itself take the whole line out, instead of leaving it blank
-			auto const limit{idx + 1 < edits.size() ? edits[idx + 1].begin : basesize};
-			auto linebegin{begin};
-			while (linebegin > cursor && (base[linebegin - 1] == ' ' || base[linebegin - 1] == '\t'))
-			{
-				--linebegin;
-			}
-			auto lineend{end};
-			while (lineend < limit && (base[lineend] == ' ' || base[lineend] == '\t'))
-			{
-				++lineend;
-			}
-			auto const startsline{linebegin == 0 || base[linebegin - 1] == '\n'};
-			auto endsline{lineend == basesize};
-			if (lineend + 1 < limit && base[lineend] == '\r' && base[lineend + 1] == '\n')
-			{
-				lineend += 2;
-				endsline = true;
-			}
-			else if (lineend < limit && base[lineend] == '\n')
-			{
-				lineend += 1;
-				endsline = true;
-			}
-			if (startsline && endsline)
-			{
-				begin = linebegin;
-				end = lineend;
-			}
-		}
-		Output.copy(base, cursor, begin);
+		auto const &edit{patch.edits[idx]};
+		auto const span{patch.replaced(idx, base, cursor)};
+		Output.copy(base, cursor, span.begin);
 		if (edit.inlined != null_handle)
 		{
-			// content of the included file takes place of the include directive
 			composition included;
 			if (false == compose(State, edit.inlined, included, Depth + 1))
 			{
 				return false;
 			}
-			if (end < basesize && (base[end] == '\r' || base[end] == '\n'))
-			{
-				// the line break which followed the directive ends the included text now, a second one would leave a blank line
-				if (false == included.text.empty() && included.text.back() == '\n')
-				{
-					included.text.pop_back();
-					if (false == included.text.empty() && included.text.back() == '\r')
-					{
-						included.text.pop_back();
-					}
-				}
-			}
-			else
-			{
-				ensure_newline(included.text, eol);
-			}
-			included.written(SaveEditKind::include, {begin, end});
-			Output.append(included);
+			Output.inlined(included, base, span, eol);
 		}
 		else
 		{
-			// the line break leading the replacement isn't needed if the text ahead happens to end with one
-			auto const lead{(Output.text.empty() || Output.text.back() == '\n') ? std::size_t{0} : edit.lead};
-			auto const offset{static_cast<std::streamoff>(Output.text.size() + lead)};
-			auto const span{source_span{offset, offset + static_cast<std::streamoff>(edit.length)}};
-			if (edit.node != nullptr)
-			{
-				Output.nodes.emplace_back(edit.node, span, true);
-			}
-			if (edit.site != null_handle)
-			{
-				Output.sites.emplace_back(edit.site, span);
-			}
-			if (edit.instance != 0)
-			{
-				Output.instances.emplace_back(edit.instance, span);
-			}
-			Output.text.append(edit.text, edit.lead - lead, std::string::npos);
-			Output.trail.Write(edit.text.size() - (edit.lead - lead), edit.kind, {begin, end}, edit.node, edit.instance);
+			Output.replace(edit, span);
 		}
-		cursor = end;
-		shifts.emplace_back(end, static_cast<std::streamoff>(Output.text.size()) - end);
+		cursor = span.end;
+		shifts.emplace_back(span.end, static_cast<std::streamoff>(Output.text.size()) - span.end);
 	}
 	Output.copy(base, cursor, basesize);
-
-	// what the changes didn't touch only moves along with the text around it
-	auto const shift = [&](source_span Span) {
-		auto const lookup{std::upper_bound(std::begin(shifts), std::end(shifts), Span.begin,
-		                                   [](std::streamoff const Location, std::pair<std::streamoff, std::streamoff> const &Shift) { return Location < Shift.first; })};
-		auto const offset{lookup == std::begin(shifts) ? 0 : std::prev(lookup)->second};
-		Span.begin += offset;
-		Span.end += offset;
-		return Span;
-	};
-	if (auto const lookup{State.nodes.find(Layer)}; lookup != State.nodes.end())
+	State.carryOver(Layer, shifts, Output);
+	// NOTE: with the file holding the initialization inlined, its own mark was carried over along with its text. the directive
+	// standing for the initialization can be replaced or removed too
+	if (hasinit && false == patch.replaces(init) && false == Output.init.valid())
 	{
-		for (auto const *node : lookup->second)
-		{
-			Output.nodes.emplace_back(node, shift(m_sources.at(node).span), false);
-		}
-	}
-	if (auto const lookup{State.includes.find(Layer)}; lookup != State.includes.end())
-	{
-		for (auto const included : lookup->second)
-		{
-			Output.sites.emplace_back(included, shift(layer(included).sites.front().span));
-		}
-	}
-	if (auto const lookup{State.instances.find(Layer)}; lookup != State.instances.end())
-	{
-		for (auto const included : lookup->second)
-		{
-			Output.instances.emplace_back(included, shift(instance(included).span));
-		}
-	}
-	// NOTE: with the file holding the initialization inlined, its own mark was carried over along with its text
-	if (hasinit && false == initedited && false == Output.init.valid())
-	{
-		Output.init = shift(init);
+		Output.init = save_state::shifted(init, shifts);
 	}
 	return true;
+}
+
+// the first stage of the save: the definitions of the nodes changed, removed and made in the editor
+class node_layers::save_state::NodeChanges
+{
+  public:
+	explicit NodeChanges(save_state &State) : state{State}, layers{State.layers} {}
+
+	// returns: false, with the error in the state, if the scenery can't be saved
+	bool collect()
+	{
+		// NOTE: the order matters, it's the one the new definitions of a file are written in
+		return placements() && looseModels() && groups() && movedWithTracks() && wholeNodes(simulation::Paths.sequence()) && wholeNodes(simulation::Roads.sequence()) &&
+		       wholeNodes(simulation::Sweeps.sequence()) && wholeNodes(simulation::Junctions.sequence()) && wholeNodes(simulation::Roadpoints.sequence()) &&
+		       wholeNodes(simulation::TrackPoints.sequence()) && wholeNodes(PowerlineEntries());
+	}
+
+  private:
+	using definition_list = std::vector<std::pair<basic_node const *, std::string>>;
+
+	// what of a node differs from its definition
+	struct Difference
+	{
+		bool moved{false};
+		bool rotated{false};
+		bool scaled{false};
+		bool renamed{false};
+		std::string track; // of a memory cell assigned to a track
+
+		bool any() const { return moved || rotated || scaled || renamed || false == track.empty(); }
+	};
+
+	static glm::vec3 anglesOf(TAnimModel const *Model) { return Model != nullptr ? Model->Angles() : glm::vec3{0.f}; }
+	static glm::vec3 scaleOf(TAnimModel const *Model) { return Model != nullptr ? Model->Scale() : glm::vec3{1.f}; }
+
+	// models and memory cells placed elsewhere than their definitions say, and new models
+	bool placements()
+	{
+		return std::ranges::all_of(simulation::Instances.sequence(), [this](TAnimModel const *Model) { return Model == nullptr || placement(*Model, Model); }) &&
+		       std::ranges::all_of(simulation::Memory.sequence(), [this](TMemCell const *Cell) { return Cell == nullptr || placement(*Cell, nullptr); });
+	}
+	bool placement(basic_node const &Node, TAnimModel const *Model)
+	{
+		auto const nodelayer{layers.resolve(Node.layer())};
+		if (false == state.isOutput(nodelayer))
+		{
+			return true;
+		}
+		if (Model != nullptr && Groups.relocating(&Node))
+		{
+			// written anew along with its group, below
+			return true;
+		}
+		if (auto const lookup{layers.m_sources.find(&Node)}; lookup != layers.m_sources.end())
+		{
+			return rewritePlacement(Node, Model, lookup->second);
+		}
+		if (Model == nullptr || Node.from_template())
+		{
+			return true;
+		}
+		// created in the editor. the definition is added to the layer file, with the placement in effect at the place it goes to
+		std::string text;
+		if (false == newDefinition(*Model, nodelayer, text))
+		{
+			return false;
+		}
+		state.created[nodelayer].emplace_back(&Node, std::move(text));
+		return true;
+	}
+	Difference difference(basic_node const &Node, TAnimModel const *Model, node_source const &Source) const
+	{
+		Difference result;
+		result.moved = glm::distance(Node.location(), Source.location) > 1e-4;
+		result.rotated = false == glm::all(glm::epsilonEqual(anglesOf(Model), Source.angles, 1e-3f));
+		result.scaled = false == glm::all(glm::epsilonEqual(scaleOf(Model), Source.scale, 1e-4f));
+		result.renamed = Model != nullptr && layers.m_renamed.contains(&Node);
+		return result;
+	}
+	// defined in a scenery file. rewrites the placement in its definition if it's no longer the one it was loaded with
+	bool rewritePlacement(basic_node const &Node, TAnimModel const *Model, node_source const &Source)
+	{
+		auto const changes{difference(Node, Model, Source)};
+		auto const track{Model == nullptr ? trackOf(static_cast<TMemCell const &>(Node)) : std::string{}};
+		if (false == changes.any() && (track.empty() || false == Node.dirty()))
+		{
+			return true;
+		}
+		if (false == layers.writable(Source.layer))
+		{
+			// one definition stands for more than one node. the editor doesn't let these be picked, but they follow their track
+			leftUnwritten(Node);
+			return true;
+		}
+		std::string original;
+		if (false == state.load(Source.layer) || false == state.definition(Node, Source, original))
+		{
+			return false;
+		}
+		auto text{original};
+		std::optional<glm::dvec3> location; // of a memory cell which was moved
+		if (Model == nullptr && changes.moved)
+		{
+			location = Source.context.to_local(Node.location());
+		}
+		std::string failure;
+		if (auto const patched{Model != nullptr ? patch_model(text, placementOf(*Model, Source, changes), failure) : patch_memcell(text, location, track, failure)}; false == patched)
+		{
+			return badDefinition(Node, Source, failure);
+		}
+		if (text != original)
+		{
+			state.pushEdit(Source.layer, Source.span, std::move(text), &Node);
+			state.rewritten.emplace(&Node);
+		}
+		return true;
+	}
+	static std::string trackOf(TMemCell const &Cell) { return Cell.Track != nullptr ? Cell.Track->name() : std::string{}; }
+	static model_placement placementOf(TAnimModel const &Model, node_source const &Source, Difference const &Changes)
+	{
+		model_placement placement;
+		placement.rotation = Source.context.rotation;
+		if (Changes.moved)
+		{
+			placement.location = Source.context.to_local(Model.location());
+		}
+		if (Changes.rotated)
+		{
+			placement.angles = Model.Angles();
+		}
+		if (Changes.scaled)
+		{
+			placement.scale = Model.Scale() / Source.context.scale;
+		}
+		if (Changes.renamed)
+		{
+			placement.name = (Model.name().empty() ? "none" : Model.name());
+		}
+		return placement;
+	}
+	bool badDefinition(basic_node const &Node, node_source const &Source, std::string const &Error)
+	{
+		state.error = Error + " of \"" + Node.name() + "\" in file \"" + layers.layer(Source.layer).name + "\"";
+		return false;
+	}
+	// the definition of the model for the place the file of the given layer receives additions at
+	bool newDefinition(TAnimModel const &Model, layer_handle const Target, std::string &Text)
+	{
+		Text = definitionText(Model);
+		auto const &context{layers.layer(Target).context_insert()};
+		if (context.matches(layer_context()))
+		{
+			return true;
+		}
+		model_placement placement;
+		placement.rotation = context.rotation;
+		placement.location = context.to_local(Model.location());
+		placement.angles = Model.Angles();
+		placement.scale = Model.Scale() / context.scale;
+		if (std::string failure; false == patch_model(Text, placement, failure))
+		{
+			state.error = failure + " of \"" + Model.name() + "\"";
+			return false;
+		}
+		return true;
+	}
+
+	// models grouped or ungrouped in the editor: their definitions are taken out of where they are and written anew, a group
+	// as one block between group and endgroup in the layer of its first model, a model of a dissolved group on its own
+	bool looseModels()
+	{
+		return std::ranges::all_of(Groups.loose(), [this](basic_node const *Node) {
+			auto const target{layers.resolve(Node->layer())};
+			auto const *model{groupedModel(Node)};
+			return model == nullptr || false == state.isOutput(target) || relocate(*model, target, state.created[target]);
+		});
+	}
+	bool groups()
+	{
+		return std::ranges::all_of(Groups.rewritten(), [this](auto const Group) { return group(Groups.group(Group).nodes); });
+	}
+	template <typename Nodes_>
+	bool group(Nodes_ const &Nodes)
+	{
+		if (Nodes.empty() || false == state.isOutput(layers.resolve(Nodes.front()->layer())))
+		{
+			return true;
+		}
+		auto const target{layers.resolve(Nodes.front()->layer())};
+		auto &output{state.created[target]};
+		// NOTE: lines with no node are written as they are, without a place in the bookkeeping
+		output.emplace_back(nullptr, "group");
+		for (auto const *node : Nodes)
+		{
+			if (auto const *model{groupedModel(node)}; model != nullptr && false == relocate(*model, target, output))
+			{
+				return false;
+			}
+		}
+		output.emplace_back(nullptr, "endgroup");
+		return true;
+	}
+	// the node as a model which can go with a group, if it's one
+	static TAnimModel const *groupedModel(basic_node const *Node)
+	{
+		auto const *model{dynamic_cast<TAnimModel const *>(Node)};
+		return model != nullptr && false == model->from_template() ? model : nullptr;
+	}
+	bool relocate(TAnimModel const &Model, layer_handle const Target, definition_list &Output)
+	{
+		if (auto const lookup{layers.m_sources.find(&Model)}; lookup != layers.m_sources.end())
+		{
+			auto const &source{lookup->second};
+			if (false == layers.writable(source.layer))
+			{
+				// one definition stands for more than one node, it stays where it is
+				leftUnwritten(Model);
+				return true;
+			}
+			if (false == state.load(source.layer))
+			{
+				return false;
+			}
+			state.pushEdit(source.layer, source.span, {}, nullptr);
+			state.rewritten.emplace(&Model);
+		}
+		std::string text;
+		if (false == newDefinition(Model, Target, text))
+		{
+			return false;
+		}
+		Output.emplace_back(&Model, std::move(text));
+		state.relocated.emplace(&Model);
+		return true;
+	}
+
+	// traction and event launchers are rewritten when the editor moved them along with the track they belong to
+	bool movedWithTracks()
+	{
+		auto const traction = [this](TTraction *Traction) {
+			return Traction == nullptr ||
+			       patch(*Traction, [Traction](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *Traction, Source.context.offset, Error); });
+		};
+		auto const launcher = [this](TEventLauncher *Launcher) {
+			return Launcher == nullptr ||
+			       patch(*Launcher, [Launcher](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(Launcher->location()), Error); });
+		};
+		return std::ranges::all_of(simulation::Traction.sequence(), traction) && std::ranges::all_of(simulation::Events.launchers(), launcher);
+	}
+	template <typename Patch_>
+	bool patch(basic_node &Node, Patch_ const &Patch)
+	{
+		auto const lookup{layers.m_sources.find(&Node)};
+		if (lookup == layers.m_sources.end() || false == Node.dirty())
+		{
+			return true;
+		}
+		auto const &source{lookup->second};
+		if (false == state.isOutput(layers.resolve(source.layer)))
+		{
+			return true;
+		}
+		if (false == layers.writable(source.layer))
+		{
+			leftUnwritten(Node);
+			return true;
+		}
+		std::string text;
+		if (false == state.load(source.layer) || false == state.definition(Node, source, text))
+		{
+			return false;
+		}
+		if (std::string failure; false == Patch(text, source, failure))
+		{
+			return badDefinition(Node, source, failure);
+		}
+		state.pushEdit(source.layer, source.span, std::move(text), &Node);
+		state.rewritten.emplace(&Node);
+		state.saved.push_back(&Node);
+		return true;
+	}
+
+	// tracks, roads, models laid along curves, road junctions, level crossings and traffic points of the roads, points of the
+	// train protection on the tracks, conductors of the power lines and their poles: the definition is written anew whole
+	template <typename Nodes_>
+	bool wholeNodes(Nodes_ const &Nodes)
+	{
+		return std::ranges::all_of(Nodes, [this](auto *Node) { return Node == nullptr || false == isSaved(*Node) || Node->from_template() || wholeNode(*Node); });
+	}
+	template <typename Node_>
+	bool wholeNode(Node_ &Node)
+	{
+		auto const nodelayer{layers.resolve(Node.layer())};
+		if (false == state.isOutput(nodelayer))
+		{
+			return true;
+		}
+		auto const lookup{layers.m_sources.find(&Node)};
+		if (lookup == layers.m_sources.end())
+		{
+			if (false == removedInEditor(Node) && Node.dirty())
+			{
+				newWholeNode(Node, nodelayer);
+			}
+			return true;
+		}
+		auto const &source{lookup->second};
+		if (false == removedInEditor(Node) && false == Node.dirty())
+		{
+			return true;
+		}
+		if (false == layers.writable(source.layer))
+		{
+			leftUnwritten(Node);
+			return true;
+		}
+		if (false == state.load(source.layer))
+		{
+			return false;
+		}
+		if (removedInEditor(Node))
+		{
+			state.pushEdit(source.layer, source.span, {}, nullptr);
+			state.dropped.push_back(&Node);
+		}
+		else
+		{
+			state.pushEdit(source.layer, source.span, textAt(Node, source.context.offset), &Node);
+			state.saved.push_back(&Node);
+		}
+		state.rewritten.emplace(&Node);
+		return true;
+	}
+	template <typename Node_>
+	void newWholeNode(Node_ &Node, layer_handle const Layer)
+	{
+		auto target{Layer};
+		if constexpr (std::is_same_v<Node_, TTrack>)
+		{
+			// a file included more than once would get a copy of the new path at every inclusion
+			target = layers.writable(Layer) ? Layer : rootLayer;
+		}
+		state.created[target].emplace_back(&Node, textAt(Node, layers.layer(target).context_insert().offset));
+		state.saved.push_back(&Node);
+	}
+	// the user is told of the change which can't be written
+	void leftUnwritten(basic_node const &Node)
+	{
+		state.unwritten.push_back(Node.name().empty() ? std::string{STR_C("(no name)")} : Node.name());
+	}
+
+	save_state &state;
+	node_layers &layers;
+};
+
+// the second stage: what else changes in the files line by line
+class node_layers::save_state::LineChanges
+{
+  public:
+	explicit LineChanges(save_state &State) : state{State}, layers{State.layers} {}
+
+	bool collect(node_blocks const *Blocks)
+	{
+		erased();
+		marks();
+		movedMarks();
+		return (Blocks == nullptr || blocks(*Blocks)) && templates();
+	}
+
+  private:
+	// definitions of nodes and shapes deleted in the editor
+	void erased()
+	{
+		std::set<std::pair<layer_handle, std::streamoff>> erasedshapes;
+		for (auto const &shape : layers.m_shapes)
+		{
+			if (shape.erased)
+			{
+				erasedshapes.emplace(shape.layer, shape.span.begin);
+			}
+		}
+		for (auto const &[erasedlayer, span] : layers.m_erased)
+		{
+			state.pushEdit(erasedlayer, span, {}, nullptr, erasedshapes.contains({erasedlayer, span.begin}) ? SaveEditKind::shape : SaveEditKind::node);
+		}
+	}
+
+	// editor data in the comment lines: the old lines go, the new ones are added to the file like new definitions
+	void marks()
+	{
+		for (auto const &[place, lines] : layers.m_marking)
+		{
+			auto const &[markedlayer, mark]{place};
+			eraseMarks(markedlayer, mark);
+			auto const target{layers.resolve(markedlayer)};
+			if (lines.empty() || false == state.isOutput(target))
+			{
+				continue;
+			}
+			for (auto const &text : lines)
+			{
+				state.additions.marks[target].push_back(mark + ' ' + text);
+			}
+		}
+	}
+	void eraseMarks(layer_handle const Layer, std::string_view const Mark)
+	{
+		auto const lookup{layers.m_marked.find(Layer)};
+		if (lookup == layers.m_marked.end())
+		{
+			return;
+		}
+		for (auto const &line : lookup->second)
+		{
+			if (line.mark == Mark)
+			{
+				state.pushEdit(Layer, line.span, {}, nullptr, SaveEditKind::mark);
+			}
+		}
+	}
+	// the lines read from the letters the marks had before go to the mark they have now, also those the editor didn't change
+	void movedMarks()
+	{
+		for (auto const &[markedlayer, lines] : layers.m_marked)
+		{
+			auto const target{layers.resolve(markedlayer)};
+			if (layers.layer(markedlayer).dead || false == state.isOutput(target) || false == layers.writable(markedlayer))
+			{
+				continue;
+			}
+			for (auto const &line : lines)
+			{
+				if (line.moved && false == layers.m_marking.contains({markedlayer, line.mark}))
+				{
+					state.pushEdit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
+					state.additions.marks[target].push_back(line.mark + ' ' + line.text);
+				}
+			}
+		}
+	}
+
+	// node definitions written anew as a whole: the old ones go, the new ones are added to the file like new definitions
+	bool blocks(node_blocks const &Blocks)
+	{
+		for (auto const &[blocklayer, lines] : Blocks.lines)
+		{
+			auto const target{layers.resolve(blocklayer)};
+			if (false == state.isOutput(target))
+			{
+				continue;
+			}
+			if (false == state.load(target))
+			{
+				return false;
+			}
+			for (auto const &span : node_definitions(state.content[target], Blocks.kinds))
+			{
+				state.pushEdit(target, span, {}, nullptr);
+			}
+			auto &text{state.additions.blocks[target]};
+			text.insert(text.end(), lines.begin(), lines.end());
+		}
+		return true;
+	}
+
+	// includes of templates
+	bool templates()
+	{
+		for (std::size_t idx = 0; idx < layers.m_instances.size(); ++idx)
+		{
+			auto const &included{layers.m_instances[idx]};
+			auto const handle{static_cast<instance_handle>(idx + 1)};
+			if (included.dead)
+			{
+				continue;
+			}
+			if (included.span.valid())
+			{
+				templateChanged(included, handle);
+			}
+			else if (false == templatePlaced(included, handle))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	void templateChanged(include_instance const &Included, instance_handle const Handle)
+	{
+		if (Included.removed)
+		{
+			state.pushEdit(Included.layer, Included.span, {}, nullptr, SaveEditKind::include);
+		}
+		else if (false == Included.directive.empty())
+		{
+			// changed in the editor, the new directive takes the place of the one in the file
+			state.pushEdit(Included.layer, Included.span, Included.directive, nullptr, SaveEditKind::include);
+			state.patches[Included.layer].edits.back().instance = Handle;
+		}
+	}
+	bool templatePlaced(include_instance const &Included, instance_handle const Handle)
+	{
+		auto const target{layers.resolve(Included.layer)};
+		if (Included.removed || Included.directive.empty() || false == state.isOutput(target))
+		{
+			return true;
+		}
+		if (false == Included.context.matches(layers.layer(target).context_insert()))
+		{
+			// shouldn't happen, merge of layers is refused when it'd lead to this
+			state.error = format(STR_C("include \"%s\" was placed for different origin, rotation or scale than its layer file receives it with"), Included.file->c_str());
+			return false;
+		}
+		state.additions.includes[target].emplace_back(Handle);
+		return true;
+	}
+
+	save_state &state;
+	node_layers &layers;
+};
+
+// the third stage: the include directives of the layers merged, removed and made in the editor
+class node_layers::save_state::LayerChanges
+{
+  public:
+	explicit LayerChanges(save_state &State) : state{State}, layers{State.layers} {}
+
+	bool collect()
+	{
+		for (std::size_t idx = 0; idx < layers.m_layers.size(); ++idx)
+		{
+			auto const candidate{static_cast<layer_handle>(idx + 1)};
+			auto const &source{layers.layer(candidate)};
+			if (source.dead)
+			{
+				continue;
+			}
+			if (source.merged != null_handle)
+			{
+				merged(candidate, source);
+			}
+			else if (source.removed)
+			{
+				if (hasSite(source))
+				{
+					takeOut(candidate, source, null_handle);
+				}
+			}
+			else if (source.created && false == created(candidate, source))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+  private:
+	// true if the layer is included by a directive the save can take out
+	static bool hasSite(basic_layer const &Layer)
+	{
+		return false == Layer.created && Layer.sites.size() == 1 && false == Layer.sites.front().fixed && Layer.sites.front().span.valid();
+	}
+	// takes out the include directive of the layer, optionally puts the text of given layer in its place
+	void takeOut(layer_handle const Layer, basic_layer const &Source, layer_handle const Inlined)
+	{
+		auto const &site{Source.sites.front()};
+		state.pushEdit(site.parent, site.span, {}, nullptr, SaveEditKind::include);
+		state.patches[site.parent].edits.back().inlined = Inlined;
+		state.moves.detached.emplace(Layer);
+	}
+	void merged(layer_handle const Layer, basic_layer const &Source)
+	{
+		auto const target{layers.resolve(Layer)};
+		auto const inlined{hasSite(Source) && layers.resolve(Source.sites.front().parent) == target};
+		state.moves.absorbed.emplace(Layer);
+		if (false == inlined)
+		{
+			state.moves.appended[target].emplace_back(Layer);
+		}
+		if (hasSite(Source))
+		{
+			takeOut(Layer, Source, inlined ? Layer : null_handle);
+		}
+	}
+	// include directive for the new file, on a line of its own
+	bool created(layer_handle const Layer, basic_layer const &Source)
+	{
+		auto const parent{Source.parent};
+		auto const directive{"include " + Source.name + " end"};
+		file_patch::edit edit;
+		edit.site = Layer;
+		edit.kind = SaveEditKind::include;
+		edit.length = directive.size();
+		if (auto const *anchor{anchorSite(Source)}; anchor != nullptr)
+		{
+			edit.end = anchor->span.end;
+			edit.begin = edit.end;
+			edit.text = state.eol + directive;
+			edit.lead = state.eol.size();
+		}
+		else
+		{
+			// NOTE: negative location stands for the place the file receives additions at
+			edit.end = -1;
+			edit.begin = edit.end;
+			if (false == layers.layer(parent).created)
+			{
+				if (false == state.load(parent))
+				{
+					return false;
+				}
+				// dropped by compose() if the text ahead ends with a line break already
+				edit.text = state.eol;
+				edit.lead = state.eol.size();
+			}
+			edit.text += directive + state.eol;
+		}
+		state.patches[parent].edits.emplace_back(std::move(edit));
+		return true;
+	}
+	// the directive the one of the new layer goes after, if there's one in the same file
+	include_site const *anchorSite(basic_layer const &Source) const
+	{
+		if (false == layers.valid(Source.anchor))
+		{
+			return nullptr;
+		}
+		auto const &sites{layers.layer(Source.anchor).sites};
+		return sites.size() == 1 && sites.front().parent == Source.parent && sites.front().span.valid() ? &sites.front() : nullptr;
+	}
+
+	save_state &state;
+	node_layers &layers;
+};
+
+// the fourth stage: the new texts of the files
+class node_layers::save_state::TextWriter
+{
+  public:
+	TextWriter(save_state &State, Statements const &Lines) : state{State}, layers{State.layers}, statements{Lines} {}
+
+	bool compose()
+	{
+		listOutputs();
+		if (false == std::ranges::all_of(state.composed, [this](layer_handle const Layer) { return state.load(Layer); }))
+		{
+			return false;
+		}
+		listUnchanged();
+		return std::ranges::all_of(state.outputs, [this](layer_handle const Layer) { return composeFile(Layer, state.texts[Layer]); });
+	}
+
+  private:
+	void listOutputs()
+	{
+		for (std::size_t idx = 0; idx < layers.m_layers.size(); ++idx)
+		{
+			auto const candidate{static_cast<layer_handle>(idx + 1)};
+			if (state.isOutput(candidate) && isChanged(candidate))
+			{
+				state.outputs.emplace_back(candidate);
+			}
+		}
+		// text of the merged layers travels with the file they end up in, but changes made to it are still theirs
+		state.composed = state.outputs;
+		state.composed.insert(std::end(state.composed), std::begin(state.moves.absorbed), std::end(state.moves.absorbed));
+	}
+	bool isChanged(layer_handle const Layer) const
+	{
+		return layers.layer(Layer).created || state.patches.contains(Layer) || state.moves.appended.contains(Layer) || hasAdditions(Layer);
+	}
+	bool hasAdditions(layer_handle const Layer) const
+	{
+		return state.created.contains(Layer) || state.additions.includes.contains(Layer) || state.additions.marks.contains(Layer) || state.additions.blocks.contains(Layer) || statements.layers.contains(Layer) ||
+		       (Layer == rootLayer && (false == statements.root.empty() || false == statements.trailing.empty()));
+	}
+	// what is defined in these files and isn't rewritten moves along with the text
+	void listUnchanged()
+	{
+		for (auto const &[node, source] : layers.m_sources)
+		{
+			if (state.content.contains(source.layer) && false == state.rewritten.contains(node))
+			{
+				state.nodes[source.layer].emplace_back(node);
+			}
+		}
+		for (std::size_t idx = 0; idx < layers.m_layers.size(); ++idx)
+		{
+			auto const candidate{static_cast<layer_handle>(idx + 1)};
+			auto const &included{layers.layer(candidate)};
+			if (included.dead || included.created || state.moves.detached.contains(candidate) || included.sites.size() != 1 || included.sites.front().fixed || false == included.sites.front().span.valid())
+			{
+				continue;
+			}
+			state.includes[included.sites.front().parent].emplace_back(candidate);
+		}
+		for (std::size_t idx = 0; idx < layers.m_instances.size(); ++idx)
+		{
+			auto const &included{layers.m_instances[idx]};
+			if (false == included.dead && false == included.removed && included.directive.empty() && included.span.valid() && state.content.contains(included.layer))
+			{
+				state.instances[included.layer].emplace_back(static_cast<instance_handle>(idx + 1));
+			}
+		}
+	}
+
+	bool composeFile(layer_handle const Output, composition &Text)
+	{
+		auto const &source{layers.layer(Output)};
+		auto const lookup{state.content.find(Output)};
+		auto const lineend{detect_eol(lookup != state.content.end() ? lookup->second : std::string{}, state.eol)};
+		if (source.created)
+		{
+			// NOTE: the parser treats an empty file as a missing one
+			Text.add((source.header.empty() ? std::string{"// scenery layer created in the editor"} : source.header) + lineend, SaveEditKind::addition);
+		}
+		composition body;
+		if (false == layers.compose(state, Output, body, 0))
+		{
+			return false;
+		}
+		Text.append(body);
+		composition added;
+		if (false == addMerged(Output, lineend, added))
+		{
+			return false;
+		}
+		addDefinitions(Output, lineend, added);
+		addTexts(Output, lineend, added);
+		if (Output == rootLayer && false == statements.trailing.empty())
+		{
+			composition trailing;
+			for (auto const &statement : statements.trailing)
+			{
+				trailing.add(statement + lineend, SaveEditKind::addition);
+			}
+			Text.newline(lineend);
+			Text.append(trailing);
+		}
+		Text.addition(added, lineend);
+		return true;
+	}
+	// what the editor adds to the file: the layers merged with it,
+	bool addMerged(layer_handle const Output, std::string const &Eol, composition &Added)
+	{
+		auto const lookup{state.moves.appended.find(Output)};
+		if (lookup == state.moves.appended.end())
+		{
+			return true;
+		}
+		for (auto const merged : lookup->second)
+		{
+			composition mergedtext;
+			if (false == layers.compose(state, merged, mergedtext, 0))
+			{
+				return false;
+			}
+			Added.newline(Eol);
+			mergedtext.written(SaveEditKind::include);
+			Added.append(mergedtext);
+		}
+		return true;
+	}
+	// the new definitions and the includes of templates,
+	void addDefinitions(layer_handle const Output, std::string const &Eol, composition &Added) const
+	{
+		if (auto const lookup{state.created.find(Output)}; lookup != state.created.end())
+		{
+			for (auto const &[node, text] : lookup->second)
+			{
+				auto const span{Added.addLine(text, Eol, SaveEditKind::node, node)};
+				if (node != nullptr)
+				{
+					Added.nodes.emplace_back(node, span, true);
+				}
+			}
+		}
+		if (auto const lookup{state.additions.includes.find(Output)}; lookup != state.additions.includes.end())
+		{
+			for (auto const included : lookup->second)
+			{
+				Added.instances.emplace_back(included, Added.addLine(layers.instance(included).directive, Eol, SaveEditKind::include, nullptr, included));
+			}
+		}
+	}
+	// and the lines given to the save
+	void addTexts(layer_handle const Output, std::string const &Eol, composition &Added) const
+	{
+		if (auto const lookup{state.additions.marks.find(Output)}; lookup != state.additions.marks.end())
+		{
+			Added.addLines(lookup->second, Eol, SaveEditKind::mark);
+		}
+		if (Output == rootLayer)
+		{
+			Added.addLines(statements.root, Eol, SaveEditKind::addition);
+		}
+		if (auto const lookup{statements.layers.find(Output)}; lookup != statements.layers.end())
+		{
+			Added.addLines(lookup->second, Eol, SaveEditKind::addition);
+		}
+		if (auto const lookup{state.additions.blocks.find(Output)}; lookup != state.additions.blocks.end())
+		{
+			Added.addLines(lookup->second, Eol, SaveEditKind::node);
+		}
+	}
+
+	save_state &state;
+	node_layers &layers;
+	Statements const &statements;
+};
+
+// the fifth stage: the files. new content goes to temporary files first, so a failure half way through doesn't leave the scenery
+// with only a part of the changes
+class node_layers::save_state::FileWriter
+{
+  public:
+	FileWriter(save_state &State, save_result &Result) : state{State}, layers{State.layers}, result{Result} {}
+
+	bool write()
+	{
+		// the directives of the includes are read again from the files this may write, also those left half way by a failed save.
+		// those of the other files are kept: they stay where they are, and in a big scenery reading them all again takes seconds
+		layers.forgetDirectives(state.composed);
+		if (false == (checkScenario() && writeTemporaries() && backupGround() && backupOriginals() && writeStore() && replaceFiles()))
+		{
+			return false;
+		}
+		for (auto const &[file, original] : storebefore)
+		{
+			result.files.emplace_back(file);
+			result.previous.emplace_back(original);
+		}
+		for (auto const &file : result.files)
+		{
+			WriteLog("Scenery save: file \"" + file + "\" updated");
+		}
+		listEdits();
+		return true;
+	}
+	// the files with new content, the ones held by the store last
+	std::vector<layer_handle> changed() const
+	{
+		auto files{written};
+		files.insert(files.end(), storewritten.begin(), storewritten.end());
+		return files;
+	}
+
+  private:
+	bool checkScenario()
+	{
+		auto const scenario{state.texts.find(rootLayer)};
+		if (layers.m_store == nullptr || scenario == state.texts.end())
+		{
+			return true;
+		}
+		if (auto const failure{layers.m_store->CheckScenario(scenario->second.text)}; false == failure.empty())
+		{
+			state.error = failure;
+			return false;
+		}
+		return true;
+	}
+	bool writeTemporaries()
+	{
+		for (auto const output : state.outputs)
+		{
+			auto const lookup{state.content.find(output)};
+			if (lookup != state.content.end() && lookup->second == state.texts[output].text)
+			{
+				continue;
+			}
+			if (layers.Stored(output))
+			{
+				storewritten.emplace_back(output);
+				storetexts.emplace_back(layers.layer(output).name, state.texts[output].text);
+				storebefore.emplace_back(layers.layer(output).name, lookup != state.content.end() ? lookup->second : std::string{});
+				continue;
+			}
+			if (false == writeTemporary(output))
+			{
+				return false;
+			}
+			written.emplace_back(output);
+		}
+		return true;
+	}
+	bool writeTemporary(layer_handle const Output)
+	{
+		std::error_code failure;
+		auto const filepath{std::filesystem::path(layers.path(Output))};
+		if (filepath.has_parent_path())
+		{
+			std::filesystem::create_directories(filepath.parent_path(), failure);
+		}
+		std::ofstream file{layers.path(Output) + ".tmp", std::ios_base::binary | std::ios_base::trunc};
+		file << state.texts[Output].text;
+		file.close();
+		if (file.fail())
+		{
+			removeTemporaries();
+			std::filesystem::remove(layers.path(Output) + ".tmp", failure);
+			state.error = format(STR_C("can't write file \"%s\""), layers.layer(Output).name.c_str());
+			return false;
+		}
+		return true;
+	}
+	void removeTemporaries() const
+	{
+		std::error_code failure;
+		for (auto const leftover : written)
+		{
+			std::filesystem::remove(layers.path(leftover) + ".tmp", failure);
+		}
+	}
+	bool noBackup(layer_handle const Output, std::error_code const &Cause)
+	{
+		removeTemporaries();
+		state.error = format(STR_C("can't make a backup of file \"%s\": %s"), layers.layer(Output).name.c_str(), Cause.message().c_str());
+		return false;
+	}
+	// a file which loses its ground to the terrain of the editor keeps a copy of itself each time, whatever was saved before.
+	// without the copy nothing is replaced
+	bool backupGround()
+	{
+		auto const now{std::time(nullptr)};
+		std::tm const local{local_tm(now)};
+		auto const stamp{std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
+		for (auto const output : written)
+		{
+			std::error_code failure;
+			auto const filepath{layers.path(output)};
+			if (bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
+			    false == losesground || false == std::filesystem::exists(filepath, failure))
+			{
+				continue;
+			}
+			auto const backup{filepath + ".bak-" + stamp + "-przed-terenem-edytora"};
+			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, std::filesystem::copy_options::overwrite_existing, copyerror))
+			{
+				return noBackup(output, copyerror);
+			}
+			WriteLog("Scenery save: the triangles of the ground go from \"" + layers.layer(output).name + "\", its previous content is kept in \"" + backup + "\"");
+			result.backups.emplace_back(backup);
+		}
+		return true;
+	}
+	// the first save of a file leaves its original content next to it. made before any file is replaced: without the copy
+	// (the disk full) nothing is
+	bool backupOriginals()
+	{
+		for (auto const output : written)
+		{
+			std::error_code failure;
+			std::filesystem::path const filepath{layers.path(output)};
+			auto const backup{std::filesystem::path{filepath}.concat(".bak")};
+			if (layers.layer(output).editormade || false == std::filesystem::exists(filepath, failure) || std::filesystem::exists(backup, failure))
+			{
+				continue;
+			}
+			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, copyerror))
+			{
+				std::filesystem::remove(backup, failure);
+				return noBackup(output, copyerror);
+			}
+		}
+		return true;
+	}
+	// the packages, written before the files are replaced: they can't be held open by another program
+	bool writeStore()
+	{
+		if (storetexts.empty())
+		{
+			return true;
+		}
+		if (auto const failure{layers.m_store->Write(storetexts, result.packages)}; false == failure.empty())
+		{
+			removeTemporaries();
+			result.packages.clear();
+			state.error = failure;
+			return false;
+		}
+		return true;
+	}
+	bool replaceFiles()
+	{
+		std::vector<layer_handle> replaced;
+		RenameWait wait;
+		for (auto const output : written)
+		{
+			std::error_code failure;
+			auto const filepath{layers.path(output)};
+			RenameHeld(filepath + ".tmp", filepath, failure, wait);
+			if (failure)
+			{
+				auto const cause{failure.message()};
+				takeBack(replaced);
+				state.error = format(STR_C("can't replace file \"%s\": %s"), layers.layer(output).name.c_str(), cause.c_str());
+				return false;
+			}
+			replaced.emplace_back(output);
+			result.files.emplace_back(layers.layer(output).name);
+			auto const before{state.content.find(output)};
+			result.previous.emplace_back(before != state.content.end() ? std::optional{before->second} : std::nullopt);
+		}
+		return true;
+	}
+	// e.g. the file is held open by another program. takes back what was done so far: the scenery files
+	// have to stay in step with each other, and with what we know about them
+	void takeBack(std::vector<layer_handle> const &Replaced)
+	{
+		if (false == storebefore.empty())
+		{
+			restorePackages(*layers.m_store);
+			result.packages.clear();
+		}
+		for (auto const restored : Replaced)
+		{
+			auto const lookup{state.content.find(restored)};
+			if (lookup != state.content.end())
+			{
+				std::ofstream{layers.path(restored), std::ios_base::binary | std::ios_base::trunc} << lookup->second;
+				layers.stat(restored);
+			}
+			else
+			{
+				std::error_code failure;
+				std::filesystem::remove(layers.path(restored), failure);
+			}
+		}
+		removeTemporaries();
+		result.files.clear();
+		result.previous.clear();
+	}
+	// what was changed in the files, for what follows them up without reading them again
+	void listEdits()
+	{
+		for (auto const output : written)
+		{
+			auto const lookup{state.content.find(output)};
+			auto const &name{layers.layer(output).name};
+			auto const &newtext{state.texts[output].text};
+			auto edits{state.texts[output].trail.Edits(name, newtext)};
+			if (ApplyEdits(lookup != state.content.end() ? std::string_view{lookup->second} : std::string_view{}, edits) != newtext)
+			{
+				ErrorLog(std::format("Scenery save: the edits worked out for file \"{}\" don't make its new text, none are given", name));
+				result.edits.clear();
+				result.before.clear();
+				return;
+			}
+			result.edits.insert(result.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
+			result.before.emplace_back(lookup != state.content.end() ? std::move(lookup->second) : std::string{});
+		}
+	}
+
+	save_state &state;
+	node_layers &layers;
+	save_result &result;
+	std::vector<layer_handle> written;
+	// the files the store holds go into it instead, after the temporary files of the others are written
+	std::vector<layer_handle> storewritten;
+	std::vector<std::pair<std::string, std::string>> storetexts;
+	std::vector<std::pair<std::string, std::string>> storebefore;
+};
+
+// the last stage: the scenery files now match the scene, the bookkeeping is updated to reflect it
+class node_layers::save_state::Bookkeeping
+{
+  public:
+	explicit Bookkeeping(save_state &State) : state{State}, layers{State.layers} {}
+
+	void update(std::vector<layer_handle> const &Written)
+	{
+		Groups.saved();
+		for (auto const output : state.outputs)
+		{
+			auto const &text{state.texts[output]};
+			updateNodes(output, text);
+			updateIncludes(output, text);
+			updateInitialization(output, text);
+		}
+		auto const removedterrain{updateLayers() || layers.m_shapeserased};
+		for (auto const output : Written)
+		{
+			layers.stat(output);
+			// from the text written, not read back from the disk
+			layers.scan(output, state.texts[output].text);
+		}
+		forgetChanges();
+		layers.m_shapeserased = false;
+		if (removedterrain)
+		{
+			removeTerrain();
+		}
+	}
+
+  private:
+	void updateNodes(layer_handle const Output, composition const &Text)
+	{
+		for (auto const &place : Text.nodes)
+		{
+			auto &source{layers.m_sources[place.node]};
+			auto const isnew{source.layer == null_handle};
+			source.layer = Output;
+			source.span = place.span;
+			// a definition written anew elsewhere is in the placement of the place it went to, as a new one is
+			if (isnew || state.relocated.contains(place.node))
+			{
+				source.context = layers.layer(Output).context_insert();
+			}
+			if (isnew || place.rewritten)
+			{
+				auto const *model{dynamic_cast<TAnimModel const *>(place.node)};
+				source.location = place.node->location();
+				source.angles = (model != nullptr ? model->Angles() : glm::vec3{0.f});
+				source.scale = (model != nullptr ? model->Scale() : glm::vec3{1.f});
+			}
+		}
+	}
+	void updateIncludes(layer_handle const Output, composition const &Text)
+	{
+		for (auto const &place : Text.instances)
+		{
+			auto &included{layers.m_instances[place.instance - 1]};
+			included.layer = Output;
+			included.span = place.span;
+			included.directive.clear();
+		}
+		for (auto const &place : Text.sites)
+		{
+			auto &included{layers.layer(place.layer)};
+			if (included.sites.empty())
+			{
+				// directive of a layer created in the editor
+				included.sites.emplace_back();
+			}
+			included.sites.front().parent = Output;
+			included.sites.front().span = place.span;
+			included.parent = Output;
+		}
+	}
+	// the mark of the scenario initialization moved along with the text around it, or came with the text of a merged layer
+	void updateInitialization(layer_handle const Output, composition const &Text)
+	{
+		auto &file{layers.layer(Output)};
+		if (false == file.init.valid() && Text.init.valid())
+		{
+			for (std::size_t idx = 0; idx < layers.m_layers.size(); ++idx)
+			{
+				auto const &merged{layers.m_layers[idx]};
+				if (merged.init.valid() && merged.merged != null_handle && layers.resolve(static_cast<layer_handle>(idx + 1)) == Output)
+				{
+					file.context_init = merged.context_init;
+				}
+			}
+		}
+		file.init = Text.init;
+	}
+	// returns: true if a layer which went from the scenery had a part in its terrain
+	bool updateLayers()
+	{
+		auto removedterrain{false};
+		for (auto &layer : layers.m_layers)
+		{
+			if (layer.dead)
+			{
+				continue;
+			}
+			if (layer.merged != null_handle || layer.removed)
+			{
+				removedterrain |= layer.removed && (layer.items[static_cast<std::size_t>(layer_item::shape)] + layer.items[static_cast<std::size_t>(layer_item::lines)] > 0);
+				layer.dead = true;
+				layer.sites.clear();
+			}
+			layer.created = false;
+			layer.anchor = null_handle;
+		}
+		return removedterrain;
+	}
+	// the changes are in the files, nothing awaits the save
+	void forgetChanges()
+	{
+		// the lines of the merged layers are now in the files of their targets, read again with them: all of them, the ones the
+		// editor didn't change too, or the next save would write the lines moved off the letters of the starters twice
+		std::erase_if(layers.m_marked, [this](auto const &Marked) { return layers.resolve(Marked.first) != Marked.first; });
+		layers.m_marking.clear();
+		for (auto &included : layers.m_instances)
+		{
+			// removed includes are gone from the files now
+			included.dead = included.dead || included.removed;
+		}
+		layers.m_erased.clear();
+		layers.m_renamed.clear();
+		// the shapes of the rewritten files are somewhere else in them now
+		std::erase_if(layers.m_shapes, [this](shape_source const &Shape) { return std::ranges::find(state.composed, Shape.layer) != std::end(state.composed); });
+		for (auto *node : state.saved)
+		{
+			node->m_dirty = false;
+		}
+		for (auto const *node : state.dropped)
+		{
+			layers.m_sources.erase(node);
+		}
+	}
+	// binary terrain file still holds geometry of the dropped layer, have it rebuilt on the next load
+	void removeTerrain() const
+	{
+		auto terrainfile{layers.layer(rootLayer).name};
+		while (terrainfile.starts_with('$'))
+		{
+			terrainfile.erase(0, 1);
+		}
+		erase_extension(terrainfile);
+		if (std::error_code failure; std::filesystem::remove(FileOnDisk(Global.asCurrentSceneryPath + terrainfile + ".sbt"), failure))
+		{
+			WriteLog("Scenery save: binary terrain file removed, it'll be generated again on the next load");
+		}
+	}
+
+	save_state &state;
+	node_layers &layers;
+};
+
+bool node_layers::save_state::prepare(Statements const &Lines, node_blocks const *Blocks)
+{
+	if (false == load(rootLayer))
+	{
+		return false;
+	}
+	eol = detect_eol(content[rootLayer], "\r\n");
+	return NodeChanges{*this}.collect() && LineChanges{*this}.collect(Blocks) && LayerChanges{*this}.collect() && TextWriter{*this, Lines}.compose();
 }
 
 // writes changes made in the editor to the scenery files
@@ -454,1560 +2071,23 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		result.message = STR_C("The scenery wasn't opened for editing, there are no layers to save");
 		return result;
 	}
-	auto const root{layer_handle{1}};
-	save_state state;
-	auto const fail = [&](std::string const &Message) {
-		result.message = format(STR_C("Scenery not saved: %s"), Message.c_str());
+	save_state state{*this};
+	save_state::Statements const statements{Rootstatements, Trailingstatements, Layerstatements};
+	save_state::FileWriter files{state, result};
+	// with everything worked out it's safe to touch the files
+	if (false == (state.prepare(statements, Blocks) && files.write()))
+	{
+		result.message = format(STR_C("Scenery not saved: %s"), state.error.c_str());
 		ErrorLog(result.message);
 		return result;
-	};
-	// loads text of specified layer file, if it wasn't loaded yet
-	auto const load = [&](layer_handle const Layer) {
-		if (layer(Layer).created || state.content.count(Layer) != 0)
-		{
-			return true;
-		}
-		if (Stored(Layer))
-		{
-			// the packages which hold it are written only by the editor while it holds them
-			std::string content;
-			if (false == Read(Layer, content))
-			{
-				state.error = "can't read file \"" + layer(Layer).name + "\"";
-				return false;
-			}
-			state.content.try_emplace(Layer, std::move(content));
-			return true;
-		}
-		std::error_code error;
-		auto const filepath{std::filesystem::path(path(Layer))};
-		auto const filesize{std::filesystem::file_size(filepath, error)};
-		auto const filetime{error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(filepath, error)};
-		std::string content;
-		if (error || false == read_file(path(Layer), content))
-		{
-			state.error = "can't read file \"" + layer(Layer).name + "\"";
-			return false;
-		}
-		if (filesize != layer(Layer).filesize || filetime != layer(Layer).filetime || content.size() != filesize)
-		{
-			// locations of the definitions are no longer valid
-			state.error = "file \"" + layer(Layer).name + "\" was changed outside of the editor since the scenery was loaded";
-			return false;
-		}
-		state.content.try_emplace(Layer, std::move(content));
-		return true;
-	};
-	// a layer is saved if it's still a part of the scenery, as a file of its own
-	auto const is_output = [&](layer_handle const Layer) { return listed(Layer) && false == layer(Layer).removed && false == layer(Layer).binary; };
-
-	if (false == load(root))
-	{
-		return fail(state.error);
 	}
-	state.eol = detect_eol(state.content[root], "\r\n");
-
-	// changed and deleted nodes
-	std::set<basic_node const *> rewritten;
-	std::map<layer_handle, std::vector<std::pair<basic_node const *, std::string>>> created; // new definitions, by target layer
-	auto const process = [&](basic_node const *Node, TAnimModel const *Model) {
-		auto const nodelayer{resolve(Node->layer())};
-		if (false == is_output(nodelayer))
-		{
-			return true;
-		}
-		if (Model != nullptr && Groups.relocating(Node))
-		{
-			// written anew along with its group, below
-			return true;
-		}
-		auto const location{Node->location()};
-		auto const angles{Model != nullptr ? Model->Angles() : glm::vec3{0.f}};
-		auto const scale{Model != nullptr ? Model->Scale() : glm::vec3{1.f}};
-		auto const lookup{m_sources.find(Node)};
-		std::string error;
-		if (lookup != m_sources.end())
-		{
-			// defined in a scenery file. rewrite the placement in its definition if it's no longer the one it was loaded with
-			auto const &source{lookup->second};
-			if (false == writable(source.layer))
-			{
-				// the editor doesn't let these be changed, as one definition stands for more than one node
-				return true;
-			}
-			auto const moved{glm::distance(location, source.location) > 1e-4};
-			auto const rotated{false == glm::all(glm::epsilonEqual(angles, source.angles, 1e-3f))};
-			auto const scaled{false == glm::all(glm::epsilonEqual(scale, source.scale, 1e-4f))};
-			auto const renamed{Model != nullptr && m_renamed.find(Node) != m_renamed.end()};
-			auto const *cell{Model == nullptr ? static_cast<TMemCell const *>(Node) : nullptr};
-			auto const track{cell != nullptr && cell->Track != nullptr ? cell->Track->name() : std::string{}};
-			if (false == (moved || rotated || scaled || renamed || (false == track.empty() && Node->dirty()))) // NOSONAR
-			{
-				return true;
-			}
-			if (false == load(source.layer))
-			{
-				return false;
-			}
-			auto const &content{state.content[source.layer]};
-			if (source.span.end > static_cast<std::streamoff>(content.size()))
-			{
-				state.error = "definition of \"" + Node->name() + "\" is out of bounds of file \"" + layer(source.layer).name + "\""; // NOSONAR
-				return false;
-			}
-			auto text{content.substr(static_cast<std::size_t>(source.span.begin), static_cast<std::size_t>(source.span.end - source.span.begin))};
-			auto patched{false};
-			if (Model != nullptr)
-			{
-				model_placement placement;
-				placement.rotation = source.context.rotation;
-				if (moved)
-				{
-					placement.location = source.context.to_local(location);
-				}
-				if (rotated)
-				{
-					placement.angles = angles;
-				}
-				if (scaled)
-				{
-					placement.scale = scale / source.context.scale;
-				}
-				if (renamed)
-				{
-					placement.name = (Node->name().empty() ? "none" : Node->name());
-				}
-				patched = patch_model(text, placement, error);
-			}
-			else
-			{
-				patched = patch_memcell(text, moved ? std::optional<glm::dvec3>{source.context.to_local(location)} : std::nullopt, track, error);
-			}
-			if (false == patched)
-			{
-				state.error = error + " of \"" + Node->name() + "\" in file \"" + layer(source.layer).name + "\""; // NOSONAR
-				return false;
-			}
-			if (text.size() == static_cast<std::size_t>(source.span.end - source.span.begin) && content.compare(static_cast<std::size_t>(source.span.begin), text.size(), text) == 0)
-			{
-				return true;
-			}
-			file_patch::edit edit;
-			edit.begin = source.span.begin;
-			edit.end = source.span.end;
-			edit.length = text.size();
-			edit.text = std::move(text);
-			edit.node = Node;
-			state.patches[source.layer].edits.emplace_back(std::move(edit));
-			rewritten.emplace(Node);
-		}
-		else if (Model != nullptr && false == Node->from_template())
-		{
-			// created in the editor. the definition is added to the layer file, with the placement in effect at the place it goes to
-			std::string text;
-			Node->export_as_text(text);
-			text.erase(text.find_last_not_of(" \t\r\n") + 1);
-			auto const &context{layer(nodelayer).context_insert()};
-			if (false == context.matches(layer_context()))
-			{
-				model_placement placement;
-				placement.rotation = context.rotation;
-				placement.location = context.to_local(location);
-				placement.angles = angles;
-				placement.scale = scale / context.scale;
-				if (false == patch_model(text, placement, error))
-				{
-					state.error = error + " of \"" + Node->name() + "\"";
-					return false;
-				}
-			}
-			created[nodelayer].emplace_back(Node, std::move(text));
-		}
-		return true;
-	};
-	for (auto const *instance : simulation::Instances.sequence())
-	{
-		if (instance != nullptr && false == process(instance, instance))
-		{
-			return fail(state.error);
-		}
-	}
-	for (auto const *memorycell : simulation::Memory.sequence())
-	{
-		if (memorycell != nullptr && false == process(memorycell, nullptr))
-		{
-			return fail(state.error);
-		}
-	}
-	// models grouped or ungrouped in the editor: their definitions are taken out of where they are and written anew, a group
-	// as one block between group and endgroup in the layer of its first model, a model of a dissolved group on its own
-	std::set<basic_node const *> relocated;
-	auto const relocate = [&](TAnimModel const *Model, layer_handle const Target, std::vector<std::pair<basic_node const *, std::string>> &Output) {
-		if (auto const lookup{m_sources.find(Model)}; lookup != m_sources.end())
-		{
-			auto const &source{lookup->second};
-			if (false == writable(source.layer))
-			{
-				// one definition stands for more than one node, it stays where it is
-				return true;
-			}
-			if (false == load(source.layer))
-			{
-				return false;
-			}
-			file_patch::edit edit;
-			edit.begin = source.span.begin;
-			edit.end = source.span.end;
-			state.patches[source.layer].edits.emplace_back(std::move(edit));
-			rewritten.emplace(Model);
-		}
-		std::string text;
-		Model->export_as_text(text);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		auto const &context{layer(Target).context_insert()};
-		if (false == context.matches(layer_context()))
-		{
-			model_placement placement;
-			placement.rotation = context.rotation;
-			placement.location = context.to_local(Model->location());
-			placement.angles = Model->Angles();
-			placement.scale = Model->Scale() / context.scale;
-			std::string error;
-			if (false == patch_model(text, placement, error))
-			{
-				state.error = error + " of \"" + Model->name() + "\"";
-				return false;
-			}
-		}
-		Output.emplace_back(Model, std::move(text));
-		relocated.emplace(Model);
-		return true;
-	};
-	for (auto *node : Groups.loose())
-	{
-		auto const *model{dynamic_cast<TAnimModel const *>(node)};
-		if (model == nullptr || model->from_template() || false == is_output(resolve(node->layer())))
-		{
-			continue;
-		}
-		if (false == relocate(model, resolve(node->layer()), created[resolve(node->layer())]))
-		{
-			return fail(state.error);
-		}
-	}
-	for (auto const group : Groups.rewritten())
-	{
-		auto const &nodes{Groups.group(group).nodes};
-		if (nodes.empty() || false == is_output(resolve(nodes.front()->layer())))
-		{
-			continue;
-		}
-		auto const target{resolve(nodes.front()->layer())};
-		auto &output{created[target]};
-		// NOTE: lines with no node are written as they are, without a place in the bookkeeping
-		output.emplace_back(nullptr, "group");
-		for (auto const *node : nodes)
-		{
-			auto const *model{dynamic_cast<TAnimModel const *>(node)};
-			if (model == nullptr || model->from_template())
-			{
-				continue;
-			}
-			if (false == relocate(model, target, output))
-			{
-				return fail(state.error);
-			}
-		}
-		output.emplace_back(nullptr, "endgroup");
-	}
-	auto const push_edit = [&](layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node, SaveEditKind const Kind = SaveEditKind::node) {
-		file_patch::edit edit;
-		edit.begin = Span.begin;
-		edit.end = Span.end;
-		edit.length = Text.size();
-		edit.text = std::move(Text);
-		edit.node = Node;
-		edit.kind = Kind;
-		state.patches[Layer].edits.emplace_back(std::move(edit));
-	};
-	// changes which can't be written, as their definition stands for more than one node
-	std::vector<std::string> unwritten;
-	// traction and event launchers are rewritten when the editor moved them along with the track they belong to
-	std::vector<basic_node *> patchednodes;
-	auto const patch_node = [&](basic_node *Node, auto const &Patch) {
-		auto const lookup{m_sources.find(Node)};
-		if (lookup == m_sources.end() || false == Node->dirty())
-		{
-			return true;
-		}
-		auto const &source{lookup->second};
-		if (false == is_output(resolve(source.layer)))
-		{
-			return true;
-		}
-		if (false == writable(source.layer))
-		{
-			unwritten.push_back(Node->name());
-			return true;
-		}
-		if (false == load(source.layer))
-		{
-			return false;
-		}
-		auto const &content{state.content[source.layer]};
-		if (source.span.end > static_cast<std::streamoff>(content.size()))
-		{
-			state.error = "definition of \"" + Node->name() + "\" is out of bounds of file \"" + layer(source.layer).name + "\"";
-			return false;
-		}
-		auto text{content.substr(static_cast<std::size_t>(source.span.begin), static_cast<std::size_t>(source.span.end - source.span.begin))};
-		std::string error;
-		if (false == Patch(text, source, error))
-		{
-			state.error = error + " of \"" + Node->name() + "\" in file \"" + layer(source.layer).name + "\"";
-			return false;
-		}
-		push_edit(source.layer, source.span, std::move(text), Node);
-		rewritten.emplace(Node);
-		patchednodes.push_back(Node);
-		return true;
-	};
-	for (auto *traction : simulation::Traction.sequence())
-	{
-		if (traction != nullptr &&
-		    false == patch_node(traction, [traction](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *traction, Source.context.offset, Error); }))
-		{
-			return fail(state.error);
-		}
-	}
-	for (auto *launcher : simulation::Events.launchers())
-	{
-		if (launcher != nullptr &&
-		    false == patch_node(launcher, [launcher](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(launcher->location()), Error); }))
-		{
-			return fail(state.error);
-		}
-	}
-	std::vector<TTrack *> savedpaths;
-	std::vector<TTrack const *> droppedpaths;
-	auto const path_text = [](TTrack &Path, glm::dvec3 const &Offset) {
-		auto const paths{Path.m_paths};
-		for (auto &path : Path.m_paths)
-			path.translate(-Offset);
-		std::string text;
-		Path.export_as_text(text);
-		Path.m_paths = paths;
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *path : simulation::Paths.sequence())
-	{
-		if (path == nullptr || (path->iCategoryFlag & 0x80) != 0 || path->m_road != nullptr || path->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(path->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(path)};
-		if (lookup == m_sources.end())
-		{
-			if (path->m_editorremoved || false == path->dirty())
-			{
-				continue;
-			}
-			// a file included more than once would get a copy of the new path at every inclusion
-			auto const target{writable(nodelayer) ? nodelayer : root};
-			created[target].emplace_back(path, path_text(*path, layer(target).context_insert().offset));
-			savedpaths.push_back(path);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if (false == path->m_editorremoved && false == path->dirty())
-		{
-			continue;
-		}
-		if (false == writable(source.layer))
-		{
-			unwritten.push_back(path->name().empty() ? std::string{STR_C("(no name)")} : path->name());
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		if (path->m_editorremoved)
-		{
-			push_edit(source.layer, source.span, {}, nullptr);
-			droppedpaths.push_back(path);
-		}
-		else
-		{
-			push_edit(source.layer, source.span, path_text(*path, source.context.offset), path);
-			savedpaths.push_back(path);
-		}
-		rewritten.emplace(path);
-	}
-	// roads. the lanes aren't saved, they're generated from the definition of the road
-	std::vector<road_node *> savedroads;
-	std::vector<road_node const *> droppedroads;
-	auto const road_text = [](road_node &Road, glm::dvec3 const &Offset) {
-		auto const definition{Road.definition()};
-		auto local{definition};
-		local.axis.points[segment_data::point::start] -= Offset;
-		local.axis.points[segment_data::point::end] -= Offset;
-		Road.define(local);
-		std::string text;
-		Road.export_as_text(text);
-		Road.define(definition);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *road : simulation::Roads.sequence())
-	{
-		if (road == nullptr || road->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(road->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(road)};
-		if (lookup == m_sources.end())
-		{
-			if (road->m_editorremoved || false == road->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(road, road_text(*road, layer(nodelayer).context_insert().offset));
-			savedroads.push_back(road);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == road->m_editorremoved && false == road->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (road->m_editorremoved)
-		{
-			droppedroads.push_back(road);
-		}
-		else
-		{
-			edit.text = road_text(*road, source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = road;
-			savedroads.push_back(road);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(road);
-	}
-	// models laid along curves, likewise
-	std::vector<sweep_node *> savedsweeps;
-	std::vector<sweep_node const *> droppedsweeps;
-	auto const sweep_text = [](sweep_node &Sweep, glm::dvec3 const &Offset) {
-		auto const definition{Sweep.definition()};
-		auto local{definition};
-		for (auto &piece : local.pieces)
-		{
-			piece.points[segment_data::point::start] -= Offset;
-			piece.points[segment_data::point::end] -= Offset;
-		}
-		Sweep.define(local);
-		std::string text;
-		Sweep.export_as_text(text);
-		Sweep.define(definition);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *sweep : simulation::Sweeps.sequence())
-	{
-		if (sweep == nullptr || sweep->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(sweep->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(sweep)};
-		if (lookup == m_sources.end())
-		{
-			if (sweep->m_editorremoved || false == sweep->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(sweep, sweep_text(*sweep, layer(nodelayer).context_insert().offset));
-			savedsweeps.push_back(sweep);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == sweep->m_editorremoved && false == sweep->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (sweep->m_editorremoved)
-		{
-			droppedsweeps.push_back(sweep);
-		}
-		else
-		{
-			edit.text = sweep_text(*sweep, source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = sweep;
-			savedsweeps.push_back(sweep);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(sweep);
-	}
-	// road junctions, likewise
-	std::vector<junction_node *> savedjunctions;
-	std::vector<junction_node const *> droppedjunctions;
-	auto const junction_text = [](junction_node &Junction, glm::dvec3 const &Offset) {
-		auto const definition{Junction.definition()};
-		auto local{definition};
-		local.centre -= Offset;
-		for (auto &arm : local.arms)
-		{
-			arm.position -= Offset;
-		}
-		Junction.define(local);
-		std::string text;
-		Junction.export_as_text(text);
-		Junction.define(definition);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *junction : simulation::Junctions.sequence())
-	{
-		if (junction == nullptr || junction->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(junction->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(junction)};
-		if (lookup == m_sources.end())
-		{
-			if (junction->m_editorremoved || false == junction->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(junction, junction_text(*junction, layer(nodelayer).context_insert().offset));
-			savedjunctions.push_back(junction);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == junction->m_editorremoved && false == junction->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (junction->m_editorremoved)
-		{
-			droppedjunctions.push_back(junction);
-		}
-		else
-		{
-			edit.text = junction_text(*junction, source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = junction;
-			savedjunctions.push_back(junction);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(junction);
-	}
-	// level crossings and traffic points of the roads
-	std::vector<roadpoint_node *> savedroadpoints;
-	std::vector<roadpoint_node const *> droppedroadpoints;
-	auto const roadpoint_text = [](roadpoint_node &Point, glm::dvec3 const &Offset) {
-		auto const definition{Point.definition()};
-		auto local{definition};
-		local.position -= Offset;
-		Point.define(local);
-		std::string text;
-		Point.export_as_text(text);
-		Point.define(definition);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *point : simulation::Roadpoints.sequence())
-	{
-		if (point == nullptr || point->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(point->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(point)};
-		if (lookup == m_sources.end())
-		{
-			if (point->m_editorremoved || false == point->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(point, roadpoint_text(*point, layer(nodelayer).context_insert().offset));
-			savedroadpoints.push_back(point);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == point->m_editorremoved && false == point->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (point->m_editorremoved)
-		{
-			droppedroadpoints.push_back(point);
-		}
-		else
-		{
-			edit.text = roadpoint_text(*point, source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = point;
-			savedroadpoints.push_back(point);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(point);
-	}
-	// the points of the train protection on the tracks
-	std::vector<TrackPoint *> savedtrackpoints;
-	std::vector<TrackPoint const *> droppedtrackpoints;
-	auto const trackpoint_text = [](TrackPoint &Point, glm::dvec3 const &Offset) {
-		auto const definition{Point.Definition()};
-		auto local{definition};
-		local.position -= Offset;
-		Point.Define(local);
-		std::string text;
-		Point.export_as_text(text);
-		Point.Define(definition);
-		text.erase(text.find_last_not_of(" \t\r\n") + 1);
-		return text;
-	};
-	for (auto *point : simulation::TrackPoints.sequence())
-	{
-		if (point == nullptr || point->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(point->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(point)};
-		if (lookup == m_sources.end())
-		{
-			if (point->m_editorremoved || false == point->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(point, trackpoint_text(*point, layer(nodelayer).context_insert().offset));
-			savedtrackpoints.push_back(point);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == point->m_editorremoved && false == point->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (point->m_editorremoved)
-		{
-			droppedtrackpoints.push_back(point);
-		}
-		else
-		{
-			edit.text = trackpoint_text(*point, source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = point;
-			savedtrackpoints.push_back(point);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(point);
-	}
-	// the conductors of the power lines and their poles
-	std::vector<powerline_entry *> savedlines;
-	std::vector<powerline_entry const *> droppedlines;
-	for (auto *line : PowerlineEntries())
-	{
-		if (line == nullptr || line->from_template())
-		{
-			continue;
-		}
-		auto const nodelayer{resolve(line->layer())};
-		if (false == is_output(nodelayer))
-		{
-			continue;
-		}
-		auto const lookup{m_sources.find(line)};
-		if (lookup == m_sources.end())
-		{
-			if (line->editorRemoved || false == line->dirty())
-			{
-				continue;
-			}
-			created[nodelayer].emplace_back(line, line->TextAt(layer(nodelayer).context_insert().offset));
-			savedlines.push_back(line);
-			continue;
-		}
-		auto const &source{lookup->second};
-		if ((false == line->editorRemoved && false == line->dirty()) || false == writable(source.layer))
-		{
-			continue;
-		}
-		if (false == load(source.layer))
-		{
-			return fail(state.error);
-		}
-		file_patch::edit edit;
-		edit.begin = source.span.begin;
-		edit.end = source.span.end;
-		if (line->editorRemoved)
-		{
-			droppedlines.push_back(line);
-		}
-		else
-		{
-			edit.text = line->TextAt(source.context.offset);
-			edit.length = edit.text.size();
-			edit.node = line;
-			savedlines.push_back(line);
-		}
-		state.patches[source.layer].edits.emplace_back(std::move(edit));
-		rewritten.emplace(line);
-	}
-	std::set<std::pair<layer_handle, std::streamoff>> erasedshapes;
-	for (auto const &shape : m_shapes)
-	{
-		if (shape.erased)
-		{
-			erasedshapes.emplace(shape.layer, shape.span.begin);
-		}
-	}
-	for (auto const &erased : m_erased)
-	{
-		file_patch::edit edit;
-		edit.begin = erased.second.begin;
-		edit.end = erased.second.end;
-		edit.kind = (erasedshapes.contains({erased.first, erased.second.begin}) ? SaveEditKind::shape : SaveEditKind::node);
-		state.patches[erased.first].edits.emplace_back(std::move(edit));
-	}
-
-	// editor data in the comment lines: the old lines go, the new ones are added to the file like new definitions
-	std::map<layer_handle, std::vector<std::string>> markedtext;
-	for (auto const &marking : m_marking)
-	{
-		auto const markedlayer{marking.first.first};
-		auto const &mark{marking.first.second};
-		if (auto const lookup{m_marked.find(markedlayer)}; lookup != m_marked.end())
-		{
-			for (auto const &line : lookup->second)
-			{
-				if (line.mark == mark)
-				{
-					push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
-				}
-			}
-		}
-		auto const target{resolve(markedlayer)};
-		if (marking.second.empty() || false == is_output(target))
-		{
-			continue;
-		}
-		for (auto const &text : marking.second)
-		{
-			markedtext[target].push_back(mark + ' ' + text);
-		}
-	}
-
-	// the lines read from the letters the marks had before go to the mark they have now, also those the editor didn't change
-	for (auto const &[markedlayer, lines] : m_marked)
-	{
-		auto const target{resolve(markedlayer)};
-		if (layer(markedlayer).dead || false == is_output(target) || false == writable(markedlayer))
-		{
-			continue;
-		}
-		for (auto const &line : lines)
-		{
-			if (line.moved && m_marking.count({markedlayer, line.mark}) == 0)
-			{
-				push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
-				markedtext[target].push_back(line.mark + ' ' + line.text);
-			}
-		}
-	}
-
-	// node definitions written anew as a whole: the old ones go, the new ones are added to the file like new definitions
-	std::map<layer_handle, std::vector<std::string>> blocktext;
-	if (Blocks != nullptr)
-	{
-		for (auto const &[blocklayer, lines] : Blocks->lines)
-		{
-			auto const target{resolve(blocklayer)};
-			if (false == is_output(target))
-			{
-				continue;
-			}
-			if (false == load(target))
-			{
-				return fail(state.error);
-			}
-			for (auto const &span : node_definitions(state.content[target], Blocks->kinds))
-			{
-				push_edit(target, span, {}, nullptr);
-			}
-			auto &text{blocktext[target]};
-			text.insert(text.end(), lines.begin(), lines.end());
-		}
-	}
-
-	// includes of templates
-	std::map<layer_handle, std::vector<instance_handle>> placed; // directives made in the editor, by target layer
-	for (std::size_t idx = 0; idx < m_instances.size(); ++idx)
-	{
-		auto const &included{m_instances[idx]};
-		if (included.dead)
-		{
-			continue;
-		}
-		if (included.span.valid())
-		{
-			if (included.removed)
-			{
-				file_patch::edit edit;
-				edit.begin = included.span.begin;
-				edit.end = included.span.end;
-				edit.kind = SaveEditKind::include;
-				state.patches[included.layer].edits.emplace_back(std::move(edit));
-			}
-			else if (false == included.directive.empty())
-			{
-				// changed in the editor, the new directive takes the place of the one in the file
-				file_patch::edit edit;
-				edit.begin = included.span.begin;
-				edit.end = included.span.end;
-				edit.length = included.directive.size();
-				edit.text = included.directive;
-				edit.instance = static_cast<instance_handle>(idx + 1);
-				edit.kind = SaveEditKind::include;
-				state.patches[included.layer].edits.emplace_back(std::move(edit));
-			}
-		}
-		else if (false == included.removed && false == included.directive.empty())
-		{
-			auto const target{resolve(included.layer)};
-			if (false == is_output(target))
-			{
-				continue;
-			}
-			if (false == included.context.matches(layer(target).context_insert()))
-			{
-				// shouldn't happen, merge of layers is refused when it'd lead to this
-				return fail(format(STR_C("include \"%s\" was placed for different origin, rotation or scale than its layer file receives it with"), included.file->c_str()));
-			}
-			placed[target].emplace_back(static_cast<instance_handle>(idx + 1));
-		}
-	}
-
-	// layer changes
-	std::map<layer_handle, std::vector<layer_handle>> appended; // merged layers placed at the end of their target
-	std::set<layer_handle> absorbed; // merged layers which cease to exist as files
-	std::set<layer_handle> detached; // layers whose include directives are replaced
-	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
-	{
-		auto const candidate{static_cast<layer_handle>(idx + 1)};
-		auto const &source{layer(candidate)};
-		if (source.dead)
-		{
-			continue;
-		}
-		auto const hassite{false == source.created && source.sites.size() == 1 && false == source.sites.front().fixed && source.sites.front().span.valid()};
-		if (source.merged != null_handle)
-		{
-			auto const target{resolve(candidate)};
-			absorbed.emplace(candidate);
-			if (hassite)
-			{
-				file_patch::edit edit;
-				edit.begin = source.sites.front().span.begin;
-				edit.end = source.sites.front().span.end;
-				edit.kind = SaveEditKind::include;
-				if (resolve(source.sites.front().parent) == target)
-				{
-					edit.inlined = candidate;
-				}
-				else
-				{
-					appended[target].emplace_back(candidate);
-				}
-				state.patches[source.sites.front().parent].edits.emplace_back(std::move(edit));
-				detached.emplace(candidate);
-			}
-			else
-			{
-				appended[target].emplace_back(candidate);
-			}
-		}
-		else if (source.removed)
-		{
-			if (hassite)
-			{
-				file_patch::edit edit;
-				edit.begin = source.sites.front().span.begin;
-				edit.end = source.sites.front().span.end;
-				edit.kind = SaveEditKind::include;
-				state.patches[source.sites.front().parent].edits.emplace_back(std::move(edit));
-				detached.emplace(candidate);
-			}
-		}
-		else if (source.created)
-		{
-			// include directive for the new file, on a line of its own
-			auto const parent{source.parent};
-			auto const directive{"include " + source.name + " end"};
-			file_patch::edit edit;
-			edit.site = candidate;
-			edit.kind = SaveEditKind::include;
-			edit.length = directive.size();
-			if (valid(source.anchor) && layer(source.anchor).sites.size() == 1 && layer(source.anchor).sites.front().parent == parent && layer(source.anchor).sites.front().span.valid())
-			{
-				edit.end = layer(source.anchor).sites.front().span.end;
-				edit.begin = edit.end;
-				edit.text = state.eol + directive;
-				edit.lead = state.eol.size();
-			}
-			else
-			{
-				// NOTE: negative location stands for the place the file receives additions at
-				edit.end = -1;
-				edit.begin = edit.end;
-				if (false == layer(parent).created)
-				{
-					if (false == load(parent))
-					{
-						return fail(state.error);
-					}
-					// dropped by compose() if the text ahead ends with a line break already
-					edit.text = state.eol;
-					edit.lead = state.eol.size();
-				}
-				edit.text += directive + state.eol;
-			}
-			state.patches[parent].edits.emplace_back(std::move(edit));
-		}
-	}
-
-	// files to write
-	std::vector<layer_handle> outputs;
-	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
-	{
-		auto const candidate{static_cast<layer_handle>(idx + 1)};
-		if (false == is_output(candidate))
-		{
-			continue;
-		}
-		if (layer(candidate).created || state.patches.contains(candidate) || appended.contains(candidate) || created.contains(candidate) || placed.contains(candidate) ||
-		    markedtext.contains(candidate) || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.contains(candidate) ||
-		    blocktext.contains(candidate))
-		{
-			outputs.emplace_back(candidate);
-		}
-	}
-	// text of the merged layers travels with the file they end up in, but changes made to it are still theirs
-	std::vector<layer_handle> composed{outputs};
-	composed.insert(std::end(composed), std::begin(absorbed), std::end(absorbed));
-	for (auto const candidate : composed)
-	{
-		if (false == load(candidate))
-		{
-			return fail(state.error);
-		}
-	}
-	// what is defined in these files and isn't rewritten moves along with the text
-	for (auto const &source : m_sources)
-	{
-		if (state.content.count(source.second.layer) != 0 && rewritten.count(source.first) == 0)
-		{
-			state.nodes[source.second.layer].emplace_back(source.first);
-		}
-	}
-	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
-	{
-		auto const candidate{static_cast<layer_handle>(idx + 1)};
-		auto const &included{layer(candidate)};
-		if (included.dead || included.created || detached.count(candidate) != 0 || included.sites.size() != 1 || included.sites.front().fixed || false == included.sites.front().span.valid())
-		{
-			continue;
-		}
-		state.includes[included.sites.front().parent].emplace_back(candidate);
-	}
-	for (std::size_t idx = 0; idx < m_instances.size(); ++idx)
-	{
-		auto const &included{m_instances[idx]};
-		if (false == included.dead && false == included.removed && included.directive.empty() && included.span.valid() && state.content.count(included.layer) != 0)
-		{
-			state.instances[included.layer].emplace_back(static_cast<instance_handle>(idx + 1));
-		}
-	}
-
-	std::map<layer_handle, composition> texts;
-	for (auto const output : outputs)
-	{
-		auto &text{texts[output]};
-		auto const eol{detect_eol(state.content.count(output) != 0 ? state.content[output] : std::string{}, state.eol)};
-		if (layer(output).created)
-		{
-			// NOTE: the parser treats an empty file as a missing one
-			text.add((layer(output).header.empty() ? std::string{"// scenery layer created in the editor"} : layer(output).header) + eol, SaveEditKind::addition);
-		}
-		composition body;
-		if (false == compose(state, output, body, 0))
-		{
-			return fail(state.error);
-		}
-		text.append(body);
-		// what the editor adds to the file
-		composition added;
-		if (auto const lookup{appended.find(output)}; lookup != appended.end())
-		{
-			for (auto const merged : lookup->second)
-			{
-				composition mergedtext;
-				if (false == compose(state, merged, mergedtext, 0))
-				{
-					return fail(state.error);
-				}
-				added.newline(eol);
-				mergedtext.written(SaveEditKind::include);
-				added.append(mergedtext);
-			}
-		}
-		if (auto const lookup{created.find(output)}; lookup != created.end())
-		{
-			for (auto const &definition : lookup->second)
-			{
-				added.newline(eol);
-				auto const offset{static_cast<std::streamoff>(added.text.size())};
-				if (definition.first != nullptr)
-				{
-					added.nodes.push_back({definition.first, {offset, offset + static_cast<std::streamoff>(definition.second.size())}, true});
-				}
-				added.add(definition.second + eol, SaveEditKind::node, definition.first);
-			}
-		}
-		if (auto const lookup{placed.find(output)}; lookup != placed.end())
-		{
-			for (auto const included : lookup->second)
-			{
-				auto const &directive{instance(included).directive};
-				added.newline(eol);
-				auto const offset{static_cast<std::streamoff>(added.text.size())};
-				added.instances.push_back({included, {offset, offset + static_cast<std::streamoff>(directive.size())}});
-				added.add(directive + eol, SaveEditKind::include, nullptr, included);
-			}
-		}
-		if (auto const lookup{markedtext.find(output)}; lookup != markedtext.end())
-		{
-			for (auto const &line : lookup->second)
-			{
-				added.newline(eol);
-				added.add(line + eol, SaveEditKind::mark);
-			}
-		}
-		if (output == root)
-		{
-			for (auto const &statement : Rootstatements)
-			{
-				added.newline(eol);
-				added.add(statement + eol, SaveEditKind::addition);
-			}
-		}
-		if (auto const lookup{Layerstatements.find(output)}; lookup != Layerstatements.end())
-		{
-			for (auto const &statement : lookup->second)
-			{
-				added.newline(eol);
-				added.add(statement + eol, SaveEditKind::addition);
-			}
-		}
-		if (auto const lookup{blocktext.find(output)}; lookup != blocktext.end())
-		{
-			for (auto const &line : lookup->second)
-			{
-				added.newline(eol);
-				added.add(line + eol, SaveEditKind::node);
-			}
-		}
-		if (output == root && false == Trailingstatements.empty())
-		{
-			composition trailing;
-			for (auto const &statement : Trailingstatements)
-				trailing.add(statement + eol, SaveEditKind::addition);
-			text.newline(eol);
-			text.append(trailing);
-		}
-		if (added.text.empty())
-		{
-			continue;
-		}
-		if (false == text.init.valid())
-		{
-			text.newline(eol);
-			text.append(added);
-			continue;
-		}
-		// the scenario initialization is meant to be followed by nothing but the vehicles, so the additions go ahead
-		// of it. they take whole lines, with the initialization left at the start of a line the way it was
-		added.newline(eol);
-		auto location{text.init.begin};
-		while (location > 0 && (text.text[location - 1] == ' ' || text.text[location - 1] == '\t'))
-		{
-			--location;
-		}
-		if (location == 0 || text.text[location - 1] == '\n')
-		{
-			text.insert(location, added);
-		}
-		else
-		{
-			composition separated;
-			separated.text = eol;
-			separated.trail.Pad(eol.size());
-			separated.append(added);
-			text.insert(text.init.begin, separated);
-		}
-	}
-
-	// the directives of the includes are read again from the files this may write, also those left half way by a failed save.
-	// those of the other files are kept: they stay where they are, and in a big scenery reading them all again takes seconds
-	forgetDirectives(composed);
-	// with everything worked out it's safe to touch the files. new content goes to temporary files first,
-	// so a failure half way through doesn't leave the scenery with only a part of the changes
-	std::error_code error;
-	std::vector<layer_handle> written;
-	// the files the store holds go into it instead, after the temporary files of the others are written
-	std::vector<layer_handle> storewritten;
-	std::vector<std::pair<std::string, std::string>> storetexts;
-	std::vector<std::pair<std::string, std::string>> storebefore;
-	if (auto const scenario{texts.find(root)}; m_store != nullptr && scenario != texts.end())
-	{
-		if (auto const failure{m_store->CheckScenario(scenario->second.text)}; false == failure.empty())
-		{
-			return fail(failure);
-		}
-	}
-	for (auto const output : outputs)
-	{
-		auto const lookup{state.content.find(output)};
-		if (lookup != state.content.end() && lookup->second == texts[output].text)
-		{
-			continue;
-		}
-		if (Stored(output))
-		{
-			storewritten.emplace_back(output);
-			storetexts.emplace_back(layer(output).name, texts[output].text);
-			storebefore.emplace_back(layer(output).name, lookup != state.content.end() ? lookup->second : std::string{});
-			continue;
-		}
-		auto const filepath{std::filesystem::path(path(output))};
-		if (filepath.has_parent_path())
-		{
-			std::filesystem::create_directories(filepath.parent_path(), error);
-		}
-		std::ofstream file{path(output) + ".tmp", std::ios_base::binary | std::ios_base::trunc};
-		file << texts[output].text;
-		file.close();
-		if (file.fail())
-		{
-			for (auto const leftover : written)
-			{
-				std::filesystem::remove(path(leftover) + ".tmp", error);
-			}
-			std::filesystem::remove(path(output) + ".tmp", error);
-			return fail(format(STR_C("can't write file \"%s\""), layer(output).name.c_str()));
-		}
-		written.emplace_back(output);
-	}
-	// a file which loses its ground to the terrain of the editor keeps a copy of itself each time, whatever was saved before.
-	// without the copy nothing is replaced
-	{
-		auto const now{std::time(nullptr)};
-		std::tm const local{local_tm(now)};
-		auto const stamp{std::format("{:04}{:02}{:02}-{:02}{:02}{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec)};
-		for (auto const output : written)
-		{
-			auto const filepath{path(output)};
-			bool const losesground{std::any_of(std::begin(m_shapes), std::end(m_shapes), [&](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
-			if (false == losesground || false == std::filesystem::exists(filepath, error))
-			{
-				continue;
-			}
-			auto const backup{filepath + ".bak-" + stamp + "-przed-terenem-edytora"};
-			std::error_code copyerror;
-			if (false == std::filesystem::copy_file(filepath, backup, std::filesystem::copy_options::overwrite_existing, copyerror))
-			{
-				for (auto const leftover : written)
-				{
-					std::filesystem::remove(path(leftover) + ".tmp", error);
-				}
-				return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
-			}
-			WriteLog("Scenery save: the triangles of the ground go from \"" + layer(output).name + "\", its previous content is kept in \"" + backup + "\"");
-			result.backups.emplace_back(backup);
-		}
-	}
-	// the first save of a file leaves its original content next to it. made before any file is replaced: without the copy
-	// (the disk full) nothing is
-	for (auto const output : written)
-	{
-		auto const filepath{path(output)};
-		if (layer(output).editormade || false == std::filesystem::exists(filepath, error) || std::filesystem::exists(filepath + ".bak", error))
-		{
-			continue;
-		}
-		if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, filepath + ".bak", copyerror))
-		{
-			std::filesystem::remove(filepath + ".bak", error);
-			for (auto const leftover : written)
-			{
-				std::filesystem::remove(path(leftover) + ".tmp", error);
-			}
-			return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
-		}
-	}
-	// the packages, written before the files are replaced: they can't be held open by another program
-	if (false == storetexts.empty())
-	{
-		if (auto const failure{m_store->Write(storetexts, result.packages)}; false == failure.empty())
-		{
-			for (auto const leftover : written)
-			{
-				std::filesystem::remove(path(leftover) + ".tmp", error);
-			}
-			result.packages.clear();
-			return fail(failure);
-		}
-	}
-	std::vector<layer_handle> replaced;
-	for (auto const output : written)
-	{
-		auto const filepath{path(output)};
-		std::filesystem::rename(filepath + ".tmp", filepath, error);
-		if (error)
-		{
-			// e.g. the file is held open by another program. take back what was done so far: the scenery files
-			// have to stay in step with each other, and with what we know about them
-			auto const cause{error.message()};
-			if (false == storebefore.empty())
-			{
-				restorePackages(*m_store);
-				result.packages.clear();
-			}
-			for (auto const restored : replaced)
-			{
-				auto const lookup{state.content.find(restored)};
-				if (lookup != state.content.end())
-				{
-					std::ofstream{path(restored), std::ios_base::binary | std::ios_base::trunc} << lookup->second;
-					stat(restored);
-				}
-				else
-				{
-					std::filesystem::remove(path(restored), error);
-				}
-			}
-			for (auto const leftover : written)
-			{
-				std::filesystem::remove(path(leftover) + ".tmp", error);
-			}
-			result.files.clear();
-			result.previous.clear();
-			return fail(format(STR_C("can't replace file \"%s\": %s"), layer(output).name.c_str(), cause.c_str()));
-		}
-		replaced.emplace_back(output);
-		result.files.emplace_back(layer(output).name);
-		if (auto const before{state.content.find(output)}; before != state.content.end())
-			result.previous.emplace_back(before->second);
-		else
-			result.previous.emplace_back(std::nullopt);
-	}
-	for (auto const &[file, original] : storebefore)
-	{
-		result.files.emplace_back(file);
-		result.previous.emplace_back(original);
-	}
-	for (auto const &file : result.files)
-	{
-		WriteLog("Scenery save: file \"" + file + "\" updated");
-	}
-	// what was changed in the files, for what follows them up without reading them again
-	for (auto const output : written)
-	{
-		auto const lookup{state.content.find(output)};
-		auto const &newtext{texts[output].text};
-		auto edits{texts[output].trail.Edits(layer(output).name, newtext)};
-		if (ApplyEdits(lookup != state.content.end() ? std::string_view{lookup->second} : std::string_view{}, edits) != newtext)
-		{
-			ErrorLog(std::format("Scenery save: the edits worked out for file \"{}\" don't make its new text, none are given", layer(output).name));
-			result.edits.clear();
-			result.before.clear();
-			break;
-		}
-		result.edits.insert(result.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
-		result.before.emplace_back(lookup != state.content.end() ? std::move(lookup->second) : std::string{});
-	}
-
-	// the scenery files now match the scene, update the bookkeeping to reflect it
-	Groups.saved();
-	auto removedterrain{false};
-	for (auto const output : outputs)
-	{
-		for (auto const &place : texts[output].nodes)
-		{
-			auto &source{m_sources[place.node]};
-			auto const isnew{source.layer == null_handle};
-			source.layer = output;
-			source.span = place.span;
-			// a definition written anew elsewhere is in the placement of the place it went to, as a new one is
-			if (isnew || relocated.count(place.node) != 0)
-			{
-				source.context = layer(output).context_insert();
-			}
-			if (isnew || place.rewritten)
-			{
-				auto const *model{dynamic_cast<TAnimModel const *>(place.node)};
-				source.location = place.node->location();
-				source.angles = (model != nullptr ? model->Angles() : glm::vec3{0.f});
-				source.scale = (model != nullptr ? model->Scale() : glm::vec3{1.f});
-			}
-		}
-		for (auto const &place : texts[output].instances)
-		{
-			auto &included{m_instances[place.instance - 1]};
-			included.layer = output;
-			included.span = place.span;
-			included.directive.clear();
-		}
-		for (auto const &place : texts[output].sites)
-		{
-			auto &included{layer(place.layer)};
-			if (included.sites.empty())
-			{
-				// directive of a layer created in the editor
-				included.sites.emplace_back();
-			}
-			included.sites.front().parent = output;
-			included.sites.front().span = place.span;
-			included.parent = output;
-		}
-		// the mark of the scenario initialization moved along with the text around it, or came with the text of a merged layer
-		auto &saved{layer(output)};
-		if (false == saved.init.valid() && texts[output].init.valid())
-		{
-			for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
-			{
-				if (m_layers[idx].init.valid() && m_layers[idx].merged != null_handle && resolve(static_cast<layer_handle>(idx + 1)) == output)
-				{
-					saved.context_init = m_layers[idx].context_init;
-				}
-			}
-		}
-		saved.init = texts[output].init;
-	}
-	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
-	{
-		auto const candidate{static_cast<layer_handle>(idx + 1)};
-		auto &saved{layer(candidate)};
-		if (saved.dead)
-		{
-			continue;
-		}
-		if (saved.merged != null_handle || saved.removed)
-		{
-			removedterrain |= saved.removed && (saved.items[static_cast<std::size_t>(layer_item::shape)] + saved.items[static_cast<std::size_t>(layer_item::lines)] > 0);
-			saved.dead = true;
-			saved.sites.clear();
-		}
-		saved.created = false;
-		saved.anchor = null_handle;
-	}
-	written.insert(written.end(), storewritten.begin(), storewritten.end());
-	for (auto const output : written)
-	{
-		stat(output);
-		// from the text written, not read back from the disk
-		scan(output, texts[output].text);
-	}
-	// the lines of the merged layers are now in the files of their targets, read again with them: all of them, the ones the
-	// editor didn't change too, or the next save would write the lines moved off the letters of the starters twice
-	for (auto marked{m_marked.begin()}; marked != m_marked.end();)
-	{
-		marked = (resolve(marked->first) != marked->first ? m_marked.erase(marked) : std::next(marked));
-	}
-	m_marking.clear();
-	for (auto &included : m_instances)
-	{
-		// removed includes are gone from the files now
-		included.dead = included.dead || included.removed;
-	}
-	m_erased.clear();
-	m_renamed.clear();
-	// the shapes of the rewritten files are somewhere else in them now
-	std::erase_if(m_shapes, [&composed](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
-	for (auto *path : savedpaths)
-	{
-		path->m_dirty = false;
-	}
-	for (auto *node : patchednodes)
-	{
-		node->m_dirty = false;
-	}
-	for (auto const *path : droppedpaths)
-	{
-		m_sources.erase(path);
-	}
-	for (auto *road : savedroads)
-	{
-		road->m_dirty = false;
-	}
-	for (auto const *road : droppedroads)
-	{
-		m_sources.erase(road);
-	}
-	for (auto *sweep : savedsweeps)
-	{
-		sweep->m_dirty = false;
-	}
-	for (auto const *sweep : droppedsweeps)
-	{
-		m_sources.erase(sweep);
-	}
-	for (auto *junction : savedjunctions)
-	{
-		junction->m_dirty = false;
-	}
-	for (auto const *junction : droppedjunctions)
-	{
-		m_sources.erase(junction);
-	}
-	for (auto *point : savedroadpoints)
-	{
-		point->m_dirty = false;
-	}
-	for (auto const *point : droppedroadpoints)
-	{
-		m_sources.erase(point);
-	}
-	for (auto *point : savedtrackpoints)
-	{
-		point->m_dirty = false;
-	}
-	for (auto const *point : droppedtrackpoints)
-	{
-		m_sources.erase(point);
-	}
-	for (auto *line : savedlines)
-	{
-		line->m_dirty = false;
-	}
-	for (auto const *line : droppedlines)
-	{
-		m_sources.erase(line);
-	}
-	removedterrain |= m_shapeserased;
-	m_shapeserased = false;
-	if (removedterrain)
-	{
-		// binary terrain file still holds geometry of the dropped layer, have it rebuilt on the next load
-		auto terrainfile{layer(root).name};
-		while (false == terrainfile.empty() && terrainfile.front() == '$')
-		{
-			terrainfile.erase(0, 1);
-		}
-		erase_extension(terrainfile);
-		if (std::filesystem::remove(FileOnDisk(Global.asCurrentSceneryPath + terrainfile + ".sbt"), error))
-		{
-			WriteLog("Scenery save: binary terrain file removed, it'll be generated again on the next load");
-		}
-	}
+	save_state::Bookkeeping{state}.update(files.changed());
 
 	result.success = true;
-	if (result.files.empty())
+	result.message = savedMessage(result);
+	if (false == state.unwritten.empty())
 	{
-		result.message = STR_C("No changes to save");
-	}
-	else
-	{
-		std::string files;
-		for (auto const &file : result.files)
-		{
-			files += file + (&file != &result.files.back() ? ", " : "");
-		}
-		result.message = format(STR_C("Saved: %s"), files.c_str());
-		for (auto const &backup : result.backups)
-		{
-			result.message += format(STR_C(". Backup before the ground was taken out: %s"), std::filesystem::path(backup).filename().string().c_str());
-		}
-	}
-	if (false == unwritten.empty())
-	{
-		std::string names;
-		for (std::size_t i = 0; i < std::min<std::size_t>(unwritten.size(), 5); ++i)
-		{
-			names += (i > 0 ? ", " : "") + unwritten[i];
-		}
-		if (unwritten.size() > 5)
-		{
-			names += ", ...";
-		}
-		WriteLog(std::format("Scenery save: {} changed nodes not saved, their files are included with parameters or more than once: {}", unwritten.size(), names), logtype::generic);
-		auto const warning{format(STR_C("Changed nodes left unsaved (their files are included with parameters or more than once): %zu, %s"), unwritten.size(), names.c_str())};
+		auto const warning{unwrittenMessage(state.unwritten)};
 		result.message = result.files.empty() ? warning : result.message + ". " + warning;
 	}
 	return result;

@@ -229,17 +229,7 @@ public:
 				auto const found{m_cells.find(key(x, y))};
 				if (found == m_cells.end())
 					continue;
-				for (auto const &candidate : found->second)
-				{
-					auto const distance{glm::length2(plan_of(sample(candidate).position) - point)};
-					if (distance > m_margin * m_margin)
-						continue;
-					auto const same{std::ranges::find_if(nearest, [&](auto const &Other) { return Other.first.line == candidate.line; })};
-					if (same == nearest.end())
-						nearest.emplace_back(std::pair<entry, double>{candidate, distance});
-					else if (distance < same->second)
-						*same = {candidate, distance};
-				}
+				nearest_in(found->second, point, nearest);
 			}
 		hit deepest;
 		for (auto const &[found, distance] : nearest)
@@ -284,6 +274,20 @@ private:
 	editor_track::route_sample const &sample(entry const &Entry) const
 	{
 		return m_lines[Entry.line].samples[Entry.index];
+	}
+	// the samples among the candidates nearest to the point, one of each line
+	void nearest_in(std::vector<entry> const &candidates, glm::dvec2 const &point, std::vector<std::pair<entry, double>> &nearest) const
+	{
+		for (auto const &candidate : candidates)
+		{
+			auto const distance{glm::length2(plan_of(sample(candidate).position) - point)};
+			if (distance > m_margin * m_margin)
+				continue;
+			if (auto const same{std::ranges::find_if(nearest, [&candidate](auto const &Other) { return Other.first.line == candidate.line; })}; same == nearest.end())
+				nearest.emplace_back(std::pair<entry, double>{candidate, distance});
+			else if (distance < same->second)
+				*same = {candidate, distance};
+		}
 	}
 
 	std::vector<gauge_line> const &m_lines;

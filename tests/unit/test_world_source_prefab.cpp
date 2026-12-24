@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <map>
 #include <optional>
 #include <string>
@@ -288,5 +289,5 @@ TEST_CASE("a region file of version 6 holds the same fields on any machine, and 
 	// a newer version than this build reads is refused, with the line of the log saying so
 	auto newer{packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (6)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
 }
