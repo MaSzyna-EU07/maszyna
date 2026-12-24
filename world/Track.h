@@ -571,6 +571,14 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
+    // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
+    void throw_switch( int const Path, float const Speed, float const Delay );
+    void set_turntable( int const State );
+    // RaAnimate() for a switch and for a turntable, returns: whether the animation goes on
+    bool animate_switch();
+    bool animate_turntable();
+    // lays the blades of the switch again, where they moved over to
+    void relay_blades();
     // locates specified profile in the profile database, potentially loading it from a file
     static std::pair<std::string, int> fetch_track_rail_profile( std::string const &Profile );
     // loads content of specified file and converts it into a vertex array: the profile of the name: its text, or where that isn't there its file of the binary form (world/RailProfileFile.h)
