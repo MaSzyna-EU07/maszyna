@@ -116,7 +116,8 @@ jobs:
       # trusted workflow reads it). compile_commands.json holds absolute paths, so the trusted workflow must
       # unpack this at the same $GITHUB_WORKSPACE path — same repo, so it matches. build/CMakeFiles stays in:
       # with nothing compiled it is small, and it holds cmake_pch.hxx, which every command of the targets with
-      # the precompiled header includes (-include).
+      # the precompiled header includes (-include). The trusted workflow refuses an archive with a link in it, and the
+      # language bindings of wamr, which nothing here compiles, hold one.
       - name: Pack analysis input
         run: |
           tar -czf /tmp/workspace.tar.gz \
@@ -124,6 +125,7 @@ jobs:
             --exclude='*.a' \
             --exclude='*.so' \
             --exclude='*.so.*' \
+            --exclude='./ref/wamr/language-bindings' \
             -C "$GITHUB_WORKSPACE" .
 
       - name: Upload analysis input
