@@ -2281,7 +2281,7 @@ std::pair<std::string, std::string>
 texture_bank::find_on_disk( std::string const &Texturename ) {
 
     // of a model opened by itself (eu07 -model), the folders of the user first
-    if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
+    if( auto own { model_view::OwnFile( Texturename, { Global.szDefaultExt, ".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".tex" } ) }; false == own.first.empty() ) {
         return own;
     }
 
