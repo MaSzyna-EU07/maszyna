@@ -6,6 +6,7 @@
 
 #include "physics/brakes.h"
 #include "utilities/utilities.h"
+#include "vehicle/instrumentlight.h"
 
 // characterisation of what the cab (Train.cpp) and the AI (Driver.cpp, driverhints.cpp) call on a vehicle
 // besides the controls of test_controls.cpp: the gauges and lamps reading other vehicles of the train, the
@@ -221,6 +222,29 @@ TEST_CASE("cab: activated by itself, where the vehicle allows it") {
 		CHECK(eu07->CabDeactivisationAuto() == allowed);
 		CHECK(eu07->CabActive == 0);
 	}
+}
+
+TEST_CASE("cab: the instrument lights which go with the activation of the cab, lit only in the cab the train is driven from") {
+	// two locomotives in multiple, each with a driver in its cab: only one of the cabs can be active at a time
+	test::consist pair;
+	auto &leading{pair.add(definition::fiz("4e_v1/4e").set("Cntrl", "AutomaticCabActivation", "No"), 1).physics()};
+	auto &trailing{pair.add(definition::fiz("4e_v1/4e").set("Cntrl", "AutomaticCabActivation", "No"), 1).physics()};
+	auto const lit = [](physics::Vehicle const &Occupied) { return instrument_light::IsSwitchedOn(3, Occupied, true); };
+	CHECK_FALSE(lit(leading));
+	CHECK_FALSE(lit(trailing));
+	REQUIRE(leading.CabActivisation());
+	REQUIRE(trailing.CabActive != 0);
+	CHECK(lit(leading));
+	CHECK_FALSE(lit(trailing));
+	// the other cab of the same locomotive
+	leading.SetCabOccupied(-1);
+	CHECK_FALSE(lit(leading));
+	leading.SetCabOccupied(1);
+	REQUIRE(leading.CabDeactivisation());
+	CHECK_FALSE(lit(leading));
+	// the lights with a switch of their own don't mind the cab
+	CHECK(instrument_light::IsSwitchedOn(0, leading, true));
+	CHECK_FALSE(instrument_light::IsSwitchedOn(0, leading, false));
 }
 
 TEST_CASE("cab: a road vehicle moved across its road") {
