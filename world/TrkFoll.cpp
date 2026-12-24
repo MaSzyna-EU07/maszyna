@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrkFoll.h"
 
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
