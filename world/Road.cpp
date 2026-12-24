@@ -306,6 +306,40 @@ void loft_band(std::vector<world_vertex> &Output, loft_rows const &Rows, std::si
 	}
 }
 
+// how much wider the road is at the part of its length than its lanes make it
+double taper_scale(std::array<float, 2> const &taper, double const fraction)
+{
+	return taper[0] == taper[1] ? static_cast<double>(taper[0]) : glm::mix(static_cast<double>(taper[0]), static_cast<double>(taper[1]), taper_progress(fraction));
+}
+
+// each band is flat across the road, and follows its bends along it. side: the way across the band, from its right corner to its left one
+glm::vec3 band_normal(axis_frame const &frame, glm::dvec3 const &side)
+{
+	auto const result{glm::cross(frame.tangent, side)};
+	return glm::vec3{glm::length2(result) < 1e-12 ? world_geometry::up_at(frame.position) : glm::normalize(result)};
+}
+
+// how many parts each band has to be split into for its corners to be no farther apart than the given distance, at the wider of its ends
+void split_bands(std::vector<glm::dvec3> const &start, std::vector<glm::dvec3> const &end, double const across, std::vector<int> &parts)
+{
+	for (std::size_t idx = 0; idx + 1 < parts.size(); ++idx)
+	{
+		auto const widest{std::max(glm::distance(start[idx], start[idx + 1]), glm::distance(end[idx], end[idx + 1]))};
+		parts[idx] = std::max(1, static_cast<int>(std::ceil(widest / across - 0.001)));
+	}
+}
+
+// the bands between two sections following one another
+void loft_bands(std::vector<world_vertex> &output, loft_rows const &rows, std::vector<int> const &parts, axis_frame const &startframe, axis_frame const &endframe)
+{
+	for (std::size_t idx = 0; idx + 1 < parts.size(); ++idx)
+	{
+		auto const normalstart{band_normal(startframe, rows.previous[idx] - rows.previous[idx + 1])};
+		auto const normalend{band_normal(endframe, rows.current[idx] - rows.current[idx + 1])};
+		loft_band(output, rows, idx, parts[idx], normalstart, normalend);
+	}
+}
+
 // stretches provided profile along a part of the axis. the profile points go left to right, each two neighbours make a band of triangles.
 // Road: the road it's done for, which says how the offsets of the profile change along the axis.
 // Across: if set, each band is split so no two points of a section are farther apart across it; the same along the whole part, so
@@ -322,11 +356,6 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 	}
 	auto const count{std::max(1, static_cast<int>(std::ceil((To - From) / Step - 0.001)))};
 	auto const pointcount{Profile.size()};
-	// each band is flat across the road, and follows its bends along it
-	auto const normal = [](axis_frame const &Frame, glm::dvec3 const &Side) {
-		auto const result{glm::cross(Frame.tangent, Side)};
-		return glm::vec3{glm::length2(result) < 1e-12 ? world_geometry::up_at(Frame.position) : glm::normalize(result)};
-	};
 	std::vector<glm::dvec3> previous(pointcount);
 	std::vector<glm::dvec3> current(pointcount);
 	std::vector<float> previoustexture(pointcount);
@@ -336,7 +365,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 	auto const section_at = [&Axis, &Taper, &median, &Road, &Profile, divided, anchored, pointcount](double const Station, std::vector<glm::dvec3> &Corners, std::vector<float> &Textures) {
 		auto const frame{Axis.at(Station)};
 		auto const fraction{Axis.length() > 0.0 ? Station / Axis.length() : 0.0};
-		auto const scale{Taper[0] == Taper[1] ? static_cast<double>(Taper[0]) : glm::mix(static_cast<double>(Taper[0]), static_cast<double>(Taper[1]), taper_progress(fraction))};
+		auto const scale{taper_scale(Taper, fraction)};
 		auto const gap{false == divided ? 0.0 : glm::mix(static_cast<double>(median[0]), static_cast<double>(median[1]), taper_progress(fraction))};
 		// where the lines the corners are measured from are at this section
 		std::array<double, 4> lead{0.0, 0.0, 0.0, 0.0};
@@ -360,11 +389,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 	{
 		section_at(From, previous, previoustexture);
 		section_at(To, current, currenttexture);
-		for (std::size_t idx = 0; idx + 1 < pointcount; ++idx)
-		{
-			auto const widest{std::max(glm::distance(previous[idx], previous[idx + 1]), glm::distance(current[idx], current[idx + 1]))};
-			parts[idx] = std::max(1, static_cast<int>(std::ceil(widest / Across - 0.001)));
-		}
+		split_bands(previous, current, Across, parts);
 	}
 	axis_frame previousframe;
 	double previousstation{From};
@@ -376,12 +401,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		if (section > 0)
 		{
 			loft_rows const rows{previous, current, previoustexture, currenttexture, static_cast<float>(previousstation / Texturelength), static_cast<float>(station / Texturelength)};
-			for (std::size_t idx = 0; idx + 1 < pointcount; ++idx)
-			{
-				auto const normalstart{normal(previousframe, previous[idx] - previous[idx + 1])};
-				auto const normalend{normal(frame, current[idx] - current[idx + 1])};
-				loft_band(Output, rows, idx, parts[idx], normalstart, normalend);
-			}
+			loft_bands(Output, rows, parts, previousframe, frame);
 		}
 		previous.swap(current);
 		previoustexture.swap(currenttexture);
@@ -750,6 +770,42 @@ junction_node::right_of_way right_of_way_of(std::string_view const Word)
 	return Word == "stop" ? stop : none;
 }
 
+// takes the values into the given limits
+void clamp_all(std::array<float, 2> &values, float const least, float const most)
+{
+	for (auto &value : values)
+	{
+		value = std::clamp(value, least, most);
+	}
+}
+
+// a material not given
+void none_if_empty(std::string &material)
+{
+	if (material.empty())
+	{
+		material = "none";
+	}
+}
+
+// the numbers of the lanes of each direction the ends of the piece don't have, within what the piece has
+void normalize_lane_counts(road_node::state &state)
+{
+	for (int direction = 0; direction < 2; ++direction)
+	{
+		auto &count{direction == 0 ? state.forward : state.backward};
+		for (auto &end : state.missing)
+		{
+			end[direction] = std::clamp(end[direction], 0, count);
+		}
+		// lanes the piece has at neither of its ends aren't there at all
+		auto const both{std::min(state.missing[0][direction], state.missing[1][direction])};
+		count -= both;
+		state.missing[0][direction] -= both;
+		state.missing[1][direction] -= both;
+	}
+}
+
 } // namespace
 
 // brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
@@ -757,19 +813,7 @@ void road_node::state::normalize()
 {
 	forward = std::clamp(forward, 0, 8);
 	backward = std::clamp(backward, 0, 8);
-	for (int direction = 0; direction < 2; ++direction)
-	{
-		auto &count{direction == 0 ? forward : backward};
-		for (auto &end : missing)
-		{
-			end[direction] = std::clamp(end[direction], 0, count);
-		}
-		// lanes the piece has at neither of its ends aren't there at all
-		auto const both{std::min(missing[0][direction], missing[1][direction])};
-		count -= both;
-		missing[0][direction] -= both;
-		missing[1][direction] -= both;
-	}
+	normalize_lane_counts(*this);
 	if (forward + backward == 0)
 	{
 		forward = 1;
@@ -784,50 +828,23 @@ void road_node::state::normalize()
 	}
 	lanewidth = std::max(1.f, lanewidth);
 	weight = std::clamp(weight, 0.f, 10000.f);
-	for (auto &width : median.width)
-	{
-		width = std::clamp(width, 0.f, 100.f);
-	}
-	if (median.material.empty())
-	{
-		median.material = "none";
-	}
-	for (auto &round : median.round)
-	{
-		round = std::clamp(round, 0.f, 100.f);
-	}
+	clamp_all(median.width, 0.f, 100.f);
+	none_if_empty(median.material);
+	clamp_all(median.round, 0.f, 100.f);
 	kerbwidth = std::clamp(kerbwidth, 0.05f, 2.f);
-	if (kerbmaterial.empty())
-	{
-		kerbmaterial = "none";
-	}
-	if (bankmaterial.empty())
-	{
-		bankmaterial = "none";
-	}
+	none_if_empty(kerbmaterial);
+	none_if_empty(bankmaterial);
 	for (auto &bank : banks)
 	{
-		for (auto &width : bank.width)
-		{
-			width = std::clamp(width, 0.f, 100.f);
-		}
-		for (auto &drop : bank.drop)
-		{
-			drop = std::clamp(drop, -100.f, 100.f);
-		}
+		clamp_all(bank.width, 0.f, 100.f);
+		clamp_all(bank.drop, -100.f, 100.f);
 	}
-	for (auto &end : taper)
-	{
-		end = std::clamp(end, 0.25f, 4.f);
-	}
+	clamp_all(taper, 0.25f, 4.f);
 	if (texturelength < 0.01f)
 	{
 		texturelength = 4.f;
 	}
-	if (surface.empty())
-	{
-		surface = "none";
-	}
+	none_if_empty(surface);
 	// the paths of the lanes are loaded from text, so what goes into it has to be something they understand
 	if (static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"}; std::ranges::find(environments, environment) == environments.end())
 	{
@@ -1511,6 +1528,17 @@ void road_node::define(state const &State)
 	m_area.radius = -1.f;
 }
 
+namespace
+{
+
+// the short path of a lane at one end of a piece which gains or loses lanes; range: the part of the axis the lanes change over
+segment_data lane_end_path(road_node::state const &state, std::size_t const lane, int const end, std::array<double, 2> const &range)
+{
+	return state.lane_path(lane, lane, end == 0 ? 0.0 : range[1], end == 0 ? range[0] : 1.0);
+}
+
+} // namespace
+
 // creates paths of the lanes and hands them over to the simulation
 void road_node::create_lanes()
 {
@@ -1526,7 +1554,7 @@ void road_node::create_lanes()
 		auto const along{lane >= static_cast<std::size_t>(m_state.backward)};
 		auto const name{m_name.empty() ? std::string{} : m_name + ":" + m_state.lane_id(lane)};
 		auto const &data{m_state.lanes[lane]};
-		if (m_state.missing[0][along ? 0 : 1] == 0 && m_state.missing[1][along ? 0 : 1] == 0)
+		if (auto const direction{along ? 0 : 1}; m_state.missing[0][direction] == 0 && m_state.missing[1][direction] == 0)
 		{
 			// the direction keeps its lanes all the way, and so each of them is a single path
 			auto *track{create_track(name, m_state.lane_path(lane), data.width, data.velocity)};
@@ -1545,7 +1573,7 @@ void road_node::create_lanes()
 			}
 			// the traffic going along the axis gets on the piece at its start
 			auto const entry{(end == 0) == along};
-			auto *track{create_track(name.empty() || entry ? name : name + ":out", m_state.lane_path(lane, lane, end == 0 ? 0.0 : range[1], end == 0 ? range[0] : 1.0), data.width, data.velocity)};
+			auto *track{create_track(name.empty() || entry ? name : name + ":out", lane_end_path(m_state, lane, end, range), data.width, data.velocity)};
 			m_lanetracks[end][lane] = track;
 			m_tracks.emplace_back(track);
 		}
@@ -2540,6 +2568,12 @@ struct edge_lining
 	std::vector<edge_point> profile;
 };
 
+// width and drop of the slope behind a shoulder at one of the ends of the edge: 0 for its start, 1 for its end
+glm::dvec2 bank_edge(junction_node::state const &state, road_node::bank_data const &bank, std::size_t const end)
+{
+	return glm::dvec2{bank.set ? bank.width[end] : state.slope.x, bank.set ? bank.drop[end] : state.slope.y};
+}
+
 // what the edge of a junction is lined with, from the edge outwards. Bank: slope leading to the ground from that edge
 std::vector<edge_lining> edge_linings(junction_node::state const &State, road_node::bank_data const &Bank)
 {
@@ -2572,8 +2606,8 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		shoulder.material = side.material;
 		shoulder.profile = {{reach, 0.0, 1.f}, {reach + side.width, 0.0, 0.5f}};
 		reach += side.width;
-		glm::dvec2 const start{Bank.set ? Bank.width[0] : State.slope.x, Bank.set ? Bank.drop[0] : State.slope.y};
-		if (glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y}; start.x > 0.0 || end.x > 0.0)
+		auto const start{bank_edge(State, Bank, 0)};
+		if (auto const end{bank_edge(State, Bank, 1)}; start.x > 0.0 || end.x > 0.0)
 		{
 			shoulder.profile.emplace_back( reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y );
 		}
@@ -3651,6 +3685,118 @@ void junction_node::create_links()
 	create_gates();
 }
 
+namespace
+{
+
+// the way a vehicle on the path before the lane has to have picked to be heading for the lane: 0 if there's no choice there, none if
+// the path doesn't lead to the lane
+std::optional<int> wish_onto(TTrack const *path, TTrack const *lane)
+{
+	if (path != nullptr && path->m_paths.size() > 1 && dynamic_cast<road_node const *>(path->m_road) != nullptr)
+	{
+		// a path on which a road forks into more lanes: of the vehicles on it the ones which picked the way leading here count
+		auto const wish{fork_code(*path, lane)};
+		return wish != 0 ? std::optional<int>{wish} : std::nullopt;
+	}
+	if (path == nullptr || path->trNext != lane || dynamic_cast<road_node const *>(path->m_road) == nullptr || path->m_paths.size() != 1)
+	{
+		return std::nullopt;
+	}
+	return 0;
+}
+
+// lanes a road loses join the one which is left: the vehicles on the paths leading them to the lane are coming this way too.
+// previous: the path the lane goes on from, which isn't one of them
+void add_joining_paths(junction_node::gate_data &gate, TTrack const *lane, TTrack const *previous)
+{
+	auto const *owner{dynamic_cast<road_node const *>(lane->m_road)};
+	if (owner == nullptr)
+	{
+		return;
+	}
+	for (auto *link : owner->links())
+	{
+		if (link != previous && link->trNext == lane && link->m_paths.size() == 1)
+		{
+			gate.approach.emplace_back(link);
+			gate.wishes.emplace_back(0);
+		}
+	}
+}
+
+// lanes the vehicles heading for the junction are on: the one leading in, and the same lane of the pieces before it
+void follow_approach(junction_node::gate_data &gate)
+{
+	gate.approach.emplace_back(gate.entry);
+	gate.wishes.emplace_back(0);
+	auto reach{glm::distance(glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_1()})};
+	for (auto *lane{gate.entry}; reach < gate_reach && gate.approach.size() < 16;)
+	{
+		auto *previous{lane->trPrev};
+		add_joining_paths(gate, lane, previous);
+		auto const wish{wish_onto(previous, lane)};
+		if (false == wish.has_value())
+		{
+			break;
+		}
+		gate.approach.emplace_back(previous);
+		gate.wishes.emplace_back(*wish);
+		reach += glm::distance(glm::dvec3{previous->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{previous->CurrentSegment()->FastGetPoint_1()});
+		lane = previous;
+	}
+}
+
+// whether two ways through a junction pass so close to each other that they can't be taken at the same time
+bool ways_meet(segment_data const &path, segment_data const &otherpath)
+{
+	auto const point = [](segment_data const &way, double const t) {
+		auto const &p0{way.points[segment_data::point::start]};
+		auto const &p3{way.points[segment_data::point::end]};
+		auto const p1{p0 + way.points[segment_data::point::control1]};
+		auto const p2{p3 + way.points[segment_data::point::control2]};
+		auto const u{1.0 - t};
+		auto const result{u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3};
+		return world_geometry::plan_xz(result);
+	};
+	int const samples{10};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (int first = 0; first <= samples; ++first)
+	{
+		for (int second = 0; second <= samples; ++second)
+		{
+			nearest = std::min(nearest, glm::distance(point(path, static_cast<double>(first) / samples), point(otherpath, static_cast<double>(second) / samples)));
+		}
+	}
+	return nearest < way_clearance;
+}
+
+// ways which get in the way of each other: the ones from other roads which cross those of the gate, or lead to the same lane
+void find_conflicts(std::vector<junction_node::gate_data> const &gates, junction_node::gate_data &gate)
+{
+	// the ways of the gate of the given index which are in the way of one of this gate
+	auto const add_conflicts = [&gates](junction_node::way_data &way, std::size_t const other) {
+		for (std::size_t otherway = 0; otherway < gates[other].ways.size(); ++otherway)
+		{
+			if (ways_meet(way.path, gates[other].ways[otherway].path))
+			{
+				way.conflicts.emplace_back(other, otherway);
+			}
+		}
+	};
+	for (auto &way : gate.ways)
+	{
+		for (std::size_t other = 0; other < gates.size(); ++other)
+		{
+			if (gates[other].arm != gate.arm)
+			{
+				add_conflicts(way, other);
+			}
+		}
+	}
+}
+
+} // namespace
+
 // sets up what the traffic of each lane leading in is told, once the ways through are made
 void junction_node::create_gates()
 {
@@ -3660,57 +3806,10 @@ void junction_node::create_gates()
 		m_gates.clear();
 		return;
 	}
-	auto const point = [](segment_data const &Path, double const T) {
-		auto const &p0{Path.points[segment_data::point::start]};
-		auto const &p3{Path.points[segment_data::point::end]};
-		auto const p1{p0 + Path.points[segment_data::point::control1]};
-		auto const p2{p3 + Path.points[segment_data::point::control2]};
-		auto const u{1.0 - T};
-		auto const result{u * u * u * p0 + 3.0 * u * u * T * p1 + 3.0 * u * T * T * p2 + T * T * T * p3};
-		return world_geometry::plan_xz(result);
-	};
-	int const samples{10};
 	for (std::size_t index = 0; index < m_gates.size(); ++index)
 	{
 		auto &gate{m_gates[index]};
-		// lanes the vehicles heading for the junction are on: the one leading in, and the same lane of the pieces before it
-		gate.approach.emplace_back(gate.entry);
-		gate.wishes.emplace_back(0);
-		auto reach{glm::distance(glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{gate.entry->CurrentSegment()->FastGetPoint_1()})};
-		for (auto *lane{gate.entry}; reach < gate_reach && gate.approach.size() < 16;)
-		{
-			auto *previous{lane->trPrev};
-			// lanes a road loses join the one which is left: the vehicles on the paths leading them here are coming this way too
-			if (auto const *owner{dynamic_cast<road_node const *>(lane->m_road)}; owner != nullptr)
-			{
-				for (auto *link : owner->links())
-				{
-					if (link != previous && link->trNext == lane && link->m_paths.size() == 1)
-					{
-						gate.approach.emplace_back(link);
-						gate.wishes.emplace_back(0);
-					}
-				}
-			}
-			auto wish{0};
-			if (previous != nullptr && previous->m_paths.size() > 1 && dynamic_cast<road_node const *>(previous->m_road) != nullptr)
-			{
-				// a path on which a road forks into more lanes: of the vehicles on it the ones which picked the way leading here count
-				wish = fork_code(*previous, lane);
-				if (wish == 0)
-				{
-					break;
-				}
-			}
-			else if (previous == nullptr || previous->trNext != lane || dynamic_cast<road_node const *>(previous->m_road) == nullptr || previous->m_paths.size() != 1)
-			{
-				break;
-			}
-			gate.approach.emplace_back(previous);
-			gate.wishes.emplace_back(wish);
-			reach += glm::distance(glm::dvec3{previous->CurrentSegment()->FastGetPoint_0()}, glm::dvec3{previous->CurrentSegment()->FastGetPoint_1()});
-			lane = previous;
-		}
+		follow_approach(gate);
 		// the order, found by the drivers a bit ahead of where the lane ends
 		if (index >= m_orders.size())
 		{
@@ -3721,34 +3820,7 @@ void junction_node::create_gates()
 		gate.order->m_velocity = -1.0;
 		gate.order->m_location = gate.line;
 		gate.entry->m_events2.emplace_back(gate.order->m_name, gate.order);
-		// ways which get in the way of each other: the ones from other roads which cross it, or lead to the same lane
-		for (auto &way : gate.ways)
-		{
-			for (std::size_t other = 0; other < m_gates.size(); ++other)
-			{
-				if (m_gates[other].arm == gate.arm)
-				{
-					continue;
-				}
-				for (std::size_t otherway = 0; otherway < m_gates[other].ways.size(); ++otherway)
-				{
-					auto const &path{way.path};
-					auto const &otherpath{m_gates[other].ways[otherway].path};
-					auto nearest{std::numeric_limits<double>::max()};
-					for (int first = 0; first <= samples; ++first)
-					{
-						for (int second = 0; second <= samples; ++second)
-						{
-							nearest = std::min(nearest, glm::distance(point(path, static_cast<double>(first) / samples), point(otherpath, static_cast<double>(second) / samples)));
-						}
-					}
-					if (nearest < way_clearance)
-					{
-						way.conflicts.emplace_back(other, otherway);
-					}
-				}
-			}
-		}
+		find_conflicts(m_gates, gate);
 	}
 	m_scan = 0.0;
 	m_quiet = false;
@@ -4679,6 +4751,52 @@ void junction_node::deserialize_(std::istream &Input)
 	// TODO: implement
 }
 
+namespace
+{
+
+// the ways the lane leading into the junction can be left by, when they're given
+void write_turns(std::ostream &output, std::size_t const arm, std::size_t const lane, int const turns)
+{
+	using enum junction_node::turn_flags;
+	if (turns != 0)
+	{
+		output << "turns " << arm << ' ' << lane << ' ';
+		output << ((turns & turn_left) != 0 ? "l" : "") << ((turns & turn_straight) != 0 ? "s" : "") << ((turns & turn_right) != 0 ? "r" : "") << ' ';
+	}
+}
+
+// what the arm of the given number has of its own past its place and its lanes
+void write_arm(std::ostream &output, std::size_t const arm, junction_node::arm_data const &data)
+{
+	if (data.stopline)
+	{
+		output << "stopline " << arm << ' ';
+	}
+	if (data.median > 0.f)
+	{
+		output << "armmedian " << arm << ' ' << data.median << ' ';
+	}
+	if (data.crosswalk > 0.f)
+	{
+		output << "crosswalk " << arm << ' ' << data.crosswalk << ' ';
+	}
+	if (auto const &bank{data.bank}; bank.set)
+	{
+		output << "cornerbank " << arm << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
+	}
+	if (auto const priority{data.priority}; priority != junction_node::right_of_way::none)
+	{
+		auto const *otherword{priority == junction_node::right_of_way::yield ? "yield" : "stop"};
+		output << "priority " << arm << ' ' << (priority == junction_node::right_of_way::priority ? "main" : otherword) << ' ';
+	}
+	for (std::size_t lane = 0; lane < data.turns.size(); ++lane)
+	{
+		write_turns(output, arm, lane + 1, data.turns[lane]);
+	}
+}
+
+} // namespace
+
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void junction_node::export_as_text_(std::ostream &Output) const
 {
@@ -4711,36 +4829,7 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	}
 	for (std::size_t arm = 0; arm < m_state.arms.size(); ++arm)
 	{
-		if (m_state.arms[arm].stopline)
-		{
-			Output << "stopline " << arm + 1 << ' ';
-		}
-		if (m_state.arms[arm].median > 0.f)
-		{
-			Output << "armmedian " << arm + 1 << ' ' << m_state.arms[arm].median << ' ';
-		}
-		if (m_state.arms[arm].crosswalk > 0.f)
-		{
-			Output << "crosswalk " << arm + 1 << ' ' << m_state.arms[arm].crosswalk << ' ';
-		}
-		if (auto const &bank{m_state.arms[arm].bank}; bank.set)
-		{
-			Output << "cornerbank " << arm + 1 << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
-		}
-		if (auto const priority{m_state.arms[arm].priority}; priority != right_of_way::none)
-		{
-			auto const *otherword{priority == right_of_way::yield ? "yield" : "stop"};
-			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : otherword) << ' ';
-		}
-		for (std::size_t lane = 0; lane < m_state.arms[arm].turns.size(); ++lane)
-		{
-			auto const turns{m_state.arms[arm].turns[lane]};
-			if (turns != 0)
-			{
-				Output << "turns " << arm + 1 << ' ' << lane + 1 << ' ';
-				Output << ((turns & turn_left) != 0 ? "l" : "") << ((turns & turn_straight) != 0 ? "s" : "") << ((turns & turn_right) != 0 ? "r" : "") << ' ';
-			}
-		}
+		write_arm(Output, arm + 1, m_state.arms[arm]);
 	}
 	if (m_state.bankmaterial != "none")
 	{
@@ -4833,6 +4922,64 @@ void road_node::deserialize_(std::istream &Input)
 	// TODO: implement
 }
 
+namespace
+{
+
+constexpr std::array<char const *, 2> side_names{"left", "right"};
+
+// what the lanes of the road have of their own, and the ways between them which aren't the usual ones
+void write_lanes(std::ostream &output, road_node::state const &road)
+{
+	for (std::size_t lane = 0; lane < road.lanes.size(); ++lane)
+	{
+		if (road.lanes[lane].width != road.lanewidth)
+		{
+			output << "lane " << road.lane_id(lane) << " width " << road.lanes[lane].width << ' ';
+		}
+		if (road.lanes[lane].velocity != road.velocity)
+		{
+			output << "lane " << road.lane_id(lane) << " velocity " << road.lanes[lane].velocity << ' ';
+		}
+	}
+	for (std::size_t boundary = 0; boundary < road.changes.size(); ++boundary)
+	{
+		if (road.changes[boundary] == road.default_change(boundary))
+		{
+			continue;
+		}
+		output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << change_word(road.changes[boundary]) << ' ';
+	}
+}
+
+// the shoulders and the sidewalks of the road
+void write_sides(std::ostream &output, road_node::state const &road)
+{
+	for (int side = 0; side < 2; ++side)
+	{
+		auto const &data{road.sides[side]};
+		if (data.type == road_node::side_type::none)
+		{
+			continue;
+		}
+		output << "side " << side_names[side] << ' ' << (data.type == road_node::side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << data.width << ' ' << (data.material.empty() ? "none" : data.material) << ' ';
+	}
+}
+
+// the banks of the road
+void write_banks(std::ostream &output, road_node::state const &road)
+{
+	for (int side = 0; side < 2; ++side)
+	{
+		auto const &bank{road.banks[side]};
+		if (bank.set)
+		{
+			output << "bank " << side_names[side] << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
+		}
+	}
+}
+
+} // namespace
+
 // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
 void road_node::export_as_text_(std::ostream &Output) const
 {
@@ -4861,25 +5008,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	{
 		Output << "velocity " << road.velocity << ' ';
 	}
-	for (std::size_t lane = 0; lane < road.lanes.size(); ++lane)
-	{
-		if (road.lanes[lane].width != road.lanewidth)
-		{
-			Output << "lane " << road.lane_id(lane) << " width " << road.lanes[lane].width << ' ';
-		}
-		if (road.lanes[lane].velocity != road.velocity)
-		{
-			Output << "lane " << road.lane_id(lane) << " velocity " << road.lanes[lane].velocity << ' ';
-		}
-	}
-	for (std::size_t boundary = 0; boundary < road.changes.size(); ++boundary)
-	{
-		if (road.changes[boundary] == road.default_change(boundary))
-		{
-			continue;
-		}
-		Output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << change_word(road.changes[boundary]) << ' ';
-	}
+	write_lanes(Output, road);
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
 	if (road.textureangle.has_value())
@@ -4887,16 +5016,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 		Output << "texangle " << *road.textureangle << ' ';
 	}
 	Output << road_surface::entry(road.surfacetype);
-	std::array<char const *, 2> sidenames {"left", "right"};
-	for (int side = 0; side < 2; ++side)
-	{
-		auto const &data{road.sides[side]};
-		if (data.type == side_type::none)
-		{
-			continue;
-		}
-		Output << "side " << sidenames[side] << ' ' << (data.type == side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << data.width << ' ' << (data.material.empty() ? "none" : data.material) << ' ';
-	}
+	write_sides(Output, road);
 	Output << "kerb " << road.kerbheight << ' ' << "slope " << road.slope.x << ' ' << road.slope.y << ' ' << "markings " << marking_word(road.markings) << ' ';
 	// properties passed on to the lanes
 	Output << "friction " << road.friction << ' ' << "environment " << road.environment << ' ';
@@ -4917,14 +5037,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	{
 		Output << "kerbs " << kerbs_word(road.kerbs[0], road.kerbs[1]) << ' ' << road.kerbwidth << ' ' << road.kerbmaterial << ' ';
 	}
-	for (int side = 0; side < 2; ++side)
-	{
-		auto const &bank{road.banks[side]};
-		if (bank.set)
-		{
-			Output << "bank " << sidenames[side] << ' ' << bank.width[0] << ' ' << bank.drop[0] << ' ' << bank.width[1] << ' ' << bank.drop[1] << ' ';
-		}
-	}
+	write_banks(Output, road);
 	if (road.bankmaterial != "none")
 	{
 		Output << "bankmaterial " << road.bankmaterial << ' ';
