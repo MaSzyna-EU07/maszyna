@@ -9109,11 +9109,11 @@ link_overlap( overlap_pair const &Mine, overlap_pair const &Theirs, std::map<std
 }
 
 void
-earthing_graph_overlaps( std::vector<catenary::chain const *> const &Chains, poles_by_name const &Standing,
+earthing_graph_overlaps( std::vector<catenary::chain const *> const &Listed, poles_by_name const &Standing,
                          poles_by_name const &Entries, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
     std::vector<overlap_pair> pairs;
-    for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
-        if( Chains[ chain ]->dismantled == 0 ) { overlap_pairs( *Chains[ chain ], chain, Standing, Entries, pairs ); }
+    for( std::size_t chain = 0; chain < Listed.size(); ++chain ) {
+        if( Listed[ chain ]->dismantled == 0 ) { overlap_pairs( *Listed[ chain ], chain, Standing, Entries, pairs ); }
     }
     for( std::size_t i = 0; i < pairs.size(); ++i ) {
         for( std::size_t j = i + 1; j < pairs.size(); ++j ) {
@@ -11440,34 +11440,43 @@ gantry_number_plates( scene_gantry const &Gantry, std::array<std::vector<catenar
     }
 }
 
+// bryły zbierane do przęsła (attach_span_solids)
+struct span_solids {
+    std::vector<catenary::solid_vertex> copper;
+    std::array<std::vector<catenary::solid_vertex>, kRopeLooks> steel;   // wg kubełka stali (kRopeLooks)
+    std::vector<catenary::vec3> lines;
+    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
+};
+
+// linki proceduralne podwieszenia i tablice numerowe jego słupa
+void
+add_suspension_solids( std::size_t const Index, span_solids &Solids ) {
+    auto const &own { Suspensions[ Index ] };
+    Solids.copper.insert( Solids.copper.end(), own.copper.begin(), own.copper.end() );
+    auto &into { Solids.steel[ std::min( own.steel_look, kRopeLooks - 1 ) ] };
+    into.insert( into.end(), own.steel.begin(), own.steel.end() );
+    Solids.lines.insert( Solids.lines.end(), own.cord_lines.begin(), own.cord_lines.end() );
+    // tablica numerowa słupa, a na pierwszym zwisie bramki w łańcuchu - tablice bramki
+    if( false == CatenarySettings.pole_numbers ) { return; }
+    pole_number_plate( Index, Solids.paint );
+    if( auto const *gantry { suspension_gantry( own.data ) }; gantry != nullptr && gantry->data.number.set() && gantry_guy_carrier( *gantry ) == Index ) { gantry_number_plates( *gantry, Solids.paint ); }
+}
+
 // bryły dołączone do przęsła: zapamiętane (liny kotwień, łączniki, uszynienie...) i linki proceduralne wysięgników (Cu 9811) w kolorze
 // przewodów - podwieszenia na początku przęsła, a ostatniego w łańcuchu w przęśle przed nim. Linki zmieniają się ze złożeniem podwieszeń
 // (przy wczytaniu podwieszenia składają się po przęsłach), więc dołączane osobno, bez przebudowy przęsła
 void
 attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
     if( Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
-    std::vector<catenary::solid_vertex> copper;
-    std::array<std::vector<catenary::solid_vertex>, kRopeLooks> steel;   // wg kubełka stali (kRopeLooks)
-    std::vector<catenary::vec3> lines;
-    std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
+    span_solids solids;
+    auto &[ copper, steel, lines, paint ] { solids };
     auto const ends { chain_points( Chain ) };
     auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
     for( auto const point : { Span, Span + 1 } ) {
         if( point == Span + 1 && point + 1 != ends ) { continue; }
         if( point < offset || point - offset >= Chain.data.suspensions.size() ) { continue; }
         auto const index { suspension_named( Chain.file, Chain.data.suspensions[ point - offset ] ) };
-        if( index < Suspensions.size() && false == Suspensions[ index ].removed ) {
-            auto const &own { Suspensions[ index ] };
-            copper.insert( copper.end(), own.copper.begin(), own.copper.end() );
-            auto &into { steel[ std::min( own.steel_look, kRopeLooks - 1 ) ] };
-            into.insert( into.end(), own.steel.begin(), own.steel.end() );
-            lines.insert( lines.end(), own.cord_lines.begin(), own.cord_lines.end() );
-            // tablica numerowa słupa, a na pierwszym zwisie bramki w łańcuchu - tablice bramki
-            if( CatenarySettings.pole_numbers ) {
-                pole_number_plate( index, paint );
-                if( auto const *gantry { suspension_gantry( own.data ) }; gantry != nullptr && gantry->data.number.set() && gantry_guy_carrier( *gantry ) == index ) { gantry_number_plates( *gantry, paint ); }
-            }
-        }
+        if( index < Suspensions.size() && false == Suspensions[ index ].removed ) { add_suspension_solids( index, solids ); }
     }
     // sama lina nośna (Jan 2026-12-06): przęsło-nosiciel leży kCarrierDrop niżej, lina (i wieszaki) jako bryła dołączona na swoim miejscu
     if( Chain.data.dismantled == 5 ) { catenary_span_messenger_solid( *Chain.spans[ Span ], kCarrierDrop, Chain.data.dismantled_hangers, copper ); }
@@ -13030,6 +13039,32 @@ catenary_scene_update_cantilever( std::size_t const Index, catenary::suspension 
     return true;
 }
 
+namespace {
+
+// usunięte podwieszenie wypada z łańcuchów; łańcuch z jednym podwieszeniem przestaje istnieć
+void
+remove_from_chains( scene_suspension const &Suspension ) {
+    auto const &name { Suspension.data.name };
+    if( name.empty() ) { return; }
+    for( auto &chain : Chains ) {
+        if( chain.removed || chain.file != Suspension.file ) { continue; }
+        auto &names { chain.data.suspensions };
+        auto const before { names.size() };
+        std::erase( names, name );
+        // lina nośna trzymana przez nie albo w jego punkcie: wraca do wysięgnika z listy
+        auto &pairs { chain.data.messenger_from };
+        auto const pairsbefore { pairs.size() };
+        std::erase_if( pairs, [ &name ]( auto const &Pair ) { return Pair.first == name || Pair.second == name; } );
+        auto &nets { chain.data.second_net };
+        std::erase( nets, name );
+        if( names.size() == before && pairs.size() == pairsbefore ) { continue; }
+        if( chain.data.too_short() ) { chain.removed = true; }
+        rebuild_chain( chain );
+    }
+}
+
+} // namespace
+
 void
 catenary_scene_remove( std::size_t const Index ) {
 
@@ -13046,24 +13081,7 @@ catenary_scene_remove( std::size_t const Index ) {
     if( false == suspension.data.pull_from.empty() ) {
         if( auto const from { suspension_named( suspension.file, suspension.data.pull_from ) }; from < Suspensions.size() ) { reassemble( from ); }
     }
-    // z łańcuchów wypada; łańcuch z jednym podwieszeniem przestaje istnieć
-    if( false == suspension.data.name.empty() ) {
-        for( auto &chain : Chains ) {
-            if( chain.removed || chain.file != suspension.file ) { continue; }
-            auto &names { chain.data.suspensions };
-            auto const before { names.size() };
-            std::erase( names, suspension.data.name );
-            // lina nośna trzymana przez nie albo w jego punkcie: wraca do wysięgnika z listy
-            auto &pairs { chain.data.messenger_from };
-            auto const pairsbefore { pairs.size() };
-            std::erase_if( pairs, [ &suspension ]( auto const &Pair ) { return Pair.first == suspension.data.name || Pair.second == suspension.data.name; } );
-            auto &nets { chain.data.second_net };
-            std::erase( nets, suspension.data.name );
-            if( names.size() == before && pairs.size() == pairsbefore ) { continue; }
-            if( chain.data.too_short() ) { chain.removed = true; }
-            rebuild_chain( chain );
-        }
-    }
+    remove_from_chains( suspension );
     // słup stawia teraz inny wysięgnik: jego tablica numerowa i linki tych, które zostały, na przęsłach
     for( auto const index : group ) { if( index != Index ) { reattach_around( index ); } }
 }
