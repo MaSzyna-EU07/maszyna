@@ -318,14 +318,61 @@ std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory
 	return read_legacy_file(Scriptsdirectory / "kilometry" / (Vehicle + "_przebieg.txt"));
 }
 
-double guessed_state(std::string const &Vehicle) {
+namespace {
+
+bool is_digit(char const Character) {
+	return Character >= '0' && Character <= '9';
+}
+
+bool is_letter(char const Character) {
+	return (Character >= 'a' && Character <= 'z') || (Character >= 'A' && Character <= 'Z');
+}
+
+// the made up state of the given name
+double name_state(std::string const &Name) {
 	// FNV-1a, stable between the builds unlike std::hash
 	std::uint64_t hash{14695981039346656037ULL};
-	for (auto const character : Vehicle) {
+	for (auto const character : Name) {
 		hash ^= static_cast<unsigned char>(character);
 		hash *= 1099511628211ULL;
 	}
 	return 10000.0 + static_cast<double>(hash % 490000ULL);
+}
+
+// the made up state a saved one was counted from. the builds before the units shared one made it up from the whole name of the
+// car: of the two states it's the larger one the saved one can have been counted from, as the vehicles run less than they start with
+double saved_guess(std::string const &Vehicle, double const Saved) {
+	auto const unit{guessed_state(Vehicle)};
+	auto const car{name_state(Vehicle)};
+	auto const larger{std::max(unit, car)};
+	return std::min(Saved, larger <= Saved ? larger : std::min(unit, car));
+}
+
+} // namespace
+
+std::string unit_name(std::string const &Vehicle) {
+	// the number of the overhaul, when there's one
+	auto end{Vehicle.size()};
+	while (end > 0 && is_digit(Vehicle[end - 1])) {
+		--end;
+	}
+	if (end == Vehicle.size() || end == 0 || Vehicle[end - 1] != '\'') {
+		end = Vehicle.size();
+	} else {
+		--end;
+	}
+	auto begin{end};
+	while (begin > 0 && is_letter(Vehicle[begin - 1])) {
+		--begin;
+	}
+	if (auto const letters{end - begin}; letters < 1 || letters > 2 || begin == 0 || false == is_digit(Vehicle[begin - 1])) {
+		return Vehicle;
+	}
+	return Vehicle.substr(0, begin) + Vehicle.substr(end);
+}
+
+double guessed_state(std::string const &Vehicle) {
+	return name_state(unit_name(Vehicle));
 }
 
 reading starting_state(store const &States, std::string const &Vehicle, std::filesystem::path const &Vehicledirectory,
@@ -336,7 +383,7 @@ reading starting_state(store const &States, std::string const &Vehicle, std::fil
 			// the vehicle ran with a made up state before any cab with a known one loaded it (as the AI's or loose
 			// stock); the made up part of it stays replaceable
 			result.begin(*saved, origin::guessed);
-			result.guess = std::min(*saved, guessed_state(Vehicle));
+			result.guess = saved_guess(Vehicle, *saved);
 		} else {
 			result.begin(*saved, origin::saved);
 		}

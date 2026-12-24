@@ -131,8 +131,13 @@ std::optional<double> read_legacy(std::istream &Input);
 std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory, std::string const &Vehicle,
                                    std::filesystem::path const &Scriptsdirectory = "scripts");
 
-// made up state of a vehicle nothing is known about: a number from the name, in [10 000, 500 000) km,
-// the same each session until the vehicle runs and gets its state saved
+// the name without the letters of the car: one or two of them after the number, on their own or before the 'NN of an overhaul.
+// it's the name the cars of a unit share (EN76-022a and EN76-022d, EN57-001ra and EN57-001rb, EN57-2062RA'21). a name of
+// another form is kept whole
+std::string unit_name(std::string const &Vehicle);
+
+// made up state of a vehicle nothing is known about: a number from the name of its unit, in [10 000, 500 000) km,
+// the same each session until the vehicle runs and gets its state saved, and the same in both cabs of a unit
 double guessed_state(std::string const &Vehicle);
 
 // state a vehicle starts the session with: the saved one, else the legacy one, else a guessed one. a saved state
