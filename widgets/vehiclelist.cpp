@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "widgets/vehiclelist.h"
+#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "vehicle/Driver.h"
 #include "widgets/vehicleparams.h"

@@ -656,7 +656,7 @@ constexpr std::string_view writtenText{R"(
 node 100 0 s1 suspension support m messenger a endsuspension
 node 100 0 s2 suspension support m messenger a endsuspension
 node 100 0 s3 suspension support m messenger a endsuspension
-node 500 0 full suspension support mast1 scheme 1110 2 messenger a b contact c insulators glass override arm 4010 skin rusty pole_skin grey stay_shift 0.5 strut_shift -0.25 turn_by_hand 12.5 lean 3 pole_lift 1.25 guy 45 6 0.5 22 1 2 foundation 2 3 arrester 1.5 arrester_away arrester_earth_at 0.75 arrester_lead_at -2.5 dismantled looted dismantled_steady off dismantled_insulators stay dismantled_turn 20 dismantled_tilt -10 stay_gap 0.3 arms_spread 0.4 rope_shift 0.1 cord_shift -0.2 stay_hole 3 cord_band 4010 1.5 pull_from other sign we8a 2 back above endsuspension
+node 500 0 full suspension support mast1 scheme 1110 2 messenger a b contact c insulators glass override arm 4010 skin rusty pole_skin grey stay_shift 0.5 strut_shift -0.25 turn_by_hand 12.5 lean 3 pole_lift 1.25 guy 45 6 0.5 22 1 2 foundation 2 3 arrester 1.5 arrester_away arrester_earth_at 0.75 arrester_lead_at -2.5 dismantled looted dismantled_steady off dismantled_insulators stay dismantled_turn 20 dismantled_tilt -10 stay_gap 0.3 arms_spread 0.4 rope_shift 0.1 cord_shift -0.2 stay_hole 3 cord_band 4010 1.5 pull_from other sign we8a 2 back above sign2 we9a 3 above endsuspension
 node 300 10 explicit suspension scheme 1130 3 at 1.5 -2 30 pole 1611-11 10 0 20 umbrella u1 spread 1 2 3 shared_pole above_pole no_y dismantled_insulators strut endsuspension
 node 300 10 rope suspension scheme 1120 1 at 1 2 3 attach 4 5 6 rope 7 8 9 dismantled_steady hang dismantled_insulators both arrester 0 endsuspension
 node 1000 0 c1 chain power feed voltage 3000 current 500 resistivity 0.0285 material cu thickness 100 state 1 type C120 parallel c2 anchor_start a1 anchor_end a2 anchor_start_contact a3 anchor_end_contact a4 middle m1 middle_device 0407 middle_height 6.5 7 middle_skin grey middle_ground 2 0.5 -0.5 1 0.25 dismantled messenger_only dismantled_hangers off middle_dismantled cut second_net n2 connection s1 0642 c2 at 3.256 messenger_from s1 h1 insulator s1 resin - at 4.5 skin red name ins1 insulator s2 ceramic p2 isolated start at 2.345 hidden isolated end shared s1 on shared s2 off hangers 0.5 5 2 0.05 suspensions s1 s2 s3 endchain
@@ -667,6 +667,7 @@ node 400 0 g1 gantry beam b1 level high side -1 skin s mast m1 1 2 3 mast m2 4 5
 node 400 0 g2 gantry beam b2 level low mast m1 1 2 3 tip 7 8 9 endgantry
 node 800 0 an1 anchor device 0401 network n pole p1 1 2 3 on s1 gantry g1 2 toward 4 5 6 distance 12.5 color red top_color blue elongation 0.125 missing 2 ground -0.75 height 6.25 rope_height 5.5 insulators old guide old dismantled looted dismantled_weights scattered dismantled_lift 0.5 skin k pole_lift -1.5 foundation 1 2 guy 30 4 0 22 0 0 endanchor
 node 800 0 an2 anchor device 0402 pole p2 1 2 3 toward 4 5 6 dismantled_weights scrapped dismantled_lift 3 endanchor
+node 800 0 an3 anchor pole p3 1 2 3 on s2 file siec/sasiedni.scm toward 4 5 6 endanchor
 node 500 0 e1 earthing skin k line l2 wires worn from p1 to p9 start anchor end none holder p3 arm long away nojumper bare limiter far new feeder_arm f1 lpn_model m.t3d holder_skin hs jumper_shift 0.5 raise 0.25 shift -0.125 holder p4 jumper_shift 3 endearthing
 node 500 0 e2 earthing poles p1 p2 p3 holder p2 limiter near holder p7 arm endearthing
 node 500 0 e3 earthing start bogus wires shiny holder p1 raise x bogus endearthing
@@ -687,7 +688,7 @@ node 2000 0 none substation voltage 3000 endsubstation
 constexpr std::string_view writtenExpected{R"(node 100 0 s1 suspension support m messenger a endsuspension
 node 100 0 s2 suspension support m messenger a endsuspension
 node 100 0 s3 suspension support m messenger a endsuspension
-node 500 0 full suspension support mast1 scheme 1110 2 messenger a b contact c insulators glass override arm 4010 skin rusty pole_skin grey stay_shift 0.500 strut_shift -0.250 turn_by_hand 12.50 lean 3.00 pole_lift 1.250 guy 45.00 6.000 0.500 22 1 2 foundation 2 3 arrester 1.50 arrester_away arrester_earth_at 0.75 arrester_lead_at -2.50 dismantled looted dismantled_steady off dismantled_insulators stay dismantled_turn 20.0 dismantled_tilt -10.0 stay_gap 0.300 arms_spread 0.400 rope_shift 0.100 cord_shift -0.200 stay_hole 3 cord_band 4010 1.500 pull_from other sign we8a 2 back above endsuspension
+node 500 0 full suspension support mast1 scheme 1110 2 messenger a b contact c insulators glass override arm 4010 skin rusty pole_skin grey stay_shift 0.500 strut_shift -0.250 turn_by_hand 12.50 lean 3.00 pole_lift 1.250 guy 45.00 6.000 0.500 22 1 2 foundation 2 3 arrester 1.50 arrester_away arrester_earth_at 0.75 arrester_lead_at -2.50 dismantled looted dismantled_steady off dismantled_insulators stay dismantled_turn 20.0 dismantled_tilt -10.0 stay_gap 0.300 arms_spread 0.400 rope_shift 0.100 cord_shift -0.200 stay_hole 3 cord_band 4010 1.500 pull_from other sign we8a 2 back above sign2 we9a 3 above endsuspension
 node 300 10 explicit suspension scheme 1130 3 at 1.500 -2.000 30.000 pole 1611-11 10.000 0.000 20.000 umbrella u1 spread 1.000 2.000 3.000 shared_pole above_pole no_y dismantled_insulators strut endsuspension
 node 300 10 rope suspension scheme 1120 1 at 1.000 2.000 3.000 rope 7.000 8.000 9.000 attach 4.000 5.000 6.000 arrester 0.00 dismantled_steady hang dismantled_insulators both endsuspension
 node 1000 0 c1 chain power feed voltage 3000 current 500 resistivity 0.0285 material cu thickness 100 state 1 type C120 hangers 0.5 5 2 0.05 parallel c2 anchor_start a1 anchor_end a2 anchor_start_contact a3 anchor_end_contact a4 dismantled messenger_only dismantled_hangers off middle m1 middle_device 0407 middle_height 6.5 7 middle_dismantled cut middle_skin grey middle_ground 2 0.5 -0.5 1 0.25 messenger_from s1 h1 second_net n2 isolated start at 2.35 hidden isolated end shared s1 on shared s2 off insulator s1 resin - at 4.5 skin red name ins1 insulator s2 ceramic p2 connection s1 0642 c2 at 3.26 suspensions s1 s2 s3 endchain
@@ -696,14 +697,15 @@ node 400 0 g1 gantry beam b1 level high side -1 skin s mast m1 1.000 2.000 3.000
 node 400 0 g2 gantry beam b2 level low side 1 mast m1 1.000 2.000 3.000 tip 7.000 8.000 9.000 endgantry
 node 800 0 an1 anchor device 0401 network n pole p1 1.000 2.000 3.000 on s1 gantry g1 2 toward 4.000 5.000 6.000 distance 12.5 color red top_color blue elongation 0.125 missing 2 ground -0.75 height 6.250 rope_height 5.500 insulators old guide old dismantled looted dismantled_weights scattered dismantled_lift 0.500 skin k pole_lift -1.500 guy 30.00 4.000 0.000 22 0 0 foundation 1 2 endanchor
 node 800 0 an2 anchor device 0402 pole p2 1.000 2.000 3.000 toward 4.000 5.000 6.000 distance 700.0 dismantled_weights scrapped dismantled_lift 1.000 endanchor
+node 800 0 an3 anchor device 0461 pole p3 1.000 2.000 3.000 on s2 file siec/sasiedni.scm toward 4.000 5.000 6.000 distance 700.0 endanchor
 node 500 0 e1 earthing skin k line l2 wires worn from p1 to p9 start anchor holder p3 arm long away raise 0.25 shift -0.125 nojumper bare jumper_shift 0.5 limiter far feeder_arm f1 lpn_model m.t3d holder_skin hs new holder p4 jumper_shift 1 endearthing
 node 500 0 e2 earthing poles p1 p2 p3 holder p2 limiter near endearthing
 node 300 0 d1 disconnector number 19 state open from c1 s1 to c2 s2 card 0611 on s1 height 7.5 from_at 2.5 to_at -3 other_side enddisconnector
 node 300 0 d2 disconnector state earthed from c1 s1 to cable - enddisconnector
-node 2000 0 sub1 substation at 1 2 3 voltage 3600 internal 0.15 recuperation outlet o1 disconnector d1 trip 2800 reclose 2 repeat 2 lockout 30 partner sub2.o1 outlet o2 endsubstation
-node 2000 0 cab1 substation cabin at 4 5 6 outlet o3 trip 2400 endsubstation
+node 2000 0 sub1 substation at 1.000 2.000 3.000 voltage 3600 internal 0.15 recuperation outlet o1 disconnector d1 trip 2800 reclose 2 repeat 2 lockout 30 partner sub2.o1 outlet o2 endsubstation
+node 2000 0 cab1 substation cabin at 4.000 5.000 6.000 outlet o3 trip 2400 endsubstation
 error: Bad catenary file "written.inc", suspension "c3": "voltage" needs a number
-error: Bad catenary file "written.inc", suspension "c3": "dismantled" needs one of: intact, wires, looted, poles, construction, messenger_only
+error: Bad catenary file "written.inc", suspension "c3": "dismantled" needs one of: intact, wires, looted, poles, construction, messenger_only, bare
 error: Bad catenary file "written.inc", suspension "c3": "shared" needs a suspension (or "start") and "on" or "off"
 error: Bad catenary file "written.inc", suspension "c3": "middle_ground" takes for each side (before and after the middle) a count of samples (0 to 60) and as many heights over the rail heads, up to 10 m
 error: Bad catenary file "written.inc", suspension "c3": "middle_dismantled" takes intact, cut, looted, gone or construction
