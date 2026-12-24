@@ -36,6 +36,11 @@ existing data.
 - **A failed start ends with exit code 1 and the reason in the log** (#425); a closing from the player's side still
   ends with 0. The crash dump written by the Windows crash handler is small by default (stacks and data segments,
   tens of MB instead of the whole memory); `crashdump.full yes` brings back the full one.
+- **An object lost outside the region is named in errors.txt** (#1193). Models, tracks, wires, event launchers and sounds with a range
+  were left out without a word when placed beyond 250 km from the zero of a scenery; only shapes and lines were told of. Each
+  is told of once now, the first 50 of them. Memory cells and sounds without a range (0 or below, as -1) work out there as
+  before, so they aren't told of. Notices: new lines in errors.txt for sceneries with such lost objects. Needs: the places of
+  those objects corrected in the scenery.
 - **The region cache `<scenery>.sbt` is written through a temporary file and checked whole when read** (#351): a
   damaged file is turned down ("Bad file: ... ignored") and the scenery loads from the text and writes the cache again.
   Format unchanged.

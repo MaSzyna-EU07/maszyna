@@ -132,7 +132,9 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 AirCoupler::AirCoupler() = default;
 AirCoupler::~AirCoupler() = default;
 TAnim::~TAnim() = default;
-sound_source::sound_source(sound_placement const, float const) {}
+sound_source::sound_source(sound_placement const, float const Range) : m_range(Range) {}
+float sound_source::range() const { return m_range; }
+glm::dvec3 sound_source::location() const { return {m_offset}; }
 sound_source::~sound_source() = default;
 
 // the drivers --------------------------------------------------------------------------------------------------------------
