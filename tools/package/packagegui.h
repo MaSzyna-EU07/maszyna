@@ -51,10 +51,10 @@ public:
 	// whether the window may close now: with edits not saved it asks first, and says so later through CloseConfirmed()
 	bool RequestClose();
 	bool CloseConfirmed() const { return m_closeConfirmed; }
-	// everything typed and not saved, applied or not, written as text into a new file beside the document (<file>.unsaved.txt), or into the
-	// folder of temporary files where it can't be written there; its path, none where there is nothing or no place for it. for the
-	// program ending on an exception: it throws nothing
-	std::optional<std::filesystem::path> Rescue() const;
+	// everything typed and not saved, applied or not, written as text into a new file beside the document (<file>.unsaved.txt), or into
+	// the other folder, one of the user's own, where it can't be written there; its path, none where there is nothing or no place for
+	// it. for the program ending on an exception: it throws nothing
+	std::optional<std::filesystem::path> Rescue(std::filesystem::path const &otherFolder) const;
 	// writes the package as text files, as the menu does
 	void Export() { exportText(); }
 

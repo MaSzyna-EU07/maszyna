@@ -930,7 +930,7 @@ std::string Window::unsavedText() const {
 	return text;
 }
 
-std::optional<std::filesystem::path> Window::Rescue() const {
+std::optional<std::filesystem::path> Window::Rescue(std::filesystem::path const &otherFolder) const {
 	try {
 		auto const text{unsavedText()};
 		if (text.empty())
@@ -939,7 +939,10 @@ std::optional<std::filesystem::path> Window::Rescue() const {
 		auto const beside{FreePath(m_document.Kind() == FileKind::package ? m_document.Folder() : m_document.Path(), ".unsaved.txt")};
 		if (WriteFileWhole(beside, text))
 			return beside;
-		auto const kept{FreePath(std::filesystem::temp_directory_path() / m_document.Path().filename(), ".unsaved.txt")};
+		if (otherFolder.empty())
+			return std::nullopt;
+		std::filesystem::create_directories(otherFolder);
+		auto const kept{FreePath(otherFolder / m_document.Path().filename(), ".unsaved.txt")};
 		if (WriteFileWhole(kept, text))
 			return kept;
 	}
