@@ -1035,6 +1035,18 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
 using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
 
+// a contact as it was when the snapshot was taken. inorder: the vehicle of the entry comes first in the table; the names are left empty
+void restore_contact(flank_zones::contact &contact, flank_contact const &kept, bool const inorder)
+{
+	contact = {};
+	contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
+	contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+	contact.depth = kept.depth;
+	contact.force = kept.force;
+	contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
+	contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
+}
+
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
@@ -1058,14 +1070,8 @@ int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
 			auto &contact{contacts[{first, second}]};
-			contact = {};
-			contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
-			contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+			restore_contact(contact, kept, inorder);
 			contact.names = std::format("{} and {}", first->physics->Name, second->physics->Name);
-			contact.depth = kept.depth;
-			contact.force = kept.force;
-			contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
-			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
 	return dropped;
