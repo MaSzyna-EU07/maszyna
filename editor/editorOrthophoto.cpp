@@ -216,7 +216,7 @@ void write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 			return;
 		}
 	}
-	fs::rename(temporary, Path, ec);
+	RenameHeld(temporary, Path, ec);
 	if (ec)
 		fs::remove(temporary, ec);
 }

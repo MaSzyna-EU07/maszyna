@@ -355,7 +355,7 @@ void editor_mode::render_leave_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous)
+void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous) const
 {
 	if (current_scenery().empty() || Files.empty())
 		return;
@@ -705,10 +705,10 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::SetNextItemWidth(300.0f);
 	if (ImGui::IsWindowAppearing())
 		ImGui::SetKeyboardFocusHere();
-	ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search, sizeof(m_openscenery_search));
+	ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search.data(), m_openscenery_search.size());
 	auto const footer{ImGui::GetFrameHeightWithSpacing() + (m_openscenery.error.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing()) + ImGui::GetStyle().ItemSpacing.y};
 	auto const height{std::max(ImGui::GetTextLineHeightWithSpacing() * 6.0f, ImGui::GetContentRegionAvail().y - footer)};
-	render_open_scenery_list(lower(m_openscenery_search), height);
+	render_open_scenery_list(lower(m_openscenery_search.data()), height);
 	ImGui::SameLine();
 	render_open_scenery_details(height);
 	if (false == m_openscenery.error.empty())
@@ -724,7 +724,7 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::render_open_scenery_list(std::string const &Search, float const Height)
+void editor_mode::render_open_scenery_list(std::string_view const Search, float const Height)
 {
 	ImGui::BeginChild("##openlist", ImVec2(300.0f, Height), true);
 	for (auto const &name : m_openscenery_list)

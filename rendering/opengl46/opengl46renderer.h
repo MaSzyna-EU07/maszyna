@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
 #include "rendering/opengl46/opengl46shadowfit.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/temporalaa.h"
@@ -269,6 +270,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	{
 		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
 	}
+	bool walkSceneView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && (m_current_viewport->main || m_current_viewport->eye());
+	}
 	bool walk_instances_begin() override;
 	void walk_instances_end() override;
 	gfx::geometrybank_manager &walk_geometry() override;
@@ -295,6 +300,11 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
             vr_right
         };
         vp_type proj_type;
+        // of the vr headset
+        bool eye() const { return (proj_type == vr_left) || (proj_type == vr_right); }
+        // the clouds and the fog volume of the view are worked out for it (opengl46_weather::render_view()): the main viewport, not an
+        // eye of the headset, whose other eye would be drawn without them
+        bool ownWeather() const { return main && (false == eye()); }
 		viewport_proj_config projection;
 
         // main msaa render target for pipeline mode
@@ -948,6 +958,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	TDynamicObject const *m_wipervehicle{nullptr};
 	// the insects the glasses of that vehicle met and the memory of the blades of each of its cabs
 	gfx::GlassInsects m_glassinsects;
+	gfx::wiper_rubber::Masks m_wipermasks; // the masks of the wipers of the glasses of the cab from the rubbers of the blades
 	// the rain the glass met so far and how wet it is (scene_ubs::rain_state)
 	double m_wiperrain{0.0};
 	double m_glasswet{0.0};
@@ -1002,6 +1013,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     std::unique_ptr<gl::program> m_celestial_shader;
     std::unique_ptr<gl::program> m_hiddenarea_shader;
     std::unique_ptr<gl::program> m_copy_shader;
+    std::unique_ptr<gl::program> m_vrwindow_shader; // the view of the window with a vr headset
     std::unique_ptr<gl::program> m_cluster_build_shader;
     std::unique_ptr<gl::program> m_cluster_cull_shader;
     std::unique_ptr<gl::program> m_cluster_heatmap_shader;
@@ -1074,6 +1086,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	headlight_config_s headlight_config;
 
     std::unique_ptr<vr_interface> vr;
+    // the headset shows the eyes; otherwise the window is drawn and worked as without it
+    bool headsetRuns() const { return vr && vr->Running(); }
     bool debug_ui_active = false;
 
 	// offscreen targets of model previews

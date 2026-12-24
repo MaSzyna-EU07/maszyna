@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "imgui/imgui.h"
@@ -235,6 +236,19 @@ TEST_CASE("each kind of file of the source opens with what it holds") {
 	CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Cat().find("held\tsample/map.scm\n") != std::string::npos);
+	// an index of the old text form, with the statements and the texts a starter reads, can be edited: a save leaves them out
+	{
+		scenario_index::Index index;
+		index.scenario = "sample.scn";
+		index.held = {"sample/map.scm"};
+		auto const text{scenario_index::Text(index)};
+		auto const held{text.find("held\t")};
+		auto const old{text.substr(0, held) + "statement\t3\ttime 8:05 0:00 0:00 endtime\n" + text.substr(held) + "text\tv.scm\t9\nab\ncd\nef\n"};
+		std::ofstream{scratch.path / "old.scenario.eu07", std::ios_base::binary | std::ios_base::trunc} << old;
+		REQUIRE(document.Open(scratch.path / "old.scenario.eu07") == "");
+		CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
+		CHECK(document.ReadOnly() == "");
+	}
 
 	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
 	REQUIRE(document.Open(scratch.path / "text" / "package.eu07") == "");
@@ -265,7 +279,7 @@ TEST_CASE("a package of a newer version is shown read only") {
 	CHECK(document.Edit(document.Nodes()[0], "x") != "");
 }
 
-TEST_CASE("a package with instance records of prefabs is shown read only, the records as their directives, and a definition is shown") {
+TEST_CASE("a package with instance records of prefabs shows the records as their directives, saves them as records, and a definition is shown") {
 	Scratch scratch{"prefabs"};
 	std::string const pole{"node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n"};
 	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
@@ -288,12 +302,20 @@ TEST_CASE("a package with instance records of prefabs is shown read only, the re
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	CHECK(document.ReadOnly().find("instance records of prefabs (version 6)") != std::string::npos);
+	// edited: the definitions the records read named make them again, so the edited region keeps its instance records
+	CHECK(document.ReadOnly() == "");
 	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	}));
-	CHECK(document.Edit(document.Nodes().back(), "x") != "");
+	auto const run{std::ranges::find_if(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
+		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
+	})};
+	REQUIRE(run != document.Nodes().end());
+	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
+	REQUIRE(document.Save() == "");
+	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	CHECK(world_source_prefab::Maker() == nullptr);
 	package_tool::Document alone;
 	REQUIRE(alone.Open(regionFile) == "");
 	CHECK(alone.Cat().find(directive) != std::string::npos);
@@ -727,4 +749,40 @@ TEST_CASE("the command line runs its commands and leaves the window to the rest"
 	CHECK(run({"info", file + ".missing"}) == 1);
 	CHECK(run({"--help"}) == 0);
 	CHECK(run({"--frobnicate"}) == 2);
+}
+
+TEST_CASE("the census counts by the kind of the file what the records leave as text, and says none is left only where none is") {
+	Scratch scratch{"census"};
+	auto const write{[&scratch](std::string const &name, std::string_view const text) {
+		fs::create_directories((scratch.path / name).parent_path());
+		std::ofstream{scratch.path / name, std::ios_base::binary} << text;
+	}};
+	write("a.scn", "//$n A\r\n/$n Odd\r\ntime 8:05 0:00 0:00 endtime\r\nFirstInit\r\ninclude maps/b.scm //the end word missing");
+	write("maps/c.CTR", "trainset t Tor 0 0\nnode -1 0 A dynamic f s m 0 headdriver 3 0 enddynamic\nendtrainset\n");
+	write("maps/notes.txt", "node -1 0 x model 0 0 0 0 m.t3d none endmodel\n");
+	std::ostringstream out;
+	std::ostringstream errors;
+	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
+	auto const folder{scratch.path.generic_u8string()};
+	std::string const path{folder.begin(), folder.end()};
+	// every statement a record: none left
+	CHECK(run({"census", path}) == 0);
+	auto census{package_tool::CountText(scratch.path)};
+	REQUIRE(census.size() == 2);
+	CHECK(census[".scn"].files == 1);
+	CHECK(census[".scn"].records == 3);
+	CHECK(census[".scn"].words == 0);
+	CHECK(census[".ctr"].records == 1);
+	CHECK(census.find(".txt") == census.end());
+
+	// words the loader passes over on the line of a statement, which no type of records will take: they are left, and the exit code
+	// says so
+	write("maps/d.scm", "FirstInit /$n Odd\n");
+	census = package_tool::CountText(scratch.path);
+	CHECK(census[".scm"].words == 2);
+	CHECK(census[".scm"].left["a word no statement begins with"] == 2);
+	CHECK(package_tool::CensusText(census).ends_with("words left as text: 2\n"));
+	CHECK(run({"census", path}) == 1);
+	CHECK(run({"census", path + "/missing"}) == 1);
+	CHECK(run({"census"}) == 2);
 }

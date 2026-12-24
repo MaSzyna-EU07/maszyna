@@ -15,7 +15,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <string>
+#include <utility>
 #include <vector>
 
 // the records of the tracks, the spans of the catenary and their power sources (world/worldsourcetracks.h): every kind and attribute
@@ -65,6 +67,27 @@ TEST_CASE("a track record keeps the case, the numbers by their values, and leave
 	CHECK(world_source_record::Statement(record).starts_with("// words of the statement which the game reads to no effect, left out of its record: strange\n"));
 	CHECK(world_source_record::Statement(record).ends_with("\nnode -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
 	                                                       path + " velocity 60 endtrack"));
+	// where the line ends are kept (a stored file, a stored scenario), a word left out on a line of its own takes no line with it: the
+	// statements after it stay on their lines
+	world_source_record::MakeRecords(true);
+	for (auto const &text : {"node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                             "\nstrange\nvelocity 060 endtrack\nFirstInit\n",
+	                         std::string{"atmo 0 0 0 500 3000 0.5 0.5 0.5 0.3\nextra\nendatmo\nFirstInit\n"}}) {
+		CAPTURE(text);
+		auto const pieces{world_source_record::RecordPieces(text, {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+		REQUIRE(pieces.front().record.has_value());
+		auto const again{world_source_record::Text(pieces)};
+		CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
+		CHECK(again.ends_with("\nendatmo\nFirstInit\n") == text.ends_with("\nendatmo\nFirstInit\n"));
+		CHECK(again.ends_with("\nvelocity 60 endtrack\nFirstInit\n") == text.ends_with("endtrack\nFirstInit\n"));
+	}
+	// the note of a word left out, on the line of the statement, ends at */: a word which holds it keeps the statement text there
+	auto const ended{world_source_record::RecordPieces("node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                                                       "\nx*/\nvelocity 060 endtrack\n",
+	                                                   {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+	CHECK_FALSE(ended.front().record.has_value());
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
 	// an invisible track keeps its look out, whatever the word other than vis was
 	auto const hidden{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat invis " + path + " endtrack")};
 	CHECK(world_source_record::Statement(hidden).find(" unvis ") != std::string::npos);
@@ -197,6 +220,93 @@ TEST_CASE("a parameter of a prefab where a record holds a choice, a flag or a nu
 	static_cast<void>(made(TractionType(), span + "vis parallel Span_(p1) endtraction"));
 }
 
+// the statements of a template as the definitions of the prefabs read them into records: each (pN) as its sentinel
+std::string sentinels(std::string text) {
+	for (std::uint32_t number = 1; number < 10; ++number) {
+		auto const name{std::format("(p{})", number)};
+		for (auto place{text.find(name)}; place != std::string::npos; place = text.find(name, place))
+			text.replace(place, name.size(), world_source_record::SentinelWord(number));
+	}
+	return text;
+}
+
+// the record of a statement of a template, its parameters as sentinels: checked, its statement (the text of parameters as (pN)) with
+// the sentinels again makes the same record, and its fields read back the same
+world_source_record::Record madeOfTemplate(world_source_record::Type const &Type, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	auto const failure{world_source_record::Make(Type, sentinels(Statement), "", record)};
+	INFO(Statement);
+	INFO(failure);
+	REQUIRE(failure.empty());
+	CHECK(world_source_record::Check(record).empty());
+	world_source_record::Record remade;
+	REQUIRE(world_source_record::Make(Type, sentinels(world_source_record::Statement(record)), "", remade).empty());
+	CHECK(remade == record);
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	REQUIRE(world_source_record::Read(reader, read).empty());
+	CHECK(read == record);
+	return record;
+}
+
+TEST_CASE("a template's track, span and power source with sentinels become records holding them where a slot can be") {
+	using world_source_record::Parameter;
+	using world_source_record::TextTemplate;
+	// a sentinel alone in a number, a name, a text: the number or the word it is, which the definition makes a slot
+	auto const track{madeOfTemplate(TrackType(), ("node -1 0 t_(p1) track normal (p2) 1.435 0.25 20 25 0 flat vis (p3) 4 none 0.2 0.5 1.1 "
+	                                                 "-(p4) 0 0 0 0 0 0 0 0 0 0 100 0 0 0 velocity (p5) event1 ev_(p6) endtrack"))};
+	CHECK(track.values[2].items.front() == world_source_record::Scalar{std::string{"t_-987600001"}});
+	CHECK(track.values[3].items.front() == world_source_record::Scalar{-987600002.0});
+	// a number put together of a parameter and words: its text of parameters, written as the template has it
+	auto const &start{track.values[11].groups.front()[0]};
+	CHECK(start.items.front() == world_source_record::Scalar{TextTemplate{{std::string{"-"}, Parameter{4}}}});
+	CHECK(world_source_record::Statement(track).find(" -(p4) 0 0 ") != std::string::npos);
+	auto const span{madeOfTemplate(TractionType(), ("node -1 0 Span_(p1) traction (p2) 3000 (p3) 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 -(p4) "
+	                                                "vis parallel Span_(p5) tension (p6) 1200 endtraction"))};
+	CHECK(span.values[17].items.front() == world_source_record::Scalar{TextTemplate{{std::string{"-"}, Parameter{4}}}});
+	static_cast<void>(madeOfTemplate(PowerSourceType(), ("node -1 0 z_(p1) tractionpowersource 10 0 -5 (p2) 0 0.2 (p3) 1 3 60 recuperation end")));
+}
+
+TEST_CASE("a sentinel of a template where a record holds a choice or a flag, or among the words the game passes over, stays text") {
+	std::string const track{"node -1 0 t_(p1) track normal 100 1.435 0.25 20 25 0 "};
+	CHECK(refused(TrackType(), sentinels(track + "flat (p2) " + path + " endtrack"))
+	      == "a parameter of a prefab where the game reads whether it is visible, which its record holds as a flag");
+	CHECK_FALSE(refused(TrackType(), sentinels(track + "(p2) unvis " + path + " endtrack")).empty());
+	CHECK_FALSE(refused(TrackType(), sentinels(track + "flat unvis " + path + " (p3) 40 endtrack")).empty());
+	std::string const span{"node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 "};
+	CHECK(refused(TractionType(), sentinels(span + "(p1) endtraction"))
+	      == "a parameter of a prefab where the game reads whether it is visible, which its record holds as a flag");
+	CHECK_FALSE(refused(TractionType(), sentinels(span + "vis rope2 (p1) 1 7.5 50 endtraction")).empty());
+	CHECK_FALSE(refused(PowerSourceType(), sentinels("node -1 0 z2 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 60 (p1) end")).empty());
+}
+
+TEST_CASE("a word of a track or a span the game reads as a number is written as that number, the word in a comment ahead") {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	std::vector<std::pair<std::string, std::string>> replaced;
+	// calkowo_v2/v2_drogi.scm: a width written "undefined", which the game reads as 0
+	REQUIRE(world_source_record::Make(TrackType(), "node 800 0 d track road 100 undefined 0.85 -1 15 0 flat unvis " + path + " endtrack", "", record, nullptr,
+	                                  nullptr, &replaced)
+	            .empty());
+	CHECK(replaced == std::vector<std::pair<std::string, std::string>>{{"undefined", "0"}});
+	CHECK(record.lead.find("undefined (read as 0)") != std::string::npos);
+	replaced.clear();
+	REQUIRE(world_source_record::Make(TractionType(),
+	                                  "node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu undefined 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 vis endtraction",
+	                                  "", record, nullptr, nullptr, &replaced)
+	            .empty());
+	CHECK(replaced == std::vector<std::pair<std::string, std::string>>{{"undefined", "0"}});
+	// * and none are the usual way to write nothing, not a mistake
+	replaced.clear();
+	REQUIRE(world_source_record::Make(TrackType(), "node 800 0 d track road 100 * 0.85 -1 15 0 flat unvis " + path + " endtrack", "", record, nullptr, nullptr,
+	                                  &replaced)
+	            .empty());
+	CHECK(replaced.empty());
+}
+
 TEST_CASE("a number of a track written with an exponent becomes the number the game reads, in its fixed form") {
 	// linia053/tory-s3.scm and many more: a control vector of an exponent, which the record writes in its fixed form
 	auto const record{made(TrackType(), "node 1000 0 none track normal 0.0 1.435 0.25 35.0 20 0 flat vis\n rail_screw_used1 4 tpb-old2 0.2 0.5 1.1\n"
@@ -257,4 +367,55 @@ TEST_CASE("a record of a profile of the rails in a region file is refused, its s
 	static_cast<void>(folder.write("package/logic/package.eu07", bytes));
 	std::string text;
 	CHECK(world_source::read(folder.path("package"), text).find("a record of rail profile, which is no statement") != std::string::npos);
+}
+
+TEST_CASE("a record of a profile of the rails in a stored scenario is refused too") {
+	test::scratch_folder const folder{"world_source_rail_profile_scenario"};
+	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts, world_source::StoredRecords::made)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields, &version).empty());
+	auto const bytesOf{[](world_source_record::Record const &Record) {
+		world_source_binary::FieldWriter writer;
+		world_source_record::Write(writer, Record);
+		return std::string{writer.Bytes()};
+	}};
+	auto const profileBytes{bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5"))};
+	std::string text;
+	REQUIRE(world_source::ReadStoredFile(stored, text));
+	// the parts written again, the record of the memory cell swapped for one of a profile
+	world_source_binary::FieldReader reader{fields};
+	world_source_binary::FieldWriter again;
+	again.Text(reader.Text());
+	auto const count{reader.U64()};
+	again.U64(count);
+	// the record of the memory cell, the last record part (2): one of a profile in its place, with no line ends
+	std::vector<std::pair<std::uint8_t, std::string>> parts;
+	for (std::uint64_t index = 0; index < count; ++index) {
+		auto const kind{reader.U8()};
+		parts.emplace_back(kind, reader.Text());
+	}
+	REQUIRE(std::ranges::count_if(parts, [](auto const &Part) { return Part.first == 2; }) == 2);
+	auto const last{std::ranges::find_if(parts.rbegin(), parts.rend(), [](auto const &Part) { return Part.first == 2; })};
+	world_source_binary::FieldWriter value;
+	value.Bytes() = profileBytes;
+	value.U32(0);
+	last->second = value.Bytes();
+	for (auto const &[kind, value] : parts) {
+		again.U8(kind);
+		again.Text(value);
+	}
+	REQUIRE(reader.Done());
+	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));
+	CHECK_FALSE(world_source::ReadStoredFile(stored, text));
 }

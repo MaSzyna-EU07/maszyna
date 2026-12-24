@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 
 void
-TController::hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter ) {
+TController::hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter ) {
 
     if( Predicate( Predicateparameter ) ) { return; }
     // check already recorded hints, if there's a match update it instead of adding a new one
