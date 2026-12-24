@@ -24,9 +24,14 @@ jobs:
             exit 0
           fi
           tag="build-${BRANCH//\//-}"
-          if ! name="$(gh release view "$tag" --json name --jq .name 2>/dev/null)"; then
-            echo "No release $tag."
-            exit 0
+          if ! name="$(gh release view "$tag" --json name --jq .name 2>/tmp/release-error)"; then
+            if grep -qi 'release not found' /tmp/release-error; then
+              echo "No release $tag."
+              exit 0
+            fi
+            cat /tmp/release-error
+            echo "::error::The release $tag couldn't be looked up, it may be left behind."
+            exit 1
           fi
           if [ "$name" != "Build: $BRANCH" ]; then
             echo "The release $tag is the build of another branch ($name), kept."
