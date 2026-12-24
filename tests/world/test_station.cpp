@@ -115,6 +115,18 @@ TEST_CASE("station: with a technical stop at the start nobody gets off at the fi
 	CHECK(train.at(4).unloaded == 40);
 }
 
+TEST_CASE("station: a stop which is both the first and the last one counts as the last one")
+{
+	// a return of empty coaches: one station, points passed, a technical stop at the end
+	Train train{{{"A", ""}, {"passed", "", false}, {"siding", "pt"}}};
+	auto const only{train.at(1)};
+	CHECK(only.unloaded == 40);
+	CHECK(only.loaded == 0);
+	auto const technical{train.at(3)};
+	CHECK(technical.unloaded == 0);
+	CHECK(technical.loaded == 0);
+}
+
 TEST_CASE("station: a timetable of technical stops alone exchanges no passengers")
 {
 	Train train{{{"depot", "pt"}, {"siding", "pt"}}};
