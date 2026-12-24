@@ -1071,9 +1071,9 @@ void write_metar_wind(std::ostringstream &Report, weather_conditions const &Cond
 	auto const direction{Conditions.wind_described ? Conditions.wind_direction : Conditions.cloud_wind_direction};
 	auto const knots{static_cast<int>(std::round((Conditions.wind_described ? Conditions.wind_speed : Conditions.cloud_wind_speed / 1.5f) / KNOTS))};
 	auto const gust{static_cast<int>(std::round(Conditions.wind_gust / KNOTS))};
-	Report << std::format("{:0>3}{:0>2}", static_cast<int>(std::round(direction / 10.f) * 10.f) % 360, std::min(knots, 99));
+	Report << std::format("{:03}{:02}", static_cast<int>(std::round(direction / 10.f) * 10.f) % 360, std::min(knots, 99));
 	if (Conditions.wind_described && (gust >= knots + 5))
-		Report << std::format("G{:0>2}", std::min(gust, 99));
+		Report << std::format("G{:02}", std::min(gust, 99));
 	Report << "KT ";
 }
 
@@ -1084,7 +1084,7 @@ void write_metar_visibility(std::ostringstream &Report, weather_conditions const
 	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
 		Report << "9999";
 	else
-		Report << std::format("{:0>4}", static_cast<int>(std::round(visibility / 50.f) * 50.f));
+		Report << std::format("{:04}", static_cast<int>(std::round(visibility / 50.f) * 50.f));
 }
 
 // the mark of the intensity of the precipitation: light, moderate (none) or heavy
@@ -1154,7 +1154,7 @@ void write_metar_clouds(std::ostringstream &Report, weather_conditions const &Co
 	{
 		if (layer.coverage < 0.03f)
 			continue;
-		Report << std::format(" {}{:0>3}", metar_amount(layer.coverage), std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999));
+		Report << std::format(" {}{:03}", metar_amount(layer.coverage), std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999));
 		if (layer.type == cloud_type::cumulonimbus)
 			Report << "CB";
 		else if (layer.type == cloud_type::towering_cumulus)
@@ -1171,11 +1171,11 @@ void write_metar_temperature(std::ostringstream &Report, weather_conditions cons
 	if (!Conditions.temperature.has_value())
 		return;
 	auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
-	Report << std::format(" {}{:0>2}/", temperature < 0 ? "M" : "", std::abs(temperature));
+	Report << std::format(" {}{:02}/", temperature < 0 ? "M" : "", std::abs(temperature));
 	if (Conditions.dew_point.has_value())
 	{
 		auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
-		Report << std::format("{}{:0>2}", dewpoint < 0 ? "M" : "", std::abs(dewpoint));
+		Report << std::format("{}{:02}", dewpoint < 0 ? "M" : "", std::abs(dewpoint));
 	}
 }
 
