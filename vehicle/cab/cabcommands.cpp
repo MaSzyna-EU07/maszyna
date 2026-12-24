@@ -653,7 +653,7 @@ void TTrain::OnCommand_cabactivationenable(TTrain *Train, command_data const &Co
 
 void TTrain::OnCommand_cabactivationdisable(TTrain *Train, command_data const &Command)
 {
-	// TBD, TODO: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
+	// TBD, GE#673: ewentualnie zablokować z FIZ, np. w samochodach się nie odłącza akumulatora
 	if (Command.action == GLFW_PRESS)
 	{
 		// visual feedback

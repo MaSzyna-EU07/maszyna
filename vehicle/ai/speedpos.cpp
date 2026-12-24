@@ -210,7 +210,7 @@ updateTrackPoint( TSpeedPos &point ) {
         if( point.crossRoute != 0 && point.crossRoute != 1 ) { // as the top 4 bits read without the sign: -1 counts as turning
             // jeśli skrzyżowanie, ograniczyć prędkość przy skręcaniu
             // ±1 to jazda na wprost, ±2 nieby też, ale z przecięciem głównej drogi - chyba że jest równorzędne...
-            // TODO: uzależnić prędkość od promienia;
+            // GE#637: uzależnić prędkość od promienia;
             // albo niech będzie ograniczona w skrzyżowaniu (velocity z ujemną wartością)
             point.fVelNext = 30.0;
         }
@@ -321,7 +321,7 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
 void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
-    trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    trTrack = track; // GE#637: (t) może być NULL i nie odczytamy końca poprzedniego :/
     curveLimit = -1.0;
     if (trTrack)
     {
