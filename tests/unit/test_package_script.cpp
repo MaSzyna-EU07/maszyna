@@ -907,9 +907,10 @@ TEST_CASE("a template in the view of the prefabs is a form or a script of the sa
 	auto &view{window.Prefabs()};
 	view.ShowDefinitions(true);
 	view.SelectTemplate(window.CurrentDocument(), "cell");
-	REQUIRE(view.EditedBody() != nullptr);
-	view.EditedBody()->parameters[0].name = "cell";
-	auto const named{*view.EditedBody()};
+	auto *const body{view.EditedBody()};
+	REQUIRE(body != nullptr);
+	body->parameters[0].name = "cell";
+	auto const named{*body};
 	view.ShowAsScript(true);
 	typed.Frames();
 	auto &script{view.TemplateScript()};
@@ -921,10 +922,12 @@ TEST_CASE("a template in the view of the prefabs is a form or a script of the sa
 	typed.Frames();
 	typed.Type("event (p1)_more multiple (p3) none (p1)_log endevent");
 	view.ShowAsScript(false);
-	REQUIRE(view.EditedBody()->parameters.size() == 3);
-	CHECK(view.EditedBody()->parameters[0].name == "cell");
+	auto const *const taken{view.EditedBody()};
+	REQUIRE(taken != nullptr);
+	REQUIRE(taken->parameters.size() == 3);
+	CHECK(taken->parameters[0].name == "cell");
 	auto const isRecord{[](world_source_record::Piece const &piece) { return piece.record.has_value(); }};
-	CHECK(std::ranges::count_if(view.EditedBody()->pieces, isRecord) == std::ranges::count_if(named.pieces, isRecord) + 1);
+	CHECK(std::ranges::count_if(taken->pieces, isRecord) == std::ranges::count_if(named.pieces, isRecord) + 1);
 	view.ShowAsScript(true);
 	typed.Frames();
 	// a text no definition can be made of keeps the script open, and isn't saved
@@ -1350,8 +1353,9 @@ TEST_CASE("the question about the uses of a template comes after each save until
 	typed.Frames();
 	changeCell(typed, "memcell 1 0");
 	REQUIRE(window.TemplateUsesAsked() == 2);
-	REQUIRE(usesQuestion() != nullptr);
-	press(typed, *usesQuestion(), "Nowhere for now");
+	auto *const uses{usesQuestion()};
+	REQUIRE(uses != nullptr);
+	press(typed, *uses, "Nowhere for now");
 	CHECK(usesQuestion() == nullptr);
 	// saved again: the maps use the one before still
 	REQUIRE(window.TextScript().ReplaceFirst("memcell 1 0", "memcell 2 0"));
@@ -1397,10 +1401,11 @@ TEST_CASE("another file waits for the answer about the uses of the template save
 	REQUIRE(question != nullptr);
 	press(typed, *question, "Save");
 	typed.Frames();
-	REQUIRE(usesQuestion() != nullptr);
+	auto *const uses{usesQuestion()};
+	REQUIRE(uses != nullptr);
 	CHECK(window.CurrentDocument().Kind() == package_tool::FileKind::prefab);
 	CHECK(window.NewTemplateFault() == "");
-	press(typed, *usesQuestion(), "Nowhere for now");
+	press(typed, *uses, "Nowhere for now");
 	typed.Frames();
 	CHECK(window.CurrentDocument().Path() == other);
 	CHECK(usesQuestion() == nullptr);
@@ -1416,7 +1421,9 @@ TEST_CASE("two templates changed in one map before a save have two names, and an
 	package_tool::Document document;
 	REQUIRE(document.Open(path) == "");
 	auto const definition{[&document, &scenery](std::string const &place) {
-		auto body{world_source_prefab_records::BodyOf(*document.Prefabs().Template("tpl/cell.inc").definition)};
+		auto const &info{document.Prefabs().Template("tpl/cell.inc")};
+		REQUIRE(info.definition.has_value());
+		auto body{world_source_prefab_records::BodyOf(*info.definition)};
 		body.parameters.front().fallback = place;
 		std::uint64_t name{0};
 		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");

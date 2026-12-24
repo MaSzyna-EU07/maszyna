@@ -79,9 +79,11 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	auto const names{package_tool::ReadSceneryNames(folder.path, "map/events.ctr", {})};
 	CHECK(names.Scenarios() == std::vector<std::string>{"one.scn"});
 	CHECK_FALSE(names.Incomplete());
-	REQUIRE(names.Find("SEM_A_s1") != nullptr);
-	CHECK(names.Find("sem_a_s1")->name == "sem_a_S1");
-	CHECK(names.Find("sem_a_s1")->places.front().file == "tpl/sem.inc");
+	auto const *const signal{names.Find("SEM_A_s1")};
+	REQUIRE(signal != nullptr);
+	CHECK(names.Find("sem_a_s1") == signal);
+	CHECK(signal->name == "sem_a_S1");
+	CHECK(signal->places.front().file == "tpl/sem.inc");
 	CHECK(names.Find("sem_a_lightnone") != nullptr);
 	CHECK(names.Find("t1") != nullptr);
 	CHECK(names.Find("start") != nullptr);
@@ -125,15 +127,17 @@ TEST_CASE("the names of the scenarios which include a file are those of all thei
 	package_tool::Background<package_tool::SceneryNames> reader;
 	reader.Begin([&folder](std::stop_token const &stop) { return package_tool::ReadSceneryNames(folder.path, "map/events.ctr", stop); });
 	reader.Wait();
-	REQUIRE(reader.Result() != nullptr);
-	CHECK(reader.Result()->Find("t1") != nullptr);
+	auto const read{reader.Result()};
+	REQUIRE(read != nullptr);
+	CHECK(read->Find("t1") != nullptr);
 	reader.Forget();
 	CHECK(reader.Result() == nullptr);
 	// an exception on the thread doesn't end the program: nothing is known then
 	reader.Begin([](std::stop_token const &) -> package_tool::SceneryNames { throw std::runtime_error{"a name the code page hasn't"}; });
 	reader.Wait();
-	REQUIRE(reader.Result() != nullptr);
-	CHECK(reader.Result()->Scenarios().empty());
+	auto const thrown{reader.Result()};
+	REQUIRE(thrown != nullptr);
+	CHECK(thrown->Scenarios().empty());
 }
 
 TEST_CASE("the help of a script proposes what can stand at the cursor, finds the names and tells those nothing has") {
