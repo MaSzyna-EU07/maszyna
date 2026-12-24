@@ -182,7 +182,7 @@ struct pending_textures
 	std::atomic<std::size_t> late_count{0};
 	// the bytes of the staging buffers of the textures the background threads made which the frame still takes over (publish()): when
 	// many of them come at once their copies to the gpu are spread over the frames. the thread of the renderer only
-	static constexpr std::int64_t upload_budget_frame{64ll * 1024 * 1024};
+	static constexpr std::int64_t upload_budget_frame{64LL * 1024 * 1024};
 	std::int64_t upload_budget{upload_budget_frame};
 };
 

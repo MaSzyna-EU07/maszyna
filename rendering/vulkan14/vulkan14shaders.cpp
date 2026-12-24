@@ -1030,7 +1030,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("INSTANCE_OFFSETS_GROUP_SIZE", gl::INSTANCE_OFFSETS_GROUP_SIZE);
 	define("INSTANCE_COMMAND_GROUP_SIZE", gl::INSTANCE_COMMAND_GROUP_SIZE);
 	define("INSTANCE_COUNTER_HEADER", gl::INSTANCE_COUNTER_HEADER);
-	define("INSTANCE_JOB_SLEEPERS", static_cast<unsigned int>(gl::INSTANCE_JOB_SLEEPERS), "U");
+	define("INSTANCE_JOB_SLEEPERS", static_cast<unsigned int>(gl::instance_cull_job_flags::INSTANCE_JOB_SLEEPERS), "U");
 	define("HIZ_GROUP_SIZE", gl::HIZ_GROUP_SIZE);
 	define("SHADOW_FIT_GROUP_SIZE", gl::SHADOW_FIT_GROUP_SIZE);
 	preamble += std::format("#define LOCAL_SHADOW_NEAR {:f}\n", gfx::local_shadows::shadow_near);

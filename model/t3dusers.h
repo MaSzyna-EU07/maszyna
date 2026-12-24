@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <stop_token>
 #include <string>
@@ -20,11 +21,13 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include <vector>
 
+#include "utilities/stringhash.h"
+
 namespace t3d_edit
 {
 
 // the T3D files which include each file, keyed as FileKey has them: the include written in them -> the files which write it
-using Includers = std::unordered_map<std::string, std::vector<std::string>>;
+using Includers = std::unordered_map<std::string, std::vector<std::string>, string_hash, std::equal_to<>>;
 
 // what the reading of the folders counts as it goes, for the window which waits for it
 struct ReadCounts
