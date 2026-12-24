@@ -1484,8 +1484,9 @@ TEST_CASE("a template which includes another one is saved again after maps were 
 	text.replace(text.find("logvalues 0"), 11, "logvalues 1");
 	REQUIRE(document.EditScript(text) == "");
 	REQUIRE(document.Save() == "");
-	// other packages opened on the way forget what was noted
-	static_cast<void>(package_tool::RepointUses("tpl/none.inc", "tpl/none-2.inc", 1, {scenery / "source" / "one.0a0b0c0d.eu07"}));
+	// a package opened on the way forgets what was noted, and one which doesn't use the template included doesn't note it again
+	static_cast<void>(package_tool::RepointUses("tpl/none.inc", "tpl/none-2.inc", 1, {writeRegions(scenery, "event a multiple 0 none b endevent\n")}));
+	REQUIRE_FALSE(world_source_prefab::Noted("tpl/cell.inc").has_value());
 	text.replace(text.find("logvalues 1"), 11, "logvalues 2");
 	REQUIRE(document.EditScript(text) == "");
 	CHECK(document.Save() == "");
