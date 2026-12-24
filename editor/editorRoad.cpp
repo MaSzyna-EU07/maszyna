@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorRoadLimits.hpp"

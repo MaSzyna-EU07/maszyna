@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenodegroups.h"
+#include "utilities/Globals.h"
 #include "scene/sortednames.h"
 
 #include "utilities/transparenthash.h"
