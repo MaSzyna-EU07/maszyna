@@ -1394,6 +1394,30 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	}
 }
 
+// DEMotor: the traction motor of the generator's balance of DEGenUI: by its magnetisation curve (dieselgenerator.h), with
+// the keys of TractionMotor:, and the shares of the current its field keeps at the stages of shunting, FieldShare1 on
+void physics::Vehicle::LoadFIZ_DEMotor(std::string const &line)
+{
+	auto &config{dieselGenerator.config};
+	fiz::ReadSeriesMotor(config.motor.config, line);
+	config.fieldShares.assign(1, 1.0);
+	for (int stage = 1; stage <= 4; ++stage)
+	{
+		auto share{0.0};
+		auto const key{std::format("FieldShare{}", stage)};
+		auto const given{extract_value(share, key, line, "")};
+		if (share <= 0.0 || share > 1.0)
+		{
+			if (given)
+			{
+				WriteLog(std::format("DEMotor: {}={} isn't a share of the current over 0 and up to 1, the field has no stage from it on", key, share));
+			}
+			break;
+		}
+		config.fieldShares.emplace_back(share);
+	}
+}
+
 // Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
 void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 {
@@ -1468,6 +1492,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
 	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
 	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the driver's button of the shunting (physics/components/fieldshuntbutton.h); without them, the driver's shunting as before
+	extract_value(fieldShuntButton.config.firstPosition, "ShuntButtonFirst", Input, "");
+	extract_value(fieldShuntButton.config.lastPosition, "ShuntButtonLast", Input, "");
 	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
 	// the excitation at once and no load regulator
 	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
@@ -1478,6 +1505,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
 	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
 	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityIdle, "SecurityEngineIdle", Input, "");
 	// running on part of the motors (physics/components/motordisconnector.h); without it, none
 	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
 	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
