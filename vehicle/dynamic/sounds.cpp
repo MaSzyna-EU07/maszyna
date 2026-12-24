@@ -293,9 +293,10 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 				m_epbrakepressurechangedectimer = 0;
 			}
 		}
-		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
-		m_lastepbrakepressure = static_cast<float>( std::min( physics->brakes.independentValve->GetCP(),
-										  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) ) );
+		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 ) {
+			m_lastepbrakepressure = static_cast<float>( std::min( physics->brakes.independentValve->GetCP(),
+											  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) ) );
+		}
 	}
 }
 
@@ -414,10 +415,9 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
     }
 
     // yB: przyspieszacz (moze zadziala, ale dzwiek juz jest)
-    if( true == bBrakeAcc ) {
-        if( true == TestFlag( physics->brakes.distributor->GetSoundFlag(), sf_Acc ) ) {
-            sBrakeAcc.play( sound_flags::exclusive );
-        }
+    if( true == bBrakeAcc
+     && true == TestFlag( physics->brakes.distributor->GetSoundFlag(), sf_Acc ) ) {
+        sBrakeAcc.play( sound_flags::exclusive );
     }
 
     // McZapkie-280302 - pisk mocno zacisnietych hamulcow
@@ -517,10 +517,9 @@ void TDynamicObject::renderAnnouncementSounds() {
                 m_pasystem.announcement = m_pasystem.announcement_queue.front();
                 m_pasystem.announcement.owner( this );
                 m_pasystem.announcement.range( static_cast<float>( 0.5 * physics->Dim.L * -1 ) );
-                if( m_pasystem.soundproofing ) {
-                    if( !m_pasystem.announcement.soundproofing() ) {
-                        m_pasystem.announcement.soundproofing() = m_pasystem.soundproofing;
-                    }
+                if( m_pasystem.soundproofing
+                 && !m_pasystem.announcement.soundproofing() ) {
+                    m_pasystem.announcement.soundproofing() = m_pasystem.soundproofing;
                 }
                 m_pasystem.announcement.play();
                 m_pasystem.announcement_queue.pop_front();
@@ -542,30 +541,27 @@ void TDynamicObject::renderDoorSounds() {
 
         auto const &door { physics->Doors.instances[ side ] };
 
-        if( true == door.is_opening ) {
+        if( true == door.is_opening
+         && ( false == door.step_unfolding // no wait if no doorstep
+           || physics->Doors.step_type == 2 ) // no wait for rotating doorstep
+         && door.position < 0.5f ) { // safety measure, to keep slightly too short sounds from repeating
             // door sounds
-            if( false == door.step_unfolding // no wait if no doorstep
-             || physics->Doors.step_type == 2 ) { // no wait for rotating doorstep
-                if( door.position < 0.5f ) { // safety measure, to keep slightly too short sounds from repeating
-                    for( auto &doorsounds : m_doorsounds ) {
-                        if( doorsounds.placement == side ) {
-                            // determine left side doors from their offset
-                            doorsounds.rsDoorOpen.play( sound_flags::exclusive );
-                            doorsounds.rsDoorClose.stop();
-                        }
-                    }
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.rsDoorOpen.play( sound_flags::exclusive );
+                    doorsounds.rsDoorClose.stop();
                 }
             }
         }
-        if( true == door.is_closing ) {
-            // door sounds can start playing before the door begins moving but shouldn't cease once the door closes
-            if( door.position > 0.f ) {
-                for( auto &doorsounds : m_doorsounds ) {
-                    if( doorsounds.placement == side ) {
-                        // determine left side doors from their offset
-                        doorsounds.rsDoorClose.play( sound_flags::exclusive );
-                        doorsounds.rsDoorOpen.stop();
-                    }
+        // door sounds can start playing before the door begins moving but shouldn't cease once the door closes
+        if( true == door.is_closing
+         && door.position > 0.f ) {
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.rsDoorClose.play( sound_flags::exclusive );
+                    doorsounds.rsDoorOpen.stop();
                 }
             }
         }
@@ -578,14 +574,13 @@ void TDynamicObject::renderDoorSounds() {
                 }
             }
         }
-        if( door.step_folding ) {
-            if( door.step_position < 1.0f ) { // sanity check, the vehicles may keep the doorstep unfolded until the door close
-                for( auto &doorsounds : m_doorsounds ) {
-                    if( doorsounds.placement == side ) {
-                        // determine left side doors from their offset
-                        doorsounds.step_close.play( sound_flags::exclusive );
-                        doorsounds.step_open.stop();
-                    }
+        if( door.step_folding
+         && door.step_position < 1.0f ) { // sanity check, the vehicles may keep the doorstep unfolded until the door close
+            for( auto &doorsounds : m_doorsounds ) {
+                if( doorsounds.placement == side ) {
+                    // determine left side doors from their offset
+                    doorsounds.step_close.play( sound_flags::exclusive );
+                    doorsounds.step_open.stop();
                 }
             }
         }
@@ -652,12 +647,11 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
      && false == m_bogiesounds.empty()
 #endif
      && ( // compound test whether the vehicle belongs to user-driven consist (as these don't emit outer noise in cab view)
-            FreeFlyModeFlag ? true : // in external view all vehicles emit outer noise
-            simulation::Train == nullptr ? true : // no player train, e.g. it went through a portal and the view isn't switched yet
-            ctOwner == nullptr ? true : // standalone vehicle, can't be part of user-driven train
-            ctOwner != simulation::Train->Dynamic()->ctOwner ? true : // confirmed isn't a part of the user-driven train
-            Global.CabWindowOpen ? true : // sticking head out we get to hear outer noise
-            false ) ) {
+            FreeFlyModeFlag // in external view all vehicles emit outer noise
+         || simulation::Train == nullptr // no player train, e.g. it went through a portal and the view isn't switched yet
+         || ctOwner == nullptr // standalone vehicle, can't be part of user-driven train
+         || ctOwner != simulation::Train->Dynamic()->ctOwner // confirmed isn't a part of the user-driven train
+         || Global.CabWindowOpen ) ) { // sticking head out we get to hear outer noise
 #ifdef EU07_SOUND_BOGIESOUNDS
         auto const &bogiesound { m_bogiesounds.front() };
 #else
@@ -714,8 +708,8 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
         if( volume > 0.05 ) {
             // apply calculated parameters to all motor instances
 #ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &bogiesound : m_bogiesounds ) {
-                bogiesound
+            for( auto &emitter : m_bogiesounds ) {
+                emitter
                     .pitch( static_cast<float>( frequency ) ) // arbitrary limits to prevent the pitch going out of whack
                     .gain( static_cast<float>( volume ) )
                     .play( sound_flags::exclusive | sound_flags::looping );
@@ -730,8 +724,8 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
         else {
             // stop all noise instances
 #ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &bogiesound : m_bogiesounds ) {
-                bogiesound.stop();
+            for( auto &emitter : m_bogiesounds ) {
+                emitter.stop();
             }
 #else
             m_outernoise.stop();
@@ -1319,7 +1313,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
     }
 
 	if (Vehicle.lineBreaker.IsClosed()) {
-		float power = static_cast<float>( std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0) );
+		auto power = static_cast<float>( std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0) );
 
 		fake_engine
 		        .pitch(fake_engine.m_frequencyoffset + power * fake_engine.m_frequencyfactor)
@@ -1403,7 +1397,7 @@ void
 TDynamicObject::powertrain_sounds::renderRetarderSound( physics::Vehicle const &Vehicle ) {
 
 	if (Vehicle.retarder.present) {
-		float speed = static_cast<float>( std::abs(Vehicle.retarder.revolutions) );
+		auto speed = static_cast<float>( std::abs(Vehicle.retarder.revolutions) );
 
 		retarder
 			.pitch(retarder.m_frequencyoffset + speed * retarder.m_frequencyfactor)
@@ -1494,8 +1488,8 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
             motor_volume = std::lerp( motor_volume, volume, 0.25 );
             if( motor_volume >= 0.05 ) {
                 // apply calculated parameters to all motor instances
-                for( auto &motor : motors ) {
-                    motor
+                for( auto &emitter : motors ) {
+                    emitter
                         .pitch( static_cast<float>( frequency ) )
                         .gain( static_cast<float>( motor_volume ) )
                         .play( sound_flags::exclusive | sound_flags::looping );
@@ -1503,8 +1497,8 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
             }
             else {
                 // stop all motor instances
-                for( auto &motor : motors ) {
-                    motor.stop();
+                for( auto &emitter : motors ) {
+                    emitter.stop();
                 }
             }
         }
@@ -1517,22 +1511,21 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
         }
     }
     // inverter-specific traction motor sounds
-    if( false == acmotors.empty() ) {
+    if( false == acmotors.empty()
+     && Vehicle.EngineType == TEngineType::ElectricInductionMotor ) {
 
-        if( Vehicle.EngineType == TEngineType::ElectricInductionMotor ) {
-            if( Vehicle.inductionMotor.inverterFrequency > 0.001 ) {
+        if( Vehicle.inductionMotor.inverterFrequency > 0.001 ) {
 
-                for( auto &motor : acmotors ) {
-                    motor
-                        .pitch( static_cast<float>( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
-                        .gain( static_cast<float>( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) ) )
-                        .play( sound_flags::exclusive | sound_flags::looping );
-                }
+            for( auto &motor : acmotors ) {
+                motor
+                    .pitch( static_cast<float>( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
+                    .gain( static_cast<float>( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) ) )
+                    .play( sound_flags::exclusive | sound_flags::looping );
             }
-            else {
-                for( auto &motor : acmotors ) {
-                    motor.stop();
-                }
+        }
+        else {
+            for( auto &motor : acmotors ) {
+                motor.stop();
             }
         }
     }
@@ -1546,7 +1539,7 @@ TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( physics::Vehicle con
     if( false == motorblowers.empty() ) {
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
-            auto const &blower { Vehicle.MotorBlowers[ ( blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+            auto const &blower { Vehicle.MotorBlowers[ blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ] };
             // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
             if( blower.revolutions > 1 ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments

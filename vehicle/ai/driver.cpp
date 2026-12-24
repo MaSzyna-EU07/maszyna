@@ -121,9 +121,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche
     fActionTime = -5.0;
 };
 
-TController::~TController()
-{ // wykopanie mechanika z roboty
-};
+TController::~TController() = default; // wykopanie mechanika z roboty
 
 TBrakeSystem TController::consist_brake_system() const {
     using enum VehicleEnd;
@@ -158,10 +156,13 @@ std::pair<int, double> TController::next_speed_limit() const {
         return { nextspeedlimit, nextspeedlimitdistance };
     }
     // nie przekraczać rozkladowej
-    auto const schedulespeedlimit { (
-        OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) && TrainParams.TTVmax > 0.0 ? static_cast<int>( TrainParams.TTVmax ) :
-        false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ? static_cast<int>( fShuntVelocity ) :
-            -1 ) };
+    auto schedulespeedlimit { -1 };
+    if( false == OrderCurrentGet().HasAny( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
+        schedulespeedlimit = static_cast<int>( fShuntVelocity );
+    }
+    else if( TrainParams.TTVmax > 0.0 ) {
+        schedulespeedlimit = static_cast<int>( TrainParams.TTVmax );
+    }
     // first take note of any speed change which should occur after passing potential current speed limit
     if( VelLimitLastDist.second > 0 ) {
         nextspeedlimit = min_speed( schedulespeedlimit, static_cast<int>( VelLimitLastDist.first ) );
@@ -178,12 +179,9 @@ std::pair<int, double> TController::next_speed_limit() const {
     }
     else if( speedatproximitydistance < nextspeedlimit ) {
         // if the speed limit ahead is more strict than our current limit, it's important enough to report
-        if( speedatproximitydistance < VelDesired ) {
-            nextspeedlimit = speedatproximitydistance;
-            nextspeedlimitdistance = ActualProximityDist;
-        }
         // otherwise report it only if it's located after our current (lower) limit ends
-        else if( ActualProximityDist > nextspeedlimitdistance ) {
+        if( speedatproximitydistance < VelDesired
+         || ActualProximityDist > nextspeedlimitdistance ) {
             nextspeedlimit = speedatproximitydistance;
             nextspeedlimitdistance = ActualProximityDist;
         }
@@ -249,12 +247,12 @@ void TController::SetVelocity(double NewVel, double NewVelNext, TStopReason r)
 { // ustawienie nowej prędkości
     WaitingTime = -WaitingExpireTime; // przypisujemy -WaitingExpireTime, a potem porównujemy z zerem
     if (NewVel == 0.0) { // jeśli ma stanąć
-        if (r != stopNone) // a jest powód podany
+        if (r != TStopReason::stopNone) // a jest powód podany
             eStopReason = r; // to zapamiętać nowy powód
     }
     else {
         using enum DriverOrder;
-        eStopReason = stopNone; // podana prędkość, to nie ma powodów do stania
+        eStopReason = TStopReason::stopNone; // podana prędkość, to nie ma powodów do stania
         // to całe poniżej to warunki zatrąbienia przed ruszeniem
         if( is_train() // tylko pociągi trąbią (unimogi tylko na torach, więc trzeba raczej sprawdzać tor)
          && OrderCurrentGet().HasAny(shunt | looseShunt | obeyTrain | bank | connect | prepareEngine) // jeśli jedzie w dowolnym trybie
@@ -328,6 +326,13 @@ TController::Update( double const Timedelta ) {
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
     update_hints();
+    // the button of the shunting (ShuntButtonFirst): whether the current relay took back the field the AI left shunted
+    if( aiControlled && mvControlling->ShuntButton().Enabled() ) {
+        shuntButton.Look( mvControlling->ScndCtrlPos() > 0, mvControlling->lineContactors.IsClosed() );
+    }
+    else {
+        shuntButton = {};
+    }
     // main ai update routine
     determine_consist_state();
     determine_braking_distance();
@@ -376,6 +381,7 @@ TController::Update( double const Timedelta ) {
     }
     handRoadDemand();
     SetTimeControllers();
+    shuntButton.Leave( mvControlling->ScndCtrlPos() > 0 );
 }
 
 // a train under way by its orders. one being prepared keeps to the shunting speed until its driver gets another, so a train
@@ -503,19 +509,19 @@ std::string TController::TableText( std::size_t const Index ) const
     }
 };
 
-int TController::CrossRoute(TTrack *tr)
+int TController::CrossRoute(TTrack const *tr)
 { // zwraca numer segmentu dla skrzyżowania (tr)
     // pożądany numer segmentu jest określany podczas skanowania drogi
     // droga powinna być określona sposobem przejazdu przez skrzyżowania albo współrzędnymi miejsca
     // docelowego
-    for( std::size_t i = 0; i < sSpeedTable.size(); ++i )
+    for( auto const &point : sSpeedTable )
     { // trzeba przejrzeć tabelę skanowania w poszukiwaniu (tr)
         // i jak się znajdzie, to zwrócić zapamiętany numer segmentu i kierunek przejazdu
         // (-6..-1,1..6)
-        if( true == sSpeedTable[i].flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::track)
-         && sSpeedTable[i].trTrack == tr ) {
+        if( true == point.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::track)
+         && point.trTrack == tr ) {
             // jeśli pozycja odpowiadająca skrzyżowaniu (tr)
-            return sSpeedTable[i].crossRoute; // -8..7
+            return point.crossRoute; // -8..7
         }
     }
     return 0; // nic nie znaleziono?

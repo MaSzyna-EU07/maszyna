@@ -47,8 +47,7 @@ double flat_distance(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const 
 
 glm::dvec3 flat_front(glm::dvec3 const &Front, glm::dvec3 const &Up) {
 	auto const flat{flattened(Front, Up)};
-	auto const length{glm::length(flat)};
-	if (length >= 1e-6) {
+	if (auto const length{glm::length(flat)}; length >= 1e-6) {
 		return flat / length;
 	}
 	// no heading: -z, which lies flat on the plane; on a body it's flattened as well, unless it is the vertical itself

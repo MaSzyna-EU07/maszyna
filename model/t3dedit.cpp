@@ -611,33 +611,36 @@ bool Parse(std::string Text, Document &Result, std::string &Error)
 	// the first token of each submodel, and of each include: one ends where the next thing starts
 	std::vector<std::size_t> starts;
 	std::vector<bool> included;
-	for (std::size_t idx = 0; idx < tokens.size(); ++idx)
+	std::size_t next{0};
+	while (next < tokens.size())
 	{
-		if (is(tokens[idx], "parent:"))
+		auto const current{next};
+		++next;
+		if (is(tokens[current], "parent:"))
 		{
-			starts.push_back(idx);
+			starts.push_back(current);
 			included.push_back(false);
 			continue;
 		}
-		if (false == is(tokens[idx], "include"))
+		if (false == is(tokens[current], "include"))
 		{
 			continue;
 		}
 		document.includes = true;
-		starts.push_back(idx);
+		starts.push_back(current);
 		included.push_back(true);
 		Include include;
-		while ((idx + 1 < tokens.size()) && (false == is(tokens[idx + 1], "end")))
+		while ((next < tokens.size()) && (false == is(tokens[next], "end")))
 		{
-			++idx;
 			if (include.file.empty())
 			{
-				include.file = tokens[idx].text;
+				include.file = tokens[next].text;
 			}
 			else
 			{
-				include.parameters.push_back(tokens[idx].text);
+				include.parameters.push_back(tokens[next].text);
 			}
+			++next;
 		}
 		if (false == include.file.empty())
 		{

@@ -12,7 +12,7 @@ namespace gl
 		thread_local static std::array<GLuint, 13> binding_points;
 
     public:
-        enum targets
+        enum class targets
         {
             ARRAY_BUFFER = 0,
             ATOMIC_COUNTER_BUFFER,

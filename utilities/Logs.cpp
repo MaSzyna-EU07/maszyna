@@ -213,6 +213,11 @@ void SetLogMuted(bool const Muted)
 	logMuted = Muted;
 }
 
+bool LogMuted()
+{
+	return logMuted;
+}
+
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
 	return logMuted || str.empty() ||

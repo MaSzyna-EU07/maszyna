@@ -512,9 +512,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view 
 	}
 	if (test.input.dispatch(std::string{command}, words))
 		return selftest_result::handled;
+	// screenshot [ui]: the picture of the view, with "ui" the windows of the editor over it too
 	if (command == "screenshot")
 	{
-		Application.queue_screenshot();
+		std::string what;
+		words >> what;
+		Application.queue_screenshot(what == "ui");
 		test.wait = 3;
 		return selftest_result::pause;
 	}
@@ -1058,6 +1061,18 @@ editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string_v
 		if (auto const *const model{dynamic_cast<TAnimModel *>(m_node)}; model != nullptr)
 			WriteLog(std::format("SELFTEST modelproperties: [{}] at {:.3f} {:.3f} {:.3f} angles {:.3f} {:.3f} {:.3f} scale {:.3f} {:.3f} {:.3f} steps {}", model->name(), model->location().x, model->location().y, model->location().z,
 			                     model->Angles().x, model->Angles().y, model->Angles().z, model->Scale().x, model->Scale().y, model->Scale().z, m_history.size()));
+		return selftest_result::handled;
+	}
+	// contextcard [on|off]: the card of the right mouse button turned on or off for the run, without saving the setting; then
+	// whether it is shown, where, and what it is of
+	if (command == "contextcard")
+	{
+		if (std::string turn; words >> turn)
+			EditorSettings.context_card(turn == "on");
+		auto const &card{contextCard};
+		WriteLog(std::format("SELFTEST contextcard: on {} shown {} at {:.0f} {:.0f} - {:.0f} {:.0f} of [{}] include {}, work area {}, the mouse over the ui {}", EditorSettings.context_card() ? 1 : 0, card.shown ? 1 : 0, card.low.x, card.low.y,
+		                     card.high.x, card.high.y, card.shown && card.node != nullptr ? card.node->name() : std::string{}, card.shown ? static_cast<int>(card.instance) : 0, static_cast<int>(current_work_area()),
+		                     ImGui::GetIO().WantCaptureMouse ? 1 : 0));
 		return selftest_result::handled;
 	}
 	if (command == "moveselection" && m_node != nullptr)

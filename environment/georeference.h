@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <filesystem>
 #include <istream>
 #include <memory>
 #include <optional>
@@ -43,7 +44,7 @@ world_geometry::SceneryGeoreference MainFileGeoreference(std::string const &Scen
 
 // a file of the scenery folder (Name, relative to it) to read whatever the case of its name, or the text of its stored file where it
 // isn't there: a scenario stored only (world_source::StoreScenario()), or a file read from its stored file. empty if neither is there
-std::unique_ptr<std::istream> SceneryStream(std::string const &Name);
+std::unique_ptr<std::istream> SceneryStream(std::filesystem::path const &Name);
 
 // degrees (latitude, longitude) of a World point of a scenery of the Origin (north, east)
 glm::dvec2 to_degrees(glm::dvec2 const &Origin, glm::dvec3 const &World);
