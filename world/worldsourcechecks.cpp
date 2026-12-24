@@ -115,6 +115,17 @@ template <std::string_view const &End> bool readSection(cParser &parser) {
 	return endsAt(parser, End);
 }
 
+// light, description and test with their words split at the white space alone, as their records keep them (Type::wholeWords): the
+// same end as skip_until() finds, since a record of one has no word whose part between ';' is its end word
+template <std::string_view const &End> bool readWholeSection(cParser &parser) {
+	readKeyword(parser);
+	for (auto token{parser.getToken<std::string>(true, "\n\r\t ")}; false == token.empty(); token = parser.getToken<std::string>(true, "\n\r\t ")) {
+		if (token == End)
+			return atEnd(parser);
+	}
+	return false;
+}
+
 constexpr std::string_view config_end{"endconfig"};
 constexpr std::string_view light_end{"endlight"};
 constexpr std::string_view description_end{"enddescription"};
@@ -522,9 +533,9 @@ void Register() {
 	world_source_record::SetChecker(trainset_end_tag, &readTrainsetEnd);
 	world_source_record::SetChecker(lua_tag, &readLua);
 	world_source_record::SetChecker(camera_tag, &readCamera);
-	world_source_record::SetChecker(light_tag, &readSection<light_end>);
-	world_source_record::SetChecker(description_tag, &readSection<description_end>);
-	world_source_record::SetChecker(test_tag, &readSection<test_end>);
+	world_source_record::SetChecker(light_tag, &readWholeSection<light_end>);
+	world_source_record::SetChecker(description_tag, &readWholeSection<description_end>);
+	world_source_record::SetChecker(test_tag, &readWholeSection<test_end>);
 	world_source_record::SetChecker(trainset_tag, &readTrainset);
 	world_source_record::SetChecker(vehicle_tag, &readVehicle);
 	world_source_record::SetChecker(include_tag, &readInclude);
