@@ -246,7 +246,8 @@ existing data.
 - **The off button of the cruise control (`tempomatoff_sw:`) only switches it off.** It sent the command of the on/off button,
   so pressed with the cruise control off it switched it on. It has a command of its own now, `tempomatdisable`, without a key;
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
-  In multiplayer the button needs a server of a build with the command. Needs: nothing.
+  In a network game every machine needs a build with the command: an older server disconnects the player who presses the
+  button, and an older client loses its connection when the command reaches it. Needs: nothing.
 
 ## Physics and scenery
 
