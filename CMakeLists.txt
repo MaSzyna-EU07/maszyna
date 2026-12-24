@@ -1219,12 +1219,13 @@ set(CORE_SOURCES
 # and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
 "world/worldsourcerecord.cpp"
 "world/worldsourceevents.cpp"
-# and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
-"world/worldsourcescenery.cpp"
+"world/worldsourcescenario.cpp"
 # and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
+"world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
 "world/worldsourcesignal.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
