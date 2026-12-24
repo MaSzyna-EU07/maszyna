@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "interfaces/IMaterial.h"
 #include "utilities/Classes.h"
+#include "utilities/transparenthash.h"
 #include "model/Texture.h"
 #include "rendering/common/shadersource.h"
 #include "gl/ubo.h"
@@ -83,7 +84,7 @@ struct opengl_material : public IMaterial {
 	  }
 	// members
     struct path_data {
-        std::unordered_map<std::string, int> index_map;
+        std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> index_map;
         std::vector<std::string> data;
     };
     static path_data paths;
@@ -134,8 +135,8 @@ private:
             glm::vec4 data;
             int priority;
         };
-        std::unordered_map<std::string, tex_def> tex_mapping;
-        std::unordered_map<std::string, param_def> param_mapping;
+        std::unordered_map<std::string, tex_def, transparent_string_hash, std::equal_to<>> tex_mapping;
+        std::unordered_map<std::string, param_def, transparent_string_hash, std::equal_to<>> param_mapping;
     };
     std::unique_ptr<parse_info_s> parse_info;
 };
@@ -149,7 +150,7 @@ public:
         create( std::string const &Filename, bool const Loadnow );
     // material described by provided text (the content of a .mat file), not kept in a file. returns: handle to the material or null_handle
     material_handle
-        create_from_text( std::string const &Name, std::string const &Definition );
+        create_from_text( std::string_view const Name, std::string const &Definition );
     // copy of provided material with its specular highlights and reflections damped. returns: handle to the copy, made once per material
     material_handle
         create_matte( material_handle const Material );
