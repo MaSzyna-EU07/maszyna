@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "vehicle/Camera.h"
-#include "utilities/Float3d.h"
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
@@ -27,7 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #ifdef WITH_UART
-#include "utilities/uart.h"
+#include "utilities/uartconfig.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -37,6 +36,17 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a viewport besides the main one (extra_viewports), named by the renderers
+struct extraviewport_config {
+	std::string monitor;
+
+	int width;
+	int height;
+	float draw_range;
+
+    viewport_proj_config projection;
 };
 
 struct global_settings {
@@ -530,7 +540,7 @@ struct global_settings {
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
     std::array<int, 7> iPoKeysPWM { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
-    uart_input::conf_t uart_conf;
+    uart_config uart_conf;
     std::map<std::string, bool *, std::less<>> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
@@ -1121,15 +1131,6 @@ struct global_settings {
 	std::string exec_on_exit;
     std::string prepend_scn;
 
-	struct extraviewport_config {
-		std::string monitor;
-
-		int width;
-		int height;
-		float draw_range;
-
-        viewport_proj_config projection;
-	};
 	std::vector<extraviewport_config> extra_viewports;
 
 	struct pythonviewport_config {

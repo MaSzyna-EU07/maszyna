@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scenery_list.h"
+#include "utilities/Globals.h"
 #include "imgui/imgui.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"

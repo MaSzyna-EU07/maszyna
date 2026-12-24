@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "launcher/vehicle_picker.h"
+#include "utilities/utilities.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
     : ui_panel(STR("Select vehicle"), false)

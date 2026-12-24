@@ -7,7 +7,6 @@
 
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "utilities/parser.h"
 #include "world/Traction.h"
 #include "world/catenary_network.h"
