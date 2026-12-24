@@ -103,7 +103,7 @@ std::string memory_size_string(VkDeviceSize Bytes)
 	return std::format("{:.0f} MiB", mib);
 }
 
-bool verify_result(VkResult Result, char const *Call, char const *File, int Line)
+bool verify_result(VkResult Result, char const *Call, std::source_location const &Place)
 {
 	if (Result == VK_SUCCESS)
 	{
@@ -111,8 +111,8 @@ bool verify_result(VkResult Result, char const *Call, char const *File, int Line
 	}
 
 	// only the name of the file, the path of the build is noise in the log
-	char const *name{File};
-	for (char const *c = File; *c != '\0'; ++c)
+	char const *name{Place.file_name()};
+	for (char const *c = name; *c != '\0'; ++c)
 	{
 		if ((*c == '/') || (*c == '\\'))
 		{
@@ -120,7 +120,7 @@ bool verify_result(VkResult Result, char const *Call, char const *File, int Line
 		}
 	}
 
-	log_error(std::format("{} failed with {} ({}:{})", Call, result_string(Result), name, Line));
+	log_error(std::format("{} failed with {} ({}:{})", Call, result_string(Result), name, Place.line()));
 
 	return false;
 }

@@ -26463,6 +26463,36 @@ msgstr "Eksport do .scn nie powiódł się: %s"
 msgid "Exported to .scn: %zu files in the folder %s"
 msgstr "Wyeksportowano do .scn: %zu plików w folderze %s"
 
+msgid "Context card on right click"
+msgstr "Menu podręczne PPM"
+
+msgid "A short click of the right mouse button in the view opens a card of the one selected element beside it: its most used properties to change, and its commands. Held, the button turns the camera as before. Off, the right button works as it did without the card."
+msgstr "Krótkie kliknięcie prawym przyciskiem myszy w widoku otwiera obok jednego zaznaczonego elementu jego kartę: najczęściej zmieniane właściwości i polecenia. Przytrzymany przycisk obraca kamerę jak dotąd. Po wyłączeniu prawy przycisk działa tak jak bez karty."
+
+msgid "Select one element with LMB first: the right mouse button opens the card of the one selected element"
+msgstr "Najpierw zaznacz jeden element lewym przyciskiem: prawy przycisk otwiera kartę jednego zaznaczonego elementu"
+
+msgid "This template"
+msgstr "Ten szablon"
+
+msgid "This model"
+msgstr "Ten model"
+
+msgid "a group of %d model"
+msgid_plural "a group of %d models"
+msgstr[0] "grupa %d modelu"
+msgstr[1] "grupa %d modeli"
+msgstr[2] "grupa %d modeli"
+
+msgid "All properties in the inspector"
+msgstr "Wszystkie właściwości w inspektorze"
+
+msgid "Opens the inspector, which has all the properties of the selected element; the card has the most used ones"
+msgstr "Otwiera inspektor ze wszystkimi właściwościami zaznaczonego elementu; karta ma te najczęściej używane"
+
+msgid "The properties of this element are in the inspector"
+msgstr "Właściwości tego elementu są w inspektorze"
+
 msgid "Next pole"
 msgstr "Następny słup"
 
@@ -27131,3 +27161,6560 @@ msgstr "Problemy przy wczytywaniu (%zu)"
 
 msgid "The model %s couldn't be read"
 msgstr "Nie udało się wczytać modelu %s"
+
+# eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
+
+# eu07-package: the window and its messages
+
+msgctxt "eu07-package"
+msgid "The file is open."
+msgstr "Otwarto plik."
+
+msgctxt "eu07-package"
+msgid "Only to read: {}"
+msgstr "Tylko do odczytu: {}"
+
+msgctxt "eu07-package"
+msgid "the changes of the event aren't applied"
+msgstr "zmiany w evencie nie są zastosowane"
+
+msgctxt "eu07-package"
+msgid "the changes of the object aren't applied"
+msgstr "zmiany w obiekcie nie są zastosowane"
+
+msgctxt "eu07-package"
+msgid "the values of the prefab aren't applied"
+msgstr "wartości prefabu nie są zastosowane"
+
+msgctxt "eu07-package"
+msgid "Not saved: {}. Apply or cancel them first."
+msgstr "Nie zapisano: {}. Najpierw je zastosuj albo anuluj."
+
+msgctxt "eu07-package"
+msgid "Not saved: {}"
+msgstr "Nie zapisano: {}"
+
+msgctxt "eu07-package"
+msgid "Saved, but the file can't be shown again."
+msgstr "Zapisano, ale pliku nie da się pokazać ponownie."
+
+msgctxt "eu07-package"
+msgid "Saved. Only to read from now on: {}"
+msgstr "Zapisano. Od teraz tylko do odczytu: {}"
+
+msgctxt "eu07-package"
+msgid "Saved. The files as they were are kept beside the folder of the package (.backup)."
+msgstr "Zapisano. Poprzednie wersje plików są obok folderu pakietu (.backup)."
+
+msgctxt "eu07-package"
+msgid "Saved. The file as it was is kept beside it (.bak)."
+msgstr "Zapisano. Poprzednia wersja jest obok pliku (.bak)."
+
+msgctxt "eu07-package"
+msgid "{} The map files of this package are there too: when the game compiles them again, this change is lost."
+msgstr "{} Są też pliki mapy tego pakietu: gdy gra skompiluje je ponownie, ta zmiana przepadnie."
+
+msgctxt "eu07-package"
+msgid "The changes are dropped."
+msgstr "Zmiany cofnięto."
+
+msgctxt "eu07-package"
+msgid "eu07-package"
+msgstr "eu07-package"
+
+msgctxt "eu07-package"
+msgid "No file is open"
+msgstr "Nie otwarto żadnego pliku"
+
+msgctxt "eu07-package"
+msgid "Drag a .eu07 file of a scenery here, or open one with this program: package.eu07 holds a part of the scenery, its events, tracks and prefabs."
+msgstr "Przeciągnij tutaj plik .eu07 scenerii albo otwórz go tym programem: package.eu07 to część scenerii, jej eventy, tory i prefaby."
+
+msgctxt "eu07-package"
+msgid "File"
+msgstr "Plik"
+
+msgctxt "eu07-package"
+msgid "Save"
+msgstr "Zapisz"
+
+msgctxt "eu07-package"
+msgid "Undo all changes"
+msgstr "Cofnij zmiany"
+
+msgctxt "eu07-package"
+msgid "View"
+msgstr "Widok"
+
+msgctxt "eu07-package"
+msgid "This file holds text alone: the other views are for a package."
+msgstr "Ten plik to sam tekst: pozostałe widoki są dla pakietu."
+
+msgctxt "eu07-package"
+msgid "Works in the view File contents."
+msgstr "Działa w widoku Zawartość pliku."
+
+msgctxt "eu07-package"
+msgid "Find"
+msgstr "Znajdź"
+
+msgctxt "eu07-package"
+msgid "Looks for a word in the text shown, whatever the case of its letters."
+msgstr "Szuka słowa w pokazanym tekście, bez względu na wielkość liter."
+
+msgctxt "eu07-package"
+msgid "Next found"
+msgstr "Następne znalezione"
+
+msgctxt "eu07-package"
+msgid "Goes to the next place where the word is; after the last one to the first."
+msgstr "Przechodzi do następnego miejsca z tym słowem, a po ostatnim do pierwszego."
+
+msgctxt "eu07-package"
+msgid "Previous found"
+msgstr "Poprzednie znalezione"
+
+msgctxt "eu07-package"
+msgid "Goes to the place before; before the first one to the last."
+msgstr "Przechodzi do poprzedniego miejsca, a przed pierwszym do ostatniego."
+
+msgctxt "eu07-package"
+msgid "Look for something in the view File contents first."
+msgstr "Najpierw wyszukaj coś w widoku Zawartość pliku."
+
+msgctxt "eu07-package"
+msgid "Look"
+msgstr "Wygląd"
+
+msgctxt "eu07-package"
+msgid "As in the scenery editor"
+msgstr "Jak w edytorze scenerii"
+
+msgctxt "eu07-package"
+msgid "Light or dark, as you chose in the settings of the scenery editor. Dark where the editor has its older green or amber look."
+msgstr "Jasny albo ciemny, tak jak w ustawieniach edytora scenerii. Ciemny, gdy edytor ma starszy wygląd, zielony albo bursztynowy."
+
+msgctxt "eu07-package"
+msgid "Dark"
+msgstr "Ciemny"
+
+msgctxt "eu07-package"
+msgid "Always dark, whatever the scenery editor has."
+msgstr "Zawsze ciemny, niezależnie od edytora scenerii."
+
+msgctxt "eu07-package"
+msgid "Light"
+msgstr "Jasny"
+
+msgctxt "eu07-package"
+msgid "Always light, whatever the scenery editor has."
+msgstr "Zawsze jasny, niezależnie od edytora scenerii."
+
+msgctxt "eu07-package"
+msgid "Language"
+msgstr "Język"
+
+msgctxt "eu07-package"
+msgid "As in the game"
+msgstr "Jak w grze"
+
+msgctxt "eu07-package"
+msgid "The language set in the game, or the one of the system where the game isn't set up."
+msgstr "Język ustawiony w grze, a gdy gra nie ma ustawień, język systemu."
+
+msgctxt "eu07-package"
+msgid "Polski"
+msgstr "Polski"
+
+msgctxt "eu07-package"
+msgid "English"
+msgstr "English"
+
+msgctxt "eu07-package"
+msgid "Writes all your changes to the disk. A copy of each file as it was is kept, beside the folder of the package (.backup) or beside the file (.bak). Changes in a form which you haven't applied yet aren't saved."
+msgstr "Zapisuje wszystkie zmiany na dysk. Kopia każdego pliku sprzed zmian zostaje obok folderu pakietu (.backup) albo obok pliku (.bak). Zmiany w formularzu, których jeszcze nie zastosowano, nie są zapisywane."
+
+msgctxt "eu07-package"
+msgid "Drops all the changes made since the file was opened or saved, in every view."
+msgstr "Cofa wszystkie zmiany od otwarcia lub ostatniego zapisu pliku, we wszystkich widokach."
+
+msgctxt "eu07-package"
+msgid "Nothing has been changed yet."
+msgstr "Nic jeszcze nie zmieniono."
+
+msgctxt "eu07-package"
+msgid "File contents"
+msgstr "Zawartość pliku"
+
+msgctxt "eu07-package"
+msgid "Events"
+msgstr "Eventy"
+
+msgctxt "eu07-package"
+msgid "Objects"
+msgstr "Obiekty"
+
+msgctxt "eu07-package"
+msgid "Prefabs"
+msgstr "Prefaby"
+
+msgctxt "eu07-package"
+msgid "What the file is made of, for the curious and for repairs: its header, its regions and the text the game reads of each part. For everyday changes use the other views."
+msgstr "Z czego składa się plik, dla ciekawych i do napraw: nagłówek, regiony i tekst, który gra czyta z każdego fragmentu. Na co dzień używaj pozostałych widoków."
+
+msgctxt "eu07-package"
+msgid "All the events of this package. Choose one to change what it does and to see what sets it off, or add a new one."
+msgstr "Wszystkie eventy tego pakietu. Wybierz event, żeby zmienić jego działanie i zobaczyć, co go wywołuje, albo dodaj nowy."
+
+msgctxt "eu07-package"
+msgid "Everything this package describes field by field: events, memory cells, tracks and others. Choose one to change its fields, or add a new one."
+msgstr "Wszystko, co ten pakiet opisuje pole po polu: eventy, komórki pamięci, tory i inne. Wybierz obiekt, żeby zmienić jego pola, albo dodaj nowy."
+
+msgctxt "eu07-package"
+msgid "Ready-made elements put into the scenery from templates (.inc), such as a level crossing or a signal. Change the values of one, or the template they are all made from."
+msgstr "Gotowe elementy wstawione do scenerii z szablonów (.inc), na przykład przejazd albo semafor. Zmień wartości jednego z nich albo szablon, z którego wszystkie powstają."
+
+msgctxt "eu07-package"
+msgid "only to read"
+msgstr "tylko do odczytu"
+
+msgctxt "eu07-package"
+msgid "not saved"
+msgstr "nie zapisano"
+
+msgctxt "eu07-package"
+msgid "Contents"
+msgstr "Zawartość"
+
+msgctxt "eu07-package"
+msgid "changed"
+msgstr "zmienione"
+
+msgctxt "eu07-package"
+msgid "Text ({})"
+msgstr "Tekst ({})"
+
+msgctxt "eu07-package"
+msgid "Text ({}), only to read"
+msgstr "Tekst ({}), tylko do odczytu"
+
+msgctxt "eu07-package"
+msgid "Done"
+msgstr "Gotowe"
+
+msgctxt "eu07-package"
+msgid "Edit"
+msgstr "Edytuj"
+
+msgctxt "eu07-package"
+msgid "Lets you change the text by hand. Each change counts as you type it; Save writes it to the disk."
+msgstr "Pozwala zmieniać tekst ręcznie. Każda zmiana działa od razu, a Zapisz zapisuje ją na dysk."
+
+msgctxt "eu07-package"
+msgid "Point {}, line {}: {}"
+msgstr "Punkt {}, wiersz {}: {}"
+
+msgctxt "eu07-package"
+msgid "Find in this part (Ctrl+F)"
+msgstr "Szukaj w tym fragmencie (Ctrl+F)"
+
+msgctxt "eu07-package"
+msgid "lines: {}"
+msgstr "wierszy: {}"
+
+msgctxt "eu07-package"
+msgid "not found"
+msgstr "nie znaleziono"
+
+msgctxt "eu07-package"
+msgid "{} of {}"
+msgstr "{} z {}"
+
+msgctxt "eu07-package"
+msgid "This change can't be taken: {}"
+msgstr "Tej zmiany nie można przyjąć: {}"
+
+msgctxt "eu07-package"
+msgid "Changed, not saved yet (Ctrl+S)."
+msgstr "Zmieniono, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "The same as on the disk."
+msgstr "Bez zmian względem pliku na dysku."
+
+msgctxt "eu07-package"
+msgid "Changes not saved"
+msgstr "Niezapisane zmiany"
+
+msgctxt "eu07-package"
+msgid "This file has changes you haven't saved. Save them before the other file opens?"
+msgstr "Ten plik ma niezapisane zmiany. Zapisać je przed otwarciem innego pliku?"
+
+msgctxt "eu07-package"
+msgid "This file has changes you haven't saved."
+msgstr "Ten plik ma niezapisane zmiany."
+
+msgctxt "eu07-package"
+msgid "Don't save"
+msgstr "Nie zapisuj"
+
+msgctxt "eu07-package"
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgctxt "eu07-package"
+msgid "{}, not saved yet (Ctrl+S)."
+msgstr "{}, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "{}, not saved yet (Ctrl+S). Warnings: {}, see above the fields."
+msgstr "{}, jeszcze nie zapisano (Ctrl+S). Ostrzeżenia: {}, widać je nad polami."
+
+msgctxt "eu07-package"
+msgid "The event can't be taken: {}"
+msgstr "Nie można przyjąć eventu: {}"
+
+msgctxt "eu07-package"
+msgid "The event is added"
+msgstr "Dodano event"
+
+msgctxt "eu07-package"
+msgid "The event is changed"
+msgstr "Zmieniono event"
+
+msgctxt "eu07-package"
+msgid "The event can't be deleted: {}"
+msgstr "Nie można usunąć eventu: {}"
+
+msgctxt "eu07-package"
+msgid "The event is deleted, not saved yet (Ctrl+S)."
+msgstr "Usunięto event, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "Event"
+msgstr "Event"
+
+msgctxt "eu07-package"
+msgid "Choose an event from the list"
+msgstr "Wybierz event z listy"
+
+msgctxt "eu07-package"
+msgid "Events are what happens in the scenery: a signal changes, a sound plays, a switch moves. Click one to see what it does, what it acts on and what sets it off. To make a new one, use Add an event above the list."
+msgstr "Eventy to wszystko, co dzieje się w scenerii: zmienia się semafor, gra dźwięk, przekłada się zwrotnica. Kliknij event, żeby zobaczyć, co robi, na co działa i co go wywołuje. Nowy utworzysz przyciskiem Dodaj event nad listą."
+
+msgctxt "eu07-package"
+msgid "all kinds"
+msgstr "wszystkie rodzaje"
+
+msgctxt "eu07-package"
+msgid "The kind shown"
+msgstr "Pokazywany rodzaj"
+
+msgctxt "eu07-package"
+msgid "Shows the events of one kind, such as those which change a signal, or all of them."
+msgstr "Pokazuje eventy jednego rodzaju, na przykład zmieniające światła, albo wszystkie."
+
+msgctxt "eu07-package"
+msgid "Add an event"
+msgstr "Dodaj event"
+
+msgctxt "eu07-package"
+msgid "Begins a new event of the kind chosen below. You fill in its fields and add it to the package."
+msgstr "Zaczyna nowy event rodzaju wybranego poniżej. Wypełniasz pola i dodajesz go do pakietu."
+
+msgctxt "eu07-package"
+msgid "As a form"
+msgstr "Jako formularz"
+
+msgctxt "eu07-package"
+msgid "As text"
+msgstr "Jako tekst"
+
+msgctxt "eu07-package"
+msgid "Search: a name, a name used"
+msgstr "Szukaj: nazwa eventu lub celu"
+
+msgctxt "eu07-package"
+msgid "Add"
+msgstr "Dodaj"
+
+msgctxt "eu07-package"
+msgid "Apply"
+msgstr "Zastosuj"
+
+msgctxt "eu07-package"
+msgid "Puts the text into the package, once the game can read it. Save then writes it to the disk."
+msgstr "Wstawia tekst do pakietu, o ile gra potrafi go odczytać. Zapisz zapisuje go potem na dysk."
+
+msgctxt "eu07-package"
+msgid "The text hasn't been changed yet."
+msgstr "Tekstu jeszcze nie zmieniono."
+
+msgctxt "eu07-package"
+msgid "Delete"
+msgstr "Usuń"
+
+msgctxt "eu07-package"
+msgid "Takes the event out of the package. What refers to it stays, so look at Used by on the right first."
+msgstr "Usuwa event z pakietu. To, co się do niego odwołuje, zostaje, więc najpierw sprawdź po prawej, przez co jest używany."
+
+msgctxt "eu07-package"
+msgid "Closes the text and leaves the event as it was."
+msgstr "Zamyka tekst i zostawia event bez zmian."
+
+msgctxt "eu07-package"
+msgid "Event as text"
+msgstr "Event jako tekst"
+
+msgctxt "eu07-package"
+msgid "New, not added yet"
+msgstr "Nowy, jeszcze nie dodany"
+
+msgctxt "eu07-package"
+msgid "The game can't read this event: {}"
+msgstr "Gra nie potrafi odczytać tego eventu: {}"
+
+msgctxt "eu07-package"
+msgid "Not taken: {}"
+msgstr "Nie przyjęto: {}"
+
+msgctxt "eu07-package"
+msgid "Links"
+msgstr "Powiązania"
+
+msgctxt "eu07-package"
+msgid "What it is linked with"
+msgstr "Z czym jest powiązany"
+
+msgctxt "eu07-package"
+msgid "Used by ({})"
+msgstr "Używany przez ({})"
+
+msgctxt "eu07-package"
+msgid "value"
+msgstr "wartość"
+
+msgctxt "eu07-package"
+msgid "parameter"
+msgstr "parametr"
+
+msgctxt "eu07-package"
+msgid "text with a parameter"
+msgstr "tekst z parametrem"
+
+msgctxt "eu07-package"
+msgid "What this field takes"
+msgstr "Co wpisujesz w to pole"
+
+msgctxt "eu07-package"
+msgid "A value: the same wherever the template is used. A parameter: given anew at each use, as (p1). A text with a parameter: both together, as (p1)_warning."
+msgstr "Wartość: taka sama wszędzie, gdzie użyto szablonu. Parametr: podawany osobno przy każdym użyciu, jak (p1). Tekst z parametrem: jedno i drugie razem, jak (p1)_warning."
+
+msgctxt "eu07-package"
+msgid "A parameter of the template: each use gives its own value for it."
+msgstr "Parametr szablonu: każde użycie podaje dla niego własną wartość."
+
+msgctxt "eu07-package"
+msgid "+ add"
+msgstr "+ dodaj"
+
+msgctxt "eu07-package"
+msgid "points: {}"
+msgstr "punktów: {}"
+
+msgctxt "eu07-package"
+msgid "The author's comment"
+msgstr "Komentarz autora"
+
+msgctxt "eu07-package"
+msgid "The object can't be taken: {}"
+msgstr "Nie można przyjąć obiektu: {}"
+
+msgctxt "eu07-package"
+msgid "The object is added"
+msgstr "Dodano obiekt"
+
+msgctxt "eu07-package"
+msgid "The object is changed"
+msgstr "Zmieniono obiekt"
+
+msgctxt "eu07-package"
+msgid "The object can't be deleted: {}"
+msgstr "Nie można usunąć obiektu: {}"
+
+msgctxt "eu07-package"
+msgid "The object is deleted with the comments ahead of it, not saved yet (Ctrl+S)."
+msgstr "Obiekt usunięty razem z komentarzem przed nim, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "Add an object"
+msgstr "Dodaj obiekt"
+
+msgctxt "eu07-package"
+msgid "Begins a new object of the type chosen below. You fill in its fields and add it to the package."
+msgstr "Zaczyna nowy obiekt typu wybranego poniżej. Wypełniasz pola i dodajesz go do pakietu."
+
+msgctxt "eu07-package"
+msgid "Search: a name, a type, a name used"
+msgstr "Szukaj: nazwa, typ lub cel"
+
+msgctxt "eu07-package"
+msgid "all types"
+msgstr "wszystkie typy"
+
+msgctxt "eu07-package"
+msgid "The type shown"
+msgstr "Pokazywany typ"
+
+msgctxt "eu07-package"
+msgid "Shows the objects of one type, or all of them."
+msgstr "Pokazuje obiekty jednego typu albo wszystkie."
+
+msgctxt "eu07-package"
+msgid "Puts what is in the form into the package, once the game can read it. Save then writes it to the disk."
+msgstr "Wstawia zawartość formularza do pakietu, o ile gra potrafi ją odczytać. Zapisz zapisuje ją potem na dysk."
+
+msgctxt "eu07-package"
+msgid "Nothing in the form has been changed yet."
+msgstr "W formularzu nic jeszcze nie zmieniono."
+
+msgctxt "eu07-package"
+msgid "Takes the object out of the package. What refers to it stays, so look at Used by on the right first."
+msgstr "Usuwa obiekt z pakietu. To, co się do niego odwołuje, zostaje, więc najpierw sprawdź po prawej, przez co jest używany."
+
+msgctxt "eu07-package"
+msgid "Closes the form and leaves the object as it was."
+msgstr "Zamyka formularz i zostawia obiekt bez zmian."
+
+msgctxt "eu07-package"
+msgid "type"
+msgstr "typ"
+
+msgctxt "eu07-package"
+msgid "kind"
+msgstr "rodzaj"
+
+msgctxt "eu07-package"
+msgid "The kind of the object"
+msgstr "Rodzaj obiektu"
+
+msgctxt "eu07-package"
+msgid "What it does. Each kind has fields of its own; those with the same name keep their values when you change it."
+msgstr "Określa, co obiekt robi. Każdy rodzaj ma własne pola; przy zmianie rodzaju pola o tej samej nazwie zachowują wartości."
+
+msgctxt "eu07-package"
+msgid "All is correct."
+msgstr "Wszystko poprawne."
+
+msgctxt "eu07-package"
+msgid "To correct: {}"
+msgstr "Do poprawy: {}"
+
+msgctxt "eu07-package"
+msgid "Object"
+msgstr "Obiekt"
+
+msgctxt "eu07-package"
+msgid "Choose an object from the list"
+msgstr "Wybierz obiekt z listy"
+
+msgctxt "eu07-package"
+msgid "These are the things this package describes: events, memory cells, tracks and others. Click one to see its fields and change them. To make a new one, use Add an object above the list."
+msgstr "To wszystko, co opisuje ten pakiet: eventy, komórki pamięci, tory i inne. Kliknij obiekt, żeby zobaczyć i zmienić jego pola. Nowy utworzysz przyciskiem Dodaj obiekt nad listą."
+
+msgctxt "eu07-package"
+msgid "Unknown"
+msgstr "Nieznany"
+
+msgctxt "eu07-package"
+msgid "This program is older than the object: it doesn't know its type."
+msgstr "Ten program jest starszy niż obiekt i nie zna jego typu."
+
+msgctxt "eu07-package"
+msgid "Show the entry"
+msgstr "Podgląd wpisu"
+
+msgctxt "eu07-package"
+msgid "Shows the object as it is written in the scenery files. It is only to read: change the fields above."
+msgstr "Pokazuje obiekt tak, jak jest zapisany w plikach scenerii. Tylko do odczytu: zmieniaj pola powyżej."
+
+msgctxt "eu07-package"
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgctxt "eu07-package"
+msgid "Copies the entry, to paste it into a scenery file or a message."
+msgstr "Kopiuje wpis, żeby wkleić go do pliku scenerii albo wiadomości."
+
+msgctxt "eu07-package"
+msgid "Refers to ({})"
+msgstr "Odwołuje się do ({})"
+
+msgctxt "eu07-package"
+msgid "Not found in this package: {}. They may be in another one, or come from a template."
+msgstr "Brak w tym pakiecie: {}. Mogą być w innym albo pochodzić z szablonu."
+
+msgctxt "eu07-package"
+msgid "Click to open it."
+msgstr "Kliknij, żeby otworzyć."
+
+msgctxt "eu07-package"
+msgid "Here you will see what the chosen object refers to and what uses it."
+msgstr "Tutaj zobaczysz, do czego odwołuje się wybrany obiekt i co go używa."
+
+msgctxt "eu07-package"
+msgid "Shows the text the game reads for this prefab, in place of the list of objects."
+msgstr "Zamiast listy obiektów pokazuje tekst, który gra czyta dla tego prefabu."
+
+msgctxt "eu07-package"
+msgid "(no values)"
+msgstr "(bez wartości)"
+
+msgctxt "eu07-package"
+msgid "version {} of the template, kept with the scenery"
+msgstr "wersja szablonu {}, zapisana ze scenerią"
+
+msgctxt "eu07-package"
+msgid "version {} of the template, read from its .inc file"
+msgstr "wersja szablonu {}, odczytana z pliku .inc"
+
+msgctxt "eu07-package"
+msgid "no name"
+msgstr "bez nazwy"
+
+msgctxt "eu07-package"
+msgid "Removes the parameter. Objects which use it keep their (p{})."
+msgstr "Usuwa parametr. W obiektach, które go używają, zostaje (p{})."
+
+msgctxt "eu07-package"
+msgid "The values can't be taken: {}"
+msgstr "Nie można przyjąć wartości: {}"
+
+msgctxt "eu07-package"
+msgid "The values are changed, not saved yet (Ctrl+S)."
+msgstr "Zmieniono wartości, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "Uses"
+msgstr "Użycia"
+
+msgctxt "eu07-package"
+msgid "Templates"
+msgstr "Szablony"
+
+msgctxt "eu07-package"
+msgid "used here: {} times"
+msgstr "użyć w tym pakiecie: {}"
+
+msgctxt "eu07-package"
+msgid "The file of this template isn't there, so it can't be shown."
+msgstr "Brakuje pliku tego szablonu, więc nie da się go pokazać."
+
+msgctxt "eu07-package"
+msgid "The template can't be saved: it is of Windows-1250, which has no character you typed."
+msgstr "Nie można zapisać szablonu: jest w kodowaniu Windows-1250, w którym nie ma wpisanego znaku."
+
+msgctxt "eu07-package"
+msgid "The template can't be saved: {}"
+msgstr "Nie można zapisać szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "Saved as a new template: {}. Now choose under Where used what is to use it."
+msgstr "Zapisano jako nowy szablon: {}. Teraz w części Gdzie użyto wybierz, co ma go używać."
+
+msgctxt "eu07-package"
+msgid "Save the changed template first."
+msgstr "Najpierw zapisz zmieniony szablon."
+
+msgctxt "eu07-package"
+msgid "The template can't be replaced: {}"
+msgstr "Nie można podmienić szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "The new template is used now in {} places, not saved yet (Ctrl+S)."
+msgstr "Miejsca przepięte na nowy szablon: {}, jeszcze nie zapisano (Ctrl+S)."
+
+msgctxt "eu07-package"
+msgid "Template"
+msgstr "Szablon"
+
+msgctxt "eu07-package"
+msgid "Choose a template from the list"
+msgstr "Wybierz szablon z listy"
+
+msgctxt "eu07-package"
+msgid "A template is a ready-made element which the scenery uses many times, such as a level crossing. Click one to see its parameters and what it is made of. Changes are saved as a new template, so nothing changes until you put it to use."
+msgstr "Szablon to gotowy element, którego sceneria używa wiele razy, na przykład przejazd. Kliknij szablon, żeby zobaczyć jego parametry i z czego się składa. Zmiany zapisują się jako nowy szablon, więc nic się nie zmieni, dopóki go nie użyjesz."
+
+msgctxt "eu07-package"
+msgid "Save as a new template"
+msgstr "Zapisz jako nowy szablon"
+
+msgctxt "eu07-package"
+msgid "Undo"
+msgstr "Cofnij"
+
+msgctxt "eu07-package"
+msgid "Saved as {}"
+msgstr "Zapisano jako {}"
+
+msgctxt "eu07-package"
+msgid "Nothing in the template has been changed yet."
+msgstr "W szablonie nic jeszcze nie zmieniono."
+
+msgctxt "eu07-package"
+msgid "Keeps your changes as a new template beside the old one. What uses the old one stays as it is until you switch it, under Where used."
+msgstr "Zapisuje zmiany jako nowy szablon obok starego. To, co używa starego, zostaje bez zmian, dopóki nie przepniesz go w części Gdzie użyto."
+
+msgctxt "eu07-package"
+msgid "Puts the template back as it was, its parameters and everything in it."
+msgstr "Przywraca szablon do poprzedniego stanu, z parametrami i całą zawartością."
+
+msgctxt "eu07-package"
+msgid "Parameters ({})"
+msgstr "Parametry ({})"
+
+msgctxt "eu07-package"
+msgid "Add a parameter"
+msgstr "Dodaj parametr"
+
+msgctxt "eu07-package"
+msgid "Another value to be given at each use of the template. Put it into an object below: choose parameter at its field."
+msgstr "Kolejna wartość podawana przy każdym użyciu szablonu. Wstaw ją do obiektu poniżej: przy jego polu wybierz parametr."
+
+msgctxt "eu07-package"
+msgid "name"
+msgstr "nazwa"
+
+msgctxt "eu07-package"
+msgid "default value"
+msgstr "wartość domyślna"
+
+msgctxt "eu07-package"
+msgid "What the template is made of"
+msgstr "Z czego składa się szablon"
+
+msgctxt "eu07-package"
+msgid "objects: {}"
+msgstr "obiektów: {}"
+
+msgctxt "eu07-package"
+msgid "The rest of the template, as text"
+msgstr "Reszta szablonu, jako tekst"
+
+msgctxt "eu07-package"
+msgid "text"
+msgstr "tekst"
+
+msgctxt "eu07-package"
+msgid "{} bytes"
+msgstr "{} bajtów"
+
+msgctxt "eu07-package"
+msgid "The template has no objects to edit"
+msgstr "Szablon nie ma obiektów do edycji"
+
+msgctxt "eu07-package"
+msgid "Search the whole scenery"
+msgstr "Szukaj w całej scenerii"
+
+msgctxt "eu07-package"
+msgid "Looks for this template in all the packages of the scenery and lists the places below."
+msgstr "Szuka tego szablonu we wszystkich pakietach scenerii i wypisuje miejsca poniżej."
+
+msgctxt "eu07-package"
+msgid "Switch to the new template"
+msgstr "Przepnij na nowy szablon"
+
+msgctxt "eu07-package"
+msgid "The places ticked, or all of this package where none is ticked, use the template you have just saved."
+msgstr "Zaznaczone miejsca, a gdy nic nie zaznaczono, wszystkie w tym pakiecie, będą używać właśnie zapisanego szablonu."
+
+msgctxt "eu07-package"
+msgid "First change the template and save it as a new one."
+msgstr "Najpierw zmień szablon i zapisz go jako nowy."
+
+msgctxt "eu07-package"
+msgid "In this package ({})"
+msgstr "W tym pakiecie ({})"
+
+msgctxt "eu07-package"
+msgid "Where used"
+msgstr "Gdzie użyto"
+
+msgctxt "eu07-package"
+msgid "Here you will see where the chosen template is used."
+msgstr "Tutaj zobaczysz, gdzie użyto wybranego szablonu."
+
+msgctxt "eu07-package"
+msgid "In the whole scenery ({})"
+msgstr "W całej scenerii ({})"
+
+msgctxt "eu07-package"
+msgid "part {}"
+msgstr "fragment {}"
+
+msgctxt "eu07-package"
+msgid "Prefabs in this package"
+msgstr "Prefaby w tym pakiecie"
+
+msgctxt "eu07-package"
+msgid "Search: the template, a value"
+msgstr "Szukaj: szablon lub wartość"
+
+msgctxt "eu07-package"
+msgid "Prefab"
+msgstr "Prefab"
+
+msgctxt "eu07-package"
+msgid "Choose a prefab from the list"
+msgstr "Wybierz prefab z listy"
+
+msgctxt "eu07-package"
+msgid "These are ready-made elements put into the scenery from templates, each with values of its own, such as its name and place. Click one to see and change the values. The templates themselves are under Templates."
+msgstr "To gotowe elementy wstawione do scenerii z szablonów, każdy z własnymi wartościami, na przykład nazwą i położeniem. Kliknij prefab, żeby zobaczyć i zmienić jego wartości. Same szablony są w zakładce Szablony."
+
+msgctxt "eu07-package"
+msgid "Prefab from {}"
+msgstr "Prefab z szablonu {}"
+
+msgctxt "eu07-package"
+msgid "No value has been changed yet."
+msgstr "Żadnej wartości jeszcze nie zmieniono."
+
+msgctxt "eu07-package"
+msgid "Puts the values into the package. Save then writes them to the disk."
+msgstr "Wstawia wartości do pakietu. Zapisz zapisuje je potem na dysk."
+
+msgctxt "eu07-package"
+msgid "Puts back the values the prefab has."
+msgstr "Przywraca wartości, które prefab ma teraz."
+
+msgctxt "eu07-package"
+msgid "used in the template"
+msgstr "gdzie w szablonie"
+
+msgctxt "eu07-package"
+msgid "{} (default)"
+msgstr "{} (domyślnie)"
+
+msgctxt "eu07-package"
+msgid "not used by the template"
+msgstr "szablon go nie używa"
+
+msgctxt "eu07-package"
+msgid "What these values make"
+msgstr "Co powstanie z tych wartości"
+
+msgctxt "eu07-package"
+msgid "The text the game reads"
+msgstr "Tekst, który czyta gra"
+
+msgctxt "eu07-package"
+msgid "Show as text"
+msgstr "Pokaż jako tekst"
+
+msgctxt "eu07-package"
+msgid "No objects to show: the template holds other things, which you see with Show as text."
+msgstr "Brak obiektów do pokazania: szablon zawiera inne rzeczy, które zobaczysz po zaznaczeniu Pokaż jako tekst."
+
+msgctxt "eu07-package"
+msgid "{}, only to read"
+msgstr "{}, tylko do odczytu"
+
+msgctxt "eu07-package"
+msgid "rail"
+msgstr "szyna"
+
+msgctxt "eu07-package"
+msgid "blade of the switch"
+msgstr "iglica zwrotnicy"
+
+msgctxt "eu07-package"
+msgid "directions of the surface"
+msgstr "kierunki powierzchni"
+
+msgctxt "eu07-package"
+msgid "\"{}\" isn't a number"
+msgstr "„{}” to nie liczba"
+
+msgctxt "eu07-package"
+msgid "{} numbers instead of five: x, y, normal x, normal y and u"
+msgstr "liczb: {}, a powinno być pięć: x, y, normalna x, normalna y i u"
+
+msgctxt "eu07-package"
+msgid "Point {}: a number is missing or too large"
+msgstr "Punkt {}: brakuje liczby albo jest za duża"
+
+msgctxt "eu07-package"
+msgid "Add a point"
+msgstr "Dodaj punkt"
+
+msgctxt "eu07-package"
+msgid "Edit as text"
+msgstr "Edytuj jako tekst"
+
+msgctxt "eu07-package"
+msgid "Points of the outline"
+msgstr "Punkty obrysu"
+
+msgctxt "eu07-package"
+msgid "Adds a point after the chosen one, at the same place. The first half of the points is the rail, the second the blade of a switch, so add one to each."
+msgstr "Dodaje punkt za wybranym, w tym samym miejscu. Pierwsza połowa punktów to szyna, druga to iglica zwrotnicy, więc dodaj po jednym do każdej."
+
+msgctxt "eu07-package"
+msgid "Shows the points as lines of five numbers, to paste or change many at once."
+msgstr "Pokazuje punkty jako wiersze po pięć liczb, żeby wkleić lub zmienić wiele naraz."
+
+msgctxt "eu07-package"
+msgid "Rail profile, seen along the track"
+msgstr "Profil szyny, widok wzdłuż toru"
+
+msgctxt "eu07-package"
+msgid "A profile needs two points at least."
+msgstr "Profil musi mieć co najmniej dwa punkty."
+
+msgctxt "eu07-package"
+msgid "point {}: x {} m, y {} m"
+msgstr "punkt {}: x {} m, y {} m"
+
+msgctxt "eu07-package"
+msgid "from {} to {}"
+msgstr "od {} do {}"
+
+msgctxt "eu07-package"
+msgid "the name of: {}"
+msgstr "podaj nazwę: {}"
+
+msgctxt "eu07-package"
+msgid "a point of fewer than five numbers: x, y, the normal x and y, and the coordinate of the texture"
+msgstr "punkt ma mniej niż pięć liczb: x, y, normalna x i y oraz współrzędna tekstury"
+
+msgctxt "eu07-package"
+msgid "a profile needs two points at least"
+msgstr "profil musi mieć co najmniej dwa punkty"
+
+msgctxt "eu07-package"
+msgid "\"{}\" can't be removed"
+msgstr "nie można usunąć „{}”"
+
+msgctxt "eu07-package"
+msgid "\"{}\" can't be written"
+msgstr "nie można zapisać „{}”"
+
+msgctxt "eu07-package"
+msgid "\"{}\" can't be opened: {}"
+msgstr "nie można otworzyć „{}”: {}"
+
+msgctxt "eu07-package"
+msgid "\"{}\" is a folder without a package file"
+msgstr "w folderze „{}” nie ma pliku pakietu"
+
+msgctxt "eu07-package"
+msgid "\"{}\" can't be read"
+msgstr "nie można odczytać „{}”"
+
+msgctxt "eu07-package"
+msgid "the index can't be read: {}"
+msgstr "nie można odczytać spisu: {}"
+
+msgctxt "eu07-package"
+msgid "the index isn't as the writer of this build writes it, so a save would change more than the edit"
+msgstr "ta wersja programu zapisuje spis inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
+
+msgctxt "eu07-package"
+msgid "not a file of the source of the world format this tool writes"
+msgstr "to nie jest plik scenerii, który ten program zapisuje"
+
+msgctxt "eu07-package"
+msgid "a region file away from its package: open the package file of its folder to edit it"
+msgstr "to plik regionu bez swojego pakietu: żeby go edytować, otwórz package.eu07 z jego folderu"
+
+msgctxt "eu07-package"
+msgid "the region file can't be read: {}"
+msgstr "nie można odczytać pliku regionu: {}"
+
+msgctxt "eu07-package"
+msgid "run {}  {}  ({})"
+msgstr "fragment {}  {}  ({})"
+
+msgctxt "eu07-package"
+msgid "the stored file can't be read: {}"
+msgstr "nie można odczytać pliku: {}"
+
+msgctxt "eu07-package"
+msgid "no temporary folder can be made, which the check that this build writes the file the same needs"
+msgstr "nie da się utworzyć folderu tymczasowego, potrzebnego do sprawdzenia, czy zapis nie zmieni reszty pliku"
+
+msgctxt "eu07-package"
+msgid "the stored file isn't as the writer of this build writes it, so a save would change more than the edit"
+msgstr "ta wersja programu zapisuje ten plik inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
+
+msgctxt "eu07-package"
+msgid "a file of the binary form of a kind this tool doesn't show"
+msgstr "to plik binarny, którego ten program nie pokazuje"
+
+msgctxt "eu07-package"
+msgid "the profile can't be read: {}"
+msgstr "nie można odczytać profilu: {}"
+
+msgctxt "eu07-package"
+msgid "the points: x y, normal x y, u"
+msgstr "punkty: x y, normalna x y, u"
+
+msgctxt "eu07-package"
+msgid "the profile isn't as the writer of this build writes it, so a save would change more than the edit"
+msgstr "ta wersja programu zapisuje profil inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
+
+msgctxt "eu07-package"
+msgid "a definition of a prefab is made by the load of the game from its template, and named by its bytes"
+msgstr "ten plik gra tworzy sama z szablonu podczas wczytywania"
+
+msgctxt "eu07-package"
+msgid "the name of the file isn't that of a definition (16 hexadecimal digits), which its bytes are checked against"
+msgstr "nazwa pliku nie pasuje do szablonu: powinna mieć 16 cyfr szesnastkowych, z którymi porównywana jest zawartość"
+
+msgctxt "eu07-package"
+msgid "the definition can't be read: {}"
+msgstr "nie można odczytać szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "the template"
+msgstr "szablon"
+
+msgctxt "eu07-package"
+msgid "parameters: {}, in {} places"
+msgstr "parametry: {}, w miejscach: {}"
+
+msgctxt "eu07-package"
+msgid "statements: {}"
+msgstr "wpisy: {}"
+
+msgctxt "eu07-package"
+msgid "nested templates: {}"
+msgstr "szablony wewnątrz: {}"
+
+msgctxt "eu07-package"
+msgid "its last rotate carries over to what follows its instances"
+msgstr "jego ostatni obrót (rotate) działa też na to, co jest za nim"
+
+msgctxt "eu07-package"
+msgid "the package file can't be read: {}"
+msgstr "nie można odczytać pliku pakietu: {}"
+
+msgctxt "eu07-package"
+msgid "a package file away from the folder of its package"
+msgstr "to plik pakietu poza folderem swojego pakietu"
+
+msgctxt "eu07-package"
+msgid "stands for"
+msgstr "zastępuje tekst"
+
+msgctxt "eu07-package"
+msgid "the package can't be read whole: {}"
+msgstr "nie można odczytać całego pakietu: {}"
+
+msgctxt "eu07-package"
+msgid "no temporary folder can be made, which the check that this build writes the package the same needs"
+msgstr "nie da się utworzyć folderu tymczasowego, potrzebnego do sprawdzenia, czy zapis nie zmieni reszty pakietu"
+
+msgctxt "eu07-package"
+msgid "the package file isn't as the writer of this build writes it, so a save would change more than the edit"
+msgstr "ta wersja programu zapisuje pakiet inaczej, więc zapis zmieniłby więcej niż to, co poprawiasz"
+
+msgctxt "eu07-package"
+msgid "{}  ({} runs, {})"
+msgstr "{}  (fragmentów: {}, {})"
+
+msgctxt "eu07-package"
+msgid "(the scenario)"
+msgstr "(scenariusz)"
+
+msgctxt "eu07-package"
+msgid "the text holds a NUL byte, which the text control can't"
+msgstr "tekst zawiera znak NUL, którego pole tekstowe nie przyjmuje"
+
+msgctxt "eu07-package"
+msgid "the text is too large to edit here ({}): unpack the package, edit its text form and pack it"
+msgstr "tekst jest za duży, żeby edytować go tutaj ({}): rozpakuj pakiet, popraw pliki tekstowe i spakuj go z powrotem"
+
+msgctxt "eu07-package"
+msgid "what the package file says follows from the runs; edit the runs"
+msgstr "ten opis wynika z zawartości pakietu: zmieniaj fragmenty poniżej"
+
+msgctxt "eu07-package"
+msgid "the text the package stands for is that of the scenario: a package is found by it"
+msgstr "to tekst scenariusza, po którym gra rozpoznaje pakiet, więc nie można go tu zmienić"
+
+msgctxt "eu07-package"
+msgid "a region file is its runs: edit a run"
+msgstr "plik regionu składa się z fragmentów: wybierz fragment, żeby go zmienić"
+
+msgctxt "eu07-package"
+msgid "the text is too large to edit here ({})"
+msgstr "tekst jest za duży, żeby edytować go tutaj ({})"
+
+msgctxt "eu07-package"
+msgid "the text is of Windows-1250, which has no character of the edit"
+msgstr "tekst jest w kodowaniu Windows-1250, w którym nie ma wpisanego znaku"
+
+msgctxt "eu07-package"
+msgid "the index wouldn't read back: {}"
+msgstr "spisu nie dałoby się potem odczytać: {}"
+
+msgctxt "eu07-package"
+msgid "the index is written from what it reads, and a line of the edit isn't read (a comment, a key mistyped)"
+msgstr "jeden z wierszy spisu jest niezrozumiały (komentarz albo literówka w kluczu) i przepadłby przy zapisie"
+
+msgctxt "eu07-package"
+msgid "the run {} would hold a line starting with //$x, the mark of the runs: read from the text form, it would start a run"
+msgstr "fragment {} miałby wiersz zaczynający się od //$x, a tak oznacza się początek fragmentu"
+
+msgctxt "eu07-package"
+msgid "the run {} has to end with a line end, so that the run after it starts on a line of its own"
+msgstr "fragment {} musi kończyć się nowym wierszem, żeby następny zaczynał się od nowego wiersza"
+
+msgctxt "eu07-package"
+msgid "an edit of the run {}"
+msgstr "zmiana fragmentu {}"
+
+msgctxt "eu07-package"
+msgid "an edit"
+msgstr "zmiana"
+
+msgctxt "eu07-package"
+msgid "{} isn't taken ({}): change it or drop it first"
+msgstr "{} jest niepoprawna ({}): najpierw ją popraw albo cofnij"
+
+msgctxt "eu07-package"
+msgid "saved, but it can't be read again: {}"
+msgstr "zapisano, ale nie da się tego ponownie odczytać: {}"
+
+msgctxt "eu07-package"
+msgid "the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"
+msgstr "plik zmienił się na dysku po otwarciu (zapisał go inny program): otwórz go ponownie, zmian nie zapisano"
+
+msgctxt "eu07-package"
+msgid "the package can't be read again before the save: {}"
+msgstr "nie można ponownie odczytać pakietu przed zapisem: {}"
+
+msgctxt "eu07-package"
+msgid "the backup \"{}\" can't be written"
+msgstr "nie można zapisać kopii „{}”"
+
+msgctxt "eu07-package"
+msgid "this file isn't written by this tool"
+msgstr "ten program nie zapisuje takich plików"
+
+msgctxt "eu07-package"
+msgid "\"{}\" can't be read for its backup: nothing is written"
+msgstr "nie można odczytać „{}”, żeby zrobić kopię: nic nie zapisano"
+
+msgctxt "eu07-package"
+msgid "the package couldn't be written: {}"
+msgstr "nie udało się zapisać pakietu: {}"
+
+msgctxt "eu07-package"
+msgid "{}; the files are as they were before the save"
+msgstr "{}; pliki są takie jak przed zapisem"
+
+msgctxt "eu07-package"
+msgid "{}; the files can't all be put back{} (the first copies of this session are beside the file)"
+msgstr "{}; nie wszystkie pliki udało się przywrócić{} (kopie sprzed zmian są obok pliku)"
+
+msgctxt "eu07-package"
+msgid "a stored scenario is made by the store of the scenario, its runs named by their packages: shown as the game puts its text together"
+msgstr "to scenariusz złożony przez grę z pakietów: pokazany tak, jak gra składa jego tekst"
+
+msgctxt "eu07-package"
+msgid "the stored scenario can't be read: {}"
+msgstr "nie można odczytać scenariusza: {}"
+
+msgctxt "eu07-package"
+msgid "the stored scenario can't be put together from the packages of its folder of sceneries (the log says why)"
+msgstr "nie da się złożyć scenariusza z pakietów w folderze scenerii (powód jest w logu)"
+
+msgctxt "eu07-package"
+msgid "form: {} (version {})"
+msgstr "zapis: {} (wersja {})"
+
+msgctxt "eu07-package"
+msgid "body: plane"
+msgstr "kształt świata: płaski"
+
+msgctxt "eu07-package"
+msgid "source: {:016x}"
+msgstr "źródło: {:016x}"
+
+msgctxt "eu07-package"
+msgid "runs: {}"
+msgstr "fragmenty: {}"
+
+msgctxt "eu07-package"
+msgid "rotation: {} {} {}"
+msgstr "obrót: {} {} {}"
+
+msgctxt "eu07-package"
+msgid "origin: {} {} {}"
+msgstr "początek: {} {} {}"
+
+msgctxt "eu07-package"
+msgid "scale: {} {} {}"
+msgstr "skala: {} {} {}"
+
+msgctxt "eu07-package"
+msgid "key: none (a split makes the package anew)"
+msgstr "klucz: brak (gra utworzy pakiet od nowa)"
+
+msgctxt "eu07-package"
+msgid "key: {:016x}"
+msgstr "klucz: {:016x}"
+
+msgctxt "eu07-package"
+msgid "stands for: {} bytes, {} lines"
+msgstr "zastępuje tekst: bajty: {}, wiersze: {}"
+
+msgctxt "eu07-package"
+msgid "files: {}"
+msgstr "pliki: {}"
+
+msgctxt "eu07-package"
+msgid "  (size {}, time {:x}, hash {:016x})"
+msgstr "  (rozmiar {}, czas {:x}, skrót {:016x})"
+
+msgctxt "eu07-package"
+msgid "layers: {}"
+msgstr "warstwy: {}"
+
+msgctxt "eu07-package"
+msgid "regions: {}"
+msgstr "regiony: {}"
+
+msgctxt "eu07-package"
+msgid "file: {}"
+msgstr "plik: {}"
+
+msgctxt "eu07-package"
+msgid "kind: region file of the package {}"
+msgstr "rodzaj: plik regionu z pakietu {}"
+
+msgctxt "eu07-package"
+msgid "layer: {}"
+msgstr "warstwa: {}"
+
+msgctxt "eu07-package"
+msgid "region: {:016x}"
+msgstr "region: {:016x}"
+
+msgctxt "eu07-package"
+msgid "  run {}  {}  {} bytes"
+msgstr "  fragment {}  {}  bajty: {}"
+
+msgctxt "eu07-package"
+msgid "read only: {}"
+msgstr "tylko do odczytu: {}"
+
+msgctxt "eu07-package"
+msgid "kind: package file"
+msgstr "rodzaj: plik pakietu"
+
+msgctxt "eu07-package"
+msgid "kind: region file"
+msgstr "rodzaj: plik regionu"
+
+msgctxt "eu07-package"
+msgid "kind: stored file"
+msgstr "rodzaj: przechowywany plik"
+
+msgctxt "eu07-package"
+msgid "name: {}"
+msgstr "nazwa: {}"
+
+msgctxt "eu07-package"
+msgid "size: {} bytes, {} lines"
+msgstr "rozmiar: bajty: {}, wiersze: {}"
+
+msgctxt "eu07-package"
+msgid "kind: definition of a prefab"
+msgstr "rodzaj: szablon prefabu"
+
+msgctxt "eu07-package"
+msgid "{}size of the template: {} bytes, {} lines"
+msgstr "{}rozmiar szablonu: bajty: {}, wiersze: {}"
+
+msgctxt "eu07-package"
+msgid "kind: index of a scenario"
+msgstr "rodzaj: spis scenariusza"
+
+msgctxt "eu07-package"
+msgid "kind: profile of the rails"
+msgstr "rodzaj: profil szyn"
+
+msgctxt "eu07-package"
+msgid "points: {} (the rail, then the blade of a switch, half each)"
+msgstr "punkty: {} (po połowie: szyna i iglica zwrotnicy)"
+
+msgctxt "eu07-package"
+msgid "kind: a file of the binary form of another kind"
+msgstr "rodzaj: inny plik binarny"
+
+msgctxt "eu07-package"
+msgid "kind: text"
+msgstr "rodzaj: tekst"
+
+msgctxt "eu07-package"
+msgid "size: {} bytes"
+msgstr "rozmiar w bajtach: {}"
+
+msgctxt "eu07-package"
+msgid "problem: {}"
+msgstr "problem: {}"
+
+msgctxt "eu07-package"
+msgid "{}// the text the package stands for:"
+msgstr "{}// tekst, który zastępuje pakiet:"
+
+msgctxt "eu07-package"
+msgid "binary header: magic {}, kind {}, version {}, flags {}, fields {} bytes, file {} bytes"
+msgstr "nagłówek: znak {}, rodzaj {}, wersja {}, flagi {}, dane {} B, plik {} B"
+
+msgctxt "eu07-package"
+msgid "run {}"
+msgstr "fragment {}"
+
+msgctxt "eu07-package"
+msgid "run {}, {}"
+msgstr "fragment {}, plik {}"
+
+msgctxt "eu07-package"
+msgid "a line starting with //$x is the mark of the runs: read from the text form, it would start a run"
+msgstr "wiersz zaczynający się od //$x oznacza początek fragmentu, więc nie można go tu użyć"
+
+msgctxt "eu07-package"
+msgid "the game's parser of the events doesn't take it: {}"
+msgstr "gra nie potrafi odczytać tego eventu: {}"
+
+msgctxt "eu07-package"
+msgid "\"{}\" is no event or node of this package (it may be in another one, or made by an include)"
+msgstr "w tym pakiecie nie ma „{}” (może być w innym albo pochodzić z szablonu)"
+
+msgctxt "eu07-package"
+msgid "events are added to a package"
+msgstr "eventy można dodawać tylko do pakietu"
+
+msgctxt "eu07-package"
+msgid "the package has no run of the logic to put an event in"
+msgstr "w tym pakiecie nie ma miejsca na eventy"
+
+msgctxt "eu07-package"
+msgid "an event \"{}\" is there already: the events of a repeated name run one after another"
+msgstr "event „{}” już istnieje: eventy o tej samej nazwie wykonują się jeden po drugim"
+
+msgctxt "eu07-package"
+msgid "\"{}\" ({}) is no record, event or node of this package (it may be in another one, or made by an include)"
+msgstr "w tym pakiecie nie ma „{}” ({}); może być w innym albo pochodzić z szablonu"
+
+msgctxt "eu07-package"
+msgid "the record isn't as its form has it: {}"
+msgstr "popraw pola: {}"
+
+msgctxt "eu07-package"
+msgid "records are added to a package"
+msgstr "obiekty można dodawać tylko do pakietu"
+
+msgctxt "eu07-package"
+msgid "the package has no run of the logic to put a record in"
+msgstr "w tym pakiecie nie ma miejsca na obiekty"
+
+msgctxt "eu07-package"
+msgid "a record \"{}\" is there already"
+msgstr "obiekt „{}” już istnieje"
+
+msgctxt "eu07-package"
+msgid "a package of version {} keeps its templates as their files: an instance names a definition of its own in a package of version {} or newer"
+msgstr "pakiet w wersji {} trzyma szablony jako pliki: osobny szablon dla wybranych miejsc wymaga wersji {} lub nowszej"
+
+msgctxt "eu07-package"
+msgid "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)"
+msgstr "wartość nie może mieć spacji, średnika, cudzysłowu ani komentarza"
+
+msgctxt "eu07-package"
+msgid "a value is no word of a directive (white space, a ;, a quote or a comment in it, or none)"
+msgstr "wartość nie może być pusta ani mieć spacji, średnika, cudzysłowu czy komentarza"
+
+msgctxt "eu07-package"
+msgid "the package isn't in the folder source/ of a folder of sceneries"
+msgstr "pakiet nie leży w folderze source/ scenerii"
+
+msgctxt "eu07-package"
+msgid "the definition {:016x} the package names isn't in the store of the prefabs"
+msgstr "brakuje wersji szablonu {:016x}, której używa pakiet"
+
+msgctxt "eu07-package"
+msgid "the definition {:016x} can't be read: {}"
+msgstr "nie można odczytać wersji szablonu {:016x}: {}"
+
+msgctxt "eu07-package"
+msgid "neither a definition the package names nor the file of the template is there"
+msgstr "brakuje szablonu: nie ma ani jego pliku, ani wersji zapisanej ze scenerią"
+
+msgctxt "eu07-package"
+msgid "no definition can be made of the template: {}"
+msgstr "nie można odczytać szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "include {}"
+msgstr "include {}"
+
+msgctxt "eu07-package"
+msgid "the package isn't in the folder source/ of a folder of sceneries, which the store of the prefabs is in"
+msgstr "pakiet nie leży w folderze source/ scenerii, w którym są zapisane szablony"
+
+msgctxt "eu07-package"
+msgid "no definition can be made of it: {}"
+msgstr "nie da się z tego zrobić szablonu: {}"
+
+msgctxt "eu07-package"
+msgid "the definition can't be written into the store of the prefabs ({})"
+msgstr "nie można zapisać szablonu w folderze scenerii ({})"
+
+msgctxt "eu07-package"
+msgid "the text has to be one event statement, event <name> <type> ... endevent"
+msgstr "tekst musi być jednym eventem: event <nazwa> <rodzaj> ... endevent"
+
+msgctxt "eu07-package"
+msgid "the text has to start with the keyword event"
+msgstr "tekst musi zaczynać się od słowa event"
+
+msgctxt "eu07-package"
+msgid "the statement has to end with endevent, with nothing after it"
+msgstr "event musi kończyć się słowem endevent, a za nim nie może być nic więcej"
+
+msgctxt "eu07-package"
+msgid "a comment after endevent isn't closed (*/), and would take in what follows the statement"
+msgstr "komentarz za endevent nie jest zamknięty (*/) i objąłby to, co jest dalej"
+
+msgctxt "eu07-package"
+msgid "the type \"{}\" isn't one of the events of the game"
+msgstr "gra nie zna eventu rodzaju „{}”"
+
+msgctxt "eu07-package"
+msgid "a value is missing: the parser takes endevent for it, and reads on past the statement"
+msgstr "brakuje wartości: gra wzięłaby za nią słowo endevent"
+
+msgctxt "eu07-package"
+msgid "event {}"
+msgstr "event {}"
+
+msgctxt "eu07-package"
+msgid "node {}"
+msgstr "node {}"
+
+msgctxt "eu07-package"
+msgid "the field {} can't hold a parameter"
+msgstr "w polu „{}” nie może być parametru"
+
+msgctxt "eu07-package"
+msgid "the field {} can't hold a text of parameters"
+msgstr "w polu „{}” nie może być tekstu z parametrem"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a word"
+msgstr "w polu „{}” musi być słowo"
+
+msgctxt "eu07-package"
+msgid "the field {} can't be empty"
+msgstr "pole „{}” nie może być puste"
+
+msgctxt "eu07-package"
+msgid "the field {} can't hold a quote"
+msgstr "w polu „{}” nie może być cudzysłowu"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a number"
+msgstr "w polu „{}” musi być liczba"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a number which isn't finite or is out of the range of a double"
+msgstr "liczba w polu „{}” jest niepoprawna albo za duża"
+
+msgctxt "eu07-package"
+msgid "the field {} is {}, out of {} to {}"
+msgstr "w polu „{}” jest {}, a może być od {} do {}"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a whole number"
+msgstr "w polu „{}” musi być liczba całkowita"
+
+msgctxt "eu07-package"
+msgid "the field {} holds none of its choices"
+msgstr "w polu „{}” nie wybrano żadnej możliwości"
+
+msgctxt "eu07-package"
+msgid "the field {} holds {} fields, not {}"
+msgstr "pole „{}” ma pól: {}, a powinno mieć: {}"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a part of a vertex"
+msgstr "w polu „{}” brakuje części punktu"
+
+msgctxt "eu07-package"
+msgid "the {} of the vertex {} of the field {} is {}, out of {} to {}"
+msgstr "wartość „{}” punktu {} w polu „{}” to {}, a może być od {} do {}"
+
+msgctxt "eu07-package"
+msgid "the field {} has to have a value"
+msgstr "pole „{}” musi mieć wartość"
+
+msgctxt "eu07-package"
+msgid "the field {} holds one value"
+msgstr "w polu „{}” może być tylko jedna wartość"
+
+msgctxt "eu07-package"
+msgid "a type or a form this build doesn't know"
+msgstr "ten program nie zna tego typu obiektu"
+
+msgctxt "eu07-package"
+msgid "{} fields, not {}"
+msgstr "pól jest {}, a powinno być {}"
+
+msgctxt "eu07-package"
+msgid "the game's reading of the type isn't in this build"
+msgstr "ten program nie potrafi sprawdzić tego typu obiektu"
+
+msgctxt "eu07-package"
+msgid "the game doesn't read its statement to its end"
+msgstr "gra nie odczyta tego wpisu do końca"
+
+msgctxt "eu07-package"
+msgid "its points aren't five finite numbers each"
+msgstr "każdy punkt musi mieć pięć poprawnych liczb"
+
+msgctxt "eu07-package"
+msgid "Comment"
+msgstr "Komentarz"
+
+msgctxt "eu07-package"
+msgid "{}. Apply or cancel them first."
+msgstr "{}. Najpierw je zastosuj albo anuluj."
+
+msgctxt "eu07-package"
+msgid "Bad event: unrecognized type \"{}\" specified for event \"{}\"."
+msgstr "gra nie zna rodzaju „{}”, podanego w evencie „{}”"
+
+msgctxt "eu07-package"
+msgid "Bad event: \"{}\" has an unknown word \"{}\" in its condition, it's skipped"
+msgstr "event „{}” ma w warunku nieznane słowo „{}”, gra je pomija"
+
+msgctxt "eu07-package"
+msgid "Bad event: \"{}\" has an unknown word \"{}\", it's skipped"
+msgstr "event „{}” ma nieznane słowo „{}”, gra je pomija"
+
+msgctxt "eu07-package"
+msgid "Bad event: \"{}\" (type: {}) with more than {} parameters"
+msgstr "event „{}” ({}) ma więcej parametrów, niż gra przyjmuje: {}"
+
+msgctxt "eu07-package"
+msgid "Bad event: \"{}\" (type: disconnector) has state \"{}\", should be closed, open or earthed"
+msgstr "event „{}” ma stan odłącznika „{}”, a może być closed, open albo earthed"
+
+msgctxt "eu07-package"
+msgid "Basic"
+msgstr "Podstawowe"
+
+msgctxt "eu07-package"
+msgid "Remove this part"
+msgstr "Usuń tę część"
+
+msgctxt "eu07-package"
+msgid "not in this part"
+msgstr "nie ma w tym fragmencie"
+
+msgctxt "eu07-package"
+msgid "Search everywhere"
+msgstr "Szukaj wszędzie"
+
+msgctxt "eu07-package"
+msgid "Goes to the next part of the file which has the word. Pressed again, it goes on to the one after."
+msgstr "Przechodzi do następnego fragmentu pliku z tym słowem. Naciśnięty ponownie, szuka dalej."
+
+msgctxt "eu07-package"
+msgid "There is no \"{}\" anywhere in this file."
+msgstr "W całym pliku nie ma „{}”."
+
+msgctxt "eu07-package"
+msgid "This package keeps objects, and this text is made of them: change it under Objects or Events."
+msgstr "Ten pakiet przechowuje obiekty, a ten tekst powstaje z nich: zmieniaj je w widoku Obiekty albo Eventy."
+
+msgctxt "eu07-package"
+msgid "What is inside the package"
+msgstr "Co jest w pakiecie"
+
+msgctxt "eu07-package"
+msgid "objects: {}, kept as text: {}"
+msgstr "obiektów: {}, zapisanych jako tekst: {}"
+
+msgctxt "eu07-package"
+msgid "Some of this file is still text, in the places marked in this colour. A save makes objects of what the game can keep so."
+msgstr "Część tego pliku jest jeszcze tekstem, w miejscach oznaczonych tym kolorem. Zapis zamieni na obiekty wszystko, co się da."
+
+msgctxt "eu07-package"
+msgid "Everything the game reads here is kept as objects, none of it as text."
+msgstr "Wszystko, co gra stąd czyta, jest zapisane jako obiekty, nic jako tekst."
+
+msgctxt "eu07-package"
+msgid "Package file"
+msgstr "Plik pakietu"
+
+msgctxt "eu07-package"
+msgid "kind of the file"
+msgstr "rodzaj pliku"
+
+msgctxt "eu07-package"
+msgid "version of the format"
+msgstr "wersja formatu"
+
+msgctxt "eu07-package"
+msgid "size on the disk"
+msgstr "rozmiar na dysku"
+
+msgctxt "eu07-package"
+msgid "size unpacked"
+msgstr "rozmiar po rozpakowaniu"
+
+msgctxt "eu07-package"
+msgid "Files of the regions"
+msgstr "Pliki regionów"
+
+msgctxt "eu07-package"
+msgid "format"
+msgstr "format"
+
+msgctxt "eu07-package"
+msgid "on the disk"
+msgstr "na dysku"
+
+msgctxt "eu07-package"
+msgid "unpacked"
+msgstr "po rozpakowaniu"
+
+msgctxt "eu07-package"
+msgid "File of a region"
+msgstr "Plik regionu"
+
+msgctxt "eu07-package"
+msgid "parts"
+msgstr "fragmenty"
+
+msgctxt "eu07-package"
+msgid "objects"
+msgstr "obiekty"
+
+msgctxt "eu07-package"
+msgid "kept as text"
+msgstr "zapisane jako tekst"
+
+msgctxt "eu07-package"
+msgid "Objects by their kind"
+msgstr "Obiekty według rodzaju"
+
+msgctxt "eu07-package"
+msgid "prefab"
+msgstr "prefab"
+
+msgctxt "eu07-package"
+msgid "fields: {}, {} B"
+msgstr "pól: {}, {} B"
+
+msgctxt "eu07-package"
+msgid "this is still text"
+msgstr "to jest jeszcze tekst"
+
+msgctxt "eu07-package"
+msgid "line ends"
+msgstr "końce wierszy"
+
+msgctxt "eu07-package"
+msgid "a comment of the author"
+msgstr "komentarz autora"
+
+msgctxt "eu07-package"
+msgid "Part {}"
+msgstr "Fragment {}"
+
+msgctxt "eu07-package"
+msgid "Part {}, read from {}"
+msgstr "Fragment {}, z pliku {}"
+
+msgctxt "eu07-package"
+msgid "the scenario"
+msgstr "scenariusz"
+
+msgctxt "eu07-package"
+msgid "This part can't be shown"
+msgstr "Nie da się pokazać tego fragmentu"
+
+msgctxt "eu07-package"
+msgid "This part is still partly text."
+msgstr "Ten fragment jest jeszcze częściowo tekstem."
+
+msgctxt "eu07-package"
+msgid "Stored values"
+msgstr "Zapisane wartości"
+
+msgctxt "eu07-package"
+msgid "Not an object"
+msgstr "To nie jest obiekt"
+
+msgctxt "eu07-package"
+msgid "Text"
+msgstr "Tekst"
+
+msgctxt "eu07-package"
+msgid "Bytes from {} on, after unpacking"
+msgstr "Bajty od {}, po rozpakowaniu"
+
+msgctxt "eu07-package"
+msgid "Not exported: {}"
+msgstr "Nie wyeksportowano: {}"
+
+msgctxt "eu07-package"
+msgid "Exported as text into the folder {}"
+msgstr "Wyeksportowano jako tekst do folderu {}"
+
+msgctxt "eu07-package"
+msgid "Save in the newest format"
+msgstr "Zapisz w najnowszym formacie"
+
+msgctxt "eu07-package"
+msgid "Writes the whole package in the newest version of the format, without any other change. The files as they were are kept beside its folder (.backup)."
+msgstr "Zapisuje cały pakiet w najnowszej wersji formatu, bez innych zmian. Poprzednie pliki zostają obok jego folderu (.backup)."
+
+msgctxt "eu07-package"
+msgid "This file is in the newest format already."
+msgstr "Ten plik jest już w najnowszym formacie."
+
+msgctxt "eu07-package"
+msgid "Export as .scm"
+msgstr "Eksportuj jako .scm"
+
+msgctxt "eu07-package"
+msgid "Writes the package as text files into a folder beside it, whose name ends with .scm. The package itself stays as it is."
+msgstr "Zapisuje pakiet jako pliki tekstowe w folderze obok, z końcówką .scm w nazwie. Sam pakiet się nie zmienia."
+
+msgctxt "eu07-package"
+msgid "Only a package can be exported."
+msgstr "Eksportować można tylko pakiet."
+
+msgctxt "eu07-package"
+msgid "The format of the package will change"
+msgstr "Zmieni się format pakietu"
+
+msgctxt "eu07-package"
+msgid "Saving changes the format from {} to {}. Older versions of the game won't read this package."
+msgstr "Zapis zmieni format z {} na {}. Starsze wersje gry nie odczytają tego pakietu."
+
+msgctxt "eu07-package"
+msgid "The files as they are now are kept beside the folder of the package (.backup)."
+msgstr "Obecne pliki zostaną zachowane obok folderu pakietu (.backup)."
+
+msgctxt "eu07-package"
+msgid "format: text"
+msgstr "format: tekst"
+
+msgctxt "eu07-package"
+msgid "format {}, newest {}"
+msgstr "format {} · najnowszy {}"
+
+msgctxt "eu07-package"
+msgid "format {}"
+msgstr "format {}"
+
+msgctxt "eu07-package"
+msgid "This file is kept as text, as it was before the binary format."
+msgstr "Ten plik jest zapisany jako tekst, tak jak przed formatem binarnym."
+
+msgctxt "eu07-package"
+msgid "An older version of the format, which keeps its objects as text. A save writes the whole package in the newest one."
+msgstr "Starsza wersja formatu, w której obiekty są zapisane jako tekst. Zapis zapisze cały pakiet w najnowszej."
+
+msgctxt "eu07-package"
+msgid "The newest version of the format for this kind of file. A save keeps it."
+msgstr "Najnowsza wersja formatu dla tego rodzaju pliku. Zapis ją zachowuje."
+
+msgctxt "eu07-package"
+msgid "This file can't be opened"
+msgstr "Nie da się otworzyć tego pliku"
+
+msgctxt "eu07-package"
+msgid "It was probably written by a newer version of the game or of this program. Update this program to open it."
+msgstr "Prawdopodobnie zapisała go nowsza wersja gry albo tego programu. Zaktualizuj ten program, żeby go otworzyć."
+
+msgctxt "eu07-package"
+msgid "newer than this build reads"
+msgstr "nowsza niż ta, którą czyta ten program"
+
+msgctxt "eu07-package"
+msgid "this build doesn't know"
+msgstr "ten program nie zna"
+
+msgctxt "eu07-package"
+msgid "the text isn't of one object of the package"
+msgstr "ten tekst nie należy do jednego obiektu pakietu"
+
+msgctxt "eu07-package"
+msgid "the game can't keep this statement as an object"
+msgstr "tego wpisu nie da się zapisać jako obiekt"
+
+msgctxt "eu07-package"
+msgid "a record of the type {}, which this build doesn't know"
+msgstr "obiekt rodzaju {}, którego ten program nie zna"
+
+msgctxt "eu07-package"
+msgid "a record of the type {} of the layout {}, newer than this build reads ({})"
+msgstr "obiekt rodzaju {} w układzie {}, nowszym niż czyta ten program ({})"
+
+msgctxt "eu07-package"
+msgid "a record of the type {} of a form this build doesn't know"
+msgstr "obiekt rodzaju {} w postaci, której ten program nie zna"
+
+msgctxt "eu07-package"
+msgid "the fields of a record of the type {} are broken"
+msgstr "plik zapisała inna wersja programu albo jest uszkodzony ({}: pola się nie zgadzają)"
+
+msgctxt "eu07-package"
+msgid "its fields are broken"
+msgstr "dane są uszkodzone"
+
+msgctxt "eu07-package"
+msgid "its packed fields are broken"
+msgstr "spakowane dane są uszkodzone"
+
+msgctxt "eu07-package"
+msgid "of the version {}, newer than this build reads ({})"
+msgstr "w wersji {}, nowszej niż czyta ten program ({})"
+
+msgctxt "eu07-package"
+msgid "the run {} is missing"
+msgstr "brakuje fragmentu {}"
+
+msgctxt "eu07-package"
+msgid "the run {} is in the package twice"
+msgstr "fragment {} jest w pakiecie dwa razy"
+
+msgctxt "eu07-package"
+msgid "a region file of a version whose runs are texts"
+msgstr "plik regionu w wersji, która przechowuje teksty"
+
+msgctxt "eu07-package"
+msgid "{} KB"
+msgstr "{} KB"
+
+msgctxt "eu07-package"
+msgid "{} MB"
+msgstr "{} MB"
+
+msgctxt "eu07-package"
+msgid "{:.1f} KB"
+msgstr "{:.1f} KB"
+
+msgctxt "eu07-package"
+msgid "What is inside the file"
+msgstr "Co jest w pliku"
+
+msgctxt "eu07-package"
+msgid "package"
+msgstr "pakiet"
+
+msgctxt "eu07-package"
+msgid "a file kept as records is made by the game from its text"
+msgstr "plik zapisany jako obiekty gra tworzy sama z jego tekstu"
+
+msgctxt "eu07-package"
+msgid "The files of this package are of different versions of the format, and the older ones keep text. A save writes them all in the newest one."
+msgstr "Pliki tego pakietu są w różnych wersjach formatu, a starsze zawierają tekst. Zapis zapisze wszystkie w najnowszej."
+
+msgctxt "eu07-package"
+msgid "This file can only be read here."
+msgstr "Ten plik można tu tylko czytać."
+
+msgctxt "eu07-package"
+msgid "Saved: worth checking"
+msgstr "Zapisano: warto sprawdzić"
+
+msgctxt "eu07-package"
+msgid "Words the game doesn't use: {}. They stay in a comment at their object. Some may be misspelt."
+msgstr "Słowa, których gra nie używa: {}. Zostały w komentarzu przy swoim obiekcie. Niektóre mogą być literówkami."
+
+msgctxt "eu07-package"
+msgid "Entries which couldn't become objects and stay text: {}."
+msgstr "Wpisy, których nie dało się zamienić na obiekty i zostały tekstem: {}."
+
+msgctxt "eu07-package"
+msgid "Close"
+msgstr "Zamknij"
+
+msgctxt "eu07-package"
+msgid "{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead"
+msgstr "{} ({}): słowo „{}”"
+
+msgctxt "eu07-package"
+msgid "{} in \"{}\" stays text, {}"
+msgstr "{} ({}) zostaje tekstem: {}"
+
+msgctxt "eu07-package"
+msgid "a stored scenario is made by the game from its .scn file"
+msgstr "scenariusz gra tworzy sama ze swojego pliku .scn"
+
+msgctxt "eu07-package"
+msgid "Parts of the package whose objects couldn't be read: {} (the first: {})"
+msgstr "Fragmenty pakietu, których obiektów nie udało się odczytać: {} (pierwszy: {})"
+
+msgctxt "eu07-package"
+msgid ", sunrise {}, sunset {}"
+msgstr ", wschód {}, zachód {}"
+
+msgctxt "eu07-package"
+msgid "fog {} to {} m, clouds {}"
+msgstr "mgła od {} do {} m, chmury {}"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a word the game reads, which is a field of its own"
+msgstr "pole {} zawiera słowo, które gra czyta, a ono ma własne pole"
+
+msgctxt "eu07-package"
+msgid "Changes not applied"
+msgstr "Niezastosowane zmiany"
+
+msgctxt "eu07-package"
+msgid "The form has changes which aren't applied. Apply them before you leave it?"
+msgstr "W formularzu są niezastosowane zmiany. Zastosować je przed przejściem dalej?"
+
+msgctxt "eu07-package"
+msgid "The template has changes which aren't saved as a new one. They are lost if you leave it."
+msgstr "Szablon ma zmiany, których nie zapisano jako nowy szablon. Przepadną, jeśli przejdziesz dalej."
+
+msgctxt "eu07-package"
+msgid "Drop the changes"
+msgstr "Porzuć zmiany"
+
+msgctxt "eu07-package"
+msgid "a comment isn't closed: /* needs its */"
+msgstr "komentarz nie jest zamknięty: po /* musi być */"
+
+msgctxt "eu07-package"
+msgid "the comment has a text which is no comment: start each line with //"
+msgstr "w polu komentarza jest tekst, który nie jest komentarzem: zacznij każdy wiersz od //"
+
+msgctxt "eu07-package"
+msgid "a value of it would end the statement early, or start another one"
+msgstr "jedna z wartości zakończyłaby wpis za wcześnie albo zaczęła następny"
+
+msgctxt "eu07-package"
+msgid "the changes of the template aren't saved as a new one"
+msgstr "zmiany szablonu nie są zapisane jako nowy szablon"
+
+msgctxt "eu07-package"
+msgid "Also {}: apply them first, a save leaves them out."
+msgstr "Do tego {}: najpierw je zastosuj, bo zapis ich nie obejmie."
+
+msgctxt "eu07-package"
+msgid "a value is no word of a directive (white space, a ;, a quote or a comment in it, end, include, or none)"
+msgstr "wartość nie może być słowem wpisu (jest pusta, ma odstęp, średnik, cudzysłów lub komentarz albo jest słowem end lub include)"
+
+msgctxt "eu07-package"
+msgid "{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead"
+msgstr "{} ({}): słowo „{}” gra czyta jako „{}”"
+
+msgctxt "eu07-package"
+msgid "Words the game reads as something else: {}. The objects hold what the game reads, with the word in a comment."
+msgstr "Słowa, które gra czyta inaczej: {}. Obiekty mają to, co czyta gra, a słowo jest w komentarzu."
+
+msgctxt "eu07-package"
+msgid "a word which begins or ends another statement inside it: its end word is missing"
+msgstr "w środku jest słowo, które zaczyna albo kończy inny wpis: brakuje słowa końcowego"
+
+msgctxt "eu07-package"
+msgid "an include inside the statement"
+msgstr "w środku wpisu jest include"
+
+msgctxt "eu07-package"
+msgid "the game doesn't read it to its end (a value missing)"
+msgstr "gra nie czyta go do końca (brakuje wartości)"
+
+msgctxt "eu07-package"
+msgid "the game reads its words otherwise than as they are written"
+msgstr "gra czyta jego słowa inaczej, niż są zapisane"
+
+msgctxt "eu07-package"
+msgid "the statement of its fields isn't read to its end"
+msgstr "wpisu z jego pól gra nie czyta do końca"
+
+msgctxt "eu07-package"
+msgid "the statement of its fields reads otherwise"
+msgstr "wpis z jego pól gra czyta inaczej"
+
+msgctxt "eu07-package"
+msgid "its words aren't where the parser puts them"
+msgstr "jego słowa nie są tam, gdzie je znajduje gra"
+
+msgctxt "eu07-package"
+msgid "a word left out of its record, or read as another, holds a line end, which would end the comment that names it"
+msgstr "słowo, którego gra nie używa albo czyta inaczej, ma w sobie koniec wiersza"
+
+msgctxt "eu07-package"
+msgid "a value is missing"
+msgstr "brakuje wartości"
+
+msgctxt "eu07-package"
+msgid "a number the game reads in a way of its own"
+msgstr "liczba, którą gra czyta po swojemu"
+
+msgctxt "eu07-package"
+msgid "a number between two vertices: they are out of step"
+msgstr "liczba między dwoma punktami: punkty się rozjechały"
+
+msgctxt "eu07-package"
+msgid "not a whole number of points"
+msgstr "niepełna liczba punktów"
+
+msgctxt "eu07-package"
+msgid "not five numbers a point"
+msgstr "punkt nie ma pięciu liczb"
+
+msgctxt "eu07-package"
+msgid "more than 8 lights"
+msgstr "więcej niż 8 świateł"
+
+msgctxt "eu07-package"
+msgid "a track of a kind the game doesn't know"
+msgstr "tor rodzaju, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an environment the game doesn't know"
+msgstr "otoczenie, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an event of the type \"{}\", which the game doesn't know"
+msgstr "event typu „{}”, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "an animation of the kind \"{}\", which the game doesn't know"
+msgstr "animacja rodzaju „{}”, której gra nie zna"
+
+msgctxt "eu07-package"
+msgid "a disconnector state \"{}\" the game doesn't know"
+msgstr "stan odłącznika „{}”, którego gra nie zna"
+
+msgctxt "eu07-package"
+msgid "a random set of sound files, a block of a sound or no file"
+msgstr "losowy zestaw plików dźwięku, blok dźwięku albo brak pliku"
+
+msgctxt "eu07-package"
+msgid "its end missing: the game takes the next word for it"
+msgstr "brakuje słowa końcowego: gra bierze za nie następne słowo"
+
+msgctxt "eu07-package"
+msgid "the field {} has a parameter out of its numbers or out of their order"
+msgstr "pole {} ma parametr poza swoimi liczbami albo nie po kolei"
+
+msgctxt "eu07-package"
+msgid "the {} of the vertex {} of the field {} can't hold a parameter"
+msgstr "{} punktu {} w polu {} nie może być parametrem"
+
+
+# eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
+
+msgctxt "eu07-package"
+msgid "event"
+msgstr "event"
+
+msgctxt "eu07-package"
+msgid "memory cell"
+msgstr "komórka pamięci"
+
+msgctxt "eu07-package"
+msgid "track"
+msgstr "tor"
+
+msgctxt "eu07-package"
+msgid "traction"
+msgstr "przęsło sieci"
+
+msgctxt "eu07-package"
+msgid "power source"
+msgstr "zasilacz sieci"
+
+msgctxt "eu07-package"
+msgid "rail profile"
+msgstr "profil szyny"
+
+msgctxt "eu07-package"
+msgid "track or memory cell"
+msgstr "tor lub komórka pamięci"
+
+msgctxt "eu07-package"
+msgid "disconnector"
+msgstr "odłącznik"
+
+msgctxt "eu07-package"
+msgid "model"
+msgstr "model"
+
+msgctxt "eu07-package"
+msgid "node"
+msgstr "obiekt scenerii"
+
+msgctxt "eu07-package"
+msgid "sound"
+msgstr "dźwięk"
+
+msgctxt "eu07-package"
+msgid "isolated circuit"
+msgstr "obwód torowy"
+
+msgctxt "eu07-package"
+msgid "any"
+msgstr "dowolny"
+
+msgctxt "eu07-package"
+msgid "number"
+msgstr "liczba"
+
+msgctxt "eu07-package"
+msgid "texture"
+msgstr "tekstura"
+
+msgctxt "eu07-package"
+msgid "event updatevalues"
+msgstr "wpis do komórki"
+
+msgctxt "eu07-package"
+msgid "event addvalues"
+msgstr "dodanie do komórki"
+
+msgctxt "eu07-package"
+msgid "event copyvalues"
+msgstr "kopiowanie komórki"
+
+msgctxt "eu07-package"
+msgid "event getvalues"
+msgstr "polecenie z komórki"
+
+msgctxt "eu07-package"
+msgid "event putvalues"
+msgstr "polecenie dla pojazdu"
+
+msgctxt "eu07-package"
+msgid "event whois"
+msgstr "dane pojazdu do komórki"
+
+msgctxt "eu07-package"
+msgid "event logvalues"
+msgstr "zapis komórki do logu"
+
+msgctxt "eu07-package"
+msgid "event multiple"
+msgstr "wielokrotny"
+
+msgctxt "eu07-package"
+msgid "event switch"
+msgstr "przełożenie zwrotnicy"
+
+msgctxt "eu07-package"
+msgid "event trackvel"
+msgstr "prędkość na torze"
+
+msgctxt "eu07-package"
+msgid "event trackbuckle"
+msgstr "wyboczenie toru"
+
+msgctxt "eu07-package"
+msgid "event disconnector"
+msgstr "odłącznik sieci"
+
+msgctxt "eu07-package"
+msgid "event sound"
+msgstr "dźwięk"
+
+msgctxt "eu07-package"
+msgid "event texture"
+msgstr "zmiana tekstury"
+
+msgctxt "eu07-package"
+msgid "event animation rotate"
+msgstr "obrót części modelu"
+
+msgctxt "eu07-package"
+msgid "event animation translate"
+msgstr "przesunięcie części modelu"
+
+msgctxt "eu07-package"
+msgid "event animation digital"
+msgstr "licznik cyfrowy"
+
+msgctxt "eu07-package"
+msgid "event animation clip"
+msgstr "klip animacji"
+
+msgctxt "eu07-package"
+msgid "event animation channel"
+msgstr "kanał animacji"
+
+msgctxt "eu07-package"
+msgid "event animation"
+msgstr "animacja z pliku"
+
+msgctxt "eu07-package"
+msgid "event lights"
+msgstr "światła"
+
+msgctxt "eu07-package"
+msgid "event voltage"
+msgstr "napięcie sieci"
+
+msgctxt "eu07-package"
+msgid "event visible"
+msgstr "pokazanie lub ukrycie"
+
+msgctxt "eu07-package"
+msgid "event friction"
+msgstr "przyczepność toru"
+
+msgctxt "eu07-package"
+msgid "event message"
+msgstr "komunikat"
+
+msgctxt "eu07-package"
+msgid "memory cell memcell"
+msgstr "komórka pamięci"
+
+msgctxt "eu07-package"
+msgid "track normal"
+msgstr "zwykły"
+
+msgctxt "eu07-package"
+msgid "track switch"
+msgstr "zwrotnica"
+
+msgctxt "eu07-package"
+msgid "track turn"
+msgstr "obrotnica"
+
+msgctxt "eu07-package"
+msgid "track table"
+msgstr "obrotnica"
+
+msgctxt "eu07-package"
+msgid "track road"
+msgstr "droga"
+
+msgctxt "eu07-package"
+msgid "track cross"
+msgstr "skrzyżowanie dróg"
+
+msgctxt "eu07-package"
+msgid "track river"
+msgstr "rzeka"
+
+msgctxt "eu07-package"
+msgid "track tributary"
+msgstr "dopływ rzeki"
+
+msgctxt "eu07-package"
+msgid "traction traction"
+msgstr "przęsło sieci"
+
+msgctxt "eu07-package"
+msgid "power source tractionpowersource"
+msgstr "zasilacz sieci"
+
+msgctxt "eu07-package"
+msgid "rail profile railprofile"
+msgstr "profil szyny"
+
+msgctxt "eu07-package"
+msgid "option"
+msgstr "opcja"
+
+msgctxt "eu07-package"
+msgid "randomdelay: a delay drawn up to the value; departuredelay: a delay to the departure"
+msgstr "randomdelay: losowe opóźnienie, najwyżej o podaną wartość; departuredelay: opóźnienie do odjazdu"
+
+msgctxt "eu07-package"
+msgid "the value of the option"
+msgstr "wartość opcji"
+
+msgctxt "eu07-package"
+msgid "options"
+msgstr "opcje"
+
+msgctxt "eu07-package"
+msgid "the delays after the fields, in their order"
+msgstr "dodatkowe opóźnienia, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "randomdelay"
+msgstr "losowe opóźnienie"
+
+msgctxt "eu07-package"
+msgid "departuredelay"
+msgstr "opóźnienie do odjazdu"
+
+msgctxt "eu07-package"
+msgid "test"
+msgstr "warunek"
+
+msgctxt "eu07-package"
+msgid "what is tested"
+msgstr "co jest sprawdzane"
+
+msgctxt "eu07-package"
+msgid "trackoccupied"
+msgstr "tor zajęty"
+
+msgctxt "eu07-package"
+msgid "trackfree"
+msgstr "tor wolny"
+
+msgctxt "eu07-package"
+msgid "probability"
+msgstr "prawdopodobieństwo"
+
+msgctxt "eu07-package"
+msgid "propability"
+msgstr "prawdopodobieństwo"
+
+msgctxt "eu07-package"
+msgid "memcompare"
+msgstr "porównanie z komórką"
+
+msgctxt "eu07-package"
+msgid "memcompareex"
+msgstr "porównanie z operatorami"
+
+msgctxt "eu07-package"
+msgid "of probability: the chance the event runs"
+msgstr "dla probability: szansa, że event się wykona (0 do 1)"
+
+msgctxt "eu07-package"
+msgid "pass"
+msgstr "łączenie warunków"
+
+msgctxt "eu07-package"
+msgid "of memcompareex: how the three comparisons go together"
+msgstr "dla memcompareex: jak połączyć trzy porównania"
+
+msgctxt "eu07-package"
+msgid "of memcompare(ex): the text the cell's is compared to; none for *"
+msgstr "dla memcompare(ex): tekst, z którym porównać tekst komórki; bez wartości: dowolny (*)"
+
+msgctxt "eu07-package"
+msgid "text operator"
+msgstr "operator tekstu"
+
+msgctxt "eu07-package"
+msgid "of memcompareex: the operator of the text"
+msgstr "dla memcompareex: jak porównać tekst"
+
+msgctxt "eu07-package"
+msgid "value 1"
+msgstr "wartość 1"
+
+msgctxt "eu07-package"
+msgid "of memcompare(ex): the first value the cell's is compared to; none for *"
+msgstr "dla memcompare(ex): liczba, z którą porównać pierwszą wartość komórki; bez wartości: dowolna (*)"
+
+msgctxt "eu07-package"
+msgid "value 1 operator"
+msgstr "operator wartości 1"
+
+msgctxt "eu07-package"
+msgid "of memcompareex: the operator of the first value"
+msgstr "dla memcompareex: jak porównać pierwszą wartość"
+
+msgctxt "eu07-package"
+msgid "value 2"
+msgstr "wartość 2"
+
+msgctxt "eu07-package"
+msgid "of memcompare(ex): the second value; none for *"
+msgstr "dla memcompare(ex): druga wartość; bez wartości: dowolna (*)"
+
+msgctxt "eu07-package"
+msgid "value 2 operator"
+msgstr "operator wartości 2"
+
+msgctxt "eu07-package"
+msgid "of memcompareex: the operator of the second value"
+msgstr "dla memcompareex: jak porównać drugą wartość"
+
+msgctxt "eu07-package"
+msgid "conditions"
+msgstr "warunki"
+
+msgctxt "eu07-package"
+msgid "the tests after the word condition; none without the word"
+msgstr "warunki wykonania eventu (po słowie condition); bez nich wykonuje się zawsze"
+
+msgctxt "eu07-package"
+msgid "the name of the event"
+msgstr "nazwa eventu"
+
+msgctxt "eu07-package"
+msgid "delay"
+msgstr "opóźnienie"
+
+msgctxt "eu07-package"
+msgid "the delay from the event's launch to its run"
+msgstr "ile czasu mija od wywołania eventu do jego wykonania"
+
+msgctxt "eu07-package"
+msgid "s"
+msgstr "s"
+
+msgctxt "eu07-package"
+msgid "targets"
+msgstr "cele"
+
+msgctxt "eu07-package"
+msgid "what the event acts on; none for an empty list"
+msgstr "na co działa event; można zostawić puste (none)"
+
+msgctxt "eu07-package"
+msgid "the text written into the cells; none for *"
+msgstr "tekst wpisywany do komórek; bez wartości: bez zmian (*)"
+
+msgctxt "eu07-package"
+msgid "the first value; none for *"
+msgstr "pierwsza wartość; bez wartości: bez zmian (*)"
+
+msgctxt "eu07-package"
+msgid "the second value; none for *"
+msgstr "druga wartość; bez wartości: bez zmian (*)"
+
+msgctxt "eu07-package"
+msgid "source"
+msgstr "źródło"
+
+msgctxt "eu07-package"
+msgid "the cell the values are copied from"
+msgstr "komórka, z której kopiuje się wartości"
+
+msgctxt "eu07-package"
+msgid "mask"
+msgstr "co kopiować"
+
+msgctxt "eu07-package"
+msgid "which of the text and the values are copied: 1 the text, 2 the first, 4 the second"
+msgstr "suma: 1 tekst, 2 pierwsza wartość, 4 druga wartość"
+
+msgctxt "eu07-package"
+msgid "x"
+msgstr "x"
+
+msgctxt "eu07-package"
+msgid "y"
+msgstr "y"
+
+msgctxt "eu07-package"
+msgid "z"
+msgstr "z"
+
+msgctxt "eu07-package"
+msgid "m"
+msgstr "m"
+
+msgctxt "eu07-package"
+msgid "where the command is sent from"
+msgstr "skąd wysyłane jest polecenie"
+
+msgctxt "eu07-package"
+msgid "command"
+msgstr "polecenie"
+
+msgctxt "eu07-package"
+msgid "the command, as written"
+msgstr "polecenie dla pojazdu, na przykład SetVelocity"
+
+msgctxt "eu07-package"
+msgid "the first value; none for none"
+msgstr "pierwsza wartość; można nie podawać (none)"
+
+msgctxt "eu07-package"
+msgid "the second value; none for none"
+msgstr "druga wartość; można nie podawać (none)"
+
+msgctxt "eu07-package"
+msgid "which of the text and the values are written"
+msgstr "suma: 1 tekst, 2 pierwsza wartość, 4 druga wartość"
+
+msgctxt "eu07-package"
+msgid "an event set off"
+msgstr "wywoływany event"
+
+msgctxt "eu07-package"
+msgid "otherwise"
+msgstr "w przeciwnym razie (else)"
+
+msgctxt "eu07-package"
+msgid "set off when the conditions fail (after else)"
+msgstr "wywoływany, gdy warunki nie są spełnione (po słowie else)"
+
+msgctxt "eu07-package"
+msgid "events"
+msgstr "eventy"
+
+msgctxt "eu07-package"
+msgid "the events set off, in their order"
+msgstr "wywoływane eventy, w tej kolejności"
+
+msgctxt "eu07-package"
+msgid "state"
+msgstr "położenie"
+
+msgctxt "eu07-package"
+msgid "the position the switch is set to"
+msgstr "położenie, w które przekłada się zwrotnica"
+
+msgctxt "eu07-package"
+msgid "rate"
+msgstr "szybkość przekładania"
+
+msgctxt "eu07-package"
+msgid "how fast the blades move"
+msgstr "jak szybko przesuwają się iglice"
+
+msgctxt "eu07-package"
+msgid "move delay"
+msgstr "opóźnienie ruchu"
+
+msgctxt "eu07-package"
+msgid "the delay ahead of the move; only with a rate"
+msgstr "ile czekać przed ruchem; tylko z podaną szybkością"
+
+msgctxt "eu07-package"
+msgid "velocity"
+msgstr "prędkość"
+
+msgctxt "eu07-package"
+msgid "the speed limit set"
+msgstr "ustawiana prędkość dozwolona"
+
+msgctxt "eu07-package"
+msgid "km/h"
+msgstr "km/h"
+
+msgctxt "eu07-package"
+msgid "amplitude"
+msgstr "wielkość wyboczenia"
+
+msgctxt "eu07-package"
+msgid "how far the track buckles"
+msgstr "o ile tor się wybocza"
+
+msgctxt "eu07-package"
+msgid "mm"
+msgstr "mm"
+
+msgctxt "eu07-package"
+msgid "length"
+msgstr "długość"
+
+msgctxt "eu07-package"
+msgid "the length of the buckle"
+msgstr "długość wyboczenia"
+
+msgctxt "eu07-package"
+msgid "centre"
+msgstr "środek"
+
+msgctxt "eu07-package"
+msgid "where its middle is; only with a length"
+msgstr "gdzie jest środek wyboczenia; tylko z podaną długością"
+
+msgctxt "eu07-package"
+msgid "side"
+msgstr "strona"
+
+msgctxt "eu07-package"
+msgid "the side it buckles to, by its sign; only with a centre"
+msgstr "strona wyboczenia, według znaku liczby; tylko z podanym środkiem"
+
+msgctxt "eu07-package"
+msgid "closed"
+msgstr "zamknięty"
+
+msgctxt "eu07-package"
+msgid "open"
+msgstr "otwarty"
+
+msgctxt "eu07-package"
+msgid "earthed"
+msgstr "uziemiony"
+
+msgctxt "eu07-package"
+msgid "the state the disconnector is set to"
+msgstr "położenie, w które przestawia się odłącznik"
+
+msgctxt "eu07-package"
+msgid "mode"
+msgstr "tryb"
+
+msgctxt "eu07-package"
+msgid "0 stops the sound, 1 plays it, -1 plays it in a loop"
+msgstr "0 zatrzymuje dźwięk, 1 odtwarza raz, -1 odtwarza w kółko"
+
+msgctxt "eu07-package"
+msgid "channel"
+msgstr "kanał radiowy"
+
+msgctxt "eu07-package"
+msgid "the radio channel"
+msgstr "numer kanału radiowego"
+
+msgctxt "eu07-package"
+msgid "skin index"
+msgstr "numer tekstury"
+
+msgctxt "eu07-package"
+msgid "the replaceable skin changed, 1 to 4"
+msgstr "która wymienna tekstura modelu się zmienia, 1 do 4"
+
+msgctxt "eu07-package"
+msgid "skin"
+msgstr "wymienna tekstura"
+
+msgctxt "eu07-package"
+msgid "the texture put on"
+msgstr "zakładana tekstura"
+
+msgctxt "eu07-package"
+msgid "cell"
+msgstr "komórka"
+
+msgctxt "eu07-package"
+msgid "the cell the texture is read from; none for none"
+msgstr "komórka, z której czytana jest tekstura; można nie podawać (none)"
+
+msgctxt "eu07-package"
+msgid "submodel"
+msgstr "część modelu"
+
+msgctxt "eu07-package"
+msgid "the submodel animated"
+msgstr "animowana część modelu (submodel)"
+
+msgctxt "eu07-package"
+msgid "parameter 1"
+msgstr "parametr 1"
+
+msgctxt "eu07-package"
+msgid "parameter 2"
+msgstr "parametr 2"
+
+msgctxt "eu07-package"
+msgid "parameter 3"
+msgstr "parametr 3"
+
+msgctxt "eu07-package"
+msgid "parameter 4"
+msgstr "parametr 4"
+
+msgctxt "eu07-package"
+msgid "the first of the four values of the animation"
+msgstr "pierwsza z czterech wartości animacji"
+
+msgctxt "eu07-package"
+msgid "the second value"
+msgstr "druga wartość"
+
+msgctxt "eu07-package"
+msgid "the third value"
+msgstr "trzecia wartość"
+
+msgctxt "eu07-package"
+msgid "the fourth value"
+msgstr "czwarta wartość"
+
+msgctxt "eu07-package"
+msgid "the clip or the channel, as written"
+msgstr "nazwa klipu albo kanału"
+
+msgctxt "eu07-package"
+msgid "the pace of the clip, or the value of the channel"
+msgstr "tempo klipu albo wartość kanału"
+
+msgctxt "eu07-package"
+msgid "file"
+msgstr "plik"
+
+msgctxt "eu07-package"
+msgid "the animation file (.vmd), in the folder of the models"
+msgstr "plik animacji (.vmd) z folderu modeli"
+
+msgctxt "eu07-package"
+msgid "states"
+msgstr "stany świateł"
+
+msgctxt "eu07-package"
+msgid "the state of each light, up to 8"
+msgstr "stan każdego światła po kolei, najwyżej 8"
+
+msgctxt "eu07-package"
+msgid "voltage"
+msgstr "napięcie"
+
+msgctxt "eu07-package"
+msgid "the voltage set"
+msgstr "ustawiane napięcie"
+
+msgctxt "eu07-package"
+msgid "V"
+msgstr "V"
+
+msgctxt "eu07-package"
+msgid "visible"
+msgstr "widoczny"
+
+msgctxt "eu07-package"
+msgid "whether the targets are shown"
+msgstr "czy cele mają być widoczne"
+
+msgctxt "eu07-package"
+msgid "friction"
+msgstr "przyczepność"
+
+msgctxt "eu07-package"
+msgid "the friction set"
+msgstr "ustawiana przyczepność"
+
+msgctxt "eu07-package"
+msgid "words"
+msgstr "treść"
+
+msgctxt "eu07-package"
+msgid "the words of the message"
+msgstr "słowa komunikatu"
+
+msgctxt "eu07-package"
+msgid "range max"
+msgstr "widoczny do"
+
+msgctxt "eu07-package"
+msgid "range min"
+msgstr "widoczny od"
+
+msgctxt "eu07-package"
+msgid "the range the cell is seen from at most"
+msgstr "największa odległość, z której komórka jest widoczna; -1: bez ograniczenia"
+
+msgctxt "eu07-package"
+msgid "the range the cell is seen from at least"
+msgstr "najmniejsza odległość, z której komórka jest widoczna"
+
+msgctxt "eu07-package"
+msgid "the name of the cell"
+msgstr "nazwa komórki"
+
+msgctxt "eu07-package"
+msgid "where the cell is"
+msgstr "położenie komórki"
+
+msgctxt "eu07-package"
+msgid "the text it holds at the start"
+msgstr "tekst w komórce na początku"
+
+msgctxt "eu07-package"
+msgid "the first value it holds at the start"
+msgstr "pierwsza wartość na początku"
+
+msgctxt "eu07-package"
+msgid "the second value it holds at the start"
+msgstr "druga wartość na początku"
+
+msgctxt "eu07-package"
+msgid "the track whose vehicles get its command; none for none"
+msgstr "tor, na którym pojazdy dostają polecenie z komórki; można nie podawać (none)"
+
+msgctxt "eu07-package"
+msgid "the distance it is seen from at most; -1 for any"
+msgstr "największa odległość, z której obiekt jest widoczny; -1: bez ograniczenia"
+
+msgctxt "eu07-package"
+msgid "the distance it is seen from at least"
+msgstr "najmniejsza odległość, z której obiekt jest widoczny"
+
+msgctxt "eu07-package"
+msgid "normal"
+msgstr "zwykły"
+
+msgctxt "eu07-package"
+msgid "switch"
+msgstr "zwrotnica"
+
+msgctxt "eu07-package"
+msgid "turn"
+msgstr "obrotnica"
+
+msgctxt "eu07-package"
+msgid "table"
+msgstr "obrotnica"
+
+msgctxt "eu07-package"
+msgid "road"
+msgstr "droga"
+
+msgctxt "eu07-package"
+msgid "cross"
+msgstr "skrzyżowanie"
+
+msgctxt "eu07-package"
+msgid "river"
+msgstr "rzeka"
+
+msgctxt "eu07-package"
+msgid "tributary"
+msgstr "dopływ"
+
+msgctxt "eu07-package"
+msgid "flat"
+msgstr "teren płaski"
+
+msgctxt "eu07-package"
+msgid "mountains"
+msgstr "góry"
+
+msgctxt "eu07-package"
+msgid "mountain"
+msgstr "góry"
+
+msgctxt "eu07-package"
+msgid "canyon"
+msgstr "wąwóz"
+
+msgctxt "eu07-package"
+msgid "tunnel"
+msgstr "tunel"
+
+msgctxt "eu07-package"
+msgid "bridge"
+msgstr "most"
+
+msgctxt "eu07-package"
+msgid "bank"
+msgstr "nasyp"
+
+msgctxt "eu07-package"
+msgid "start x"
+msgstr "początek x"
+
+msgctxt "eu07-package"
+msgid "start y"
+msgstr "początek y (wysokość)"
+
+msgctxt "eu07-package"
+msgid "start z"
+msgstr "początek z"
+
+msgctxt "eu07-package"
+msgid "the start of the path"
+msgstr "początek toru"
+
+msgctxt "eu07-package"
+msgid "the start of the path, its height"
+msgstr "wysokość początku toru"
+
+msgctxt "eu07-package"
+msgid "roll at start"
+msgstr "przechyłka na początku"
+
+msgctxt "eu07-package"
+msgid "the cant at the start"
+msgstr "przechyłka na początku toru"
+
+msgctxt "eu07-package"
+msgid "deg"
+msgstr "°"
+
+msgctxt "eu07-package"
+msgid "control 1 x"
+msgstr "wektor 1 x"
+
+msgctxt "eu07-package"
+msgid "control 1 y"
+msgstr "wektor 1 y"
+
+msgctxt "eu07-package"
+msgid "control 1 z"
+msgstr "wektor 1 z"
+
+msgctxt "eu07-package"
+msgid "the control vector at the start, from the start; both vectors zero for a straight"
+msgstr "wektor kontrolny łuku, liczony od początku toru; dla prostej oba wektory są zerowe"
+
+msgctxt "eu07-package"
+msgid "the control vector at the start"
+msgstr "wektor kontrolny przy początku toru"
+
+msgctxt "eu07-package"
+msgid "control 2 x"
+msgstr "wektor 2 x"
+
+msgctxt "eu07-package"
+msgid "control 2 y"
+msgstr "wektor 2 y"
+
+msgctxt "eu07-package"
+msgid "control 2 z"
+msgstr "wektor 2 z"
+
+msgctxt "eu07-package"
+msgid "the control vector at the end, from the end"
+msgstr "wektor kontrolny łuku, liczony od końca toru"
+
+msgctxt "eu07-package"
+msgid "the control vector at the end"
+msgstr "wektor kontrolny przy końcu toru"
+
+msgctxt "eu07-package"
+msgid "end x"
+msgstr "koniec x"
+
+msgctxt "eu07-package"
+msgid "end y"
+msgstr "koniec y (wysokość)"
+
+msgctxt "eu07-package"
+msgid "end z"
+msgstr "koniec z"
+
+msgctxt "eu07-package"
+msgid "the end of the path"
+msgstr "koniec toru"
+
+msgctxt "eu07-package"
+msgid "the end of the path, its height"
+msgstr "wysokość końca toru"
+
+msgctxt "eu07-package"
+msgid "roll at end"
+msgstr "przechyłka na końcu"
+
+msgctxt "eu07-package"
+msgid "the cant at the end"
+msgstr "przechyłka na końcu toru"
+
+msgctxt "eu07-package"
+msgid "radius"
+msgstr "promień"
+
+msgctxt "eu07-package"
+msgid "the radius of a curve, which sets how finely it is divided; 0 for a straight"
+msgstr "promień łuku, od którego zależy, na ile odcinków jest dzielony; 0 dla prostej"
+
+msgctxt "eu07-package"
+msgid "path"
+msgstr "przebieg"
+
+msgctxt "eu07-package"
+msgid "the path vehicles run along: of a switch the straight one, of a crossing the first road"
+msgstr "którędy jadą pojazdy: w zwrotnicy na wprost, na skrzyżowaniu pierwsza droga"
+
+msgctxt "eu07-package"
+msgid "path 2"
+msgstr "przebieg 2"
+
+msgctxt "eu07-package"
+msgid "of a switch the diverging path, of a crossing the second road, of a tributary the path kept to be written back"
+msgstr "w zwrotnicy kierunek zwrotny, na skrzyżowaniu druga droga; w dopływie zachowany bez zmian"
+
+msgctxt "eu07-package"
+msgid "rail material"
+msgstr "tekstura szyn"
+
+msgctxt "eu07-package"
+msgid "the material of the rails, of a road its surface; none for none"
+msgstr "tekstura szyn, a drogi jej nawierzchni; none: bez tekstury"
+
+msgctxt "eu07-package"
+msgid "texture length"
+msgstr "długość tekstury"
+
+msgctxt "eu07-package"
+msgid "how long a stretch the texture covers"
+msgstr "jak długi odcinek pokrywa tekstura"
+
+msgctxt "eu07-package"
+msgid "bed material"
+msgstr "tekstura podsypki"
+
+msgctxt "eu07-package"
+msgid "the material of the bed (the ballast, the sides of a road); none for none"
+msgstr "tekstura podsypki albo pobocza drogi; none: bez tekstury"
+
+msgctxt "eu07-package"
+msgid "bed height"
+msgstr "wysokość podsypki"
+
+msgctxt "eu07-package"
+msgid "the height of the bed below the path"
+msgstr "wysokość podsypki pod torem"
+
+msgctxt "eu07-package"
+msgid "bed width"
+msgstr "szerokość podsypki"
+
+msgctxt "eu07-package"
+msgid "the width of the side of the bed"
+msgstr "szerokość boku podsypki"
+
+msgctxt "eu07-package"
+msgid "bed slope"
+msgstr "szerokość skarpy"
+
+msgctxt "eu07-package"
+msgid "the width of the slope of the bed"
+msgstr "szerokość skarpy podsypki"
+
+msgctxt "eu07-package"
+msgid "the look of a visible track (vis); none for an invisible one (unvis)"
+msgstr "wygląd widocznego toru (vis); bez niego tor jest niewidoczny (unvis)"
+
+msgctxt "eu07-package"
+msgid "attribute"
+msgstr "atrybut"
+
+msgctxt "eu07-package"
+msgid "what the attribute is"
+msgstr "co ustawia atrybut"
+
+msgctxt "eu07-package"
+msgid "event0"
+msgstr "event przy każdym przejeździe"
+
+msgctxt "eu07-package"
+msgid "event1"
+msgstr "event przy jeździe do końca 1"
+
+msgctxt "eu07-package"
+msgid "event2"
+msgstr "event przy jeździe do końca 2"
+
+msgctxt "eu07-package"
+msgid "eventall0"
+msgstr "event dla każdego pojazdu"
+
+msgctxt "eu07-package"
+msgid "eventall1"
+msgstr "event dla pojazdów do końca 1"
+
+msgctxt "eu07-package"
+msgid "eventall2"
+msgstr "event dla pojazdów do końca 2"
+
+msgctxt "eu07-package"
+msgid "velocitystraight"
+msgstr "prędkość na wprost"
+
+msgctxt "eu07-package"
+msgid "isolated"
+msgstr "obwód torowy"
+
+msgctxt "eu07-package"
+msgid "angle1"
+msgstr "kąt na początku"
+
+msgctxt "eu07-package"
+msgid "angle2"
+msgstr "kąt na końcu"
+
+msgctxt "eu07-package"
+msgid "fouling1"
+msgstr "ukres 1"
+
+msgctxt "eu07-package"
+msgid "fouling2"
+msgstr "ukres 2"
+
+msgctxt "eu07-package"
+msgid "overhead"
+msgstr "sieć trakcyjna"
+
+msgctxt "eu07-package"
+msgid "vradius"
+msgstr "promień pionowy"
+
+msgctxt "eu07-package"
+msgid "trackbed"
+msgstr "podsypka zwrotnicy"
+
+msgctxt "eu07-package"
+msgid "railprofile"
+msgstr "profil szyny"
+
+msgctxt "eu07-package"
+msgid "frogs"
+msgstr "krzyżownice"
+
+msgctxt "eu07-package"
+msgid "movablenose"
+msgstr "ruchomy dziób krzyżownicy"
+
+msgctxt "eu07-package"
+msgid "blades"
+msgstr "iglice"
+
+msgctxt "eu07-package"
+msgid "timbermodel"
+msgstr "model podrozjazdnic"
+
+msgctxt "eu07-package"
+msgid "blendrails"
+msgstr "przejście tekstury szyn"
+
+msgctxt "eu07-package"
+msgid "blendballast"
+msgstr "przejście tekstury podsypki"
+
+msgctxt "eu07-package"
+msgid "blend"
+msgstr "przejście tekstur"
+
+msgctxt "eu07-package"
+msgid "uneven"
+msgstr "nierówności"
+
+msgctxt "eu07-package"
+msgid "buckle"
+msgstr "wyboczenie"
+
+msgctxt "eu07-package"
+msgid "cwr"
+msgstr "tor bezstykowy"
+
+msgctxt "eu07-package"
+msgid "bufferstop1"
+msgstr "kozioł oporowy na początku"
+
+msgctxt "eu07-package"
+msgid "bufferstop2"
+msgstr "kozioł oporowy na końcu"
+
+msgctxt "eu07-package"
+msgid "sleepermodel"
+msgstr "model podkładów"
+
+msgctxt "eu07-package"
+msgid "pieces1"
+msgstr "części przebiegu 1"
+
+msgctxt "eu07-package"
+msgid "pieces2"
+msgstr "części przebiegu 2"
+
+msgctxt "eu07-package"
+msgid "of event0, event1, event2 (run by a vehicle passing the track: any, going towards its end 1, its end 2) and eventall0, 1, 2 (by every vehicle)"
+msgstr "dla event0, 1, 2 (gdy pojazd przejeżdża po torze: w dowolną stronę, do końca 1, do końca 2) i eventall0, 1, 2 (dla każdego pojazdu)"
+
+msgctxt "eu07-package"
+msgid "circuit"
+msgstr "obwód"
+
+msgctxt "eu07-package"
+msgid "of isolated: the isolated circuit the track is part of"
+msgstr "dla isolated: obwód torowy, do którego należy tor"
+
+msgctxt "eu07-package"
+msgid "of friction: the memory cell holding the changes of the friction"
+msgstr "dla friction: komórka pamięci ze zmianami przyczepności"
+
+msgctxt "eu07-package"
+msgid "profile"
+msgstr "profil"
+
+msgctxt "eu07-package"
+msgid "of railprofile: the profile of the rails (models/tory/railprofile_<name>)"
+msgstr "dla railprofile: profil szyn (models/tory/railprofile_<nazwa>)"
+
+msgctxt "eu07-package"
+msgid "word"
+msgstr "wartość tekstowa"
+
+msgctxt "eu07-package"
+msgid "of fouling1, fouling2: the model; trackbed: the texture of the bed of a switch; uneven, buckle, cwr, bufferstop1, bufferstop2: their values"
+msgstr "dla fouling1 i fouling2: model; trackbed: tekstura podsypki zwrotnicy; uneven, buckle, cwr, bufferstop1 i bufferstop2: ich wartości"
+
+msgctxt "eu07-package"
+msgid "of timbermodel and sleepermodel: the model"
+msgstr "dla timbermodel i sleepermodel: model"
+
+msgctxt "eu07-package"
+msgid "of timbermodel and sleepermodel: the skin; none for the textures of the model"
+msgstr "dla timbermodel i sleepermodel: tekstura; none: tekstury modelu"
+
+msgctxt "eu07-package"
+msgid "end"
+msgstr "koniec"
+
+msgctxt "eu07-package"
+msgid "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch)"
+msgstr "dla blendrails, blendballast i blend: koniec toru: 1, 2 albo 3 (koniec 4 zwrotnicy)"
+
+msgctxt "eu07-package"
+msgid "of velocity, velocitystraight (km/h), angle1, angle2, overhead, vradius: the value; blades: the heel; blend: the length; sleepermodel: the frequency"
+msgstr "dla velocity i velocitystraight (km/h), angle1, angle2, overhead, vradius: wartość; blades: osada iglicy; blend: długość; sleepermodel: częstotliwość"
+
+msgctxt "eu07-package"
+msgid "of blades: the throw"
+msgstr "dla blades: skok iglicy"
+
+msgctxt "eu07-package"
+msgid "offset x"
+msgstr "przesunięcie x"
+
+msgctxt "eu07-package"
+msgid "offset y"
+msgstr "przesunięcie y"
+
+msgctxt "eu07-package"
+msgid "offset z"
+msgstr "przesunięcie z"
+
+msgctxt "eu07-package"
+msgid "ballast z"
+msgstr "podsypka z"
+
+msgctxt "eu07-package"
+msgid "of sleepermodel: the offset of the sleepers across the track"
+msgstr "dla sleepermodel: przesunięcie podkładów w poprzek toru"
+
+msgctxt "eu07-package"
+msgid "of sleepermodel: the offset along the track"
+msgstr "dla sleepermodel: przesunięcie wzdłuż toru"
+
+msgctxt "eu07-package"
+msgid "of sleepermodel: the offset up"
+msgstr "dla sleepermodel: przesunięcie w górę"
+
+msgctxt "eu07-package"
+msgid "of sleepermodel: the shift of the ballast up"
+msgstr "dla sleepermodel: przesunięcie podsypki w górę"
+
+msgctxt "eu07-package"
+msgid "pieces"
+msgstr "części"
+
+msgctxt "eu07-package"
+msgid "of pieces1, pieces2: the consecutive parts of the path 1 or 2"
+msgstr "dla pieces1 i pieces2: kolejne części przebiegu 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "attributes"
+msgstr "atrybuty"
+
+msgctxt "eu07-package"
+msgid "the attributes after the paths, in their order"
+msgstr "dodatkowe ustawienia toru, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "the name of the track; none for none"
+msgstr "nazwa toru; none: bez nazwy"
+
+msgctxt "eu07-package"
+msgid "the length as written; the game takes the one of the path"
+msgstr "długość wpisana w pliku; gra liczy ją sama z przebiegu"
+
+msgctxt "eu07-package"
+msgid "width"
+msgstr "szerokość"
+
+msgctxt "eu07-package"
+msgid "the gauge of a track, the width of a road"
+msgstr "rozstaw szyn, a dla drogi jej szerokość"
+
+msgctxt "eu07-package"
+msgid "the friction of the wheels on it"
+msgstr "przyczepność kół na tym torze"
+
+msgctxt "eu07-package"
+msgid "sound distance"
+msgstr "odległość styków"
+
+msgctxt "eu07-package"
+msgid "the distance between the joints of the rails; -1 for none"
+msgstr "co ile metrów słychać stuk na stykach szyn; -1: bez stuku"
+
+msgctxt "eu07-package"
+msgid "quality"
+msgstr "jakość"
+
+msgctxt "eu07-package"
+msgid "the quality of the track"
+msgstr "jakość toru"
+
+msgctxt "eu07-package"
+msgid "damage"
+msgstr "uszkodzenia"
+
+msgctxt "eu07-package"
+msgid "the damage flags: 128 derails"
+msgstr "suma uszkodzeń: 128 wykoleja pojazd"
+
+msgctxt "eu07-package"
+msgid "environment"
+msgstr "otoczenie"
+
+msgctxt "eu07-package"
+msgid "what is around the track, for its sounds"
+msgstr "co jest wokół toru, od tego zależą dźwięki"
+
+msgctxt "eu07-package"
+msgid "across"
+msgstr "w poprzek"
+
+msgctxt "eu07-package"
+msgid "up"
+msgstr "w górę"
+
+msgctxt "eu07-package"
+msgid "along"
+msgstr "wzdłuż"
+
+msgctxt "eu07-package"
+msgid "entry"
+msgstr "wpis"
+
+msgctxt "eu07-package"
+msgid "what the entry is"
+msgstr "czego dotyczy wpis"
+
+msgctxt "eu07-package"
+msgid "parallel"
+msgstr "sieć równoległa"
+
+msgctxt "eu07-package"
+msgid "rope2"
+msgstr "druga lina nośna"
+
+msgctxt "eu07-package"
+msgid "tension"
+msgstr "naciąg"
+
+msgctxt "eu07-package"
+msgid "spread"
+msgstr "rozsunięcie"
+
+msgctxt "eu07-package"
+msgid "pull"
+msgstr "naprężanie"
+
+msgctxt "eu07-package"
+msgid "noy"
+msgstr "bez zawieszenia Y"
+
+msgctxt "eu07-package"
+msgid "gap"
+msgstr "przerwa"
+
+msgctxt "eu07-package"
+msgid "span"
+msgstr "przęsło"
+
+msgctxt "eu07-package"
+msgid "of parallel: the span a pantograph may pass onto"
+msgstr "dla parallel: przęsło, na które może przejść pantograf"
+
+msgctxt "eu07-package"
+msgid "symbol"
+msgstr "symbol"
+
+msgctxt "eu07-package"
+msgid "of type: the symbol of the type of the catenary, as YwsC120-2C"
+msgstr "dla type: symbol typu sieci, na przykład YwsC120-2C"
+
+msgctxt "eu07-package"
+msgid "start"
+msgstr "początek"
+
+msgctxt "eu07-package"
+msgid "of rope2, spread, noy: the end of the span; noy without it where it isn't written"
+msgstr "dla rope2, spread i noy: koniec przęsła; w noy można nie podawać"
+
+msgctxt "eu07-package"
+msgid "wire"
+msgstr "przewód"
+
+msgctxt "eu07-package"
+msgid "contact"
+msgstr "przewód jezdny"
+
+msgctxt "eu07-package"
+msgid "messenger"
+msgstr "lina nośna"
+
+msgctxt "eu07-package"
+msgid "of gap: the contact wires or the messenger"
+msgstr "dla gap: przewody jezdne albo lina nośna"
+
+msgctxt "eu07-package"
+msgid "of tension: of the messenger (daN); spread: the spread (m); pull: from; gap: from (m)"
+msgstr "dla tension: naciąg liny nośnej (daN); spread: rozsunięcie (m); pull: od; gap: od (m)"
+
+msgctxt "eu07-package"
+msgid "of tension: of the contact wires (daN); pull: the whole; gap: to (m)"
+msgstr "dla tension: naciąg przewodów jezdnych (daN); pull: całość; gap: do (m)"
+
+msgctxt "eu07-package"
+msgid "of rope2: the end of the second messenger"
+msgstr "dla rope2: koniec drugiej liny nośnej"
+
+msgctxt "eu07-package"
+msgid "the name of the span; none for none"
+msgstr "nazwa przęsła; none: bez nazwy"
+
+msgctxt "eu07-package"
+msgid "power supply"
+msgstr "zasilanie"
+
+msgctxt "eu07-package"
+msgid "the power source feeding the span"
+msgstr "zasilacz, z którego przęsło bierze prąd"
+
+msgctxt "eu07-package"
+msgid "the nominal voltage"
+msgstr "napięcie znamionowe"
+
+msgctxt "eu07-package"
+msgid "current"
+msgstr "prąd"
+
+msgctxt "eu07-package"
+msgid "the largest current"
+msgstr "największy prąd"
+
+msgctxt "eu07-package"
+msgid "A"
+msgstr "A"
+
+msgctxt "eu07-package"
+msgid "resistivity"
+msgstr "opór"
+
+msgctxt "eu07-package"
+msgid "the resistance of the wires; 0.01 for the usual 0.075"
+msgstr "opór przewodów; 0.01 oznacza typowe 0.075"
+
+msgctxt "eu07-package"
+msgid "ohm/km"
+msgstr "Ω/km"
+
+msgctxt "eu07-package"
+msgid "material"
+msgstr "materiał"
+
+msgctxt "eu07-package"
+msgid "the material of the wires: none, al (aluminium), any other copper"
+msgstr "materiał przewodów: none (brak), al (aluminium), każdy inny to miedź"
+
+msgctxt "eu07-package"
+msgid "wire thickness"
+msgstr "grubość przewodów"
+
+msgctxt "eu07-package"
+msgid "the thickness of the wires as drawn"
+msgstr "grubość przewodów na ekranie"
+
+msgctxt "eu07-package"
+msgid "the damage flags: 1 tarnished, 2 passing, 4 black, 128 broken"
+msgstr "suma: 1 zaśniedziałe, 2 przejściowe, 4 czarne, 128 zerwane"
+
+msgctxt "eu07-package"
+msgid "contact start"
+msgstr "przewód jezdny: początek"
+
+msgctxt "eu07-package"
+msgid "the start of the contact wire"
+msgstr "początek przewodu jezdnego"
+
+msgctxt "eu07-package"
+msgid "contact end"
+msgstr "przewód jezdny: koniec"
+
+msgctxt "eu07-package"
+msgid "the end of the contact wire"
+msgstr "koniec przewodu jezdnego"
+
+msgctxt "eu07-package"
+msgid "messenger start"
+msgstr "lina nośna: początek"
+
+msgctxt "eu07-package"
+msgid "the start of the messenger"
+msgstr "początek liny nośnej"
+
+msgctxt "eu07-package"
+msgid "messenger end"
+msgstr "lina nośna: koniec"
+
+msgctxt "eu07-package"
+msgid "the end of the messenger"
+msgstr "koniec liny nośnej"
+
+msgctxt "eu07-package"
+msgid "min height"
+msgstr "zwis liny"
+
+msgctxt "eu07-package"
+msgid "how far the messenger hangs down in the middle, less the difference of the heights"
+msgstr "o ile lina nośna zwisa w środku przęsła, bez różnicy wysokości końców"
+
+msgctxt "eu07-package"
+msgid "segment length"
+msgstr "odstęp wieszaków"
+
+msgctxt "eu07-package"
+msgid "the length of the parts the wires are drawn in, by the droppers; 0 for none"
+msgstr "co ile metrów są wieszaki; 0: bez wieszaków"
+
+msgctxt "eu07-package"
+msgid "wires"
+msgstr "liczba przewodów"
+
+msgctxt "eu07-package"
+msgid "the number of the wires: 1 to 4"
+msgstr "liczba przewodów: od 1 do 4"
+
+msgctxt "eu07-package"
+msgid "wire offset"
+msgstr "odsunięcie przewodu"
+
+msgctxt "eu07-package"
+msgid "the offset of the second contact wire"
+msgstr "odsunięcie drugiego przewodu jezdnego"
+
+msgctxt "eu07-package"
+msgid "whether the span is drawn (vis)"
+msgstr "czy przęsło jest widoczne (vis)"
+
+msgctxt "eu07-package"
+msgid "entries"
+msgstr "wpisy"
+
+msgctxt "eu07-package"
+msgid "the entries after vis, in their order"
+msgstr "dodatkowe ustawienia po vis, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "recuperation"
+msgstr "rekuperacja"
+
+msgctxt "eu07-package"
+msgid "section"
+msgstr "izolator sekcyjny"
+
+msgctxt "eu07-package"
+msgid "the name of the power source, which the spans name"
+msgstr "nazwa zasilacza, którą podaje się w przęsłach"
+
+msgctxt "eu07-package"
+msgid "where the source is"
+msgstr "położenie zasilacza"
+
+msgctxt "eu07-package"
+msgid "frequency"
+msgstr "częstotliwość"
+
+msgctxt "eu07-package"
+msgid "the frequency of the voltage; 0 for direct current"
+msgstr "częstotliwość napięcia; 0 dla prądu stałego"
+
+msgctxt "eu07-package"
+msgid "Hz"
+msgstr "Hz"
+
+msgctxt "eu07-package"
+msgid "internal resistance"
+msgstr "opór wewnętrzny"
+
+msgctxt "eu07-package"
+msgid "the internal resistance; under 0.1 taken as 0.2"
+msgstr "opór wewnętrzny; mniejszy niż 0.1 gra traktuje jako 0.2"
+
+msgctxt "eu07-package"
+msgid "ohm"
+msgstr "Ω"
+
+msgctxt "eu07-package"
+msgid "max current"
+msgstr "największy prąd"
+
+msgctxt "eu07-package"
+msgid "the current which sets off the fuse"
+msgstr "prąd, przy którym działa zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "fast fuse time"
+msgstr "czas szybkiego zabezpieczenia"
+
+msgctxt "eu07-package"
+msgid "how long the fast fuse stays off"
+msgstr "na ile wyłącza szybkie zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "fast fuse repetitions"
+msgstr "powtórzenia szybkiego"
+
+msgctxt "eu07-package"
+msgid "how many times the fast fuse goes off before the slow one does"
+msgstr "ile razy zadziała szybkie zabezpieczenie, zanim zadziała wolne"
+
+msgctxt "eu07-package"
+msgid "slow fuse time"
+msgstr "czas wolnego zabezpieczenia"
+
+msgctxt "eu07-package"
+msgid "how long the slow fuse stays off"
+msgstr "na ile wyłącza wolne zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "recuperation: it takes the energy of braking back; section: a section insulator, not a source; none for a plain source"
+msgstr "recuperation: przyjmuje energię z hamowania; section: izolator sekcyjny, nie zasilacz; bez trybu: zwykły zasilacz"
+
+msgctxt "eu07-package"
+msgid "across the rail, from its inner edge outwards"
+msgstr "w poprzek szyny, od wewnętrznej krawędzi na zewnątrz"
+
+msgctxt "eu07-package"
+msgid "up, from the top of the head; the foot is below it"
+msgstr "w górę od wierzchu główki; stopka jest poniżej"
+
+msgctxt "eu07-package"
+msgid "normal x"
+msgstr "norm. x"
+
+msgctxt "eu07-package"
+msgid "normal y"
+msgstr "norm. y"
+
+msgctxt "eu07-package"
+msgid "the normal of the outline there, across"
+msgstr "kierunek powierzchni w tym miejscu, w poprzek"
+
+msgctxt "eu07-package"
+msgid "the normal of the outline there, up"
+msgstr "kierunek powierzchni w tym miejscu, w górę"
+
+msgctxt "eu07-package"
+msgid "u"
+msgstr "u"
+
+msgctxt "eu07-package"
+msgid "the coordinate of the texture along the outline, 0 to 1"
+msgstr "położenie na teksturze wzdłuż obrysu, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "points"
+msgstr "punkty"
+
+msgctxt "eu07-package"
+msgid "the outline of the rail, then the one of the blade of a switch, as many points as the rail has"
+msgstr "obrys szyny, a potem iglicy zwrotnicy, z taką samą liczbą punktów"
+
+msgctxt "eu07-package"
+msgid "position"
+msgstr "położenie"
+
+msgctxt "eu07-package"
+msgid "control 1"
+msgstr "wektor 1"
+
+msgctxt "eu07-package"
+msgid "control 2"
+msgstr "wektor 2"
+
+msgctxt "eu07-package"
+msgid "offset"
+msgstr "przesunięcie"
+
+msgctxt "eu07-package"
+msgid "Path"
+msgstr "Geometria"
+
+msgctxt "eu07-package"
+msgid "Path 2"
+msgstr "Geometria drugiego kierunku"
+
+msgctxt "eu07-package"
+msgid "Visible"
+msgstr "Wygląd toru"
+
+msgctxt "eu07-package"
+msgid "Attributes"
+msgstr "Eventy, prędkość, obwód torowy i inne"
+
+msgctxt "eu07-package"
+msgid "otherwise at the end"
+msgstr "else na końcu"
+
+msgctxt "eu07-package"
+msgid "config"
+msgstr "ustawienia"
+
+msgctxt "eu07-package"
+msgid "key"
+msgstr "ustawienie"
+
+msgctxt "eu07-package"
+msgid "the setting, as eu07.ini names it"
+msgstr "nazwa ustawienia, taka jak w eu07.ini"
+
+msgctxt "eu07-package"
+msgid "values"
+msgstr "wartości"
+
+msgctxt "eu07-package"
+msgid "its values, as written"
+msgstr "jego wartości"
+
+msgctxt "eu07-package"
+msgid "settings"
+msgstr "ustawienia"
+
+msgctxt "eu07-package"
+msgid "the settings, in their order"
+msgstr "ustawienia, w kolejności wpisu"
+
+msgctxt "eu07-package"
+msgid "atmo"
+msgstr "pogoda"
+
+msgctxt "eu07-package"
+msgid "red"
+msgstr "czerwony"
+
+msgctxt "eu07-package"
+msgid "green"
+msgstr "zielony"
+
+msgctxt "eu07-package"
+msgid "blue"
+msgstr "niebieski"
+
+msgctxt "eu07-package"
+msgid "the colour of the atmosphere, no longer used: red, 0 to 1"
+msgstr "kolor atmosfery, już nieużywany: czerwony, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "the colour of the atmosphere, no longer used: green, 0 to 1"
+msgstr "kolor atmosfery, już nieużywany: zielony, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "the colour of the atmosphere, no longer used: blue, 0 to 1"
+msgstr "kolor atmosfery, już nieużywany: niebieski, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "fog start"
+msgstr "początek mgły"
+
+msgctxt "eu07-package"
+msgid "the range of the fog, drawn between this and the end"
+msgstr "gdzie zaczyna się mgła"
+
+msgctxt "eu07-package"
+msgid "fog end"
+msgstr "koniec mgły"
+
+msgctxt "eu07-package"
+msgid "the range of the fog, drawn between the start and this"
+msgstr "gdzie mgła zasłania wszystko"
+
+msgctxt "eu07-package"
+msgid "fog red"
+msgstr "mgła: czerwony"
+
+msgctxt "eu07-package"
+msgid "fog green"
+msgstr "mgła: zielony"
+
+msgctxt "eu07-package"
+msgid "fog blue"
+msgstr "mgła: niebieski"
+
+msgctxt "eu07-package"
+msgid "the colour of the fog, no longer used: red, 0 to 1"
+msgstr "kolor mgły, już nieużywany: czerwony, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "the colour of the fog, no longer used: green, 0 to 1"
+msgstr "kolor mgły, już nieużywany: zielony, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "the colour of the fog, no longer used: blue, 0 to 1"
+msgstr "kolor mgły, już nieużywany: niebieski, od 0 do 1"
+
+msgctxt "eu07-package"
+msgid "overcast"
+msgstr "zachmurzenie"
+
+msgctxt "eu07-package"
+msgid "time"
+msgstr "czas"
+
+msgctxt "eu07-package"
+msgid "hour"
+msgstr "godzina"
+
+msgctxt "eu07-package"
+msgid "the hour of the start, 0 to 23"
+msgstr "godzina rozpoczęcia, od 0 do 23"
+
+msgctxt "eu07-package"
+msgid "h"
+msgstr "h"
+
+msgctxt "eu07-package"
+msgid "minute"
+msgstr "minuta"
+
+msgctxt "eu07-package"
+msgid "the minute of the start, 0 to 59"
+msgstr "minuta rozpoczęcia, od 0 do 59"
+
+msgctxt "eu07-package"
+msgid "min"
+msgstr "min"
+
+msgctxt "eu07-package"
+msgid "old"
+msgstr "dawne wartości"
+
+msgctxt "eu07-package"
+msgid "the sunrise and the sunset of old, no longer used"
+msgstr "dawny wschód i zachód słońca, już nieużywane"
+
+msgctxt "eu07-package"
+msgid "sky"
+msgstr "niebo"
+
+msgctxt "eu07-package"
+msgid "the model of the sky, in the folder of the models"
+msgstr "model nieba, w folderze modeli"
+
+msgctxt "eu07-package"
+msgid "FirstInit"
+msgstr "FirstInit"
+
+msgctxt "eu07-package"
+msgid "endtrainset"
+msgstr "koniec składu"
+
+msgctxt "eu07-package"
+msgid "lua"
+msgstr "skrypt Lua"
+
+msgctxt "eu07-package"
+msgid "the script, relative to the folder of the sceneries"
+msgstr "skrypt, ścieżka od folderu scenerii"
+
+msgctxt "eu07-package"
+msgid "camera"
+msgstr "kamera"
+
+msgctxt "eu07-package"
+msgid "where the camera is"
+msgstr "położenie kamery"
+
+msgctxt "eu07-package"
+msgid "pitch"
+msgstr "pochylenie"
+
+msgctxt "eu07-package"
+msgid "the turn of the camera about the axis x"
+msgstr "obrót kamery wokół osi x"
+
+msgctxt "eu07-package"
+msgid "heading"
+msgstr "kierunek"
+
+msgctxt "eu07-package"
+msgid "the turn of the camera about the axis y"
+msgstr "obrót kamery wokół osi y"
+
+msgctxt "eu07-package"
+msgid "roll"
+msgstr "przechył"
+
+msgctxt "eu07-package"
+msgid "the turn of the camera about the axis z"
+msgstr "obrót kamery wokół osi z"
+
+msgctxt "eu07-package"
+msgid "the words of the section of old, which the game reads past"
+msgstr "słowa dawnej sekcji, które gra pomija"
+
+msgctxt "eu07-package"
+msgid "light"
+msgstr "światło"
+
+msgctxt "eu07-package"
+msgid "description"
+msgstr "opis"
+
+msgctxt "eu07-package"
+msgid "include"
+msgstr "dołączany plik"
+
+msgctxt "eu07-package"
+msgid "the file included, relative to the folder of the sceneries"
+msgstr "dołączany plik, ścieżka od folderu scenerii"
+
+msgctxt "eu07-package"
+msgid "parameters"
+msgstr "parametry"
+
+msgctxt "eu07-package"
+msgid "the parameters of a template, (p1) on, in their order"
+msgstr "parametry szablonu, od (p1), po kolei"
+
+msgctxt "eu07-package"
+msgid "the word ahead of the destination, which the game reads past"
+msgstr "słowo przed celem jazdy, które gra pomija"
+
+msgctxt "eu07-package"
+msgid "destination"
+msgstr "cel jazdy"
+
+msgctxt "eu07-package"
+msgid "where the vehicle goes"
+msgstr "dokąd jedzie pojazd"
+
+msgctxt "eu07-package"
+msgid "a destination, after a word ahead of it"
+msgstr "cel jazdy, po słowie, które go poprzedza"
+
+msgctxt "eu07-package"
+msgid "the range it is seen from at least"
+msgstr "najmniejsza odległość, z której jest widoczny"
+
+msgctxt "eu07-package"
+msgid "folder"
+msgstr "folder"
+
+msgctxt "eu07-package"
+msgid "its folder in dynamic/"
+msgstr "jego folder w dynamic/"
+
+msgctxt "eu07-package"
+msgid "its skin"
+msgstr "jego malowanie"
+
+msgctxt "eu07-package"
+msgid "mmd"
+msgstr "pojazd (mmd)"
+
+msgctxt "eu07-package"
+msgid "its .mmd and .fiz, without the extension"
+msgstr "jego pliki .mmd i .fiz, bez rozszerzenia"
+
+msgctxt "eu07-package"
+msgid "driver"
+msgstr "obsada"
+
+msgctxt "eu07-package"
+msgid "who drives it: nobody, headdriver, reardriver, passenger, ..."
+msgstr "kto go prowadzi: nobody (nikt), headdriver (z przodu), reardriver (z tyłu), passenger (pasażer)"
+
+msgctxt "eu07-package"
+msgid "load count"
+msgstr "ilość ładunku"
+
+msgctxt "eu07-package"
+msgid "how much it carries, 0 for nothing"
+msgstr "ile wiezie, 0: pusty"
+
+msgctxt "eu07-package"
+msgid "load type"
+msgstr "rodzaj ładunku"
+
+msgctxt "eu07-package"
+msgid "the track it stands on"
+msgstr "tor, na którym stoi"
+
+msgctxt "eu07-package"
+msgid "its speed at the start"
+msgstr "prędkość na początku"
+
+msgctxt "eu07-package"
+msgid "lead"
+msgstr "komentarz"
+
+msgctxt "eu07-package"
+msgid "language"
+msgstr "język"
+
+msgctxt "eu07-package"
+msgid "the language of the assignment (pl, en, ...)"
+msgstr "język opisu zadania (pl, en i inne)"
+
+msgctxt "eu07-package"
+msgid "assignment"
+msgstr "opis zadania"
+
+msgctxt "eu07-package"
+msgid "the assignment shown to the player, written in quotes"
+msgstr "opis zadania pokazywany graczowi"
+
+msgctxt "eu07-package"
+msgid "trainset"
+msgstr "skład"
+
+msgctxt "eu07-package"
+msgid "vehicle"
+msgstr "pojazd"
+
+msgctxt "eu07-package"
+msgid "how far from the camera it is seen at least"
+msgstr "najmniejsza odległość, z której jest widoczny"
+
+msgctxt "eu07-package"
+msgid "a part of the colour, 0 to 255"
+msgstr "składowa koloru, od 0 do 255"
+
+msgctxt "eu07-package"
+msgid "ambient:"
+msgstr "światło otoczenia"
+
+msgctxt "eu07-package"
+msgid "diffuse:"
+msgstr "światło rozproszone"
+
+msgctxt "eu07-package"
+msgid "specular:"
+msgstr "odbicie światła"
+
+msgctxt "eu07-package"
+msgid "colour"
+msgstr "kolor"
+
+msgctxt "eu07-package"
+msgid "which colour of the material"
+msgstr "który kolor materiału"
+
+msgctxt "eu07-package"
+msgid "where the vertex is"
+msgstr "położenie punktu"
+
+msgctxt "eu07-package"
+msgid "triangles"
+msgstr "trójkąty"
+
+msgctxt "eu07-package"
+msgid "triangle_strip"
+msgstr "pas trójkątów"
+
+msgctxt "eu07-package"
+msgid "triangle_fan"
+msgstr "wachlarz trójkątów"
+
+msgctxt "eu07-package"
+msgid "triangles triangles"
+msgstr "osobne trójkąty"
+
+msgctxt "eu07-package"
+msgid "triangles triangle_strip"
+msgstr "pas trójkątów"
+
+msgctxt "eu07-package"
+msgid "triangles triangle_fan"
+msgstr "wachlarz trójkątów"
+
+msgctxt "eu07-package"
+msgid "where the point is"
+msgstr "położenie punktu"
+
+msgctxt "eu07-package"
+msgid "the width of the lines, at most 30"
+msgstr "grubość linii, najwyżej 30"
+
+msgctxt "eu07-package"
+msgid "px"
+msgstr "px"
+
+msgctxt "eu07-package"
+msgid "the points: two of each line, or a strip or a loop of them by the form"
+msgstr "punkty: po dwa na linię, albo linia łamana lub zamknięta, zależnie od rodzaju"
+
+msgctxt "eu07-package"
+msgid "lines"
+msgstr "linie"
+
+msgctxt "eu07-package"
+msgid "line_strip"
+msgstr "linia łamana"
+
+msgctxt "eu07-package"
+msgid "line_loop"
+msgstr "linia zamknięta"
+
+msgctxt "eu07-package"
+msgid "lines lines"
+msgstr "osobne linie"
+
+msgctxt "eu07-package"
+msgid "lines line_strip"
+msgstr "linia łamana"
+
+msgctxt "eu07-package"
+msgid "lines line_loop"
+msgstr "linia zamknięta"
+
+msgctxt "eu07-package"
+msgid "about the x axis"
+msgstr "wokół osi x"
+
+msgctxt "eu07-package"
+msgid "about the y axis"
+msgstr "wokół osi y"
+
+msgctxt "eu07-package"
+msgid "about the z axis"
+msgstr "wokół osi z"
+
+msgctxt "eu07-package"
+msgid "the scale along x"
+msgstr "skala wzdłuż x"
+
+msgctxt "eu07-package"
+msgid "the scale along y"
+msgstr "skala wzdłuż y"
+
+msgctxt "eu07-package"
+msgid "the scale along z"
+msgstr "skala wzdłuż z"
+
+msgctxt "eu07-package"
+msgid "where the model is"
+msgstr "położenie modelu"
+
+msgctxt "eu07-package"
+msgid "angle"
+msgstr "obrót"
+
+msgctxt "eu07-package"
+msgid "the turn about the vertical"
+msgstr "obrót wokół osi pionowej"
+
+msgctxt "eu07-package"
+msgid "the model file (.t3d, .e3d), in the folder of the models"
+msgstr "plik modelu (.t3d, .e3d) z folderu modeli"
+
+msgctxt "eu07-package"
+msgid "where the sound is"
+msgstr "położenie dźwięku"
+
+msgctxt "eu07-package"
+msgid "the sound file, in the folder of the sounds"
+msgstr "plik dźwięku z folderu dźwięków"
+
+msgctxt "eu07-package"
+msgid "the memory cell compared"
+msgstr "porównywana komórka pamięci"
+
+msgctxt "eu07-package"
+msgid "where the launcher is"
+msgstr "położenie wyzwalacza"
+
+msgctxt "eu07-package"
+msgid "event launcher"
+msgstr "wyzwalacz eventu"
+
+msgctxt "eu07-package"
+msgid "the name of the circuit"
+msgstr "nazwa obwodu"
+
+msgctxt "eu07-package"
+msgid "tracks"
+msgstr "tory"
+
+msgctxt "eu07-package"
+msgid "the tracks of the circuit"
+msgstr "tory należące do obwodu"
+
+msgctxt "eu07-package"
+msgid "files"
+msgstr "pliki"
+
+msgctxt "eu07-package"
+msgid "terrain"
+msgstr "teren"
+
+msgctxt "eu07-package"
+msgid "the terrain files (.txtf, .btf, .sbt), in the folder of the sceneries"
+msgstr "pliki terenu (.txtf, .btf, .sbt) z folderu scenerii"
+
+msgctxt "eu07-package"
+msgid "placement"
+msgstr "przesunięcie i obrót"
+
+msgctxt "eu07-package"
+msgid "the shift along x, added to the one in force"
+msgstr "przesunięcie wzdłuż x, dodawane do obowiązującego"
+
+msgctxt "eu07-package"
+msgid "the shift along y"
+msgstr "przesunięcie wzdłuż y"
+
+msgctxt "eu07-package"
+msgid "the shift along z"
+msgstr "przesunięcie wzdłuż z"
+
+msgctxt "eu07-package"
+msgid "the turn about x of what follows"
+msgstr "obrót wokół x wszystkiego, co jest dalej"
+
+msgctxt "eu07-package"
+msgid "the turn about z"
+msgstr "obrót wokół osi z"
+
+msgctxt "eu07-package"
+msgid "the scale along x, times the one in force"
+msgstr "skala wzdłuż x, mnożona przez obowiązującą"
+
+msgctxt "eu07-package"
+msgid "placement origin"
+msgstr "przesunięcie"
+
+msgctxt "eu07-package"
+msgid "placement endorigin"
+msgstr "koniec przesunięcia"
+
+msgctxt "eu07-package"
+msgid "placement rotate"
+msgstr "obrót"
+
+msgctxt "eu07-package"
+msgid "placement scale"
+msgstr "skala"
+
+msgctxt "eu07-package"
+msgid "placement endscale"
+msgstr "koniec skali"
+
+msgctxt "eu07-package"
+msgid "placement group"
+msgstr "grupa"
+
+msgctxt "eu07-package"
+msgid "placement endgroup"
+msgstr "koniec grupy"
+
+msgctxt "eu07-package"
+msgid "the name of the vehicle; none for none"
+msgstr "nazwa pojazdu; none: bez nazwy"
+
+msgctxt "eu07-package"
+msgid "alone: its place from the start of the track; in a trainset the gap to the one ahead, -1 turned"
+msgstr "sam: odległość od początku toru; w składzie: odstęp od pojazdu z przodu, -1: odwrócony"
+
+msgctxt "eu07-package"
+msgid "what it carries; none with a count of 0"
+msgstr "co wiezie; nie podaje się przy ilości 0"
+
+msgctxt "eu07-package"
+msgid "what is ahead of the vehicle as written: its line end and the comments, the marks //$o of the trainset among them"
+msgstr "komentarze przed pojazdem i znaczniki //$o składu"
+
+msgctxt "eu07-package"
+msgid "coupling"
+msgstr "sprzęgi"
+
+msgctxt "eu07-package"
+msgid "the couplings to the vehicle ahead, by their bits; negative ones can't be uncoupled"
+msgstr "połączenia z pojazdem z przodu, jako suma; ujemnych nie da się rozłączyć"
+
+msgctxt "eu07-package"
+msgid "the parameters after the couplings (3.<parameters>)"
+msgstr "parametry po sprzęgach (3.<parametry>)"
+
+msgctxt "eu07-package"
+msgid "the name of the trainset, its timetable; none for none"
+msgstr "nazwa składu, czyli jego rozkład jazdy; none: bez rozkładu"
+
+msgctxt "eu07-package"
+msgid "the track its first vehicle stands on"
+msgstr "tor, na którym stoi pierwszy pojazd"
+
+msgctxt "eu07-package"
+msgid "the place of its first vehicle from the start of the track"
+msgstr "odległość pierwszego pojazdu od początku toru"
+
+msgctxt "eu07-package"
+msgid "reversed"
+msgstr "od końca toru"
+
+msgctxt "eu07-package"
+msgid "its vehicles placed from the end of the track on"
+msgstr "pojazdy ustawiane od końca toru"
+
+msgctxt "eu07-package"
+msgid "reversed lead"
+msgstr "komentarz przed reversed"
+
+msgctxt "eu07-package"
+msgid "what is ahead of the word reversed as written"
+msgstr "komentarze przed słowem reversed"
+
+msgctxt "eu07-package"
+msgid "vehicles"
+msgstr "pojazdy"
+
+msgctxt "eu07-package"
+msgid "its vehicles, from the first on"
+msgstr "pojazdy składu, od pierwszego"
+
+msgctxt "eu07-package"
+msgid "assignment lead"
+msgstr "komentarz przed opisem zadania"
+
+msgctxt "eu07-package"
+msgid "what is ahead of the assignment as written"
+msgstr "komentarze przed opisem zadania"
+
+msgctxt "eu07-package"
+msgid "the assignments of the driver, by their languages"
+msgstr "opisy zadania dla maszynisty, po jednym na język"
+
+msgctxt "eu07-package"
+msgid "end lead"
+msgstr "komentarz na końcu"
+
+msgctxt "eu07-package"
+msgid "what is ahead of endtrainset as written: its line end and the comments"
+msgstr "komentarze przed endtrainset"
+
+msgctxt "eu07-package"
+msgid "angles"
+msgstr "obroty"
+
+msgctxt "eu07-package"
+msgid "condition"
+msgstr "warunek"
+
+msgctxt "eu07-package"
+msgid "event 1"
+msgstr "event 1"
+
+msgctxt "eu07-package"
+msgid "event 2"
+msgstr "event 2"
+
+msgctxt "eu07-package"
+msgid "how far from the camera it is seen at most; -1 for any distance"
+msgstr "największa odległość, z której jest widoczny; -1: bez ograniczenia"
+
+msgctxt "eu07-package"
+msgid "how near a vehicle launches it; a negative one launches it anywhere"
+msgstr "z jakiej odległości wywołuje go pojazd; ujemna: z każdej"
+
+msgctxt "eu07-package"
+msgid "launched only with the cell holding these, after the word condition; none without it"
+msgstr "wywoływany tylko, gdy komórka ma te wartości (po słowie condition); bez warunku: zawsze"
+
+msgctxt "eu07-package"
+msgid "light colours"
+msgstr "kolory świateł"
+
+msgctxt "eu07-package"
+msgid "lights"
+msgstr "światła"
+
+msgctxt "eu07-package"
+msgid "no transition"
+msgstr "światła bez rozjaśniania"
+
+msgctxt "eu07-package"
+msgid "normal z"
+msgstr "norm. z"
+
+msgctxt "eu07-package"
+msgid "notransition: the model is shown at once, not faded in"
+msgstr "notransition: światła modelu zapalają się i gasną od razu; bez tego robią to stopniowo, przez ułamek sekundy"
+
+msgctxt "eu07-package"
+msgid "positive: the hour and minute it launches at (hhmm); negative: launched again after so many seconds; 0 never by time"
+msgstr "dodatnia: godzina i minuta wywołania (ggmm); ujemna: wywoływany co tyle sekund; 0: nigdy z powodu czasu"
+
+msgctxt "eu07-package"
+msgid "scale"
+msgstr "skala"
+
+msgctxt "eu07-package"
+msgid "the clouds, 0 to 2; a negative value draws one up to its size"
+msgstr "zachmurzenie, od 0 do 2; ujemne: losowane, najwyżej takie"
+
+msgctxt "eu07-package"
+msgid "the colour of each light, after the word lightcolors: RGB in hexadecimal, -1 the model's own"
+msgstr "kolor każdego światła (po słowie lightcolors): RGB szesnastkowo, -1: kolor z modelu"
+
+msgctxt "eu07-package"
+msgid "the colours of the material, after the word material; none without the word"
+msgstr "kolory materiału (po słowie material); bez nich domyślne"
+
+msgctxt "eu07-package"
+msgid "the event launched"
+msgstr "wywoływany event"
+
+msgctxt "eu07-package"
+msgid "the event launched with the condition failing; none without one"
+msgstr "event wywoływany, gdy warunek nie jest spełniony; można nie podawać (none)"
+
+msgctxt "eu07-package"
+msgid "the first value it is compared to; none for *"
+msgstr "pierwsza wartość do porównania; bez wartości: dowolna (*)"
+
+msgctxt "eu07-package"
+msgid "the key which launches it, a letter or a key code, radio_call1 or radio_call3; none for none"
+msgstr "klawisz, który go wywołuje: litera, kod klawisza, radio_call1 albo radio_call3; none: żaden"
+
+msgctxt "eu07-package"
+msgid "the material (.mat) or the texture of the triangles, in the folder of the textures"
+msgstr "materiał (.mat) albo tekstura trójkątów z folderu tekstur"
+
+msgctxt "eu07-package"
+msgid "the name of the node; none for none"
+msgstr "nazwa obiektu; none: bez nazwy"
+
+msgctxt "eu07-package"
+msgid "the normal of the vertex"
+msgstr "kierunek powierzchni w tym punkcie"
+
+msgctxt "eu07-package"
+msgid "the normal of the vertex; 0 0 0 for one made of the triangle"
+msgstr "kierunek powierzchni w tym punkcie; 0 0 0: liczony z trójkąta"
+
+msgctxt "eu07-package"
+msgid "the number of the camera, 0 to 9; -1 or none for the next one"
+msgstr "numer kamery, od 0 do 9; -1 albo brak: następny wolny"
+
+msgctxt "eu07-package"
+msgid "the range it is seen from at most; -1 for any"
+msgstr "największa odległość, z której jest widoczny; -1: bez ograniczenia"
+
+msgctxt "eu07-package"
+msgid "the replaceable skin; none for the model's own"
+msgstr "wymienna tekstura; none: tekstura modelu"
+
+msgctxt "eu07-package"
+msgid "the scale along each axis, after the word scale; none without it"
+msgstr "skala wzdłuż każdej osi (po słowie scale); bez niej 1"
+
+msgctxt "eu07-package"
+msgid "the second value it is compared to; none for *"
+msgstr "druga wartość do porównania; bez wartości: dowolna (*)"
+
+msgctxt "eu07-package"
+msgid "the state of each light, after the word lights: 0 off, 1 on, a fraction blinks"
+msgstr "stan każdego światła (po słowie lights): 0 zgaszone, 1 świeci, ułamek miga"
+
+msgctxt "eu07-package"
+msgid "the text it is compared to; none for *"
+msgstr "tekst do porównania; bez tekstu: dowolny (*)"
+
+msgctxt "eu07-package"
+msgid "the texture coordinate across"
+msgstr "położenie na teksturze w poziomie"
+
+msgctxt "eu07-package"
+msgid "the texture coordinate along"
+msgstr "położenie na teksturze w pionie"
+
+msgctxt "eu07-package"
+msgid "the turn about each axis, after the word angles; none without it"
+msgstr "obrót wokół każdej osi (po słowie angles); bez niego 0"
+
+msgctxt "eu07-package"
+msgid "the vertices: three of each triangle, or a strip or a fan of them by the form"
+msgstr "punkty: po trzy na trójkąt, albo pas lub wachlarz, zależnie od rodzaju"
+
+msgctxt "eu07-package"
+msgid "train triggered"
+msgstr "tylko pociąg"
+
+msgctxt "eu07-package"
+msgid "traintriggered: launched by a train only"
+msgstr "traintriggered: wywołuje go tylko pociąg"
+
+msgctxt "eu07-package"
+msgid "v"
+msgstr "v"
+
+msgctxt "eu07-package"
+msgid "vertices"
+msgstr "punkty"
+
+msgctxt "eu07-package"
+msgid "whether the event runs when its conditions fail, where an else after the last event changes it; none where it doesn't"
+msgstr "czy event działa, gdy warunki nie są spełnione (else za ostatnim eventem); zwykle nie podaje się"
+
+msgctxt "eu07-package"
+msgid "Condition"
+msgstr "Warunek"
+
+msgctxt "eu07-package"
+msgid "FirstInit FirstInit"
+msgstr "FirstInit"
+
+msgctxt "eu07-package"
+msgid "atmo atmo"
+msgstr "pogoda"
+
+msgctxt "eu07-package"
+msgid "camera camera"
+msgstr "kamera"
+
+msgctxt "eu07-package"
+msgid "config config"
+msgstr "ustawienia"
+
+msgctxt "eu07-package"
+msgid "description description"
+msgstr "opis"
+
+msgctxt "eu07-package"
+msgid "endtrainset endtrainset"
+msgstr "koniec składu"
+
+msgctxt "eu07-package"
+msgid "event launcher eventlauncher"
+msgstr "wyzwalacz eventu"
+
+msgctxt "eu07-package"
+msgid "include include"
+msgstr "dołączany plik"
+
+msgctxt "eu07-package"
+msgid "isolated circuit isolated"
+msgstr "obwód izolowany"
+
+msgctxt "eu07-package"
+msgid "light light"
+msgstr "światło"
+
+msgctxt "eu07-package"
+msgid "lua lua"
+msgstr "skrypt Lua"
+
+msgctxt "eu07-package"
+msgid "model model"
+msgstr "model"
+
+msgctxt "eu07-package"
+msgid "sky sky"
+msgstr "niebo"
+
+msgctxt "eu07-package"
+msgid "sound sound"
+msgstr "dźwięk"
+
+msgctxt "eu07-package"
+msgid "terrain terrain"
+msgstr "teren"
+
+msgctxt "eu07-package"
+msgid "test test"
+msgstr "test"
+
+msgctxt "eu07-package"
+msgid "time time"
+msgstr "czas"
+
+msgctxt "eu07-package"
+msgid "trainset trainset"
+msgstr "skład"
+
+msgctxt "eu07-package"
+msgid "vehicle dynamic"
+msgstr "pojazd"
+
+msgctxt "eu07-package"
+msgid "of blendrails, blendballast, blend: the end of the track, 1, 2 or 3 (the end 4 of a switch); the game passes over another with an error in the log"
+msgstr "dla blendrails, blendballast i blend: koniec toru, 1, 2 albo 3 (czyli koniec 4 zwrotnicy); inny gra pomija i zapisuje błąd w logu"
+
+msgctxt "eu07-package"
+msgid "a part of the colour, usually 0 to 255"
+msgstr "składowa koloru, zwykle od 0 do 255"
+
+msgctxt "eu07-package"
+msgid "notransition: the lights of the model switch at once, not fading from one state to the other"
+msgstr "notransition: światła modelu zapalają się i gasną od razu; bez tego robią to stopniowo, przez ułamek sekundy"
+
+msgctxt "eu07-package"
+msgid "the scale along x, 1 as it is; a negative one mirrors it"
+msgstr "skala wzdłuż x, 1: bez zmian; ujemna daje odbicie lustrzane"
+
+msgctxt "eu07-package"
+msgid "the scale along x, times the one in force; 1 as it is, a negative one mirrors"
+msgstr "skala wzdłuż x, mnożona przez obowiązującą; 1: bez zmian, ujemna daje odbicie lustrzane"
+
+msgctxt "eu07-package"
+msgid "the width of the lines, usually up to 30; the driver draws a wider one at the widest it can"
+msgstr "grubość linii, zwykle do 30; grubszą sterownik rysuje najgrubiej, jak umie"
+
+msgctxt "eu07-package"
+msgid "animation rotate"
+msgstr "animacja: obrót"
+
+msgctxt "eu07-package"
+msgid "animation translate"
+msgstr "animacja: przesunięcie"
+
+msgctxt "eu07-package"
+msgid "animation digital"
+msgstr "animacja: wyświetlacz cyfrowy"
+
+msgctxt "eu07-package"
+msgid "animation clip"
+msgstr "animacja: klip"
+
+msgctxt "eu07-package"
+msgid "animation channel"
+msgstr "animacja: kanał"
+
+msgctxt "eu07-package"
+msgid "a line of more than five numbers: each point needs a line of its own"
+msgstr "w jednym wierszu jest więcej niż pięć liczb: każdy punkt musi mieć własny wiersz"
+
+msgctxt "eu07-package"
+msgid "Not exported: the export takes the package from the disk, so save your changes or drop them first."
+msgstr "Nie wyeksportowano: eksport bierze pakiet z dysku, więc najpierw zapisz zmiany albo je cofnij."
+
+msgctxt "eu07-package"
+msgid "The text you typed can't be taken: {}. Put it right first, or drop it with Undo all changes."
+msgstr "Tego tekstu nie da się przyjąć: {}. Najpierw go popraw albo porzuć przez Cofnij zmiany."
+
+msgctxt "eu07-package"
+msgid "Writes the package as text files into the folder exported/ of the scenery. The package itself stays as it is, and the game doesn't read the exported files."
+msgstr "Zapisuje pakiet jako pliki tekstowe w folderze exported/ scenerii. Sam pakiet zostaje, jaki był, a wyeksportowanych plików gra nie czyta."
+
+msgctxt "eu07-package"
+msgid "the event"
+msgstr "event"
+
+msgctxt "eu07-package"
+msgid "the object"
+msgstr "obiekt"
+
+msgctxt "eu07-package"
+msgid "the prefab"
+msgstr "prefab"
+
+msgctxt "eu07-package"
+msgid "the profile"
+msgstr "profil"
+
+msgctxt "eu07-package"
+msgid "the text typed"
+msgstr "wpisany tekst"
+
+msgctxt "eu07-package"
+msgid "the numbers of the profile can't be taken"
+msgstr "liczb profilu nie da się przyjąć"
+
+msgctxt "eu07-package"
+msgid "(p{}) is past the {} parameters a definition has at most"
+msgstr "(p{}) wykracza poza {} parametrów, bo tyle może mieć szablon"
+
+msgctxt "eu07-package"
+msgid "the game would read its statements otherwise than the records here (a value holding a word which ends the statement, or a comment)"
+msgstr "gra odczytałaby te wpisy inaczej niż tutaj (wartość zawiera słowo kończące wpis albo komentarz)"
+
+msgctxt "eu07-package"
+msgid "the value for none of (p{}) has to be one word (no white space, ;, quote or comment, not end nor include)"
+msgstr "wartość domyślna (p{}) musi być jednym słowem (bez odstępów, średnika, cudzysłowu i komentarza, i nie end ani include)"
+
+msgctxt "eu07-package"
+msgid "The template was changed after it was saved. Save it again, or undo the changes, first."
+msgstr "Szablon zmieniono już po zapisaniu. Najpierw zapisz go ponownie albo cofnij zmiany."
+
+msgctxt "eu07-package"
+msgid "The program has to close: {}"
+msgstr "Program musi się zamknąć: {}"
+
+msgctxt "eu07-package"
+msgid "What you haven't saved is kept as text in the file {}"
+msgstr "To, czego nie zapisano, jest jako tekst w pliku {}"
+
+msgctxt "eu07-package"
+msgid "arms"
+msgstr "ramiona"
+
+msgctxt "eu07-package"
+msgid "aspect"
+msgstr "wskazanie"
+
+msgctxt "eu07-package"
+msgid "block"
+msgstr "semafor samoczynny"
+
+msgctxt "eu07-package"
+msgid "blocking"
+msgstr "tarcza zaporowa"
+
+msgctxt "eu07-package"
+msgid "cancelled"
+msgstr "unieważniony"
+
+msgctxt "eu07-package"
+msgid "crossing"
+msgstr "tarcza ostrzegawcza przejazdowa"
+
+msgctxt "eu07-package"
+msgid "degrees"
+msgstr "stopnie"
+
+msgctxt "eu07-package"
+msgid "distance"
+msgstr "odległość"
+
+msgctxt "eu07-package"
+msgid "distant"
+msgstr "tarcza ostrzegawcza"
+
+msgctxt "eu07-package"
+msgid "exit"
+msgstr "wyjazdowy"
+
+msgctxt "eu07-package"
+msgid "exittoblock"
+msgstr "wyjazdowy na blokadę samoczynną"
+
+msgctxt "eu07-package"
+msgid "fouraspects"
+msgstr "blokada czterostawna"
+
+msgctxt "eu07-package"
+msgid "freightmaypass"
+msgstr "towarowe mogą minąć „Stój”"
+
+msgctxt "eu07-package"
+msgid "from a warning disc to what it warns of; none for 500"
+msgstr "od tarczy ostrzegawczej do sygnalizatora, który zapowiada; brak oznacza 500"
+
+msgctxt "eu07-package"
+msgid "hump"
+msgstr "tarcza rozrządowa"
+
+msgctxt "eu07-package"
+msgid "independent"
+msgstr "niezależny od następnego"
+
+msgctxt "eu07-package"
+msgid "lamps"
+msgstr "komory"
+
+msgctxt "eu07-package"
+msgid "lastautomatic"
+msgstr "ostatni samoczynny"
+
+msgctxt "eu07-package"
+msgid "lefttrack"
+msgstr "wskaźnik toru lewego"
+
+msgctxt "eu07-package"
+msgid "main"
+msgstr "semafor"
+
+msgctxt "eu07-package"
+msgid "max range"
+msgstr "widoczny do"
+
+msgctxt "eu07-package"
+msgid "min range"
+msgstr "widoczny od"
+
+msgctxt "eu07-package"
+msgid "models"
+msgstr "modele"
+
+msgctxt "eu07-package"
+msgid "of the header of the node, which a signal doesn't use"
+msgstr "z nagłówka wpisu, sygnalizator tego nie używa"
+
+msgctxt "eu07-package"
+msgid "overrides"
+msgstr "wyjątki"
+
+msgctxt "eu07-package"
+msgid "part"
+msgstr "część"
+
+msgctxt "eu07-package"
+msgid "refers to"
+msgstr "odnosi się do"
+
+msgctxt "eu07-package"
+msgid "repeater"
+msgstr "powtarzacz"
+
+msgctxt "eu07-package"
+msgid "shortblock"
+msgstr "skrócony odstęp"
+
+msgctxt "eu07-package"
+msgid "shortblockafternext"
+msgstr "skrócony odstęp za następnym"
+
+msgctxt "eu07-package"
+msgid "shunting"
+msgstr "manewrowy"
+
+msgctxt "eu07-package"
+msgid "signal"
+msgstr "sygnalizator"
+
+msgctxt "eu07-package"
+msgid "signal signal"
+msgstr "sygnalizator"
+
+msgctxt "eu07-package"
+msgid "speed plate"
+msgstr "tablica prędkości"
+
+msgctxt "eu07-package"
+msgid "speeds"
+msgstr "prędkości"
+
+msgctxt "eu07-package"
+msgid "stripes"
+msgstr "pasy świetlne"
+
+msgctxt "eu07-package"
+msgid "system"
+msgstr "system"
+
+msgctxt "eu07-package"
+msgid "the arms of a semaphore, or of a disc one less than its positions: 0 to 2"
+msgstr "liczba ramion semafora, a przy tarczy o jeden mniej niż jej położeń: od 0 do 2"
+
+msgctxt "eu07-package"
+msgid "the aspect by its name, dark for the lamps out"
+msgstr "nazwa wskazania, dark oznacza zgaszone komory"
+
+msgctxt "eu07-package"
+msgid "the command its memory cell holds then"
+msgstr "polecenie w komórce pamięci przy tym wskazaniu"
+
+msgctxt "eu07-package"
+msgid "the first value of the cell"
+msgstr "pierwsza wartość komórki"
+
+msgctxt "eu07-package"
+msgid "the lamps as the event lights writes them: 0 off, 1 on, 2 blinking; none: those of the aspect"
+msgstr "światła jak w evencie lights: 0 zgaszone, 1 świeci, 2 miga; brak oznacza światła wskazania"
+
+msgctxt "eu07-package"
+msgid "the lamps from the top, by the letters of the system"
+msgstr "komory od góry, literami danego systemu"
+
+msgctxt "eu07-package"
+msgid "the light stripes under the lamps, by the letters of the system"
+msgstr "pasy świetlne pod komorami, literami danego systemu"
+
+msgctxt "eu07-package"
+msgid "the model instance the signal lights"
+msgstr "model, który sygnalizator oświetla"
+
+msgctxt "eu07-package"
+msgid "the model instances the signal lights"
+msgstr "modele, które sygnalizator oświetla"
+
+msgctxt "eu07-package"
+msgid "the name of the signal"
+msgstr "nazwa sygnalizatora"
+
+msgctxt "eu07-package"
+msgid "the second value of the cell"
+msgstr "druga wartość komórki"
+
+msgctxt "eu07-package"
+msgid "the signal the template of this one names: the next one, or the one a disc tells of"
+msgstr "sygnalizator podany w szablonie: następny albo ten, który zapowiada tarcza"
+
+msgctxt "eu07-package"
+msgid "the signalling system; none for pl.ie1"
+msgstr "system sygnalizacji; brak oznacza pl.ie1"
+
+msgctxt "eu07-package"
+msgid "the speed of the indicator which is a plate"
+msgstr "prędkość na wskaźniku w postaci tablicy"
+
+msgctxt "eu07-package"
+msgid "the speeds the speed indicator can show"
+msgstr "prędkości, które może pokazać wskaźnik"
+
+msgctxt "eu07-package"
+msgid "the way the signal faces"
+msgstr "kierunek, w który zwrócony jest sygnalizator"
+
+msgctxt "eu07-package"
+msgid "traits"
+msgstr "cechy"
+
+msgctxt "eu07-package"
+msgid "what of the signal the model shows"
+msgstr "co z sygnalizatora pokazuje ten model"
+
+msgctxt "eu07-package"
+msgid "what the head has besides its lamps"
+msgstr "co głowica ma oprócz komór"
+
+msgctxt "eu07-package"
+msgid "what the signal is"
+msgstr "rodzaj sygnalizatora"
+
+msgctxt "eu07-package"
+msgid "what the signal writes and lights in its own way for an aspect"
+msgstr "co przy danym wskazaniu sygnalizator zapisuje i świeci inaczej niż zwykle"
+
+msgctxt "eu07-package"
+msgid "where the signal stands"
+msgstr "miejsce, w którym stoi sygnalizator"
+
+msgctxt "eu07-package"
+msgid "its name leads out of the folder of the sceneries"
+msgstr "jego nazwa prowadzi poza folder scenerii"
+
+msgctxt "eu07-package"
+msgid "0642"
+msgstr "0642"
+
+msgctxt "eu07-package"
+msgid "0648"
+msgstr "0648"
+
+msgctxt "eu07-package"
+msgid "0650"
+msgstr "0650"
+
+msgctxt "eu07-package"
+msgid "0652"
+msgstr "0652"
+
+msgctxt "eu07-package"
+msgid "1"
+msgstr "1"
+
+msgctxt "eu07-package"
+msgid "1 with the insulating sleeves, 0 without"
+msgstr "1 z osłonami izolacyjnymi, 0 bez nich"
+
+msgctxt "eu07-package"
+msgid "2"
+msgstr "2"
+
+msgctxt "eu07-package"
+msgid "22 or 35"
+msgstr "22 albo 35"
+
+msgctxt "eu07-package"
+msgid "At"
+msgstr "Miejsce"
+
+msgctxt "eu07-package"
+msgid "Attach"
+msgstr "Mocowanie"
+
+msgctxt "eu07-package"
+msgid "Connections"
+msgstr "Połączenia"
+
+msgctxt "eu07-package"
+msgid "Cord band"
+msgstr "Opaska linki"
+
+msgctxt "eu07-package"
+msgid "Foundation"
+msgstr "Fundament"
+
+msgctxt "eu07-package"
+msgid "Gantry"
+msgstr "Bramka"
+
+msgctxt "eu07-package"
+msgid "Guys"
+msgstr "Odciągi"
+
+msgctxt "eu07-package"
+msgid "Hangers"
+msgstr "Wieszaki"
+
+msgctxt "eu07-package"
+msgid "Insulators"
+msgstr "Izolatory"
+
+msgctxt "eu07-package"
+msgid "Isolated"
+msgstr "Izolowanie"
+
+msgctxt "eu07-package"
+msgid "Messenger from"
+msgstr "Lina nośna z"
+
+msgctxt "eu07-package"
+msgid "Middle ground"
+msgstr "Grunt pod liną środkową"
+
+msgctxt "eu07-package"
+msgid "Middle height"
+msgstr "Wysokość liny środkowej"
+
+msgctxt "eu07-package"
+msgid "Overrides"
+msgstr "Wyjątki"
+
+msgctxt "eu07-package"
+msgid "Pole"
+msgstr "Słup"
+
+msgctxt "eu07-package"
+msgid "Rope"
+msgstr "Lina"
+
+msgctxt "eu07-package"
+msgid "Scheme"
+msgstr "Schemat"
+
+msgctxt "eu07-package"
+msgid "Shared"
+msgstr "Wspólne"
+
+msgctxt "eu07-package"
+msgid "Sign"
+msgstr "Tabliczka"
+
+msgctxt "eu07-package"
+msgid "Spread"
+msgstr "Rozstaw"
+
+msgctxt "eu07-package"
+msgid "Toward"
+msgstr "Kierunek"
+
+msgctxt "eu07-package"
+msgid "a new one"
+msgstr "nowy"
+
+msgctxt "eu07-package"
+msgid "a sectioning cabin, not a substation"
+msgstr "kabina sekcyjna, a nie podstacja"
+
+msgctxt "eu07-package"
+msgid "a surge arrester, this much below its default place"
+msgstr "odgromnik, o tyle poniżej zwykłego miejsca"
+
+msgctxt "eu07-package"
+msgid "above"
+msgstr "powyżej"
+
+msgctxt "eu07-package"
+msgid "above pole"
+msgstr "nad słupem"
+
+msgctxt "eu07-package"
+msgid "across, from the eye on the pole to the eye on the foundation"
+msgstr "w poprzek, od ucha na słupie do ucha na fundamencie"
+
+msgctxt "eu07-package"
+msgid "after"
+msgstr "za"
+
+msgctxt "eu07-package"
+msgid "anchor"
+msgstr "kotwienie"
+
+msgctxt "eu07-package"
+msgid "anchor end"
+msgstr "kotwienie na końcu"
+
+msgctxt "eu07-package"
+msgid "anchor end contact"
+msgstr "kotwienie przewodów na końcu"
+
+msgctxt "eu07-package"
+msgid "anchor start"
+msgstr "kotwienie na początku"
+
+msgctxt "eu07-package"
+msgid "anchor start contact"
+msgstr "kotwienie przewodów na początku"
+
+msgctxt "eu07-package"
+msgid "area"
+msgstr "obszar"
+
+msgctxt "eu07-package"
+msgid "arm"
+msgstr "ramię"
+
+msgctxt "eu07-package"
+msgid "arms spread"
+msgstr "rozstaw ramion"
+
+msgctxt "eu07-package"
+msgid "arrester"
+msgstr "odgromnik"
+
+msgctxt "eu07-package"
+msgid "arrester away"
+msgstr "odsunięcie odgromnika"
+
+msgctxt "eu07-package"
+msgid "arrester earth at"
+msgstr "uziemienie odgromnika na"
+
+msgctxt "eu07-package"
+msgid "arrester lead at"
+msgstr "przewód odgromnika na"
+
+msgctxt "eu07-package"
+msgid "at"
+msgstr "miejsce"
+
+msgctxt "eu07-package"
+msgid "attach"
+msgstr "mocowanie"
+
+msgctxt "eu07-package"
+msgid "away"
+msgstr "odsunięcie"
+
+msgctxt "eu07-package"
+msgid "away from the track"
+msgstr "od strony przeciwnej do toru"
+
+msgctxt "eu07-package"
+msgid "back"
+msgstr "z tyłu"
+
+msgctxt "eu07-package"
+msgid "bare"
+msgstr "goły"
+
+msgctxt "eu07-package"
+msgid "beam"
+msgstr "belka"
+
+msgctxt "eu07-package"
+msgid "before"
+msgstr "przed"
+
+msgctxt "eu07-package"
+msgid "black"
+msgstr "poczerniały"
+
+msgctxt "eu07-package"
+msgid "both"
+msgstr "oba"
+
+msgctxt "eu07-package"
+msgid "cabin"
+msgstr "kabina"
+
+msgctxt "eu07-package"
+msgid "card"
+msgstr "karta"
+
+msgctxt "eu07-package"
+msgid "catenary"
+msgstr "sieć trakcyjna"
+
+msgctxt "eu07-package"
+msgid "catenary anchor"
+msgstr "kotwienie sieci"
+
+msgctxt "eu07-package"
+msgid "catenary chain"
+msgstr "łańcuch sieci"
+
+msgctxt "eu07-package"
+msgid "catenary disconnector"
+msgstr "odłącznik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary earthing"
+msgstr "uszynienie sieci"
+
+msgctxt "eu07-package"
+msgid "catenary file"
+msgstr "plik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary file catenary"
+msgstr "plik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary gantry"
+msgstr "bramka sieci"
+
+msgctxt "eu07-package"
+msgid "catenary skin"
+msgstr "tekstura sieci"
+
+msgctxt "eu07-package"
+msgid "catenary skin skin"
+msgstr "tekstura sieci"
+
+msgctxt "eu07-package"
+msgid "catenary substation"
+msgstr "podstacja trakcyjna"
+
+msgctxt "eu07-package"
+msgid "catenary suspension"
+msgstr "podwieszenie sieci"
+
+msgctxt "eu07-package"
+msgid "ceramic"
+msgstr "ceramiczne"
+
+msgctxt "eu07-package"
+msgid "chain"
+msgstr "łańcuch"
+
+msgctxt "eu07-package"
+msgid "closed, open or earthed"
+msgstr "zamknięty, otwarty albo uziemiony"
+
+msgctxt "eu07-package"
+msgid "color"
+msgstr "kolor"
+
+msgctxt "eu07-package"
+msgid "connections"
+msgstr "połączenia"
+
+msgctxt "eu07-package"
+msgid "construction"
+msgstr "konstrukcja"
+
+msgctxt "eu07-package"
+msgid "cord band"
+msgstr "opaska linki"
+
+msgctxt "eu07-package"
+msgid "cord shift"
+msgstr "przesunięcie linki"
+
+msgctxt "eu07-package"
+msgid "cu or al"
+msgstr "cu albo al"
+
+msgctxt "eu07-package"
+msgid "cut"
+msgstr "przecięcie"
+
+msgctxt "eu07-package"
+msgid "device"
+msgstr "urządzenie"
+
+msgctxt "eu07-package"
+msgid "direction"
+msgstr "kierunek"
+
+msgctxt "eu07-package"
+msgid "dismantled"
+msgstr "zdemontowane"
+
+msgctxt "eu07-package"
+msgid "dismantled hangers"
+msgstr "zdemontowane: wieszaki"
+
+msgctxt "eu07-package"
+msgid "dismantled insulators"
+msgstr "zdemontowane: izolatory"
+
+msgctxt "eu07-package"
+msgid "dismantled lift"
+msgstr "zdemontowane: podniesienie"
+
+msgctxt "eu07-package"
+msgid "dismantled steady"
+msgstr "zdemontowane: ramię odciągowe"
+
+msgctxt "eu07-package"
+msgid "dismantled tilt"
+msgstr "zdemontowane: pochylenie"
+
+msgctxt "eu07-package"
+msgid "dismantled turn"
+msgstr "zdemontowane: obrót"
+
+msgctxt "eu07-package"
+msgid "dismantled weights"
+msgstr "zdemontowane: ciężary"
+
+msgctxt "eu07-package"
+msgid "elongation"
+msgstr "wydłużenie"
+
+msgctxt "eu07-package"
+msgid "execution"
+msgstr "wykonanie"
+
+msgctxt "eu07-package"
+msgid "far"
+msgstr "daleko"
+
+msgctxt "eu07-package"
+msgid "feeder arm"
+msgstr "ramię zasilacza"
+
+msgctxt "eu07-package"
+msgid "foundation"
+msgstr "fundament"
+
+msgctxt "eu07-package"
+msgid "from"
+msgstr "od"
+
+msgctxt "eu07-package"
+msgid "from at"
+msgstr "od miejsca"
+
+msgctxt "eu07-package"
+msgid "from the axis of the pole to the foundation, in plan; 0 is +x, 90 is +z"
+msgstr "od osi słupa do fundamentu, w planie; 0 to +x, 90 to +z"
+
+msgctxt "eu07-package"
+msgid "from the head clamp, + towards the pole"
+msgstr "od uchwytu na głowicy, + w stronę słupa"
+
+msgctxt "eu07-package"
+msgid "from the pole along the earthing rope"
+msgstr "od słupa wzdłuż liny uszynienia"
+
+msgctxt "eu07-package"
+msgid "from the pole to the clamp on the messenger, 0.3 at least either way"
+msgstr "od słupa do uchwytu na linie nośnej, co najmniej 0.3 w każdą stronę"
+
+msgctxt "eu07-package"
+msgid "from the suspension"
+msgstr "od podwieszenia"
+
+msgctxt "eu07-package"
+msgid "gantry"
+msgstr "bramka"
+
+msgctxt "eu07-package"
+msgid "gone"
+msgstr "brak"
+
+msgctxt "eu07-package"
+msgid "ground"
+msgstr "grunt"
+
+msgctxt "eu07-package"
+msgid "guide"
+msgstr "prowadnica"
+
+msgctxt "eu07-package"
+msgid "guys"
+msgstr "odciągi"
+
+msgctxt "eu07-package"
+msgid "half the spread of the arms along the track; 0 for the set's"
+msgstr "połowa rozstawu ramion wzdłuż toru; 0 oznacza rozstaw zestawu"
+
+msgctxt "eu07-package"
+msgid "hang"
+msgstr "zwis"
+
+msgctxt "eu07-package"
+msgid "hangers"
+msgstr "wieszaki"
+
+msgctxt "eu07-package"
+msgid "height"
+msgstr "wysokość"
+
+msgctxt "eu07-package"
+msgid "hidden"
+msgstr "ukryte"
+
+msgctxt "eu07-package"
+msgid "high"
+msgstr "wysoko"
+
+msgctxt "eu07-package"
+msgid "holder"
+msgstr "uchwyt"
+
+msgctxt "eu07-package"
+msgid "holder skin"
+msgstr "tekstura uchwytu"
+
+msgctxt "eu07-package"
+msgid "holders"
+msgstr "uchwyty"
+
+msgctxt "eu07-package"
+msgid "in the coordinates of the scenery"
+msgstr "we współrzędnych scenerii"
+
+msgctxt "eu07-package"
+msgid "indicator"
+msgstr "wskaźnik"
+
+msgctxt "eu07-package"
+msgid "insulated"
+msgstr "izolowany"
+
+msgctxt "eu07-package"
+msgid "insulators"
+msgstr "izolatory"
+
+msgctxt "eu07-package"
+msgid "intact"
+msgstr "sprawne"
+
+msgctxt "eu07-package"
+msgid "internal"
+msgstr "wewnętrzny"
+
+msgctxt "eu07-package"
+msgid "it takes the energy of the recuperation"
+msgstr "przyjmuje energię z hamowania odzyskowego"
+
+msgctxt "eu07-package"
+msgid "its mast, 1 or 2"
+msgstr "jego maszt, 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "its name"
+msgstr "nazwa"
+
+msgctxt "eu07-package"
+msgid "its number in the plan of the sections"
+msgstr "numer w planie sekcjonowania"
+
+msgctxt "eu07-package"
+msgid "its pole"
+msgstr "jego słup"
+
+msgctxt "eu07-package"
+msgid "its suspensions, in their order"
+msgstr "jego podwieszenia, po kolei"
+
+msgctxt "eu07-package"
+msgid "its texture"
+msgstr "tekstura"
+
+msgctxt "eu07-package"
+msgid "jumper shift"
+msgstr "przesunięcie łącznika"
+
+msgctxt "eu07-package"
+msgid "kN"
+msgstr "kN"
+
+msgctxt "eu07-package"
+msgid "lean"
+msgstr "pochylenie"
+
+msgctxt "eu07-package"
+msgid "level"
+msgstr "poziom"
+
+msgctxt "eu07-package"
+msgid "limiter"
+msgstr "ogranicznik"
+
+msgctxt "eu07-package"
+msgid "line"
+msgstr "linia"
+
+msgctxt "eu07-package"
+msgid "load"
+msgstr "obciążenie"
+
+msgctxt "eu07-package"
+msgid "lockout"
+msgstr "blokada"
+
+msgctxt "eu07-package"
+msgid "long"
+msgstr "długi"
+
+msgctxt "eu07-package"
+msgid "looted"
+msgstr "rozkradzione"
+
+msgctxt "eu07-package"
+msgid "low"
+msgstr "nisko"
+
+msgctxt "eu07-package"
+msgid "lowest"
+msgstr "najniższy"
+
+msgctxt "eu07-package"
+msgid "lpn model"
+msgstr "model LPN"
+
+msgctxt "eu07-package"
+msgid "mast"
+msgstr "maszt"
+
+msgctxt "eu07-package"
+msgid "masts"
+msgstr "maszty"
+
+msgctxt "eu07-package"
+msgid "messenger from"
+msgstr "lina nośna z"
+
+msgctxt "eu07-package"
+msgid "messenger_only"
+msgstr "sama lina nośna"
+
+msgctxt "eu07-package"
+msgid "middle"
+msgstr "środek"
+
+msgctxt "eu07-package"
+msgid "middle device"
+msgstr "urządzenie środkowe"
+
+msgctxt "eu07-package"
+msgid "middle dismantled"
+msgstr "zdemontowane kotwienie środkowe"
+
+msgctxt "eu07-package"
+msgid "middle ground"
+msgstr "grunt pod liną środkową"
+
+msgctxt "eu07-package"
+msgid "middle height"
+msgstr "wysokość liny środkowej"
+
+msgctxt "eu07-package"
+msgid "middle skin"
+msgstr "tekstura kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "missing"
+msgstr "brakujące"
+
+msgctxt "eu07-package"
+msgid "moved along"
+msgstr "przesunięte wzdłuż"
+
+msgctxt "eu07-package"
+msgid "moved up"
+msgstr "przesunięte w górę"
+
+msgctxt "eu07-package"
+msgid "near"
+msgstr "blisko"
+
+msgctxt "eu07-package"
+msgid "network"
+msgstr "sieć"
+
+msgctxt "eu07-package"
+msgid "new"
+msgstr "nowe"
+
+msgctxt "eu07-package"
+msgid "no jumper"
+msgstr "bez łącznika"
+
+msgctxt "eu07-package"
+msgid "no y"
+msgstr "bez Y"
+
+msgctxt "eu07-package"
+msgid "none"
+msgstr "brak"
+
+msgctxt "eu07-package"
+msgid "not drawn"
+msgstr "nie rysowane"
+
+msgctxt "eu07-package"
+msgid "of a pull-off without a pole: the one on the next track its rope comes from"
+msgstr "odciągu bez słupa: podwieszenie na sąsiednim torze, od którego idzie jego lina"
+
+msgctxt "eu07-package"
+msgid "of a section: its end"
+msgstr "sekcji: jej koniec"
+
+msgctxt "eu07-package"
+msgid "of a section: its first pole"
+msgstr "sekcji: jej pierwszy słup"
+
+msgctxt "eu07-package"
+msgid "of a section: its last pole"
+msgstr "sekcji: jej ostatni słup"
+
+msgctxt "eu07-package"
+msgid "of a section: its start"
+msgstr "sekcji: jej początek"
+
+msgctxt "eu07-package"
+msgid "of a spread cantilever: the point on the axis of its plane at the pole"
+msgstr "rozstawionego wysięgnika: punkt na osi jego płaszczyzny przy słupie"
+
+msgctxt "eu07-package"
+msgid "of the foundation, against the default one"
+msgstr "fundamentu, względem zwykłego"
+
+msgctxt "eu07-package"
+msgid "off"
+msgstr "wyłączone"
+
+msgctxt "eu07-package"
+msgid "on"
+msgstr "włączone"
+
+msgctxt "eu07-package"
+msgid "on a mast of a gantry"
+msgstr "na maszcie bramki"
+
+msgctxt "eu07-package"
+msgid "on an arm"
+msgstr "na ramieniu"
+
+msgctxt "eu07-package"
+msgid "on or off"
+msgstr "włączone albo wyłączone"
+
+msgctxt "eu07-package"
+msgid "on the other side"
+msgstr "po drugiej stronie"
+
+msgctxt "eu07-package"
+msgid "on the pole after; 0 at the messenger of the neighbour"
+msgstr "na następnym słupie; 0 przy linie nośnej sąsiada"
+
+msgctxt "eu07-package"
+msgid "on the pole before; 0 at the messenger of the neighbour"
+msgstr "na poprzednim słupie; 0 przy linie nośnej sąsiada"
+
+msgctxt "eu07-package"
+msgid "on the pole of this suspension"
+msgstr "na słupie tego podwieszenia"
+
+msgctxt "eu07-package"
+msgid "other"
+msgstr "drugi"
+
+msgctxt "eu07-package"
+msgid "other side"
+msgstr "druga strona"
+
+msgctxt "eu07-package"
+msgid "outlets"
+msgstr "wyjścia"
+
+msgctxt "eu07-package"
+msgid "partner"
+msgstr "para"
+
+msgctxt "eu07-package"
+msgid "plain"
+msgstr "zwykłe"
+
+msgctxt "eu07-package"
+msgid "point"
+msgstr "punkt"
+
+msgctxt "eu07-package"
+msgid "pole"
+msgstr "słup"
+
+msgctxt "eu07-package"
+msgid "pole lift"
+msgstr "podniesienie słupa"
+
+msgctxt "eu07-package"
+msgid "pole skin"
+msgstr "tekstura słupa"
+
+msgctxt "eu07-package"
+msgid "poles"
+msgstr "słupy"
+
+msgctxt "eu07-package"
+msgid "power"
+msgstr "zasilanie"
+
+msgctxt "eu07-package"
+msgid "pull from"
+msgstr "odciąg od"
+
+msgctxt "eu07-package"
+msgid "raise"
+msgstr "podniesienie"
+
+msgctxt "eu07-package"
+msgid "reclose"
+msgstr "ponowne załączenie"
+
+msgctxt "eu07-package"
+msgid "repeat"
+msgstr "powtórzenia"
+
+msgctxt "eu07-package"
+msgid "resin"
+msgstr "żywiczne"
+
+msgctxt "eu07-package"
+msgid "resin or ceramic"
+msgstr "żywiczne albo ceramiczne"
+
+msgctxt "eu07-package"
+msgid "role"
+msgstr "rola"
+
+msgctxt "eu07-package"
+msgid "rope"
+msgstr "lina"
+
+msgctxt "eu07-package"
+msgid "rope height"
+msgstr "wysokość liny"
+
+msgctxt "eu07-package"
+msgid "rope shift"
+msgstr "przesunięcie liny"
+
+msgctxt "eu07-package"
+msgid "scattered"
+msgstr "rozrzucone"
+
+msgctxt "eu07-package"
+msgid "scheme"
+msgstr "schemat"
+
+msgctxt "eu07-package"
+msgid "scrapped"
+msgstr "zezłomowane"
+
+msgctxt "eu07-package"
+msgid "second net"
+msgstr "druga sieć"
+
+msgctxt "eu07-package"
+msgid "shared"
+msgstr "wspólne"
+
+msgctxt "eu07-package"
+msgid "shared pole"
+msgstr "wspólny słup"
+
+msgctxt "eu07-package"
+msgid "shift"
+msgstr "przesunięcie"
+
+msgctxt "eu07-package"
+msgid "sign"
+msgstr "tabliczka"
+
+msgctxt "eu07-package"
+msgid "spacing"
+msgstr "odstęp"
+
+msgctxt "eu07-package"
+msgid "split"
+msgstr "podział"
+
+msgctxt "eu07-package"
+msgid "stay"
+msgstr "odciąg"
+
+msgctxt "eu07-package"
+msgid "stay gap"
+msgstr "odstęp odciągu"
+
+msgctxt "eu07-package"
+msgid "stay hole"
+msgstr "otwór odciągu"
+
+msgctxt "eu07-package"
+msgid "stay shift"
+msgstr "przesunięcie odciągu"
+
+msgctxt "eu07-package"
+msgid "strut"
+msgstr "zastrzał"
+
+msgctxt "eu07-package"
+msgid "strut shift"
+msgstr "przesunięcie zastrzału"
+
+msgctxt "eu07-package"
+msgid "substation"
+msgstr "podstacja"
+
+msgctxt "eu07-package"
+msgid "support"
+msgstr "wspornik"
+
+msgctxt "eu07-package"
+msgid "suspension"
+msgstr "podwieszenie"
+
+msgctxt "eu07-package"
+msgid "suspensions"
+msgstr "podwieszenia"
+
+msgctxt "eu07-package"
+msgid "suspensions of the second net, plain here"
+msgstr "podwieszenia drugiej sieci, tu zwykłe"
+
+msgctxt "eu07-package"
+msgid "tarnished"
+msgstr "zaśniedziały"
+
+msgctxt "eu07-package"
+msgid "the anchor after the last suspension"
+msgstr "kotwienie za ostatnim podwieszeniem"
+
+msgctxt "eu07-package"
+msgid "the anchor before the first suspension"
+msgstr "kotwienie przed pierwszym podwieszeniem"
+
+msgctxt "eu07-package"
+msgid "the anchor of the contact wires apart, at the end"
+msgstr "osobne kotwienie przewodów jezdnych na końcu"
+
+msgctxt "eu07-package"
+msgid "the anchor of the contact wires apart, at the start"
+msgstr "osobne kotwienie przewodów jezdnych na początku"
+
+msgctxt "eu07-package"
+msgid "the arm of the feeder"
+msgstr "ramię zasilacza"
+
+msgctxt "eu07-package"
+msgid "the arrester on the other side"
+msgstr "odgromnik po drugiej stronie"
+
+msgctxt "eu07-package"
+msgid "the axis of the contact wires at it, given straight"
+msgstr "oś przewodów jezdnych w tym miejscu, podana wprost"
+
+msgctxt "eu07-package"
+msgid "the axis of the messenger at it, given straight"
+msgstr "oś liny nośnej w tym miejscu, podana wprost"
+
+msgctxt "eu07-package"
+msgid "the axis of the pole at the rail head"
+msgstr "oś słupa na poziomie główki szyny"
+
+msgctxt "eu07-package"
+msgid "the band on the strut the cord goes to"
+msgstr "opaska na zastrzale, do której idzie linka"
+
+msgctxt "eu07-package"
+msgid "the beam"
+msgstr "belka"
+
+msgctxt "eu07-package"
+msgid "the cantilever turned on its hinge"
+msgstr "wysięgnik obrócony na zawiasie"
+
+msgctxt "eu07-package"
+msgid "the card and execution of its scheme; without it the game chooses"
+msgstr "karta i wykonanie schematu; bez nich wybiera gra"
+
+msgctxt "eu07-package"
+msgid "the card of its set on the pole"
+msgstr "karta zestawu na słupie"
+
+msgctxt "eu07-package"
+msgid "the card of the catalogue of the scheme, as 1110"
+msgstr "karta katalogowa schematu, np. 1110"
+
+msgctxt "eu07-package"
+msgid "the card of the connection"
+msgstr "karta połączenia"
+
+msgctxt "eu07-package"
+msgid "the card of the middle anchoring, 0406 or 0408"
+msgstr "karta kotwienia środkowego, 0406 albo 0408"
+
+msgctxt "eu07-package"
+msgid "the card of the tensioning device, as 0461"
+msgstr "karta urządzenia naprężającego, np. 0461"
+
+msgctxt "eu07-package"
+msgid "the cast foundation of the pole"
+msgstr "lany fundament słupa"
+
+msgctxt "eu07-package"
+msgid "the chain"
+msgstr "łańcuch"
+
+msgctxt "eu07-package"
+msgid "the chain it connects from"
+msgstr "łańcuch, od którego łączy"
+
+msgctxt "eu07-package"
+msgid "the chain it connects to"
+msgstr "łańcuch, do którego łączy"
+
+msgctxt "eu07-package"
+msgid "the chain of a shared run a pantograph may pass onto"
+msgstr "łańcuch wspólnego przebiegu, na który może przejść pantograf"
+
+msgctxt "eu07-package"
+msgid "the clamp of the cord moved along the auxiliary arm"
+msgstr "uchwyt linki przesunięty wzdłuż ramienia pomocniczego"
+
+msgctxt "eu07-package"
+msgid "the clamp of the stay from the head clamp along the strut; 0 for the choice"
+msgstr "uchwyt odciągu od uchwytu głowicy wzdłuż zastrzału; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the clamps may go above the pole"
+msgstr "uchwyty mogą sięgać ponad słup"
+
+msgctxt "eu07-package"
+msgid "the clamps of the rope of the middle anchoring"
+msgstr "uchwyty liny kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the clamps over the rail heads; below 0 over the top of the pole"
+msgstr "uchwyty nad główkami szyn; poniżej 0 nad wierzchołkiem słupa"
+
+msgctxt "eu07-package"
+msgid "the colour of the top weight"
+msgstr "kolor górnego ciężaru"
+
+msgctxt "eu07-package"
+msgid "the colour of the weights"
+msgstr "kolor ciężarów"
+
+msgctxt "eu07-package"
+msgid "the connections to other chains"
+msgstr "połączenia z innymi łańcuchami"
+
+msgctxt "eu07-package"
+msgid "the cord goes to a band on the strut"
+msgstr "linka idzie do opaski na zastrzale"
+
+msgctxt "eu07-package"
+msgid "the current the breaker trips at"
+msgstr "prąd, przy którym wyłącznik zadziała"
+
+msgctxt "eu07-package"
+msgid "the damage flags, as of a span"
+msgstr "flagi uszkodzeń, jak w przęśle"
+
+msgctxt "eu07-package"
+msgid "the disconnector of the outlet"
+msgstr "odłącznik wyjścia"
+
+msgctxt "eu07-package"
+msgid "the droppers and the contact wires"
+msgstr "wieszaki i przewody jezdne"
+
+msgctxt "eu07-package"
+msgid "the droppers of a chain with the messenger only"
+msgstr "wieszaki łańcucha z samą liną nośną"
+
+msgctxt "eu07-package"
+msgid "the elongation of the wires"
+msgstr "wydłużenie przewodów"
+
+msgctxt "eu07-package"
+msgid "the end of the chain"
+msgstr "koniec łańcucha"
+
+msgctxt "eu07-package"
+msgid "the execution of the card"
+msgstr "wykonanie karty"
+
+msgctxt "eu07-package"
+msgid "the execution of the cast foundation, 1 to 4; 0 as the pole has it"
+msgstr "wykonanie lanego fundamentu, 1 do 4; 0 jak ma słup"
+
+msgctxt "eu07-package"
+msgid "the file of the catenary, as relative to the folder of the sceneries"
+msgstr "plik sieci, ścieżka od folderu scenerii"
+
+msgctxt "eu07-package"
+msgid "the gantry it is on"
+msgstr "bramka, na której stoi"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope after the middle, every 4 m, over the rail heads"
+msgstr "grunt pod liną za środkiem, co 4 m, nad główkami szyn"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope before the middle, every 4 m, over the rail heads"
+msgstr "grunt pod liną przed środkiem, co 4 m, nad główkami szyn"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope of the middle anchoring"
+msgstr "grunt pod liną kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the ground under the weights"
+msgstr "grunt pod ciężarami"
+
+msgctxt "eu07-package"
+msgid "the guide of the weights"
+msgstr "prowadnica ciężarów"
+
+msgctxt "eu07-package"
+msgid "the guys of the masts to the ground, up to 4 a mast"
+msgstr "odciągi masztów do gruntu, do 4 na maszt"
+
+msgctxt "eu07-package"
+msgid "the guys of the pole to the ground, up to 4"
+msgstr "odciągi słupa do gruntu, do 4"
+
+msgctxt "eu07-package"
+msgid "the height of the anchoring on the pole"
+msgstr "wysokość kotwienia na słupie"
+
+msgctxt "eu07-package"
+msgid "the height of the rail head there"
+msgstr "wysokość główki szyny w tym miejscu"
+
+msgctxt "eu07-package"
+msgid "the height of the rope on the pole"
+msgstr "wysokość liny na słupie"
+
+msgctxt "eu07-package"
+msgid "the holders on the poles, other than the default ones"
+msgstr "uchwyty na słupach inne niż zwykłe"
+
+msgctxt "eu07-package"
+msgid "the hole of the end of the stay the pin goes through, from 1; 0 for the choice"
+msgstr "otwór na końcu odciągu, przez który idzie sworzeń, od 1; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the indicator on its pole"
+msgstr "wskaźnik na słupie"
+
+msgctxt "eu07-package"
+msgid "the insulators"
+msgstr "izolatory"
+
+msgctxt "eu07-package"
+msgid "the insulators gone of a dismantled one"
+msgstr "brakujące izolatory zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the internal resistance"
+msgstr "opór wewnętrzny"
+
+msgctxt "eu07-package"
+msgid "the isolated parts at its ends"
+msgstr "izolowane części na końcach"
+
+msgctxt "eu07-package"
+msgid "the jumper moved"
+msgstr "przesunięty łącznik"
+
+msgctxt "eu07-package"
+msgid "the lead to the wires of the chain from"
+msgstr "przewód do sieci łańcucha początkowego"
+
+msgctxt "eu07-package"
+msgid "the lead to the wires of the chain to"
+msgstr "przewód do sieci łańcucha końcowego"
+
+msgctxt "eu07-package"
+msgid "the length of the anchoring"
+msgstr "długość kotwienia"
+
+msgctxt "eu07-package"
+msgid "the level of the beam"
+msgstr "poziom belki"
+
+msgctxt "eu07-package"
+msgid "the lift of a dismantled one"
+msgstr "podniesienie zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the long one"
+msgstr "długi"
+
+msgctxt "eu07-package"
+msgid "the lower clamp moved up or down"
+msgstr "dolny uchwyt przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the lowest dropper"
+msgstr "najkrótszy wieszak"
+
+msgctxt "eu07-package"
+msgid "the mast, 1 or 2"
+msgstr "maszt, 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "the mast; none for the tip of a single beam element"
+msgstr "maszt; none oznacza koniec pojedynczego elementu belki"
+
+msgctxt "eu07-package"
+msgid "the messenger held at another suspension"
+msgstr "lina nośna trzymana na innym podwieszeniu"
+
+msgctxt "eu07-package"
+msgid "the messenger moved along the cantilever"
+msgstr "lina nośna przesunięta wzdłuż wysięgnika"
+
+msgctxt "eu07-package"
+msgid "the model on this pole in place of the default one"
+msgstr "model na tym słupie zamiast zwykłego"
+
+msgctxt "eu07-package"
+msgid "the name of the entry, which the others name it by; none for none"
+msgstr "nazwa wpisu, której używają inne wpisy; none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "the name of the outlet"
+msgstr "nazwa wyjścia"
+
+msgctxt "eu07-package"
+msgid "the node model of the structure holding it"
+msgstr "obiekt node model konstrukcji, która to trzyma"
+
+msgctxt "eu07-package"
+msgid "the number of the contact wires"
+msgstr "liczba przewodów jezdnych"
+
+msgctxt "eu07-package"
+msgid "the one whose clamp holds the messenger"
+msgstr "to, którego uchwyt trzyma linę nośną"
+
+msgctxt "eu07-package"
+msgid "the outlet of the other end"
+msgstr "wyjście na drugim końcu"
+
+msgctxt "eu07-package"
+msgid "the outlets and their breakers"
+msgstr "wyjścia i ich wyłączniki"
+
+msgctxt "eu07-package"
+msgid "the part in it"
+msgstr "część w tym miejscu"
+
+msgctxt "eu07-package"
+msgid "the parts put in place of a role"
+msgstr "części wstawione zamiast danej roli"
+
+msgctxt "eu07-package"
+msgid "the point on the pole, 1 to 4; 0 for the choice of the game"
+msgstr "punkt na słupie, 1 do 4; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the point the wires go to"
+msgstr "punkt, do którego idą przewody"
+
+msgctxt "eu07-package"
+msgid "the pole another entry puts up"
+msgstr "słup stawiany przez inny wpis"
+
+msgctxt "eu07-package"
+msgid "the pole from the catalogue the game puts up"
+msgstr "słup z katalogu, który stawia gra"
+
+msgctxt "eu07-package"
+msgid "the pole leaning towards the track"
+msgstr "słup pochylony w stronę toru"
+
+msgctxt "eu07-package"
+msgid "the pole moved up or down"
+msgstr "słup przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the poles, without a section"
+msgstr "słupy, bez sekcji"
+
+msgctxt "eu07-package"
+msgid "the power source beyond it; - for the same"
+msgstr "zasilacz za nim; - oznacza ten sam"
+
+msgctxt "eu07-package"
+msgid "the power source feeding it"
+msgstr "zasilacz, który to zasila"
+
+msgctxt "eu07-package"
+msgid "the reclosings before the lockout"
+msgstr "liczba ponownych załączeń przed blokadą"
+
+msgctxt "eu07-package"
+msgid "the resistance of the wires"
+msgstr "opór przewodów"
+
+msgctxt "eu07-package"
+msgid "the role in the cantilever"
+msgstr "rola w wysięgniku"
+
+msgctxt "eu07-package"
+msgid "the section insulators"
+msgstr "izolatory sekcyjne"
+
+msgctxt "eu07-package"
+msgid "the set of the insulators; without it the default one"
+msgstr "zestaw izolatorów; bez niego zwykły"
+
+msgctxt "eu07-package"
+msgid "the side, 1 or -1"
+msgstr "strona, 1 albo -1"
+
+msgctxt "eu07-package"
+msgid "the spacing of the contact wires"
+msgstr "odstęp przewodów jezdnych"
+
+msgctxt "eu07-package"
+msgid "the spacing of the droppers"
+msgstr "odstęp wieszaków"
+
+msgctxt "eu07-package"
+msgid "the spans whose contact wire it holds"
+msgstr "przęsła, których przewód jezdny trzyma"
+
+msgctxt "eu07-package"
+msgid "the spans whose messenger it holds, up to 2"
+msgstr "przęsła, których linę nośną trzyma, do 2"
+
+msgctxt "eu07-package"
+msgid "the state of its dismantling"
+msgstr "stan demontażu"
+
+msgctxt "eu07-package"
+msgid "the state of the middle anchoring of a dismantled chain"
+msgstr "stan kotwienia środkowego zdemontowanego łańcucha"
+
+msgctxt "eu07-package"
+msgid "the state of the wires"
+msgstr "stan przewodów"
+
+msgctxt "eu07-package"
+msgid "the steady arm of a dismantled one"
+msgstr "ramię odciągowe zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the suspension it is after"
+msgstr "podwieszenie, za którym jest"
+
+msgctxt "eu07-package"
+msgid "the suspension of the chain; - for a cable"
+msgstr "podwieszenie łańcucha; - oznacza kabel"
+
+msgctxt "eu07-package"
+msgid "the suspension of the list"
+msgstr "podwieszenie z listy"
+
+msgctxt "eu07-package"
+msgid "the suspension of the middle anchoring"
+msgstr "podwieszenie kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the suspension whose pole holds it"
+msgstr "podwieszenie, którego słup to trzyma"
+
+msgctxt "eu07-package"
+msgid "the suspension, or start"
+msgstr "podwieszenie albo start"
+
+msgctxt "eu07-package"
+msgid "the suspensions shared with another chain"
+msgstr "podwieszenia wspólne z innym łańcuchem"
+
+msgctxt "eu07-package"
+msgid "the symbol of the type of the catenary"
+msgstr "symbol typu sieci"
+
+msgctxt "eu07-package"
+msgid "the symbol of the type of the catenary, as YwsC120-2C"
+msgstr "symbol typu sieci, np. YwsC120-2C"
+
+msgctxt "eu07-package"
+msgid "the texture"
+msgstr "tekstura"
+
+msgctxt "eu07-package"
+msgid "the texture of the foundation, 1 to 4; 0 as the pole has it"
+msgstr "tekstura fundamentu, 1 do 4; 0 jak ma słup"
+
+msgctxt "eu07-package"
+msgid "the texture of the middle anchoring"
+msgstr "tekstura kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the texture of the pole"
+msgstr "tekstura słupa"
+
+msgctxt "eu07-package"
+msgid "the texture of the suspensions of the file without one of their own"
+msgstr "tekstura podwieszeń pliku, które nie mają własnej"
+
+msgctxt "eu07-package"
+msgid "the texture of the whole cantilever"
+msgstr "tekstura całego wysięgnika"
+
+msgctxt "eu07-package"
+msgid "the texture variant, a digit"
+msgstr "wariant tekstury, cyfra"
+
+msgctxt "eu07-package"
+msgid "the tilt of a dismantled one"
+msgstr "pochylenie zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the time of the lockout"
+msgstr "czas blokady"
+
+msgctxt "eu07-package"
+msgid "the time to the reclosing"
+msgstr "czas do ponownego załączenia"
+
+msgctxt "eu07-package"
+msgid "the turn of a dismantled one"
+msgstr "obrót zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the two masts, or a mast and the tip of a single beam element"
+msgstr "dwa maszty albo maszt i koniec pojedynczego elementu belki"
+
+msgctxt "eu07-package"
+msgid "the type of the pole (traction_supports.txt)"
+msgstr "typ słupa (traction_supports.txt)"
+
+msgctxt "eu07-package"
+msgid "the upper clamp moved up or down"
+msgstr "górny uchwyt przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the vertical of the clamps of the insulators, given straight"
+msgstr "pion uchwytów izolatorów, podany wprost"
+
+msgctxt "eu07-package"
+msgid "the voltage"
+msgstr "napięcie"
+
+msgctxt "eu07-package"
+msgid "the voltage limiter, near or far"
+msgstr "ogranicznik napięcia, bliski albo daleki"
+
+msgctxt "eu07-package"
+msgid "the weights missing"
+msgstr "brakujące ciężary"
+
+msgctxt "eu07-package"
+msgid "the weights of a dismantled one"
+msgstr "ciężary zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the wire (an earthing_line); without it the first one"
+msgstr "przewód (earthing_line); bez niego pierwszy"
+
+msgctxt "eu07-package"
+msgid "thickness"
+msgstr "grubość"
+
+msgctxt "eu07-package"
+msgid "to"
+msgstr "do"
+
+msgctxt "eu07-package"
+msgid "to at"
+msgstr "do miejsca"
+
+msgctxt "eu07-package"
+msgid "top color"
+msgstr "kolor górnego"
+
+msgctxt "eu07-package"
+msgid "toward"
+msgstr "w stronę"
+
+msgctxt "eu07-package"
+msgid "trip"
+msgstr "wyzwalanie"
+
+msgctxt "eu07-package"
+msgid "turn by hand"
+msgstr "obrót ręczny"
+
+msgctxt "eu07-package"
+msgid "turned back"
+msgstr "odwrócone"
+
+msgctxt "eu07-package"
+msgid "two entries of one name: two cantilevers on one pole"
+msgstr "dwa wpisy o jednej nazwie: dwa wysięgniki na jednym słupie"
+
+msgctxt "eu07-package"
+msgid "umbrella"
+msgstr "parasol"
+
+msgctxt "eu07-package"
+msgid "up, in the coordinates of the scenery"
+msgstr "w górę, we współrzędnych scenerii"
+
+msgctxt "eu07-package"
+msgid "variant"
+msgstr "wariant"
+
+msgctxt "eu07-package"
+msgid "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"
+msgstr "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"
+
+msgctxt "eu07-package"
+msgid "where it stands"
+msgstr "gdzie stoi"
+
+msgctxt "eu07-package"
+msgid "where the isolated part ends"
+msgstr "gdzie kończy się izolowana część"
+
+msgctxt "eu07-package"
+msgid "wire spacing"
+msgstr "odstęp przewodów"
+
+msgctxt "eu07-package"
+msgid "without the Y suspension"
+msgstr "bez podwieszenia Y"
+
+msgctxt "eu07-package"
+msgid "without the insulation"
+msgstr "bez izolacji"
+
+msgctxt "eu07-package"
+msgid "without the jumper"
+msgstr "bez łącznika"
+
+msgctxt "eu07-package"
+msgid "working"
+msgstr "sprawny"
+
+msgctxt "eu07-package"
+msgid "worn"
+msgstr "zużyty"
+
+msgctxt "eu07-package"
+msgid "foundation lift"
+msgstr "podniesienie fundamentu"
+
+msgctxt "eu07-package"
+msgid "the cast foundation raised or lowered against the pole"
+msgstr "lany fundament podniesiony albo obniżony względem słupa"
+
+msgctxt "eu07-package"
+msgid "km"
+msgstr "km"
+
+msgctxt "eu07-package"
+msgid "the km of the line"
+msgstr "kilometr linii"
+
+msgctxt "eu07-package"
+msgid "the number of the support on it"
+msgstr "numer słupa na tym kilometrze"
+
+msgctxt "eu07-package"
+msgid "manual"
+msgstr "ręcznie"
+
+msgctxt "eu07-package"
+msgid "given by hand, not numbered again by the editor"
+msgstr "nadany ręcznie, edytor go nie zmienia przy numerowaniu"
+
+msgctxt "eu07-package"
+msgid "the number of the support in the plan of the line"
+msgstr "numer słupa w planie linii"
+
+msgctxt "eu07-package"
+msgid "sign2"
+msgstr "druga tabliczka"
+
+msgctxt "eu07-package"
+msgid "a second indicator on its pole, facing the other way"
+msgstr "drugi wskaźnik na słupie, zwrócony w przeciwną stronę"
+
+msgctxt "eu07-package"
+msgid "the beam turned end for end"
+msgstr "belka obrócona końcami"
+
+msgctxt "eu07-package"
+msgid "down"
+msgstr "w dół"
+
+msgctxt "eu07-package"
+msgid "the file of the catenary of its pole or gantry, where that is in another one"
+msgstr "plik sieci z jego słupem albo bramką, gdy są w innym pliku"
+
+msgctxt "eu07-package"
+msgid "the anchoring moved along the track"
+msgstr "kotwienie przesunięte wzdłuż toru"
+
+msgctxt "eu07-package"
+msgid "safety"
+msgstr "zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "the way the arms of the safety device go, up or down"
+msgstr "kierunek ramion urządzenia zabezpieczającego: w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "Number"
+msgstr "Numer"
+
+msgctxt "eu07-package"
+msgid "Sign2"
+msgstr "Druga tabliczka"
+
+msgctxt "eu07-package"
+msgid "area area"
+msgstr "obszar"
+
+msgctxt "eu07-package"
+msgid "parent"
+msgstr "obwód nadrzędny"
+
+msgctxt "eu07-package"
+msgid "the circuit the others belong to"
+msgstr "obwód torowy, do którego należą pozostałe"
+
+msgctxt "eu07-package"
+msgid "children"
+msgstr "obwody podrzędne"
+
+msgctxt "eu07-package"
+msgid "the circuits which belong to it"
+msgstr "obwody torowe, które do niego należą"
+
+msgctxt "eu07-package"
+msgid "heightmap terrain"
+msgstr "teren z mapy wysokości"
+
+msgctxt "eu07-package"
+msgid "heightmap terrain heightmap_terrain"
+msgstr "teren z mapy wysokości"
+
+msgctxt "eu07-package"
+msgid "the name of the terrain in terrain/ of the simulator, the first word; none for the name of the scenery file"
+msgstr "nazwa terenu w folderze terrain/ symulatora, pierwsze słowo; brak oznacza nazwę pliku scenerii"
+
+msgctxt "eu07-package"
+msgid "condition of the old builds"
+msgstr "warunek starych wersji"
+
+msgctxt "eu07-package"
+msgid "condition of the old builds cond"
+msgstr "warunek starych wersji"
+
+msgctxt "eu07-package"
+msgid "the condition, which the old builds read; this one passes over it"
+msgstr "warunek, który czytały stare wersje; ta go pomija"
+
+# eu07-package: end

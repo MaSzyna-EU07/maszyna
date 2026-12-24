@@ -413,6 +413,12 @@ void TController::controlRadioRestore( double const timeDelta ) {
 
 void
 TController::control_security_system( double const Timedelta ) {
+    if( aiControlled
+     && occupied->SecuritySystem.is_passive_device()
+     && false == occupied->SecuritySystem.is_pressed() ) {
+        // a passive vigilance device is held pressed the whole drive (AwareSystem=Passive); a person holds it himself
+        occupied->SecuritySystem.acknowledge_press();
+    }
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
         using driver_hint::trainbrakerelease;
         using driver_hint::directionforward;

@@ -47,6 +47,20 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "vehicle/cab/internal.h"
 
+namespace
+{
+
+// the position a switch of the cab is set to: a push button in the middle, any other one by what it switches
+float switch_position(TGauge const &Gauge, bool const On)
+{
+	if (Gauge.type() == TGaugeType::push)
+	{
+		return 0.5f;
+	}
+	return On ? 1.f : 0.f;
+}
+
+} // namespace
 
 // McZapkie-310302
 // wczytywanie pliku z danymi multimedialnymi (dzwieki, kontrolki, kabiny)
@@ -55,7 +69,7 @@ bool TTrain::LoadMMediaFile(std::string const &asFileName)
 	using enum sound_placement;
 	using enum sound_type;
 	// initialize sounds so potential entries from previous vehicle don't stick around
-	std::unordered_map<std::string, std::tuple<std::optional<sound_source> &, sound_placement, float, sound_type, int, double>> internalsounds = {
+	std::unordered_map<std::string, std::tuple<std::optional<sound_source> &, sound_placement, float, sound_type, int, double>, transparent_string_hash, std::equal_to<>> internalsounds = {
 	    {"ctrl:", {dsbNastawnikJazdy, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"ctrlscnd:", {dsbNastawnikBocz, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
 	    {"reverserkey:", {dsbReverserKey, internal, EU07_SOUND_CABCONTROLSCUTOFFRANGE, single, 0, 100.0}},
@@ -254,7 +268,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 		// TODO: refactor into more flexible arrangement
 		parser.getTokens();
 		parser >> token;
-		if (token == std::string("driver" + std::to_string(cabindex) + "angle:"))
+		if (token == std::format("driver{}angle:", cabindex))
 		{
 			// camera view angle
 			parser.getTokens(2, false);
@@ -270,7 +284,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			parser.getTokens();
 			parser >> token;
 		}
-		if (token == std::string("driver" + std::to_string(cabindex) + "pos:"))
+		if (token == std::format("driver{}pos:", cabindex))
 		{
 			// pozycja poczatkowa maszynisty
 			parser.getTokens(3, false);
@@ -281,7 +295,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			parser >> token;
 		}
 		// ABu: pozycja siedzaca mechanika
-		if (token == std::string("driver" + std::to_string(cabindex) + "sitpos:"))
+		if (token == std::format("driver{}sitpos:", cabindex))
 		{
 			// ABu 180404 pozycja siedzaca maszynisty
 			parser.getTokens(3, false);
@@ -307,7 +321,7 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 			// istniejących obiektów animujących
 			// będziemy teraz uaktywniać obiekty animujące z tablicy i podawać im
 			// submodel oraz wskaźnik na parametr
-			if (token == std::string("cab" + std::to_string(cabindex) + "model:"))
+			if (token == std::format("cab{}model:", cabindex))
 			{
 				// model kabiny
 				parser.getTokens();
@@ -885,13 +899,13 @@ void TTrain::set_cab_controls(int const Cab)
 {
 	// switches
 	// battery
-	ggBatteryButton.PutValue(ggBatteryButton.type() == TGaugeType::push ? 0.5f : occupied->lowVoltage.Is24vAvailable() ? 1.f : 0.f);
+	ggBatteryButton.PutValue(switch_position(ggBatteryButton, occupied->lowVoltage.Is24vAvailable()));
 	// activation
-	ggCabActivationButton.PutValue(ggCabActivationButton.type() == TGaugeType::push ? 0.5f : occupied->IsCabMaster() ? 1.f : 0.f);
+	ggCabActivationButton.PutValue(switch_position(ggCabActivationButton, occupied->IsCabMaster()));
 	// line breaker
 	if (ggMainButton.SubModel != nullptr)
 	{ // instead of single main button there can be on/off pair
-		ggMainButton.PutValue(ggMainButton.type() == TGaugeType::push ? 0.5f : m_linebreakerstate != linebreaker::state::open ? 1.f : 0.f);
+		ggMainButton.PutValue(switch_position(ggMainButton, m_linebreakerstate != linebreaker::state::open));
 	}
 	// line breakers of the other vehicles in multiple
 	for (std::size_t index = 0; index < m_remotelinebreakers.size(); ++index)
@@ -968,7 +982,8 @@ void TTrain::set_cab_controls(int const Cab)
 	ggCompressorLocalButton.PutValue(occupied->air.compressor.LocalSwitchOn() ? 1.f : 0.f);
 	ggCompressorListButton.PutValue(static_cast<float>(occupied->air.compressor.ListPosition() - 1));
 	// motor overload relay threshold / shunt mode
-	ggMaxCurrentCtrl.PutValue(true == controlled->ShuntModeAllow ? (true == controlled->ShuntMode ? 1.f : 0.f) : controlled->MotorOverloadRelayHighThreshold() ? 1.f : 0.f);
+	auto const maxcurrentswitched{true == controlled->ShuntModeAllow ? controlled->ShuntMode : controlled->MotorOverloadRelayHighThreshold()};
+	ggMaxCurrentCtrl.PutValue(maxcurrentswitched ? 1.f : 0.f);
 	ggEmergencyMotorsSwitch.PutValue(controlled->EmergencyMotors() ? 1.f : 0.f);
 	ggEmergencyExcitationSwitch.PutValue(controlled->EmergencyExcitation() ? 1.f : 0.f);
 	ggCoolingAutoSwitch.PutValue(controlled->CoolingControl().automatic ? 1.f : 0.f);
@@ -1026,24 +1041,26 @@ void TTrain::set_cab_controls(int const Cab)
 		ggCabLightDimButton.PutValue(1.f);
 	}
 	// compartment lights
-	ggCompartmentLightsButton.PutValue(ggCompartmentLightsButton.type() == TGaugeType::push ? 0.5f : occupied->CompartmentLights.is_enabled ? 1.f : 0.f);
+	ggCompartmentLightsButton.PutValue(switch_position(ggCompartmentLightsButton, occupied->CompartmentLights.is_enabled));
 	// instrument lights
 	ggInstrumentLightButton.PutValue(InstrumentLightActive ? 1.f : 0.f);
 	ggDashboardLightButton.PutValue(DashboardLightActive ? 1.f : 0.f);
 	ggTimetableLightButton.PutValue(TimetableLightActive ? 1.f : 0.f);
 	// doors permits
+	auto const &leftdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right]};
+	auto const &rightdoor{occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left]};
 	if (false == ggDoorLeftPermitButton.is_push())
 	{
-		ggDoorLeftPermitButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].open_permit ? 1.f : 0.f);
+		ggDoorLeftPermitButton.PutValue(leftdoor.open_permit ? 1.f : 0.f);
 	}
 	if (false == ggDoorRightPermitButton.is_push())
 	{
-		ggDoorRightPermitButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].open_permit ? 1.f : 0.f);
+		ggDoorRightPermitButton.PutValue(rightdoor.open_permit ? 1.f : 0.f);
 	}
 	ggDoorPermitPresetButton.PutValue(static_cast<float>(occupied->Doors.permit_preset));
 	// door controls
-	ggDoorLeftButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::left : VehicleSide::right].is_closed ? 0.f : 1.f);
-	ggDoorRightButton.PutValue(occupied->Doors.instances[cab_to_end() == VehicleEnd::front ? VehicleSide::right : VehicleSide::left].is_closed ? 0.f : 1.f);
+	ggDoorLeftButton.PutValue(leftdoor.is_closed ? 0.f : 1.f);
+	ggDoorRightButton.PutValue(rightdoor.is_closed ? 0.f : 1.f);
 	// door lock
 	ggDoorSignallingButton.PutValue(occupied->Doors.lock_enabled ? 1.f : 0.f);
 	// door step
@@ -1194,7 +1211,7 @@ void TTrain::set_cab_controls(int const Cab)
 bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
-	std::unordered_map<std::string, TButton &> const lights = {
+	std::unordered_map<std::string, TButton &, transparent_string_hash, std::equal_to<>> const lights = {
 	    {"i-maxft:", btLampkaMaxSila},
 	    {"i-maxftt:", btLampkaPrzekrMaxSila},
 	    {"i-radio:", btLampkaRadio},
@@ -1324,7 +1341,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 		}
 	}
 	// TODO: move viable dedicated lights to the automatic light array
-	std::unordered_map<std::string, bool const *> const autolights = {
+	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autolights = {
 	    {"i-doors:", &m_doors},
 	    {"i-doorpermit_left:", &m_doorspermitleft},
 	    {"i-doorpermit_right:", &m_doorspermitright},
@@ -1392,7 +1409,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex)
 {
 
-	std::unordered_map<std::string, TGauge &> const gauges = {{"jointctrl:", ggJointCtrl},
+	std::unordered_map<std::string, TGauge &, transparent_string_hash, std::equal_to<>> const gauges = {{"jointctrl:", ggJointCtrl},
 	                                                          {"mainctrl:", ggMainCtrl},
 	                                                          {"scndctrl:", ggScndCtrl},
 	                                                          {"dirkey:", ggDirKey},
@@ -1621,7 +1638,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	// dedicated gauges with state-driven optional submodel
 	// TODO: move viable gauges here
 	// TODO: convert dedicated gauges to auto-allocated ones, replace dedicated references in command handlers to mapper lookups
-	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>> const stategauges = {
+	std::unordered_map<std::string, std::tuple<TGauge &, bool const *>, transparent_string_hash, std::equal_to<>> const stategauges = {
 	    {"tempomat_sw:", {ggScndCtrlButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"tempomatoff_sw:", {ggScndCtrlOffButton, &occupied->SpeedCtrlUnit.IsActive}},
 	    {"speedinc_bt:", {ggSpeedControlIncreaseButton, &occupied->SpeedCtrlUnit.IsActive}},
@@ -1658,7 +1675,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, bool const *> const autoboolgauges = {
+	std::unordered_map<std::string, bool const *, transparent_string_hash, std::equal_to<>> const autoboolgauges = {
 	    {"doormode_sw:", &occupied->Doors.remote_only},
 	    {"coolingfans_sw:", &controlled->RVentForceOn()},
 	    {"pantfront_sw:", &pantographUnit->pantographs[VehicleEnd::front].valve.is_enabled},
@@ -1685,7 +1702,7 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		}
 	}
 	// TODO: move viable dedicated gauges to the automatic array
-	std::unordered_map<std::string, int const *> const autointgauges = {
+	std::unordered_map<std::string, int const *, transparent_string_hash, std::equal_to<>> const autointgauges = {
 	    {"manualbrake:", &occupied->brakes.HandBrakePosition()},
 	    {"pantselect_sw:", &occupied->pantographCircuit.presets.second[cab_to_end()]},
 	};
@@ -1946,10 +1963,11 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// zegar analogowy
 		if (Parser.getToken<std::string>() == "analog" && DynamicObject->mdKabina)
 		{
+			using enum TGaugeAnimation;
 			// McZapkie-300302: zegarek
-			ggClockSInd.Init(DynamicObject->mdKabina->GetFromName("ClockShand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 60.0));
-			ggClockMInd.Init(DynamicObject->mdKabina->GetFromName("ClockMhand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 60.0));
-			ggClockHInd.Init(DynamicObject->mdKabina->GetFromName("ClockHhand"), nullptr, TGaugeAnimation::gt_Rotate, static_cast<float>(1.0 / 12.0));
+			ggClockSInd.Init(DynamicObject->mdKabina->GetFromName("ClockShand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 60.0));
+			ggClockMInd.Init(DynamicObject->mdKabina->GetFromName("ClockMhand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 60.0));
+			ggClockHInd.Init(DynamicObject->mdKabina->GetFromName("ClockHhand"), nullptr, gt_Rotate, static_cast<float>(1.0 / 12.0));
 		}
 	}
 	else if (Label == "clock_seconds:")

@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldsource.h"
-#include "world/worldsourcerecord.h"
+#include "world/worldsourcebinary.h"
 
 #include <cmath>
 #include <filesystem>
@@ -13763,8 +13763,13 @@ put_in_place( pending_file const &Item, RenameWait &Wait ) {
         RenameHeld( Item.path + ".tmp", Item.path, error, Wait );
         return false == static_cast<bool>( error );
     }
-    world_source::write_counts counts;
-    return world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ).empty();
+    // in the newest version of a stored file, whatever it was
+    auto const was { world_source_binary::FileHeaderVersion( std::filesystem::path { Item.stored }, world_source_binary::file_type ) };
+    if( world_source::write_counts counts; false == world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts, world_source::StoredRecords::newest ).empty() ) {
+        return false;
+    }
+    world_source::LogNewerVersion( "stored file", Item.file->name, was, world_source_binary::file_type );
+    return true;
 }
 
 } // namespace

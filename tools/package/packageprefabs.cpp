@@ -276,34 +276,6 @@ std::string TemplateBase(std::string_view const file) {
 	return std::format("{}{}", file.substr(0, tilde), rest);
 }
 
-std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view const file) {
-	std::vector<UseEntry> uses;
-	auto const base{world_source_record::Lowered(TemplateBase(file))};
-	std::vector<fs::path> packages;
-	std::error_code error;
-	constexpr int deepest{3};
-	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
-		if (entry->is_directory() && (entry.depth() >= deepest || entry->path().filename() == "logic" || entry->path().filename() == "surroundings"))
-			entry.disable_recursion_pending();
-		else if (entry->path().filename() == "package.eu07")
-			packages.push_back(entry->path().parent_path());
-	}
-	std::ranges::sort(packages);
-	for (auto const &folder : packages) {
-		world_source::package package;
-		if (false == world_source::ReadPackage(folder.string(), package).empty())
-			continue;
-		std::vector<EventSource> sources;
-		for (std::size_t run = 0; run < package.runs.size(); ++run)
-			sources.emplace_back(run, package.runs[run].text);
-		for (auto &instance : ScanInstances(sources)) {
-			if (world_source_record::Lowered(TemplateBase(instance.file)) == base)
-				uses.emplace_back(folder, instance.source, std::move(instance.file), std::move(instance.parameters));
-		}
-	}
-	return uses;
-}
-
 bool ShowBody(world_source_prefab_records::Body &body) {
 	auto const show{[](std::string &text) {
 		text = Cp1250ToUtf8(text);
@@ -330,6 +302,34 @@ bool Cp1250Body(world_source_prefab_records::Body &body) {
 	}};
 	return std::ranges::all_of(body.parameters, [&convert](world_source_prefab::Declaration &declaration) { return convert(declaration.name) && (false == declaration.fallback.has_value() || convert(*declaration.fallback)); }) &&
 	       convertPieces(body, convert);
+}
+
+std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view const file) {
+	std::vector<UseEntry> uses;
+	auto const base{world_source_record::Lowered(TemplateBase(file))};
+	std::vector<fs::path> packages;
+	std::error_code error;
+	constexpr int deepest{3};
+	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+		if (entry->is_directory() && (entry.depth() >= deepest || entry->path().filename() == "logic" || entry->path().filename() == "surroundings"))
+			entry.disable_recursion_pending();
+		else if (entry->path().filename() == "package.eu07")
+			packages.push_back(entry->path().parent_path());
+	}
+	std::ranges::sort(packages);
+	for (auto const &folder : packages) {
+		world_source::package package;
+		if (false == world_source::ReadPackage(folder.string(), package).empty())
+			continue;
+		std::vector<EventSource> sources;
+		for (std::size_t run = 0; run < package.runs.size(); ++run)
+			sources.emplace_back(run, package.runs[run].text);
+		for (auto &instance : ScanInstances(sources)) {
+			if (world_source_record::Lowered(TemplateBase(instance.file)) == base)
+				uses.emplace_back(folder, instance.source, std::move(instance.file), std::move(instance.parameters));
+		}
+	}
+	return uses;
 }
 
 std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name) {

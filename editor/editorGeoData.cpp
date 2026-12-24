@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <limits>
 #include <map>
 #include <optional>
@@ -229,7 +230,7 @@ bool shaped(Shape const Form, std::vector<std::vector<glm::dvec2>> &Parts)
 			auto const skip{false == joined.empty() && joined.back() == part.front() ? 1 : 0};
 			joined.insert(joined.end(), part.begin() + skip, part.end());
 		}
-		Parts.assign(1, std::move(joined));
+		Parts.assign(1, joined);
 		return Parts.front().size() >= 2;
 	}
 	for (auto &ring : Parts)
@@ -632,8 +633,10 @@ struct Header
 bool readParts(Reader &From, Feature &Out)
 {
 	auto const parts{From.u32()};
-	for (std::uint32_t i{0}; i < parts && From.good(); ++i)
+	for (std::uint32_t i{0}; i < parts; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto const points{From.u32()};
 		if (points > From.left() / 16)
 			return false;
@@ -661,8 +664,10 @@ bool readRecord(Reader &From, Header const &Of, Record &Out)
 	Out.id = From.u32();
 	Out.kind = From.u32();
 	auto const details{From.u16()};
-	for (std::uint16_t i{0}; i < details && From.good(); ++i)
+	for (std::uint16_t i{0}; i < details; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto const name{From.u16()};
 		auto value{From.text()};
 		if (name >= Of.details.size())
@@ -683,17 +688,25 @@ bool readHeaderBody(Reader &From, Header &Out)
 	Out.shape = static_cast<Shape>(shape);
 	Out.features = From.u32();
 	auto const kinds{From.u32()};
-	for (std::uint32_t i{0}; i < kinds && From.good(); ++i)
+	for (std::uint32_t i{0}; i < kinds; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto name{From.text()};
 		Out.kinds.emplace_back(std::move(name), From.u32());
 	}
 	auto const details{From.u32()};
-	for (std::uint32_t i{0}; i < details && From.good(); ++i)
-		Out.details.push_back(From.text());
-	auto const tiles{From.u32()};
-	for (std::uint32_t i{0}; i < tiles && From.good(); ++i)
+	for (std::uint32_t i{0}; i < details; ++i)
 	{
+		if (false == From.good())
+			break;
+		Out.details.push_back(From.text());
+	}
+	auto const tiles{From.u32()};
+	for (std::uint32_t i{0}; i < tiles; ++i)
+	{
+		if (false == From.good())
+			break;
 		TileEntry tile;
 		tile.key.first = From.i32();
 		tile.key.second = From.i32();
@@ -719,8 +732,7 @@ bool readHeader(std::ifstream &File, Header &Out, std::string &Error)
 	}
 	std::string body(size, '\0');
 	File.read(body.data(), static_cast<std::streamsize>(body.size()));
-	Reader reader{body};
-	if (false == File.good() || false == readHeaderBody(reader, Out))
+	if (Reader reader{body}; false == File.good() || false == readHeaderBody(reader, Out))
 	{
 		Error = "the file of the layer is cut short";
 		return false;
@@ -762,7 +774,7 @@ std::uint32_t read32(std::uint8_t const *P)
 
 std::uint16_t read16(std::uint8_t const *P)
 {
-	return static_cast<std::uint16_t>(P[0] | (P[1] << 8));
+	return static_cast<std::uint16_t>(static_cast<std::uint32_t>(P[0]) | (static_cast<std::uint32_t>(P[1]) << 8));
 }
 
 // where the record which ends the central directory of a zip is; none when the bytes aren't a zip
@@ -849,8 +861,7 @@ bool unpack(std::span<std::uint8_t const> const Zip, ZipEntry const &Entry, std:
 		return false;
 	}
 	Out.assign(Entry.unpacked, '\0');
-	auto const length{stbi_zlib_decode_noheader_buffer(Out.data(), static_cast<int>(Out.size()), reinterpret_cast<char const *>(packed.data()), static_cast<int>(packed.size()))};
-	if (length < 0 || static_cast<std::size_t>(length) != Entry.unpacked)
+	if (auto const length{stbi_zlib_decode_noheader_buffer(Out.data(), static_cast<int>(Out.size()), reinterpret_cast<char const *>(packed.data()), static_cast<int>(packed.size()))}; length < 0 || static_cast<std::size_t>(length) != Entry.unpacked)
 	{
 		Error = std::format("{}: can't be unpacked", Entry.name);
 		return false;
@@ -880,8 +891,7 @@ void convertLayer(std::string const &Name, std::string_view const Text, std::str
 		return;
 	std::vector<Feature> features;
 	std::string error;
-	ReadWatch const watch{Stopped, &Out.skipped};
-	if (false == ReadLayer(Text, *layer, features, error, watch) || false == WriteLayerFile(LayerPath(Folder, Teryt, code), layer->shape, features, error))
+	if (ReadWatch const watch{Stopped, &Out.skipped}; false == ReadLayer(Text, *layer, features, error, watch) || false == WriteLayerFile(LayerPath(Folder, Teryt, code), layer->shape, features, error))
 	{
 		// a layer left when told to stop didn't fail
 		if (false == (Stopped && Stopped()))
@@ -904,7 +914,7 @@ Layer const *LayerOf(std::string_view const Code)
 {
 	auto const &layers{Layers()};
 	auto const found{std::ranges::find_if(layers, [Code](Layer const &Candidate) { return Candidate.code == Code; })};
-	return found == layers.end() ? nullptr : &*found;
+	return found == layers.end() ? nullptr : std::to_address(found);
 }
 
 bool ReadLayer(std::string_view const Text, Layer const &Of, std::vector<Feature> &Out, std::string &Error, ReadWatch const &Watch)
@@ -956,8 +966,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape const Form, Box const &To)
 		return out;
 	if (Form == Shape::point)
 	{
-		auto const &point{Whole.parts.front().front()};
-		if (point.x >= To.low.x && point.x < To.high.x && point.y >= To.low.y && point.y < To.high.y)
+		if (auto const &point{Whole.parts.front().front()}; point.x >= To.low.x && point.x < To.high.x && point.y >= To.low.y && point.y < To.high.y)
 			out.push_back(Whole);
 		return out;
 	}
@@ -976,7 +985,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape const Form, Box const &To)
 	return out;
 }
 
-bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Feature> const &Features, std::string &Error)
+bool WriteLayerFile(std::filesystem::path const &Path, Shape const Form, std::vector<Feature> const &Features, std::string &Error)
 {
 	Names kinds;
 	Names details;
@@ -1025,9 +1034,10 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	lead.u32(static_cast<std::uint32_t>(header.bytes().size()));
 
 	std::error_code ignored;
-	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), ignored);
+	std::filesystem::create_directories(Path.parent_path(), ignored);
 	// written beside and renamed, so a file cut short by a crash is never taken for one of a layer
-	auto const partial{Path + ".part"};
+	std::filesystem::path partial{Path};
+	partial += ".part";
 	std::ofstream file{partial, std::ios::binary | std::ios::trunc};
 	file.write(lead.bytes().data(), static_cast<std::streamsize>(lead.bytes().size()));
 	file.write(header.bytes().data(), static_cast<std::streamsize>(header.bytes().size()));
@@ -1040,7 +1050,7 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	if (false == file.good() || failed)
 	{
 		std::filesystem::remove(partial, ignored);
-		Error = std::format("can't write {}", Path);
+		Error = std::format("can't write {}", Path.string());
 		return false;
 	}
 	return true;
@@ -1119,8 +1129,10 @@ bool ReadZip(std::span<std::uint8_t const> const Zip, std::function<bool(std::st
 		return false;
 	}
 	auto good{true};
-	for (std::uint16_t i{0}; i < count && good; ++i)
+	for (std::uint16_t i{0}; i < count; ++i)
 	{
+		if (false == good)
+			break;
 		ZipEntry entry;
 		good = entryAt(Zip, at, entry);
 		if (false == good)
@@ -1179,8 +1191,7 @@ bool ConvertPackage(std::span<std::uint8_t const> const Zip, std::string_view co
 		return false;
 	}
 	auto const wanted{[](std::string const &Name) { return LayerOf(LayerCodeOf(Name)) != nullptr; }};
-	auto const sink{[Folder, Teryt, &Out, &Stopped](std::string const &Name, std::string_view const Text) { convertLayer(Name, Text, Folder, Teryt, Out, Stopped); }};
-	if (false == ReadZip(Zip, wanted, sink, Error, Stopped))
+	if (auto const sink{[Folder, Teryt, &Out, &Stopped](std::string const &Name, std::string_view const Text) { convertLayer(Name, Text, Folder, Teryt, Out, Stopped); }}; false == ReadZip(Zip, wanted, sink, Error, Stopped))
 		return false;
 	if (Stopped && Stopped())
 	{
@@ -1200,7 +1211,7 @@ bool ConvertPackage(std::span<std::uint8_t const> const Zip, std::string_view co
 	}
 	// the mark of a package turned whole: written last, beside and renamed, so a mark cut short is never taken for one
 	auto const path{markPath(Folder, Teryt)};
-	auto const partial{path + ".part"};
+	std::filesystem::path const partial{path + ".part"};
 	std::ofstream mark{partial, std::ios::trunc};
 	mark << std::format("{}{}\n{}\nlayers {}\nobjects {}\n", markLead, fileVersion, PackageUrl(Teryt), Out.layers, Out.features);
 	mark.close();

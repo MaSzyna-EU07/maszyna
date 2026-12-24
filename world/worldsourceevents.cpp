@@ -57,7 +57,8 @@ constexpr auto options{Listed(Grouping("options", option_members, "the delays af
 
 // the conditions of updatevalues, addvalues and multiple (basic_event::event_conditions::deserialize()), each test in its order
 constexpr std::array<std::string_view, 6> test_words{"trackoccupied", "trackfree", "probability", "propability", "memcompare", "memcompareex"};
-enum test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
+enum class Test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
+using enum Test;
 constexpr std::array condition_members{
     Choosing("test", test_words, "what is tested"),
     Optional(MakeField("probability", FieldKind::real, "of probability: the chance the event runs")),
@@ -227,8 +228,7 @@ Value integer(std::string_view const word) {
 }
 // a value which is absent where the word is the one given (* or none), in the case the game compares it in
 Value unlessWord(std::string const &word, std::string_view const none, bool const lowerCompared, bool const isReal) {
-	auto const compared{lowerCompared ? world_source_record::Lowered(word) : word};
-	if (compared == none)
+	if (auto const compared{lowerCompared ? world_source_record::Lowered(word) : word}; compared == none)
 		return AbsentValue();
 	return isReal ? real(word) : TextValue(word);
 }
@@ -271,7 +271,7 @@ void readConditions(Words &words, Value &result) {
 		Group group(condition_members.size(), AbsentValue());
 		group[0] = WholeValue(found - test_words.begin());
 		auto read{true};
-		switch (found - test_words.begin()) {
+		switch (static_cast<Test>(found - test_words.begin())) {
 		case probability:
 		case propability:
 			read = conditionValue(words, group[1], true, {});
@@ -296,7 +296,7 @@ void readConditions(Words &words, Value &result) {
 // the fault of a condition whose values don't go with its test: probability needs its chance, memcompareex its pass and an operator with
 // each value it compares
 std::string conditionFault(Group const &group) {
-	auto const test{std::get<std::int64_t>(group[0].items.front())};
+	auto const test{static_cast<Test>(std::get<std::int64_t>(group[0].items.front()))};
 	if ((test == probability || test == propability) && false == group[1].present)
 		return "a condition of probability without its chance";
 	if (test != memCompareEx)
@@ -324,12 +324,12 @@ std::string eventConsistent(Record const &record) {
 	return {};
 }
 
-void conditionWords(Value const &conditions, std::vector<std::string> &words) {
-	if (false == conditions.present)
+void conditionWords(Value const &tested, std::vector<std::string> &words) {
+	if (false == tested.present)
 		return;
 	words.emplace_back("condition");
-	for (auto const &group : conditions.groups) {
-		auto const test{std::get<std::int64_t>(group[0].items.front())};
+	for (auto const &group : tested.groups) {
+		auto const test{static_cast<Test>(std::get<std::int64_t>(group[0].items.front()))};
 		words.emplace_back(test_words[static_cast<std::size_t>(test)]);
 		auto const either{[&words](Value const &value) { words.push_back(value.present ? world_source_record::Word(value.items.front()) : std::string{"*"}); }};
 		auto const pair{[&words](Value const &operation, Value const &value) {
@@ -362,8 +362,7 @@ Value targetValue(std::string_view const word) {
 	std::size_t position{0};
 	while (position <= word.size()) {
 		auto const end{std::min(word.find_first_of("|,", position), word.size())};
-		auto const name{word.substr(position, end - position)};
-		if (false == name.empty() && world_source_record::Lowered(name) != "none")
+		if (auto const name{word.substr(position, end - position)}; false == name.empty() && world_source_record::Lowered(name) != "none")
 			value.items.emplace_back(std::string{name});
 		position = end + 1;
 	}
@@ -489,7 +488,10 @@ std::string readMultiple(Words &words, std::vector<Value> &values) {
 	// event changes (written where it does)
 	auto const last{children.groups.empty() ? false : std::get<std::int64_t>(children.groups.back()[1].items.front()) != 0};
 	values.push_back(std::move(children));
-	values.push_back(otherwise != last ? WholeValue(otherwise ? 1 : 0) : AbsentValue());
+	if (otherwise != last)
+		values.push_back(WholeValue(otherwise ? 1 : 0));
+	else
+		values.push_back(AbsentValue());
 	values.push_back(std::move(found));
 	return {};
 }
@@ -508,12 +510,13 @@ void readWhileValues(Words &words, std::vector<Value> &values, std::size_t const
 }
 
 std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &form) {
+	using enum EventForm;
 	std::string mode;
 	if (false == words.Take(mode))
 		return missing;
 	auto const lower{world_source_record::Lowered(mode)};
 	if (lower == "clip" || lower == "channel") {
-		form = lower == "clip" ? EventForm::animationClip : EventForm::animationChannel;
+		form = lower == "clip" ? animationClip : animationChannel;
 		std::string word;
 		if (false == words.Take(word))
 			return missing;
@@ -527,13 +530,13 @@ std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &f
 		return {};
 	}
 	if (lower == "rotate")
-		form = EventForm::animationRotate;
+		form = animationRotate;
 	else if (lower == "translate")
-		form = EventForm::animationTranslate;
+		form = animationTranslate;
 	else if (lower == "digital")
-		form = EventForm::animationDigital;
+		form = animationDigital;
 	else if (lower.ends_with(".vmd")) {
-		form = EventForm::animationFile;
+		form = animationFile;
 		values.push_back(TextValue(mode));
 	}
 	else
@@ -851,8 +854,7 @@ std::string readCell(std::vector<std::string> const &words, Record &record, std:
 // a number of a cell as the game reads it, into a double only (the ranges, the place and the values): a word which isn't one (* for a
 // value) reads as 0, as the stream gives it, and so does the 0 its record writes
 std::string cellCanonical(Record const &, std::size_t const place, std::string_view const word) {
-	constexpr std::array numbers{std::size_t{1}, std::size_t{2}, std::size_t{5}, std::size_t{6}, std::size_t{7}, std::size_t{9}, std::size_t{10}};
-	if (std::ranges::find(numbers, place) == numbers.end())
+	if (constexpr std::array numbers{std::size_t{1}, std::size_t{2}, std::size_t{5}, std::size_t{6}, std::size_t{7}, std::size_t{9}, std::size_t{10}}; std::ranges::find(numbers, place) == numbers.end())
 		return std::string{word};
 	return std::format("#{:016x}", std::bit_cast<std::uint64_t>(world_source_record::ReadReal(word)));
 }
@@ -869,6 +871,34 @@ std::vector<std::string> cellWords(Record const &record) {
 }
 
 } // namespace
+
+std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Group const &values, std::size_t const member) {
+	using enum world_source_record::MemberUse;
+	if (group.members != condition_members.data() || values.empty() || values.front().items.empty())
+		return std::nullopt;
+	auto const *const chosen{std::get_if<std::int64_t>(&values.front().items.front())};
+	if (chosen == nullptr || member == 0)
+		return std::nullopt;
+	// as conditionWords() writes them
+	switch (*chosen) {
+	case probability:
+	case propability:
+		return member == 1 ? needed : unused;
+	case memCompare:
+		return member == 3 || member == 5 || member == 7 ? optional : unused;
+	case memCompareEx:
+		if (member == 1)
+			return unused;
+		if (member == 2)
+			return needed;
+		// a value, or the operator after it, which goes with it alone
+		if (member % 2 == 1)
+			return optional;
+		return member - 1 < values.size() && values[member - 1].present ? needed : unused;
+	default:
+		return unused;
+	}
+}
 
 world_source_record::Type const &EventType() {
 	static world_source_record::Type const type{event_tag, 1, "event", "event", {}, event_forms, &readEvent, &eventWords, &eventCanonical, &eventConsistent};

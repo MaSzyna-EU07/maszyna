@@ -20,9 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <shared_mutex>
 #include <string>
 
-namespace gfx
-{
-namespace walk_sync
+namespace gfx::walk_sync
 {
 
 namespace
@@ -103,7 +101,7 @@ thread_local std::uint64_t t_stripes{0}; // the stripes held, a bit each
 std::size_t stripe_of(void const *Pointer)
 {
 	auto const value{static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(Pointer))};
-	return static_cast<std::size_t>(((value >> 4) * 0x9E3779B97F4A7C15ull) >> 58) % stripe_count;
+	return static_cast<std::size_t>(((value >> 4) * 0x9E3779B97F4A7C15ULL) >> 58) % stripe_count;
 }
 
 void report(char const *What)
@@ -296,5 +294,4 @@ vehicle_hold::~vehicle_hold()
 	// m_vehicles let go of as the member goes
 }
 
-} // namespace walk_sync
-} // namespace gfx
+} // namespace gfx::walk_sync

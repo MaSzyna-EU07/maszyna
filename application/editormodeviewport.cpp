@@ -102,13 +102,7 @@ void button_tooltip(tool_button const &Button)
 // a hook of an arrow: back to the left for undo, on to the right for redo, R its size from the centre
 void draw_history_arrow(ImDrawList *List, ImVec2 const &Centre, float const R, bool const Redo, ImU32 const Colour)
 {
-	auto const s{scale()};
-	auto const direction{Redo ? -1.0f : 1.0f};
-	ImVec2 const from{Centre.x + direction * R, Centre.y + R * 0.9f};
-	ImVec2 const to{Centre.x - direction * R * 0.2f, Centre.y - R * 0.55f};
-	List->AddBezierCubic(from, ImVec2(Centre.x + direction * R * 1.6f, Centre.y + R * 0.2f), ImVec2(Centre.x + direction * R * 1.2f, Centre.y - R * 0.6f), to, Colour, 1.8f * s);
-	List->AddLine(to, ImVec2(to.x - direction * R * 0.9f, to.y), Colour, 1.8f * s);
-	List->AddTriangleFilled(ImVec2(to.x - direction * R * 1.45f, to.y), ImVec2(to.x - direction * R * 0.75f, to.y - R * 0.5f), ImVec2(to.x - direction * R * 0.75f, to.y + R * 0.5f), Colour);
+	ui_style::DrawHistoryArrow(*List, Centre, R, Redo, Colour, scale());
 }
 
 ImU32 colour_of(int const Rgb, float const Alpha = 1.0f)
@@ -119,20 +113,12 @@ ImU32 colour_of(int const Rgb, float const Alpha = 1.0f)
 // a key of the keyboard as a small cap with its name, its left edge at the point, centred on its line; returns its width
 float key_cap(ImDrawList *List, ImVec2 const &Position, char const *Key, ImU32 const Colour)
 {
-	auto const s{scale()};
-	auto const text{ImGui::CalcTextSize(Key)};
-	auto const padx{4.0f * s};
-	auto const pady{1.0f * s};
-	ImVec2 const min{Position.x, Position.y - text.y * 0.5f - pady};
-	ImVec2 const max{Position.x + text.x + 2.0f * padx, Position.y + text.y * 0.5f + pady + 1.0f * s};
-	List->AddRect(min, max, (Colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90), 4.0f * s, 0, 1.0f * s);
-	List->AddText(ImVec2(min.x + padx, min.y + pady), Colour, Key);
-	return max.x - min.x;
+	return ui_style::DrawKeyCap(*List, Position, Key, Colour, scale());
 }
 
 float key_cap_width(char const *Key)
 {
-	return ImGui::CalcTextSize(Key).x + 8.0f * scale();
+	return ui_style::KeyCapWidth(Key, scale());
 }
 
 // the first letters of the label in place of the icon, if the renderer can't show images

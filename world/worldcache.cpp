@@ -404,7 +404,7 @@ std::string write(std::ostream &Output, file_contents const &Contents, std::vect
 	});
 }
 
-std::string write(std::ostream &Output, file_contents const &Contents, std::size_t const Count, tile_packer const &Pack) {
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t const Count, tile_packer const Pack) {
 	if (std::ranges::any_of(Contents.package, [](package_block const &Block) { return Block.bytes().size() > block_size_limit; }))
 		return "a package block over the size limit";
 	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first

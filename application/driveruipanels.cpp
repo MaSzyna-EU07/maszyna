@@ -465,7 +465,7 @@ timetable_panel::update() {
             Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
                 // wyświetlenie pozycji z rozkładu
-                tableline = table.TimeTable + i; // linijka rozkładu
+                tableline = table.TimeTable.data() + i; // linijka rozkładu
 
                 bool vmaxchange { true };
                 if( i > table.StationStart ) {
