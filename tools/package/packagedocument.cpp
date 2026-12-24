@@ -859,6 +859,11 @@ std::string Document::Save() {
 	return {};
 }
 
+void Document::noteRepointed() const {
+	for (auto const &[file, definition] : m_repointed)
+		world_source_prefab::Note(file, definition);
+}
+
 std::string Document::changedOnDisk() const {
 	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
 	if (m_kind != FileKind::package)
@@ -868,6 +873,7 @@ std::string Document::changedOnDisk() const {
 	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
+	noteRepointed();
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
 }
 

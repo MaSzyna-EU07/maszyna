@@ -48,7 +48,7 @@ class ini_only_settings
 #endif
 	motiontelemetry::conf_t m_motiontelemetry;
 #ifdef WITH_UART
-	uart_input::conf_t m_uart;
+	uart_config m_uart;
 #endif
 	int m_feedback_mode;
 	int m_feedback_port;
