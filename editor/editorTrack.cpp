@@ -1832,73 +1832,84 @@ bool editor_track::is_straight(TTrack const &Track, straight_tolerance const &To
 	return length / ((std::abs(kinkbefore) + std::abs(kinkafter)) * 0.5) >= Tolerance.radius;
 }
 
-editor_track::straight editor_track::find_straight(TTrack &Track, straight_tolerance const &Tolerance)
+namespace
 {
-	straight result;
-	if (false == is_straight(Track, Tolerance))
-		return result;
 
-	int firstpath{0};
-	while (false == plan_straight(Track.m_paths[firstpath], Tolerance))
-		++firstpath;
-	auto const &first{Track.m_paths[firstpath]};
-	auto const origin{first.points[segment_data::point::start]};
-	auto const direction{glm::normalize(plan_of(first.points[segment_data::point::end] - origin))};
-	auto const lateral = [&](glm::dvec3 const &Point) { return std::abs(cross(direction, plan_of(Point - origin))); };
-	auto const accepts = [&](TTrack const *Other, glm::dvec3 const &Joint) {
-		if (Other == nullptr || false == is_supported(*Other) || Other->m_editorremoved)
-			return -1;
-		for (int i = 0; i < static_cast<int>(Other->m_paths.size()); ++i)
-		{
-			auto const &path{Other->m_paths[i]};
-			if (false == plan_straight(path, Tolerance))
-				continue;
-			auto const &start{path.points[segment_data::point::start]};
-			auto const &end{path.points[segment_data::point::end]};
-			if (glm::distance(start, Joint) > kSamePoint && glm::distance(end, Joint) > kSamePoint)
-				continue;
-			if (auto const otherdirection{glm::normalize(plan_of(end - start))}; std::abs(cross(direction, otherdirection)) > Tolerance.angle)
-				continue;
-			if (lateral(start) > Tolerance.offset || lateral(end) > Tolerance.offset)
-				continue;
-			return i;
-		}
+// paths of tracks in line, in order along it
+using StraightMembers = std::deque<std::pair<TTrack *, int>>;
+
+// the line in the plan the paths of a straight lie along
+struct StraightLine
+{
+	glm::dvec3 origin{0.0};
+	glm::dvec2 direction{0.0, 1.0};
+	editor_track::straight_tolerance tolerance;
+
+	double lateral(glm::dvec3 const &Point) const { return std::abs(cross(direction, plan_of(Point - origin))); }
+	// the path of the track which goes on along the line from the joint, -1 for none
+	int pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const;
+	// adds the paths going on along the line from the first one, out of its end or out of its start
+	void extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const;
+	// the paths and the ends of the straight, its length and grade
+	void measure(StraightMembers const &Members, editor_track::straight &Result) const;
+};
+
+int StraightLine::pathFrom(TTrack const *Other, glm::dvec3 const &Joint) const
+{
+	if (Other == nullptr || false == editor_track::is_supported(*Other) || Other->m_editorremoved)
 		return -1;
-	};
-
-	std::deque<std::pair<TTrack *, int>> run{{&Track, firstpath}};
-	for (auto const forward : {true, false})
+	for (int i = 0; i < static_cast<int>(Other->m_paths.size()); ++i)
 	{
-		TTrack *current{&Track};
-		int path{firstpath};
-		bool atend{forward};
-		while (true)
-		{
-			auto const &exit{current->m_paths[path].points[atend ? segment_data::point::end : segment_data::point::start]};
-			auto *next{neighbour_at(*current, path, atend)};
-			if (std::ranges::any_of(run, [&](auto const &Member) { return Member.first == next; }))
-				break;
-			auto const nextpath{accepts(next, exit)};
-			if (nextpath < 0)
-				break;
-			if (forward)
-				run.emplace_back(next, nextpath);
-			else
-				run.emplace_front(next, nextpath);
-			atend = glm::distance(next->m_paths[nextpath].points[segment_data::point::start], exit) <= kSamePoint;
-			current = next;
-			path = nextpath;
-		}
+		auto const &path{Other->m_paths[i]};
+		if (false == plan_straight(path, tolerance))
+			continue;
+		auto const &start{path.points[segment_data::point::start]};
+		auto const &end{path.points[segment_data::point::end]};
+		if (glm::distance(start, Joint) > kSamePoint && glm::distance(end, Joint) > kSamePoint)
+			continue;
+		if (auto const otherdirection{glm::normalize(plan_of(end - start))}; std::abs(cross(direction, otherdirection)) > tolerance.angle)
+			continue;
+		if (lateral(start) > tolerance.offset || lateral(end) > tolerance.offset)
+			continue;
+		return i;
 	}
+	return -1;
+}
 
+void StraightLine::extend(StraightMembers &Members, TTrack *First, int const Firstpath, bool const Forward) const
+{
+	TTrack const *current{First};
+	int path{Firstpath};
+	bool atend{Forward};
+	while (true)
+	{
+		auto const &exit{current->m_paths[path].points[atend ? segment_data::point::end : segment_data::point::start]};
+		auto *next{neighbour_at(*current, path, atend)};
+		if (std::ranges::any_of(Members, [next](auto const &Member) { return Member.first == next; }))
+			return;
+		auto const nextpath{pathFrom(next, exit)};
+		if (nextpath < 0)
+			return;
+		if (Forward)
+			Members.emplace_back(next, nextpath);
+		else
+			Members.emplace_front(next, nextpath);
+		atend = glm::distance(next->m_paths[nextpath].points[segment_data::point::start], exit) <= kSamePoint;
+		current = next;
+		path = nextpath;
+	}
+}
+
+void StraightLine::measure(StraightMembers const &Members, editor_track::straight &Result) const
+{
 	double low{0.0};
 	double high{0.0};
 	glm::dvec3 lowpoint{origin};
 	glm::dvec3 highpoint{origin};
-	for (auto const &[track, path] : run)
+	for (auto const &[track, path] : Members)
 	{
-		result.tracks.push_back(track);
-		result.paths.push_back(path);
+		Result.tracks.push_back(track);
+		Result.paths.push_back(path);
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
 		{
 			auto const &point{track->m_paths[path].points[index]};
@@ -1915,11 +1926,32 @@ editor_track::straight editor_track::find_straight(TTrack &Track, straight_toler
 			}
 		}
 	}
-	result.start = lowpoint;
-	result.end = highpoint;
-	result.direction = direction;
-	result.length = high - low;
-	result.grade = result.length > 0.0 ? (highpoint.y - lowpoint.y) / result.length : 0.0;
+	Result.start = lowpoint;
+	Result.end = highpoint;
+	Result.direction = direction;
+	Result.length = high - low;
+	Result.grade = Result.length > 0.0 ? (highpoint.y - lowpoint.y) / Result.length : 0.0;
+}
+
+} // namespace
+
+editor_track::straight editor_track::find_straight(TTrack &Track, straight_tolerance const &Tolerance)
+{
+	straight result;
+	if (false == is_straight(Track, Tolerance))
+		return result;
+
+	int firstpath{0};
+	while (false == plan_straight(Track.m_paths[firstpath], Tolerance))
+		++firstpath;
+	auto const &first{Track.m_paths[firstpath]};
+	auto const origin{first.points[segment_data::point::start]};
+	auto const direction{glm::normalize(plan_of(first.points[segment_data::point::end] - origin))};
+	StraightLine const line{origin, direction, Tolerance};
+	StraightMembers run{{&Track, firstpath}};
+	for (auto const forward : {true, false})
+		line.extend(run, &Track, firstpath, forward);
+	line.measure(run, result);
 	auto azimuth{glm::degrees(std::atan2(direction.x, direction.y))};
 	if (azimuth < 0.0)
 		azimuth += 360.0;
@@ -1945,70 +1977,113 @@ std::vector<editor_track::straight> editor_track::find_straights(double const Mi
 	return result;
 }
 
+namespace
+{
+
+// a track too short to tell its bend from a straight is a part of the curve where it lies along an arc or a transition of a design
+bool hasDesignedBend(TTrack const &Track)
+{
+	auto const element{designed_element(Track)};
+	return element.has_value() && element->kind != alignment::element_kind::straight;
+}
+
+// how far the first path of the track turns in the plan, run from its start or from its end
+double ownTurn(TTrack const &Track, bool const Forward)
+{
+	auto const &path{Track.m_paths.front()};
+	auto const begin{plan_of(path_tangent(path, false))};
+	auto const finish{plan_of(path_tangent(path, true))};
+	if (glm::length(begin) < 1e-9 || glm::length(finish) < 1e-9)
+		return 0.0;
+	auto const turn{signed_angle(glm::normalize(begin), glm::normalize(finish))};
+	return Forward ? turn : -turn;
+}
+
+// the tracks of a curve walked both ways from one of them, each with the flag of being run from its start
+struct CurveWalk
+{
+	editor_track::straight_tolerance tolerance;
+	double side{0.0}; // the turn of the track walked from
+	std::deque<std::pair<TTrack *, bool>> run;
+
+	bool curved(TTrack const *Other) const;
+	bool known(TTrack const *Other) const;
+	bool reversing(TTrack const &Other, bool const Forward) const { return ownTurn(Other, Forward) * side < 0.0 && std::abs(ownTurn(Other, Forward)) > 1e-4; }
+	void add(TTrack *Track, bool const Forward, bool const Throughend);
+	// the track, or the switch, met after the previous one added; what follows it, none where the curve ends before it
+	TTrack *takeTrack(TTrack *Track, TTrack const *Previous, bool const Throughend);
+	TTrack *takeSwitch(TTrack *Switch, TTrack const *Previous, bool const Throughend);
+	void walk(TTrack const &Track, bool const Throughend);
+};
+
+bool CurveWalk::curved(TTrack const *Other) const
+{
+	return Other != nullptr && Other->eType == tt_Normal && editor_track::is_supported(*Other) && false == Other->m_editorremoved && (false == editor_track::is_straight(*Other, tolerance) || hasDesignedBend(*Other));
+}
+
+bool CurveWalk::known(TTrack const *Other) const
+{
+	return std::ranges::any_of(run, [Other](auto const &Member) { return Member.first == Other; });
+}
+
+void CurveWalk::add(TTrack *Track, bool const Forward, bool const Throughend)
+{
+	if (Throughend)
+		run.emplace_back(Track, Forward);
+	else
+		run.emplace_front(Track, false == Forward);
+}
+
+TTrack *CurveWalk::takeTrack(TTrack *Track, TTrack const *Previous, bool const Throughend)
+{
+	if (false == curved(Track))
+		return nullptr;
+	auto const entersatstart{Track->trPrev == Previous};
+	if (reversing(*Track, Throughend == entersatstart))
+		return nullptr;
+	add(Track, entersatstart, Throughend);
+	return entersatstart ? Track->trNext : Track->trPrev;
+}
+
+TTrack *CurveWalk::takeSwitch(TTrack *Switch, TTrack const *Previous, bool const Throughend)
+{
+	auto const &extension{*Switch->SwitchExtension};
+	bool const atstart{extension.pPrevs[0] == Previous};
+	if (atstart == (extension.pNexts[0] == Previous))
+		return nullptr;
+	auto *beyond{atstart ? extension.pNexts[0] : extension.pPrevs[0]};
+	if (false == curved(beyond) || known(beyond) || reversing(*Switch, Throughend == atstart))
+		return nullptr;
+	add(Switch, atstart, Throughend);
+	return beyond;
+}
+
+void CurveWalk::walk(TTrack const &Track, bool const Throughend)
+{
+	TTrack const *previous{&Track};
+	TTrack *current{Throughend ? Track.trNext : Track.trPrev};
+	while (current != nullptr && false == known(current))
+	{
+		auto *next{isPassable(*current) && false == current->m_editorremoved ? takeSwitch(current, previous, Throughend) : takeTrack(current, previous, Throughend)};
+		previous = current;
+		current = next;
+	}
+}
+
+} // namespace
+
 bool editor_track::find_curve(TTrack &Track, straight_tolerance const &Tolerance, double const Gauge, curve &Curve)
 {
 	Curve = {};
-	// a track too short to tell its bend from a straight is a part of the curve where it lies along an arc or a transition of a design
-	auto const designed_bend = [](TTrack const &Other) {
-		auto const element{designed_element(Other)};
-		return element.has_value() && element->kind != alignment::element_kind::straight;
-	};
-	auto const curved = [&](TTrack const *Other) {
-		return Other != nullptr && Other->eType == tt_Normal && is_supported(*Other) && false == Other->m_editorremoved && (false == is_straight(*Other, Tolerance) || designed_bend(*Other));
-	};
-	if (false == curved(&Track))
+	CurveWalk way{Tolerance, 0.0, {}};
+	if (false == way.curved(&Track))
 		return false;
 
-	std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
-	auto const known = [&](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
-	auto const own_turn = [](TTrack const &Other, bool const Forward) {
-		auto const &path{Other.m_paths.front()};
-		auto const begin{plan_of(path_tangent(path, false))};
-		auto const finish{plan_of(path_tangent(path, true))};
-		if (glm::length(begin) < 1e-9 || glm::length(finish) < 1e-9)
-			return 0.0;
-		auto const turn{signed_angle(glm::normalize(begin), glm::normalize(finish))};
-		return Forward ? turn : -turn;
-	};
-	auto const side{own_turn(Track, true)};
-	auto const reversing = [&](TTrack const &Other, bool const Forward) { return own_turn(Other, Forward) * side < 0.0 && std::abs(own_turn(Other, Forward)) > 1e-4; };
+	way.run.emplace_back(&Track, true);
+	way.side = ownTurn(Track, true);
 	for (auto const throughend : {true, false})
-	{
-		TTrack const *previous{&Track};
-		TTrack *current{throughend ? Track.trNext : Track.trPrev};
-		while (current != nullptr && false == known(current))
-		{
-			if (current->eType == tt_Switch && has_switch_paths(*current) && is_supported(*current) && false == current->m_editorremoved)
-			{
-				auto const &extension{*current->SwitchExtension};
-				bool const atstart{extension.pPrevs[0] == previous};
-				if (atstart == (extension.pNexts[0] == previous))
-					break;
-				auto *beyond{atstart ? extension.pNexts[0] : extension.pPrevs[0]};
-				if (false == curved(beyond) || known(beyond) || reversing(*current, throughend == atstart))
-					break;
-				if (throughend)
-					run.emplace_back(current, atstart);
-				else
-					run.emplace_front(current, false == atstart);
-				previous = current;
-				current = beyond;
-				continue;
-			}
-			if (false == curved(current))
-				break;
-			auto const entersatstart{current->trPrev == previous};
-			if (reversing(*current, throughend == entersatstart))
-				break;
-			if (throughend)
-				run.emplace_back(current, entersatstart);
-			else
-				run.emplace_front(current, false == entersatstart);
-			previous = current;
-			current = entersatstart ? current->trNext : current->trPrev;
-		}
-	}
-	return analyse_curve({run.begin(), run.end()}, Gauge, Curve);
+		way.walk(Track, throughend);
+	return analyse_curve({way.run.begin(), way.run.end()}, Gauge, Curve);
 }
 
 bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &Run, double const Gauge, curve &Curve)
@@ -2386,6 +2461,66 @@ double split_margin(double const Length)
 	return std::max(0.5, 0.002 * Length);
 }
 
+// whether the track can go on a run of straights beyond an end of the chain
+bool isRunnable(TTrack const *Track, editor_track::chain const &Chain, editor_track::straight_run const &Run, editor_track::straight_tolerance const &Tolerance)
+{
+	if (std::string reason; Track->eType != tt_Normal || Track->m_editorremoved || false == editor_track::can_edit_geometry(*Track, reason))
+		return false;
+	if (std::ranges::find(Chain.tracks, Track) != Chain.tracks.end() || std::ranges::find(Run.tracks, Track) != Run.tracks.end())
+		return false;
+	return plan_straight(Track->m_paths.front(), Tolerance);
+}
+
+// the head of a run of straights beyond an end of a chain
+struct RunHead
+{
+	TTrack *next{nullptr};
+	glm::dvec3 joint{0.0};
+	glm::dvec2 origin{0.0};
+	glm::dvec2 direction{0.0, 1.0};
+
+	// adds the next track to the run; false when it doesn't go on in line
+	bool advance(editor_track::straight_run &Run, editor_track::straight_tolerance const &Tolerance);
+};
+
+RunHead runHead(editor_track::chain const &Chain, bool const Atend)
+{
+	auto const *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
+	bool const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
+	RunHead head;
+	head.next = forward == Atend ? edge->trNext : edge->trPrev;
+	head.joint = Atend ? Chain.end : Chain.start;
+	head.origin = plan_of(head.joint);
+	head.direction = glm::normalize(plan_of(Atend ? Chain.end_direction : -Chain.start_direction));
+	return head;
+}
+
+bool RunHead::advance(editor_track::straight_run &Run, editor_track::straight_tolerance const &Tolerance)
+{
+	auto const &path{next->m_paths.front()};
+	bool const outward{glm::distance(path.points[segment_data::point::start], joint) <= kSamePoint};
+	if (false == outward && false == (glm::distance(path.points[segment_data::point::end], joint) <= kSamePoint))
+		return false;
+	auto const &opposite{path.points[outward ? segment_data::point::end : segment_data::point::start]};
+	if (Run.tracks.empty())
+	{
+		auto const own{glm::normalize(plan_of(opposite - joint))};
+		if (std::abs(cross(direction, own)) > 0.01 || glm::dot(direction, own) <= 0.0)
+			return false;
+		direction = own;
+	}
+	auto const offset{plan_of(opposite) - origin};
+	auto const along{glm::dot(offset, direction)};
+	if (along <= Run.length + 1e-3 || std::abs(cross(direction, offset)) > Tolerance.offset)
+		return false;
+	Run.tracks.push_back(next);
+	Run.outward.push_back(outward);
+	Run.length = along;
+	joint = opposite;
+	next = outward ? next->trNext : next->trPrev;
+	return true;
+}
+
 } // namespace
 
 editor_track::straight_run editor_track::straight_beyond(chain const &Chain, bool const Atend, straight_tolerance const &Tolerance)
@@ -2393,45 +2528,11 @@ editor_track::straight_run editor_track::straight_beyond(chain const &Chain, boo
 	straight_run run;
 	if (Chain.tracks.empty())
 		return run;
-	auto *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
-	bool const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
-	TTrack *current{forward == Atend ? edge->trNext : edge->trPrev};
-	auto joint{Atend ? Chain.end : Chain.start};
-	auto const origin{plan_of(joint)};
-	auto direction{glm::normalize(plan_of(Atend ? Chain.end_direction : -Chain.start_direction))};
-	while (current != nullptr && run.tracks.size() < 1000)
+	auto head{runHead(Chain, Atend)};
+	while (head.next != nullptr && run.tracks.size() < 1000 && isRunnable(head.next, Chain, run, Tolerance))
 	{
-		if (std::string reason; current->eType != tt_Normal || current->m_editorremoved || false == can_edit_geometry(*current, reason))
+		if (false == head.advance(run, Tolerance))
 			break;
-		if (std::ranges::find(Chain.tracks, current) != Chain.tracks.end() || std::ranges::find(run.tracks, current) != run.tracks.end())
-			break;
-		auto const &path{current->m_paths.front()};
-		if (false == plan_straight(path, Tolerance))
-			break;
-		bool outward;
-		if (glm::distance(path.points[segment_data::point::start], joint) <= kSamePoint)
-			outward = true;
-		else if (glm::distance(path.points[segment_data::point::end], joint) <= kSamePoint)
-			outward = false;
-		else
-			break;
-		auto const &opposite{path.points[outward ? segment_data::point::end : segment_data::point::start]};
-		if (run.tracks.empty())
-		{
-			auto const own{glm::normalize(plan_of(opposite - joint))};
-			if (std::abs(cross(direction, own)) > 0.01 || glm::dot(direction, own) <= 0.0)
-				break;
-			direction = own;
-		}
-		auto const offset{plan_of(opposite) - origin};
-		auto const along{glm::dot(offset, direction)};
-		if (along <= run.length + 1e-3 || std::abs(cross(direction, offset)) > Tolerance.offset)
-			break;
-		run.tracks.push_back(current);
-		run.outward.push_back(outward);
-		run.length = along;
-		joint = opposite;
-		current = outward ? current->trNext : current->trPrev;
 	}
 	return run;
 }
@@ -2442,6 +2543,27 @@ double editor_track::run_reserve(straight_run const &Run)
 		return 0.0;
 	return std::max(0.0, Run.length - split_margin(chord_length(Run.tracks.back()->m_paths.front())) - 0.01);
 }
+
+namespace
+{
+
+// the track split at the share of its chord from its near end, and its near part; none when it can't be split
+TTrack *splitNear(TTrack &Track, bool const Outward, double const Share, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created)
+{
+	auto const &path{Track.m_paths.front()};
+	auto const &nearpoint{path.points[Outward ? segment_data::point::start : segment_data::point::end]};
+	auto const &farpoint{path.points[Outward ? segment_data::point::end : segment_data::point::start]};
+	auto const t{editor_track::nearest_parameter(Track, nearpoint + (farpoint - nearpoint) * Share)};
+	auto const before{editor_track::capture(Track)};
+	auto *created{editor_track::split_path(Track, t)};
+	if (created == nullptr)
+		return nullptr;
+	States.emplace_back(&Track, before);
+	Created.push_back(created);
+	return Outward ? &Track : created;
+}
+
+} // namespace
 
 TTrack *editor_track::take_straight(straight_run const &Run, TTrack *Edge, glm::dvec3 const &Joint, glm::dvec3 const &Cut, std::vector<std::pair<TTrack *, state>> &States, std::vector<TTrack *> &Created)
 {
@@ -2464,21 +2586,12 @@ TTrack *editor_track::take_straight(straight_run const &Run, TTrack *Edge, glm::
 				move_point(*track, {0, outward ? point_kind::start : point_kind::end}, Cut);
 				commit({track});
 			}
-			break;
+			return edge;
 		}
 		if (remaining < pathlength - margin)
 		{
-			auto const &nearpoint{path.points[outward ? segment_data::point::start : segment_data::point::end]};
-			auto const &farpoint{path.points[outward ? segment_data::point::end : segment_data::point::start]};
-			auto const t{nearest_parameter(*track, nearpoint + (farpoint - nearpoint) * (remaining / pathlength))};
-			auto const before{capture(*track)};
-			auto *created{split_path(*track, t)};
-			if (created == nullptr)
-				break;
-			States.emplace_back(track, before);
-			Created.push_back(created);
-			edge = outward ? track : created;
-			break;
+			auto *part{splitNear(*track, outward, remaining / pathlength, States, Created)};
+			return part != nullptr ? part : edge;
 		}
 		edge = track;
 		covered += pathlength;
