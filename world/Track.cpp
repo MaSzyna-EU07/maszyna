@@ -1574,6 +1574,51 @@ void TTrack::rebuild_geometry( gfx::geometrybank_handle const &Bank ) {
     create_geometry( Bank );
 }
 
+// what the meshes of the track are made with in create_geometry()
+struct TTrack::GeometryJob {
+    gfx::geometrybank_handle const &bank;
+    gfx::userdata_array &userdata; // empty, for the chunks with none of their own
+    track_blend::blending const &railsblend;
+    track_blend::blending const &ballastblend;
+};
+
+// the same for its rails
+struct TTrack::RailJob {
+    GeometryJob const &job;
+    gfx::vertex_array const &right; // profiles of the rails
+    gfx::vertex_array const &left;
+    rail_drawing const &drawing;
+    track_rails::rail_layout const &layout;
+};
+
+namespace {
+
+// positive jointlength: the switch is typically used along the main track, negative: along the diverging track
+// TODO: determine this from names of textures assigned to the tracks
+// auto const jointlength { static_cast<int>( std::ceil( SwitchExtension->Segments[ 0 ]->RaSegCount() * 0.15 ) ) };
+int constexpr jointLength { 0 }; // temporary until implementation of the above
+
+// the rails and the ballast blended into those of the tracks joined at the ends, where their textures differ. the weights go with
+// the geometry as it's made, so the materials change only with it
+void setupBlends( TTrack &track, track_blend::blending &railsblend, track_blend::blending &ballastblend ) {
+
+    using enum track_blend::kind;
+    if( track.Geometry1.empty() ) {
+        railsblend = track_blend::setup( track, rails );
+        track.m_blendmaterial1 = railsblend.material;
+    }
+    if( track.eType == tt_Switch ) {
+        ballastblend = track_blend::setup( track, ballast );
+        track.m_blendmaterial3 = ballastblend.material;
+    }
+    else if( track.Geometry2.empty() ) {
+        ballastblend = track_blend::setup( track, ballast );
+        track.m_blendmaterial2 = ballastblend.material;
+    }
+}
+
+} // namespace
+
 void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     // on a curved body the meshes are made in the local axes at the origin of the track, as on the plane, and turned back into the
     // world as they go to the renderer (world_geometry::view_scope)
@@ -1596,449 +1641,458 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     if( m_sleeper_enabled && false == m_sleepers3d.active && m_sleeper_local_transforms.empty() ) {
         build_sleeper_transforms();
     }
-    // the rails and the ballast blended into those of the tracks joined at the ends, where their textures differ. the weights go with
-    // the geometry as it's made, so the materials change only with it; not where the chunks are laid again as a movable nose moves
+    // not blended where the chunks are laid again as a movable nose moves
     track_blend::blending railsblend;
     track_blend::blending ballastblend;
     if( Bank != null_handle && false == movable ) {
-        using enum track_blend::kind;
-        if( Geometry1.empty() ) {
-            railsblend = track_blend::setup( *this, rails );
-            m_blendmaterial1 = railsblend.material;
-        }
-        if( eType == tt_Switch ) {
-            ballastblend = track_blend::setup( *this, ballast );
-            m_blendmaterial3 = ballastblend.material;
-        }
-        else if( Geometry2.empty() ) {
-            ballastblend = track_blend::setup( *this, ballast );
-            m_blendmaterial2 = ballastblend.material;
-        }
+        setupBlends( *this, railsblend, ballastblend );
     }
+    GeometryJob const job { Bank, empty_userdata, railsblend, ballastblend };
     switch (iCategoryFlag & 15)
     {
     case 1: // tor
-    {
-        // zwykla szyna: //Ra: czemu główki są asymetryczne na wysokości 0.140?
-        gfx::vertex_array rpts1;
-        gfx::vertex_array rpts2;
-        create_track_rail_profile( rpts1, rpts2 );
-        auto const drawing { make_rail_drawing( Bank ) };
-        // the open ends of a track and the blade tips: no wheel runs over them, they aren't worn
-        auto const cut_faces = [&]( gfx::vertex_array const &Strip, std::size_t const Ring, bool const Start, bool const End, geometryhandle_sequence &Geometry ) {
-            track_rails::cut_faces( Strip, Ring, Start, End, Bank, Geometry, false ); };
-        m_materialcut1 = track_rails::cut_material( m_material1 );
-        auto const layout { plan_rails( Bank != 0 ) };
-        if( Bank != 0 ) {
-            m_crossings = layout.crossed;
-            for( int path = 0; path < 2; ++path ) {
-                for( int side = 0; side < 2; ++side ) {
-                    m_railplans[ path ][ side ] = layout.plans[ path ][ side ];
-                    m_railguards[ path ][ side ].clear();
-                    for( auto const &guard : layout.guards[ path ][ side ] ) {
-                        m_railguards[ path ][ side ].emplace_back( guard.from, guard.to );
-                    }
-                }
-            }
-            track_sleepers::forget_rails( *this );
-        }
-        switch (eType) // dalej zależnie od typu
-        {
-        case tt_Table: // obrotnica jak zwykły tor, tylko animacja dochodzi
-        case tt_Normal:
-            if (m_material2 && ( Global.Sleepers3DBed || false == m_sleepers3d.active ) )
-            { // podsypka z podkładami jest tylko dla zwykłego toru
-                gfx::vertex_array bpts1;
-                create_track_bed_profile( bpts1, trPrev, trNext );
-                // optional vertical shift of the auto-generated ballast (sleepermodel ballastZ).
-                // positive value raises the trackbed, negative pushes it down so a custom
-                // sleeper model placed on top can sit flush with the ballast surface.
-                if( m_sleeper_enabled && m_sleeper_ballast_z != 0.f ) {
-                    for( auto &v : bpts1 ) {
-                        v.position.y += m_sleeper_ballast_z;
-                    }
-                }
-                auto const texturelength { texture_length( m_material2 ) };
-                gfx::vertex_array vertices;
-                Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
-                if( Bank != 0 && true == Geometry2.empty() ) {
-                    auto const limit { 0.5 * Segment->GetLength() };
-                    track_bed::LayRamp( vertices, ballast_ramp( 0, limit ), false );
-                    track_bed::LayRamp( vertices, ballast_ramp( 1, limit ), true );
-                    track_blend::weighing const weighing { &ballastblend };
-                    Geometry2.emplace_back(track_rails::insert_chunk(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                }
-                if( Bank == 0 && false == Geometry2.empty() ) {
-                    // special variant, replace existing data for a turntable track
-					world_geometry::replace_in_world(vertices, empty_userdata, Geometry2[0], GL_TRIANGLE_STRIP);
-                }
-            }
-            if (m_material1)
-            { // szyny - generujemy dwie, najwyżej rysować się będzie jedną
-                auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
-                auto const texturelength { texture_length( m_material1 ) };
-                gfx::vertex_array vertices;
-                auto const open { eType == tt_Normal && ( trPrev == nullptr || trNext == nullptr ) };
-                if( Bank != 0 && true == Geometry1.empty() ) {
-                    track_blend::weighing const weighing { &railsblend };
-                    for( auto const side : { 1, -1 } ) {
-                        auto const &profile { side > 0 ? rpts1 : rpts2 };
-                        if( eType == tt_Normal && iTrapezoid == 0 && lay_rail( layout, drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) ) {
-                            continue;
-                        }
-                        vertices.clear(); // reuse the scratchpad
-                        // the rail starts behind the heel of a blade running on into the track from the switch before it
-                        if( auto const runon { eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0 }; runon > 0.0 ) {
-                            Segment->RenderLoftSpan( vertices, m_origin, profile, { .side = side, .halfwidth = 0.5f * std::abs( fTrackWidth ), .texturelength = texturelength, .from = runon, .to = Segment->GetLength() } );
-                        }
-                        else {
-                            Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
-                        }
-                        if( open ) {
-                            cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, GeometryCut1 );
-                        }
-                        Geometry1.emplace_back(track_rails::insert_chunk(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                    }
-                }
-                if( Bank == 0 && false == Geometry1.empty() ) {
-                    // special variant, replace existing data for a turntable track
-                    Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, texturelength );
-					world_geometry::replace_in_world(vertices, empty_userdata, Geometry1[0], GL_TRIANGLE_STRIP);
-                    vertices.clear(); // reuse the scratchpad
-                    Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, texturelength );
-					world_geometry::replace_in_world(vertices, empty_userdata, Geometry1[1], GL_TRIANGLE_STRIP);
-                }
-            }
-            break;
-        case tt_Switch: { // dla zwrotnicy dwa razy szyny
-            // positive jointlength: the switch is typically used along the main track, negative: along the diverging track
-            // TODO: determine this from names of textures assigned to the tracks
-//            auto const jointlength { static_cast<int>( std::ceil( SwitchExtension->Segments[ 0 ]->RaSegCount() * 0.15 ) ) };
-            auto const jointlength { 0 }; // temporary until implementation of the above
-            // rail behind the blade
-            auto const fixed_rail = [ this, &layout, &drawing, &empty_userdata, &Bank ]( int const Path, gfx::vertex_array const &Profile, int const Side, float const Texturelength, geometryhandle_sequence &Geometry, geometryhandle_sequence &Cuts ) {
-                if( lay_rail( layout, drawing, Profile, { .path = Path, .side = Side, .texturelength = Texturelength, .from = track_rails::blade_length( *this, Path ) }, Geometry, Cuts ) ) {
-                    return;
-                }
-                gfx::vertex_array vertices;
-                if( auto const &shape { blade( Path ) }; shape.valid ) {
-                    SwitchExtension->Segments[ Path ]->RenderLoftSpan( vertices, m_origin, Profile, { .side = Side, .halfwidth = 0.5f * std::abs( fTrackWidth ), .texturelength = Texturelength, .from = shape.heel, .to = SwitchExtension->Segments[ Path ]->GetLength() } );
-                }
-                else {
-                    SwitchExtension->Segments[ Path ]->RenderLoft( vertices, m_origin, Profile, false, Texturelength, 1.0, track_rails::blade_steps( *this, Path ) );
-                }
-                Geometry.emplace_back( track_rails::insert_chunk( vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
-            };
-            // rail along the whole path
-            auto const whole_rail = [ this, &layout, &drawing, &empty_userdata, &Bank ]( int const Path, gfx::vertex_array const &Profile, int const Side, float const Texturelength, geometryhandle_sequence &Geometry, geometryhandle_sequence &Cuts ) {
-                if( false == lay_rail( layout, drawing, Profile, { .path = Path, .side = Side, .texturelength = Texturelength, .from = 0.0 }, Geometry, Cuts ) ) {
-                    gfx::vertex_array vertices;
-                    SwitchExtension->Segments[ Path ]->RenderLoft( vertices, m_origin, Profile, false, Texturelength, 1.0, jointlength );
-                    Geometry.emplace_back( track_rails::insert_chunk( vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
-                }
-            };
-            // part of the diverging rail touched by wheels of vehicle going straight, laid with the first path
-            auto const joint_rail = [ this, &empty_userdata, &Bank ]( int const Path, gfx::vertex_array const &Rail, float const Texturelength, geometryhandle_sequence &Geometry, gfx::vertex_array &Vertices ) {
-                if( Path == 0 && jointlength > 0 ) {
-                    SwitchExtension->Segments[ 1 ]->RenderLoft( Vertices, m_origin, Rail, false, Texturelength, 1.0, 0, jointlength );
-                    Geometry.emplace_back( track_rails::insert_chunk( Vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
-                    Vertices.clear();
-                }
-            };
-            if( m_material1 || m_material2 ) {
-                // iglice liczone tylko dla zwrotnic
-                gfx::vertex_array rpts3;
-                gfx::vertex_array rpts4;
-                create_track_blade_profile( rpts3, rpts4 );
-                // TODO, TBD: change all track geometry to triangles, to allow packing data in less, larger buffers
-                auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
-                auto const dense { std::max( blade( 0 ).valid ? blade( 0 ).heel : 0.0, blade( 1 ).valid ? blade( 1 ).heel : 0.0 ) };
-                SwitchExtension->Segments[ 0 ]->set_dense( dense );
-                SwitchExtension->Segments[ 1 ]->set_dense( dense );
-                m_materialcut2 = track_rails::cut_material( m_material2 );
-                gfx::vertex_array vertices;
-                // the blades
-                for_each_railed_path( *this, [ this, &rpts1, &rpts2, &rpts3, &rpts4, &vertices, &cut_faces, nnumPts, &empty_userdata, &Bank ]( int const Path, material_handle const Material ) {
-                    auto const side { blade_side( Path ) };
-                    loft_blade( Path, side > 0 ? rpts1 : rpts2, side > 0 ? rpts3 : rpts4, texture_length( Material ), vertices );
-                    cut_faces( vertices, nnumPts, true, false, Path ? GeometryCut2 : GeometryCut1 );
-                    ( Path ? Geometry2 : Geometry1 ).emplace_back( track_rails::insert_chunk( vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP ) );
-                    vertices.clear(); } );
-                for_each_railed_path( *this, [ this, &rpts1, &rpts2, &vertices, &fixed_rail, &joint_rail, &whole_rail ]( int const Path, material_handle const Material ) {
-                    auto &geometry { Path ? Geometry2 : Geometry1 };
-                    auto &cuts { Path ? GeometryCut2 : GeometryCut1 };
-                    auto const texturelength { texture_length( Material ) };
-                    auto const side { blade_side( Path ) };
-                    auto const &rail { side > 0 ? rpts1 : rpts2 };
-                    // fixed parts
-                    // szyna za iglicą
-                    fixed_rail( Path, rail, side, texturelength, geometry, cuts );
-                    joint_rail( Path, rail, texturelength, geometry, vertices );
-                    // other rail, full length; on the diverging path potentially minus part touched by wheels of vehicle going straight
-                    whole_rail( Path, side > 0 ? rpts2 : rpts1, -side, texturelength, geometry, cuts ); } );
-            }
-            // auto-generated switch trackbed
-            if( true == Global.CreateSwitchTrackbeds ) {
-                gfx::vertex_array vertices;
-                create_switch_trackbed( vertices );
-                track_blend::weighing const weighing { &ballastblend };
-                SwitchExtension->Geometry3 = track_rails::insert_chunk(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP);
-                vertices.clear();
-            }
-
-            break;
-        }
-        default:
-            break;
-        }
-    } // koniec obsługi torów
-    break;
+        createTrackGeometry( job );
+        break;
     case 2: // McZapkie-260302 - droga - rendering
-        switch (eType) // dalej zależnie od typu
-        {
-        case tt_Normal: // drogi proste, bo skrzyżowania osobno
-        {
-            gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
-            if (m_material1 || m_material2) {
-                // punkty się przydadzą, nawet jeśli nawierzchni nie ma
-                create_road_profile( bpts1 );
-            }
-            if (m_material1) // jeśli podana była tekstura, generujemy trójkąty
-            { // tworzenie trójkątów nawierzchni szosy
-                auto const texturelength { texture_length( m_material1 ) };
-                gfx::vertex_array vertices;
-                Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
-                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-            }
-            if (m_material2)
-            { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
-                auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
-                auto const slop{ std::abs( fTexSlope ) }; // brzeg zewnętrzny
-                auto const texturelength { texture_length( m_material2 ) };
-                gfx::vertex_array rpts1;
-                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
-                create_road_side_profile( rpts1, rpts2, bpts1 );
-                gfx::vertex_array vertices;
-                if( fTexHeight1 >= 0.0 || slop != 0.0 ) {
-                    // tylko jeśli jest z prawej
-                    Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, texturelength );
-                    Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                    vertices.clear();
-                }
-                if( fTexHeight1 >= 0.0 || side != 0.0 ) {
-                    // tylko jeśli jest z lewej
-                    Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, texturelength );
-                    Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                    vertices.clear();
-                }
-            }
-            break;
+        if( eType == tt_Normal ) { // drogi proste, bo skrzyżowania osobno
+            createRoadGeometry( job );
         }
-        case tt_Cross: // skrzyżowanie dróg rysujemy inaczej
-        { // ustalenie współrzędnych środka - przecięcie Point1-Point2 z CV4-Point4
-            std::array<double, 4> a; // kąty osi ulic wchodzących
-			std::array<glm::dvec3, 4> p; // punkty się przydadzą do obliczeń
-            // na razie połowa odległości pomiędzy Point1 i Point2, potem się dopracuje
-            a[1] = 0.5;
-            a[0] = a[1]; // parametr do poszukiwania przecięcia łuków
-            // modyfikować a[0] i a[1] tak, aby trafić na przecięcie odcinka 34
-            p[0] = SwitchExtension->Segments[0]->FastGetPoint(a[0]); // współrzędne środka pierwszego odcinka
-            p[1] = SwitchExtension->Segments[1]->FastGetPoint(a[1]); //-//- drugiego
-			glm::dvec3 oxz = p[0]; // punkt mapowania środka tekstury skrzyżowania
-            p[0] = SwitchExtension->Segments[0]->GetDirection1(); // Point1 - pobranie wektorów kontrolnych
-            p[1] = SwitchExtension->Segments[1]->GetDirection2(); // Point3 (bo zamienione)
-            p[2] = SwitchExtension->Segments[0]->GetDirection2(); // Point2
-            p[3] = SwitchExtension->Segments[1]->GetDirection1(); // Point4 (bo zamienione)
-            a[0] = atan2(-p[0].x, p[0].z); // kąty stycznych osi dróg
-            a[1] = atan2(-p[1].x, p[1].z);
-            a[2] = atan2(-p[2].x, p[2].z);
-            a[3] = atan2(-p[3].x, p[3].z);
-            p[0] = SwitchExtension->Segments[0]->FastGetPoint_0(); // Point1 - pobranie współrzędnych końców
-            p[1] = SwitchExtension->Segments[1]->FastGetPoint_1(); // Point3
-            p[2] = SwitchExtension->Segments[0]->FastGetPoint_1(); // Point2
-            p[3] = SwitchExtension->Segments[1]->FastGetPoint_0(); // Point4 - przy trzech drogach pokrywa się z Point1
-            // 2014-07: na początek rysować brzegi jak dla łuków
-            // punkty brzegu nawierzchni uzyskujemy podczas renderowania boków (bez sensu, ale najszybciej było zrobić)
-            int pointcount;
-            if( SwitchExtension->iRoads == 3 ) {
-                // mogą być tylko 3 drogi zamiast 4
-                pointcount =
-                    SwitchExtension->Segments[ 0 ]->RaSegCount()
-                    + SwitchExtension->Segments[ 1 ]->RaSegCount()
-                    + SwitchExtension->Segments[ 2 ]->RaSegCount();
-            }
-            else {
-                pointcount =
-                    SwitchExtension->Segments[ 2 ]->RaSegCount()
-                    + SwitchExtension->Segments[ 3 ]->RaSegCount()
-                    + SwitchExtension->Segments[ 4 ]->RaSegCount()
-                    + SwitchExtension->Segments[ 5 ]->RaSegCount();
-            }
-            if (!SwitchExtension->vPoints)
-            { // jeśli tablica punktów nie jest jeszcze utworzona, zliczamy punkty i tworzymy ją
-                // we'll need to add couple extra points for the complete fan we'll build
-                SwitchExtension->vPoints = new glm::vec3[pointcount + SwitchExtension->iRoads];
-            }
-            glm::vec3 *b =
-                SwitchExtension->bPoints ?
-                    nullptr :
-                    SwitchExtension->vPoints; // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
-            gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
-            if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
-                create_road_profile( bpts1, true );
-            }
-            // najpierw renderowanie poboczy i zapamiętywanie punktów
-            // problem ze skrzyżowaniami jest taki, że teren chce się pogrupować wg tekstur, ale zaczyna od nawierzchni
-            // sama nawierzchnia nie wypełni tablicy punktów, bo potrzebne są pobocza
-            // ale pobocza renderują się później, więc nawierzchnia nie załapuje się na renderowanie w swoim czasie
-            if( m_material2 ) 
-            { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
-                gfx::vertex_array rpts1;
-                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
-                create_road_side_profile( rpts1, rpts2, bpts1, true );
-                // Ra 2014-07: trzeba to przerobić na pętlę i pobierać profile (przynajmniej 2..4) z sąsiednich dróg
-                bool render = m_material2 != 0; // renderować nie trzeba, ale trzeba wyznaczyć punkty brzegowe nawierzchni
-                auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
-                auto const texturelength{ texture_length( m_material2 ) };
-                gfx::vertex_array vertices;
-                if (SwitchExtension->iRoads == 4)
-                { // pobocza do trapezowatej nawierzchni - dodatkowe punkty z drugiej strony odcinka
-                    if( fTexHeight1 >= 0.0 || side != 0.0 ) {
-                        SwitchExtension->Segments[ 2 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                        SwitchExtension->Segments[ 3 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                        SwitchExtension->Segments[ 4 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                        SwitchExtension->Segments[ 5 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render );
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                    }
-                }
-                else {
-                    // punkt 3 pokrywa się z punktem 1, jak w zwrotnicy; połączenie 1->2 nie musi być prostoliniowe
-                    if( fTexHeight1 >= 0.0 || side != 0.0 ) {
-                        SwitchExtension->Segments[ 2 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P2 do P4
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                        SwitchExtension->Segments[ 1 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P4 do P3=P1 (odwrócony)
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                        SwitchExtension->Segments[ 0 ]->RenderLoft( vertices, m_origin, rpts2, true, texturelength, 1.0, 0, 0, {}, &b, render ); // z P1 do P2
-                        if( true == render ) {
-                            Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                            vertices.clear();
-                        }
-                    }
-                }
-            }
-            // renderowanie nawierzchni na końcu
-            double sina0 = sin(a[0]);
-            double cosa0 = cos(a[0]);
-            double u;
-            double v;
-            if( false == SwitchExtension->bPoints // jeśli tablica nie wypełniona
-             && b != nullptr ) {
-                SwitchExtension->bPoints = true; // tablica punktów została wypełniona
-            }
-
-            if( m_material1 ) {
-                auto const texturelength { texture_length( m_material1 ) };
-                gfx::vertex_array vertices;
-                // jeśli podana tekstura nawierzchni
-                // we start with a vertex in the middle...
-                vertices.emplace_back(
-                    glm::vec3{
-                        oxz.x - m_origin.x,
-                        oxz.y - m_origin.y,
-                        oxz.z - m_origin.z },
-                    glm::vec3{ 0.0f, 1.0f, 0.0f },
-                    glm::vec2{ 0.5f, 0.5f } );
-                // ...and add one extra vertex to close the fan...
-                u = ( SwitchExtension->vPoints[ 0 ].x - oxz.x + m_origin.x ) / texturelength;
-                v = ( SwitchExtension->vPoints[ 0 ].z - oxz.z + m_origin.z ) / ( fTexRatio1 * texturelength );
-                vertices.emplace_back(
-                    glm::vec3 {
-                        SwitchExtension->vPoints[ 0 ].x,
-                        SwitchExtension->vPoints[ 0 ].y,
-                        SwitchExtension->vPoints[ 0 ].z },
-                    glm::vec3{ 0.0f, 1.0f, 0.0f },
-                    // mapowanie we współrzędnych scenerii
-                    glm::vec2{
-                         cosa0 * u + sina0 * v + 0.5,
-                        -sina0 * u + cosa0 * v + 0.5 } );
-                // ...then draw the precalculated rest
-                for (int i = pointcount + SwitchExtension->iRoads - 1; i >= 0; --i) {
-                    // mapowanie we współrzędnych scenerii
-                    u = ( SwitchExtension->vPoints[ i ].x - oxz.x + m_origin.x ) / texturelength;
-                    v = ( SwitchExtension->vPoints[ i ].z - oxz.z + m_origin.z ) / ( fTexRatio1 * texturelength );
-                    vertices.emplace_back(
-                        glm::vec3 {
-                            SwitchExtension->vPoints[ i ].x,
-                            SwitchExtension->vPoints[ i ].y,
-                            SwitchExtension->vPoints[ i ].z },
-                        glm::vec3{ 0.0f, 1.0f, 0.0f },
-                        // mapowanie we współrzędnych scenerii
-                        glm::vec2{
-                             cosa0 * u + sina0 * v + 0.5,
-                            -sina0 * u + cosa0 * v + 0.5 } );
-                }
-                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_FAN));
-            }
-            break;
-        } // tt_cross
-        default:
-            break;
-        } // road
+        else if( eType == tt_Cross ) { // skrzyżowanie dróg rysujemy inaczej
+            createCrossroadsGeometry( job );
+        }
         break;
     case 4: // Ra: rzeki na razie jak drogi, przechyłki na pewno nie mają
-        if (eType == tt_Normal) // drogi proste, bo skrzyżowania osobno
-        {
-            gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
-            if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
-                create_road_profile( bpts1 );
-            }
-            if (m_material1) // jeśli podana była tekstura, generujemy trójkąty
-            { // tworzenie trójkątów nawierzchni szosy
-                gfx::vertex_array vertices;
-                Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, fTexLength);
-                Geometry1.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-            }
-            if (m_material2)
-            { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
-                gfx::vertex_array rpts1;
-                gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
-                create_road_side_profile( rpts1, rpts2, bpts1 );
-                gfx::vertex_array vertices;
-                Segment->RenderLoft( vertices, m_origin, rpts1, iTrapezoid > 0, fTexLength );
-                Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                vertices.clear();
-                Segment->RenderLoft( vertices, m_origin, rpts2, iTrapezoid > 0, fTexLength );
-                Geometry2.emplace_back(world_geometry::insert_in_world(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
-                vertices.clear();
-            }
+        if( eType == tt_Normal ) { // drogi proste, bo skrzyżowania osobno
+            createRiverGeometry( job );
         }
         break;
     default:
         break;
     }
-    return;
-};
+}
+
+void TTrack::createTrackGeometry( GeometryJob const &job ) {
+
+    // zwykla szyna: //Ra: czemu główki są asymetryczne na wysokości 0.140?
+    gfx::vertex_array rpts1;
+    gfx::vertex_array rpts2;
+    create_track_rail_profile( rpts1, rpts2 );
+    auto const drawing { make_rail_drawing( job.bank ) };
+    m_materialcut1 = track_rails::cut_material( m_material1 );
+    auto const layout { plan_rails( job.bank != 0 ) };
+    if( job.bank != 0 ) {
+        keepRailLayout( layout );
+    }
+    RailJob const rails { job, rpts1, rpts2, drawing, layout };
+    switch (eType) // dalej zależnie od typu
+    {
+    case tt_Table: // obrotnica jak zwykły tor, tylko animacja dochodzi
+    case tt_Normal:
+        if (m_material2 && ( Global.Sleepers3DBed || false == m_sleepers3d.active ) )
+        { // podsypka z podkładami jest tylko dla zwykłego toru
+            createBallastGeometry( job );
+        }
+        if (m_material1)
+        { // szyny - generujemy dwie, najwyżej rysować się będzie jedną
+            createPlainRails( rails );
+        }
+        break;
+    case tt_Switch: // dla zwrotnicy dwa razy szyny
+        if( m_material1 || m_material2 ) {
+            createSwitchRails( rails );
+        }
+        // auto-generated switch trackbed
+        if( true == Global.CreateSwitchTrackbeds ) {
+            gfx::vertex_array vertices;
+            create_switch_trackbed( vertices );
+            track_blend::weighing const weighing { &job.ballastblend };
+            SwitchExtension->Geometry3 = track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP);
+            vertices.clear();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+// what the rails of the track were found to cross as they're made
+void TTrack::keepRailLayout( track_rails::rail_layout const &layout ) {
+
+    m_crossings = layout.crossed;
+    for( int path = 0; path < 2; ++path ) {
+        for( int side = 0; side < 2; ++side ) {
+            m_railplans[ path ][ side ] = layout.plans[ path ][ side ];
+            m_railguards[ path ][ side ].clear();
+            for( auto const &guard : layout.guards[ path ][ side ] ) {
+                m_railguards[ path ][ side ].emplace_back( guard.from, guard.to );
+            }
+        }
+    }
+    track_sleepers::forget_rails( *this );
+}
+
+void TTrack::createBallastGeometry( GeometryJob const &job ) {
+
+    gfx::vertex_array bpts1;
+    create_track_bed_profile( bpts1, trPrev, trNext );
+    // optional vertical shift of the auto-generated ballast (sleepermodel ballastZ).
+    // positive value raises the trackbed, negative pushes it down so a custom
+    // sleeper model placed on top can sit flush with the ballast surface.
+    if( m_sleeper_enabled && m_sleeper_ballast_z != 0.f ) {
+        for( auto &v : bpts1 ) {
+            v.position.y += m_sleeper_ballast_z;
+        }
+    }
+    auto const texturelength { texture_length( m_material2 ) };
+    gfx::vertex_array vertices;
+    Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
+    if( job.bank != 0 && true == Geometry2.empty() ) {
+        auto const limit { 0.5 * Segment->GetLength() };
+        track_bed::LayRamp( vertices, ballast_ramp( 0, limit ), false );
+        track_bed::LayRamp( vertices, ballast_ramp( 1, limit ), true );
+        track_blend::weighing const weighing { &job.ballastblend };
+        Geometry2.emplace_back(track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP));
+    }
+    if( job.bank == 0 && false == Geometry2.empty() ) {
+        // special variant, replace existing data for a turntable track
+		world_geometry::replace_in_world(vertices, job.userdata, Geometry2[0], GL_TRIANGLE_STRIP);
+    }
+}
+
+void TTrack::createPlainRails( RailJob const &rails ) {
+
+    auto const &job { rails.job };
+    auto const texturelength { texture_length( m_material1 ) };
+    gfx::vertex_array vertices;
+    if( job.bank != 0 && true == Geometry1.empty() ) {
+        track_blend::weighing const weighing { &job.railsblend };
+        for( auto const side : { 1, -1 } ) {
+            createPlainRail( rails, side, texturelength, vertices );
+        }
+    }
+    if( job.bank == 0 && false == Geometry1.empty() ) {
+        // special variant, replace existing data for a turntable track
+        Segment->RenderLoft( vertices, m_origin, rails.right, iTrapezoid > 0, texturelength );
+		world_geometry::replace_in_world(vertices, job.userdata, Geometry1[0], GL_TRIANGLE_STRIP);
+        vertices.clear(); // reuse the scratchpad
+        Segment->RenderLoft( vertices, m_origin, rails.left, iTrapezoid > 0, texturelength );
+		world_geometry::replace_in_world(vertices, job.userdata, Geometry1[1], GL_TRIANGLE_STRIP);
+    }
+}
+
+void TTrack::createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices ) {
+
+    auto const &job { rails.job };
+    auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
+    auto const open { eType == tt_Normal && ( trPrev == nullptr || trNext == nullptr ) };
+    auto const &profile { side > 0 ? rails.right : rails.left };
+    if( eType == tt_Normal && iTrapezoid == 0 && lay_rail( rails.layout, rails.drawing, profile, { .path = 0, .side = side, .texturelength = texturelength, .from = track_rails::blade_runon( *this, side ), .openstart = ( trPrev == nullptr ), .openend = ( trNext == nullptr ) }, Geometry1, GeometryCut1 ) ) {
+        return;
+    }
+    vertices.clear(); // reuse the scratchpad
+    // the rail starts behind the heel of a blade running on into the track from the switch before it
+    if( auto const runon { eType == tt_Normal && iTrapezoid == 0 ? track_rails::blade_runon( *this, side ) : 0.0 }; runon > 0.0 ) {
+        Segment->RenderLoftSpan( vertices, m_origin, profile, { .side = side, .halfwidth = 0.5f * std::abs( fTrackWidth ), .texturelength = texturelength, .from = runon, .to = Segment->GetLength() } );
+    }
+    else {
+        Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
+    }
+    if( open ) {
+        // no wheel runs over the open ends of a track, they aren't worn
+        track_rails::cut_faces( vertices, nnumPts, trPrev == nullptr, trNext == nullptr, job.bank, GeometryCut1, false );
+    }
+    Geometry1.emplace_back(track_rails::insert_chunk(vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP));
+}
+
+void TTrack::createSwitchRails( RailJob const &rails ) {
+
+    // iglice liczone tylko dla zwrotnic
+    gfx::vertex_array rpts3;
+    gfx::vertex_array rpts4;
+    create_track_blade_profile( rpts3, rpts4 );
+    // TODO, TBD: change all track geometry to triangles, to allow packing data in less, larger buffers
+    auto const nnumPts { track_rail_profile( m_profile1.second ).size() / 2 };
+    auto const dense { std::max( blade( 0 ).valid ? blade( 0 ).heel : 0.0, blade( 1 ).valid ? blade( 1 ).heel : 0.0 ) };
+    SwitchExtension->Segments[ 0 ]->set_dense( dense );
+    SwitchExtension->Segments[ 1 ]->set_dense( dense );
+    m_materialcut2 = track_rails::cut_material( m_material2 );
+    gfx::vertex_array vertices;
+    // the blades
+    for_each_railed_path( *this, [ this, &rails, &rpts3, &rpts4, &vertices, nnumPts ]( int const Path, material_handle const Material ) {
+        auto const &job { rails.job };
+        auto const side { blade_side( Path ) };
+        loft_blade( Path, side > 0 ? rails.right : rails.left, side > 0 ? rpts3 : rpts4, texture_length( Material ), vertices );
+        // no wheel runs over the tips of the blades, they aren't worn
+        track_rails::cut_faces( vertices, nnumPts, true, false, job.bank, Path ? GeometryCut2 : GeometryCut1, false );
+        ( Path ? Geometry2 : Geometry1 ).emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+        vertices.clear(); } );
+    for_each_railed_path( *this, [ this, &rails, &vertices ]( int const Path, material_handle const Material ) {
+        auto const texturelength { texture_length( Material ) };
+        auto const side { blade_side( Path ) };
+        auto const &rail { side > 0 ? rails.right : rails.left };
+        // fixed parts
+        // szyna za iglicą
+        createFixedRail( rails, Path, rail, side, texturelength );
+        createJointRail( rails.job, Path, rail, texturelength, vertices );
+        // other rail, full length; on the diverging path potentially minus part touched by wheels of vehicle going straight
+        createWholeRail( rails, Path, side > 0 ? rails.left : rails.right, -side, texturelength ); } );
+}
+
+// rail behind the blade
+void TTrack::createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
+
+    auto const &job { rails.job };
+    auto &geometry { path ? Geometry2 : Geometry1 };
+    if( lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = track_rails::blade_length( *this, path ) }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
+        return;
+    }
+    gfx::vertex_array vertices;
+    if( auto const &shape { blade( path ) }; shape.valid ) {
+        SwitchExtension->Segments[ path ]->RenderLoftSpan( vertices, m_origin, profile, { .side = side, .halfwidth = 0.5f * std::abs( fTrackWidth ), .texturelength = texturelength, .from = shape.heel, .to = SwitchExtension->Segments[ path ]->GetLength() } );
+    }
+    else {
+        SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, track_rails::blade_steps( *this, path ) );
+    }
+    geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+}
+
+// rail along the whole path
+void TTrack::createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength ) {
+
+    auto const &job { rails.job };
+    auto &geometry { path ? Geometry2 : Geometry1 };
+    if( false == lay_rail( rails.layout, rails.drawing, profile, { .path = path, .side = side, .texturelength = texturelength, .from = 0.0 }, geometry, path ? GeometryCut2 : GeometryCut1 ) ) {
+        gfx::vertex_array vertices;
+        SwitchExtension->Segments[ path ]->RenderLoft( vertices, m_origin, profile, false, texturelength, 1.0, jointLength );
+        geometry.emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    }
+}
+
+// part of the diverging rail touched by wheels of vehicle going straight, laid with the first path
+void TTrack::createJointRail( GeometryJob const &job, int const path, gfx::vertex_array const &rail, float const texturelength, gfx::vertex_array &vertices ) {
+
+    if( path == 0 && jointLength > 0 ) {
+        SwitchExtension->Segments[ 1 ]->RenderLoft( vertices, m_origin, rail, false, texturelength, 1.0, 0, jointLength );
+        ( path ? Geometry2 : Geometry1 ).emplace_back( track_rails::insert_chunk( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+        vertices.clear();
+    }
+}
+
+// a profile of a road or a river along the track
+void TTrack::loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry ) {
+
+    gfx::vertex_array vertices;
+    Segment->RenderLoft( vertices, m_origin, profile, iTrapezoid > 0, texturelength );
+    geometry.emplace_back( world_geometry::insert_in_world( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+}
+
+void TTrack::createRoadGeometry( GeometryJob const &job ) {
+
+    gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
+    if (m_material1 || m_material2) {
+        // punkty się przydadzą, nawet jeśli nawierzchni nie ma
+        create_road_profile( bpts1 );
+    }
+    if (m_material1) // jeśli podana była tekstura, generujemy trójkąty
+    { // tworzenie trójkątów nawierzchni szosy
+        loftStrip( job, bpts1, texture_length( m_material1 ), Geometry1 );
+    }
+    if (m_material2)
+    { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
+        auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
+        auto const slop{ std::abs( fTexSlope ) }; // brzeg zewnętrzny
+        auto const texturelength { texture_length( m_material2 ) };
+        gfx::vertex_array rpts1;
+        gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+        create_road_side_profile( rpts1, rpts2, bpts1 );
+        if( fTexHeight1 >= 0.0 || slop != 0.0 ) {
+            // tylko jeśli jest z prawej
+            loftStrip( job, rpts1, texturelength, Geometry2 );
+        }
+        if( fTexHeight1 >= 0.0 || side != 0.0 ) {
+            // tylko jeśli jest z lewej
+            loftStrip( job, rpts2, texturelength, Geometry2 );
+        }
+    }
+}
+
+void TTrack::createCrossroadsGeometry( GeometryJob const &job ) {
+
+    // ustalenie współrzędnych środka - przecięcie Point1-Point2 z CV4-Point4
+    std::array<double, 4> a; // kąty osi ulic wchodzących
+	std::array<glm::dvec3, 4> p; // punkty się przydadzą do obliczeń
+    // na razie połowa odległości pomiędzy Point1 i Point2, potem się dopracuje
+    a[1] = 0.5;
+    a[0] = a[1]; // parametr do poszukiwania przecięcia łuków
+    // modyfikować a[0] i a[1] tak, aby trafić na przecięcie odcinka 34
+    p[0] = SwitchExtension->Segments[0]->FastGetPoint(a[0]); // współrzędne środka pierwszego odcinka
+    p[1] = SwitchExtension->Segments[1]->FastGetPoint(a[1]); //-//- drugiego
+	glm::dvec3 oxz = p[0]; // punkt mapowania środka tekstury skrzyżowania
+    p[0] = SwitchExtension->Segments[0]->GetDirection1(); // Point1 - pobranie wektorów kontrolnych
+    p[1] = SwitchExtension->Segments[1]->GetDirection2(); // Point3 (bo zamienione)
+    p[2] = SwitchExtension->Segments[0]->GetDirection2(); // Point2
+    p[3] = SwitchExtension->Segments[1]->GetDirection1(); // Point4 (bo zamienione)
+    a[0] = atan2(-p[0].x, p[0].z); // kąty stycznych osi dróg
+    a[1] = atan2(-p[1].x, p[1].z);
+    a[2] = atan2(-p[2].x, p[2].z);
+    a[3] = atan2(-p[3].x, p[3].z);
+    p[0] = SwitchExtension->Segments[0]->FastGetPoint_0(); // Point1 - pobranie współrzędnych końców
+    p[1] = SwitchExtension->Segments[1]->FastGetPoint_1(); // Point3
+    p[2] = SwitchExtension->Segments[0]->FastGetPoint_1(); // Point2
+    p[3] = SwitchExtension->Segments[1]->FastGetPoint_0(); // Point4 - przy trzech drogach pokrywa się z Point1
+    // 2014-07: na początek rysować brzegi jak dla łuków
+    // punkty brzegu nawierzchni uzyskujemy podczas renderowania boków (bez sensu, ale najszybciej było zrobić)
+    int pointcount;
+    if( SwitchExtension->iRoads == 3 ) {
+        // mogą być tylko 3 drogi zamiast 4
+        pointcount =
+            SwitchExtension->Segments[ 0 ]->RaSegCount()
+            + SwitchExtension->Segments[ 1 ]->RaSegCount()
+            + SwitchExtension->Segments[ 2 ]->RaSegCount();
+    }
+    else {
+        pointcount =
+            SwitchExtension->Segments[ 2 ]->RaSegCount()
+            + SwitchExtension->Segments[ 3 ]->RaSegCount()
+            + SwitchExtension->Segments[ 4 ]->RaSegCount()
+            + SwitchExtension->Segments[ 5 ]->RaSegCount();
+    }
+    if (!SwitchExtension->vPoints)
+    { // jeśli tablica punktów nie jest jeszcze utworzona, zliczamy punkty i tworzymy ją
+        // we'll need to add couple extra points for the complete fan we'll build
+        SwitchExtension->vPoints = new glm::vec3[pointcount + SwitchExtension->iRoads];
+    }
+    glm::vec3 *b =
+        SwitchExtension->bPoints ?
+            nullptr :
+            SwitchExtension->vPoints; // zmienna robocza, NULL gdy tablica punktów już jest wypełniona
+    gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
+    if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
+        create_road_profile( bpts1, true );
+    }
+    // najpierw renderowanie poboczy i zapamiętywanie punktów
+    // problem ze skrzyżowaniami jest taki, że teren chce się pogrupować wg tekstur, ale zaczyna od nawierzchni
+    // sama nawierzchnia nie wypełni tablicy punktów, bo potrzebne są pobocza
+    // ale pobocza renderują się później, więc nawierzchnia nie załapuje się na renderowanie w swoim czasie
+    if( m_material2 ) {
+        createCrossroadsVerges( job, bpts1, b );
+    }
+    // renderowanie nawierzchni na końcu
+    double sina0 = sin(a[0]);
+    double cosa0 = cos(a[0]);
+    if( false == SwitchExtension->bPoints // jeśli tablica nie wypełniona
+     && b != nullptr ) {
+        SwitchExtension->bPoints = true; // tablica punktów została wypełniona
+    }
+
+    if( m_material1 ) {
+        createCrossroadsSurface( job, oxz, sina0, cosa0, pointcount );
+    }
+}
+
+// pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
+void TTrack::createCrossroadsVerges( GeometryJob const &job, gfx::vertex_array const &road, glm::vec3 *&points ) {
+
+    gfx::vertex_array rpts1;
+    gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+    create_road_side_profile( rpts1, rpts2, road, true );
+    // Ra 2014-07: trzeba to przerobić na pętlę i pobierać profile (przynajmniej 2..4) z sąsiednich dróg
+    auto const side{ std::abs( fTexWidth ) }; // szerokść podsypki na zewnątrz szyny albo pobocza
+    auto const texturelength{ texture_length( m_material2 ) };
+    if( false == ( fTexHeight1 >= 0.0 || side != 0.0 ) ) {
+        return;
+    }
+    if (SwitchExtension->iRoads == 4)
+    { // pobocza do trapezowatej nawierzchni - dodatkowe punkty z drugiej strony odcinka
+        for( auto const index : { 2, 3, 4, 5 } ) {
+            loftCrossroadsVerge( job, index, rpts2, texturelength, points );
+        }
+    }
+    else {
+        // punkt 3 pokrywa się z punktem 1, jak w zwrotnicy; połączenie 1->2 nie musi być prostoliniowe
+        // z P2 do P4, z P4 do P3=P1 (odwrócony), z P1 do P2
+        for( auto const index : { 2, 1, 0 } ) {
+            loftCrossroadsVerge( job, index, rpts2, texturelength, points );
+        }
+    }
+}
+
+void TTrack::loftCrossroadsVerge( GeometryJob const &job, int const index, gfx::vertex_array const &profile, float const texturelength, glm::vec3 *&points ) {
+
+    bool const render { m_material2 != 0 }; // renderować nie trzeba, ale trzeba wyznaczyć punkty brzegowe nawierzchni
+    gfx::vertex_array vertices;
+    SwitchExtension->Segments[ index ]->RenderLoft( vertices, m_origin, profile, true, texturelength, 1.0, 0, 0, {}, &points, render );
+    if( true == render ) {
+        Geometry2.emplace_back( world_geometry::insert_in_world( vertices, job.userdata, job.bank, GL_TRIANGLE_STRIP ) );
+    }
+}
+
+void TTrack::createCrossroadsSurface( GeometryJob const &job, glm::dvec3 const &oxz, double const sina0, double const cosa0, int const pointcount ) {
+
+    double u;
+    double v;
+    auto const texturelength { texture_length( m_material1 ) };
+    gfx::vertex_array vertices;
+    // jeśli podana tekstura nawierzchni
+    // we start with a vertex in the middle...
+    vertices.emplace_back(
+        glm::vec3{
+            oxz.x - m_origin.x,
+            oxz.y - m_origin.y,
+            oxz.z - m_origin.z },
+        glm::vec3{ 0.0f, 1.0f, 0.0f },
+        glm::vec2{ 0.5f, 0.5f } );
+    // ...and add one extra vertex to close the fan...
+    u = ( SwitchExtension->vPoints[ 0 ].x - oxz.x + m_origin.x ) / texturelength;
+    v = ( SwitchExtension->vPoints[ 0 ].z - oxz.z + m_origin.z ) / ( fTexRatio1 * texturelength );
+    vertices.emplace_back(
+        glm::vec3 {
+            SwitchExtension->vPoints[ 0 ].x,
+            SwitchExtension->vPoints[ 0 ].y,
+            SwitchExtension->vPoints[ 0 ].z },
+        glm::vec3{ 0.0f, 1.0f, 0.0f },
+        // mapowanie we współrzędnych scenerii
+        glm::vec2{
+             cosa0 * u + sina0 * v + 0.5,
+            -sina0 * u + cosa0 * v + 0.5 } );
+    // ...then draw the precalculated rest
+    for (int i = pointcount + SwitchExtension->iRoads - 1; i >= 0; --i) {
+        // mapowanie we współrzędnych scenerii
+        u = ( SwitchExtension->vPoints[ i ].x - oxz.x + m_origin.x ) / texturelength;
+        v = ( SwitchExtension->vPoints[ i ].z - oxz.z + m_origin.z ) / ( fTexRatio1 * texturelength );
+        vertices.emplace_back(
+            glm::vec3 {
+                SwitchExtension->vPoints[ i ].x,
+                SwitchExtension->vPoints[ i ].y,
+                SwitchExtension->vPoints[ i ].z },
+            glm::vec3{ 0.0f, 1.0f, 0.0f },
+            // mapowanie we współrzędnych scenerii
+            glm::vec2{
+                 cosa0 * u + sina0 * v + 0.5,
+                -sina0 * u + cosa0 * v + 0.5 } );
+    }
+    Geometry1.emplace_back(world_geometry::insert_in_world(vertices, job.userdata, job.bank, GL_TRIANGLE_FAN));
+}
+
+void TTrack::createRiverGeometry( GeometryJob const &job ) {
+
+    gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
+    if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
+        create_road_profile( bpts1 );
+    }
+    if (m_material1) // jeśli podana była tekstura, generujemy trójkąty
+    { // tworzenie trójkątów nawierzchni szosy
+        loftStrip( job, bpts1, fTexLength, Geometry1 );
+    }
+    if (m_material2)
+    { // pobocze drogi - poziome przy przechyłce (a może krawężnik i chodnik zrobić jak w Midtown Madness 2?)
+        gfx::vertex_array rpts1;
+        gfx::vertex_array rpts2; // współrzędne przekroju i mapowania dla prawej i lewej strony
+        create_road_side_profile( rpts1, rpts2, bpts1 );
+        loftStrip( job, rpts1, fTexLength, Geometry2 );
+        loftStrip( job, rpts2, fTexLength, Geometry2 );
+    }
+}
 
 void TTrack::RenderDynSounds() const
 { // odtwarzanie dźwięków pojazdów jest niezależne od ich wyświetlania

@@ -671,6 +671,26 @@ private:
     int blade_side( int const Path ) const;
     material_handle shared_tread( int const Path, TTrack const &Other, int const Otherpath ) const;
     void loft_blade( int const Path, gfx::vertex_array const &Rail, gfx::vertex_array const &Blade, float const Texturelength, gfx::vertex_array &Vertices ) const;
+    // the meshes of create_geometry(), by what runs on the track and by their parts
+    struct GeometryJob;
+    struct RailJob;
+    void createTrackGeometry( GeometryJob const &job );
+    void keepRailLayout( track_rails::rail_layout const &layout );
+    void createBallastGeometry( GeometryJob const &job );
+    void createPlainRails( RailJob const &rails );
+    void createPlainRail( RailJob const &rails, int const side, float const texturelength, gfx::vertex_array &vertices );
+    void createSwitchRails( RailJob const &rails );
+    void createFixedRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createWholeRail( RailJob const &rails, int const path, gfx::vertex_array const &profile, int const side, float const texturelength );
+    void createJointRail( GeometryJob const &job, int const path, gfx::vertex_array const &rail, float const texturelength, gfx::vertex_array &vertices );
+    void loftStrip( GeometryJob const &job, gfx::vertex_array const &profile, float const texturelength, geometryhandle_sequence &geometry );
+    void createRoadGeometry( GeometryJob const &job );
+    void createCrossroadsGeometry( GeometryJob const &job );
+    // points: where the edge of the surface goes on being written to, null where it's known
+    void createCrossroadsVerges( GeometryJob const &job, gfx::vertex_array const &road, glm::vec3 *&points );
+    void loftCrossroadsVerge( GeometryJob const &job, int const index, gfx::vertex_array const &profile, float const texturelength, glm::vec3 *&points );
+    void createCrossroadsSurface( GeometryJob const &job, glm::dvec3 const &oxz, double const sina0, double const cosa0, int const pointcount );
+    void createRiverGeometry( GeometryJob const &job );
 // members
     static profiles_array m_profiles; // shared database of path element profiles
     static profiles_map m_profilesmap;
