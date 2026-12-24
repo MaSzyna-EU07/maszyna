@@ -212,7 +212,6 @@ set(SOURCES
 "world/catenary_network.cpp"
 "world/catenary_span.cpp"
 "world/catenary_tensioner.cpp"
-"world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
 "world/catenary_arcing.cpp"
 "world/catenary_dust.cpp"
@@ -1228,6 +1227,9 @@ set(CORE_SOURCES
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
+"world/worldsourcecatenary.cpp"
+"world/catenary_suspension.cpp"
 # and the types of what a scenery is built of: models, triangles, lines, sounds, event launchers, isolated circuits, terrain, placement
 "world/worldsourcescenery.cpp"
 # and the signals, whose loader reads them with the same fields
