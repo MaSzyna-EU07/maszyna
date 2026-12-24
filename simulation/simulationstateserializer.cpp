@@ -1909,6 +1909,13 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );
     }
+	// the files the last load of the scenario opened, opened ahead of this one; noted from here on, so that the list has the scenario file
+	// and what the threads of the text models read too
+	if( true == Global.file_open_ahead ) {
+		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
+			files_opened_ahead::Begin( list );
+		}
+	}
 	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
 	if( Global.modelsAsyncLoad ) {
 		text_models_ahead::Start( Scenariofile );
@@ -2000,13 +2007,6 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
 	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
 	load_cache::enable(load_cache::ForLoad());
-	// the files the last load of the scenario opened, opened ahead of this one
-	if( true == Global.file_open_ahead ) {
-		if( auto const list { files_opened_ahead::ListFile( Scenariofile ) }; false == list.empty() ) {
-			files_opened_ahead::Begin( list );
-		}
-	}
-
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
 	using deserializefunction = void( state_serializer::*)(cParser &, scene::scratch_data &);

@@ -145,8 +145,9 @@ bool scenarioloader_mode::update() {
 		// what the file system throws
 		catch (std::runtime_error const &e) {
 			ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
-			// the threads reading it ahead (deserialize_begin()) stop with it
+			// the threads reading it ahead (deserialize_begin(), and those started with the program) stop with it
 			text_models_ahead::Stop();
+			files_opened_ahead::Stop();
 			state.reset();
 			if (Global.test.enabled) {
 				simulation::test().finish(simulation::test_result::error, "scenario couldn't be opened");
