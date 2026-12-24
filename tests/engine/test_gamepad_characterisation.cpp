@@ -8,6 +8,7 @@
 #include "kept_text.h"
 
 #include "input/gamepadinput.h"
+#include "utilities/utilities.h"
 
 #include <array>
 #include <format>
@@ -180,6 +181,30 @@ TEST_CASE("gamepad: pulled out, it keeps the state it had")
 	test::joystick().buttons.clear();
 	text += pad.poll("pulled out");
 	test::checkKept("gamepad_pulled_out", text);
+}
+
+TEST_CASE("gamepad: what a gamepad plugged in in place of the first one lacks is let go")
+{
+	Gamepad pad{"axis1 value mastercontrollerset x\nbutton2 command sandboxactivate\nbutton0 command hornlowactivate\n", 2, 3};
+	test::joystick().axes[1] = 0.6f;
+	test::joystick().buttons[2] = GLFW_PRESS;
+	auto const first{pad.poll("the first one")};
+	CAPTURE(first);
+	CHECK(contains(first, "sandboxactivate 0 0 action 1"));
+	CHECK_FALSE(contains(first, "mastercontrollerset 0.5 0"));
+	// the vectors keep what was past their new ends in their memory, as the one glfw gives might
+	test::joystick().axes.resize(1);
+	test::joystick().buttons.resize(1);
+	auto const swapped{pad.poll("the other one")};
+	CAPTURE(swapped);
+	CHECK(contains(swapped, "sandboxactivate 0 0 action 0"));
+	CHECK(contains(swapped, "mastercontrollerset 0.5 0")); // the middle of an axis at rest
+	// and it goes on with the buttons it has
+	test::joystick().buttons[0] = GLFW_PRESS;
+	auto const pressed{pad.poll("a button")};
+	CAPTURE(pressed);
+	CHECK(contains(pressed, "hornlowactivate 0 0 action 1"));
+	CHECK_FALSE(contains(pressed, "sandboxactivate"));
 }
 
 TEST_CASE("gamepad: settings put together at random")

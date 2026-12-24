@@ -86,16 +86,19 @@ gamepad_input::poll() {
 
     int count;
     std::size_t idx = 0;
+    // NOTE: another gamepad may have been plugged in in place of the one the game started with. the buttons and the axes it lacks
+    // are taken as let go
     // poll button state
     auto const buttons = glfwGetJoystickButtons( m_deviceid, &count );
     if( count ) { // safety check in case joystick gets pulled out
         for( auto &button : m_inputbuttons ) {
 
-            if( button.state != buttons[ idx ] ) {
+            unsigned char const state = ( std::cmp_less( idx, count ) ? buttons[ idx ] : GLFW_RELEASE );
+            if( button.state != state ) {
                 // button pressed or released, both are important
                 on_button(
                     static_cast<int>(idx),
-                    buttons[idx] == 1 ? GLFW_PRESS : GLFW_RELEASE);
+                    state == 1 ? GLFW_PRESS : GLFW_RELEASE);
             }
             else {
                 // otherwise we only pass info about button being held down
@@ -106,7 +109,7 @@ gamepad_input::poll() {
                         GLFW_REPEAT );
                 }
             }
-            button.state = buttons[ idx ];
+            button.state = state;
             ++idx;
         }
     }
@@ -117,7 +120,7 @@ gamepad_input::poll() {
     if( count ) {
         // safety check in case joystick gets pulled out
         for( auto &axis : m_inputaxes ) {
-            axis.state = axes[ idx ];
+            axis.state = ( std::cmp_less( idx, count ) ? axes[ idx ] : 0.0f );
             ++idx;
         }
     }
