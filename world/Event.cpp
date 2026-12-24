@@ -1793,6 +1793,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         Input >> m_animationsubmodel;
         // animation type, previously held in param 0
         m_animationtype = 8;
+        ErrorLog( std::format( R"(Bad event: "{}" (type: {}) uses the digital animation, which isn't supported: submodel "{}" won't move)", m_name, type(), m_animationsubmodel ) );
         Input.getTokens( 4 );
         // animation params, previously held in param 1, 2, 3, 4
         Input
@@ -1897,7 +1898,7 @@ animation_event::run_() {
 				    m_animationparams[ 3 ] );
 				break;
 		    }
-			// TODO: implement digital mode
+			// the digital mode (8) isn't supported, the log told so when the event was read
 		    default: {
 			    break;
 		    }
@@ -2549,7 +2550,8 @@ message_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 // run() subclass details
 void
 message_event::run_() {
-    // TODO: implement
+    // TODO: show it to the player
+    WriteLog( "Type: Message - [" + m_message + "], in the log only, as showing it on the screen isn't supported" );
 }
 
 // export_as_text() subclass details
