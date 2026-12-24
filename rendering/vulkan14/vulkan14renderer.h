@@ -269,6 +269,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// the draws of the shared walk of the scene, recorded
 	void walk_material(material_handle const Material, TSubModel const *Submodel = nullptr, lighting_data const *Lighting = nullptr) override;
+	// its parts: the failure indicator, the parameters, the programs of the probe of the cab and of the depth prepass
+	void walkInvalidMaterial(material_handle const Material);
+	void setMaterialParams(opengl_material const &material, TSubModel const *walked, lighting_data const *Lighting);
+	bool alphaTextureReady(texture_handle const Texture);
+	void walkProbeMaterial(opengl_material::texture_set const &materialtextures, int const prepassclass);
+	void walkDepthMaterial(material_handle const Material, opengl_material::texture_set const &materialtextures);
 	void walk_shadow_material(material_handle const Material) override;
 	// none for a texture made from a file of which every texel passes the alpha test (vk14::vulkan14_texture::passes_alpha_test()):
 	// the program without the test draws the same depth, without reading the texture and with the early depth test
@@ -494,6 +500,28 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 
 	// the scene (vulkan14scene.cpp)
 	bool init_scene(std::string &Reason);
+	// its steps. returns: false with the Reason when the renderer can't go on without what one of them makes
+	static bool makePassLayout(context &ctx, std::string &Reason);
+	static bool makeMaterialLayout(context &ctx, std::string &Reason);
+	static bool makeSceneLayout(context &ctx, std::string &Reason);
+	static bool makePostLayout(context &ctx, std::string &Reason);
+	static bool makeClusterLayout(context &ctx, std::string &Reason);
+	static bool makeDrawRings(context &ctx, std::string &Reason);
+	static bool makeWhite(context &ctx, std::string &Reason);
+	static bool makeSunShadowMaps(context &ctx, std::string &Reason);
+	static bool makeEnvironmentMaps(context &ctx, std::string &Reason);
+	static bool makePickImages(context &ctx, std::string &Reason);
+	static bool makeStandins(context &ctx, std::string &Reason);
+	static void chooseFormats(context &ctx);
+	static bool makeClusterBuffers(context &ctx, std::string &Reason);
+	static bool makeOcclusionQueries(context &ctx, std::string &Reason);
+	static void makePostFragments(context &ctx, bool const Headset);
+	static bool makePrograms(context &ctx, bool const Headset, std::string &Reason);
+	static bool initSkyMaps(context &ctx, std::string &Reason);
+	struct scene_callbacks;
+	void initParticles();
+	bool initWindscreenWater(std::string &Reason);
+	static void startThreads(context &ctx);
 	// what the renderer prepares for the frames once it's there: the viewport of the main window, the common textures and geometry
 	void init_frame_data();
 	// the vr headset (vulkan14vr.cpp): the backend with what the renderer gives up for it (startVr()), the eyes as the viewports,
