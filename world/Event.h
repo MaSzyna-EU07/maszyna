@@ -958,6 +958,13 @@ public:
 	    restore_queued( basic_event *Event, TDynamicObject const *Activator, double const Launchtime );
 
 private:
+    // the parts of AddToQuery()
+    static void
+        log_lost_call( basic_event &Event, TDynamicObject const *Owner );
+    static double
+        departure_delay( basic_event const &Event, TDynamicObject const &Owner );
+    void
+        insert_queued( basic_event *Event );
 // types
     using event_sequence = std::deque<basic_event *>;
     using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;

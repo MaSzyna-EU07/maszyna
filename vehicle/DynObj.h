@@ -751,6 +751,9 @@ private:
     void update_forks();
     // running forked past what the vehicle takes, as physics.derailment has it
     void fork_past( fork_watch &Watch, int const Side, std::string const &Why );
+    int fork_side( glm::dvec3 const &Vector ) const;
+    void update_fork_bogies();
+    void update_fork_end( VehicleEnd const end, fork_watch &watch );
     // the leading axle ran onto the Switch, run through before, from its points: its flange pushes the loose blades over,
     // the axles after it run forked (physics.derailment new), or the log tells they would (monitor)
     void split_at( TTrack &Switch );

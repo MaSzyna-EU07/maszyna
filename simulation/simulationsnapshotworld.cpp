@@ -763,6 +763,16 @@ std::unordered_set<TAnimModel const *> turntable_models()
 	return models;
 }
 
+// the parts of the model the events have moved or are moving
+void keep_poses(TAnimModel const &Model, model_state &State)
+{
+	for (auto const &part : Model.Animations())
+	{
+		if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+			State.parts.emplace_back(part->NameGet(), part->Motion());
+	}
+}
+
 // the skins of the model changed by the events, by the names of their materials
 void keep_skins(TAnimModel const &Model, model_state &State)
 {
@@ -790,14 +800,8 @@ void capture_models(document &Document)
 		if (model == nullptr)
 			continue;
 		model_state state;
-		if (false == model->Animations().empty() && false == turntables.contains(model))
-		{
-			for (auto const &part : model->Animations())
-			{
-				if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
-					state.parts.emplace_back(part->NameGet(), part->Motion());
-			}
-		}
+		if (false == turntables.contains(model))
+			keep_poses(*model, state);
 		keep_skins(*model, state);
 		if (state.empty())
 			continue;
