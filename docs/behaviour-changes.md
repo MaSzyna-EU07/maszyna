@@ -24,6 +24,9 @@ existing data.
 - **The settings dump at the start of log.txt lists the `test.*` keys** (#266): `test.timeout`, `test.standstill`,
   `test.pass_on_standstill`, `test.fail_if_stop_overran`, `test.no_movement_before_pass` (and `test.wall_timeout`,
   `test.vehicle` when set), also in normal sessions, with their defaults. They are ignored outside the test mode.
+- **A `pwm` entry of eu07.ini with a number out of 0-6 is passed over** (#1176), and `errors.txt` tells of it. The first
+  number is the reading of the desk, the second one the output of the PoKeys55. Notices: owners of a desk with a mistake
+  in the entry. Needs: nothing.
 - **The physics logs are written every 2 s by a thread of their own** (#385 on `master`, on `staging` with #443).
   The files are opened only for the moment of writing; a crash loses the last 2 s. A log whose file can't be written
   keeps its lines and is retried (up to 64 MB in all). `physicslog yes` still logs every driver, road vehicles
