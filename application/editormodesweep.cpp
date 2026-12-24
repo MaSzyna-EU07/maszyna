@@ -368,7 +368,7 @@ double editor_mode::sweep_station(glm::dvec3 const &Point, double &Lateral) cons
 void editor_mode::sweep_measure()
 {
 	auto &tool{m_sweep};
-	std::string const model{tool.model};
+	std::string const model{tool.model.data()};
 	if (model == tool.measured)
 		return;
 	tool.measured = model;
@@ -403,8 +403,8 @@ sweep_node::state editor_mode::sweep_definition() const
 {
 	auto const &tool{m_sweep};
 	auto state{tool.settings};
-	state.model = tool.model;
-	state.skin = tool.skin[0] != '\0' ? tool.skin : "none";
+	state.model = tool.model.data();
+	state.skin = tool.skin[0] != '\0' ? tool.skin.data() : "none";
 	state.pieces = tool.curve;
 	state.height = tool.settings.height + kRailTop;
 	if (tool.length_mode == 0 && tool.model_length > 0.0)
@@ -458,7 +458,7 @@ void editor_mode::sweep_create()
 	g_redo.clear();
 	tool.edited = sweep;
 	m_bend.edited = sweep;
-	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, sweep->end() - sweep->start());
+	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model.data(), sweep->end() - sweep->start());
 	if (scene::Layers.active() == null_handle)
 		tool.status += "\n" + std::string{STR_C("The scenery isn't opened for editing, it won't be saved")};
 	WriteLog("Editor: " + tool.status, logtype::generic);
@@ -482,16 +482,16 @@ void editor_mode::sweep_delete(sweep_node &Sweep)
 
 void editor_mode::restore_sweeps(EditorSnapshot &Snapshot)
 {
-	for (auto &entry : Snapshot.sweeps)
+	for (auto &[sweep, definition] : Snapshot.sweeps)
 	{
-		auto current{entry.first->definition()};
-		entry.first->define(entry.second);
-		entry.first->mark_dirty();
+		auto current{sweep->definition()};
+		sweep->define(definition);
+		sweep->mark_dirty();
 		// a line lengthened or laid along another track: its pieces counted anew, so the links keep to them
-		auto const repieced{false == same_pieces(current.pieces, entry.second.pieces)};
-		entry.second = std::move(current);
+		auto const repieced{false == same_pieces(current.pieces, definition.pieces)};
+		definition = std::move(current);
 		if (repieced)
-			sweep_relink(*entry.first);
+			sweep_relink(*sweep);
 	}
 	for (auto *sweep : Snapshot.sweeps_toggled)
 	{
@@ -634,7 +634,7 @@ void editor_mode::sweep_release()
 	tool.edited->mark_dirty();
 	if (auto const *track{selected_track()})
 		sweeps_captured(*track);
-	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model, tool.edited->end() - tool.edited->start());
+	tool.status = format(STR_C("%s laid along %.1f m, Ctrl+Z takes it back"), tool.model.data(), tool.edited->end() - tool.edited->start());
 }
 
 void editor_mode::sweeps_captured(TTrack const &Track)
@@ -678,16 +678,16 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 		auto const &path{link.track->m_paths[link.path]};
 		entry->second.pieces[link.piece] = link.reversed ? reversed(path) : path;
 	}
-	for (auto &entry : states)
+	for (auto const &[sweep, definition] : states)
 	{
-		if (entry.second == entry.first->definition())
+		if (definition == sweep->definition())
 			continue;
-		entry.first->define(entry.second);
-		entry.first->mark_dirty();
+		sweep->define(definition);
+		sweep->mark_dirty();
 	}
-	for (auto &entry : states)
+	for (auto const &[changedsweep, definition] : states)
 	{
-		auto *sweep{entry.first};
+		auto *sweep{changedsweep};
 		if (false == sweep->bridge())
 			continue;
 		sweep->mark_dirty();
@@ -697,7 +697,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 	}
 }
 
-void editor_mode::sweeps_split(TTrack &Original, TTrack &Created)
+void editor_mode::sweeps_split(TTrack const &Original, TTrack &Created)
 {
 	if (Created.m_paths.empty())
 		return;
@@ -778,7 +778,7 @@ std::string parameter_name(int const Id, include_parameter const &Parameter)
 void editor_mode::render_sweep_models()
 {
 	auto &tool{m_sweep};
-	std::string const text{ToLower(tool.search)};
+	std::string const text{ToLower(tool.search.data())};
 	if (false == text.empty())
 	{
 		ImGui::BeginChild("##sweepmodels", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 7.0f + 6.0f), true);
@@ -789,8 +789,8 @@ void editor_mode::render_sweep_models()
 				continue;
 			if (++listed > kSweepModelList)
 				break;
-			if (ImGui::Selectable(model.c_str(), model == tool.model))
-				*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", model).out = '\0';
+			if (ImGui::Selectable(model.c_str(), model == tool.model.data()))
+				*std::format_to_n(tool.model.data(), tool.model.size() - 1, "{}", model).out = '\0';
 			item_tooltip("Click: this model is laid along the track");
 		}
 		ImGui::EndChild();
@@ -897,7 +897,7 @@ void editor_mode::render_sweep_platform()
 {
 	auto const &tool{m_sweep};
 	auto &settings{m_sweep.settings};
-	if (false == platform_model(tool.model) && false == settings.platform)
+	if (false == platform_model(tool.model.data()) && false == settings.platform)
 		return;
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextDisabled("%s", STR_C("Platform height:"));
@@ -907,7 +907,7 @@ void editor_mode::render_sweep_platform()
 		ImGui::SameLine();
 		if (ImGui::Button(format("%.2f m##platform", height).c_str()))
 		{
-			platform_edge(settings, tool.model, 0.0);
+			platform_edge(settings, tool.model.data(), 0.0);
 			settings.height = height;
 			settings.face = true;
 		}
@@ -942,7 +942,7 @@ void editor_mode::render_sweep_place()
 	if (false == begin_fields("##sweepplace", 0.4f))
 		return;
 	field_row("Texture (skin)");
-	ImGui::InputText("##sweepskin", tool.skin, sizeof(tool.skin), ImGuiInputTextFlags_EnterReturnsTrue);
+	ImGui::InputText("##sweepskin", tool.skin.data(), tool.skin.size(), ImGuiInputTextFlags_EnterReturnsTrue);
 	item_tooltip("The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it");
 	auto const split = [] { return std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.4f); };
 	field_row("Sideways (m, + right)");
@@ -997,7 +997,7 @@ void editor_mode::render_sweep_flags()
 	                             "Stands on the plane of the rail heads carried on to its edge: lower on the inner side of a canted curve,\n"
 	                             "higher on the outer one; on the inner side also set back by the cant times the height of the edge / 1.5"}});
 	if (settings.platform && false == platform)
-		platform_edge(settings, tool.model, 0.0);
+		platform_edge(settings, tool.model.data(), 0.0);
 }
 
 // how much of the track is taken
@@ -1059,16 +1059,15 @@ void editor_mode::render_sweep_ui()
 	ImGui::PopTextWrapPos();
 
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model, sizeof(tool.model));
+	ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model.data(), tool.model.size());
 	item_tooltip("The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)");
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search, sizeof(tool.search));
+	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search.data(), tool.search.size());
 	item_tooltip("A part of the name of a model: the models which have it are listed below, a click on one takes it");
 	render_sweep_models();
 	// a template takes its parameters, the ones which place it are zeros: it's laid out in its own space
-	std::string const model{tool.model};
-	bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"};
-	if (istemplate && model != tool.parameters_for)
+	std::string const model{tool.model.data()};
+	if (bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"}; istemplate && model != tool.parameters_for)
 		sweep_template_load(model);
 	else if (false == istemplate && false == tool.parameters.empty())
 	{
@@ -1886,8 +1885,7 @@ double editor_mode::bend_fixed(sweep_node const &Sweep, glm::dvec3 const &Point)
 	auto const stretch{Sweep.distance_at(Sweep.end()) - from};
 	glm::dvec3 low;
 	glm::dvec3 high;
-	glm::dvec3 shift;
-	if (false == Sweep.bounds(low, high, shift))
+	if (glm::dvec3 shift; false == Sweep.bounds(low, high, shift))
 		return from;
 	switch (m_bend.along_anchor)
 	{
@@ -2024,8 +2022,7 @@ glm::dvec3 editor_mode::bend_marker(sweep_node const &Sweep) const
 {
 	glm::dvec3 low;
 	glm::dvec3 high;
-	glm::dvec3 shift;
-	if (false == Sweep.bounds(low, high, shift))
+	if (glm::dvec3 shift; false == Sweep.bounds(low, high, shift))
 		return glm::dvec3{0.0};
 	auto const &state{Sweep.definition()};
 	auto const at{Sweep.frame_at(Sweep.station_at(bend_fixed(Sweep, state.point)))};
@@ -2304,7 +2301,7 @@ bool editor_mode::render_bend_track(sweep_node const &Sweep, sweep_node::state &
 }
 
 // draws the length of the model and its place by the track. returns: true if something was changed
-bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch)
+bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch) const
 {
 	if (false == begin_fields("##bendplace", 0.5f))
 		return false;
@@ -2336,8 +2333,7 @@ bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &
 bool editor_mode::render_bend_platform(sweep_node::state &State) const
 {
 	bool changed{false};
-	auto platform{State.platform};
-	if (ImGui::Checkbox(STR_C("The edge of a platform by the track"), &platform))
+	if (auto platform{State.platform}; ImGui::Checkbox(STR_C("The edge of a platform by the track"), &platform))
 	{
 		if (platform)
 		{
@@ -2530,8 +2526,7 @@ void editor_mode::render_bend_source(bend_source const &Source)
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The model stays where it stands and bends with the track; Ctrl+Z gives it back"));
 	render_bend_source_settings();
-	auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", tool.tracks_for, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())};
-	if (signature != tool.signature)
+	if (auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", tool.tracks_for, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())}; signature != tool.signature)
 	{
 		tool.signature = signature;
 		tool.marker_valid = false;
@@ -2553,9 +2548,8 @@ void editor_mode::render_bend_nearby(TTrack const *Track)
 		return;
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", Track != nullptr ? STR_C("Bent models by this track:") : STR_C("Bent models nearby:"));
-	for (auto const &entry : listed)
+	for (auto const &[innerSweep, distance] : listed)
 	{
-		auto *innerSweep{entry.first};
 		ImGui::PushID(innerSweep);
 		if (ImGui::Selectable(format("%s  %s, %.0f m", innerSweep->name().c_str(), innerSweep->definition().model.c_str(), innerSweep->end() - innerSweep->start()).c_str(), false))
 		{
@@ -2595,8 +2589,7 @@ void editor_mode::render_bend()
 		render_bend_edited(*sweep);
 	else
 	{
-		bend_source source;
-		if (bend_source_of_selection(source))
+		if (bend_source source; bend_source_of_selection(source))
 		{
 			void const *key{source.model != nullptr ? static_cast<void const *>(source.model) : reinterpret_cast<void const *>(static_cast<std::uintptr_t>(source.instance))};
 			bend_find_tracks(glm::dvec3(source.transform[3]), key);
@@ -2701,7 +2694,7 @@ void editor_mode::draw_bend_overlay() const
 
 bool editor_mode::bend_drag_start(int const Mods)
 {
-	auto &tool{m_bend};
+	auto const &tool{m_bend};
 	auto const *sweep{tool.edited};
 	if (sweep == nullptr || sweep->m_editorremoved || ImGui::GetIO().WantCaptureMouse)
 		return false;
@@ -2772,7 +2765,7 @@ void editor_mode::bend_hover()
 		tool.label = STR("Click: the reference point, where it lands on the model");
 		return;
 	}
-	if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
+	if (auto const *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
 		bend_hover_handles(*sweep);
 	if (tool.over_marker)
 	{

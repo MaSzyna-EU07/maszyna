@@ -105,7 +105,7 @@
 	void treegenx_convert_classic();
 	// a tree of the pool put in the scenery; nullptr if its model can't be made
 	TAnimModel *treegenx_put(glm::dvec2 const &At, float Height, std::string const &Species, trees::form Grown, std::string const &Name);
-	std::string treegenx_next_name();
+	std::string treegenx_next_name() const;
 	// a click of the left button in the view while TreeGenX takes it (the brush, the outline): true if taken
 	bool treegenx_takes_click() const;
 	void treegenx_click(bool Shift);

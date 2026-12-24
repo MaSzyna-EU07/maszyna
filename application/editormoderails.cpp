@@ -548,7 +548,7 @@ void editor_mode::draw_rails_plan(rails_pen const &Line, rails_plan const &Plan)
 		}
 }
 
-void editor_mode::draw_rails_preview(ImDrawList *Drawlist)
+void editor_mode::draw_rails_preview(ImDrawList *Drawlist) const
 {
 	if (false == m_rails_read || false == georeference::scenery_origin().has_value())
 		return;
