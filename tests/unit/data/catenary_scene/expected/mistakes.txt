@@ -63,7 +63,7 @@ anchor # k2 parts # chain # false guys :: 1 1 0 -1
 anchor # k3 parts # chain # false guys :: 1 2 0 -1
 anchor # k4 parts # chain # false guys :: 1 3 0 -1
 anchor # k5 parts # chain # false guys :: 1 4 0 -1
-anchor # k6 parts # chain # false guys :: 1 5 70 -1
+anchor # k6 parts # chain # false guys :: 1 5 68 -1
 anchor # k7 parts # chain # false guys :: 1 6 0 -1
 anchor # k8 parts # chain # false guys :: 1 7 70 0
 chain # l1 members # # # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 2 3 4 5 0 0 0 0 11340
@@ -180,12 +180,12 @@ node # # none model # # # # dzwigary/3024.t3d none angles # # # endmodel rail # 
 node # # none model # # # # lpn/c200-59.t3d lpn_new angles # # # endmodel rail # :: 5 5000 0 0 0 0 0 0 450 0 0
 node # # none model # # # # lpn/lpn-vp-o-n-01.t3d lpn_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 180 0 0
 node # # none model # # # # lpn/lpn-vp-p-n-01.t3d lpn_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 0 270 0 0
-node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1169.144 0 0
-node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1169.144 0 0
+node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1263.434 0 0
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1263.434 0 0
 node # # none model # # # # slupy/3032-1.t3d none angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 180 0 0
 overlap with # spans # # # # crossing # outer # # connected true ends # # :: 2 4 2 4 2 4 4 2 6 0 0
 overlap with # spans # # crossing outer # # connected true ends # # :: 4 5 9 9 14 18 2 2
-part of # # # :: 762 1792 5611 82
+part of # # # :: 760 1786 5601 82
 pole m0 '4910-02 + 6130-00 + 0301-05' beam false # # :: 1 0 0
 pole m0 '6120-07 + 6120-08' beam false # # :: 2 0 0
 pole m0 'lpn-vp-o-n-01 + C200-59' beam false # # :: 1 0 0
@@ -355,9 +355,9 @@ node # # none model # # # # components/7020-cro.t3d izolatory_1_new angles # # #
 node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 12 12000 0 0 0 0 0 429.218 1115.641 0 0
 node # # none model # # # # components/7100-cro.t3d izolatory_1_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 33.415 360 90 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 -5 546.194 -0.979 0
-node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1265.051 0 0
-node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1265.051 0 0
-part of # # # :: 755 1795 5617 84
+node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1359.34 0 0
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1359.34 0 0
+part of # # # :: 753 1789 5607 84
 shape # # # :: 12 34.761 60.885 1235.278
 steel # at # # # :: 5 17928 9.371 28.538 642.037
 suspension # m0 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 0 16 18.781 0 2 -1 0 1 2 4
@@ -383,7 +383,7 @@ node # # none model # # # # components/6311-01.t3d druty_osprzet_new angles # # 
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel :: 5 5000 0 0 0 0 0 0 99.3 -1.099
 node # # none model # # # # components/7500-02.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 -89.944 0
 overlap with # spans # # # # crossing # outer # # connected false ends # # :: 2 4 2 4 2 4 4 2 6 0 0
-part of # # # :: 790 2005 5617 118
+part of # # # :: 788 1999 5607 118
 span l1_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_3 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
@@ -397,6 +397,12 @@ steel # at # # # :: 6 20232 9.547 34.769 667.538
 kinds of lines gone 10
 ==== anchors changed
 log Bad scenario: anchor "k2" uses device "nodevice" which isn't in traction_tensioners.txt
+log Bad scenario: anchor "k3" uses pole "nopole" which isn't in the supports catalogue
+log Bad scenario: anchor "k6" uses network type "nonetwork" which has no file
+log Bad scenario: anchor "k7" has its "toward" point less than 1 m from the pole
+log Bad scenario: anchor "k3" uses pole "nopole" which isn't in the supports catalogue
+log Bad scenario: anchor "k6" uses network type "nonetwork" which has no file
+log Bad scenario: anchor "k7" has its "toward" point less than 1 m from the pole
 # # # :: 72 -547.807 458.93 9862.652
 # # # # vis type YC120-2C tension # # gap contact # # gap messenger # # endtraction :: 1 0.4 0 3 0.04 1162 1213 41.151 42.099 41.151 42.099
 # # # # vis type YC120-2C tension # # parallel l6_1 endtraction with l6_1 :: 1 0.4 4 3 0.04 1162 1213
@@ -420,7 +426,7 @@ node # # none model # # # # components/6406-01.t3d siec_new angles # # # endmode
 node # # none model # # # # components/6411-01.t3d siec_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 0.197 182.712 272.055 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel :: 5 5000 0 0 0 0 0 0 99.296 -1.11
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 -5 546.192 -0.981 0
-part of # # # :: 786 1993 5617 118
+part of # # # :: 784 1987 5607 118
 shape # # # :: 12 34.715 61.781 1235.17
 steel # at # # # :: 6 20232 9.543 34.773 667.475
 kinds of lines gone 4
@@ -509,7 +515,7 @@ node # # none model # # # # components/7100-cro.t3d izolatory_1_new angles # # #
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel :: 5 5000 0 0 0 0 0 0 99.303 -1.085
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 -5 546.197 -0.969 0
 node # # none model # # # # components/7500-02.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 -89.946 0
-part of # # # :: 778 1945 5585 114
+part of # # # :: 776 1939 5575 114
 shape # # # :: 12 34.877 54.642 1235.457
 steel # at # # # :: 6 20232 9.562 34.754 667.787
 suspension # m1 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 1 27 -0.498 1 0 -1 0 1 2
@@ -531,7 +537,7 @@ node # # none model # # # # components/6120-08.t3d siec_new angles # # # endmode
 node # # none model # # # # components/6130-00.t3d uszynienia_new angles # # # endmodel rail # :: 6 6000 0 0 0 0 0 2.5 1535.906 0 0
 node # # none model # # # # components/6131-01.t3d uszynienia_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 90 0 0
 node # # none model # # # # components/6160-08.t3d druty_osprzet_new angles # # # endmodel rail # :: 17 2040 0 0 0 0 0 0 -1210.082 0 0
-part of # # # :: 776 1933 5581 112
+part of # # # :: 774 1927 5571 112
 pole m1 '6120-07 + 6120-08' beam false # # :: 1 0 0
 pole m3 '6120-07 + 6120-08' beam false # # :: 2 0 0
 kinds of lines gone 3
@@ -591,9 +597,9 @@ node # # none model # # # # components/7100-25.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7100-cro.t3d izolatory_1_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 33.415 360 90 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel :: 5 5000 0 0 0 0 0 0 98.442 -1.115
 node # # none model # # # # components/7500-02.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 -90.165 0
-node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 16 16000 0 0 0 0 0 -2.5 1355.051 0 0
-node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 16 16000 0 0 0 0 0 -2.5 1355.051 0 0
-part of # # # :: 788 1915 5901 94
+node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1449.34 0 0
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1449.34 0 0
+part of # # # :: 786 1909 5891 94
 pole m0_2 '4910-02 + 6130-00 + 0301-05' beam false # # :: 1 0 0
 pole m0_2 '6120-07 + 6120-08' beam false # # :: 2 0 0
 pole m0_2 'lpn-vp-o-n-01 + C200-59' beam false # # :: 1 0 0
@@ -662,7 +668,7 @@ node # # none model # # # # components/7100-25.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7100-cro.t3d izolatory_1_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 33.415 443.911 90 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 -90 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 -4.948 548.043 -359.994 0
-part of # # # :: 686 1646 5554 72
+part of # # # :: 684 1640 5544 72
 shape # # # :: 12 34.727 53.384 1233.011
 span l1_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l1_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
@@ -730,9 +736,9 @@ node # # none model # # # # components/6401-03.t3d siec_new angles # # # endmode
 node # # none model # # # # components/6406-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -2.432 -350.122 -90.928 0
 node # # none model # # # # components/7100-cro.t3d izolatory_1_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 36.025 321.325 0 0
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 6 6000 0 0 0 0 0 -4.948 381.214 -179.994 0
-node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1171.617 0 0
-node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 14 14000 0 0 0 0 0 -2.5 1171.617 0 0
-part of # # # :: 585 1347 5001 52
+node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 13 13000 0 0 0 0 0 -2.5 1265.906 0 0
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 13 13000 0 0 0 0 0 -2.5 1265.906 0 0
+part of # # # :: 583 1341 4991 52
 pole m2 '! no pole' beam false # # :: 3 0 0
 shape # # # :: 8 22.997 36.857 37.607
 steel # at # # # :: 1 7092 2.876 4.184 49.318
@@ -767,7 +773,7 @@ node 1000 0 k7 anchor device 0471 network YC120-2C pole 1665 3.000 0.000 -40.000
 node 1000 0 s1 earthing from n0 to n2 start anchor end split endearthing
 node 1000 0 s2 earthing from n3 to n5 start split end anchor holder n4 arm long endearthing
 node -1 0 sw disconnector number 1 state open from l1 m2 to cable - card 0661 other_side enddisconnector
-node -1 0 zas1 substation at 30 0 0 voltage 3300 internal 0.2 outlet o1 disconnector sw trip 2500 endsubstation
+node -1 0 zas1 substation at 30.000 0.000 0.000 voltage 3300 internal 0.2 outlet o1 disconnector sw trip 2500 endsubstation
 // Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.
 node 1000 0 m0_2 suspension scheme 1115 1 at 0.000 5.500 0.000 rope 0.000 7.200 0.000 pole 1665 3.100 0.000 0.000 dismantled looted endsuspension
 node 1000 0 m1 suspension scheme 1115 1 at 0.200 5.500 50.000 rope 0.200 7.200 50.000 pole 1665 3.100 0.000 49.700 lean 2.50 endsuspension
