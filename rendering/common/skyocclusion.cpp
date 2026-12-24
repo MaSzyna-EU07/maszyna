@@ -891,12 +891,12 @@ void sky_occlusion::take_results()
 	}
 }
 
-bool sky_occlusion::move_square()
+int sky_occlusion::move_square()
 {
 	auto const tiles{m_layout.tiles};
 	// the tiles of the square around the camera: the slot of each holds the one of the tiles of the square it falls on
 	glm::ivec2 const first{m_cameratile.x - tiles / 2, m_cameratile.y - tiles / 2};
-	bool reassigned{false};
+	int reassigned{0};
 	for (int index = 0; index < tiles * tiles; ++index)
 	{
 		glm::ivec2 const wanted{first.x + wrap((index % tiles) - first.x, tiles), first.y + wrap((index / tiles) - first.y, tiles)};
@@ -909,7 +909,7 @@ bool sky_occlusion::move_square()
 		target.regather = false;
 		target.signature = 0;
 		neutral(index);
-		reassigned = true;
+		++reassigned;
 	}
 	return reassigned;
 }
@@ -944,9 +944,10 @@ std::vector<std::pair<int, int>> sky_occlusion::wanted_slots(int &Empty) const
 }
 
 // the tiles which came in or whose scenery changed, the nearest first, one in a frame so the frame isn't held up; all at once when
-// the square is mostly empty (the start, a jump of the camera), so the thread lays them all out before it works out the occlusion
-// (which reads the tiles around) and does it once for each
-void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs)
+// most of the square came in with the frame (the start, a jump of the camera), so the thread lays them all out before it works out
+// the occlusion (which reads the tiles around) and does it once for each. a camera flying faster than the gathers keep up with leaves
+// the square mostly empty too, but gathering it all at once there holds up a frame every second or so
+void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped)
 {
 	auto const count{m_layout.tiles * m_layout.tiles};
 	auto empty{0};
@@ -956,7 +957,7 @@ void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raste
 		std::scoped_lock const lock{m_mutex};
 		queued = static_cast<int>(m_jobs.size());
 	}
-	auto const bulk{empty > count / 2};
+	auto const bulk{Jumped && (empty > count / 2)};
 	if ((false == bulk) && (false == EditorModeFlag))
 	{
 		gather_slice(Region, wanted, queued, Jobs);
@@ -1033,10 +1034,11 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	m_camera = to_map(Camera);
 	m_cameratile = glm::ivec2{static_cast<int>(std::floor(m_camera.x / tilesize)), static_cast<int>(std::floor(m_camera.z / tilesize))};
-	auto const reassigned{move_square()};
+	auto const moved{move_square()};
+	auto const reassigned{moved > 0};
 	auto const keylightmoved{follow_keylight(Keylight)};
 	std::vector<raster_job> jobs;
-	gather_wanted(Region, jobs);
+	gather_wanted(Region, jobs, moved > m_layout.tiles * m_layout.tiles / 2);
 	if (jobs.empty())
 		check_signatures(Region);
 	give_work(jobs, reassigned, keylightmoved);

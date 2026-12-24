@@ -247,14 +247,14 @@ class sky_occlusion
 	void start(int const Level);
 	void stop();
 	// the parts of update(), in their order: the maps as the settings ask for them, laid out about the camera for the region (false: no
-	// maps); what the thread worked out; the tiles of the square around the camera (whether any went to another slot); the key light
+	// maps); what the thread worked out; the tiles of the square around the camera (how many went to another slot); the key light
 	// (whether it moved enough); the scenery of the tiles gathered; the state of the thread
 	bool settings_changed(int const Level) const;
 	bool prepare(scene::basic_region const *Region, glm::dvec3 const &Camera);
 	void take_results();
-	bool move_square();
+	int move_square();
 	bool follow_keylight(glm::vec3 const &Keylight);
-	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs);
+	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped);
 	void check_signatures(scene::basic_region *Region);
 	void give_work(std::vector<raster_job> &Jobs, bool const Reassigned, bool const Keylightmoved);
 	// the slots to gather, the nearest first with the squares of their distances in tiles, and the number of the empty ones

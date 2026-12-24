@@ -566,6 +566,33 @@ TEST_CASE("sky occlusion: the camera moves") {
 	test::check_golden_text("skyocclusion/camera", text, tolerance);
 }
 
+// a camera faster than the gathers leaves most of the square empty; the tiles are still gathered one in a frame, not all at once in
+// one frame held up by them (as they are at the start and after a jump)
+TEST_CASE("sky occlusion: the camera flies past the gathers") {
+	sky_scene scene;
+	scene.build();
+	scene.frames(3);
+	auto const gathered = [&scene]() {
+		auto const info{scene.maps->info()};
+		auto const from{info.find("gathered ") + std::string_view{"gathered "}.size()};
+		return std::stoi(info.substr(from, info.find(' ', from) - from));
+	};
+	auto most{0};
+	for (auto frame{0}; frame < 24; ++frame) {
+		// one or two columns of tiles of 32 m in a frame
+		scene.camera.x += 40.0;
+		auto const before{gathered()};
+		scene.frame();
+		most = std::max(most, gathered() - before);
+	}
+	CHECK(most == 1);
+	// a jump: the whole square at once
+	scene.camera.z += 5000.0;
+	auto const before{gathered()};
+	scene.frame();
+	CHECK(gathered() - before == 64);
+}
+
 TEST_CASE("sky occlusion: the maps come and go") {
 	std::string text;
 	test::log_capture const log;
