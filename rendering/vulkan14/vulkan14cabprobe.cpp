@@ -117,6 +117,37 @@ VkRenderingAttachmentInfo cleared_attachment(VkImageView const View, VkImageLayo
 	return info;
 }
 
+// a map of the probe: a cube map with its mipmaps, read by the shading, drawn to through a view of the six layers of the first level
+bool makeCubeMap(VkDevice const Device, vk14::allocator &Memory, std::uint32_t const Size, VkFormat const Format, char const *Name, std::shared_ptr<vk14::image> &Map, VkImageView &View)
+{
+	vk14::image_desc desc;
+	desc.format = Format;
+	desc.extent = {Size, Size, 1};
+	desc.layers = 6;
+	desc.mips = static_cast<std::uint32_t>(std::floor(std::log2(static_cast<float>(Size)))) + 1;
+	desc.view_type = VK_IMAGE_VIEW_TYPE_CUBE;
+	desc.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+	Map = std::make_shared<vk14::image>();
+	if (false == Map->create(Memory, desc, Name))
+	{
+		Map.reset();
+		return false;
+	}
+	VkImageViewCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	info.image = Map->handle();
+	info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	info.format = Format;
+	info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
+	if (vkCreateImageView(Device, &info, nullptr, &View) != VK_SUCCESS)
+	{
+		View = VK_NULL_HANDLE;
+		return false;
+	}
+	return true;
+}
+
 } // namespace
 
 namespace vk14
@@ -155,36 +186,7 @@ bool cab_probe_maps::gpu_allocate(int const Size)
 		return false;
 	}
 	auto const size{static_cast<std::uint32_t>(Size)};
-	// the maps: cube maps with their mipmaps, read by the shading, drawn to through a view of the six layers of the first level
-	auto make_map = [&](std::shared_ptr<image> &Map, VkImageView &View, VkFormat const Format, char const *Name) {
-		image_desc desc;
-		desc.format = Format;
-		desc.extent = {size, size, 1};
-		desc.layers = 6;
-		desc.mips = static_cast<std::uint32_t>(std::floor(std::log2(static_cast<float>(size)))) + 1;
-		desc.view_type = VK_IMAGE_VIEW_TYPE_CUBE;
-		desc.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-		desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-		Map = std::make_shared<image>();
-		if (false == Map->create(*m_memory, desc, Name))
-		{
-			Map.reset();
-			return false;
-		}
-		VkImageViewCreateInfo info{};
-		info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-		info.image = Map->handle();
-		info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
-		info.format = Format;
-		info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 6};
-		if (vkCreateImageView(m_device, &info, nullptr, &View) != VK_SUCCESS)
-		{
-			View = VK_NULL_HANDLE;
-			return false;
-		}
-		return true;
-	};
-	if ((false == make_map(m_light, m_lightview, LIGHT_FORMAT, "cab probe light")) || (false == make_map(m_albedo, m_albedoview, ALBEDO_FORMAT, "cab probe albedo")))
+	if ((false == makeCubeMap(m_device, *m_memory, size, LIGHT_FORMAT, "cab probe light", m_light, m_lightview)) || (false == makeCubeMap(m_device, *m_memory, size, ALBEDO_FORMAT, "cab probe albedo", m_albedo, m_albedoview)))
 	{
 		let_go();
 		return false;
