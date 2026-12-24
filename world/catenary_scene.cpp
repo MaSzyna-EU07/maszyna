@@ -11288,6 +11288,43 @@ overlap_insulator_at( scene_chain const &Chain, std::size_t const Span, double c
     return false;
 }
 
+// jeden izolator: 7150 wycentrowany w punkcie przewodu / liny, w jego kierunku (ze spadkiem), zaciski 5120 na obu końcach
+void
+overlap_insulator( scene_chain &Chain, std::size_t const Span, glm::dvec3 const &At, glm::dvec3 Along ) {
+    if( glm::length( Along ) < 1e-6 ) { return; }
+    Along = glm::normalize( Along );
+    auto const from { At - Along * ( 0.5 * kSection7150 ) };
+    span_part( Chain, Span, "7150-01", from, Along, nullptr, 0, nullptr );
+    span_part( Chain, Span, "5120-01", from, -Along, nullptr, 0, nullptr );
+    span_part( Chain, Span, "5120-01", from + Along * kSection7150, Along, nullptr, 0, nullptr );
+}
+
+// izolatory w miejscu T (część długości Plan w planie) przęsła policzonego wg typu sieci: każda lina nośna i każdy
+// przewód jezdny osobno; false - przęsło bez typu sieci albo bez kształtu
+bool
+typed_overlap_insulators( scene_chain &Chain, std::size_t const Span, double const T, double const Plan ) {
+    auto const *span { Span < Chain.spans.size() ? Chain.spans[ Span ] : nullptr };
+    auto const *type { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) };
+    if( span == nullptr || type == nullptr ) { return false; }
+    auto const step { std::min( 0.5, 0.25 * Plan ) / Plan };
+    auto placed { false };
+    for( auto const messenger : { true, false } ) {
+        if( messenger && contact_only_span( Chain, Span ) ) { continue; }
+        auto const count { messenger ? type->type.messenger_count : type->type.contact_count };
+        for( int k = 0; k < count; ++k ) {
+            glm::dvec3 at;
+            glm::dvec3 before;
+            glm::dvec3 after;
+            if( false == catenary_span_point( *span, T * Plan, messenger, at, k )
+                || false == catenary_span_point( *span, std::max( 0.0, T - step ) * Plan, messenger, before, k )
+                || false == catenary_span_point( *span, std::min( 1.0, T + step ) * Plan, messenger, after, k ) ) { continue; }
+            overlap_insulator( Chain, Span, at, after - before );
+            placed = true;
+        }
+    }
+    return placed;
+}
+
 void
 overlap_insulators( scene_chain &Chain, std::size_t const Span, std::vector<catenary::solid_vertex> & ) {
     std::array<double, 3> wa;
@@ -11300,45 +11337,14 @@ overlap_insulators( scene_chain &Chain, std::size_t const Span, std::vector<cate
     if( false == overlap_insulator_at( Chain, Span, wa.data(), wb.data(), along ) ) { return; }
     auto const plan { std::max( std::hypot( wb[ 0 ] - wa[ 0 ], wb[ 2 ] - wa[ 2 ] ), 1e-3 ) };
     auto const t { along / plan };
-    auto *span { Span < Chain.spans.size() ? Chain.spans[ Span ] : nullptr };
-    auto const *type { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) };
-    auto const step { std::min( 0.5, 0.25 * plan ) / plan };
-    // jeden izolator: 7150 wycentrowany w punkcie przewodu / liny, w jego kierunku (ze spadkiem), zaciski 5120 na obu końcach
-    auto const insulator = [ & ]( glm::dvec3 const &At, glm::dvec3 Along ) {
-        if( glm::length( Along ) < 1e-6 ) { return; }
-        Along = glm::normalize( Along );
-        auto const from { At - Along * ( 0.5 * kSection7150 ) };
-        span_part( Chain, Span, "7150-01", from, Along, nullptr, 0, nullptr );
-        span_part( Chain, Span, "5120-01", from, -Along, nullptr, 0, nullptr );
-        span_part( Chain, Span, "5120-01", from + Along * kSection7150, Along, nullptr, 0, nullptr );
-    };
-    // z przęsła policzonego wg typu sieci: każda lina nośna i każdy przewód jezdny osobno
-    auto placed { 0 };
-    if( span != nullptr && type != nullptr ) {
-        for( auto const messenger : { true, false } ) {
-            if( messenger && contact_only_span( Chain, Span ) ) { continue; }
-            auto const count { messenger ? type->type.messenger_count : type->type.contact_count };
-            for( int k = 0; k < count; ++k ) {
-                glm::dvec3 at;
-                glm::dvec3 before;
-                glm::dvec3 after;
-                if( catenary_span_point( *span, t * plan, messenger, at, k )
-                    && catenary_span_point( *span, std::max( 0.0, t - step ) * plan, messenger, before, k )
-                    && catenary_span_point( *span, std::min( 1.0, t + step ) * plan, messenger, after, k ) ) {
-                    insulator( at, after - before );
-                    ++placed;
-                }
-            }
-        }
-    }
-    if( placed > 0 ) { return; }
+    if( typed_overlap_insulators( Chain, Span, t, plan ) ) { return; }
     // przęsło bez typu sieci: w linii prostej między końcami, po jednym na linę i na przewody (jak dawne bryły)
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     glm::dvec3 const ropea { ra[ 0 ], ra[ 1 ], ra[ 2 ] };
     glm::dvec3 const ropeb { rb[ 0 ], rb[ 1 ], rb[ 2 ] };
-    insulator( a + ( b - a ) * t, b - a );
-    insulator( ropea + ( ropeb - ropea ) * t, ropeb - ropea );
+    overlap_insulator( Chain, Span, a + ( b - a ) * t, b - a );
+    overlap_insulator( Chain, Span, ropea + ( ropeb - ropea ) * t, ropeb - ropea );
 }
 
 // robi od nowa przęsło k łańcucha (przy podwieszeniu przesuniętym w edytorze tylko dwa przęsła przy nim)
@@ -12346,6 +12352,26 @@ link_overlaps() {
     if( linked > 0 ) { WriteLog( ( "Catenary: " + std::to_string( linked ) + " spans of tension overlaps and over switches share the running line with the other chain (parallel)" ).c_str() ); }
 }
 
+namespace {
+
+// komentarze z początku pliku, żeby zapis z edytora ich nie zgubił
+std::string
+catenary_file_header( std::string const &Filename ) {
+    std::string header;
+    std::istringstream source { catenaryFileText( Global.asCurrentSceneryPath + Filename ) };
+    std::string line;
+    while( std::getline( source, line ) ) {
+        if( false == line.empty() && line.back() == '\r' ) { line.pop_back(); }
+        auto const first { line.find_first_not_of( " \t" ) };
+        if( first == std::string::npos ) { continue; }
+        if( line.compare( first, 2, "//" ) != 0 ) { break; }
+        header += line + "\n";
+    }
+    return header;
+}
+
+} // namespace
+
 // obsługa dyrektywy "catenary" ze scenerii: wczytuje wskazany plik podwieszeń
 void
 catenary_scene_load( cParser &Input, double const *Offset ) {
@@ -12395,20 +12421,11 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
     // wczytywany z pliku tej warstwy (tylko przy otwarciu scenerii do edycji, inaczej warstw nie ma)
     FileLayers.try_emplace( filename, static_cast<std::size_t>( scene::Layers.handle() ) );
     if( file_named( filename ) == nullptr ) {
-        // komentarze z początku pliku, żeby zapis z edytora ich nie zgubił
         scene_file known;
         known.name = filename;
         known.skin = file.skin;
         if( Offset != nullptr ) { std::copy( Offset, Offset + 3, known.origin.begin() ); }
-        std::istringstream source { catenaryFileText( Global.asCurrentSceneryPath + filename ) };
-        std::string line;
-        while( std::getline( source, line ) ) {
-            if( false == line.empty() && line.back() == '\r' ) { line.pop_back(); }
-            auto const first { line.find_first_not_of( " \t" ) };
-            if( first == std::string::npos ) { continue; }
-            if( line.compare( first, 2, "//" ) != 0 ) { break; }
-            known.header += line + "\n";
-        }
+        known.header = catenary_file_header( filename );
         Files.emplace_back( known );
     }
     WriteLog( std::format( "Catenary: {} suspension(s) loaded from file \"{}\"", file.entries.size(), filename ).c_str() );
