@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "launcher/launcheruilayer.h"
+#include "utilities/Globals.h"
 #include "application/application.h"
 #include "utilities/translation.h"
 

@@ -1213,7 +1213,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	return true;
 }
 
-bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const &conf)
+bool vulkan14_renderer::AddViewport(extraviewport_config const &conf)
 {
 	if (!m_context || m_viewports.empty())
 	{

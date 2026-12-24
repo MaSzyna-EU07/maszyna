@@ -21,7 +21,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
 
