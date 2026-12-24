@@ -159,6 +159,19 @@ bool ground_card(char const *Id, char const *Title, char const *Text, bool const
 // the model; under, the track stays level and the ground comes to it; only, the hills of the model as they are over a level track
 enum class way_sketch { onto, under, only };
 
+ImU32 card_fill(bool const lit, bool const held, bool const hovered)
+{
+	if (lit)
+	{
+		if (held)
+			return IM_COL32(45, 110, 55, 255);
+		return hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255);
+	}
+	if (held)
+		return ImGui::GetColorU32(ImGuiCol_FrameBgActive);
+	return ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+}
+
 // a way of the tracks and the terrain as a card the width of the panel: the sketch on the left, the name and what it's for on
 // the right, the one to take first lit green; true when clicked
 bool way_card(char const *Id, char const *Title, char const *Text, way_sketch const Sketch, bool const First, bool const Enabled)
@@ -183,22 +196,21 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 	auto const rounding{std::round(font * 0.4f)};
 	auto const lit{First && Enabled};
 	auto const green{IM_COL32(70, 170, 85, 255)};
-	auto const fill{lit ? (held ? IM_COL32(45, 110, 55, 255) : hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255))
-	                    : ImGui::GetColorU32(held ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)};
+	auto const fill{card_fill(lit, held, hovered)};
 	list->AddRectFilled(top, bottom, fill, rounding);
 	list->AddRect(top, bottom, lit ? green : hovered ? family_colour(0) : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, lit || hovered ? 2.0f : 1.0f);
 	auto const alpha{Enabled ? 1.0f : 0.35f};
-	auto const tint = [&](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
+	auto const tint = [alpha](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
 	ImVec2 const low{top.x + pad, top.y + (height - sketch.y) * 0.5f};
 	ImVec2 const high{low.x + sketch.x, low.y + sketch.y};
 	list->AddRectFilled(low, high, tint(IM_COL32(20, 26, 34, 255)), rounding * 0.6f);
 	list->PushClipRect(low, high, true);
-	int constexpr steps{40};
-	auto const at = [&](float const Share, float const Height) { return ImVec2(low.x + sketch.x * Share, low.y + sketch.y * Height); };
+	static int constexpr steps{40};
+	auto const at = [&low, &sketch](float const Share, float const Height) { return ImVec2(low.x + sketch.x * Share, low.y + sketch.y * Height); };
 	auto const hills = [](float const Share) { return 0.52f + 0.2f * std::sin(Share * 6.0f + 0.4f) + 0.07f * std::sin(Share * 15.0f); };
 	auto const level{0.5f};
 	// the ground as a line and the strips under it, drawn without the soft edges, else seams show between them
-	auto const ground = [&](auto const &Height, ImU32 const Colour) {
+	auto const ground = [list, &at, &high, &tint](auto const &Height, ImU32 const Colour) {
 		std::vector<ImVec2> line;
 		for (int i = 0; i <= steps; ++i)
 		{
@@ -212,7 +224,7 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 		list->Flags = flags;
 		list->AddPolyline(line.data(), static_cast<int>(line.size()), tint(IM_COL32(150, 200, 110, 255)), 0, 1.5f);
 	};
-	auto const track = [&](auto const &Height) {
+	auto const track = [list, &at, &tint](auto const &Height) {
 		std::vector<ImVec2> line;
 		for (int i = 0; i <= steps; ++i)
 		{
@@ -315,28 +327,62 @@ bool on_rim(loose_end const &End, glm::dvec3 const &Centre, double const Rim)
 	       glm::dot(outward, inward) >= kRimFacing * glm::length(outward) * glm::length(inward);
 }
 
+using loose_cells = std::map<std::pair<int, int>, std::vector<loose_end>>;
+
+bool end_linked(TTrack const &Track, int const Path, bool const Atend)
+{
+	if (Track.eType == tt_Switch && Track.SwitchExtension)
+		return (Atend ? Track.SwitchExtension->pNexts[Path & 1] : Track.SwitchExtension->pPrevs[Path & 1]) != nullptr;
+	return (Atend ? Track.trNext : Track.trPrev) != nullptr;
+}
+
+void add_loose_ends(TTrack *track, loose_cells &cells)
+{
+	for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
+		for (auto const atend : {false, true})
+			if (false == end_linked(*track, i, atend))
+			{
+				auto const end{end_of(*track, i, atend)};
+				cells[{static_cast<int>(std::floor(end.point.x)), static_cast<int>(std::floor(end.point.z))}].push_back(end);
+			}
+}
+
+// the end among those which meets this one, not taken yet
+loose_end const *meeting_end(std::vector<loose_end> const &those, loose_end const &a, std::set<std::tuple<TTrack const *, int, bool>> const &taken)
+{
+	double constexpr kLevel{2.0}; // m
+	auto const outward{geometry::plan_of(a.outward)};
+	for (auto const &b : those)
+		if (b.track != a.track && false == taken.contains({b.track, b.path, b.atend}) && geometry::plan_distance(a.point, b.point) <= geometry::same_point &&
+		    std::abs(a.point.y - b.point.y) <= kLevel && glm::dot(outward, geometry::plan_of(b.outward)) < -0.5 * glm::length(outward) * glm::length(geometry::plan_of(b.outward)))
+			return &b;
+	return nullptr;
+}
+
+loose_end const *meeting_end(loose_cells const &cells, std::pair<int, int> const &cell, loose_end const &a, std::set<std::tuple<TTrack const *, int, bool>> const &taken)
+{
+	loose_end const *match{nullptr};
+	for (int dx = -1; dx <= 1 && match == nullptr; ++dx)
+		for (int dz = -1; dz <= 1 && match == nullptr; ++dz)
+		{
+			auto const found{cells.find({cell.first + dx, cell.second + dz})};
+			if (found == cells.end())
+				continue;
+			match = meeting_end(found->second, a, taken);
+		}
+	return match;
+}
+
 // ends which meet in the plan facing each other, laid apart in height by hand, so the game doesn't join them; farther apart
 // than a track over another can be, they lie on two levels
 std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 {
-	double constexpr kLevel{2.0}; // m
-	auto const linked = [](TTrack const &Track, int const Path, bool const Atend) {
-		if (Track.eType == tt_Switch && Track.SwitchExtension)
-			return (Atend ? Track.SwitchExtension->pNexts[Path & 1] : Track.SwitchExtension->pPrevs[Path & 1]) != nullptr;
-		return (Atend ? Track.trNext : Track.trPrev) != nullptr;
-	};
-	std::map<std::pair<int, int>, std::vector<loose_end>> cells;
+	loose_cells cells;
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track) || track->Length() < 0.01)
 			continue;
-		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
-			for (auto const atend : {false, true})
-				if (false == linked(*track, i, atend))
-				{
-					auto const end{end_of(*track, i, atend)};
-					cells[{static_cast<int>(std::floor(end.point.x)), static_cast<int>(std::floor(end.point.z))}].push_back(end);
-				}
+		add_loose_ends(track, cells);
 	}
 	std::vector<std::pair<loose_end, loose_end>> result;
 	std::set<std::tuple<TTrack const *, int, bool>> taken;
@@ -345,22 +391,7 @@ std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 		{
 			if (taken.contains({a.track, a.path, a.atend}))
 				continue;
-			loose_end const *match{nullptr};
-			for (int dx = -1; dx <= 1 && match == nullptr; ++dx)
-				for (int dz = -1; dz <= 1 && match == nullptr; ++dz)
-				{
-					auto const found{cells.find({cell.first + dx, cell.second + dz})};
-					if (found == cells.end())
-						continue;
-					auto const outward{geometry::plan_of(a.outward)};
-					for (auto const &b : found->second)
-						if (b.track != a.track && false == taken.contains({b.track, b.path, b.atend}) && geometry::plan_distance(a.point, b.point) <= geometry::same_point &&
-						    std::abs(a.point.y - b.point.y) <= kLevel && glm::dot(outward, geometry::plan_of(b.outward)) < -0.5 * glm::length(outward) * glm::length(geometry::plan_of(b.outward)))
-						{
-							match = &b;
-							break;
-						}
-				}
+			auto const *match{meeting_end(cells, cell, a, taken)};
 			if (match == nullptr)
 				continue;
 			taken.insert({a.track, a.path, a.atend});
@@ -370,128 +401,169 @@ std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 	return result;
 }
 
+// the ballast drawn under the path: a switch has it of the plain track it goes on into, as the renderer lays it
+TTrack const *ballast_source(TTrack const *track, std::size_t const path)
+{
+	auto const *source{track};
+	if (track->eType == tt_Switch && track->SwitchExtension != nullptr && path < 2)
+	{
+		auto const *previous{track->SwitchExtension->pPrevs[path]};
+		auto const *next{track->SwitchExtension->pNexts[path]};
+		source = previous != nullptr && previous->eType != tt_Switch ? previous : next != nullptr && next->eType != tt_Switch ? next : track;
+	}
+	return source;
+}
+
+double constexpr kCrossingCell{20.0}; // m, the squares the places are gathered in to find the tracks crossing below them
+
+using place_cells = std::unordered_map<std::int64_t, std::vector<std::size_t>>;
+
+std::int64_t crossing_key(double const X, double const Z)
+{
+	return (static_cast<std::int64_t>(std::floor(X / kCrossingCell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / kCrossingCell)) & 0xffffffff);
+}
+
+// the place goes over one of those by more than the clearance, the slopes of its embankment reaching it
+bool passes_over(nmt_place const &place, std::vector<nmt_place> const &result, std::vector<std::size_t> const &those, double const slope)
+{
+	double constexpr clearance{3.0};
+	return std::ranges::any_of(those, [&](std::size_t const j) {
+		auto const &other{result[j]};
+		if (other.track == place.track)
+			return false;
+		auto const height{place.formation - other.crown};
+		if (height < clearance)
+			return false;
+		auto const distance{glm::distance(glm::dvec2{place.position.x, place.position.z}, glm::dvec2{other.position.x, other.position.z})};
+		return distance <= place.half_width + other.half_width + slope * height;
+	});
+}
+
+// the same of any place within the squares around
+char over_another(nmt_place const &place, std::vector<nmt_place> const &result, place_cells const &grid, int const span, double const slope)
+{
+	auto const cx{static_cast<std::int64_t>(std::floor(place.position.x / kCrossingCell))};
+	auto const cz{static_cast<std::int64_t>(std::floor(place.position.z / kCrossingCell))};
+	for (auto dz = -span; dz <= span; ++dz)
+		for (auto dx = -span; dx <= span; ++dx)
+			if (auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))}; found != grid.end() && passes_over(place, result, found->second, slope))
+				return 1;
+	return 0;
+}
+
+bool near_bridged(std::vector<glm::dvec3> const &points, nmt_place const &place)
+{
+	double constexpr bridged_near{1.0};
+	double constexpr bridged_level{1.0};
+	return std::ranges::any_of(points, [&](glm::dvec3 const &Point) {
+		return glm::length(glm::dvec2{Point.x - place.position.x, Point.z - place.position.z}) <= bridged_near && std::abs(Point.y - place.position.y) <= bridged_level;
+	});
+}
+
+// no formation at the place when a point of the lines over a bridge is by it
+void mark_bridged(std::map<std::pair<int, int>, std::vector<glm::dvec3>> const &bridged, nmt_place &place)
+{
+	auto const cx{static_cast<int>(std::floor(place.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(place.position.z / kPlanCell))};
+	for (int dx = -1; dx <= 1 && place.shapes; ++dx)
+		for (int dz = -1; dz <= 1 && place.shapes; ++dz)
+			if (auto const cell{bridged.find({cx + dx, cz + dz})}; cell != bridged.end() && near_bridged(cell->second, place))
+				place.shapes = false;
+}
+
 } // namespace
 
-std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const Step) const
+// how deep the bed of the tracks of the scenery is mostly
+double editor_mode::nmt_usual_bed()
 {
-	std::vector<nmt_place> result;
-	// a track with no trackbed of its own, as the switches of the older sceneries whose bed is an include, lies in the bed of
-	// the others
 	std::vector<double> depths;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track) && profile_own_bed(*track))
 			depths.push_back(profile_ballast(*track).first);
 	std::ranges::nth_element(depths, depths.begin() + depths.size() / 2);
-	auto const usual{depths.empty() ? 0.0 : depths[depths.size() / 2]};
-	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
-	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
-	for (auto *track : simulation::Paths.sequence())
+	return depths.empty() ? 0.0 : depths[depths.size() / 2];
+}
+
+// the places along a path of the track
+void editor_mode::nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result)
+{
+	auto const rails{static_cast<double>(track->rail_height())};
+	auto const *source{ballast_source(track, path)};
+	auto ballast{profile_ballast(*source)};
+	if (false == profile_own_bed(*source))
+		ballast.first = usual;
+	geometry::bezier const curve{track->m_paths[path]};
+	auto const &points{track->m_paths[path].points};
+	auto const chord{glm::distance(points[segment_data::point::start], points[segment_data::point::end])};
+	auto const count{std::max(1, static_cast<int>(std::ceil(chord * 1.1 / Step)))};
+	for (int i = 0; i <= count; ++i)
 	{
-		if (track == nullptr || false == rail(*track))
-			continue;
-		auto const rails{static_cast<double>(track->rail_height())};
-		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
-		{
-			// the ballast drawn under the path: a switch has it of the plain track it goes on into, as the renderer lays it
-			auto const *source{track};
-			if (track->eType == tt_Switch && track->SwitchExtension != nullptr && path < 2)
-			{
-				auto const *previous{track->SwitchExtension->pPrevs[path]};
-				auto const *next{track->SwitchExtension->pNexts[path]};
-				source = previous != nullptr && previous->eType != tt_Switch ? previous : next != nullptr && next->eType != tt_Switch ? next : track;
-			}
-			auto ballast{profile_ballast(*source)};
-			if (false == profile_own_bed(*source))
-				ballast.first = usual;
-			geometry::bezier const curve{track->m_paths[path]};
-			auto const &points{track->m_paths[path].points};
-			auto const chord{glm::distance(points[segment_data::point::start], points[segment_data::point::end])};
-			auto const count{std::max(1, static_cast<int>(std::ceil(chord * 1.1 / Step)))};
-			for (int i = 0; i <= count; ++i)
-			{
-				auto const at{curve.point(static_cast<double>(i) / count)};
-				// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
-				auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
-				// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
-				// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
-				// and the ground between them sinks under the foot by a few centimetres up to a dozen
-				result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
-			}
-		}
+		auto const at{curve.point(static_cast<double>(i) / count)};
+		// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
+		auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
+		// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
+		// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
+		// and the ground between them sinks under the foot by a few centimetres up to a dozen
+		result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
 	}
-	// a track passing over another one by more than the clearance, as at a flyover whose bridge is a model: where the slopes of its
-	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
-	double constexpr clearance{3.0};
-	double constexpr cell{20.0};
-	auto const key_of = [&](double const X, double const Z) { return (static_cast<std::int64_t>(std::floor(X / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / cell)) & 0xffffffff); };
-	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid;
+}
+
+// the places whose track passes over another one on a bridge
+void editor_mode::nmt_mark_over(std::vector<nmt_place> &result) const
+{
+	place_cells grid;
 	double widest{0.0};
 	double lowest{std::numeric_limits<double>::max()};
 	double highest{std::numeric_limits<double>::lowest()};
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
-		grid[key_of(result[i].position.x, result[i].position.z)].push_back(i);
+		grid[crossing_key(result[i].position.x, result[i].position.z)].push_back(i);
 		widest = std::max(widest, result[i].half_width);
 		lowest = std::min(lowest, result[i].crown);
 		highest = std::max(highest, result[i].formation);
 	}
 	// the farthest the slopes of an embankment over a track can reach
 	auto const reach{2.0 * widest + m_nmt_state.slope * std::max(0.0, highest - lowest)};
-	auto const span{static_cast<int>(std::ceil(std::min(reach, 60.0) / cell))};
+	auto const span{static_cast<int>(std::ceil(std::min(reach, 60.0) / kCrossingCell))};
 	std::vector<char> over(result.size(), 0);
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
 		auto const &place{result[i]};
 		if (false == place.shapes)
 			continue;
-		auto const cx{static_cast<std::int64_t>(std::floor(place.position.x / cell))};
-		auto const cz{static_cast<std::int64_t>(std::floor(place.position.z / cell))};
-		for (auto dz = -span; dz <= span && 0 == over[i]; ++dz)
-			for (auto dx = -span; dx <= span && 0 == over[i]; ++dx)
-			{
-				auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))};
-				if (found == grid.end())
-					continue;
-				for (auto const j : found->second)
-				{
-					auto const &other{result[j]};
-					if (other.track == place.track)
-						continue;
-					auto const height{place.formation - other.crown};
-					if (height < clearance)
-						continue;
-					auto const distance{glm::distance(glm::dvec2{place.position.x, place.position.z}, glm::dvec2{other.position.x, other.position.z})};
-					if (distance <= place.half_width + other.half_width + m_nmt_state.slope * height)
-					{
-						over[i] = 1;
-						break;
-					}
-				}
-			}
+		over[i] = over_another(place, result, grid, span, m_nmt_state.slope);
 	}
 	for (std::size_t i = 0; i < result.size(); ++i)
 		if (over[i] != 0)
 			result[i].shapes = false;
+}
+
+std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const Step) const
+{
+	std::vector<nmt_place> result;
+	// a track with no trackbed of its own, as the switches of the older sceneries whose bed is an include, lies in the bed of
+	// the others
+	auto const usual{nmt_usual_bed()};
+	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
+	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == rail(*track))
+			continue;
+		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
+			nmt_path_places(track, path, Step, usual, shallower, shoulder, result);
+	}
+	// a track passing over another one by more than the clearance, as at a flyover whose bridge is a model: where the slopes of its
+	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
+	nmt_mark_over(result);
 	// nor where the grade lines went over the model falling away by the abutments of a bridge or a viaduct
-	double constexpr bridged_near{1.0};
-	double constexpr bridged_level{1.0};
 	auto const &bridged{m_nmt_state.bridged};
 	if (false == bridged.empty())
 		for (auto &place : result)
 		{
 			if (false == place.shapes)
 				continue;
-			auto const cx{static_cast<int>(std::floor(place.position.x / kPlanCell))};
-			auto const cz{static_cast<int>(std::floor(place.position.z / kPlanCell))};
-			for (int dx = -1; dx <= 1 && place.shapes; ++dx)
-				for (int dz = -1; dz <= 1 && place.shapes; ++dz)
-					if (auto const cell{bridged.find({cx + dx, cz + dz})}; cell != bridged.end())
-						for (auto const &point : cell->second)
-							if (glm::length(glm::dvec2{point.x - place.position.x, point.z - place.position.z}) <= bridged_near && std::abs(point.y - place.position.y) <= bridged_level)
-							{
-								place.shapes = false;
-								break;
-							}
+			mark_bridged(bridged, place);
 		}
 	return result;
 }
@@ -852,6 +924,52 @@ void editor_mode::nmt_track_gone(TTrack const &Track)
 	state.changed_time = ImGui::GetTime();
 }
 
+namespace
+{
+
+// the formation of the track of the name, or of a path of it
+bool formation_of(heightmap::modifier const &Modifier, std::string const &Track)
+{
+	return Modifier.name == "nmt " + Track || Modifier.name.starts_with("nmt " + Track + " ");
+}
+
+void add_formations_of(std::vector<heightmap::modifier> const &modifiers, std::string const &name, std::vector<std::string> &dropped)
+{
+	for (auto const &modifier : modifiers)
+		if (formation_of(modifier, name))
+			dropped.push_back(modifier.name);
+}
+
+} // namespace
+
+// the names of the formations of the tracks gone
+std::vector<std::string> editor_mode::nmt_formations_gone() const
+{
+	auto const &state{m_nmt_state};
+	auto const &modifiers{m_streamer.modifiers()};
+	std::vector<std::string> dropped;
+	for (auto const &name : state.gone)
+		if (simulation::Paths.find(name) == nullptr)
+			add_formations_of(modifiers, name, dropped);
+	return dropped;
+}
+
+// the tracks changed which have a formation
+std::vector<TTrack *> editor_mode::nmt_changed_shaped() const
+{
+	auto const &state{m_nmt_state};
+	auto const &modifiers{m_streamer.modifiers()};
+	std::vector<TTrack *> shaped;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == state.changed.contains(track) || track->m_editorremoved || false == rail(*track) || track->name().empty())
+			continue;
+		if (std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return formation_of(Modifier, track->name()); }))
+			shaped.push_back(track);
+	}
+	return shaped;
+}
+
 void editor_mode::nmt_follow_tracks()
 {
 	auto &state{m_nmt_state};
@@ -875,24 +993,10 @@ void editor_mode::nmt_follow_tracks()
 		state.gone.clear();
 		return;
 	}
-	auto const &modifiers{m_streamer.modifiers()};
-	auto const of = [](heightmap::modifier const &Modifier, std::string const &Track) { return Modifier.name == "nmt " + Track || Modifier.name.starts_with("nmt " + Track + " "); };
-	std::vector<std::string> dropped;
-	for (auto const &name : state.gone)
-		if (simulation::Paths.find(name) == nullptr)
-			for (auto const &modifier : modifiers)
-				if (of(modifier, name))
-					dropped.push_back(modifier.name);
+	auto const dropped{nmt_formations_gone()};
 	state.gone.clear();
 	// the tracks with a formation take it along; one with none leaves the terrain as it is, until it's drawn to the track
-	std::vector<TTrack *> shaped;
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || false == state.changed.contains(track) || track->m_editorremoved || false == rail(*track) || track->name().empty())
-			continue;
-		if (std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return of(Modifier, track->name()); }))
-			shaped.push_back(track);
-	}
+	auto const shaped{nmt_changed_shaped()};
 	state.changed.clear();
 	if (dropped.empty() && shaped.empty())
 		return;
@@ -1009,25 +1113,91 @@ bool editor_mode::nmt_flat_chunk(heightmap::chunk_key const &Key) const
 	return *highest - *lowest < 0.01f;
 }
 
-std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
+namespace
 {
-	auto &state{m_nmt_state};
-	if (false == ensure_terrain())
-		return 0;
-	auto const wanted = [&](TTrack const *Track) { return Only == nullptr || std::find(Only->begin(), Only->end(), Track) != Only->end(); };
+
+double constexpr formation_step{5.0}; // m between the points of a formation
+
+using track_formations = std::map<std::tuple<TTrack *, int, int>, heightmap::modifier>;
+
+// the tracks with places far off the model told
+void log_off_model(std::size_t const off, std::set<std::string, std::less<>> const &offnames)
+{
+	if (off > 0)
+	{
+		// the tracks to look at: likely left at height zero or typed wrong
+		std::string names;
+		std::size_t listed{0};
+		for (auto const &name : offnames)
+		{
+			if (++listed > 30)
+			{
+				names += ", ...";
+				break;
+			}
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, no formation there; tracks: %s", off, off_model, names.c_str()), logtype::generic);
+	}
+}
+
+// the formations of two points at least, their ends by a bridge or a tunnel walled; over: the places on the bridges
+std::vector<heightmap::modifier> walled_formations(track_formations &modifiers, std::vector<nmt_place> const &over)
+{
+	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
+	auto const walled = [&over](heightmap::corridor_point const &End) {
+		return std::ranges::any_of(over, [&](nmt_place const &Place) {
+			return glm::distance(glm::dvec2{Place.position.x, Place.position.z}, End.position) <= formation_step * 1.5 && std::abs(Place.formation - End.formation) <= 1.0;
+		});
+	};
+	std::vector<heightmap::modifier> laid;
+	for (auto &[path, modifier] : modifiers)
+		if (modifier.points.size() >= 2)
+		{
+			modifier.open_start = walled(modifier.points.front());
+			modifier.open_end = walled(modifier.points.back());
+			laid.push_back(std::move(modifier));
+		}
+	return laid;
+}
+
+bool same_formation(heightmap::modifier const &A, heightmap::modifier const &B)
+{
+	return A.slope == B.slope && A.reach == B.reach && A.rounding == B.rounding && A.open_start == B.open_start && A.open_end == B.open_end && A.points.size() == B.points.size() &&
+	       std::equal(A.points.begin(), A.points.end(), B.points.begin(), [](heightmap::corridor_point const &P, heightmap::corridor_point const &Q) {
+		       return glm::distance(P.position, Q.position) < 1e-6 && std::abs(P.formation - Q.formation) < 1e-6 && std::abs(P.half_width - Q.half_width) < 1e-6;
+	       });
+}
+
+} // namespace
+
+// the name and the slopes of a formation begun
+void editor_mode::nmt_begin_formation(heightmap::modifier &modifier, nmt_place const &place, int const piece) const
+{
+	auto const &state{m_nmt_state};
+	if (modifier.name.empty())
+	{
+		modifier.name = "nmt " + formation_name(*place.track) + (place.track->m_paths.size() > 1 ? " " + std::to_string(place.path) : std::string{}) + (piece > 0 ? " #" + std::to_string(piece) : std::string{});
+		modifier.slope = state.slope;
+		modifier.reach = state.reach;
+	}
+}
+
+// the formations of the paths of these tracks, or of all of them; over: the places with none
+std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> editor_mode::nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const
+{
+	auto const wanted = [Only](TTrack const *Track) { return Only == nullptr || std::ranges::find(*Only, Track) != Only->end(); };
 	// one modifier per path: the formation under its axis and the slopes from its edges to the ground. laid over each other the
 	// modifiers keep the highest of the slopes going down and the lowest of those going up, so tracks side by side share one
 	// formation instead of a saw of their own ones
 	// a path broken by a bridge, as over another track, gets a modifier for each piece on the ground
 	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> modifiers;
 	std::map<std::pair<TTrack *, int>, int> pieces;
-	double constexpr step{5.0};
 	std::pair<TTrack *, int> previous{nullptr, -1};
 	bool broken{false};
 	std::size_t off{0};
 	std::set<std::string, std::less<>> offnames;
-	std::vector<nmt_place> over;
-	for (auto const &place : nmt_track_places(step))
+	for (auto const &place : nmt_track_places(formation_step))
 	{
 		if (false == wanted(place.track))
 			continue;
@@ -1056,77 +1226,53 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 			broken = false;
 		}
 		auto &modifier{modifiers[{place.track, place.path, piece}]};
-		if (modifier.name.empty())
-		{
-			modifier.name = "nmt " + formation_name(*place.track) + (place.track->m_paths.size() > 1 ? " " + std::to_string(place.path) : std::string{}) + (piece > 0 ? " #" + std::to_string(piece) : std::string{});
-			modifier.slope = state.slope;
-			modifier.reach = state.reach;
-		}
+		nmt_begin_formation(modifier, place, piece);
 		modifier.points.emplace_back(heightmap::corridor_point{{place.position.x, place.position.z}, place.formation, place.half_width});
 	}
-	if (off > 0)
+	log_off_model(off, offnames);
+	return modifiers;
+}
+
+// of the formations of these tracks laid the ones as they are already left out, and the ones they have no more taken away
+void editor_mode::nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid)
+{
+	auto &state{m_nmt_state};
+	// the formations as they are already aren't led into the terrain again
+	auto const &existing{m_streamer.modifiers()};
+	// the formations the tracks have, the ones as they are already too: those only aren't led again, nor taken out as gone
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
+	for (auto const &modifier : laid)
+		kept.insert(modifier.name);
+	std::erase_if(laid, [&existing](heightmap::modifier const &Modifier) {
+		auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
+		return found != existing.end() && same_formation(*found, Modifier);
+	});
+	for (auto *track : Only)
+		state.changed.erase(track);
+	// the modifiers the tracks don't have any more: of the pieces of a path gone, of the tracks removed
+	std::vector<std::string> gone;
+	for (auto const *track : Only)
 	{
-		// the tracks to look at: likely left at height zero or typed wrong
-		std::string names;
-		std::size_t listed{0};
-		for (auto const &name : offnames)
-		{
-			if (++listed > 30)
-			{
-				names += ", ...";
-				break;
-			}
-			names += (names.empty() ? "" : ", ") + name;
-		}
-		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, no formation there; tracks: %s", off, off_model, names.c_str()), logtype::generic);
+		if (track == nullptr || track->name().empty())
+			continue;
+		auto const own{"nmt " + track->name()};
+		for (auto const &modifier : m_streamer.modifiers())
+			if ((modifier.name == own || modifier.name.starts_with(own + " ")) && false == kept.contains(modifier.name))
+				gone.push_back(modifier.name);
 	}
-	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
-	auto const walled = [&](heightmap::corridor_point const &End) {
-		return std::ranges::any_of(over, [&](nmt_place const &Place) {
-			return glm::distance(glm::dvec2{Place.position.x, Place.position.z}, End.position) <= step * 1.5 && std::abs(Place.formation - End.formation) <= 1.0;
-		});
-	};
-	std::vector<heightmap::modifier> laid;
-	for (auto &[path, modifier] : modifiers)
-		if (modifier.points.size() >= 2)
-		{
-			modifier.open_start = walled(modifier.points.front());
-			modifier.open_end = walled(modifier.points.back());
-			laid.push_back(std::move(modifier));
-		}
+	m_streamer.remove_modifiers(gone);
+}
+
+std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
+{
+	auto &state{m_nmt_state};
+	if (false == ensure_terrain())
+		return 0;
+	std::vector<nmt_place> over;
+	auto modifiers{nmt_formations(Only, over)};
+	auto laid{walled_formations(modifiers, over)};
 	if (Only != nullptr)
-	{
-		// the formations as they are already aren't led into the terrain again
-		auto const same = [](heightmap::modifier const &A, heightmap::modifier const &B) {
-			return A.slope == B.slope && A.reach == B.reach && A.rounding == B.rounding && A.open_start == B.open_start && A.open_end == B.open_end && A.points.size() == B.points.size() &&
-			       std::equal(A.points.begin(), A.points.end(), B.points.begin(), [](heightmap::corridor_point const &P, heightmap::corridor_point const &Q) {
-				       return glm::distance(P.position, Q.position) < 1e-6 && std::abs(P.formation - Q.formation) < 1e-6 && std::abs(P.half_width - Q.half_width) < 1e-6;
-			       });
-		};
-		auto const &existing{m_streamer.modifiers()};
-		// the formations the tracks have, the ones as they are already too: those only aren't led again, nor taken out as gone
-		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
-		for (auto const &modifier : laid)
-			kept.insert(modifier.name);
-		std::erase_if(laid, [&existing, &same](heightmap::modifier const &Modifier) {
-			auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
-			return found != existing.end() && same(*found, Modifier);
-		});
-		for (auto *track : *Only)
-			state.changed.erase(track);
-		// the modifiers the tracks don't have any more: of the pieces of a path gone, of the tracks removed
-		std::vector<std::string> gone;
-		for (auto const *track : *Only)
-		{
-			if (track == nullptr || track->name().empty())
-				continue;
-			auto const own{"nmt " + track->name()};
-			for (auto const &modifier : m_streamer.modifiers())
-				if ((modifier.name == own || modifier.name.starts_with(own + " ")) && false == kept.contains(modifier.name))
-					gone.push_back(modifier.name);
-		}
-		m_streamer.remove_modifiers(gone);
-	}
+		nmt_drop_same(*Only, laid);
 	if (Only == nullptr)
 	{
 		// the formations of the tracks there are no more, or are on bridges now, and of the tracks with no name laid over each
@@ -1157,71 +1303,141 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	return count;
 }
 
-void editor_mode::nmt_area_terrain()
+// what holds the terrain of the download area; empty: nothing
+char const *editor_mode::nmt_area_reason() const
 {
-	auto &area{m_area_terrain};
+	auto const &area{m_area_terrain};
 	auto const &config{m_orthophoto.settings()};
 	auto const &state{m_nmt_state};
-	// what holds it, logged as it changes: nothing was made and nothing told why
-	auto const held = [&](char const *Reason) {
-		if (area.held != Reason)
-		{
-			area.held = Reason;
-			WriteLog(std::string{"Editor: NMT - the terrain of the download area "} + (*Reason != '\0' ? std::string{"held: "} + Reason : std::string{"goes on"}), logtype::generic);
-		}
-	};
 	if (false == area.run_only.value_or(EditorSettings.terrain_model().area))
-		return held("turned off");
+		return "turned off";
 	if (m_orthophoto.area().empty())
-		return held("no area");
+		return "no area";
 	if (m_area_paused)
-		return held("the area paused");
+		return "the area paused";
 	if (config.north == 0.0 && config.east == 0.0)
-		return held("no origin of the scenery");
+		return "no origin of the scenery";
 	// after the work with the model the user asked for
 	if (state.stage != nmt_state::automatic::idle || state.fitting || false == state.pending.empty())
-		return held("other work with the model");
+		return "other work with the model";
 	// a stroke of the terrain brush keeps its step of the history open to its end: closed around a chunk, its undo would lose the
 	// part brushed before
 	if (terrain_brush() && mouseHold)
-		return held("a stroke of the terrain brush");
-	held("");
+		return "a stroke of the terrain brush";
+	return "";
+}
+
+// what holds it, logged as it changes: nothing was made and nothing told why
+void editor_mode::nmt_area_held(char const *Reason)
+{
+	auto &area{m_area_terrain};
+	if (area.held != Reason)
+	{
+		area.held = Reason;
+		WriteLog(std::string{"Editor: NMT - the terrain of the download area "} + (*Reason != '\0' ? std::string{"held: "} + Reason : std::string{"goes on"}), logtype::generic);
+	}
+}
+
+// the chunks of the area in the square around the camera, the nearest first
+void editor_mode::nmt_area_list(heightmap::chunk_key const &centre)
+{
+	auto &area{m_area_terrain};
+	int constexpr reach{4};
+	area.keys.clear();
+	area.next = 0;
+	area.centre = centre;
+	area.listed = true;
+	area.waiting = -1.0;
+	area.square_made = 0;
+	area.took = 0.0;
+	area.took_most = 0.0;
+	for (int dz = -reach; dz <= reach; ++dz)
+		for (int dx = -reach; dx <= reach; ++dx)
+		{
+			heightmap::chunk_key const key{centre.first + dx, centre.second + dz};
+			if (auto const low{heightmap::chunk_corner(key)}; false == area.empty.contains(key) && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
+				area.keys.push_back(key);
+		}
+	std::ranges::stable_sort(area.keys, [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
+		auto const distance = [&centre](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
+		return distance(Left) < distance(Right);
+	});
+	auto const missing{std::count_if(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
+	// told only where there's terrain to make: the camera crosses a chunk every few seconds
+	if (missing > 0)
+		WriteLog(format("Editor: NMT - the download area around the camera (chunk %d,%d): %zu chunks in it, %zu with no terrain yet", centre.first, centre.second, area.keys.size(),
+		                static_cast<std::size_t>(missing)),
+		         logtype::generic);
+}
+
+// the terrain of a chunk of the area made, when its model is in
+void editor_mode::nmt_area_chunk(heightmap::chunk_key const &key, double const now)
+{
+	auto &area{m_area_terrain};
+	if (false == ensure_terrain())
+		return;
+	nmt_locate();
+	auto const low{heightmap::chunk_corner(key)};
+	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+	// the model under it and a little around, for the heights along the terrain beside: read from the cache or downloaded
+	// meanwhile; one that doesn't come is left for the camera's next move
+	if (false == nmt_ready(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
+	{
+		if (area.waiting < 0.0)
+			area.waiting = now;
+		else if (now - area.waiting > 5.0)
+		{
+			area.waiting = -1.0;
+			++area.next;
+		}
+		return;
+	}
+	area.waiting = -1.0;
+	++area.next;
+	auto const started{std::chrono::steady_clock::now()};
+	// the editor keeps a step of the history of the terrain open all the time: the chunk isn't a step of it, as the terrain grown
+	// under the track laid; the step there is closed before, and a new one opened after
+	auto const recording{m_streamer.recording()};
+	if (recording)
+	{
+		terrain_history_step();
+		m_streamer.end_change();
+	}
+	auto const chunk{add_chunk_from_nmt(key, nmt_chunk_offset(key))};
+	if (recording)
+		m_streamer.begin_change();
+	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()};
+	// a chunk at most every 0.1 s, and the editor left at least three times as long for itself as the chunk took
+	area.resume = now + std::max(0.1, 3.0 * took);
+	area.took += took;
+	area.took_most = std::max(area.took_most, took);
+	// one outside the region of the scenery isn't added either
+	if (chunk == nmt_chunk::made && m_streamer.exists(key))
+	{
+		++area.made;
+		++area.square_made;
+		area.refit = true;
+		forget_ground_in(low, high);
+	}
+	else
+		area.empty.insert(key);
+}
+
+void editor_mode::nmt_area_terrain()
+{
+	auto &area{m_area_terrain};
+	auto const *reason{nmt_area_reason()};
+	nmt_area_held(reason);
+	if (*reason != '\0')
+		return;
 	// light: the time after a chunk set by how long it took. not held by slow frames: a large scenery has them all the time, and
 	// nothing was made there
 	auto const now{ImGui::GetTime()};
 	if (now < area.resume)
 		return;
-	// the chunks of the area in the square around the camera, the nearest first
-	int constexpr reach{4};
 	auto const centre{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
 	if (false == area.listed || centre != area.centre)
-	{
-		area.keys.clear();
-		area.next = 0;
-		area.centre = centre;
-		area.listed = true;
-		area.waiting = -1.0;
-		area.square_made = 0;
-		area.took = 0.0;
-		area.took_most = 0.0;
-		for (int dz = -reach; dz <= reach; ++dz)
-			for (int dx = -reach; dx <= reach; ++dx)
-			{
-				heightmap::chunk_key const key{centre.first + dx, centre.second + dz};
-				if (auto const low{heightmap::chunk_corner(key)}; false == area.empty.contains(key) && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
-					area.keys.push_back(key);
-			}
-		std::ranges::stable_sort(area.keys, [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
-			auto const distance = [&](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
-			return distance(Left) < distance(Right);
-		});
-		auto const missing{std::count_if(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
-		// told only where there's terrain to make: the camera crosses a chunk every few seconds
-		if (missing > 0)
-			WriteLog(format("Editor: NMT - the download area around the camera (chunk %d,%d): %zu chunks in it, %zu with no terrain yet", centre.first, centre.second, area.keys.size(),
-			                static_cast<std::size_t>(missing)),
-			         logtype::generic);
-	}
+		nmt_area_list(centre);
 	// those there already cost a lookup only, a few of them a frame; the terrain made by hand is left as it is
 	for (int looked = 0; looked < 8 && area.next < area.keys.size(); ++looked)
 	{
@@ -1231,53 +1447,7 @@ void editor_mode::nmt_area_terrain()
 			++area.next;
 			continue;
 		}
-		if (false == ensure_terrain())
-			return;
-		nmt_locate();
-		auto const low{heightmap::chunk_corner(key)};
-		auto const high{low + glm::dvec2{heightmap::chunk_size}};
-		// the model under it and a little around, for the heights along the terrain beside: read from the cache or downloaded
-		// meanwhile; one that doesn't come is left for the camera's next move
-		if (false == nmt_ready(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
-		{
-			if (area.waiting < 0.0)
-				area.waiting = now;
-			else if (now - area.waiting > 5.0)
-			{
-				area.waiting = -1.0;
-				++area.next;
-			}
-			return;
-		}
-		area.waiting = -1.0;
-		++area.next;
-		auto const started{std::chrono::steady_clock::now()};
-		// the editor keeps a step of the history of the terrain open all the time: the chunk isn't a step of it, as the terrain grown
-		// under the track laid; the step there is closed before, and a new one opened after
-		auto const recording{m_streamer.recording()};
-		if (recording)
-		{
-			terrain_history_step();
-			m_streamer.end_change();
-		}
-		auto const chunk{add_chunk_from_nmt(key, nmt_chunk_offset(key))};
-		if (recording)
-			m_streamer.begin_change();
-		auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()};
-		// a chunk at most every 0.1 s, and the editor left at least three times as long for itself as the chunk took
-		area.resume = now + std::max(0.1, 3.0 * took);
-		area.took += took;
-		area.took_most = std::max(area.took_most, took);
-		// one outside the region of the scenery isn't added either
-		if (chunk == nmt_chunk::made && m_streamer.exists(key))
-		{
-			++area.made;
-			++area.square_made;
-			area.refit = true;
-			forget_ground_in(low, high);
-		}
-		else
-			area.empty.insert(key);
+		nmt_area_chunk(key, now);
 		return;
 	}
 	// the square done: the photos laid onto the new ground once, not after each chunk
@@ -1289,6 +1459,109 @@ void editor_mode::nmt_area_terrain()
 		WriteLog(format("Editor: NMT - the download area: %zu chunks made around the camera in %.0f ms, the longest %.1f ms, %zu in all", area.square_made, area.took * 1000.0,
 		                area.took_most * 1000.0, area.made),
 		         logtype::generic);
+	}
+}
+
+// a chunk waiting made, when its model is in; false when it waits on
+bool editor_mode::nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed)
+{
+	using enum nmt_chunk;
+	auto &state{m_nmt_state};
+	// a new chunk at the height nmt_chunk_offset() gives it; one of flat ground refilled keeps to the offset of the scenery
+	auto const offset{refilled ? std::nullopt : nmt_chunk_offset(key)};
+	auto const chunk{add_chunk_from_nmt(key, offset)};
+	if (chunk == waiting)
+		return false;
+	// the height the track laid goes on at, over the model: from the terrain grown under it only, not from the buttons' chunks
+	if (state.grown && offset.has_value() && chunk == made)
+		state.ahead = offset;
+	if (chunk == made)
+		changed.push_back(key);
+	state.refill.erase(key);
+	if (chunk == made)
+		++state.made;
+	else
+		++state.empty;
+	return true;
+}
+
+// the chunks waiting whose model is in made, a few a frame; the number of them
+int editor_mode::nmt_make_pending(std::vector<heightmap::chunk_key> &changed)
+{
+	auto &state{m_nmt_state};
+	int made{0};
+	// the region of the scenery reaches 250 km from its point (0,0,0) each way: there's no place for terrain beyond it
+	double constexpr reach{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
+	std::size_t outside{0};
+	double farthest{0.0};
+	for (auto it{state.pending.begin()}; it != state.pending.end() && made < 4;)
+	{
+		auto const refilled{state.refill.contains(*it)};
+		if (false == refilled && m_streamer.exists(*it))
+		{
+			it = state.pending.erase(it);
+			continue;
+		}
+		if (auto const centre{heightmap::chunk_corner(*it) + glm::dvec2{heightmap::chunk_size * 0.5}}; std::abs(centre.x) >= reach || std::abs(centre.y) >= reach)
+		{
+			farthest = std::max(farthest, std::max(std::abs(centre.x), std::abs(centre.y)));
+			++outside;
+			it = state.pending.erase(it);
+			continue;
+		}
+		// the model under it and a little around first: the height along the terrain beside is read from it
+		if (auto const low{heightmap::chunk_corner(*it)}; false == nmt_ready(low - glm::dvec2{2.0}, low + glm::dvec2{heightmap::chunk_size + 2.0}))
+		{
+			++it;
+			continue;
+		}
+		if (false == nmt_make_pending_chunk(*it, refilled, changed))
+		{
+			++it;
+			continue;
+		}
+		it = state.pending.erase(it);
+		++made;
+	}
+	if (outside > 0)
+	{
+		state.error = format(STR_C("The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"), farthest / 1000.0, reach / 1000.0);
+		WriteLog("Editor: NMT - " + state.error, logtype::generic);
+	}
+	return made;
+}
+
+// what's to be done once chunks were made, or all of them are there
+void editor_mode::nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed)
+{
+	auto &state{m_nmt_state};
+	// the ground gathered again only where the chunks were made: the rest of it is as it was, gathering all of it again frame after
+	// frame as the terrain grows around the cursor was felt
+	for (auto const &key : changed)
+	{
+		auto const low{heightmap::chunk_corner(key)};
+		forget_ground_in(low, low + glm::dvec2{heightmap::chunk_size});
+	}
+	state.status = format(STR_C("Chunks made from the terrain model: %zu, waiting for it: %zu"), state.made, state.pending.size());
+	if (state.empty > 0)
+		state.status += format(STR_P("; %zu chunk not made, the model has no data there", "; %zu chunks not made, the model has no data there", state.empty), state.empty);
+	if (state.foreign > 0)
+		state.status += format(STR_P("; %zu chunk not made ahead, the terrain beside isn't the real one", "; %zu chunks not made ahead, the terrain beside isn't the real one", state.foreign), state.foreign);
+	if (state.pending.empty())
+	{
+		state.run = false;
+		// not after the chunks grown around the cursor: the streamer leads the formations there are into a chunk as it's made, and
+		// shaping all of them again took the whole scenery through the terrain, 12 s of a frame each time the laying went on
+		if (state.shape && state.reshape && false == state.grown)
+		{
+			nmt_shape_tracks();
+			state.status += format(STR_P("; the formation of %zu path shaped", "; the formation of %zu paths shaped", state.shaped), state.shaped);
+		}
+		// the photos laid onto the new ground
+		m_orthophoto.refit();
+		for (auto &layer : m_wms)
+			layer->refit();
+		first_step_done(first_step::nmt);
 	}
 }
 
@@ -1347,92 +1620,11 @@ void editor_mode::nmt_update()
 		terrain_history_step();
 		m_streamer.end_change();
 	}
-	int made{0};
-	// the region of the scenery reaches 250 km from its point (0,0,0) each way: there's no place for terrain beyond it
-	double constexpr reach{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
-	std::size_t outside{0};
-	double farthest{0.0};
 	std::vector<heightmap::chunk_key> changed;
-	for (auto it{state.pending.begin()}; it != state.pending.end() && made < 4;)
-	{
-		auto const refilled{state.refill.contains(*it)};
-		if (false == refilled && m_streamer.exists(*it))
-		{
-			it = state.pending.erase(it);
-			continue;
-		}
-		if (auto const centre{heightmap::chunk_corner(*it) + glm::dvec2{heightmap::chunk_size * 0.5}}; std::abs(centre.x) >= reach || std::abs(centre.y) >= reach)
-		{
-			farthest = std::max(farthest, std::max(std::abs(centre.x), std::abs(centre.y)));
-			++outside;
-			it = state.pending.erase(it);
-			continue;
-		}
-		// the model under it and a little around first: the height along the terrain beside is read from it
-		if (auto const low{heightmap::chunk_corner(*it)}; false == nmt_ready(low - glm::dvec2{2.0}, low + glm::dvec2{heightmap::chunk_size + 2.0}))
-		{
-			++it;
-			continue;
-		}
-		// a new chunk at the height nmt_chunk_offset() gives it; one of flat ground refilled keeps to the offset of the scenery
-		auto const offset{refilled ? std::nullopt : nmt_chunk_offset(*it)};
-		auto const chunk{add_chunk_from_nmt(*it, offset)};
-		if (chunk == nmt_chunk::waiting)
-		{
-			++it;
-			continue;
-		}
-		// the height the track laid goes on at, over the model: from the terrain grown under it only, not from the buttons' chunks
-		if (state.grown && offset.has_value() && chunk == nmt_chunk::made)
-			state.ahead = offset;
-		if (chunk == nmt_chunk::made)
-			changed.push_back(*it);
-		state.refill.erase(*it);
-		it = state.pending.erase(it);
-		++made;
-		if (chunk == nmt_chunk::made)
-			++state.made;
-		else
-			++state.empty;
-	}
-	if (outside > 0)
-	{
-		state.error = format(STR_C("The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"), farthest / 1000.0, reach / 1000.0);
-		WriteLog("Editor: NMT - " + state.error, logtype::generic);
-	}
 	// the last ones may have got here as chunks the streamer has read in meanwhile, nothing made: all waited for is there all the same,
 	// the formations of the tracks led into it
-	if (made > 0 || state.pending.empty())
-	{
-		// the ground gathered again only where the chunks were made: the rest of it is as it was, gathering all of it again frame after
-		// frame as the terrain grows around the cursor was felt
-		for (auto const &key : changed)
-		{
-			auto const low{heightmap::chunk_corner(key)};
-			forget_ground_in(low, low + glm::dvec2{heightmap::chunk_size});
-		}
-		state.status = format(STR_C("Chunks made from the terrain model: %zu, waiting for it: %zu"), state.made, state.pending.size());
-		if (state.empty > 0)
-			state.status += format(STR_P("; %zu chunk not made, the model has no data there", "; %zu chunks not made, the model has no data there", state.empty), state.empty);
-		if (state.foreign > 0)
-			state.status += format(STR_P("; %zu chunk not made ahead, the terrain beside isn't the real one", "; %zu chunks not made ahead, the terrain beside isn't the real one", state.foreign), state.foreign);
-		if (state.pending.empty())
-		{
-			state.run = false;
-			// not after the chunks grown around the cursor: the streamer leads the formations there are into a chunk as it's made, and
-			// shaping all of them again took the whole scenery through the terrain, 12 s of a frame each time the laying went on
-			if (state.shape && state.reshape && false == state.grown)
-			{
-				nmt_shape_tracks();
-				state.status += format(STR_P("; the formation of %zu path shaped", "; the formation of %zu paths shaped", state.shaped), state.shaped);
-			}
-			// the photos laid onto the new ground
-			m_orthophoto.refit();
-			for (auto &layer : m_wms)
-				layer->refit();
-			first_step_done(first_step::nmt);
-		}
-	}
+	if (auto const made{nmt_make_pending(changed)}; made > 0 || state.pending.empty())
+		nmt_chunks_made(changed);
 	if (unrecorded)
 		m_streamer.begin_change();
 }
@@ -1508,7 +1700,7 @@ void editor_mode::nmt_stop()
 	auto &state{m_nmt_state};
 	if (false == nmt_busy())
 		return;
-	auto const lines{state.stage == nmt_state::automatic::fitting && state.lines > 0};
+	auto const lines{state.stage == nmt_state::automatic::grading && state.lines > 0};
 	m_nmt.cancel();
 	state.fitting = false;
 	state.fit.clear();
@@ -1548,7 +1740,7 @@ void editor_mode::render_nmt_progress(bool const Compact)
 		text = format(STR_P("Terrain model: %zu square left", "Terrain model: %zu squares left", waiting), waiting);
 		step = 1;
 	}
-	else if (state.stage == nmt_state::automatic::fitting && state.tracks > 0)
+	else if (state.stage == nmt_state::automatic::grading && state.tracks > 0)
 	{
 		fraction = 1.0f - static_cast<float>(state.left.size()) / static_cast<float>(std::max<std::size_t>(state.tracks, state.left.size()));
 		text = format(STR_P("Grade lines: %zu fitted, %zu track left", "Grade lines: %zu fitted, %zu tracks left", state.left.size()), state.lines, state.left.size());
@@ -1602,7 +1794,7 @@ void editor_mode::nmt_pull_terrain(std::vector<TTrack *> const &Tracks)
 	WriteLog("Editor: NMT - " + state.status, logtype::generic);
 }
 
-void editor_mode::nmt_restore_terrain(std::vector<TTrack *> const &Tracks)
+void editor_mode::nmt_restore_terrain(std::span<TTrack *const> const Tracks)
 {
 	auto &state{m_nmt_state};
 	if (false == m_streamer.active())
@@ -1689,45 +1881,41 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 // the tracks of the whole scenery and the terrain model: the way to take first big, what it does told under it, then the other
 // two, each with the case it's for; step 3 of the terrain model in the field of the terrain (Terrain_panel), and in the panel of
 // the tracks
-void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
+namespace
+{
+
+void told_wrapped(char const *Text)
+{
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", Text);
+	ImGui::PopTextWrapPos();
+}
+
+// the names of the tracks used more than once in the scenery told
+void render_names_twice(std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> const &named)
+{
+	std::string twice;
+	std::size_t repeated{0};
+	for (auto const &[name, count] : named)
+		if (count > 1 && false == name.empty() && name != "none")
+		{
+			if (++repeated <= 12)
+				twice += (twice.empty() ? "" : ", ") + name;
+		}
+	if (repeated > 0)
+	{
+		told_wrapped(format(STR_P("%zu track name is used more than once in the scenery", "%zu track names are used more than once in the scenery", repeated), repeated).c_str());
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s%s", twice.c_str(), repeated > 12 ? ", ..." : "");
+	}
+}
+
+} // namespace
+
+// all the tracks put onto the terrain anew, after a question; hand: how many of them have their grade lines edited by hand
+void editor_mode::render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready)
 {
 	auto &state{m_nmt_state};
-	auto const busy{nmt_busy()};
-	auto const placed{m_nmt.placed()};
-	std::size_t unfitted{0};
-	std::size_t all{0};
-	std::size_t hand{0};
-	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> named;
-	for (auto const *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && rail(*track))
-		{
-			++all;
-			++named[track->name()];
-			if (false == grade_fitted(*track))
-				++unfitted;
-			else if (grade_hand(*track))
-				++hand;
-		}
-	auto const told{[](char const *Text) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", Text);
-		ImGui::PopTextWrapPos();
-	}};
-	if (false == placed)
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
-		ImGui::PopTextWrapPos();
-	}
-	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
-	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
-	auto const ready{false == busy && placed};
-	auto const onto_text{unfitted == all ? std::string{STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes")}
-	                     : unfitted > 0  ? format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all)
-	                                     : std::string{STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again")}};
-	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_text.c_str(), way_sketch::onto, true, ready && unfitted > 0))
-		nmt_auto_start(true);
-	item_tooltip("The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them");
 	// the fitted ones too, and which are left after it: under the card they belong to
 	ImGui::BeginDisabled(false == ready || all == 0);
 	if (unfitted < all && ImGui::SmallButton(STR_C("All anew, the fitted ones too")))
@@ -1755,24 +1943,69 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 		ImGui::EndPopup();
 	}
 	ImGui::EndDisabled();
+}
+
+// the tracks not fitted selected, the first of them shown
+void editor_mode::select_unfitted()
+{
+	std::vector<TTrack *> those;
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && false == grade_fitted(*track))
+			those.push_back(track);
+	if (false == those.empty())
+	{
+		select_tracks(those);
+		focus_track(*those.front(), 0, geometry::bezier{those.front()->m_paths.front()}.point(0.5));
+	}
+}
+
+void editor_mode::render_nmt_unfitted(std::size_t const unfitted, std::size_t const all)
+{
 	if (unfitted > 0 && unfitted < all)
 	{
 		ImGui::SameLine();
 		// which they are, a few after the putting onto the terrain: the ones it couldn't fit
 		if (ImGui::SmallButton(format(STR_P("Show the %zu track not fitted", "Show the %zu tracks not fitted", unfitted), unfitted).c_str()))
-		{
-			std::vector<TTrack *> those;
-			for (auto *track : simulation::Paths.sequence())
-				if (track != nullptr && rail(*track) && false == grade_fitted(*track))
-					those.push_back(track);
-			if (false == those.empty())
-			{
-				select_tracks(those);
-				focus_track(*those.front(), 0, geometry::bezier{those.front()->m_paths.front()}.point(0.5));
-			}
-		}
+			select_unfitted();
 		item_tooltip("They are selected, the first one in the 3d view");
 	}
+}
+
+void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
+{
+	auto const busy{nmt_busy()};
+	auto const placed{m_nmt.placed()};
+	std::size_t unfitted{0};
+	std::size_t all{0};
+	std::size_t hand{0};
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> named;
+	for (auto const *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && rail(*track))
+		{
+			++all;
+			++named[track->name()];
+			if (false == grade_fitted(*track))
+				++unfitted;
+			else if (grade_hand(*track))
+				++hand;
+		}
+	if (false == placed)
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::PopTextWrapPos();
+	}
+	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
+	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
+	auto const ready{false == busy && placed};
+	auto const onto_text{unfitted == all ? std::string{STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes")}
+	                     : unfitted > 0  ? format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all)
+	                                     : std::string{STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again")}};
+	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_text.c_str(), way_sketch::onto, true, ready && unfitted > 0))
+		nmt_auto_start(true);
+	item_tooltip("The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them");
+	render_nmt_all_anew(unfitted, all, hand, ready);
+	render_nmt_unfitted(unfitted, all);
 	ImGui::Spacing();
 	if (way_card("##nmtunder", STR_C("Terrain under the tracks"), STR_C("The tracks stay at their heights and the terrain comes up or down to them: for a scenery built level or at heights of its own"), way_sketch::under, false, ready && all > 0))
 		nmt_under_start();
@@ -1783,33 +2016,20 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	item_tooltip("Loads the terrain model as it is along the tracks, with the height offset above; the tracks stay where they are");
 	// under the three ways, which stay seen together: what the last of them did
 	render_nmt_result();
-	std::string twice;
-	std::size_t repeated{0};
-	for (auto const &[name, count] : named)
-		if (count > 1 && false == name.empty() && name != "none")
-		{
-			if (++repeated <= 12)
-				twice += (twice.empty() ? "" : ", ") + name;
-		}
-	if (repeated > 0)
-	{
-		told(format(STR_P("%zu track name is used more than once in the scenery", "%zu track names are used more than once in the scenery", repeated), repeated).c_str());
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s%s", twice.c_str(), repeated > 12 ? ", ..." : "");
-	}
+	render_names_twice(named);
 	if (hand > 0)
-		told(format(STR_P("%zu track with its grade line edited by hand stays as it is", "%zu tracks with their grade lines edited by hand stay as they are", hand), hand).c_str());
+		told_wrapped(format(STR_P("%zu track with its grade line edited by hand stays as it is", "%zu tracks with their grade lines edited by hand stay as they are", hand), hand).c_str());
 	if (Terrain_panel)
 	{
 		ImGui::Spacing();
-		told(format(STR_C("The terrain to some of the tracks only: select them in Tracks (%s), Terrain in the inspector"), editor_commands::key_text(editor_commands::command::area_tracks)).c_str());
+		told_wrapped(format(STR_C("The terrain to some of the tracks only: select them in Tracks (%s), Terrain in the inspector"), editor_commands::key_text(editor_commands::command::area_tracks)).c_str());
 	}
 }
 
 void editor_mode::nmt_note(nmt_state::finding::kind const What, TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Where, std::string Text, double const Size)
 {
 	// only of the tracks put onto the terrain all together: a track laid onto it is told of as it's laid
-	if (m_nmt_state.stage != nmt_state::automatic::fitting)
+	if (m_nmt_state.stage != nmt_state::automatic::grading)
 		return;
 	m_nmt_state.findings.emplace_back(What, From, To, Length, Where, std::move(Text), Size);
 }
@@ -1836,13 +2056,44 @@ void editor_mode::nmt_show(nmt_state::finding const &Finding, bool const Profile
 		profile_open_run(*track);
 }
 
+// a place found: its buttons, what's wrong there and its line; clicked: shown, with its profile or without
+void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked)
+{
+	using kind = nmt_state::finding::kind;
+	ImVec4 const bad{1.0f, 0.45f, 0.35f, 1.0f};
+	ImVec4 const doubt{1.0f, 0.75f, 0.3f, 1.0f};
+	auto const show{STR_C("Show")};
+	auto const profile{STR_C("Profile")};
+	ImGui::PushID(static_cast<int>(index));
+	// the buttons first, where the long names of the tracks don't push them out of the panel
+	if (ImGui::SmallButton(show))
+		clicked = {index, false};
+	item_tooltip("The place in the 3d view, the track there selected");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(profile))
+		clicked = {index, true};
+	item_tooltip("The profile of the line opened: its grade line, the terrain model under it and what the checks say");
+	ImGui::SameLine();
+	auto const colour{finding.what == kind::refused ? bad : doubt};
+	auto const *label{finding.what == kind::refused ? STR_C("refused") : finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
+	ImGui::TextColored(colour, "%s", label);
+	ImGui::SameLine();
+	ImGui::TextUnformatted(finding.text.c_str());
+	if (ImGui::IsItemHovered() && false == finding.text.empty())
+		ImGui::SetTooltip("%s", finding.text.c_str());
+	auto const alive = [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; };
+	auto const ends{alive(finding.from) && alive(finding.to) ? (finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name()) : std::string{}};
+	ImGui::TextDisabled("%s", format(STR_C("the line %s, %.0f m"), ends.c_str(), finding.length).c_str());
+	ImGui::PopID();
+}
+
 void editor_mode::render_nmt_result()
 {
 	auto &state{m_nmt_state};
 	if (false == state.result || nmt_busy())
 		return;
 	using kind = nmt_state::finding::kind;
-	auto const count = [&](kind const What) { return static_cast<std::size_t>(std::ranges::count_if(state.findings, [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
+	auto const count = [&state](kind const What) { return static_cast<std::size_t>(std::ranges::count_if(state.findings, [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
 	ImVec4 const good{0.45f, 0.85f, 0.45f, 1.0f};
 	ImVec4 const bad{1.0f, 0.45f, 0.35f, 1.0f};
 	ImVec4 const doubt{1.0f, 0.75f, 0.3f, 1.0f};
@@ -1876,41 +2127,137 @@ void editor_mode::render_nmt_result()
 	auto const row{ImGui::GetTextLineHeightWithSpacing() * 2.0f};
 	ImGui::TextDisabled("%s", STR_C("To look at, each with its place and its profile:"));
 	ImGui::BeginChild("##nmtfindings", ImVec2(0.0f, std::round(row * rows + ImGui::GetStyle().WindowPadding.y * 2.0f)), true);
-	auto const show{STR_C("Show")};
-	auto const profile{STR_C("Profile")};
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(order.size()), row);
 	std::optional<std::pair<std::size_t, bool>> clicked;
 	while (clipper.Step())
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-		{
-			auto const &finding{state.findings[order[i]]};
-			ImGui::PushID(static_cast<int>(order[i]));
-			// the buttons first, where the long names of the tracks don't push them out of the panel
-			if (ImGui::SmallButton(show))
-				clicked = {order[i], false};
-			item_tooltip("The place in the 3d view, the track there selected");
-			ImGui::SameLine();
-			if (ImGui::SmallButton(profile))
-				clicked = {order[i], true};
-			item_tooltip("The profile of the line opened: its grade line, the terrain model under it and what the checks say");
-			ImGui::SameLine();
-			auto const colour{finding.what == kind::refused ? bad : doubt};
-			auto const *label{finding.what == kind::refused ? STR_C("refused") : finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
-			ImGui::TextColored(colour, "%s", label);
-			ImGui::SameLine();
-			ImGui::TextUnformatted(finding.text.c_str());
-			if (ImGui::IsItemHovered() && false == finding.text.empty())
-				ImGui::SetTooltip("%s", finding.text.c_str());
-			auto const alive = [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; };
-			auto const ends{alive(finding.from) && alive(finding.to) ? (finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name()) : std::string{}};
-			ImGui::TextDisabled("%s", format(STR_C("the line %s, %.0f m"), ends.c_str(), finding.length).c_str());
-			ImGui::PopID();
-		}
+			render_nmt_finding(state.findings[order[i]], order[i], clicked);
 	ImGui::EndChild();
 	if (clicked)
 		nmt_show(state.findings[clicked->first], clicked->second);
 }
+
+// what draw_nmt_pending() draws with
+struct editor_mode::pending_sketch
+{
+	editor_mode const &mode;
+	double const fallback;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
+	double const time{ImGui::GetTime()};
+	float const pulse{static_cast<float>(0.5 + 0.5 * std::sin(time * 4.0))};
+	std::string const dots{std::string(static_cast<std::size_t>(time * 3.0) % 4, '.')};
+
+	bool height(double const X, double const Z, double &Height) const;
+	static glm::dvec2 edge_point(glm::dvec2 const &Low, glm::dvec2 const &High, int const side, double const along);
+	void square(glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) const;
+};
+
+namespace
+{
+
+// the height of the nearest track
+double nearest_track_level(glm::dvec2 const &camera)
+{
+	double fallback{0.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (auto const *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_paths.empty())
+			if (auto const &point{track->m_paths.front().points[segment_data::point::start]}; glm::distance(geometry::plan_of(point), camera) < nearest)
+			{
+				nearest = glm::distance(geometry::plan_of(point), camera);
+				fallback = point.y;
+			}
+	return fallback;
+}
+
+} // namespace
+
+// level with the nearest chunk there is, or the nearest track
+double editor_mode::nmt_pending_level(glm::dvec2 const &camera) const
+{
+	double fallback{0.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	std::vector<editor_terrain *> chunks;
+	m_streamer.collect(chunks);
+	for (auto const *chunk : chunks)
+		if (auto const middle{chunk->centre()}; glm::distance(glm::dvec2{middle.x, middle.z}, camera) < nearest)
+		{
+			nearest = glm::distance(glm::dvec2{middle.x, middle.z}, camera);
+			fallback = middle.y;
+		}
+	if (chunks.empty())
+		fallback = nearest_track_level(camera);
+	return fallback;
+}
+
+bool editor_mode::pending_sketch::height(double const X, double const Z, double &Height) const
+{
+	if (mode.m_streamer.height_at(X, Z, Height) || mode.nmt_ground(X, Z, Height))
+		return true;
+	Height = fallback;
+	return true;
+}
+
+// a point of a side of the square, so far along it
+glm::dvec2 editor_mode::pending_sketch::edge_point(glm::dvec2 const &Low, glm::dvec2 const &High, int const side, double const along)
+{
+	auto const size{High - Low};
+	switch (side)
+	{
+	case 0: return Low + glm::dvec2{size.x * along, 0.0};
+	case 1: return Low + glm::dvec2{size.x, size.y * along};
+	case 2: return High - glm::dvec2{size.x * along, 0.0};
+	default: return High - glm::dvec2{size.x, size.y * along};
+	}
+}
+
+void editor_mode::pending_sketch::square(glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) const
+{
+	int constexpr steps{8}; // points along each edge, the outline following the ground
+	std::vector<ImVec2> outline;
+	for (int side = 0; side < 4; ++side)
+		for (int i = 0; i < steps; ++i)
+		{
+			auto const along{static_cast<double>(i) / steps};
+			auto const point{edge_point(Low, High, side, along)};
+			double y;
+			ImVec2 screen;
+			if (false == height(point.x, point.y, y) || false == projection.project({point.x, y + 0.5, point.y}, screen))
+				return;
+			outline.push_back(screen);
+		}
+	auto const edge{IM_COL32(Red, Green, Blue, static_cast<int>(140.0f + 100.0f * pulse))};
+	drawlist->AddConvexPolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(Red, Green, Blue, static_cast<int>(10.0f + 15.0f * pulse)));
+	drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), edge, ImDrawFlags_Closed, 2.0f);
+	// named where the name fits in
+	auto const middle{(Low + High) * 0.5};
+	auto const text{Label + dots};
+	auto const extent{ImGui::CalcTextSize(text.c_str())};
+	auto const [left, right]{std::ranges::minmax_element(outline, [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
+	double y;
+	ImVec2 label;
+	if (right->x - left->x > extent.x * 1.1f && height(middle.x, middle.y, y) && projection.project({middle.x, y + 0.5, middle.y}, label))
+		drawlist->AddText({label.x - extent.x * 0.5f, label.y - extent.y * 0.5f}, edge, text.c_str());
+}
+
+namespace
+{
+
+// the nearest first, as many as can be drawn without the frame feeling it
+std::vector<std::pair<glm::dvec2, glm::dvec2>> nearest_areas(std::vector<std::pair<glm::dvec2, glm::dvec2>> Areas, glm::dvec2 const &camera, std::size_t const Most)
+{
+	auto const away = [&camera](std::pair<glm::dvec2, glm::dvec2> const &Area) { return glm::distance((Area.first + Area.second) * 0.5, camera); };
+	if (Areas.size() > Most)
+	{
+		std::ranges::nth_element(Areas, Areas.begin() + Most, [&](auto const &A, auto const &B) { return away(A) < away(B); });
+		Areas.resize(Most);
+	}
+	return Areas;
+}
+
+} // namespace
 
 void editor_mode::draw_nmt_pending() const
 {
@@ -1921,82 +2268,14 @@ void editor_mode::draw_nmt_pending() const
 	// where the ground will be: by the terrain there or beside it, else the model with the offset of the scenery, else level
 	// with the nearest chunk there is, or the nearest track
 	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
-	double fallback{0.0};
-	{
-		auto nearest{std::numeric_limits<double>::max()};
-		std::vector<editor_terrain *> chunks;
-		m_streamer.collect(chunks);
-		for (auto const *chunk : chunks)
-			if (auto const middle{chunk->centre()}; glm::distance(glm::dvec2{middle.x, middle.z}, camera) < nearest)
-			{
-				nearest = glm::distance(glm::dvec2{middle.x, middle.z}, camera);
-				fallback = middle.y;
-			}
-		if (chunks.empty())
-			for (auto const *track : simulation::Paths.sequence())
-				if (track != nullptr && false == track->m_paths.empty())
-					if (auto const &point{track->m_paths.front().points[segment_data::point::start]}; glm::distance(geometry::plan_of(point), camera) < nearest)
-					{
-						nearest = glm::distance(geometry::plan_of(point), camera);
-						fallback = point.y;
-					}
-	}
-	auto const height = [&](double const X, double const Z, double &Height) {
-		if (m_streamer.height_at(X, Z, Height) || nmt_ground(X, Z, Height))
-			return true;
-		Height = fallback;
-		return true;
-	};
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList()};
-	auto const time{ImGui::GetTime()};
-	auto const pulse{static_cast<float>(0.5 + 0.5 * std::sin(time * 4.0))};
-	auto const dots{std::string(static_cast<std::size_t>(time * 3.0) % 4, '.')};
-	int constexpr steps{8}; // points along each edge, the outline following the ground
-	auto const square = [&](glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) {
-		auto const size{High - Low};
-		std::vector<ImVec2> outline;
-		for (int side = 0; side < 4; ++side)
-			for (int i = 0; i < steps; ++i)
-			{
-				auto const along{static_cast<double>(i) / steps};
-				glm::dvec2 const point{side == 0 ? Low + glm::dvec2{size.x * along, 0.0} : side == 1 ? Low + glm::dvec2{size.x, size.y * along} : side == 2 ? High - glm::dvec2{size.x * along, 0.0} : High - glm::dvec2{size.x, size.y * along}};
-				double y;
-				ImVec2 screen;
-				if (false == height(point.x, point.y, y) || false == projection.project({point.x, y + 0.5, point.y}, screen))
-					return;
-				outline.push_back(screen);
-			}
-		auto const edge{IM_COL32(Red, Green, Blue, static_cast<int>(140.0f + 100.0f * pulse))};
-		drawlist->AddConvexPolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(Red, Green, Blue, static_cast<int>(10.0f + 15.0f * pulse)));
-		drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), edge, ImDrawFlags_Closed, 2.0f);
-		// named where the name fits in
-		auto const middle{(Low + High) * 0.5};
-		auto const text{Label + dots};
-		auto const extent{ImGui::CalcTextSize(text.c_str())};
-		auto const [left, right]{std::ranges::minmax_element(outline, [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
-		double y;
-		ImVec2 label;
-		if (right->x - left->x > extent.x * 1.1f && height(middle.x, middle.y, y) && projection.project({middle.x, y + 0.5, middle.y}, label))
-			drawlist->AddText({label.x - extent.x * 0.5f, label.y - extent.y * 0.5f}, edge, text.c_str());
-	};
-	// the nearest first, as many as can be drawn without the frame feeling it
-	auto const nearest = [&](std::vector<std::pair<glm::dvec2, glm::dvec2>> Areas, std::size_t const Most) {
-		auto const away = [&](std::pair<glm::dvec2, glm::dvec2> const &Area) { return glm::distance((Area.first + Area.second) * 0.5, camera); };
-		if (Areas.size() > Most)
-		{
-			std::ranges::nth_element(Areas, Areas.begin() + Most, [&](auto const &A, auto const &B) { return away(A) < away(B); });
-			Areas.resize(Most);
-		}
-		return Areas;
-	};
-	for (auto const &[low, high] : nearest(imagery, 64))
-		square(low, high, 255, 190, 70, STR("Orthophoto loading"));
+	pending_sketch const sketch{*this, nmt_pending_level(camera)};
+	for (auto const &[low, high] : nearest_areas(imagery, camera, 64))
+		sketch.square(low, high, 255, 190, 70, STR("Orthophoto loading"));
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> chunks;
 	for (auto const &key : state.pending)
 		chunks.emplace_back(heightmap::chunk_corner(key), heightmap::chunk_corner(key) + glm::dvec2{heightmap::chunk_size});
-	for (auto const &[low, high] : nearest(chunks, 64))
-		square(low, high, 90, 170, 255, STR("Terrain model loading"));
+	for (auto const &[low, high] : nearest_areas(chunks, camera, 64))
+		sketch.square(low, high, 90, 170, 255, STR("Terrain model loading"));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2081,6 +2360,52 @@ void editor_mode::area_update()
 	drawing.points[drawing.dragged] = {cursor.x, cursor.z};
 }
 
+struct editor_mode::area_sketch
+{
+	editor_mode const &mode;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
+
+	void failed() const;
+	void points_drawn(std::vector<glm::dvec2> const &points, ImU32 const edge, ImU32 const closing) const;
+};
+
+// the tiles of the area which failed
+void editor_mode::area_sketch::failed() const
+{
+	auto const &drawing{mode.m_area_drawing};
+	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
+	if (false == drawing.active && mode.orthophoto_settings_open())
+		for (auto const &square : mode.m_orthophoto.area_squares())
+		{
+			if (square.state != 2)
+				continue;
+			std::array<ImVec2, 4> corners;
+			auto seen{true};
+			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
+			for (int i = 0; i < 4 && seen; ++i)
+				seen = projection.project(mode.area_point(at[i]), corners[i]);
+			if (seen)
+				drawlist->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], IM_COL32(240, 80, 70, 80));
+		}
+}
+
+// the points of the area being drawn
+void editor_mode::area_sketch::points_drawn(std::vector<glm::dvec2> const &points, ImU32 const edge, ImU32 const closing) const
+{
+	auto const &drawing{mode.m_area_drawing};
+	// the points, the one under the cursor larger, and the line on to the cursor
+	ImVec2 screen;
+	for (auto const &point : points)
+		if (projection.project(mode.area_point(point), screen))
+			drawlist->AddCircleFilled(screen, projection.mouse_distance2(mode.area_point(point)) < 100.0f ? 6.0f : 4.0f, edge);
+	if (false == points.empty() && drawing.dragged < 0 && false == ImGui::GetIO().WantCaptureMouse)
+	{
+		auto const cursor{std::as_const(mode).cursor_ground()};
+		projection.line(drawlist, mode.area_point(points.back()), mode.area_point({cursor.x, cursor.z}), closing, 1.5f);
+	}
+}
+
 void editor_mode::draw_download_area() const
 {
 	auto const &drawing{m_area_drawing};
@@ -2093,22 +2418,8 @@ void editor_mode::draw_download_area() const
 	// shown while it's drawn and with the settings of the orthophoto open
 	if (points.empty() || (false == drawing.active && false == orthophoto_settings_open()))
 		return;
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList()};
-	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
-	if (false == drawing.active && orthophoto_settings_open())
-		for (auto const &square : m_orthophoto.area_squares())
-		{
-			if (square.state != 2)
-				continue;
-			std::array<ImVec2, 4> corners;
-			auto seen{true};
-			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
-			for (int i = 0; i < 4 && seen; ++i)
-				seen = projection.project(area_point(at[i]), corners[i]);
-			if (seen)
-				drawlist->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], IM_COL32(240, 80, 70, 80));
-		}
+	area_sketch const sketch{*this};
+	sketch.failed();
 	auto const edge{IM_COL32(80, 220, 255, 230)};
 	auto const closing{IM_COL32(80, 220, 255, drawing.active ? 110 : 230)};
 	// the edge back to the first point from three points on
@@ -2116,20 +2427,11 @@ void editor_mode::draw_download_area() const
 	for (std::size_t i = 0; i < edges; ++i)
 	{
 		auto const last{i + 1 == points.size()};
-		projection.line(drawlist, area_point(points[i]), area_point(points[(i + 1) % points.size()]), last ? closing : edge, 2.0f);
+		sketch.projection.line(sketch.drawlist, area_point(points[i]), area_point(points[(i + 1) % points.size()]), last ? closing : edge, 2.0f);
 	}
 	if (false == drawing.active)
 		return;
-	// the points, the one under the cursor larger, and the line on to the cursor
-	ImVec2 screen;
-	for (auto const &point : points)
-		if (projection.project(area_point(point), screen))
-			drawlist->AddCircleFilled(screen, projection.mouse_distance2(area_point(point)) < 100.0f ? 6.0f : 4.0f, edge);
-	if (false == points.empty() && drawing.dragged < 0 && false == ImGui::GetIO().WantCaptureMouse)
-	{
-		auto const cursor{std::as_const(*this).cursor_ground()};
-		projection.line(drawlist, area_point(points.back()), area_point({cursor.x, cursor.z}), closing, 1.5f);
-	}
+	sketch.points_drawn(points, edge, closing);
 }
 
 void editor_mode::area_square(int const Side)
@@ -2150,45 +2452,53 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 	return geometry::square_touches(area, config.east - High.x, config.north + Low.y, High.x - Low.x);
 }
 
-void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
+// the area being drawn on the map: what's clicked and the buttons to end it
+void editor_mode::render_area_drawing()
 {
 	auto const &drawing{m_area_drawing};
-	ImGui::TextUnformatted(STR_C("Download area"));
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
-		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
-	if (drawing.active)
+	ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
+	                                                              "a point dragged moves, Shift+click removes it"));
+	ImGui::Text(STR_C("%zu points"), drawing.points.size());
+	ImGui::SameLine();
+	if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
+		area_finish(true);
+	if (drawing.points.size() >= 3)
+		item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Cancel")))
+		area_finish(false);
+	item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
+}
+
+// asked before the square around the camera takes the place of an area there or a large one is downloaded
+void editor_mode::render_area_square_popup()
+{
+	auto const &area{m_orthophoto.area()};
+	if (ImGui::BeginPopup("##areasquare"))
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
-		                                                              "a point dragged moves, Shift+click removes it"));
-		ImGui::Text(STR_C("%zu points"), drawing.points.size());
-		ImGui::SameLine();
-		if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
-			area_finish(true);
-		if (drawing.points.size() >= 3)
-			item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
+		auto const size{static_cast<double>(m_area_square) * m_area_square};
+		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
+		if (false == area.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
+		if (size >= 50.0)
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
+		if (ImGui::Button(STR_C("Replace")))
+		{
+			area_square(m_area_square);
+			ImGui::CloseCurrentPopup();
+		}
+		item_tooltip("The download area becomes this square, the camera in its middle");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
-			area_finish(false);
-		item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
-		return;
+			ImGui::CloseCurrentPopup();
+		item_tooltip("Closes this without changing anything");
+		ImGui::EndPopup();
 	}
+}
+
+void editor_mode::render_area_squares()
+{
 	auto const &area{m_orthophoto.area()};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
-	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
-	ImGui::PopTextWrapPos();
-	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
-		area_start();
-	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
-	if (false == area.empty())
-	{
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Remove")))
-			m_orthophoto.area({});
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
-	}
 	// a square around the camera, in place of the one drawn: what the wizard of a new scenery gives. Where the scenery lies on
 	// the map must be known for it, or the square would lie anywhere
 	auto const &config{m_orthophoto.settings()};
@@ -2212,28 +2522,12 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 			ImGui::SetTooltip("%s", located ? format(STR_C("The range of the photos a square of %d x %d km, the camera in its middle"), side, side).c_str() : STR_C("Enter the origin of this scenery first"));
 	}
 	ImGui::EndDisabled();
-	if (ImGui::BeginPopup("##areasquare"))
-	{
-		auto const size{static_cast<double>(m_area_square) * m_area_square};
-		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
-		if (false == area.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
-		if (size >= 50.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
-		if (ImGui::Button(STR_C("Replace")))
-		{
-			area_square(m_area_square);
-			ImGui::CloseCurrentPopup();
-		}
-		item_tooltip("The download area becomes this square, the camera in its middle");
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			ImGui::CloseCurrentPopup();
-		item_tooltip("Closes this without changing anything");
-		ImGui::EndPopup();
-	}
-	if (area.empty())
-		return;
+	render_area_square_popup();
+}
+
+// how much of the area is downloaded and the terrain made of it
+void editor_mode::render_area_progress(editor_orthophoto::statistics const &Stats)
+{
 	ImGui::Text(STR_C("Area: %d of %d tiles in the cache, %d failed"), Stats.area_cached, Stats.area_tiles, Stats.area_failed);
 	ImGui::SameLine();
 	if (ImGui::SmallButton(m_area_paused ? STR_C("Resume") : STR_C("Pause")))
@@ -2267,6 +2561,40 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 		ImGui::SameLine();
 		ImGui::TextDisabled("%s", format(STR_P("%zu chunk made", "%zu chunks made", m_area_terrain.made), m_area_terrain.made).c_str());
 	}
+}
+
+void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
+{
+	auto const &drawing{m_area_drawing};
+	ImGui::TextUnformatted(STR_C("Download area"));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
+		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
+	if (drawing.active)
+	{
+		render_area_drawing();
+		return;
+	}
+	auto const &area{m_orthophoto.area()};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
+	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
+		area_start();
+	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
+	if (false == area.empty())
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Remove")))
+			m_orthophoto.area({});
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
+	}
+	render_area_squares();
+	if (area.empty())
+		return;
+	render_area_progress(Stats);
 }
 
 void editor_mode::render_nmt_banner()
@@ -2570,83 +2898,170 @@ bool editor_mode::render_nmt_place(bool const Moving, bool const Button)
 	return placed;
 }
 
-void editor_mode::render_nmt_ui()
+// where the scenery lies, with the button to change it
+void editor_mode::render_nmt_placed(bool const busy)
 {
 	auto &state{m_nmt_state};
-	state.shown = ImGui::GetFrameCount();
-	nmt_locate();
-	auto const busy{nmt_busy()};
-	step_heading(1, STR_C("Location"));
-	if (false == m_nmt.placed() || state.moving)
+	auto const &config{m_orthophoto.settings()};
+	auto const degrees{editor_geo::to_degrees({config.east, config.north})};
+	ImGui::AlignTextToFramePadding();
+	ImGui::Text(STR_C("%.5f N, %.5f E"), degrees.x, degrees.y);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(STR_C("X %.0f, Y %.0f in PUWG 1992, the coordinates of the Polish maps; the place is shared with the orthophoto"), config.north, config.east);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(busy);
+	if (ImGui::SmallButton(STR_C("Change...")))
 	{
-		if (render_nmt_place(state.moving, true))
-			state.moving = false;
-		if (false == m_nmt.placed())
-			return;
+		glm::dvec2 const point{config.east, config.north};
+		m_nmt_map.pick(point);
+		m_nmt_map.show(point, 8.0);
+		std::snprintf(state.place, sizeof(state.place), "%.6f, %.6f", degrees.x, degrees.y);
+		state.chosen = false;
+		state.moving = true;
 	}
+	ImGui::EndDisabled();
+	item_tooltip("Shows the map to click another middle of the scenery on");
+}
+
+// a scenery with no tracks: the model loaded around the camera
+void editor_mode::render_nmt_load(bool const busy)
+{
+	auto &state{m_nmt_state};
+	// no tracks yet: the model as it is around the camera, a square of it
+	step_heading(2, STR_C("Load"));
+	if (busy)
+		render_nmt_progress(false);
 	else
 	{
-		auto const &config{m_orthophoto.settings()};
-		auto const degrees{editor_geo::to_degrees({config.east, config.north})};
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text(STR_C("%.5f N, %.5f E"), degrees.x, degrees.y);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("X %.0f, Y %.0f in PUWG 1992, the coordinates of the Polish maps; the place is shared with the orthophoto"), config.north, config.east);
-		ImGui::SameLine();
-		ImGui::BeginDisabled(busy);
-		if (ImGui::SmallButton(STR_C("Change...")))
+		if (main_button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, tall_button_height())))
 		{
-			glm::dvec2 const point{config.east, config.north};
-			m_nmt_map.pick(point);
-			m_nmt_map.show(point, 8.0);
-			std::snprintf(state.place, sizeof(state.place), "%.6f, %.6f", degrees.x, degrees.y);
-			state.chosen = false;
-			state.moving = true;
+			if (m_streamer.resident() == 0)
+				state.offset = 0.0;
+			nmt_make(nmt_keys_around());
 		}
-		ImGui::EndDisabled();
-		item_tooltip("Shows the map to click another middle of the scenery on");
+		item_tooltip("Loads the terrain model as it is around the camera, a square of the size of Area below; a chunk there is already stays as it is");
+		if (begin_fields("##nmtload", 0.5f))
+		{
+			field_row("Area");
+			segmented("nmtarea", m_terrain_add_count, {{2, "0.5 km", "A square of 500 m around the camera"}, {4, "1 km", "A square of 1 km around the camera"}, {8, "2 km", "A square of 2 km around the camera"}});
+			ImGui::EndTable();
+		}
 	}
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("A chunk there is already is never made anew"));
+	ImGui::PopTextWrapPos();
+}
 
-	auto const tracks{std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
-	// the progress shown at the step whose button began it
-	auto const tracks_busy{state.stage != nmt_state::automatic::idle || (state.fitting && state.under)};
+// the older model, downloaded by hand: for the sceneries of what's gone since the newer one was scanned
+void editor_mode::render_nmt_sheets()
+{
+	auto &state{m_nmt_state};
+	bool changed{ImGui::Checkbox(STR_C("Terrain from the sheets in a folder"), &state.sheets)};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\n"
+		                              "where they don't reach it's fetched from the service as usual. PUWG 1992 and PUWG 2000 are both read, told apart by themselves.\n"
+		                              "Where sheets overlap, the one first by the name of the file is taken. Kept for this scenery.\n"
+		                              "The terrain already made doesn't change until it's made anew"));
+	if (state.sheets)
+	{
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder, sizeof(state.sheetfolder));
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		ImGui::SetNextItemWidth(120.0f);
+		ImGui::InputFloat(STR_C("Height correction (m)"), &state.correction, 0.0f, 0.0f, "%.2f");
+		changed |= ImGui::IsItemDeactivatedAfterEdit();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Added to the heights of the sheets, as between Kronsztadt 86 of the older ones and EVRF2007 of the service (some 0.1-0.2 m).\n"
+			                              "Only the edges where the sheets meet the terrain from the service show it: the terrain is fitted to the tracks anyway"));
+		if (auto const status{m_nmt.local_status()}; false == status.empty())
+			ImGui::TextDisabled("%s", status.c_str());
+	}
+	if (changed)
+	{
+		EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder, static_cast<double>(state.correction)});
+		EditorSettings.save();
+		nmt_locate();
+	}
+}
+
+// how the model is loaded with tracks in the scenery
+void editor_mode::render_nmt_band(bool const tracks, bool const busy)
+{
+	auto &state{m_nmt_state};
+	// with tracks the model as it is is a card of step 2, the band of it and the square around the camera are here
+	if (tracks && begin_fields("##nmtoffset", 0.5f))
+	{
+		field_row("Band along the tracks (m)");
+		ImGui::InputDouble("##nmtbandwidth", &state.band, 50.0, 250.0, "%.0f");
+		item_tooltip("How far from the tracks, on both sides, the terrain model is loaded");
+		field_row("Height offset of the model (m)");
+		ImGui::InputDouble("##nmtheightoffset", &state.offset, 0.1, 1.0, "%.2f");
+		item_tooltip("Added to the heights of the model, for a scenery built at heights of its own; the tracks put onto the terrain find it by themselves");
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(1);
+		ImGui::BeginDisabled(busy);
+		if (ImGui::Button(STR_C("Fit to the tracks"), ImVec2(-FLT_MIN, 0.0f)))
+			nmt_fit();
+		ImGui::EndDisabled();
+		item_tooltip("Compares the formation of the tracks with the terrain model and moves the model up or down to meet them, as a scenery built at height 0 needs");
+		ImGui::EndTable();
+	}
 	if (tracks)
 	{
-		step_heading(2, STR_C("Tracks and terrain"));
-		if (tracks_busy)
-			render_nmt_progress(false);
-		else
-			render_nmt_all_tracks(true);
-		ImGui::Spacing();
-		if (busy && false == tracks_busy)
-			render_nmt_progress(false);
+		ImGui::BeginDisabled(busy);
+		if (ImGui::Button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, 0.0f)))
+			nmt_make(nmt_keys_around());
+		item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
+		ImGui::EndDisabled();
 	}
-	else
+}
+
+// the terrain under the tracks and their formation
+void editor_mode::render_nmt_formation(bool const tracks, bool const busy)
+{
+	auto &state{m_nmt_state};
+	if (tracks && m_streamer.resident() > 0)
 	{
-		// no tracks yet: the model as it is around the camera, a square of it
-		step_heading(2, STR_C("Load"));
-		if (busy)
-			render_nmt_progress(false);
-		else
+		ImGui::BeginDisabled(busy);
+		if (ImGui::Button(STR_C("Make the terrain under the tracks anew around the camera"), ImVec2(-FLT_MIN, 0.0f)))
 		{
-			if (main_button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, tall_button_height())))
-			{
-				if (m_streamer.resident() == 0)
-					state.offset = 0.0;
-				nmt_make(nmt_keys_around());
-			}
-			item_tooltip("Loads the terrain model as it is around the camera, a square of the size of Area below; a chunk there is already stays as it is");
-			if (begin_fields("##nmtload", 0.5f))
-			{
-				field_row("Area");
-				segmented("nmtarea", m_terrain_add_count, {{2, "0.5 km", "A square of 500 m around the camera"}, {4, "1 km", "A square of 1 km around the camera"}, {8, "2 km", "A square of 2 km around the camera"}});
-				ImGui::EndTable();
-			}
+			nmt_under_start();
+			state.local = state.under;
 		}
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("A chunk there is already is never made anew"));
-		ImGui::PopTextWrapPos();
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", format(STR_C("Only the chunks around the camera (%d along a side, as set on the Chunks page) are made anew from the model and drawn to the tracks, their painting too; the rest of the terrain stays as it is.\n"
+			                                     "Places where a track lies more than 10 m over or under the model, as a track left at height zero, don't pull the terrain"), m_terrain_add_count).c_str());
 	}
+	if (tracks && begin_fields("##nmtshallow", 0.5f))
+	{
+		field_row("Formation shallower by (m)");
+		if (double shallower{EditorSettings.nmt_shallower()}; ImGui::InputDouble("##nmtshallower", &shallower, 0.05, 0.1, "%.2f"))
+		{
+			EditorSettings.nmt_shallower(std::clamp(shallower, 0.0, 2.0));
+			EditorSettings.save();
+		}
+		item_tooltip("The terrain under the tracks is dug this much less deep than the foot of their ballast: where the texture of the ballast doesn't reach down to its foot, the terrain covers the part of it left bare");
+		ImGui::EndTable();
+	}
+	if (tracks)
+	{
+		ImGui::BeginDisabled(busy || m_streamer.resident() == 0);
+		if (ImGui::Button(STR_C("Shape the formation anew"), ImVec2(-FLT_MIN, 0.0f)))
+		{
+			// the modifiers aren't baked into the chunks: made anew they replace the old ones over the heights of the chunks
+			m_streamer.drop_modifiers("nmt ");
+			auto const shaped{nmt_shape_tracks()};
+			state.status = format(STR_P("The formation of %zu path shaped", "The formation of %zu paths shaped", shaped), shaped);
+		}
+		ImGui::EndDisabled();
+		item_tooltip("The formation and the slopes of all the tracks made anew with the settings above, over the terrain there is; the chunks aren't made anew");
+	}
+}
+
+void editor_mode::render_nmt_settings(bool const tracks, bool const busy)
+{
+	auto &state{m_nmt_state};
 	auto const settings{ImGui::TreeNode(STR_C("Settings"))};
 	item_tooltip("The terrain model made while laying; with tracks in the scenery also the band along them and the height offset of the model");
 	if (settings)
@@ -2658,100 +3073,16 @@ void editor_mode::render_nmt_ui()
 			EditorSettings.terrain_while_laying(state.grow);
 			EditorSettings.save();
 		}
-		// the older model, downloaded by hand: for the sceneries of what's gone since the newer one was scanned
-		bool changed{ImGui::Checkbox(STR_C("Terrain from the sheets in a folder"), &state.sheets)};
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The terrain model is taken from the sheets downloaded by hand from geoportal.gov.pl (ESRI ASCII grid, .asc), as the older ones of before the land was dug over;\n"
-			                              "where they don't reach it's fetched from the service as usual. PUWG 1992 and PUWG 2000 are both read, told apart by themselves.\n"
-			                              "Where sheets overlap, the one first by the name of the file is taken. Kept for this scenery.\n"
-			                              "The terrain already made doesn't change until it's made anew"));
-		if (state.sheets)
-		{
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::InputTextWithHint("##nmtsheets", STR_C("Folder with the sheets, e.g. G:\\NMT\\2011"), state.sheetfolder, sizeof(state.sheetfolder));
-			changed |= ImGui::IsItemDeactivatedAfterEdit();
-			ImGui::SetNextItemWidth(120.0f);
-			ImGui::InputFloat(STR_C("Height correction (m)"), &state.correction, 0.0f, 0.0f, "%.2f");
-			changed |= ImGui::IsItemDeactivatedAfterEdit();
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Added to the heights of the sheets, as between Kronsztadt 86 of the older ones and EVRF2007 of the service (some 0.1-0.2 m).\n"
-				                              "Only the edges where the sheets meet the terrain from the service show it: the terrain is fitted to the tracks anyway"));
-			if (auto const status{m_nmt.local_status()}; false == status.empty())
-				ImGui::TextDisabled("%s", status.c_str());
-		}
-		if (changed)
-		{
-			EditorSettings.sheets(state.sheetscenery, {state.sheets, state.sheetfolder, static_cast<double>(state.correction)});
-			EditorSettings.save();
-			nmt_locate();
-		}
-		// with tracks the model as it is is a card of step 2, the band of it and the square around the camera are here
-		if (tracks && begin_fields("##nmtoffset", 0.5f))
-		{
-			field_row("Band along the tracks (m)");
-			ImGui::InputDouble("##nmtbandwidth", &state.band, 50.0, 250.0, "%.0f");
-			item_tooltip("How far from the tracks, on both sides, the terrain model is loaded");
-			field_row("Height offset of the model (m)");
-			ImGui::InputDouble("##nmtheightoffset", &state.offset, 0.1, 1.0, "%.2f");
-			item_tooltip("Added to the heights of the model, for a scenery built at heights of its own; the tracks put onto the terrain find it by themselves");
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(1);
-			ImGui::BeginDisabled(busy);
-			if (ImGui::Button(STR_C("Fit to the tracks"), ImVec2(-FLT_MIN, 0.0f)))
-				nmt_fit();
-			ImGui::EndDisabled();
-			item_tooltip("Compares the formation of the tracks with the terrain model and moves the model up or down to meet them, as a scenery built at height 0 needs");
-			ImGui::EndTable();
-		}
-		if (tracks)
-		{
-			ImGui::BeginDisabled(busy);
-			if (ImGui::Button(STR_C("Load around the camera"), ImVec2(-FLT_MIN, 0.0f)))
-				nmt_make(nmt_keys_around());
-			item_tooltip("Loads the terrain model as it is around the camera, with the height offset above; the tracks stay where they are");
-			ImGui::EndDisabled();
-		}
-		if (tracks && m_streamer.resident() > 0)
-		{
-			ImGui::BeginDisabled(busy);
-			if (ImGui::Button(STR_C("Make the terrain under the tracks anew around the camera"), ImVec2(-FLT_MIN, 0.0f)))
-			{
-				nmt_under_start();
-				state.local = state.under;
-			}
-			ImGui::EndDisabled();
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", format(STR_C("Only the chunks around the camera (%d along a side, as set on the Chunks page) are made anew from the model and drawn to the tracks, their painting too; the rest of the terrain stays as it is.\n"
-				                                     "Places where a track lies more than 10 m over or under the model, as a track left at height zero, don't pull the terrain"), m_terrain_add_count).c_str());
-		}
-		if (tracks && begin_fields("##nmtshallow", 0.5f))
-		{
-			field_row("Formation shallower by (m)");
-			if (double shallower{EditorSettings.nmt_shallower()}; ImGui::InputDouble("##nmtshallower", &shallower, 0.05, 0.1, "%.2f"))
-			{
-				EditorSettings.nmt_shallower(std::clamp(shallower, 0.0, 2.0));
-				EditorSettings.save();
-			}
-			item_tooltip("The terrain under the tracks is dug this much less deep than the foot of their ballast: where the texture of the ballast doesn't reach down to its foot, the terrain covers the part of it left bare");
-			ImGui::EndTable();
-		}
-		if (tracks)
-		{
-			ImGui::BeginDisabled(busy || m_streamer.resident() == 0);
-			if (ImGui::Button(STR_C("Shape the formation anew"), ImVec2(-FLT_MIN, 0.0f)))
-			{
-				// the modifiers aren't baked into the chunks: made anew they replace the old ones over the heights of the chunks
-				m_streamer.drop_modifiers("nmt ");
-				auto const shaped{nmt_shape_tracks()};
-				state.status = format(STR_P("The formation of %zu path shaped", "The formation of %zu paths shaped", shaped), shaped);
-			}
-			ImGui::EndDisabled();
-			item_tooltip("The formation and the slopes of all the tracks made anew with the settings above, over the terrain there is; the chunks aren't made anew");
-		}
+		render_nmt_sheets();
+		render_nmt_band(tracks, busy);
+		render_nmt_formation(tracks, busy);
 		ImGui::TreePop();
 	}
-	state.band = std::clamp(state.band, 50.0, 3000.0);
-	ImGui::Spacing();
+}
+
+void editor_mode::render_nmt_messages(bool const busy)
+{
+	auto const &state{m_nmt_state};
 	// while the work goes on the bar above tells how far it got
 	if (false == state.status.empty() && false == busy)
 	{
@@ -2776,6 +3107,49 @@ void editor_mode::render_nmt_ui()
 		if (again)
 			item_tooltip("The squares of the model the service didn't give are asked for again; it happens by itself every 15 s too");
 	}
+}
+
+void editor_mode::render_nmt_ui()
+{
+	auto &state{m_nmt_state};
+	state.shown = ImGui::GetFrameCount();
+	nmt_locate();
+	auto const busy{nmt_busy()};
+	step_heading(1, STR_C("Location"));
+	if (false == m_nmt.placed() || state.moving)
+	{
+		if (render_nmt_place(state.moving, true))
+			state.moving = false;
+		if (false == m_nmt.placed())
+			return;
+	}
+	else
+	{
+		render_nmt_placed(busy);
+	}
+
+	auto const tracks{std::any_of(simulation::Paths.sequence().begin(), simulation::Paths.sequence().end(), [](TTrack const *Track) { return Track != nullptr && rail(*Track); })};
+	// the progress shown at the step whose button began it
+	auto const tracks_busy{state.stage != nmt_state::automatic::idle || (state.fitting && state.under)};
+	if (tracks)
+	{
+		step_heading(2, STR_C("Tracks and terrain"));
+		if (tracks_busy)
+			render_nmt_progress(false);
+		else
+			render_nmt_all_tracks(true);
+		ImGui::Spacing();
+		if (busy && false == tracks_busy)
+			render_nmt_progress(false);
+	}
+	else
+	{
+		render_nmt_load(busy);
+	}
+	render_nmt_settings(tracks, busy);
+	state.band = std::clamp(state.band, 50.0, 3000.0);
+	ImGui::Spacing();
+	render_nmt_messages(busy);
 	ImGui::TextDisabled("%s", STR_C("Terrain model: GUGiK, geoportal.gov.pl"));
 	// outside Poland: the sources of editor/foreign_sources.txt the model came from
 	if (auto const credits{editor_foreign::credits(editor_foreign::kind::terrain)}; false == credits.empty())
@@ -2945,6 +3319,52 @@ std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() con
 	return result;
 }
 
+// the heights of the tracks running up to the turntable: of the ones fitted already and of the model beside its rim
+void editor_mode::nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model)
+{
+	auto const &state{m_nmt_state};
+	for (auto const &[track, path, atend] : table.ends)
+	{
+		auto const end{end_of(*track, path, atend)};
+		if (nmt_stays(*track))
+			fitted.push_back(end.point.y);
+		auto const away{geometry::plan_of(end.point - table.centre) / std::max(1e-6, geometry::plan_distance(end.point, table.centre))};
+		for (int metre = 0; metre <= 6; ++metre)
+			if (double height; m_nmt.height(end.point.x + away.x * (kPitWall + metre), end.point.z + away.y * (kPitWall + metre), height))
+				model.push_back(height + state.offset + track->rail_height());
+	}
+}
+
+// the includes of the turntable to be moved with it
+std::set<scene::instance_handle> editor_mode::nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const
+{
+	std::set<scene::instance_handle> included;
+	for (auto const &item : standing)
+		if (false == item.values.empty() && ToLower(item.values.front()) == table.table->name() && geometry::plan_distance(item.location, table.centre) <= 1.0)
+		{
+			template_item moved;
+			moved.file = item.file;
+			moved.location = item.location + glm::dvec3{0.0, rise, 0.0};
+			moved.yaw = item.yaw;
+			moves.emplace_back(item, moved);
+			included.insert(item.instance);
+		}
+	return included;
+}
+
+// the includes and the models of the turntables moved with them, in the step of the history of their tracks
+void editor_mode::nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models)
+{
+	if (move_templates(moves) > 0 && m_history.size() >= 2)
+		m_history.back().joined = true;
+	for (auto const &[model, rise] : models)
+	{
+		push_snapshot(model, EditorSnapshot::Action::Move);
+		m_history.back().joined = true;
+		m_editor.translate(model, model->location() + glm::dvec3{0.0, rise, 0.0}, true);
+	}
+}
+
 std::size_t editor_mode::nmt_level_turntables()
 {
 	auto &state{m_nmt_state};
@@ -2962,16 +3382,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		// the rim past the wall of the pit, out along each of them
 		std::vector<double> fitted;
 		std::vector<double> model;
-		for (auto const &[track, path, atend] : table.ends)
-		{
-			auto const end{end_of(*track, path, atend)};
-			if (nmt_stays(*track))
-				fitted.push_back(end.point.y);
-			auto const away{geometry::plan_of(end.point - table.centre) / std::max(1e-6, geometry::plan_distance(end.point, table.centre))};
-			for (int metre = 0; metre <= 6; ++metre)
-				if (double height; m_nmt.height(end.point.x + away.x * (kPitWall + metre), end.point.z + away.y * (kPitWall + metre), height))
-					model.push_back(height + state.offset + track->rail_height());
-		}
+		nmt_rim_heights(table, fitted, model);
 		auto &heights{fitted.empty() ? model : fitted};
 		if (heights.empty())
 		{
@@ -2996,17 +3407,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		table.table->m_paths.front().pieces.clear();
 		changed.push_back(table.table);
 		// its include, the pit and the bridge, by the name of the table in its parameters; a model of its name standing apart
-		std::set<scene::instance_handle> included;
-		for (auto const &item : standing)
-			if (false == item.values.empty() && ToLower(item.values.front()) == table.table->name() && geometry::plan_distance(item.location, table.centre) <= 1.0)
-			{
-				template_item moved;
-				moved.file = item.file;
-				moved.location = item.location + glm::dvec3{0.0, rise, 0.0};
-				moved.yaw = item.yaw;
-				moves.emplace_back(item, moved);
-				included.insert(item.instance);
-			}
+		auto const included{nmt_table_includes(table, rise, standing, moves)};
 		auto const apart{models.size()};
 		if (auto *model{simulation::Instances.find(table.table->name())}; model != nullptr && false == included.contains(model->m_instance) && geometry::plan_distance(model->location(), table.centre) <= table.rim)
 			models.emplace_back(model, rise);
@@ -3016,14 +3417,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		return 0;
 	editor_track::commit(changed);
 	push_track_snapshot(std::move(states));
-	if (move_templates(moves) > 0 && m_history.size() >= 2)
-		m_history.back().joined = true;
-	for (auto const &[model, rise] : models)
-	{
-		push_snapshot(model, EditorSnapshot::Action::Move);
-		m_history.back().joined = true;
-		m_editor.translate(model, model->location() + glm::dvec3{0.0, rise, 0.0}, true);
-	}
+	nmt_move_with_tables(moves, models);
 	return changed.size();
 }
 
@@ -3071,17 +3465,194 @@ void editor_mode::nmt_auto_start(bool const Unfitted)
 	state.status = STR("Fetching the terrain model under the tracks...");
 }
 
-bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)> const &Fitted, bool const Laid)
+namespace
 {
-	auto &profile{m_profile};
-	auto const &fitted{Fitted};
-	// the line runs over the tracks not fitted yet around the track: the ones fitted stay as they are
+
+double length_of(TTrack const &Track, int const Path)
+{
+	return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength();
+}
+
+// a switch entered at the far end of a path has the far end of its other path on its plane as high, when as far along it
+bool frog_beside(TTrack const &Switch, int const Path)
+{
+	if (Switch.m_paths.size() < 2)
+		return false;
+	auto const &entered{Switch.m_paths[Path].points};
+	auto const &other{Switch.m_paths[1 - Path].points};
+	auto const &origin{entered[segment_data::point::start]};
+	auto const &control{entered[segment_data::point::control1]};
+	auto const along{geometry::plan_of(control != glm::dvec3{} ? control : entered[segment_data::point::end] - origin)};
+	if (glm::length(along) < 1e-6)
+		return false;
+	auto const ahead = [&](glm::dvec3 const &Point) { return glm::dot(geometry::plan_of(Point - origin), glm::normalize(along)); };
+	return std::abs(ahead(entered[segment_data::point::end]) - ahead(other[segment_data::point::end])) <= 0.5;
+}
+
+// rising off the end met, into the route at its start and against it at its end
+double rising(loose_end const &End)
+{
+	return End.outward.y / glm::length(geometry::plan_of(End.outward));
+}
+
+double cross_of(glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	return A.x * B.y - A.y * B.x;
+}
+
+} // namespace
+
+// the grade line of a line of tracks being fitted to the terrain model: what nmt_fit_line() works out step by step, each step a function
+struct editor_mode::nmt_line_fit
+{
+	static double constexpr kModel{0.15}; // m, the tolerance of the model
+	static double constexpr kRail{0.02}; // m, of a rail top next to the line, growing by kSpread a metre of the distance
+	static double constexpr kSpread{0.01};
+	static double constexpr kLevel{0.5}; // m, a rail top farther from the model or from the line lies on another level
+	static double constexpr kSameLevel{1.0}; // m, tracks authored closer in height lie on one level, farther one over the other
+	static double constexpr kReach{50.0};
+	static double constexpr kJoin{0.002}; // m
+	static double constexpr kClimbing{0.05}; // m
+	static double constexpr kFarthest{200.0};
+	static double constexpr kNear{8.0}; // m between the axes
+	static double constexpr kHeld{5.0}; // m, the reach of their rail tops
+	static double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
+	static double constexpr kTimbered{0.005}; // m
+	static double constexpr kOtherSide{2.0}; // m
+	static double constexpr kCrossedNear{2.0}; // m
+	static double constexpr kCrossedSine{0.5}; // 30 degrees
+	static double constexpr kCrossedReach{20.0}; // m along the line on both sides, about what the formation with its slopes takes
+	static double constexpr kCrossing{0.75}; // m, the nearest the samples of the two come, a metre apart
+	static double constexpr kCrossed{0.035}; // the sine of the least angle the axes cross at
+	static double constexpr kGauge{1.435}; // m
+	static double constexpr kCrossingHeight{0.005}; // m
+
+	using laid_point = nmt_state::laid_point;
+	// the stretches of the line about a track it crosses on another level, as the model tells it further on: the rails at the height
+	// of that track are nothing to the line there, however near and however the file has them
+	struct other_level
+	{
+		TTrack const *track;
+		double chainage;
+		double reach; // m along the line on both sides
+		double height;
+	};
+	struct crossing
+	{
+		double chainage;
+		double height;
+		double sine;
+		double distance;
+		TTrack const *track;
+		glm::dvec2 at; // where the axes meet
+		glm::dvec2 along; // the way of the line there
+	};
+	struct crossing_hold
+	{
+		double chainage;
+		double height;
+		double tolerance;
+		double reach;
+	};
+	// a track the line leads into, not fitted yet
+	struct walk
+	{
+		editor_track::route_span span;
+		double between{0.0}; // m, over the tracks not fitted yet
+		double bending{0.0}; // m, of these the plain tracks
+	};
+
+	editor_mode &mode;
+	TTrack &Track;
+	std::function<bool(TTrack const *)> const &fitted;
+	bool const Laid;
+	TTrack *from{nullptr}; // the ends of the line
+	TTrack *to{nullptr};
+	glm::dvec3 middle{0.0}; // of the track
+	profile::ground_fit options;
+	std::size_t count{0}; // of the samples of the line
+	std::vector<double> sampled{}; // their chainages
+	std::vector<double> model{}; // the ground there, not a number for none
+	std::vector<glm::dvec2> plan{};
+	// the ground the line is fitted to
+	std::vector<double> chainages{};
+	std::vector<double> ground{};
+	std::vector<double> tolerances{};
+	std::vector<double> reaches{};
+	std::vector<char> no_ground{};
+	std::vector<other_level> other_levels{};
+	std::vector<crossing_hold> crossing_holds{};
+	profile::line fitted_line{};
+	std::vector<editor_track::route_sample> authored{}; // the samples before the line was applied
+	std::vector<double> heights{};
+	std::vector<profile::departure> bridges{};
+	std::vector<profile::departure> spans{}; // the bridges of a line applied
+	std::vector<profile::departure> parted{};
+	bool applied{false};
+	std::size_t agreeing{0};
+	std::size_t modelled{0};
+	double off{0.0};
+	std::size_t off_at{0};
+
+	bool take_line();
+	bool joint(bool const Atend, double &Height) const;
+	bool on_route(TTrack const *Other) const;
+	std::optional<loose_end> partner_of(editor_track::route_span const &Span, bool const Atend) const;
+	std::optional<loose_end> loose_into(editor_track::route_span const &Span, bool const Atend) const;
+	void take_ends();
+	void end_at_tables();
+	bool in_pit(glm::dvec3 const &Point) const;
+	std::vector<editor_track::route_span> exits() const;
+	void bind(glm::dvec3 const &exit, double const Height, double const Between, double const Bending);
+	void lead_on(walk const &step, editor_track::continuation const &onto, glm::dvec3 const &exit, std::vector<walk> &open);
+	void tie_exit(editor_track::route_span const &exiting);
+	static void nearer(std::vector<laid_point> const &cell, glm::dvec3 const &Point, double &Distance, double &height);
+	double rails_near(glm::dvec3 const &Point, double &Distance) const;
+	bool on_other_level(double const Chainage, double const Height) const;
+	void beside(std::vector<laid_point> const &cell, editor_track::route_sample const &Sample, glm::dvec2 const &along, std::array<std::pair<double, laid_point const *>, 2> &sides) const;
+	std::array<std::pair<double, laid_point const *>, 2> alongside(editor_track::route_sample const &Sample) const;
+	bool crossed_in(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, glm::dvec2 const &along) const;
+	void mark_crossed(std::size_t const i, std::vector<char> &crossed) const;
+	void mark_no_ground(std::size_t const i);
+	void find_crossed();
+	void sample_model();
+	void crossings_in(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, glm::dvec2 const &along, TTrack const *track, std::vector<crossing> &found) const;
+	void crossings_at(editor_track::route_sample const &sample, std::map<std::pair<int, int>, std::vector<laid_point>> const &Points, std::vector<crossing> &found) const;
+	std::vector<crossing> crossings_of(std::map<std::pair<int, int>, std::vector<laid_point>> const &Points) const;
+	double terrain_towards(int const Way, double const Chainage, double const Reach) const;
+	void hold_crossing(crossing const &found);
+	void closer_level(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, TTrack const *track, double &closest, laid_point const *&other) const;
+	laid_point const *other_level_near(editor_track::route_sample const &sample, TTrack const *track) const;
+	void add_ground(std::size_t const i);
+	void cross_level(crossing const &found) const;
+	void insert_holds();
+	double nearest_chainage(glm::dvec3 const &point, double &best) const;
+	void switch_beside(TTrack const &other) const;
+	void find_switches() const;
+	bool fit();
+	void apply();
+	void compare();
+	void log_break() const;
+	void find_off();
+	void keep_humps() const;
+	void keep_laid();
+	void keep_bridged() const;
+	glm::dvec3 place_at(double const Chainage) const;
+	void tell() const;
+	void tell_parted() const;
+	void log_line() const;
+};
+
+// the line runs over the tracks not fitted yet around the track: the ones fitted stay as they are
+bool editor_mode::nmt_line_fit::take_line()
+{
+	auto &profile{mode.m_profile};
 	auto route{editor_track::run_route(Track, profile.run_length)};
 	auto const at{std::ranges::find_if(route.spans, [&](auto const &Span) { return Span.track == &Track; })};
-	auto const middle{geometry::bezier{Track.m_paths.front()}.point(0.5)};
+	middle = geometry::bezier{Track.m_paths.front()}.point(0.5);
 	if (at == route.spans.end())
 	{
-		nmt_note(nmt_state::finding::kind::refused, &Track, &Track, Track.Length(), middle, STR("No line of tracks runs over the track"));
+		mode.nmt_note(nmt_state::finding::kind::refused, &Track, &Track, Track.Length(), middle, STR("No line of tracks runs over the track"));
 		return false;
 	}
 	auto first{at};
@@ -3094,48 +3665,63 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	profile.open = true;
 	profile.status.clear();
 	profile.error.clear();
-	auto *from{route.spans.front().track};
-	auto *to{route.spans.back().track};
-	profile_take(std::move(route), from, to);
+	from = route.spans.front().track;
+	to = route.spans.back().track;
+	mode.profile_take(std::move(route), from, to);
 	if (false == profile.error.empty() || profile.samples.empty())
 	{
-		nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, middle, profile.error.empty() ? STR("The line has no profile") : profile.error);
+		mode.nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, middle, profile.error.empty() ? STR("The line has no profile") : profile.error);
 		return false;
 	}
-	// an end which goes on into a line fitted already keeps its height and grade; any other end is free, the tracks past it are
-	// fitted later and meet this line then
-	auto const joint = [&](bool const Atend, double &Height) {
-		double grade;
-		TTrack *adjoining{nullptr};
-		int path{0};
-		if (false == editor_track::adjoining_grade(profile.route, Atend, grade, &adjoining, &path) || adjoining == nullptr || false == fitted(adjoining))
-			return false;
-		auto const &end{Atend ? profile.samples.back().position : profile.samples.front().position};
-		auto const &points{adjoining->m_paths[path].points};
-		auto const &start{points[segment_data::point::start]};
-		auto const &finish{points[segment_data::point::end]};
-		Height = geometry::plan_distance(start, end) < geometry::plan_distance(finish, end) ? start.y : finish.y;
-		return true;
-	};
+	return true;
+}
+
+// an end which goes on into a line fitted already keeps its height and grade; any other end is free, the tracks past it are
+// fitted later and meet this line then
+bool editor_mode::nmt_line_fit::joint(bool const Atend, double &Height) const
+{
+	auto const &profile{mode.m_profile};
+	double grade;
+	TTrack *adjoining{nullptr};
+	int path{0};
+	if (false == editor_track::adjoining_grade(profile.route, Atend, grade, &adjoining, &path) || adjoining == nullptr || false == fitted(adjoining))
+		return false;
+	auto const &end{Atend ? profile.samples.back().position : profile.samples.front().position};
+	auto const &points{adjoining->m_paths[path].points};
+	auto const &start{points[segment_data::point::start]};
+	auto const &finish{points[segment_data::point::end]};
+	Height = geometry::plan_distance(start, end) < geometry::plan_distance(finish, end) ? start.y : finish.y;
+	return true;
+}
+
+bool editor_mode::nmt_line_fit::on_route(TTrack const *Other) const
+{
+	return std::ranges::any_of(mode.m_profile.route.spans, [&](auto const &Span) { return Span.track == Other; });
+}
+
+// an end on a switch which meets a switch fitted already unlinked, laid apart in height, takes it over as if it went on into it
+std::optional<loose_end> editor_mode::nmt_line_fit::partner_of(editor_track::route_span const &Span, bool const Atend) const
+{
+	auto const found{mode.m_nmt_state.loose.find({Span.track, Span.path, Atend})};
+	if (found == mode.m_nmt_state.loose.end() || on_route(std::get<0>(found->second)))
+		return std::nullopt;
+	auto const end{end_of(*std::get<0>(found->second), std::get<1>(found->second), std::get<2>(found->second))};
+	if (glm::length(geometry::plan_of(end.outward)) < 1e-6)
+		return std::nullopt;
+	return end;
+}
+
+std::optional<loose_end> editor_mode::nmt_line_fit::loose_into(editor_track::route_span const &Span, bool const Atend) const
+{
+	auto const end{partner_of(Span, Atend)};
+	return end.has_value() && fitted(end->track) ? end : std::nullopt;
+}
+
+void editor_mode::nmt_line_fit::take_ends()
+{
+	auto &profile{mode.m_profile};
 	profile.context.start_joined = profile.context.start_joined && joint(false, profile.context.start_elevation);
 	profile.context.end_joined = profile.context.end_joined && joint(true, profile.context.end_elevation);
-	auto const on_route = [&](TTrack const *Other) { return std::ranges::any_of(profile.route.spans, [&](auto const &Span) { return Span.track == Other; }); };
-	// an end on a switch which meets a switch fitted already unlinked, laid apart in height, takes it over as if it went on into it
-	auto const partner_of = [&](editor_track::route_span const &Span, bool const Atend) -> std::optional<loose_end> {
-		auto const found{m_nmt_state.loose.find({Span.track, Span.path, Atend})};
-		if (found == m_nmt_state.loose.end() || on_route(std::get<0>(found->second)))
-			return std::nullopt;
-		auto const end{end_of(*std::get<0>(found->second), std::get<1>(found->second), std::get<2>(found->second))};
-		if (glm::length(geometry::plan_of(end.outward)) < 1e-6)
-			return std::nullopt;
-		return end;
-	};
-	auto const loose_into = [&](editor_track::route_span const &Span, bool const Atend) -> std::optional<loose_end> {
-		auto const end{partner_of(Span, Atend)};
-		return end.has_value() && fitted(end->track) ? end : std::nullopt;
-	};
-	// rising off the end met, into the route at its start and against it at its end
-	auto const rising = [](loose_end const &End) { return End.outward.y / glm::length(geometry::plan_of(End.outward)); };
 	if (false == profile.context.start_joined)
 		if (auto const end{loose_into(profile.route.spans.front(), false == profile.route.spans.front().forward)})
 		{
@@ -3150,55 +3736,21 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 			profile.context.end_elevation = end->point.y;
 			profile.context.end_grade = -rising(*end);
 		}
-	// the ground of the line: the terrain model on its axis, the top of the ballast with the rails on it, and the rail tops of
-	// the lines fitted already beside it on the same level as the model here, which tell its height the more closely the
-	// nearer they are. What doesn't agree with the line, a bridge over it, the ground under a viaduct, the fit lets go of by
-	// itself
-	double constexpr kModel{0.15}; // m, the tolerance of the model
-	double constexpr kRail{0.02}; // m, of a rail top next to the line, growing by kSpread a metre of the distance
-	double constexpr kSpread{0.01};
-	double constexpr kLevel{0.5}; // m, a rail top farther from the model or from the line lies on another level
-	double constexpr kSameLevel{1.0}; // m, tracks authored closer in height lie on one level, farther one over the other
-	double constexpr kReach{50.0};
-	auto const nearest = [&](glm::dvec3 const &Point, double &Distance) {
-		Distance = std::numeric_limits<double>::max();
-		double height{0.0};
-		auto const cx{static_cast<int>(std::floor(Point.x / kPlanCell))};
-		auto const cz{static_cast<int>(std::floor(Point.z / kPlanCell))};
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dz = -1; dz <= 1; ++dz)
-			{
-				auto const cell{m_nmt_state.laid.find({cx + dx, cz + dz})};
-				if (cell == m_nmt_state.laid.end())
-					continue;
-				for (auto const &laid : cell->second)
-					if (auto const distance{glm::length(glm::dvec2{laid.position.x - Point.x, laid.position.z - Point.z})}; distance < Distance)
-					{
-						Distance = distance;
-						height = laid.position.y;
-					}
-			}
-		return height;
-	};
-	// an end of the line, or the other path of a switch of it, which leads through the tracks not fitted yet into a line fitted
-	// already, as at a crossover, ties the two where it leaves the line: there the line keeps to the height of the other, on
-	// along its grade over the tracks between, give or take what the plain tracks among these can climb with curves of the least
-	// radius. A switch lies in its plane and climbs nothing. Where they can climb more than a little, the curves of the norms of
-	// the line come first: what it can't keep to, the tracks between take over
-	double constexpr kJoin{0.002}; // m
-	double constexpr kClimbing{0.05}; // m
-	double constexpr kFarthest{200.0};
-	profile::ground_fit options;
-	// an end on the rim of a turntable runs up to it level at its height, as far as kRunUp off it or half the line, which turns to
-	// the ground only past that, not at the edge of the pit; the model in the pit isn't its ground
+}
+
+// an end on the rim of a turntable runs up to it level at its height, as far as kRunUp off it or half the line, which turns to
+// the ground only past that, not at the edge of the pit; the model in the pit isn't its ground
+void editor_mode::nmt_line_fit::end_at_tables()
+{
+	auto &profile{mode.m_profile};
 	auto const first_chainage{profile.samples.front().chainage};
 	auto const last_chainage{profile.samples.back().chainage};
 	for (auto const atend : {false, true})
 	{
 		auto const &span{atend ? profile.route.spans.back() : profile.route.spans.front()};
 		auto const end{end_of(*span.track, span.path, atend ? span.forward : false == span.forward)};
-		auto const table{std::ranges::find_if(m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return on_rim(end, Table.centre, Table.rim); })};
-		if (table == m_nmt_state.turntables.end())
+		auto const table{std::ranges::find_if(mode.m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return on_rim(end, Table.centre, Table.rim); })};
+		if (table == mode.m_nmt_state.turntables.end())
 			continue;
 		auto const height{table->centre.y};
 		auto const level{std::min(kRunUp, 0.5 * (last_chainage - first_chainage))};
@@ -3211,10 +3763,21 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 			options.bounds.emplace_back(from + metre, height - kJoin, height + kJoin, false);
 		WriteLog(format("Editor: NMT line %s runs up to turntable %s level at %.2f m over %.1f m", Track.name().c_str(), table->table->name().c_str(), height, level), logtype::generic);
 	}
-	auto const in_pit =[&](glm::dvec3 const &Point) {
-		return std::ranges::any_of(m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return geometry::plan_distance(Point, Table.centre) < Table.rim + kPitWall; });
-	};
-	auto const length_of =[](TTrack const &Track, int const Path) { return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength(); };
+}
+
+bool editor_mode::nmt_line_fit::in_pit(glm::dvec3 const &Point) const
+{
+	return std::ranges::any_of(mode.m_nmt_state.turntables, [&](nmt_state::turntable const &Table) { return geometry::plan_distance(Point, Table.centre) < Table.rim + kPitWall; });
+}
+
+// an end of the line, or the other path of a switch of it, which leads through the tracks not fitted yet into a line fitted
+// already, as at a crossover, ties the two where it leaves the line: there the line keeps to the height of the other, on
+// along its grade over the tracks between, give or take what the plain tracks among these can climb with curves of the least
+// radius. A switch lies in its plane and climbs nothing. Where they can climb more than a little, the curves of the norms of
+// the line come first: what it can't keep to, the tracks between take over
+std::vector<editor_track::route_span> editor_mode::nmt_line_fit::exits() const
+{
+	auto const &profile{mode.m_profile};
 	std::vector<editor_track::route_span> exits;
 	exits.emplace_back(editor_track::route_span{profile.route.spans.front().track, profile.route.spans.front().path, false == profile.route.spans.front().forward});
 	exits.emplace_back(editor_track::route_span{profile.route.spans.back().track, profile.route.spans.back().path, profile.route.spans.back().forward});
@@ -3222,350 +3785,380 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		if (span.track->eType == tt_Switch && span.track->m_paths.size() >= 2)
 			for (auto const outward : {true, false})
 				exits.emplace_back(editor_track::route_span{span.track, 1 - span.path, outward});
-	// a switch entered at the far end of a path has the far end of its other path on its plane as high, when as far along it
-	auto const frog_beside = [](TTrack const &Switch, int const Path) {
-		if (Switch.m_paths.size() < 2)
-			return false;
-		auto const &entered{Switch.m_paths[Path].points};
-		auto const &other{Switch.m_paths[1 - Path].points};
-		auto const &origin{entered[segment_data::point::start]};
-		auto const &control{entered[segment_data::point::control1]};
-		auto const along{geometry::plan_of(control != glm::dvec3{} ? control : entered[segment_data::point::end] - origin)};
-		if (glm::length(along) < 1e-6)
-			return false;
-		auto const ahead = [&](glm::dvec3 const &Point) { return glm::dot(geometry::plan_of(Point - origin), glm::normalize(along)); };
-		return std::abs(ahead(entered[segment_data::point::end]) - ahead(other[segment_data::point::end])) <= 0.5;
-	};
-	for (auto const &exiting : exits)
+	return exits;
+}
+
+void editor_mode::nmt_line_fit::bind(glm::dvec3 const &exit, double const Height, double const Between, double const Bending)
+{
+	auto const &profile{mode.m_profile};
+	std::size_t nearestSample{0};
+	for (std::size_t i = 1; i < profile.samples.size(); ++i)
+		if (geometry::plan_distance(profile.samples[i].position, exit) < geometry::plan_distance(profile.samples[nearestSample].position, exit))
+			nearestSample = i;
+	auto const climbing{Bending * Between / (4.0 * profile.line.norms.radius_min)};
+	options.bounds.emplace_back(profile.samples[nearestSample].chainage, Height - kJoin - climbing, Height + kJoin + climbing, climbing >= kClimbing);
+}
+
+void editor_mode::nmt_line_fit::lead_on(walk const &step, editor_track::continuation const &onto, glm::dvec3 const &exit, std::vector<walk> &open)
+{
+	auto const &[next, grade]{onto};
+	auto const &points{next.track->m_paths[next.path].points};
+	auto const entry{points[next.forward ? segment_data::point::start : segment_data::point::end].y};
+	if (fitted(next.track))
 	{
-		auto const &exit{exiting.track->m_paths[exiting.path].points[exiting.forward ? segment_data::point::end : segment_data::point::start]};
-		auto const bind = [&](double const Height, double const Between, double const Bending) {
-			std::size_t nearestSample{0};
-			for (std::size_t i = 1; i < profile.samples.size(); ++i)
-				if (geometry::plan_distance(profile.samples[i].position, exit) < geometry::plan_distance(profile.samples[nearestSample].position, exit))
-					nearestSample = i;
-			auto const climbing{Bending * Between / (4.0 * profile.line.norms.radius_min)};
-			options.bounds.emplace_back(profile.samples[nearestSample].chainage, Height - kJoin - climbing, Height + kJoin + climbing, climbing >= kClimbing);
-		};
-		// the tracks it leads into, the nearest first, through both paths of a switch met at its start and across the frog of one
-		// met at the end of a path, onto the end of its other path
-		struct walk
-		{
-			editor_track::route_span span;
-			double between{0.0}; // m, over the tracks not fitted yet
-			double bending{0.0}; // m, of these the plain tracks
-		};
-		std::vector<walk> open{{exiting, 0.0, 0.0}};
-		std::set<std::tuple<TTrack const *, int, bool>> seen;
-		while (false == open.empty())
-		{
-			auto const nearest{std::ranges::min_element(open, [](walk const &A, walk const &B) { return A.between < B.between; })};
-			auto const step{*nearest};
-			open.erase(nearest);
-			if (step.between >= kFarthest || false == seen.insert({step.span.track, step.span.path, step.span.forward}).second)
-				continue;
-			auto onward{editor_track::continuations(step.span)};
-			std::erase_if(onward, [&](editor_track::continuation const &Next) { return on_route(Next.span.track); });
-			// met unlinked, laid apart in height: on as if linked
-			if (onward.empty())
-				if (auto const end{partner_of(step.span, step.span.forward)})
-					onward.push_back({{end->track, end->path, false == end->atend}, -rising(*end)});
-			for (auto const &[next, grade] : onward)
-			{
-				auto const &points{next.track->m_paths[next.path].points};
-				auto const entry{points[next.forward ? segment_data::point::start : segment_data::point::end].y};
-				if (fitted(next.track))
-				{
-					bind(entry - grade * step.between, step.between, step.bending);
-					continue;
-				}
-				auto const length{length_of(*next.track, next.path)};
-				open.emplace_back(walk{next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length)});
-				if (false == next.forward && next.track->eType == tt_Switch && frog_beside(*next.track, next.path))
-					open.emplace_back(walk{{next.track, 1 - next.path, true}, step.between, step.bending});
-			}
-		}
+		bind(exit, entry - grade * step.between, step.between, step.bending);
+		return;
 	}
-	// the lines fitted already close beside it on its level, as authored, are ground it never lets go of, however far they are
-	// off: side by side the tracks lie on one formation, in one plane, as near as the curves of the norms let them. The nearest
-	// on each side. Where they run so near that the timbers carry both, at a switch, a crossover, they are at one height, on
-	// any vertical curve the timbers lie on
-	double constexpr kNear{8.0}; // m between the axes
-	double constexpr kHeld{5.0}; // m, the reach of their rail tops
-	double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
-	double constexpr kTimbered{0.005}; // m
-	// the stretches of the line about a track it crosses on another level, as the model tells it further on: the rails at the height
-	// of that track are nothing to the line there, however near and however the file has them
-	double constexpr kOtherSide{2.0}; // m
-	struct other_level
+	auto const length{length_of(*next.track, next.path)};
+	open.emplace_back(walk{next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length)});
+	if (false == next.forward && next.track->eType == tt_Switch && frog_beside(*next.track, next.path))
+		open.emplace_back(walk{{next.track, 1 - next.path, true}, step.between, step.bending});
+}
+
+// the tracks it leads into, the nearest first, through both paths of a switch met at its start and across the frog of one
+// met at the end of a path, onto the end of its other path
+void editor_mode::nmt_line_fit::tie_exit(editor_track::route_span const &exiting)
+{
+	auto const &exit{exiting.track->m_paths[exiting.path].points[exiting.forward ? segment_data::point::end : segment_data::point::start]};
+	std::vector<walk> open{{exiting, 0.0, 0.0}};
+	std::set<std::tuple<TTrack const *, int, bool>> seen;
+	while (false == open.empty())
 	{
-		TTrack const *track;
-		double chainage;
-		double reach; // m along the line on both sides
-		double height;
-	};
-	std::vector<other_level> other_levels;
-	auto const on_other_level = [&](double const Chainage, double const Height) {
-		return std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return std::abs(Chainage - Other.chainage) <= Other.reach && std::abs(Height - Other.height) < kOtherSide; });
-	};
-	auto const alongside = [&](editor_track::route_sample const &Sample) {
-		std::array<std::pair<double, nmt_state::laid_point const *>, 2> sides{std::pair{kNear, nullptr}, std::pair{kNear, nullptr}};
-		auto const along{glm::normalize(Sample.direction)};
-		auto const cx{static_cast<int>(std::floor(Sample.position.x / kPlanCell))};
-		auto const cz{static_cast<int>(std::floor(Sample.position.z / kPlanCell))};
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dz = -1; dz <= 1; ++dz)
-			{
-				auto const cell{m_nmt_state.laid.find({cx + dx, cz + dz})};
-				if (cell == m_nmt_state.laid.end())
-					continue;
-				for (auto const &point : cell->second)
-				{
-					glm::dvec2 const offset{point.position.x - Sample.position.x, point.position.z - Sample.position.z};
-					auto const across{along.x * offset.y - along.y * offset.x};
-					if (std::abs(glm::dot(offset, along)) > 1.0 || std::abs(across) >= kNear || std::abs(point.was - Sample.position.y) > kSameLevel || on_other_level(Sample.chainage, point.position.y))
-						continue;
-					auto &side{sides[across > 0.0 ? 0 : 1]};
-					if (std::abs(across) < side.first)
-						side = {std::abs(across), &point};
-				}
-			}
-		return sides;
-	};
-	auto const count{profile.samples.size()};
-	std::vector<double> sampled(count);
-	std::vector<double> model(count, std::numeric_limits<double>::quiet_NaN());
-	std::vector<glm::dvec2> plan(count);
-	std::vector<double> chainages;
-	std::vector<double> ground;
-	std::vector<double> tolerances;
-	std::vector<double> reaches;
-	// where the line crosses another track at an angle, with no joint with it, the model shows the formation of the one on top and tells
-	// nothing of the other: there it's no ground of the line, the height comes from the terrain on both sides, a line low there going under
-	double constexpr kCrossedNear{2.0}; // m
-	double constexpr kCrossedSine{0.5}; // 30 degrees
-	double constexpr kCrossedReach{20.0}; // m along the line on both sides, about what the formation with its slopes takes
+		auto const nearest{std::ranges::min_element(open, [](walk const &A, walk const &B) { return A.between < B.between; })};
+		auto const step{*nearest};
+		open.erase(nearest);
+		if (step.between >= kFarthest || false == seen.insert({step.span.track, step.span.path, step.span.forward}).second)
+			continue;
+		auto onward{editor_track::continuations(step.span)};
+		std::erase_if(onward, [&](editor_track::continuation const &Next) { return on_route(Next.span.track); });
+		// met unlinked, laid apart in height: on as if linked
+		if (onward.empty())
+			if (auto const end{partner_of(step.span, step.span.forward)})
+				onward.push_back({{end->track, end->path, false == end->atend}, -rising(*end)});
+		for (auto const &onto : onward)
+			lead_on(step, onto, exit, open);
+	}
+}
+
+void editor_mode::nmt_line_fit::nearer(std::vector<laid_point> const &cell, glm::dvec3 const &Point, double &Distance, double &height)
+{
+	for (auto const &laid : cell)
+		if (auto const distance{glm::length(glm::dvec2{laid.position.x - Point.x, laid.position.z - Point.z})}; distance < Distance)
+		{
+			Distance = distance;
+			height = laid.position.y;
+		}
+}
+
+// the rail top of the lines fitted already nearest the point, how far it is
+double editor_mode::nmt_line_fit::rails_near(glm::dvec3 const &Point, double &Distance) const
+{
+	Distance = std::numeric_limits<double>::max();
+	double height{0.0};
+	auto const cx{static_cast<int>(std::floor(Point.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(Point.z / kPlanCell))};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
+		{
+			auto const cell{mode.m_nmt_state.laid.find({cx + dx, cz + dz})};
+			if (cell == mode.m_nmt_state.laid.end())
+				continue;
+			nearer(cell->second, Point, Distance, height);
+		}
+	return height;
+}
+
+bool editor_mode::nmt_line_fit::on_other_level(double const Chainage, double const Height) const
+{
+	return std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return std::abs(Chainage - Other.chainage) <= Other.reach && std::abs(Height - Other.height) < kOtherSide; });
+}
+
+void editor_mode::nmt_line_fit::beside(std::vector<laid_point> const &cell, editor_track::route_sample const &Sample, glm::dvec2 const &along, std::array<std::pair<double, laid_point const *>, 2> &sides) const
+{
+	for (auto const &point : cell)
+	{
+		glm::dvec2 const offset{point.position.x - Sample.position.x, point.position.z - Sample.position.z};
+		auto const across{along.x * offset.y - along.y * offset.x};
+		if (std::abs(glm::dot(offset, along)) > 1.0 || std::abs(across) >= kNear || std::abs(point.was - Sample.position.y) > kSameLevel || on_other_level(Sample.chainage, point.position.y))
+			continue;
+		auto &side{sides[across > 0.0 ? 0 : 1]};
+		if (std::abs(across) < side.first)
+			side = {std::abs(across), &point};
+	}
+}
+
+// the lines fitted already close beside it on its level, as authored, are ground it never lets go of, however far they are
+// off: side by side the tracks lie on one formation, in one plane, as near as the curves of the norms let them. The nearest
+// on each side. Where they run so near that the timbers carry both, at a switch, a crossover, they are at one height, on
+// any vertical curve the timbers lie on
+std::array<std::pair<double, editor_mode::nmt_state::laid_point const *>, 2> editor_mode::nmt_line_fit::alongside(editor_track::route_sample const &Sample) const
+{
+	std::array<std::pair<double, nmt_state::laid_point const *>, 2> sides{std::pair{kNear, nullptr}, std::pair{kNear, nullptr}};
+	auto const along{glm::normalize(Sample.direction)};
+	auto const cx{static_cast<int>(std::floor(Sample.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(Sample.position.z / kPlanCell))};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
+		{
+			auto const cell{mode.m_nmt_state.laid.find({cx + dx, cz + dz})};
+			if (cell == mode.m_nmt_state.laid.end())
+				continue;
+			beside(cell->second, Sample, along, sides);
+		}
+	return sides;
+}
+
+bool editor_mode::nmt_line_fit::crossed_in(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, glm::dvec2 const &along) const
+{
+	return std::ranges::any_of(cell, [&](laid_point const &Point) {
+		return false == on_route(Point.track) && glm::length(glm::dvec2{Point.position.x - sample.position.x, Point.position.z - sample.position.z}) < kCrossedNear && std::abs(along.x * glm::normalize(Point.direction).y - along.y * glm::normalize(Point.direction).x) > kCrossedSine;
+	});
+}
+
+void editor_mode::nmt_line_fit::mark_crossed(std::size_t const i, std::vector<char> &crossed) const
+{
+	auto const &profile{mode.m_profile};
+	auto const &sample{profile.samples[i]};
+	auto const along{glm::normalize(sample.direction)};
+	auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
+	for (int dx = -1; dx <= 1 && crossed[i] == 0; ++dx)
+		for (int dz = -1; dz <= 1 && crossed[i] == 0; ++dz)
+			if (auto const cell{mode.m_nmt_state.paths.find({cx + dx, cz + dz})}; cell != mode.m_nmt_state.paths.end() && crossed_in(cell->second, sample, along))
+				crossed[i] = 1;
+}
+
+// the samples of the line about the one where it crosses another track have no ground
+void editor_mode::nmt_line_fit::mark_no_ground(std::size_t const i)
+{
+	auto const &profile{mode.m_profile};
+	for (std::size_t j = 0; j < count; ++j)
+		if (std::abs(profile.samples[j].chainage - profile.samples[i].chainage) <= kCrossedReach)
+			no_ground[j] = 1;
+}
+
+// where the line crosses another track at an angle, with no joint with it, the model shows the formation of the one on top and tells
+// nothing of the other: there it's no ground of the line, the height comes from the terrain on both sides, a line low there going under
+void editor_mode::nmt_line_fit::find_crossed()
+{
 	std::vector<char> crossed(count, 0);
 	for (std::size_t i = 0; i < count; ++i)
-	{
-		auto const &sample{profile.samples[i]};
-		auto const along{glm::normalize(sample.direction)};
-		auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
-		auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
-		for (int dx = -1; dx <= 1 && crossed[i] == 0; ++dx)
-			for (int dz = -1; dz <= 1 && crossed[i] == 0; ++dz)
-				if (auto const cell{m_nmt_state.paths.find({cx + dx, cz + dz})}; cell != m_nmt_state.paths.end())
-					for (auto const &point : cell->second)
-						if (false == on_route(point.track) && glm::length(glm::dvec2{point.position.x - sample.position.x, point.position.z - sample.position.z}) < kCrossedNear && std::abs(along.x * glm::normalize(point.direction).y - along.y * glm::normalize(point.direction).x) > kCrossedSine)
-						{
-							crossed[i] = 1;
-							break;
-						}
-	}
-	std::vector<char> no_ground(count, 0);
+		mark_crossed(i, crossed);
+	no_ground.assign(count, 0);
 	for (std::size_t i = 0; i < count; ++i)
 		if (crossed[i] != 0)
-			for (std::size_t j = 0; j < count; ++j)
-				if (std::abs(profile.samples[j].chainage - profile.samples[i].chainage) <= kCrossedReach)
-					no_ground[j] = 1;
+			mark_no_ground(i);
+}
+
+void editor_mode::nmt_line_fit::sample_model()
+{
+	auto const &profile{mode.m_profile};
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		auto const &sample{profile.samples[i]};
 		auto const *track{sample.span < profile.route.spans.size() ? profile.route.spans[sample.span].track : nullptr};
 		sampled[i] = sample.chainage;
 		plan[i] = {sample.position.x, sample.position.z};
-		if (double height; no_ground[i] == 0 && track != nullptr && shapes_ground(*track) && false == in_pit(sample.position) && m_nmt.height(sample.position.x, sample.position.z, height))
-			model[i] = height + m_nmt_state.offset + track->rail_height();
+		if (double height; no_ground[i] == 0 && track != nullptr && shapes_ground(*track) && false == in_pit(sample.position) && mode.m_nmt.height(sample.position.x, sample.position.z, height))
+			model[i] = height + mode.m_nmt_state.offset + track->rail_height();
 	}
-	// a path which the line crosses on its level, as authored, makes a crossing with it: over it the two lie in one plane, the
-	// grade doesn't break nor does a vertical curve reach; the line crosses a line fitted already at its height, the rail tops
-	// of the two at one
-	double constexpr kCrossing{0.75}; // m, the nearest the samples of the two come, a metre apart
-	double constexpr kCrossed{0.035}; // the sine of the least angle the axes cross at
-	double constexpr kGauge{1.435}; // m
-	struct crossing
+}
+
+void editor_mode::nmt_line_fit::crossings_in(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, glm::dvec2 const &along, TTrack const *track, std::vector<crossing> &found) const
+{
+	for (auto const &point : cell)
 	{
-		double chainage;
-		double height;
-		double sine;
-		double distance;
-		TTrack const *track;
-		glm::dvec2 at; // where the axes meet
-		glm::dvec2 along; // the way of the line there
-	};
-	auto const crossings_of = [&](std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> const &Points) {
-		std::vector<crossing> found;
-		auto const across = [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x * B.y - A.y * B.x; };
-		for (auto const &sample : profile.samples)
+		glm::dvec2 const offset{point.position.x - sample.position.x, point.position.z - sample.position.z};
+		auto const other{glm::normalize(point.direction)};
+		auto const sine{cross_of(along, other)};
+		if (point.track == track || glm::length(offset) > kCrossing || std::abs(point.was - sample.position.y) > kSameLevel || std::abs(sine) < kCrossed)
+			continue;
+		// where the axes meet
+		auto const here{cross_of(offset, other) / sine};
+		auto const there{cross_of(offset, along) / sine};
+		found.emplace_back(crossing{sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along});
+	}
+}
+
+void editor_mode::nmt_line_fit::crossings_at(editor_track::route_sample const &sample, std::map<std::pair<int, int>, std::vector<laid_point>> const &Points, std::vector<crossing> &found) const
+{
+	auto const &profile{mode.m_profile};
+	auto const *track{profile.route.spans[sample.span].track};
+	auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
+	auto const along{glm::normalize(sample.direction)};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
 		{
-			auto const *track{profile.route.spans[sample.span].track};
-			auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
-			auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
-			auto const along{glm::normalize(sample.direction)};
-			for (int dx = -1; dx <= 1; ++dx)
-				for (int dz = -1; dz <= 1; ++dz)
-				{
-					auto const cell{Points.find({cx + dx, cz + dz})};
-					if (cell == Points.end())
-						continue;
-					for (auto const &point : cell->second)
-					{
-						glm::dvec2 const offset{point.position.x - sample.position.x, point.position.z - sample.position.z};
-						auto const other{glm::normalize(point.direction)};
-						auto const sine{across(along, other)};
-						if (point.track == track || glm::length(offset) > kCrossing || std::abs(point.was - sample.position.y) > kSameLevel || std::abs(sine) < kCrossed)
-							continue;
-						// where the axes meet
-						auto const here{across(offset, other) / sine};
-						auto const there{across(offset, along) / sine};
-						found.emplace_back(crossing{sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along});
-					}
-				}
-		}
-		// the nearest samples of each crossing tell it
-		std::ranges::sort(found, [](crossing const &A, crossing const &B) { return std::tie(A.track, A.chainage) < std::tie(B.track, B.chainage); });
-		std::vector<crossing> result;
-		for (auto const &one : found)
-			if (one.chainage < 0.0 || one.chainage > profile.route.length || on_route(one.track))
+			auto const cell{Points.find({cx + dx, cz + dz})};
+			if (cell == Points.end())
 				continue;
-			else if (result.empty() || result.back().track != one.track || one.chainage - result.back().chainage > 5.0)
-				result.push_back(one);
-			else if (one.distance < result.back().distance)
-				result.back() = one;
-		return result;
-	};
-	// the height of a crossing of a line fitted already is ground the line keeps to as closely as to the switches beside, though
-	// not past the curves of the norms: where an end fitted another way is too near, as near as they let it
-	double constexpr kCrossingHeight{0.005}; // m
-	struct crossing_hold
-	{
-		double chainage;
-		double height;
-		double tolerance;
-		double reach;
-	};
-	std::vector<crossing_hold> crossing_holds;
-	for (auto const &found : crossings_of(m_nmt_state.laid))
-	{
-		// the ground on both sides well below the track crossed, or well above it: one goes under the other, however the file has them,
-		// which often lays both at one height. It's read past the formation of the track crossed, which takes the longer stretch of the
-		// line the lower the angle: nearer the model shows that formation, or the cutting under it, and tells nothing of this line
-		double constexpr kFormation{10.0}; // m to the side of the axis of the track crossed
-		double constexpr kFormationReach{150.0}; // m along the line at most
-		auto const reach{std::clamp(kFormation / found.sine, kCrossedReach, kFormationReach)};
-		auto const terrain_towards = [&](int const Way) {
-			auto const lastIndex{static_cast<std::ptrdiff_t>(count) - 1};
-			auto const from{std::min(lastIndex, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::ranges::lower_bound(sampled, found.chainage + Way * reach))))};
-			for (auto at{from}; at >= 0 && at <= lastIndex; at += Way)
-				if (std::isfinite(model[at]))
-					return model[at];
-			return std::numeric_limits<double>::quiet_NaN();
-		};
-		auto const before{terrain_towards(-1)};
-		auto const after{terrain_towards(1)};
-		auto const sides{std::isfinite(before) && std::isfinite(after)};
-		auto const above{sides && before > found.height + kOtherSide && after > found.height + kOtherSide};
-		auto const below{sides && before < found.height - kOtherSide && after < found.height - kOtherSide};
-		if (above || below)
-			other_levels.emplace_back(found.track, found.chainage, std::max(reach, kNear / found.sine), found.height);
-		if (above)
-			continue;
-		if (below)
-		{
-			// under it far enough for a train and what carries the track above, whatever the model has of the formation of that track
-			double constexpr kUnder{6.0}; // m, rail to rail
-			double constexpr kUnderReach{30.0}; // m, the ground the line lets go of for it
-			for (std::size_t i = 0; i < count; ++i)
-				if (std::abs(sampled[i] - found.chainage) <= reach && model[i] > std::max(before, after) + kOtherSide)
-					model[i] = std::numeric_limits<double>::quiet_NaN();
-			crossing_holds.emplace_back(found.chainage, std::min(found.height - kUnder, std::max(before, after)), kRail, kUnderReach);
-			continue;
+			crossings_in(cell->second, sample, along, track, found);
 		}
-		crossing_holds.emplace_back(found.chainage, found.height, kCrossingHeight, kLevel);
-	}
-	for (std::size_t i = 0; i < count; ++i)
+}
+
+// a path which the line crosses on its level, as authored, makes a crossing with it: over it the two lie in one plane, the
+// grade doesn't break nor does a vertical curve reach; the line crosses a line fitted already at its height, the rail tops
+// of the two at one
+std::vector<editor_mode::nmt_line_fit::crossing> editor_mode::nmt_line_fit::crossings_of(std::map<std::pair<int, int>, std::vector<laid_point>> const &Points) const
+{
+	auto const &profile{mode.m_profile};
+	std::vector<crossing> found;
+	for (auto const &sample : profile.samples)
+		crossings_at(sample, Points, found);
+	// the nearest samples of each crossing tell it
+	std::ranges::sort(found, [](crossing const &A, crossing const &B) { return std::tie(A.track, A.chainage) < std::tie(B.track, B.chainage); });
+	std::vector<crossing> result;
+	for (auto const &one : found)
+		if (one.chainage < 0.0 || one.chainage > profile.route.length || on_route(one.track))
+			continue;
+		else if (result.empty() || result.back().track != one.track || one.chainage - result.back().chainage > 5.0)
+			result.push_back(one);
+		else if (one.distance < result.back().distance)
+			result.back() = one;
+	return result;
+}
+
+// the ground past the reach of the crossing on its side, the nearest there is
+double editor_mode::nmt_line_fit::terrain_towards(int const Way, double const Chainage, double const Reach) const
+{
+	auto const lastIndex{static_cast<std::ptrdiff_t>(count) - 1};
+	auto const start{std::min(lastIndex, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::ranges::lower_bound(sampled, Chainage + Way * Reach))))};
+	for (auto at{start}; at >= 0 && at <= lastIndex; at += Way)
+		if (std::isfinite(model[at]))
+			return model[at];
+	return std::numeric_limits<double>::quiet_NaN();
+}
+
+// the height of a crossing of a line fitted already is ground the line keeps to as closely as to the switches beside, though
+// not past the curves of the norms: where an end fitted another way is too near, as near as they let it
+void editor_mode::nmt_line_fit::hold_crossing(crossing const &found)
+{
+	// the ground on both sides well below the track crossed, or well above it: one goes under the other, however the file has them,
+	// which often lays both at one height. It's read past the formation of the track crossed, which takes the longer stretch of the
+	// line the lower the angle: nearer the model shows that formation, or the cutting under it, and tells nothing of this line
+	double constexpr kFormation{10.0}; // m to the side of the axis of the track crossed
+	double constexpr kFormationReach{150.0}; // m along the line at most
+	auto const reach{std::clamp(kFormation / found.sine, kCrossedReach, kFormationReach)};
+	auto const before{terrain_towards(-1, found.chainage, reach)};
+	auto const after{terrain_towards(1, found.chainage, reach)};
+	auto const sides{std::isfinite(before) && std::isfinite(after)};
+	auto const above{sides && before > found.height + kOtherSide && after > found.height + kOtherSide};
+	auto const below{sides && before < found.height - kOtherSide && after < found.height - kOtherSide};
+	if (above || below)
+		other_levels.emplace_back(found.track, found.chainage, std::max(reach, kNear / found.sine), found.height);
+	if (above)
+		return;
+	if (below)
 	{
-		auto const &sample{profile.samples[i]};
-		auto const *track{sample.span < profile.route.spans.size() ? profile.route.spans[sample.span].track : nullptr};
+		// under it far enough for a train and what carries the track above, whatever the model has of the formation of that track
+		double constexpr kUnder{6.0}; // m, rail to rail
+		double constexpr kUnderReach{30.0}; // m, the ground the line lets go of for it
+		for (std::size_t i = 0; i < count; ++i)
+			if (std::abs(sampled[i] - found.chainage) <= reach && model[i] > std::max(before, after) + kOtherSide)
+				model[i] = std::numeric_limits<double>::quiet_NaN();
+		crossing_holds.emplace_back(found.chainage, std::min(found.height - kUnder, std::max(before, after)), kRail, kUnderReach);
+		return;
+	}
+	crossing_holds.emplace_back(found.chainage, found.height, kCrossingHeight, kLevel);
+}
+
+void editor_mode::nmt_line_fit::closer_level(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, TTrack const *track, double &closest, laid_point const *&other) const
+{
+	double constexpr kOtherFarthest{25.0}; // m in height, more isn't a track it has anything to do with
+	for (auto const &point : cell)
+	{
+		auto const levels{std::abs(point.was - sample.position.y)};
+		auto const planDistance{glm::length(glm::dvec2{point.position.x - sample.position.x, point.position.z - sample.position.z})};
+		if (point.track != track && levels > kSameLevel && levels <= kOtherFarthest && planDistance < closest && false == on_other_level(sample.chainage, point.position.y))
+		{
+			closest = planDistance;
+			other = &point;
+		}
+	}
+}
+
+// a line fitted already crossing it or beside it on another level, one track going under the other, as authored: the difference
+// stays, whatever the model has there, which knows nothing of the cutting or of the bridge
+editor_mode::nmt_state::laid_point const *editor_mode::nmt_line_fit::other_level_near(editor_track::route_sample const &sample, TTrack const *track) const
+{
+	double constexpr kOtherLevel{2.5}; // m in the plan
+	auto closest{kOtherLevel};
+	nmt_state::laid_point const *other{nullptr};
+	auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
+			if (auto const cell{mode.m_nmt_state.laid.find({cx + dx, cz + dz})}; cell != mode.m_nmt_state.laid.end())
+				closer_level(cell->second, sample, track, closest, other);
+	return other;
+}
+
+// the ground of the line at a sample of it
+void editor_mode::nmt_line_fit::add_ground(std::size_t const i)
+{
+	auto const &profile{mode.m_profile};
+	auto const &sample{profile.samples[i]};
+	auto const *track{sample.span < profile.route.spans.size() ? profile.route.spans[sample.span].track : nullptr};
+	chainages.push_back(sample.chainage);
+	ground.push_back(model[i]);
+	tolerances.push_back(kModel);
+	reaches.push_back(kModel);
+	double distance;
+	auto const beside{rails_near(sample.position, distance)};
+	if (no_ground[i] == 0 && distance < kReach && (false == std::isfinite(model[i]) || std::abs(beside - model[i]) <= kLevel) && false == on_other_level(sample.chainage, beside))
+	{
 		chainages.push_back(sample.chainage);
-		ground.push_back(model[i]);
-		tolerances.push_back(kModel);
-		reaches.push_back(kModel);
-		double distance;
-		auto const beside{nearest(sample.position, distance)};
-		if (no_ground[i] == 0 && distance < kReach && (false == std::isfinite(model[i]) || std::abs(beside - model[i]) <= kLevel) && false == on_other_level(sample.chainage, beside))
-		{
-			chainages.push_back(sample.chainage);
-			ground.push_back(beside);
-			tolerances.push_back(std::max(kRail, kSpread * distance));
-			reaches.push_back(kLevel);
-		}
-		if (track != nullptr && no_ground[i] == 0)
-			for (auto const &[apart, point] : alongside(sample))
-				if (point != nullptr)
-				{
-					chainages.push_back(sample.chainage);
-					ground.push_back(point->position.y + point->rails - track->rail_height());
-					tolerances.push_back(apart < kTimbers ? kTimbered : std::max(kRail, kSpread * apart));
-					reaches.push_back(kHeld);
-				}
-		// a line fitted already crossing it or beside it on another level, one track going under the other, as authored: the difference
-		// stays, whatever the model has there, which knows nothing of the cutting or of the bridge
-		double constexpr kOtherLevel{2.5}; // m in the plan
-		double constexpr kOtherFarthest{25.0}; // m in height, more isn't a track it has anything to do with
-		double constexpr kOtherReach{30.0}; // m, the ground the line lets go of for it
-		auto closest{kOtherLevel};
-		nmt_state::laid_point const *other{nullptr};
-		auto const cx{static_cast<int>(std::floor(sample.position.x / kPlanCell))};
-		auto const cz{static_cast<int>(std::floor(sample.position.z / kPlanCell))};
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dz = -1; dz <= 1; ++dz)
-				if (auto const cell{m_nmt_state.laid.find({cx + dx, cz + dz})}; cell != m_nmt_state.laid.end())
-					for (auto const &point : cell->second)
-					{
-						auto const levels{std::abs(point.was - sample.position.y)};
-						auto const planDistance{glm::length(glm::dvec2{point.position.x - sample.position.x, point.position.z - sample.position.z})};
-						if (point.track != track && levels > kSameLevel && levels <= kOtherFarthest && planDistance < closest && false == on_other_level(sample.chainage, point.position.y))
-						{
-							closest = planDistance;
-							other = &point;
-						}
-					}
-		if (other != nullptr)
-		{
-			chainages.push_back(sample.chainage);
-			ground.push_back(other->position.y + (sample.position.y - other->was));
-			tolerances.push_back(kRail);
-			reaches.push_back(kOtherReach);
-		}
+		ground.push_back(beside);
+		tolerances.push_back(std::max(kRail, kSpread * distance));
+		reaches.push_back(kLevel);
 	}
-	if (std::none_of(ground.begin(), ground.end(), [](double const Height) { return std::isfinite(Height); }))
-	{
-		nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, middle, STR("The terrain model has no data under the line"));
-		return false;
-	}
-	// no farther than the path crossed has rails: the middle of a double slip, a few metres crossed at a low angle, keeps to
-	// itself, the switches about it have zones of their own
-	for (auto const &found : crossings_of(m_nmt_state.paths))
-	{
-		// a track going over or under isn't crossed on the rails
-		if (std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return Other.track == found.track; }))
-			continue;
-		auto const half{std::min(30.0, kGauge / found.sine + 1.5)};
-		auto firstOffset{std::numeric_limits<double>::max()};
-		auto lastOffset{std::numeric_limits<double>::lowest()};
-		for (auto const &path : found.track->m_paths)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
+	if (track != nullptr && no_ground[i] == 0)
+		for (auto const &[apart, point] : alongside(sample))
+			if (point != nullptr)
 			{
-				auto const along{glm::dot(glm::dvec2{path.points[end].x, path.points[end].z} - found.at, found.along)};
-				firstOffset = std::min(firstOffset, along);
-				lastOffset = std::max(lastOffset, along);
+				chainages.push_back(sample.chainage);
+				ground.push_back(point->position.y + point->rails - track->rail_height());
+				tolerances.push_back(apart < kTimbers ? kTimbered : std::max(kRail, kSpread * apart));
+				reaches.push_back(kHeld);
 			}
-		auto const rangeFrom{std::max(-half, firstOffset - 1.5)};
-		auto const rangeTo{std::min(half, lastOffset + 1.5)};
-		if (rangeFrom < rangeTo)
-			profile.context.switches.emplace_back(found.chainage + rangeFrom, found.chainage + rangeTo, found.track->name());
+	double constexpr kOtherReach{30.0}; // m, the ground the line lets go of for it
+	auto const *other{other_level_near(sample, track)};
+	if (other != nullptr)
+	{
+		chainages.push_back(sample.chainage);
+		ground.push_back(other->position.y + (sample.position.y - other->was));
+		tolerances.push_back(kRail);
+		reaches.push_back(kOtherReach);
 	}
+}
+
+// no farther than the path crossed has rails: the middle of a double slip, a few metres crossed at a low angle, keeps to
+// itself, the switches about it have zones of their own
+void editor_mode::nmt_line_fit::cross_level(crossing const &found) const
+{
+	auto &profile{mode.m_profile};
+	// a track going over or under isn't crossed on the rails
+	if (std::any_of(other_levels.begin(), other_levels.end(), [&](other_level const &Other) { return Other.track == found.track; }))
+		return;
+	auto const half{std::min(30.0, kGauge / found.sine + 1.5)};
+	auto firstOffset{std::numeric_limits<double>::max()};
+	auto lastOffset{std::numeric_limits<double>::lowest()};
+	for (auto const &path : found.track->m_paths)
+		for (auto const end : {segment_data::point::start, segment_data::point::end})
+		{
+			auto const along{glm::dot(glm::dvec2{path.points[end].x, path.points[end].z} - found.at, found.along)};
+			firstOffset = std::min(firstOffset, along);
+			lastOffset = std::max(lastOffset, along);
+		}
+	auto const rangeFrom{std::max(-half, firstOffset - 1.5)};
+	auto const rangeTo{std::min(half, lastOffset + 1.5)};
+	if (rangeFrom < rangeTo)
+		profile.context.switches.emplace_back(found.chainage + rangeFrom, found.chainage + rangeTo, found.track->name());
+}
+
+void editor_mode::nmt_line_fit::insert_holds()
+{
 	for (auto const &hold : crossing_holds)
 	{
 		auto const at{static_cast<std::size_t>(std::distance(chainages.begin(), std::ranges::upper_bound(chainages, hold.chainage)))};
@@ -3574,39 +4167,63 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		tolerances.insert(tolerances.begin() + at, hold.tolerance);
 		reaches.insert(reaches.begin() + at, hold.reach);
 	}
-	// the switches of the tracks beside, the ones of the crossovers above all, lie on bearers common with this track or close
-	// to it: no break of the grade on them either, so the tracks of the station stay in one plane
+}
+
+// the chainage of the line nearest the point, how far it is, up to Best
+double editor_mode::nmt_line_fit::nearest_chainage(glm::dvec3 const &point, double &best) const
+{
+	auto const &profile{mode.m_profile};
+	double chainage{0.0};
+	for (auto const &sample : profile.samples)
+		if (auto const distance{glm::length(glm::dvec2{sample.position.x - point.x, sample.position.z - point.z})}; distance < best)
+		{
+			best = distance;
+			chainage = sample.chainage;
+		}
+	return chainage;
+}
+
+// the switches of the tracks beside, the ones of the crossovers above all, lie on bearers common with this track or close
+// to it: no break of the grade on them either, so the tracks of the station stay in one plane
+void editor_mode::nmt_line_fit::switch_beside(TTrack const &other) const
+{
+	auto &profile{mode.m_profile};
 	double constexpr kShared{7.0}; // m, about the spacing of the tracks
-	for (auto *other : simulation::Paths.sequence())
+	auto const &points{other.m_paths.front().points};
+	double minAlong{std::numeric_limits<double>::max()};
+	double maxAlong{std::numeric_limits<double>::lowest()};
+	for (auto const end : {segment_data::point::start, segment_data::point::end})
+	{
+		auto const &point{points[end]};
+		double best{kShared};
+		auto const chainage{nearest_chainage(point, best)};
+		if (best < kShared)
+		{
+			minAlong = std::min(minAlong, chainage);
+			maxAlong = std::max(maxAlong, chainage);
+		}
+	}
+	if (minAlong < maxAlong)
+		profile.context.switches.emplace_back(minAlong, maxAlong, other.name());
+}
+
+void editor_mode::nmt_line_fit::find_switches() const
+{
+	auto &profile{mode.m_profile};
+	for (auto const *other : simulation::Paths.sequence())
 	{
 		if (other == nullptr || other->eType != tt_Switch || other->m_paths.empty() || false == rail(*other))
 			continue;
 		if (std::any_of(profile.route.spans.begin(), profile.route.spans.end(), [&](auto const &Span) { return Span.track == other; }))
 			continue;
-		auto const &points{other->m_paths.front().points};
-		double minAlong{std::numeric_limits<double>::max()};
-		double maxAlong{std::numeric_limits<double>::lowest()};
-		for (auto const end : {segment_data::point::start, segment_data::point::end})
-		{
-			auto const &point{points[end]};
-			double best{kShared};
-			double chainage{0.0};
-			for (auto const &sample : profile.samples)
-				if (auto const distance{glm::length(glm::dvec2{sample.position.x - point.x, sample.position.z - point.z})}; distance < best)
-				{
-					best = distance;
-					chainage = sample.chainage;
-				}
-			if (best < kShared)
-			{
-				minAlong = std::min(minAlong, chainage);
-				maxAlong = std::max(maxAlong, chainage);
-			}
-		}
-		if (minAlong < maxAlong)
-			profile.context.switches.emplace_back(minAlong, maxAlong, other->name());
+		switch_beside(*other);
 	}
 	std::ranges::sort(profile.context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
+}
+
+bool editor_mode::nmt_line_fit::fit()
+{
+	auto &profile{mode.m_profile};
 	auto settings{profile.line};
 	settings.join_start = true;
 	settings.join_end = true;
@@ -3626,26 +4243,31 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	auto line{profile::fit_ground(chainages, ground, profile.context, settings, options, tolerances, reaches)};
 	if (line.points.size() < 2)
 	{
-		nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, middle, STR("No grade line fits the terrain model under the line"));
+		mode.nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, middle, STR("No grade line fits the terrain model under the line"));
 		return false;
 	}
 	profile.line = std::move(line);
 	profile.selected = -1;
-	profile_check();
-	auto const fitted_line{profile.line};
-	auto const authored{profile.samples};
-	// where the model falls away under the line by the abutments, the line goes over on a bridge or a viaduct: its paths there
-	// are cut off and set to the bridge, the formation is laid up to it, the ground under it stays as the model has it
+	mode.profile_check();
+	return true;
+}
+
+// where the model falls away under the line by the abutments, the line goes over on a bridge or a viaduct: its paths there
+// are cut off and set to the bridge, the formation is laid up to it, the ground under it stays as the model has it
+void editor_mode::nmt_line_fit::apply()
+{
+	auto &profile{mode.m_profile};
+	fitted_line = profile.line;
+	authored = profile.samples;
 	double constexpr kBridged{1.0}; // m
 	double constexpr kAbutment{100.0}; // per mille
 	// spans a few metres apart are one bridge on its piers; what is shorter than that is a culvert under the embankment
 	double constexpr kPier{5.0}; // m
 	double constexpr kCulvert{3.0}; // m
 	double constexpr kFewest{0.03}; // m, how far a path just laid may part from the line before it's cut
-	std::vector<double> heights(count);
+	heights.resize(count);
 	for (std::size_t i = 0; i < count; ++i)
 		heights[i] = profile::elevation(fitted_line, sampled[i]);
-	std::vector<profile::departure> bridges;
 	for (auto const &stretch : Laid ? std::vector<profile::departure>{} : profile::bridged(sampled, heights, model, kBridged, kAbutment))
 		if (false == bridges.empty() && stretch.from - bridges.back().to < kPier)
 		{
@@ -3656,43 +4278,51 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 			bridges.push_back(stretch);
 	std::erase_if(bridges, [&](profile::departure const &Bridge) { return Bridge.to - Bridge.from < kCulvert; });
 	profile.fitting = true;
-	profile_apply(false, bridges, Laid ? kFewest : 0.0);
+	mode.profile_apply(false, bridges, Laid ? kFewest : 0.0);
 	profile.fitting = false;
-	auto const applied{profile.error.empty()};
+	applied = profile.error.empty();
 	// where the line parts from the model: under it a gap, a bridge or a viaduct, over it a wall or a structure above the track
-	auto const parted{profile::departures(fitted_line, sampled, model, 2.0 * kModel)};
+	parted = profile::departures(fitted_line, sampled, model, 2.0 * kModel);
+}
+
+// how much of the line lies on the model
+void editor_mode::nmt_line_fit::compare()
+{
 	if (false == parted.empty())
-		++m_nmt_state.departures;
-	std::size_t agreeing{0};
-	std::size_t modelled{0};
+		++mode.m_nmt_state.departures;
 	for (std::size_t i = 0; i < count; ++i)
 		if (std::isfinite(model[i]))
 		{
 			++modelled;
 			agreeing += std::abs(profile::elevation(fitted_line, sampled[i]) - model[i]) <= kModel ? 1 : 0;
 		}
-	// how soon past a switch or its shared timbers the grade changes, the nearest break or start of a curve of the line
-	if (applied)
-	{
-		auto const breaks{profile::breaks(profile.line)};
-		double nearestDistance{std::numeric_limits<double>::max()};
-		std::string where;
-		for (auto const &zone : profile.context.switches)
-			for (auto const at : breaks)
+}
+
+// how soon past a switch or its shared timbers the grade changes, the nearest break or start of a curve of the line
+void editor_mode::nmt_line_fit::log_break() const
+{
+	auto const &profile{mode.m_profile};
+	auto const breaks{profile::breaks(profile.line)};
+	double nearestDistance{std::numeric_limits<double>::max()};
+	std::string where;
+	for (auto const &zone : profile.context.switches)
+		for (auto const at : breaks)
+		{
+			auto const gap{at >= zone.to ? at - zone.to : at <= zone.from ? zone.from - at : -1.0};
+			if (gap >= 0.0 && gap < nearestDistance)
 			{
-				auto const gap{at >= zone.to ? at - zone.to : at <= zone.from ? zone.from - at : -1.0};
-				if (gap >= 0.0 && gap < nearestDistance)
-				{
-					nearestDistance = gap;
-					where = format("%.1f m %s %s (%.1f..%.1f), the break at %.1f", gap, at >= zone.to ? "past" : "before", zone.name.c_str(), zone.from, zone.to, at);
-				}
+				nearestDistance = gap;
+				where = format("%.1f m %s %s (%.1f..%.1f), the break at %.1f", gap, at >= zone.to ? "past" : "before", zone.name.c_str(), zone.from, zone.to, at);
 			}
-		if (false == where.empty())
-			WriteLog(format("Editor: NMT line %s .. %s: the grade changes %s", from->name().c_str(), to->name().c_str(), where.c_str()), logtype::generic);
-	}
-	// where the paths didn't take the line
-	double off{0.0};
-	std::size_t off_at{0};
+		}
+	if (false == where.empty())
+		WriteLog(format("Editor: NMT line %s .. %s: the grade changes %s", from->name().c_str(), to->name().c_str(), where.c_str()), logtype::generic);
+}
+
+// where the paths didn't take the line
+void editor_mode::nmt_line_fit::find_off()
+{
+	auto const &profile{mode.m_profile};
 	if (applied)
 		for (std::size_t i = 0; i < profile.samples.size(); ++i)
 			if (auto const departure{std::abs(profile.samples[i].position.y - profile::elevation(profile.line, profile.samples[i].chainage))}; departure > off)
@@ -3706,28 +4336,49 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		auto const *track{profile.route.spans[sample.span].track};
 		WriteLog(format("Editor: NMT line %s: the path %s (%s, %.0f m) is off the line by %.3f m at %.0f m", Track.name().c_str(), track->name().c_str(), track->eType == tt_Switch ? "switch" : "track", track->Length(), off, sample.chainage), logtype::generic);
 	}
-	if (applied)
-		for (auto const &hump : options.humps)
-			for (auto const &span : profile.route.spans)
-				if (span.from < hump.to && span.to > hump.from)
-					m_nmt_state.on_hump.insert(span.track);
+}
+
+void editor_mode::nmt_line_fit::keep_humps() const
+{
+	auto const &profile{mode.m_profile};
+	for (auto const &hump : options.humps)
+		for (auto const &span : profile.route.spans)
+			if (span.from < hump.to && span.to > hump.from)
+				mode.m_nmt_state.on_hump.insert(span.track);
+}
+
+// the line kept for the lines fitted after it
+void editor_mode::nmt_line_fit::keep_laid()
+{
+	auto const &profile{mode.m_profile};
 	if (applied)
 		for (auto const &sample : profile.samples)
 		{
 			auto const *track{sample.span < profile.route.spans.size() ? profile.route.spans[sample.span].track : nullptr};
-			m_nmt_state.laid[{static_cast<int>(std::floor(sample.position.x / kPlanCell)), static_cast<int>(std::floor(sample.position.z / kPlanCell))}].emplace_back(
+			mode.m_nmt_state.laid[{static_cast<int>(std::floor(sample.position.x / kPlanCell)), static_cast<int>(std::floor(sample.position.z / kPlanCell))}].emplace_back(
 			    sample.position, sample.direction, sample.grade, editor_track::sampled_elevation(authored, sample.chainage), track != nullptr ? static_cast<double>(track->rail_height()) : 0.0, track);
 		}
-	auto const spans{applied ? bridges : std::vector<profile::departure>{}};
+	spans = applied ? bridges : std::vector<profile::departure>{};
+}
+
+void editor_mode::nmt_line_fit::keep_bridged() const
+{
 	for (auto const &stretch : spans)
 		for (std::size_t i = 0; i < count; ++i)
 			if (sampled[i] >= stretch.from && sampled[i] <= stretch.to)
-				m_nmt_state.bridged[{static_cast<int>(std::floor(plan[i].x / kPlanCell)), static_cast<int>(std::floor(plan[i].y / kPlanCell))}].emplace_back(plan[i].x, heights[i], plan[i].y);
-	// told in the panel too: the line refused and why, the path which didn't take it, the worst place where it parts from the model
-	// other than over a bridge found
-	auto const place_at = [&](double const Chainage) {
-		return std::ranges::min_element(profile.samples, [&](auto const &A, auto const &B) { return std::abs(A.chainage - Chainage) < std::abs(B.chainage - Chainage); })->position;
-	};
+				mode.m_nmt_state.bridged[{static_cast<int>(std::floor(plan[i].x / kPlanCell)), static_cast<int>(std::floor(plan[i].y / kPlanCell))}].emplace_back(plan[i].x, heights[i], plan[i].y);
+}
+
+glm::dvec3 editor_mode::nmt_line_fit::place_at(double const Chainage) const
+{
+	return std::ranges::min_element(mode.m_profile.samples, [&](auto const &A, auto const &B) { return std::abs(A.chainage - Chainage) < std::abs(B.chainage - Chainage); })->position;
+}
+
+// told in the panel too: the line refused and why, the path which didn't take it, the worst place where it parts from the model
+// other than over a bridge found
+void editor_mode::nmt_line_fit::tell() const
+{
+	auto const &profile{mode.m_profile};
 	if (false == applied)
 	{
 		auto why{profile.error};
@@ -3737,32 +4388,39 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 				why += (why.empty() ? "" : ": ") + issue.text;
 				break;
 			}
-		nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, place_at(0.5 * profile.route.length), why);
+		mode.nmt_note(nmt_state::finding::kind::refused, from, to, profile.route.length, place_at(0.5 * profile.route.length), why);
 	}
 	else if (off > 0.05)
 	{
 		auto const &sample{profile.samples[off_at]};
-		nmt_note(nmt_state::finding::kind::off, from, to, profile.route.length, sample.position, format(STR_C("The path %s keeps off the line by %.2f m"), profile.route.spans[sample.span].track->name().c_str(), off), off);
+		mode.nmt_note(nmt_state::finding::kind::off, from, to, profile.route.length, sample.position, format(STR_C("The path %s keeps off the line by %.2f m"), profile.route.spans[sample.span].track->name().c_str(), off), off);
 	}
-	if (applied)
-	{
-		// a ditch or a culvert of a few metres under the line, a few decimetres of the model, is no news: what's long and deep is
-		double constexpr kTold{0.5}; // m
-		double constexpr kToldLength{10.0}; // m
-		profile::departure const *worst{nullptr};
-		for (auto const &stretch : parted)
-			if (std::abs(stretch.depth) >= kTold && stretch.to - stretch.from >= kToldLength &&
-			    false == std::any_of(spans.begin(), spans.end(), [&](profile::departure const &Bridge) { return stretch.depth < 0.0 && stretch.from < Bridge.to && stretch.to > Bridge.from; }) &&
-			    (worst == nullptr || std::abs(stretch.depth) > std::abs(worst->depth)))
-				worst = &stretch;
-		if (worst != nullptr)
-			nmt_note(nmt_state::finding::kind::parted, from, to, profile.route.length, place_at(0.5 * (worst->from + worst->to)),
-			         worst->depth < 0.0 ? format(STR_C("Over a dip of the model %.1f m deep along %.0f m: a bridge, a culvert or the model off"), -worst->depth, worst->to - worst->from)
-			                            : format(STR_C("Under the model by %.1f m along %.0f m: a cutting, a wall or the model off"), worst->depth, worst->to - worst->from),
-			         std::abs(worst->depth));
-	}
-	// the line in the log: how much of it lies on the model, where it parts from it, its grades, why it wasn't applied, its
-	// course in the plan
+}
+
+void editor_mode::nmt_line_fit::tell_parted() const
+{
+	auto const &profile{mode.m_profile};
+	// a ditch or a culvert of a few metres under the line, a few decimetres of the model, is no news: what's long and deep is
+	double constexpr kTold{0.5}; // m
+	double constexpr kToldLength{10.0}; // m
+	profile::departure const *worst{nullptr};
+	for (auto const &stretch : parted)
+		if (std::abs(stretch.depth) >= kTold && stretch.to - stretch.from >= kToldLength &&
+		    false == std::any_of(spans.begin(), spans.end(), [&](profile::departure const &Bridge) { return stretch.depth < 0.0 && stretch.from < Bridge.to && stretch.to > Bridge.from; }) &&
+		    (worst == nullptr || std::abs(stretch.depth) > std::abs(worst->depth)))
+			worst = &stretch;
+	if (worst != nullptr)
+		mode.nmt_note(nmt_state::finding::kind::parted, from, to, profile.route.length, place_at(0.5 * (worst->from + worst->to)),
+		         worst->depth < 0.0 ? format(STR_C("Over a dip of the model %.1f m deep along %.0f m: a bridge, a culvert or the model off"), -worst->depth, worst->to - worst->from)
+		                            : format(STR_C("Under the model by %.1f m along %.0f m: a cutting, a wall or the model off"), worst->depth, worst->to - worst->from),
+		         std::abs(worst->depth));
+}
+
+// the line in the log: how much of it lies on the model, where it parts from it, its grades, why it wasn't applied, its
+// course in the plan
+void editor_mode::nmt_line_fit::log_line() const
+{
+	auto const &profile{mode.m_profile};
 	std::string text{format("Editor: NMT line %s: %s .. %s, %.0f m, on the model within %.2f m over %.1f%%, parts from it", applied ? "applied" : "refused", from->name().c_str(), to->name().c_str(), profile.route.length, kModel,
 	                        100.0 * static_cast<double>(agreeing) / static_cast<double>(std::max<std::size_t>(1, modelled)))};
 	for (auto const &stretch : parted)
@@ -3794,7 +4452,56 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		text += format(" %.1f,%.1f", profile.samples[i].position.x, profile.samples[i].position.z);
 	text += format(" %.1f,%.1f", profile.samples.back().position.x, profile.samples.back().position.z);
 	WriteLog(text, logtype::generic);
-	return applied;
+}
+
+bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)> const &Fitted, bool const Laid)
+{
+	nmt_line_fit line{*this, Track, Fitted, Laid};
+	if (false == line.take_line())
+		return false;
+	line.take_ends();
+	// the ground of the line: the terrain model on its axis, the top of the ballast with the rails on it, and the rail tops of
+	// the lines fitted already beside it on the same level as the model here, which tell its height the more closely the
+	// nearer they are. What doesn't agree with the line, a bridge over it, the ground under a viaduct, the fit lets go of by
+	// itself
+	line.end_at_tables();
+	for (auto const &exiting : line.exits())
+		line.tie_exit(exiting);
+	line.count = m_profile.samples.size();
+	line.sampled.resize(line.count);
+	line.model.assign(line.count, std::numeric_limits<double>::quiet_NaN());
+	line.plan.resize(line.count);
+	line.find_crossed();
+	line.sample_model();
+	for (auto const &found : line.crossings_of(m_nmt_state.laid))
+		line.hold_crossing(found);
+	for (std::size_t i = 0; i < line.count; ++i)
+		line.add_ground(i);
+	if (std::ranges::none_of(line.ground, [](double const Height) { return std::isfinite(Height); }))
+	{
+		nmt_note(nmt_state::finding::kind::refused, line.from, line.to, m_profile.route.length, line.middle, STR("The terrain model has no data under the line"));
+		return false;
+	}
+	for (auto const &found : line.crossings_of(m_nmt_state.paths))
+		line.cross_level(found);
+	line.insert_holds();
+	line.find_switches();
+	if (false == line.fit())
+		return false;
+	line.apply();
+	line.compare();
+	if (line.applied)
+		line.log_break();
+	line.find_off();
+	if (line.applied)
+		line.keep_humps();
+	line.keep_laid();
+	line.keep_bridged();
+	line.tell();
+	if (line.applied)
+		line.tell_parted();
+	line.log_line();
+	return line.applied;
 }
 
 void editor_mode::nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> &Points)
@@ -3820,120 +4527,143 @@ void editor_mode::nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, 
 	}
 }
 
+namespace
+{
+
+// the way a path leaves its start
+glm::dvec2 laid_direction(segment_data const &Path)
+{
+	auto const control{geometry::plan_of(Path.points[segment_data::point::control1])};
+	auto const chord{geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
+	auto const along{glm::length(control) > 1e-6 ? control : chord};
+	return along / std::max(1e-12, glm::length(along));
+}
+
+bool path_straight(segment_data const &Path)
+{
+	if (std::abs(Path.radius) > 1e-3f)
+		return false;
+	auto const along{laid_direction(Path)};
+	return std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start]))) < 1e-3
+	    && std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::control2]))) < 1e-3;
+}
+
+struct path_circle
+{
+	glm::dvec2 centre{0.0};
+	double radius{0.0};
+	int side{0};
+	double angle{0.0};
+};
+
+std::optional<path_circle> path_arc(segment_data const &Path)
+{
+	auto const radius{std::abs(static_cast<double>(Path.radius))};
+	if (radius < 1e-3 || glm::length(geometry::plan_of(Path.points[segment_data::point::control1])) < 1e-6)
+		return std::nullopt;
+	auto const start{geometry::plan_of(Path.points[segment_data::point::start])};
+	auto const end{geometry::plan_of(Path.points[segment_data::point::end])};
+	auto const along{laid_direction(Path)};
+	auto const side{geometry::cross(along, end - start) > 0.0 ? 1 : -1};
+	path_circle result{start + glm::dvec2{-along.y, along.x} * (side * radius), radius, side, 0.0};
+	if (std::abs(glm::distance(result.centre, end) - radius) > 0.01)
+		return std::nullopt;
+	result.angle = std::abs(geometry::signed_angle(start - result.centre, end - result.centre));
+	return result;
+}
+
+bool laid_alike(TTrack const &A, TTrack const &B)
+{
+	return editor_track::velocity(A) == editor_track::velocity(B) && A.eEnvironment == B.eEnvironment && A.iCategoryFlag == B.iCategoryFlag && A.iDamageFlag == B.iDamageFlag;
+}
+
+// the two paths one after the other as one, both on one straight or one arc; none otherwise
+std::optional<segment_data> merged_path(segment_data const &first, segment_data const &second)
+{
+	auto path{first};
+	path.pieces.clear();
+	if (path_straight(first) && path_straight(second) && std::abs(geometry::cross(laid_direction(first), laid_direction(second))) < 1e-5 && glm::dot(laid_direction(first), laid_direction(second)) > 0.0)
+	{
+		path.points[segment_data::point::control1] = {};
+		path.points[segment_data::point::control2] = {};
+		path.radius = 0.f;
+	}
+	else if (auto const a{path_arc(first)}, b{path_arc(second)};
+	         a && b && a->side == b->side && std::abs(a->radius - b->radius) < 1e-3 * a->radius && glm::distance(a->centre, b->centre) < 0.01 && a->angle + b->angle <= glm::radians(90.0))
+	{
+		auto const pieces{geometry::arc_pieces(first.points[segment_data::point::start], laid_direction(first), 0.0, a->radius, a->angle + b->angle, a->side)};
+		if (pieces.size() != 1)
+			return std::nullopt;
+		path.points[segment_data::point::control1] = pieces.front().points[segment_data::point::control1];
+		path.points[segment_data::point::control2] = pieces.front().points[segment_data::point::control2];
+	}
+	else
+		return std::nullopt;
+	path.points[segment_data::point::end] = second.points[segment_data::point::end];
+	path.rolls[1] = second.rolls[1];
+	return path;
+}
+
+// the track made one with the one after it, when they can be
+bool merge_with_next(TTrack *track, std::unordered_set<TTrack const *> &Laid, editor_track::edit &edit)
+{
+	if (track == nullptr || track->m_editorremoved || false == Laid.contains(track) || track->eType != tt_Normal || track->m_paths.size() != 1)
+		return false;
+	auto *next{track->trNext};
+	if (next == nullptr || next == track || next->m_editorremoved || false == Laid.contains(next) || next->eType != tt_Normal || next->m_paths.size() != 1 || next->trPrev != track || false == laid_alike(*track, *next))
+		return false;
+	auto const &first{track->m_paths.front()};
+	auto const &second{next->m_paths.front()};
+	if (glm::distance(first.points[segment_data::point::end], second.points[segment_data::point::start]) > 1e-3)
+		return false;
+	auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()};
+	if (length > geometry::longest_path)
+		return false;
+	auto const path{merged_path(first, second)};
+	if (false == path.has_value())
+		return false;
+	edit.capture(*track);
+	editor_track::retire(*next);
+	Laid.erase(next);
+	edit.removed.push_back(next);
+	track->m_paths.front() = *path;
+	editor_track::commit({track});
+	return true;
+}
+
+} // namespace
+
 void editor_mode::nmt_merge_laid(std::unordered_set<TTrack const *> &Laid)
 {
-	auto const direction = [](segment_data const &Path) {
-		auto const control{geometry::plan_of(Path.points[segment_data::point::control1])};
-		auto const chord{geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
-		auto const along{glm::length(control) > 1e-6 ? control : chord};
-		return along / std::max(1e-12, glm::length(along));
-	};
-	auto const straight = [&](segment_data const &Path) {
-		if (std::abs(Path.radius) > 1e-3f)
-			return false;
-		auto const along{direction(Path)};
-		return std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start]))) < 1e-3
-		    && std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::control2]))) < 1e-3;
-	};
-	struct circle
-	{
-		glm::dvec2 centre{0.0};
-		double radius{0.0};
-		int side{0};
-		double angle{0.0};
-	};
-	auto const arc = [&](segment_data const &Path) -> std::optional<circle> {
-		auto const radius{std::abs(static_cast<double>(Path.radius))};
-		if (radius < 1e-3 || glm::length(geometry::plan_of(Path.points[segment_data::point::control1])) < 1e-6)
-			return std::nullopt;
-		auto const start{geometry::plan_of(Path.points[segment_data::point::start])};
-		auto const end{geometry::plan_of(Path.points[segment_data::point::end])};
-		auto const along{direction(Path)};
-		auto const side{geometry::cross(along, end - start) > 0.0 ? 1 : -1};
-		circle result{start + glm::dvec2{-along.y, along.x} * (side * radius), radius, side, 0.0};
-		if (std::abs(glm::distance(result.centre, end) - radius) > 0.01)
-			return std::nullopt;
-		result.angle = std::abs(geometry::signed_angle(start - result.centre, end - result.centre));
-		return result;
-	};
-	auto const alike = [](TTrack const &A, TTrack const &B) {
-		return editor_track::velocity(A) == editor_track::velocity(B) && A.eEnvironment == B.eEnvironment && A.iCategoryFlag == B.iCategoryFlag && A.iDamageFlag == B.iDamageFlag;
-	};
 	editor_track::edit edit;
 	for (bool merged{true}; merged;)
 	{
 		merged = false;
 		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || false == Laid.contains(track) || track->eType != tt_Normal || track->m_paths.size() != 1)
-				continue;
-			auto *next{track->trNext};
-			if (next == nullptr || next == track || next->m_editorremoved || false == Laid.contains(next) || next->eType != tt_Normal || next->m_paths.size() != 1 || next->trPrev != track || false == alike(*track, *next))
-				continue;
-			auto const &first{track->m_paths.front()};
-			auto const &second{next->m_paths.front()};
-			if (glm::distance(first.points[segment_data::point::end], second.points[segment_data::point::start]) > 1e-3)
-				continue;
-			auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()};
-			if (length > geometry::longest_path)
-				continue;
-			auto path{first};
-			path.pieces.clear();
-			if (straight(first) && straight(second) && std::abs(geometry::cross(direction(first), direction(second))) < 1e-5 && glm::dot(direction(first), direction(second)) > 0.0)
-			{
-				path.points[segment_data::point::control1] = {};
-				path.points[segment_data::point::control2] = {};
-				path.radius = 0.f;
-			}
-			else if (auto const a{arc(first)}, b{arc(second)};
-			         a && b && a->side == b->side && std::abs(a->radius - b->radius) < 1e-3 * a->radius && glm::distance(a->centre, b->centre) < 0.01 && a->angle + b->angle <= glm::radians(90.0))
-			{
-				auto const pieces{geometry::arc_pieces(first.points[segment_data::point::start], direction(first), 0.0, a->radius, a->angle + b->angle, a->side)};
-				if (pieces.size() != 1)
-					continue;
-				path.points[segment_data::point::control1] = pieces.front().points[segment_data::point::control1];
-				path.points[segment_data::point::control2] = pieces.front().points[segment_data::point::control2];
-			}
-			else
-				continue;
-			path.points[segment_data::point::end] = second.points[segment_data::point::end];
-			path.rolls[1] = second.rolls[1];
-			edit.capture(*track);
-			editor_track::retire(*next);
-			Laid.erase(next);
-			edit.removed.push_back(next);
-			track->m_paths.front() = path;
-			editor_track::commit({track});
-			merged = true;
-		}
+			if (merge_with_next(track, Laid, edit))
+				merged = true;
 	}
 	if (false == edit.removed.empty())
 		push_track_snapshot(std::move(edit.states), {}, std::move(edit.removed));
 }
 
-bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
+namespace
 {
-	auto &state{m_nmt_state};
-	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == m_nmt.placed() || From >= m_history.size())
-		return false;
-	std::unordered_set<TTrack const *> laid;
-	for (auto step{From}; step < m_history.size(); ++step)
-		for (auto const *track : m_history[step].created)
-			if (track != nullptr && false == track->m_editorremoved && rail(*track))
-				laid.insert(track);
-	auto const at_end = [&]() -> TTrack * {
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && laid.contains(track) && track->eType == tt_Normal && geometry::plan_distance(track->m_paths.front().points[segment_data::point::end], End) < 0.01)
-				return track;
-		return nullptr;
-	};
-	auto const steps{m_history.size()};
-	nmt_merge_laid(laid);
-	auto *last{at_end()};
-	if (last == nullptr)
-		return false;
-	// the tracks around stay as they are, as lines fitted already: the line keeps level with the ones beside it, the more closely
-	// the nearer they are, and crosses the ones it crosses at their height
+
+// of the tracks laid, the one ending at the place
+TTrack *track_ending_at(std::unordered_set<TTrack const *> const &laid, glm::dvec3 const &End)
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && laid.contains(track) && track->eType == tt_Normal && geometry::plan_distance(track->m_paths.front().points[segment_data::point::end], End) < 0.01)
+			return track;
+	return nullptr;
+}
+
+} // namespace
+
+// the points of the paths around the tracks laid, of the tracks which stay as they are
+std::map<std::pair<int, int>, std::vector<editor_mode::nmt_state::laid_point>> editor_mode::nmt_sample_around(std::unordered_set<TTrack const *> const &laid)
+{
 	double constexpr kAround{60.0}; // m
 	glm::dvec2 low{std::numeric_limits<double>::max()};
 	glm::dvec2 high{std::numeric_limits<double>::lowest()};
@@ -3958,6 +4688,38 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 			continue;
 		nmt_sample_paths(*track, around);
 	}
+	return around;
+}
+
+// the tracks laid since the history step From, the ones made by the fitting too
+std::unordered_set<TTrack const *> editor_mode::nmt_laid_since(std::size_t const From) const
+{
+	std::unordered_set<TTrack const *> laid;
+	for (auto step{From}; step < m_history.size(); ++step)
+		for (auto const *track : m_history[step].created)
+			if (track != nullptr && false == track->m_editorremoved)
+				laid.insert(track);
+	return laid;
+}
+
+bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
+{
+	auto &state{m_nmt_state};
+	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == m_nmt.placed() || From >= m_history.size())
+		return false;
+	std::unordered_set<TTrack const *> laid;
+	for (auto step{From}; step < m_history.size(); ++step)
+		for (auto const *track : m_history[step].created)
+			if (track != nullptr && false == track->m_editorremoved && rail(*track))
+				laid.insert(track);
+	auto const steps{m_history.size()};
+	nmt_merge_laid(laid);
+	auto *last{track_ending_at(laid, End)};
+	if (last == nullptr)
+		return false;
+	// the tracks around stay as they are, as lines fitted already: the line keeps level with the ones beside it, the more closely
+	// the nearer they are, and crosses the ones it crosses at their height
+	auto around{nmt_sample_around(laid)};
 	// the state of the tracks going onto the terrain lent to the one line, the profile tool left as it was
 	auto const profile{m_profile};
 	auto fitted_lines{std::exchange(state.laid, around)};
@@ -3978,12 +4740,8 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 		m_history[step].joined = true;
 	if (applied)
 	{
-		laid.clear();
-		for (auto step{From}; step < m_history.size(); ++step)
-			for (auto const *track : m_history[step].created)
-				if (track != nullptr && false == track->m_editorremoved)
-					laid.insert(track);
-		if (auto *track{at_end()}; track != nullptr)
+		laid = nmt_laid_since(From);
+		if (auto *track{track_ending_at(laid, End)}; track != nullptr)
 		{
 			m_node = track;
 			ui()->set_node(m_node);
@@ -3994,7 +4752,8 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 	return applied;
 }
 
-namespace
+// what the sharing of the grade lines keeps: named, not anonymous, as a struct nested in editor_mode has fields of these types
+namespace grade_sharing
 {
 
 // things joined one to another in sets, each set told by its root
@@ -4038,6 +4797,23 @@ struct grade_term
 	double value;
 	double weight;
 };
+
+// a path going out of a joint: of which track, the way and the grade it leaves the joint with
+struct leaving
+{
+	TTrack const *track;
+	glm::dvec2 way;
+	double grade; // rising out of the joint
+};
+
+} // namespace grade_sharing
+
+namespace
+{
+
+using grade_sharing::grade_term;
+using grade_sharing::joined_sets;
+using grade_sharing::leaving;
 
 // the unknowns of the least squares of the terms, by conjugate gradients on the normal equations, with the iterations it took
 std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const Unknowns, int &Iterations)
@@ -4108,14 +4884,6 @@ double rise_out(segment_data const &Path, bool const Atend)
 	return (points[segment_data::point::end].y - points[segment_data::point::start].y) * (Atend ? -1.0 : 1.0) / std::max(1e-9, length);
 }
 
-// a path going out of a joint: of which track, the way and the grade it leaves the joint with
-struct leaving
-{
-	TTrack const *track;
-	glm::dvec2 way;
-	double grade; // rising out of the joint
-};
-
 leaving leaving_of(TTrack const *Track, segment_data const &Path, bool const Atend)
 {
 	auto const &points{Path.points};
@@ -4161,71 +4929,44 @@ void on_vertical_curve(segment_data &Path, double const First, double const Last
 
 } // namespace
 
-void editor_mode::nmt_share_grades()
+// the grade lines of the tracks side by side being made one: what nmt_share_grades() works out step by step, each step a function
+struct editor_mode::nmt_grade_share
 {
-	// one grade line for the tracks side by side: over the grade lines fitted one by one, what each joint moves by is worked out for all
-	// of them at once. Tracks nearly parallel under 5.1 m apart come to one height, the moves change evenly along a line, so what was fitted stays
-	// smooth, and each joint keeps to where it was as far as these let it: a track going away from the others is on its own again.
-	// Tracks over 1 m apart in height lie on another level; a long steep one, a hump, stays as it is and tells nothing to those beside it.
-	// It's told for a whole run of tracks from switch to switch: one with nothing beside it over 15 m and a quarter of its length has a grade line of its own.
-	// The tracks and switches on common timbers lie on one surface whatever else is told of them, a plane tilting along and across as the
-	// ground goes, each such group its own; on it they come to one grade line as far as tracks side by side do. A switch lies in its plane
-	auto &state{m_nmt_state};
-	// nothing fitted now, nothing to share: what stays lies as it was
-	if (false == state.common || (false == state.stayed.empty() && state.lines == 0))
-		return;
-	double constexpr kApart{5.1}; // m between the axes
-	double constexpr kParallel{0.985}; // the cosine of the angle of tracks nearly parallel, 10 degrees: the links of a crossover are, a track crossing isn't
-	double constexpr kLevel{1.0}; // m, as the lines keep to tracks on another level
-	double constexpr kSteep{0.025};
-	double constexpr kSteepLength{15.0}; // m, shorter ones are the links of a crossover between tracks at two heights
-	double constexpr kSpacing{5.0}; // m between the places looked at on a track
-	double constexpr kMoved{0.00001}; // m, any less stays: what a joint moves by goes on all the tracks at it, a millimetre left on a short one is a grade of its own
+	static double constexpr kApart{5.1}; // m between the axes
+	static double constexpr kParallel{0.985}; // the cosine of the angle of tracks nearly parallel, 10 degrees: the links of a crossover are, a track crossing isn't
+	static double constexpr kLevel{1.0}; // m, as the lines keep to tracks on another level
+	static double constexpr kSteep{0.025};
+	static double constexpr kSteepLength{15.0}; // m, shorter ones are the links of a crossover between tracks at two heights
+	static double constexpr kSpacing{5.0}; // m between the places looked at on a track
+	static double constexpr kMoved{0.00001}; // m, any less stays: what a joint moves by goes on all the tracks at it, a millimetre left on a short one is a grade of its own
 	// how closely each is kept to, the weights being one over the square
-	double constexpr kKeep{0.5}; // m, a joint to where it was
-	double constexpr kBeside{0.01}; // m, tracks side by side
-	double constexpr kEven{0.0005}; // the change of grade the moves make at a joint
-	double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
-	double constexpr kOnTimbers{0.001}; // m, how closely tracks on common timbers keep to the surface of their group
-	double constexpr kPlane{0.005}; // m, how closely the second path of a switch keeps to the plane of the first
-	double constexpr kAway{15.0}; // m of a run with no track beside it, as much as its ends at the switches may part from the others
-	double constexpr kBroken{0.015}; // a grade breaking more than this at a joint is to go, a smaller one is the vertical curve fitted
+	static double constexpr kKeep{0.5}; // m, a joint to where it was
+	static double constexpr kBeside{0.01}; // m, tracks side by side
+	static double constexpr kEven{0.0005}; // the change of grade the moves make at a joint
+	static double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
+	static double constexpr kOnTimbers{0.001}; // m, how closely tracks on common timbers keep to the surface of their group
+	static double constexpr kPlane{0.005}; // m, how closely the second path of a switch keeps to the plane of the first
+	static double constexpr kAway{15.0}; // m of a run with no track beside it, as much as its ends at the switches may part from the others
+	static double constexpr kBroken{0.015}; // a grade breaking more than this at a joint is to go, a smaller one is the vertical curve fitted
+	// a dead end holds firmer: nothing past it, the even moves would carry the tilt of the station on along the run as on a lever, the
+	// end of a line at the edge of the scenery going up by metres
+	static double constexpr kDeadEnd{0.05}; // m
+	static double constexpr kHandApart{40.0}; // m between the axes
+	// of a plain track only the stretch under the timbers counts: a long one with switches at both ends doesn't make one group of them
+	static double constexpr kStretch{40.0}; // m
+	static double constexpr kSurfaceScale{100.0}; // m, of the tilts worked out, for numbers of a size with the others
+	static double constexpr kTilted{0.005}; // how far the mean grade at the ends of a path may be from its grade from end to end
+	static double constexpr kTiltedShortest{5.0}; // m, a shorter one tells little by the grades at its ends
+	static double constexpr kBare{0.002}; // the change of grade which needs a vertical curve
+	static double constexpr kCrest{2000.0}; // m, the sharpest convex curve a switch may lie on
+
 	using key = std::pair<int, int>;
-	auto const key_of = [](glm::dvec3 const &Point) { return key{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))}; };
-	std::vector<TTrack *> tracks;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && rail(*track) && track->eType != tt_Table)
-			tracks.push_back(track);
-	auto const steep = [&](TTrack const &Track) {
-		if (state.on_hump.contains(&Track))
-			return true;
-		return std::ranges::any_of(Track.m_paths, [&](segment_data const &Path) {
-			auto const &start{Path.points[segment_data::point::start]};
-			auto const &end{Path.points[segment_data::point::end]};
-			auto const length{geometry::plan_distance(start, end)};
-			return length >= kSteepLength && std::abs(end.y - start.y) > kSteep * length;
-		});
-	};
 	struct link
 	{
 		int to;
 		double length;
 		glm::dvec2 out;
 		double rise; // the grade rising out of the joint along the path, by its control there
-	};
-	std::map<key, int> indices;
-	std::vector<std::vector<link>> links;
-	std::vector<char> fixed;
-	std::vector<double> heights;
-	auto const index_of = [&](glm::dvec3 const &Point) {
-		auto const [found, added]{indices.try_emplace(key_of(Point), static_cast<int>(links.size()))};
-		if (added)
-		{
-			links.emplace_back();
-			fixed.push_back(0);
-			heights.push_back(Point.y);
-		}
-		return found->second;
 	};
 	struct place
 	{
@@ -4239,288 +4980,507 @@ void editor_mode::nmt_share_grades()
 		std::size_t index{0};
 		double length{0.0}; // m of the track it stands for, half a step at an end: a joint is shared by the tracks meeting at it
 	};
+	// the places in squares of a size, the ones around a place looked through for what's beside it
+	using cells = std::map<key, std::vector<place const *>>;
+	using stretch = std::tuple<TTrack const *, int, int>;
+	struct surface_sum
+	{
+		double count{0.0};
+		glm::dvec3 sum{0.0};
+	};
+	// the grade the end of a path of a switch is to rise out of the joint with, two switches meeting sharing the difference, and how much
+	// the grade breaks there now
+	struct onward
+	{
+		double grade;
+		double broken;
+	};
+
+	editor_mode &mode;
+	nmt_state &state;
+	std::vector<TTrack *> tracks{};
+	std::map<key, int> indices;
+	std::vector<std::vector<link>> links;
+	std::vector<char> fixed;
+	std::vector<double> heights;
 	std::vector<place> all;
 	std::vector<place> timber_all; // of all the tracks, the ones held apart too
 	std::unordered_set<int> hump_nodes;
 	std::unordered_set<int> stayed_nodes;
-	for (auto const *track : tracks)
-	{
-		auto const held{steep(*track)};
-		for (auto const &path : track->m_paths)
-		{
-			auto const &start{path.points[segment_data::point::start]};
-			auto const &end{path.points[segment_data::point::end]};
-			auto const a{index_of(start)};
-			auto const b{index_of(end)};
-			auto const chord{geometry::plan_of(end - start)};
-			auto const length{glm::length(chord)};
-			if (a == b || length < 1e-3)
-				continue;
-			links[a].emplace_back(b, length, chord / length, rise_out(path, false));
-			links[b].emplace_back(a, length, -chord / length, rise_out(path, true));
-			// the joints of a switch keep its heights: a track ending there meets it
-			if (track->eType == tt_Switch)
-			{
-				heights[a] = start.y;
-				heights[b] = end.y;
-			}
-			if (held)
-				fixed[a] = fixed[b] = 1;
-			if (state.on_hump.contains(track))
-				hump_nodes.insert({a, b});
-			// what stays where it is holds its ends whatever comes up to them; nothing else moves it
-			if (state.stayed.contains(track))
-			{
-				heights[a] = start.y;
-				heights[b] = end.y;
-				fixed[b] = 1;
-				fixed[a] = fixed[b];
-				stayed_nodes.insert({a, b});
-			}
-			geometry::bezier const curve{path};
-			// no farther apart than the spacing: a track beside is looked for within 0.6 of it along, sparser places leave it unseen
-			auto const count{std::max(1, static_cast<int>(std::ceil(length / kSpacing)))};
-			for (int i = 0; i <= count; ++i)
-			{
-				auto const share{static_cast<double>(i) / count};
-				auto const tangent{geometry::plan_of(curve.first(share))};
-				place const here{curve.point(share), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : chord / length, share, a, b, track, static_cast<int>(&path - track->m_paths.data()), timber_all.size(), length / count * (i == 0 || i == count ? 0.5 : 1.0)};
-				timber_all.push_back(here);
-				if (held)
-					continue;
-				all.push_back(here);
-			}
-		}
-	}
-	// the places in squares of a size, the ones around a place looked through for what's beside it
-	using cells = std::map<key, std::vector<place const *>>;
-	auto const cell_at = [](glm::dvec3 const &Point, double const Size) { return key{static_cast<int>(std::floor(Point.x / Size)), static_cast<int>(std::floor(Point.z / Size))}; };
-	auto const cells_of = [&](std::vector<place> const &Places, double const Size, auto const &Taken) {
-		cells result;
-		for (auto const &here : Places)
-			if (Taken(here))
-				result[cell_at(here.position, Size)].push_back(&here);
-		return result;
-	};
-	auto const around = [&](cells const &Cells, glm::dvec3 const &Point, double const Size, auto const &Each) {
-		auto const cell{cell_at(Point, Size)};
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dz = -1; dz <= 1; ++dz)
-				if (auto const found{Cells.find({cell.first + dx, cell.second + dz})}; found != Cells.end())
-					for (auto const *other : found->second)
-						Each(*other);
-	};
-	auto const every = [](place const &) { return true; };
-	auto const places{cells_of(all, kApart, every)};
-	auto const timber_places{cells_of(timber_all, kApart, every)};
+	cells places{};
+	cells timber_places{};
 	std::vector<grade_term> terms;
-	auto const nodes{static_cast<int>(links.size())};
-	// a dead end holds firmer: nothing past it, the even moves would carry the tilt of the station on along the run as on a lever, the
-	// end of a line at the edge of the scenery going up by metres
-	double constexpr kDeadEnd{0.05}; // m
+	int nodes{0};
+	joined_sets<TTrack const *> runs;
+	std::unordered_map<TTrack const *, int> held_lines;
+	std::unordered_set<TTrack const *> apart;
+	std::unordered_set<TTrack const *> off;
+	std::size_t pairs{0};
+	// the tracks on one grade line together, as they're tied side by side and along the runs
+	joined_sets<TTrack const *> tied;
+	// of a group tied, the grade line one of it was put on by hand: two groups of two such lines don't tie
+	std::unordered_map<TTrack const *, int> tied_held{};
+	std::size_t hand_pairs{0};
+	std::size_t on_timbers{0};
+	joined_sets<stretch, std::map<stretch, stretch>> timbered;
+	std::vector<char> on_surface{};
+	std::map<stretch, int> surfaces;
+	std::vector<surface_sum> sums;
+	std::unordered_set<TTrack const *> timbered_tracks;
+	int unknowns{0};
+	int iterations{0};
+	std::vector<double> moves{};
+	editor_track::edit edit;
+	std::vector<TTrack *> moved;
+	double largest{0.0};
+	TTrack const *largest_at{nullptr};
+	std::size_t straightened{0};
+	std::vector<std::vector<leaving>> leaving_at{};
+	std::size_t curved{0};
+
+	static key key_of(glm::dvec3 const &Point);
+	bool steep(TTrack const &Track) const;
+	int index_of(glm::dvec3 const &Point);
+	void take_tracks();
+	void add_places(TTrack const *track, segment_data const &path, int const a, int const b, bool const is_steep);
+	void add_path(TTrack const *track, segment_data const &path, bool const is_steep);
+	static key cell_at(glm::dvec3 const &Point, double const Size);
+	template <typename Accept>
+	static cells cells_of(std::vector<place> const &Places, double const Size, Accept const &Taken);
+	template <typename Visit>
+	static void visit(std::vector<place const *> const &Places, Visit const &Each);
+	template <typename Visit>
+	static void around(cells const &Cells, glm::dvec3 const &Point, double const Size, Visit const &Each);
+	void make_places();
+	void keep_joints();
+	void even_joint(int const i);
+	void find_runs();
+	void find_held();
+	template <typename Accept>
+	static std::array<std::pair<double, place const *>, 2> nearest_of(place const &Here, cells const &Cells, double const Reach, Accept const &Taken);
+	std::array<std::pair<double, place const *>, 2> nearest_sides(place const &Here) const;
+	void side_by_side(place const &Here, place const &Other);
+	void add_lonely(place const &here, std::size_t &lonely, std::string &where) const;
+	std::size_t lonely_places(TTrack const *run, std::string &where) const;
+	void explain_track(char const *Stage, TTrack const *track) const;
+	void explain(char const *Stage) const;
+	void find_apart();
+	bool taken_off(TTrack const &Track) const;
+	void find_off();
+	int held_of(TTrack const *Root) const;
+	bool tie(TTrack const *A, TTrack const *B);
+	void tie_held();
+	void tie_place(place const &here);
+	void tie_held_place(place const &here, cells const &held_places);
+	void tie_by_hand();
+	static stretch stretch_of(place const &Here);
+	void find_timbers();
+	void sum_surfaces();
+	void keep_on_surface(int const node);
+	void lay_on_surfaces();
+	void keep_switch(TTrack const *track);
+	int line_of_run(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const;
+	int line_of(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const;
+	void number_lines();
+	void list_ends(TTrack const *other, std::string &joints) const;
+	void log_moved(TTrack const *track) const;
+	double move_of(glm::dvec3 const &Point) const;
+	static bool tilted(segment_data const &Part);
+	void settle(TTrack const *track, segment_data &Part);
+	void move_track(TTrack *track);
+	void find_leaving();
+	std::optional<onward> going_on(TTrack const *Track, segment_data const &Path, bool const Atend) const;
+	static void curve_path(segment_data &path, std::optional<onward> const &before, std::optional<onward> const &after, std::optional<double> &blades);
+	void curve_switch(TTrack *track);
+	void commit_moves();
+};
+
+editor_mode::nmt_grade_share::key editor_mode::nmt_grade_share::key_of(glm::dvec3 const &Point)
+{
+	return key{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))};
+}
+
+bool editor_mode::nmt_grade_share::steep(TTrack const &Track) const
+{
+	if (state.on_hump.contains(&Track))
+		return true;
+	return std::ranges::any_of(Track.m_paths, [&](segment_data const &Path) {
+		auto const &start{Path.points[segment_data::point::start]};
+		auto const &end{Path.points[segment_data::point::end]};
+		auto const length{geometry::plan_distance(start, end)};
+		return length >= kSteepLength && std::abs(end.y - start.y) > kSteep * length;
+	});
+}
+
+int editor_mode::nmt_grade_share::index_of(glm::dvec3 const &Point)
+{
+	auto const [found, added]{indices.try_emplace(key_of(Point), static_cast<int>(links.size()))};
+	if (added)
+	{
+		links.emplace_back();
+		fixed.push_back(0);
+		heights.push_back(Point.y);
+	}
+	return found->second;
+}
+
+void editor_mode::nmt_grade_share::take_tracks()
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && rail(*track) && track->eType != tt_Table)
+			tracks.push_back(track);
+}
+
+// the places looked at along a path between the joints a and b
+void editor_mode::nmt_grade_share::add_places(TTrack const *track, segment_data const &path, int const a, int const b, bool const is_steep)
+{
+	auto const &start{path.points[segment_data::point::start]};
+	auto const &end{path.points[segment_data::point::end]};
+	auto const chord{geometry::plan_of(end - start)};
+	auto const length{glm::length(chord)};
+	geometry::bezier const curve{path};
+	// no farther apart than the spacing: a track beside is looked for within 0.6 of it along, sparser places leave it unseen
+	auto const count{std::max(1, static_cast<int>(std::ceil(length / kSpacing)))};
+	for (int i = 0; i <= count; ++i)
+	{
+		auto const share{static_cast<double>(i) / count};
+		auto const tangent{geometry::plan_of(curve.first(share))};
+		place const here{curve.point(share), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : chord / length, share, a, b, track, static_cast<int>(&path - track->m_paths.data()), timber_all.size(), length / count * (i == 0 || i == count ? 0.5 : 1.0)};
+		timber_all.push_back(here);
+		if (is_steep)
+			continue;
+		all.push_back(here);
+	}
+}
+
+void editor_mode::nmt_grade_share::add_path(TTrack const *track, segment_data const &path, bool const is_steep)
+{
+	auto const &start{path.points[segment_data::point::start]};
+	auto const &end{path.points[segment_data::point::end]};
+	auto const a{index_of(start)};
+	auto const b{index_of(end)};
+	auto const chord{geometry::plan_of(end - start)};
+	auto const length{glm::length(chord)};
+	if (a == b || length < 1e-3)
+		return;
+	links[a].emplace_back(b, length, chord / length, rise_out(path, false));
+	links[b].emplace_back(a, length, -chord / length, rise_out(path, true));
+	// the joints of a switch keep its heights: a track ending there meets it
+	if (track->eType == tt_Switch)
+	{
+		heights[a] = start.y;
+		heights[b] = end.y;
+	}
+	if (is_steep)
+		fixed[a] = fixed[b] = 1;
+	if (state.on_hump.contains(track))
+		hump_nodes.insert({a, b});
+	// what stays where it is holds its ends whatever comes up to them; nothing else moves it
+	if (state.stayed.contains(track))
+	{
+		heights[a] = start.y;
+		heights[b] = end.y;
+		fixed[b] = 1;
+		fixed[a] = fixed[b];
+		stayed_nodes.insert({a, b});
+	}
+	add_places(track, path, a, b, is_steep);
+}
+
+editor_mode::nmt_grade_share::key editor_mode::nmt_grade_share::cell_at(glm::dvec3 const &Point, double const Size)
+{
+	return key{static_cast<int>(std::floor(Point.x / Size)), static_cast<int>(std::floor(Point.z / Size))};
+}
+
+template <typename Accept>
+editor_mode::nmt_grade_share::cells editor_mode::nmt_grade_share::cells_of(std::vector<place> const &Places, double const Size, Accept const &Taken)
+{
+	cells result;
+	for (auto const &here : Places)
+		if (Taken(here))
+			result[cell_at(here.position, Size)].push_back(&here);
+	return result;
+}
+
+template <typename Visit>
+void editor_mode::nmt_grade_share::visit(std::vector<place const *> const &Places, Visit const &Each)
+{
+	for (auto const *other : Places)
+		Each(*other);
+}
+
+template <typename Visit>
+void editor_mode::nmt_grade_share::around(cells const &Cells, glm::dvec3 const &Point, double const Size, Visit const &Each)
+{
+	auto const cell{cell_at(Point, Size)};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
+			if (auto const found{Cells.find({cell.first + dx, cell.second + dz})}; found != Cells.end())
+				visit(found->second, Each);
+}
+
+void editor_mode::nmt_grade_share::make_places()
+{
+	auto const every = [](place const &) { return true; };
+	places = cells_of(all, kApart, every);
+	timber_places = cells_of(timber_all, kApart, every);
+}
+
+void editor_mode::nmt_grade_share::keep_joints()
+{
+	nodes = static_cast<int>(links.size());
 	for (int i = 0; i < nodes; ++i)
 		terms.emplace_back(grade_term{{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, fixed[i] != 0 ? 1e8 : links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)});
-	for (int i = 0; i < nodes; ++i)
-		for (std::size_t a = 0; a < links[i].size(); ++a)
-			for (std::size_t b = a + 1; b < links[i].size(); ++b)
-				if (glm::dot(links[i][a].out, links[i][b].out) < -0.7)
-				{
-					auto const in{1.0 / links[i][a].length};
-					auto const on{1.0 / links[i][b].length};
-					// the grade the joint breaks by, of the paths at it, not of their chords: the chords of a curve on few paths break where
-					// the paths don't, and taking that out would break them
-					auto const change{links[i][b].rise + links[i][a].rise};
-					// by the true lengths, an even move breaks no grade on a short track either; what a track under 0.5 m has of it goes by height, the numbers staying of a size
-					auto const scale{std::min(1.0, std::min(links[i][a].length, links[i][b].length) / 0.5)};
-					terms.emplace_back(grade_term{{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
-				}
-	// the runs from switch to switch: plain tracks meeting at a joint nothing else meets at
+}
+
+void editor_mode::nmt_grade_share::even_joint(int const i)
+{
+	for (std::size_t a = 0; a < links[i].size(); ++a)
+		for (std::size_t b = a + 1; b < links[i].size(); ++b)
+			if (glm::dot(links[i][a].out, links[i][b].out) < -0.7)
+			{
+				auto const in{1.0 / links[i][a].length};
+				auto const on{1.0 / links[i][b].length};
+				// the grade the joint breaks by, of the paths at it, not of their chords: the chords of a curve on few paths break where
+				// the paths don't, and taking that out would break them
+				auto const change{links[i][b].rise + links[i][a].rise};
+				// by the true lengths, an even move breaks no grade on a short track either; what a track under 0.5 m has of it goes by height, the numbers staying of a size
+				auto const scale{std::min(1.0, std::min(links[i][a].length, links[i][b].length) / 0.5)};
+				terms.emplace_back(grade_term{{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
+			}
+}
+
+// the runs from switch to switch: plain tracks meeting at a joint nothing else meets at
+void editor_mode::nmt_grade_share::find_runs()
+{
 	std::vector<std::vector<TTrack const *>> at_node(nodes);
 	for (auto const *track : tracks)
 		for (auto const &path : track->m_paths)
 			for (auto const end : {segment_data::point::start, segment_data::point::end})
 				at_node[indices.at(key_of(path.points[end]))].push_back(track);
-	joined_sets<TTrack const *> runs;
 	for (auto const &meeting : at_node)
 		if (meeting.size() == 2 && meeting[0] != meeting[1] && meeting[0]->eType == tt_Normal && meeting[1]->eType == tt_Normal)
 			runs.join(meeting[0], meeting[1]);
-	// who was put on a grade line by hand stays on it, with the others put on it wherever they lie, never on another one so put
-	grade_lines_load();
-	std::unordered_map<TTrack const *, int> held;
+}
+
+// who was put on a grade line by hand stays on it, with the others put on it wherever they lie, never on another one so put
+void editor_mode::nmt_grade_share::find_held()
+{
+	mode.grade_lines_load();
 	for (auto const *track : tracks)
 	{
 		auto const key{grade_line_key(*track)};
 		if (auto const found{state.grade_lines.find(key)}; found != state.grade_lines.end() && found->second >= 0 && state.grade_lines_hand.contains(key))
-			held[track] = found->second;
+			held_lines[track] = found->second;
 	}
-	// the nearest place of another track on each side of one, of those taken, under the reach from it: nearly parallel to it, on its
-	// level and across the track, not past its end - the next piece of a line isn't beside it
-	auto const nearest_of = [&](place const &Here, cells const &Cells, double const Reach, auto const &Taken) {
-		std::array<std::pair<double, place const *>, 2> sides{std::pair{Reach, nullptr}, std::pair{Reach, nullptr}};
-		around(Cells, Here.position, Reach, [&Here, &Taken, &sides](place const &Other) {
-			if (Other.track == Here.track || Other.first == Here.first || Other.first == Here.second || Other.second == Here.first || Other.second == Here.second || false == Taken(Other))
-				return;
-			glm::dvec2 const offset{Other.position.x - Here.position.x, Other.position.z - Here.position.z};
-			if (std::abs(glm::dot(offset, Here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - Here.position.y) > kLevel || std::abs(glm::dot(Here.along, Other.along)) < kParallel)
-				return;
-			auto const across{Here.along.x * offset.y - Here.along.y * offset.x};
-			auto &side{sides[across > 0.0 ? 0 : 1]};
-			if (std::abs(across) < side.first)
-				side = {std::abs(across), &Other};
-		});
-		return sides;
-	};
-	std::unordered_set<TTrack const *> apart;
-	// the nearest track on each side, of the ones not held apart
-	auto const nearest_sides = [&](place const &Here) {
-		return nearest_of(Here, places, kApart, [&](place const &Other) { return false == apart.contains(runs.root(Other.track)) || held.contains(Other.track); });
-	};
-	// two places side by side at one height: the joints of each move as the places lie between them
-	auto const side_by_side = [&](place const &Here, place const &Other) {
-		terms.emplace_back(grade_term{{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
-	};
-	// the run of a track named by a selftest: how long, the places of it with nothing beside, whether it went on its own and on which line
-	auto const explain = [&](char const *Stage) {
-		for (auto const *track : tracks)
-		{
-			if (std::string::npos == state.explain.find(" " + track->name() + " "))
-				continue;
-			auto const *run{runs.root(track)};
-			std::size_t members{0};
-			auto length{0.0};
-			for (auto const *other : tracks)
-				if (runs.root(other) == run)
-				{
-					++members;
-					for (auto const &path : other->m_paths)
-						length += geometry::plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
-				}
-			std::size_t lonely{0};
-			std::string where;
-			for (auto const &here : all)
-				if (runs.root(here.track) == run && here.track->eType == tt_Normal)
-					if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
-					{
-						++lonely;
-						if (lonely <= 40)
-							where += format(" %s(%.0f,%.0f,%.2f)", here.track->name().c_str(), here.position.x, here.position.z, here.position.y);
-					}
-			auto const found{state.grade_lines.find(grade_line_key(*track))};
-			WriteLog(format("Editor: NMT share, %s: %s in a run of %zu tracks over %.0f m from %s, apart %d, line %d, %zu places with nothing beside:%s", Stage, track->name().c_str(), members, length,
-			                run->name().c_str(), apart.contains(run) ? 1 : 0, found != state.grade_lines.end() ? found->second : -100, lonely, where.c_str()),
-			         logtype::generic);
-		}
-	};
+}
+
+// the nearest place of another track on each side of one, of those taken, under the reach from it: nearly parallel to it, on its
+// level and across the track, not past its end - the next piece of a line isn't beside it
+template <typename Accept>
+std::array<std::pair<double, editor_mode::nmt_grade_share::place const *>, 2> editor_mode::nmt_grade_share::nearest_of(place const &Here, cells const &Cells, double const Reach, Accept const &Taken)
+{
+	std::array<std::pair<double, place const *>, 2> sides{std::pair{Reach, nullptr}, std::pair{Reach, nullptr}};
+	around(Cells, Here.position, Reach, [&Here, &Taken, &sides](place const &Other) {
+		if (Other.track == Here.track || Other.first == Here.first || Other.first == Here.second || Other.second == Here.first || Other.second == Here.second || false == Taken(Other))
+			return;
+		glm::dvec2 const offset{Other.position.x - Here.position.x, Other.position.z - Here.position.z};
+		if (std::abs(glm::dot(offset, Here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - Here.position.y) > kLevel || std::abs(glm::dot(Here.along, Other.along)) < kParallel)
+			return;
+		auto const across{Here.along.x * offset.y - Here.along.y * offset.x};
+		auto &side{sides[across > 0.0 ? 0 : 1]};
+		if (std::abs(across) < side.first)
+			side = {std::abs(across), &Other};
+	});
+	return sides;
+}
+
+// the nearest track on each side, of the ones not held apart
+std::array<std::pair<double, editor_mode::nmt_grade_share::place const *>, 2> editor_mode::nmt_grade_share::nearest_sides(place const &Here) const
+{
+	return nearest_of(Here, places, kApart, [this](place const &Other) { return false == apart.contains(runs.root(Other.track)) || held_lines.contains(Other.track); });
+}
+
+// two places side by side at one height: the joints of each move as the places lie between them
+void editor_mode::nmt_grade_share::side_by_side(place const &Here, place const &Other)
+{
+	terms.emplace_back(grade_term{{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
+}
+
+// the place when nothing lies beside it, the first forty told
+void editor_mode::nmt_grade_share::add_lonely(place const &here, std::size_t &lonely, std::string &where) const
+{
+	if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
 	{
-		// a run beside the others nearly all along stays with them: the switches at its ends often lie a few tens of metres off theirs
-		double constexpr kAwayShare{0.25};
-		std::unordered_map<TTrack const *, double> alone;
-		std::unordered_map<TTrack const *, double> whole;
-		for (auto const &here : all)
-			if (here.track->eType == tt_Normal)
-			{
-				whole[runs.root(here.track)] += here.length;
-				if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
-					alone[runs.root(here.track)] += here.length;
-			}
-		explain("alone");
-		for (auto const &[run, length] : alone)
-			if (length > kAway && length > kAwayShare * whole[run])
-				apart.insert(run);
+		++lonely;
+		if (lonely <= 40)
+			where += format(" %s(%.0f,%.0f,%.2f)", here.track->name().c_str(), here.position.x, here.position.z, here.position.y);
 	}
-	// who was taken off a grade line by hand stays off them
-	auto const taken_off = [&](TTrack const &Track) {
-		auto const found{state.grade_lines.find(grade_line_key(Track))};
-		return found != state.grade_lines.end() && (found->second == nmt_state::grade_line_off || found->second <= nmt_state::grade_line_off_number);
-	};
-	std::unordered_set<TTrack const *> off;
+}
+
+// the places of the run with nothing beside
+std::size_t editor_mode::nmt_grade_share::lonely_places(TTrack const *run, std::string &where) const
+{
+	std::size_t lonely{0};
+	for (auto const &here : all)
+		if (runs.root(here.track) == run && here.track->eType == tt_Normal)
+			add_lonely(here, lonely, where);
+	return lonely;
+}
+
+// the run of a track named by a selftest: how long, the places of it with nothing beside, whether it went on its own and on which line
+void editor_mode::nmt_grade_share::explain_track(char const *Stage, TTrack const *track) const
+{
+	if (std::string::npos == state.explain.find(" " + track->name() + " "))
+		return;
+	auto const *run{runs.root(track)};
+	std::size_t members{0};
+	auto length{0.0};
+	for (auto const *other : tracks)
+		if (runs.root(other) == run)
+		{
+			++members;
+			for (auto const &path : other->m_paths)
+				length += geometry::plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
+		}
+	std::string where;
+	auto const lonely{lonely_places(run, where)};
+	auto const found{state.grade_lines.find(grade_line_key(*track))};
+	WriteLog(format("Editor: NMT share, %s: %s in a run of %zu tracks over %.0f m from %s, apart %d, line %d, %zu places with nothing beside:%s", Stage, track->name().c_str(), members, length,
+	                run->name().c_str(), apart.contains(run) ? 1 : 0, found != state.grade_lines.end() ? found->second : -100, lonely, where.c_str()),
+	         logtype::generic);
+}
+
+void editor_mode::nmt_grade_share::explain(char const *Stage) const
+{
+	for (auto const *track : tracks)
+		explain_track(Stage, track);
+}
+
+void editor_mode::nmt_grade_share::find_apart()
+{
+	// a run beside the others nearly all along stays with them: the switches at its ends often lie a few tens of metres off theirs
+	double constexpr kAwayShare{0.25};
+	std::unordered_map<TTrack const *, double> alone;
+	std::unordered_map<TTrack const *, double> whole;
+	for (auto const &here : all)
+		if (here.track->eType == tt_Normal)
+		{
+			whole[runs.root(here.track)] += here.length;
+			if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
+				alone[runs.root(here.track)] += here.length;
+		}
+	explain("alone");
+	for (auto const &[run, length] : alone)
+		if (length > kAway && length > kAwayShare * whole[run])
+			apart.insert(run);
+}
+
+// who was taken off a grade line by hand stays off them
+bool editor_mode::nmt_grade_share::taken_off(TTrack const &Track) const
+{
+	auto const found{state.grade_lines.find(grade_line_key(Track))};
+	return found != state.grade_lines.end() && (found->second == nmt_state::grade_line_off || found->second <= nmt_state::grade_line_off_number);
+}
+
+void editor_mode::nmt_grade_share::find_off()
+{
 	for (auto const *track : tracks)
 		if (taken_off(*track))
 		{
 			off.insert(track);
 			apart.insert(runs.root(track));
 		}
-	std::size_t pairs{0};
-	// the tracks on one grade line together, as they're tied side by side and along the runs
-	joined_sets<TTrack const *> tied;
-	// of a group tied, the grade line one of it was put on by hand: two groups of two such lines don't tie
-	std::unordered_map<TTrack const *, int> tied_held(held.begin(), held.end());
-	auto const held_of = [&](TTrack const *Root) {
-		auto const found{tied_held.find(Root)};
-		return found != tied_held.end() ? found->second : -1;
-	};
-	auto const tie = [&](TTrack const *A, TTrack const *B) {
-		auto const *a{tied.root(A)};
-		auto const *b{tied.root(B)};
-		if (a == b)
-			return true;
-		auto const of_a{held_of(a)};
-		auto const of_b{held_of(b)};
-		if (of_a >= 0 && of_b >= 0 && of_a != of_b)
-			return false;
-		tied.join_roots(a, b);
-		if (of_b < 0 && of_a >= 0)
-			tied_held[b] = of_a;
+}
+
+int editor_mode::nmt_grade_share::held_of(TTrack const *Root) const
+{
+	auto const found{tied_held.find(Root)};
+	return found != tied_held.end() ? found->second : -1;
+}
+
+bool editor_mode::nmt_grade_share::tie(TTrack const *A, TTrack const *B)
+{
+	auto const *a{tied.root(A)};
+	auto const *b{tied.root(B)};
+	if (a == b)
 		return true;
-	};
+	auto const of_a{held_of(a)};
+	auto const of_b{held_of(b)};
+	if (of_a >= 0 && of_b >= 0 && of_a != of_b)
+		return false;
+	tied.join_roots(a, b);
+	if (of_b < 0 && of_a >= 0)
+		tied_held[b] = of_a;
+	return true;
+}
+
+void editor_mode::nmt_grade_share::tie_held()
+{
+	tied_held.insert(held_lines.begin(), held_lines.end());
+	std::unordered_map<int, TTrack const *> first;
+	for (auto const &[track, line] : held_lines)
+		if (auto const [found, added]{first.try_emplace(line, track)}; false == added)
+			tie(track, found->second);
+}
+
+void editor_mode::nmt_grade_share::tie_place(place const &here)
+{
+	auto const inapart{apart.contains(runs.root(here.track))};
+	if (inapart && false == held_lines.contains(here.track))
+		return;
+	for (auto const &[distance, other] : nearest_sides(here))
+		if (other != nullptr)
+		{
+			if (false == tie(here.track, other->track))
+				continue;
+			++pairs;
+			if (false == inapart)
+				tie(here.track, runs.root(here.track));
+			side_by_side(here, *other);
+		}
+}
+
+void editor_mode::nmt_grade_share::tie_held_place(place const &here, cells const &held_places)
+{
+	auto const line{held_lines.at(here.track)};
+	for (auto const &[distance, other] : nearest_of(here, held_places, kHandApart, [this, line](place const &Other) { return held_lines.at(Other.track) == line; }))
 	{
-		std::unordered_map<int, TTrack const *> first;
-		for (auto const &[track, line] : held)
-			if (auto const [found, added]{first.try_emplace(line, track)}; false == added)
-				tie(track, found->second);
-	}
-	for (auto const &here : all)
-	{
-		auto const inapart{apart.contains(runs.root(here.track))};
-		if (inapart && false == held.contains(here.track))
+		// the ones side by side are tied already
+		if (other == nullptr || distance < kApart)
 			continue;
-		for (auto const &[distance, other] : nearest_sides(here))
-			if (other != nullptr)
-			{
-				if (false == tie(here.track, other->track))
-					continue;
-				++pairs;
-				if (false == inapart)
-					tie(here.track, runs.root(here.track));
-				side_by_side(here, *other);
-			}
+		++hand_pairs;
+		side_by_side(here, *other);
 	}
-	// the tracks put on one line by hand further apart than the ones side by side, across a platform say, go up and down together too:
-	// each place of them with the nearest place of another track of that line on each side
-	double constexpr kHandApart{40.0}; // m between the axes
-	std::size_t hand_pairs{0};
-	if (false == held.empty())
+}
+
+// the tracks put on one line by hand further apart than the ones side by side, across a platform say, go up and down together too:
+// each place of them with the nearest place of another track of that line on each side
+void editor_mode::nmt_grade_share::tie_by_hand()
+{
+	if (false == held_lines.empty())
 	{
-		auto const held_places{cells_of(all, kHandApart, [&held](place const &Here) { return held.contains(Here.track); })};
+		auto const held_places{cells_of(all, kHandApart, [this](place const &Here) { return held_lines.contains(Here.track); })};
 		for (auto const &[cell, those] : held_places)
 			for (auto const *here : those)
-			{
-				auto const line{held.at(here->track)};
-				for (auto const &[distance, other] : nearest_of(*here, held_places, kHandApart, [&](place const &Other) { return held.at(Other.track) == line; }))
-				{
-					// the ones side by side are tied already
-					if (other == nullptr || distance < kApart)
-						continue;
-					++hand_pairs;
-					side_by_side(*here, *other);
-				}
-			}
+				tie_held_place(*here, held_places);
 	}
-	// the groups on common timbers: tracks and switches tied by the places under a sleeper's length apart, each group on a plane of its
-	// own, whose three numbers are worked out with the moves
-	std::size_t on_timbers{0};
-	// of a plain track only the stretch under the timbers counts: a long one with switches at both ends doesn't make one group of them
-	double constexpr kStretch{40.0}; // m
-	using stretch = std::tuple<TTrack const *, int, int>;
-	auto const stretch_of = [&](place const &Here) {
-		auto const &points{Here.track->m_paths[Here.path].points};
-		auto const along{Here.share * geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
-		return stretch{Here.track, Here.track->eType == tt_Switch ? 0 : Here.path, Here.track->eType == tt_Switch ? 0 : static_cast<int>(along / kStretch)};
-	};
-	joined_sets<stretch, std::map<stretch, stretch>> timbered;
-	std::vector<char> on_surface(timber_all.size(), 0);
+}
+
+editor_mode::nmt_grade_share::stretch editor_mode::nmt_grade_share::stretch_of(place const &Here)
+{
+	auto const &points{Here.track->m_paths[Here.path].points};
+	auto const along{Here.share * geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
+	return stretch{Here.track, Here.track->eType == tt_Switch ? 0 : Here.path, Here.track->eType == tt_Switch ? 0 : static_cast<int>(along / kStretch)};
+}
+
+// the groups on common timbers: tracks and switches tied by the places under a sleeper's length apart, each group on a plane of its
+// own, whose three numbers are worked out with the moves
+void editor_mode::nmt_grade_share::find_timbers()
+{
+	on_surface.assign(timber_all.size(), 0);
 	for (auto const &here : timber_all)
-		around(timber_places, here.position, kApart, [&here, &on_timbers, &on_surface, &timbered, &stretch_of](place const &Other) {
+		around(timber_places, here.position, kApart, [&here, this](place const &Other) {
 			if (Other.track <= here.track || (here.track->eType != tt_Switch && Other.track->eType != tt_Switch))
 				return;
 			glm::dvec2 const offset{Other.position.x - here.position.x, Other.position.z - here.position.z};
@@ -4531,14 +5491,11 @@ void editor_mode::nmt_share_grades()
 			on_surface[here.index] = on_surface[Other.index];
 			timbered.join(stretch_of(here), stretch_of(Other));
 		});
+}
+
+void editor_mode::nmt_grade_share::sum_surfaces()
+{
 	state.surface_places.clear();
-	std::map<stretch, int> surfaces;
-	struct surface_sum
-	{
-		double count{0.0};
-		glm::dvec3 sum{0.0};
-	};
-	std::vector<surface_sum> sums;
 	for (auto const &here : timber_all)
 		if (on_surface[here.index] != 0)
 		{
@@ -4548,16 +5505,24 @@ void editor_mode::nmt_share_grades()
 			sums[found->second].count += 1.0;
 			sums[found->second].sum += here.position;
 		}
-	double constexpr kSurfaceScale{100.0}; // m, of the tilts worked out, for numbers of a size with the others
-	std::unordered_set<TTrack const *> timbered_tracks;
+}
+
+// the joint of a track on common timbers
+void editor_mode::nmt_grade_share::keep_on_surface(int const node)
+{
+	// a steep track holds its heights, but not against the timbers it shares; a hump gives way to them as little as they let it
+	double constexpr kHumpKeep{0.05}; // m
+	if (false == stayed_nodes.contains(node))
+		terms[node].weight = 1.0 / (hump_nodes.contains(node) ? kHumpKeep * kHumpKeep : kKeep * kKeep);
+}
+
+void editor_mode::nmt_grade_share::lay_on_surfaces()
+{
 	for (auto const &here : timber_all)
 		if (on_surface[here.index] != 0)
 		{
-			// a steep track holds its heights, but not against the timbers it shares; a hump gives way to them as little as they let it
-			double constexpr kHumpKeep{0.05}; // m
 			for (auto const node : {here.first, here.second})
-				if (false == stayed_nodes.contains(node))
-					terms[node].weight = 1.0 / (hump_nodes.contains(node) ? kHumpKeep * kHumpKeep : kKeep * kKeep);
+				keep_on_surface(node);
 			timbered_tracks.insert(here.track);
 			auto const surface{surfaces.at(timbered.root(stretch_of(here)))};
 			auto const middle{sums[surface].sum / sums[surface].count};
@@ -4568,245 +5533,482 @@ void editor_mode::nmt_share_grades()
 	for (std::size_t surface = 0; surface < sums.size(); ++surface)
 		for (int k = 0; k < 3; ++k)
 			terms.emplace_back(grade_term{{nodes + 3 * static_cast<int>(surface) + k, -1, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0, 0.0}, 0.0, 1.0});
-	auto const unknowns{nodes + 3 * static_cast<int>(sums.size())};
-	// the end of the second path of a switch on the plane of the first
-	for (auto const *track : tracks)
+	unknowns = nodes + 3 * static_cast<int>(sums.size());
+}
+
+// the end of the second path of a switch on the plane of the first
+void editor_mode::nmt_grade_share::keep_switch(TTrack const *track)
+{
+	if (track->eType != tt_Switch || track->m_paths.size() < 2)
+		return;
+	auto const &main{track->m_paths[0].points};
+	auto const &branch{track->m_paths[1].points};
+	auto const start{indices.at(key_of(main[segment_data::point::start]))};
+	auto const finish{indices.at(key_of(main[segment_data::point::end]))};
+	auto const tip{indices.at(key_of(branch[segment_data::point::end]))};
+	auto const chord{geometry::plan_of(main[segment_data::point::end] - main[segment_data::point::start])};
+	auto const square{glm::dot(chord, chord)};
+	if (start == tip || finish == tip || start != indices.at(key_of(branch[segment_data::point::start])) || square < 1e-6)
+		return;
+	auto const share{glm::dot(geometry::plan_of(branch[segment_data::point::end] - main[segment_data::point::start]), chord) / square};
+	auto const heightError{heights[tip] - (heights[start] + share * (heights[finish] - heights[start]))};
+	terms.emplace_back(grade_term{{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -heightError, 1.0 / (kPlane * kPlane)});
+}
+
+// the number of the grade line the run of the track lies on, a new one when none of it has one yet
+int editor_mode::nmt_grade_share::line_of_run(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const
+{
+	auto line{nmt_state::grade_line_own};
+	// by the run: a track of it with nothing beside itself lies on the line the rest of the run does
+	auto const root{tied.root(runs.root(track))};
+	if (auto const by_hand{held_of(root)}; by_hand >= 0)
+		line = by_hand;
+	else if (sizes.contains(root))
 	{
-		if (track->eType != tt_Switch || track->m_paths.size() < 2)
-			continue;
-		auto const &main{track->m_paths[0].points};
-		auto const &branch{track->m_paths[1].points};
-		auto const start{indices.at(key_of(main[segment_data::point::start]))};
-		auto const finish{indices.at(key_of(main[segment_data::point::end]))};
-		auto const tip{indices.at(key_of(branch[segment_data::point::end]))};
-		auto const chord{geometry::plan_of(main[segment_data::point::end] - main[segment_data::point::start])};
-		auto const square{glm::dot(chord, chord)};
-		if (start == tip || finish == tip || start != indices.at(key_of(branch[segment_data::point::start])) || square < 1e-6)
-			continue;
-		auto const share{glm::dot(geometry::plan_of(branch[segment_data::point::end] - main[segment_data::point::start]), chord) / square};
-		auto const heightError{heights[tip] - (heights[start] + share * (heights[finish] - heights[start]))};
-		terms.emplace_back(grade_term{{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -heightError, 1.0 / (kPlane * kPlane)});
+		auto const [number, added]{numbers.try_emplace(root, 0)};
+		if (added)
+		{
+			while (kept.contains(next))
+				++next;
+			number->second = next++;
+		}
+		line = number->second;
 	}
-	// who lies on which, for the map of them: a number of each grade line shared, those on their own and the ones held apart
+	return line;
+}
+
+// the number of the grade line the track lies on, or what keeps it on its own
+int editor_mode::nmt_grade_share::line_of(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const
+{
+	auto line{nmt_state::grade_line_own};
+	if (off.contains(track))
+		line = nmt_state::grade_line_off;
+	else if (auto const found{held_lines.find(track)}; found != held_lines.end())
+		line = found->second;
+	else if (steep(*track))
+		line = nmt_state::grade_line_steep;
+	else if (false == apart.contains(runs.root(track)))
+		line = line_of_run(track, sizes, numbers, kept, next);
+	return line;
+}
+
+// who lies on which, for the map of them: a number of each grade line shared, those on their own and the ones held apart
+void editor_mode::nmt_grade_share::number_lines()
+{
 	state.grade_lines.clear();
-	{
-		std::unordered_map<TTrack const *, int> numbers;
-		std::unordered_map<TTrack const *, std::size_t> sizes;
-		for (auto const &here : all)
-			if (false == apart.contains(runs.root(here.track)) && tied.joined(here.track))
-				++sizes[tied.root(here.track)];
-		// the lines put by hand keep their numbers, the others worked out get ones besides them
-		std::set<int> kept;
-		for (auto const &[track, line] : held)
-			kept.insert(line);
-		int next{0};
-		for (auto const *track : tracks)
-		{
-			auto line{nmt_state::grade_line_own};
-			if (off.contains(track))
-				line = nmt_state::grade_line_off;
-			else if (auto const found{held.find(track)}; found != held.end())
-				line = found->second;
-			else if (steep(*track))
-				line = nmt_state::grade_line_steep;
-			else if (false == apart.contains(runs.root(track)))
-			{
-				// by the run: a track of it with nothing beside itself lies on the line the rest of the run does
-				auto const root{tied.root(runs.root(track))};
-				if (auto const by_hand{held_of(root)}; by_hand >= 0)
-					line = by_hand;
-				else if (sizes.contains(root))
-				{
-					auto const [number, added]{numbers.try_emplace(root, 0)};
-					if (added)
-					{
-						while (kept.contains(next))
-							++next;
-						number->second = next++;
-					}
-					line = number->second;
-				}
-			}
-			state.grade_lines[grade_line_key(*track)] = line;
-		}
-		WriteLog(format("Editor: NMT - %zu grade lines shared, %zu of them put by hand, their tracks further apart tied at %zu places", numbers.size() + kept.size(), kept.size(), hand_pairs), logtype::generic);
-		explain("lines");
-		++state.grade_lines_changes;
-		grade_lines_store();
-	}
-	// the least squares of all of it
-	int iterations{0};
-	auto const moves{grade_moves(terms, unknowns, iterations)};
-	// the joints of the runs of the tracks named by a selftest: the height before and the move, held or not
+	std::unordered_map<TTrack const *, int> numbers;
+	std::unordered_map<TTrack const *, std::size_t> sizes;
+	for (auto const &here : all)
+		if (false == apart.contains(runs.root(here.track)) && tied.joined(here.track))
+			++sizes[tied.root(here.track)];
+	// the lines put by hand keep their numbers, the others worked out get ones besides them
+	std::set<int> kept;
+	for (auto const &[track, line] : held_lines)
+		kept.insert(line);
+	int next{0};
 	for (auto const *track : tracks)
-		if (std::string::npos != state.explain.find(" " + track->name() + " "))
-		{
-			std::string joints;
-			for (auto const *other : tracks)
-				if (runs.root(other) == runs.root(track))
-					for (auto const &path : other->m_paths)
-					{
-						auto const at{indices.at(key_of(path.points[segment_data::point::end]))};
-						joints += format(" %s %.2f%+.2f%s", other->name().c_str(), heights[at], moves[at], fixed[at] != 0 ? " held" : "");
-					}
-			WriteLog(format("Editor: NMT share, moved: %s, the ends of the run:%s", track->name().c_str(), joints.c_str()), logtype::generic);
-		}
-	// what the end moves by, with what it's off the others at its joint, the switch there first
-	auto const move_of = [&](glm::dvec3 const &Point) {
-		auto const at{indices.at(key_of(Point))};
-		auto const heightDelta{heights[at] - Point.y};
-		return moves[at] + (std::abs(heightDelta) <= 1.0 ? heightDelta : 0.0);
-	};
-	editor_track::edit edit;
-	std::vector<TTrack *> moved;
-	auto largest{0.0};
-	TTrack const *largest_at{nullptr};
-	double constexpr kTilted{0.005}; // how far the mean grade at the ends of a path may be from its grade from end to end
-	double constexpr kTiltedShortest{5.0}; // m, a shorter one tells little by the grades at its ends
-	std::size_t straightened{0};
-	for (auto *track : tracks)
+		state.grade_lines[grade_line_key(*track)] = line_of(track, sizes, numbers, kept, next);
+	WriteLog(format("Editor: NMT - %zu grade lines shared, %zu of them put by hand, their tracks further apart tied at %zu places", numbers.size() + kept.size(), kept.size(), hand_pairs), logtype::generic);
+	explain("lines");
+	++state.grade_lines_changes;
+	mode.grade_lines_store();
+}
+
+// the ends of the track with the heights before and the moves
+void editor_mode::nmt_grade_share::list_ends(TTrack const *other, std::string &joints) const
+{
+	for (auto const &path : other->m_paths)
 	{
-		if (state.stayed.contains(track))
-			continue;
-		auto changed{false};
-		for (auto const &path : track->m_paths)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
-			{
-				if (std::abs(move_of(path.points[end])) > largest)
-				{
-					largest = std::abs(move_of(path.points[end]));
-					largest_at = track;
-				}
-				changed = changed || std::abs(move_of(path.points[end])) >= kMoved;
-			}
-		if (false == changed)
-			continue;
-		edit.capture(*track);
-		moved.push_back(track);
-		// a switch on common timbers lies straight between its ends, no vertical curve taking it off their surface; the other paths where
-		// the grades at their ends, which average to the grade from end to end on a vertical curve, are far from it: the ends were brought
-		// to the tracks adjoining with the grades left as they were, and the path waves between them
-		auto const settle = [&track, &timbered_tracks, &straightened](segment_data &Part) {
-			auto &points{Part.points};
-			if (points[segment_data::point::control1] == glm::dvec3{} && points[segment_data::point::control2] == glm::dvec3{})
-				return;
-			auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
-			auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
-			auto const tilted = [&] {
-				auto const length{glm::length(span)};
-				auto const before{glm::length(geometry::plan_of(points[segment_data::point::control1]))};
-				auto const after{glm::length(geometry::plan_of(points[segment_data::point::control2]))};
-				if (length < kTiltedShortest || before < 1e-3 || after < 1e-3)
-					return false;
-				return std::abs((points[segment_data::point::control1].y / before - points[segment_data::point::control2].y / after) * 0.5 - rise / length) > kTilted;
-			};
-			if (track->eType == tt_Switch ? timbered_tracks.contains(track) : tilted())
-			{
-				auto const grade{rise / std::max(1e-9, glm::dot(span, span))};
-				points[segment_data::point::control1].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control1]), span);
-				points[segment_data::point::control2].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control2]), span);
-				straightened += track->eType == tt_Switch ? 0 : 1;
-			}
-		};
-		for (auto &path : track->m_paths)
-			move_path_heights(path, move_of(path.points[segment_data::point::start]), move_of(path.points[segment_data::point::end]), settle);
+		auto const at{indices.at(key_of(path.points[segment_data::point::end]))};
+		joints += format(" %s %.2f%+.2f%s", other->name().c_str(), heights[at], moves[at], fixed[at] != 0 ? " held" : "");
 	}
-	// a switch lies straight, but a change of grade that needs a curve isn't left bare at its joints: it goes on a vertical curve over the
-	// whole of the switch, the ends of the paths taking the grades of the tracks going on from them and staying where they are
-	double constexpr kBare{0.002}; // the change of grade which needs a vertical curve
-	double constexpr kCrest{2000.0}; // m, the sharpest convex curve a switch may lie on
-	std::vector<std::vector<leaving>> leaving_at(nodes);
+}
+
+// the joints of the runs of the tracks named by a selftest: the height before and the move, held or not
+void editor_mode::nmt_grade_share::log_moved(TTrack const *track) const
+{
+	if (std::string::npos != state.explain.find(" " + track->name() + " "))
+	{
+		std::string joints;
+		for (auto const *other : tracks)
+			if (runs.root(other) == runs.root(track))
+				list_ends(other, joints);
+		WriteLog(format("Editor: NMT share, moved: %s, the ends of the run:%s", track->name().c_str(), joints.c_str()), logtype::generic);
+	}
+}
+
+// what the end moves by, with what it's off the others at its joint, the switch there first
+double editor_mode::nmt_grade_share::move_of(glm::dvec3 const &Point) const
+{
+	auto const at{indices.at(key_of(Point))};
+	auto const heightDelta{heights[at] - Point.y};
+	return moves[at] + (std::abs(heightDelta) <= 1.0 ? heightDelta : 0.0);
+}
+
+bool editor_mode::nmt_grade_share::tilted(segment_data const &Part)
+{
+	auto const &points{Part.points};
+	auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
+	auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
+	auto const length{glm::length(span)};
+	auto const before{glm::length(geometry::plan_of(points[segment_data::point::control1]))};
+	auto const after{glm::length(geometry::plan_of(points[segment_data::point::control2]))};
+	if (length < kTiltedShortest || before < 1e-3 || after < 1e-3)
+		return false;
+	return std::abs((points[segment_data::point::control1].y / before - points[segment_data::point::control2].y / after) * 0.5 - rise / length) > kTilted;
+}
+
+// a switch on common timbers lies straight between its ends, no vertical curve taking it off their surface; the other paths where
+// the grades at their ends, which average to the grade from end to end on a vertical curve, are far from it: the ends were brought
+// to the tracks adjoining with the grades left as they were, and the path waves between them
+void editor_mode::nmt_grade_share::settle(TTrack const *track, segment_data &Part)
+{
+	auto &points{Part.points};
+	if (points[segment_data::point::control1] == glm::dvec3{} && points[segment_data::point::control2] == glm::dvec3{})
+		return;
+	auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
+	auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
+	if (track->eType == tt_Switch ? timbered_tracks.contains(track) : tilted(Part))
+	{
+		auto const grade{rise / std::max(1e-9, glm::dot(span, span))};
+		points[segment_data::point::control1].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control1]), span);
+		points[segment_data::point::control2].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control2]), span);
+		straightened += track->eType == tt_Switch ? 0 : 1;
+	}
+}
+
+void editor_mode::nmt_grade_share::move_track(TTrack *track)
+{
+	if (state.stayed.contains(track))
+		return;
+	auto changed{false};
+	for (auto const &path : track->m_paths)
+		for (auto const end : {segment_data::point::start, segment_data::point::end})
+		{
+			if (std::abs(move_of(path.points[end])) > largest)
+			{
+				largest = std::abs(move_of(path.points[end]));
+				largest_at = track;
+			}
+			changed = changed || std::abs(move_of(path.points[end])) >= kMoved;
+		}
+	if (false == changed)
+		return;
+	edit.capture(*track);
+	moved.push_back(track);
+	for (auto &path : track->m_paths)
+		move_path_heights(path, move_of(path.points[segment_data::point::start]), move_of(path.points[segment_data::point::end]), [this, track](segment_data &Part) { settle(track, Part); });
+}
+
+void editor_mode::nmt_grade_share::find_leaving()
+{
+	leaving_at.resize(nodes);
 	for (auto const *track : tracks)
 		for (auto const &path : track->m_paths)
 		{
 			leaving_at[indices.at(key_of(path.points[segment_data::point::start]))].push_back(leaving_of(track, path, false));
 			leaving_at[indices.at(key_of(path.points[segment_data::point::end]))].push_back(leaving_of(track, path, true));
 		}
-	// the grade the end of a path of a switch is to rise out of the joint with, two switches meeting sharing the difference, and how much
-	// the grade breaks there now
-	struct onward
+}
+
+std::optional<editor_mode::nmt_grade_share::onward> editor_mode::nmt_grade_share::going_on(TTrack const *Track, segment_data const &Path, bool const Atend) const
+{
+	auto const own{leaving_of(Track, Path, Atend)};
+	leaving const *best{nullptr};
+	for (auto const &other : leaving_at[indices.at(key_of(Path.points[Atend ? segment_data::point::end : segment_data::point::start]))])
+		if (other.track != Track && glm::dot(own.way, other.way) < -0.9 && (best == nullptr || glm::dot(own.way, other.way) < glm::dot(own.way, best->way)))
+			best = &other;
+	if (best == nullptr)
+		return std::nullopt;
+	return onward{best->track->eType == tt_Switch && false == state.stayed.contains(best->track) ? (own.grade - best->grade) * 0.5 : -best->grade, std::abs(own.grade + best->grade)};
+}
+
+// a path of a switch on a vertical curve, Blades: the grade the paths leave the blades with, once the first path tells it
+void editor_mode::nmt_grade_share::curve_path(segment_data &path, std::optional<onward> const &before, std::optional<onward> const &after, std::optional<double> &blades)
+{
+	auto const length{glm::length(geometry::plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]))};
+	if (length < 1e-3)
+		return;
+	auto const chord{(path.points[segment_data::point::end].y - path.points[segment_data::point::start].y) / length};
+	// the grades along the path; an end with no track going on from it makes the curve even
+	auto first{chord};
+	if (before)
+		first = before->grade;
+	else if (after)
+		first = 2.0 * chord + after->grade;
+	auto last{chord};
+	if (after)
+		last = -after->grade;
+	else if (before)
+		last = 2.0 * chord - before->grade;
+	auto const least_bare = [&chord](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
+	if (blades)
 	{
-		double grade;
-		double broken;
-	};
-	auto const going_on = [&](TTrack const *Track, segment_data const &Path, bool const Atend) -> std::optional<onward> {
-		auto const own{leaving_of(Track, Path, Atend)};
-		leaving const *best{nullptr};
-		for (auto const &other : leaving_at[indices.at(key_of(Path.points[Atend ? segment_data::point::end : segment_data::point::start]))])
-			if (other.track != Track && glm::dot(own.way, other.way) < -0.9 && (best == nullptr || glm::dot(own.way, other.way) < glm::dot(own.way, best->way)))
-				best = &other;
-		if (best == nullptr)
-			return std::nullopt;
-		return onward{best->track->eType == tt_Switch && false == state.stayed.contains(best->track) ? (own.grade - best->grade) * 0.5 : -best->grade, std::abs(own.grade + best->grade)};
-	};
-	std::size_t curved{0};
-	for (auto *track : tracks)
-	{
-		if (track->eType != tt_Switch || state.stayed.contains(track) || track->m_paths.empty())
-			continue;
-		auto const before{going_on(track, track->m_paths.front(), false)};
-		auto bare{before && before->broken > kBare};
-		std::vector<std::optional<onward>> after;
-		for (auto const &path : track->m_paths)
-		{
-			after.push_back(going_on(track, path, true));
-			bare = bare || (after.back() && after.back()->broken > kBare);
-		}
-		if (false == bare)
-			continue;
-		edit.capture(*track);
-		if (std::find(moved.begin(), moved.end(), track) == moved.end())
-			moved.push_back(track);
-		++curved;
-		std::optional<double> blades; // the paths leave the blades with one grade, the first path tells it
-		for (std::size_t i = 0; i < track->m_paths.size(); ++i)
-		{
-			auto &path{track->m_paths[i]};
-			auto const length{glm::length(geometry::plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]))};
-			if (length < 1e-3)
-				continue;
-			auto const chord{(path.points[segment_data::point::end].y - path.points[segment_data::point::start].y) / length};
-			// the grades along the path; an end with no track going on from it makes the curve even
-			auto first{before ? before->grade : after[i] ? 2.0 * chord + after[i]->grade : chord};
-			auto last{after[i] ? -after[i]->grade : before ? 2.0 * chord - before->grade : chord};
-			auto const least_bare = [&](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
-			if (blades)
-			{
-				// from the grade at the blades one bend reaches only so far by the far end
-				first = *blades;
-				auto const a{-2.0 * (first - chord)};
-				auto const b{-0.5 * (first - chord)};
-				auto const bent{chord + std::clamp(last - chord, std::min(a, b), std::max(a, b))};
-				last = std::abs(bent - last) <= kBare ? bent : least_bare(last);
-			}
-			else
-			{
-				auto const bend_first{(6.0 * chord - 4.0 * first - 2.0 * last) / length};
-				auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length};
-				// the ends can't be met by one bend: only what a curve is needed for is taken off them, the rest stays at the joints
-				if (bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
-				{
-					first = least_bare(first);
-					last = least_bare(last);
-				}
-				blades = first;
-			}
-			on_vertical_curve(path, first, last);
-		}
+		// from the grade at the blades one bend reaches only so far by the far end
+		first = *blades;
+		auto const a{-2.0 * (first - chord)};
+		auto const b{-0.5 * (first - chord)};
+		auto const bent{chord + std::clamp(last - chord, std::min(a, b), std::max(a, b))};
+		last = std::abs(bent - last) <= kBare ? bent : least_bare(last);
 	}
+	else
+	{
+		auto const bend_first{(6.0 * chord - 4.0 * first - 2.0 * last) / length};
+		auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length};
+		// the ends can't be met by one bend: only what a curve is needed for is taken off them, the rest stays at the joints
+		if (bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
+		{
+			first = least_bare(first);
+			last = least_bare(last);
+		}
+		blades = first;
+	}
+	on_vertical_curve(path, first, last);
+}
+
+// a switch lies straight, but a change of grade that needs a curve isn't left bare at its joints: it goes on a vertical curve over the
+// whole of the switch, the ends of the paths taking the grades of the tracks going on from them and staying where they are
+void editor_mode::nmt_grade_share::curve_switch(TTrack *track)
+{
+	if (track->eType != tt_Switch || state.stayed.contains(track) || track->m_paths.empty())
+		return;
+	auto const before{going_on(track, track->m_paths.front(), false)};
+	auto bare{before && before->broken > kBare};
+	std::vector<std::optional<onward>> after;
+	for (auto const &path : track->m_paths)
+	{
+		after.push_back(going_on(track, path, true));
+		bare = bare || (after.back() && after.back()->broken > kBare);
+	}
+	if (false == bare)
+		return;
+	edit.capture(*track);
+	if (std::find(moved.begin(), moved.end(), track) == moved.end())
+		moved.push_back(track);
+	++curved;
+	std::optional<double> blades; // the paths leave the blades with one grade, the first path tells it
+	for (std::size_t i = 0; i < track->m_paths.size(); ++i)
+		curve_path(track->m_paths[i], before, after[i], blades);
+}
+
+void editor_mode::nmt_grade_share::commit_moves()
+{
 	WriteLog(format("Editor: NMT - one grade line for tracks under %.1f m apart: %zu runs of tracks on their own, %zu places side by side, %zu on common timbers in %zu groups, %d joints, %d iterations, %zu tracks moved, by %.2f m at most (%s), %zu paths straightened, %zu switches on a vertical curve", kApart, apart.size(), pairs, on_timbers, sums.size(), nodes, iterations, moved.size(), largest, largest_at != nullptr ? largest_at->name().c_str() : "-", straightened, curved), logtype::generic);
 	if (moved.empty())
 		return;
-	profile_library_load();
-	auto library{m_profiles};
+	mode.profile_library_load();
+	auto library{mode.m_profiles};
 	editor_track::commit(moved);
-	push_track_snapshot(std::move(edit.states), {});
-	fitted_set(moved);
+	mode.push_track_snapshot(std::move(edit.states), {});
+	mode.fitted_set(moved);
 	// the designs of the lines fitted one by one go with the tracks they moved
-	auto const [refitted, failed]{profile_refit_stored({moved.begin(), moved.end()})};
+	auto const [refitted, failed]{mode.profile_refit_stored({moved.begin(), moved.end()})};
 	if (refitted > 0)
-		profiles_to_history(std::move(library));
+		mode.profiles_to_history(std::move(library));
 	WriteLog(format("Editor: NMT - %zu designs laid anew onto the tracks moved, %zu left as they were", refitted, failed), logtype::generic);
+}
+
+void editor_mode::nmt_share_grades()
+{
+	// one grade line for the tracks side by side: over the grade lines fitted one by one, what each joint moves by is worked out for all
+	// of them at once. Tracks nearly parallel under 5.1 m apart come to one height, the moves change evenly along a line, so what was fitted stays
+	// smooth, and each joint keeps to where it was as far as these let it: a track going away from the others is on its own again.
+	// Tracks over 1 m apart in height lie on another level; a long steep one, a hump, stays as it is and tells nothing to those beside it.
+	// It's told for a whole run of tracks from switch to switch: one with nothing beside it over 15 m and a quarter of its length has a grade line of its own.
+	// The tracks and switches on common timbers lie on one surface whatever else is told of them, a plane tilting along and across as the
+	// ground goes, each such group its own; on it they come to one grade line as far as tracks side by side do. A switch lies in its plane
+	auto &state{m_nmt_state};
+	// nothing fitted now, nothing to share: what stays lies as it was
+	if (false == state.common || (false == state.stayed.empty() && state.lines == 0))
+		return;
+	nmt_grade_share share{*this, state};
+	share.take_tracks();
+	for (auto const *track : share.tracks)
+	{
+		auto const is_steep{share.steep(*track)};
+		for (auto const &path : track->m_paths)
+			share.add_path(track, path, is_steep);
+	}
+	share.make_places();
+	share.keep_joints();
+	for (int i = 0; i < share.nodes; ++i)
+		share.even_joint(i);
+	share.find_runs();
+	share.find_held();
+	share.find_apart();
+	share.find_off();
+	share.tie_held();
+	for (auto const &here : share.all)
+		share.tie_place(here);
+	share.tie_by_hand();
+	share.find_timbers();
+	share.sum_surfaces();
+	share.lay_on_surfaces();
+	for (auto const *track : share.tracks)
+		share.keep_switch(track);
+	share.number_lines();
+	// the least squares of all of it
+	share.moves = grade_moves(share.terms, share.unknowns, share.iterations);
+	for (auto const *track : share.tracks)
+		share.log_moved(track);
+	for (auto *track : share.tracks)
+		share.move_track(track);
+	share.find_leaving();
+	for (auto *track : share.tracks)
+		share.curve_switch(track);
+	share.commit_moves();
+}
+
+// the model offset by how far the tracks lie from it, lift; kept: the same of the tracks fitted already
+void editor_mode::nmt_auto_offset(double const lift, std::vector<double> &kept)
+{
+	auto &state{m_nmt_state};
+	if (state.unfitted && false == kept.empty())
+	{
+		// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
+		std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
+		auto const offset{-kept[kept.size() / 2]};
+		if (std::abs(offset - state.offset) > 0.05)
+			state.offset = offset;
+		WriteLog(format("Editor: NMT - the tracks fitted already lie on the terrain model offset %+.2f m, kept; the ones not fitted yet lie %+.2f m against it", state.offset, -lift - state.offset), logtype::generic);
+	}
+	else
+	{
+		// the offset of the run before kept where the tracks fitted to it lie within 5 cm of it: they don't creep a centimetre a run
+		auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0};
+		if (std::abs(offset - state.offset) > 0.05)
+			state.offset = offset;
+		WriteLog(format("Editor: NMT - the terrain model offset %+.2f m to the scenery", state.offset), logtype::generic);
+	}
+}
+
+// the tracks the grade lines are to be fitted for lined up, the ones fitted before taken as they are
+void editor_mode::nmt_auto_queue()
+{
+	auto &state{m_nmt_state};
+	// the longest tracks first: the main lines lead, the sidings join them
+	state.left.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
+			state.left.push_back(track);
+	std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
+	state.tracks = state.left.size();
+	state.split = 0;
+	state.done.clear();
+	// the tracks fitted before are lines fitted already: the new ones run up to them and meet them as they are
+	state.stayed.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && nmt_stays(*track))
+		{
+			state.done.push_back(track);
+			state.stayed.insert(track);
+		}
+	state.laid.clear();
+	state.bridged.clear();
+	state.on_hump.clear();
+	// every path sampled as laid, for the crossings of the lines
+	state.paths.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track))
+			nmt_sample_paths(*track, state.paths);
+}
+
+// the model under the tracks waited for, then the offset told and the grade lines begun
+void editor_mode::nmt_auto_begin()
+{
+	auto &state{m_nmt_state};
+	bool all{true};
+	for (auto const &place : state.probes)
+		all = nmt_ready(glm::dvec2{place.position.x, place.position.z} - glm::dvec2{1.0}, glm::dvec2{place.position.x, place.position.z} + glm::dvec2{1.0}) && all;
+	auto const waiting{m_nmt.waiting()};
+	state.status = format(STR_P("Fetching the terrain model under the tracks: %zu square left", "Fetching the terrain model under the tracks: %zu squares left", waiting), waiting);
+	if (false == all)
+		return;
+	// the scenery stays at its own heights, the terrain model meets it: offset by how far the tracks lie from it, so the lines
+	// fitted one after another meet at heights near their own; the grade lines then follow the model so offset
+	// the places of the tracks fitted already, the last ones, apart
+	std::vector<double> differences;
+	std::vector<double> kept;
+	auto const first_kept{state.probes.size() - std::min(state.probes_kept, state.probes.size())};
+	for (std::size_t i = 0; i < state.probes.size(); ++i)
+		if (double height; m_nmt.height(state.probes[i].position.x, state.probes[i].position.z, height))
+			(i < first_kept ? differences : kept).push_back(height - state.probes[i].crown);
+	if (differences.empty())
+	{
+		state.stage = nmt_state::automatic::idle;
+		state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
+		return;
+	}
+	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
+	nmt_auto_offset(differences[differences.size() / 2], kept);
+	state.fitted = true;
+	nmt_join_ends();
+	state.levelled = nmt_level_turntables();
+	nmt_auto_queue();
+	state.stage = nmt_state::automatic::grading;
+}
+
+// a path of the track leads into one fitted already
+bool editor_mode::nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const
+{
+	auto const &state{m_nmt_state};
+	for (int path = 0; path < static_cast<int>(Track->m_paths.size()); ++path)
+		for (auto const forward : {true, false})
+		{
+			auto const onward{editor_track::continuations({Track, path, forward})};
+			if (std::any_of(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
+				return true;
+			if (auto const loose{state.loose.find({Track, path, forward})}; loose != state.loose.end() && fitted.contains(std::get<0>(loose->second)))
+				return true;
+		}
+	return false;
+}
+
+// the next line of tracks fitted; false when the fitting is stopped
+bool editor_mode::nmt_auto_line()
+{
+	auto &state{m_nmt_state};
+	std::unordered_set<TTrack const *> const fitted(state.done.begin(), state.done.end());
+	auto const next{std::ranges::find_if(state.left, [this, &fitted](TTrack *Track) { return nmt_touches(Track, fitted); })};
+	if (next != state.left.end())
+		std::rotate(state.left.begin(), next, next + 1);
+	auto *track{state.left.front()};
+	auto const name{track->name()};
+	auto const known{simulation::Paths.sequence().size()};
+	if (nmt_fit_line(*track, [&fitted](TTrack const *Other) { return fitted.contains(Other); }, false))
+		++state.lines;
+	else
+		++state.refused;
+	// the tracks of the line are done, whether it went or not; so is every path made meanwhile, split off by the grade line or
+	// by the lines following it over the crossovers: the next line over them would lay them again, and split them again
+	std::set<TTrack const *> done{track};
+	state.done.push_back(track);
+	for (auto const &span : m_profile.route.spans)
+		if (done.insert(span.track).second)
+			state.done.push_back(span.track);
+	auto const &sequence{simulation::Paths.sequence()};
+	std::string made;
+	for (auto i{known}; i < sequence.size(); ++i)
+		if (auto *piece{sequence[i]}; piece != nullptr && done.insert(piece).second)
+		{
+			state.done.push_back(piece);
+			if (made.size() < 300)
+				made += ' ' + piece->name();
+		}
+	auto const added{sequence.size() - known};
+	state.split += added;
+	if (added > 20)
+		WriteLog(format("Editor: NMT line %s made %zu paths:%s", name.c_str(), added, made.c_str()), logtype::generic);
+	if (state.split > state.tracks / 2 + 200)
+	{
+		// something lays the same tracks over and over: stopped before it takes all the memory
+		state.left.clear();
+		state.error = format(STR_P("Stopped: the grade lines split off %zu path from %zu tracks, more than they should; Ctrl+Z takes the changes back", "Stopped: the grade lines split off %zu paths from %zu tracks, more than they should; Ctrl+Z takes the changes back", state.split), state.split, state.tracks);
+		WriteLog("Editor: NMT - " + state.error, logtype::generic);
+		return false;
+	}
+	std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
+	return true;
 }
 
 void editor_mode::nmt_auto_step()
@@ -4814,135 +6016,14 @@ void editor_mode::nmt_auto_step()
 	auto &state{m_nmt_state};
 	if (state.stage == nmt_state::automatic::fetching)
 	{
-		bool all{true};
-		for (auto const &place : state.probes)
-			all = nmt_ready(glm::dvec2{place.position.x, place.position.z} - glm::dvec2{1.0}, glm::dvec2{place.position.x, place.position.z} + glm::dvec2{1.0}) && all;
-		auto const waiting{m_nmt.waiting()};
-		state.status = format(STR_P("Fetching the terrain model under the tracks: %zu square left", "Fetching the terrain model under the tracks: %zu squares left", waiting), waiting);
-		if (false == all)
-			return;
-		// the scenery stays at its own heights, the terrain model meets it: offset by how far the tracks lie from it, so the lines
-		// fitted one after another meet at heights near their own; the grade lines then follow the model so offset
-		// the places of the tracks fitted already, the last ones, apart
-		std::vector<double> differences;
-		std::vector<double> kept;
-		auto const first_kept{state.probes.size() - std::min(state.probes_kept, state.probes.size())};
-		for (std::size_t i = 0; i < state.probes.size(); ++i)
-			if (double height; m_nmt.height(state.probes[i].position.x, state.probes[i].position.z, height))
-				(i < first_kept ? differences : kept).push_back(height - state.probes[i].crown);
-		if (differences.empty())
-		{
-			state.stage = nmt_state::automatic::idle;
-			state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
-			return;
-		}
-		std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
-		auto const lift{differences[differences.size() / 2]};
-		if (state.unfitted && false == kept.empty())
-		{
-			// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
-			std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
-			auto const offset{-kept[kept.size() / 2]};
-			if (std::abs(offset - state.offset) > 0.05)
-				state.offset = offset;
-			WriteLog(format("Editor: NMT - the tracks fitted already lie on the terrain model offset %+.2f m, kept; the ones not fitted yet lie %+.2f m against it", state.offset, -lift - state.offset), logtype::generic);
-		}
-		else
-		{
-			// the offset of the run before kept where the tracks fitted to it lie within 5 cm of it: they don't creep a centimetre a run
-			auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0};
-			if (std::abs(offset - state.offset) > 0.05)
-				state.offset = offset;
-			WriteLog(format("Editor: NMT - the terrain model offset %+.2f m to the scenery", state.offset), logtype::generic);
-		}
-		state.fitted = true;
-		nmt_join_ends();
-		state.levelled = nmt_level_turntables();
-		// the longest tracks first: the main lines lead, the sidings join them
-		state.left.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
-				state.left.push_back(track);
-		std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
-		state.tracks = state.left.size();
-		state.split = 0;
-		state.done.clear();
-		// the tracks fitted before are lines fitted already: the new ones run up to them and meet them as they are
-		state.stayed.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track) && nmt_stays(*track))
-			{
-				state.done.push_back(track);
-				state.stayed.insert(track);
-			}
-		state.laid.clear();
-		state.bridged.clear();
-		state.on_hump.clear();
-		// every path sampled as laid, for the crossings of the lines
-		state.paths.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track))
-				nmt_sample_paths(*track, state.paths);
-		state.stage = nmt_state::automatic::fitting;
+		nmt_auto_begin();
 		return;
 	}
 	// a few lines a frame: the longest track next to the lines fitted already, so that a line meets the ones it leads into as
 	// it's fitted, not when the lines between them come; the longest of all where none is next to them
 	for (int line = 0; line < 2 && false == state.left.empty(); ++line)
-	{
-		std::unordered_set<TTrack const *> const fitted(state.done.begin(), state.done.end());
-		auto const touches = [&](TTrack *Track) {
-			for (int path = 0; path < static_cast<int>(Track->m_paths.size()); ++path)
-				for (auto const forward : {true, false})
-				{
-					auto const onward{editor_track::continuations({Track, path, forward})};
-					if (std::any_of(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
-						return true;
-					if (auto const loose{state.loose.find({Track, path, forward})}; loose != state.loose.end() && fitted.contains(std::get<0>(loose->second)))
-						return true;
-				}
-			return false;
-		};
-		auto const next{std::ranges::find_if(state.left, touches)};
-		if (next != state.left.end())
-			std::rotate(state.left.begin(), next, next + 1);
-		auto *track{state.left.front()};
-		auto const name{track->name()};
-		auto const known{simulation::Paths.sequence().size()};
-		if (nmt_fit_line(*track, [&](TTrack const *Other) { return fitted.contains(Other); }, false))
-			++state.lines;
-		else
-			++state.refused;
-		// the tracks of the line are done, whether it went or not; so is every path made meanwhile, split off by the grade line or
-		// by the lines following it over the crossovers: the next line over them would lay them again, and split them again
-		std::set<TTrack const *> done{track};
-		state.done.push_back(track);
-		for (auto const &span : m_profile.route.spans)
-			if (done.insert(span.track).second)
-				state.done.push_back(span.track);
-		auto const &sequence{simulation::Paths.sequence()};
-		std::string made;
-		for (auto i{known}; i < sequence.size(); ++i)
-			if (auto *piece{sequence[i]}; piece != nullptr && done.insert(piece).second)
-			{
-				state.done.push_back(piece);
-				if (made.size() < 300)
-					made += ' ' + piece->name();
-			}
-		auto const added{sequence.size() - known};
-		state.split += added;
-		if (added > 20)
-			WriteLog(format("Editor: NMT line %s made %zu paths:%s", name.c_str(), added, made.c_str()), logtype::generic);
-		if (state.split > state.tracks / 2 + 200)
-		{
-			// something lays the same tracks over and over: stopped before it takes all the memory
-			state.left.clear();
-			state.error = format(STR_P("Stopped: the grade lines split off %zu path from %zu tracks, more than they should; Ctrl+Z takes the changes back", "Stopped: the grade lines split off %zu paths from %zu tracks, more than they should; Ctrl+Z takes the changes back", state.split), state.split, state.tracks);
-			WriteLog("Editor: NMT - " + state.error, logtype::generic);
+		if (false == nmt_auto_line())
 			break;
-		}
-		std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
-	}
 	state.status = format(STR_C("Terrain model offset %+.2f m to the scenery; grade lines fitted to the terrain: %zu, refused by the checks: %zu, tracks left: %zu"), state.offset, state.lines, state.refused, state.left.size());
 	if (state.departures > 0)
 		state.status += format(STR_P("\n%zu line parts from the terrain model by over 0.5 m: the model or the track is off there, the terrain follows the tracks (the log names it)", "\n%zu lines part from the terrain model by over 0.5 m: the model or the track is off there, the terrain follows the tracks (the log names them)", state.departures), state.departures);

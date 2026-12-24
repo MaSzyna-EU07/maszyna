@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "launcher/vehicle_picker.h"
+#include "utilities/utilities.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
     : ui_panel(STR("Select vehicle"), false)
@@ -237,7 +238,7 @@ bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info
 	return found;
 }
 
-bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> &info_list)
+bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> const &info_list)
 {
 	bool any = false;
 	bool alternative_present = false;

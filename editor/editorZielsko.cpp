@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorZielsko.hpp"
+#include "utilities/utilities.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorHttp.hpp"
 #include "stb/stb_image.h"
@@ -425,7 +426,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 		if (false == out.good())
 			return false;
 	}
-	std::filesystem::rename(temporary, Path, error);
+	RenameHeld(temporary, Path, error);
 	if (error)
 	{
 		std::filesystem::remove(Path, error);

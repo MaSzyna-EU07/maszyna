@@ -576,7 +576,7 @@ private:
     char const *type_keyword() const;
     // locates specified profile in the profile database, potentially loading it from a file
     static std::pair<std::string, int> fetch_track_rail_profile( std::string const &Profile );
-    // loads content of specified file and converts it into a vertex array
+    // loads content of specified file and converts it into a vertex array: the profile of the name: its text, or where that isn't there its file of the binary form (world/RailProfileFile.h)
     static gfx::vertex_array deserialize_profile( std::string const &Profile );
     // provides direct access to vertex data of specified profile
     static gfx::vertex_array const & track_rail_profile( int const Profile );

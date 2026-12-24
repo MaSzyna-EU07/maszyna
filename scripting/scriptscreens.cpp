@@ -297,7 +297,7 @@ struct script_screen_queue::implementation
 	std::unordered_map<std::string, std::weak_ptr<script_screen>, string_hash, std::equal_to<>> screens;
 
 	std::mutex tasks_mutex;
-	std::condition_variable_any tasks_condition;
+	std::condition_variable_any tasks_condition; // NOSONAR(cpp:S8467): only this one waits with a stop_token, std::condition_variable does not
 	std::deque<task> tasks;
 	std::jthread worker;
 

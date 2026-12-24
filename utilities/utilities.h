@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 
 #include <chrono>
+#include <system_error>
 #include <optional>
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
@@ -297,6 +298,16 @@ std::string FileOnDiskToWriteQuiet(std::string const &Filename);
 // stopped) leaves the file as it was rather than cut short. Mode: std::ios::binary, or std::ios::out for the line ends of the system.
 // false if it couldn't be written
 bool WriteFileWhole(std::filesystem::path const &Path, std::string_view Content, std::ios::openmode Mode = std::ios::binary);
+// the time the renames given it may wait, all together, for files held by another program: when one file stays held, those after it
+// don't wait again for the whole of it
+struct RenameWait {
+	std::chrono::milliseconds left{1000};
+};
+// From renamed over To. a file held a moment by another program (a virus scanner, the search indexer) can't be renamed over on
+// Windows: tried again every 20 ms while Wait has time left. any other error fails at once. Error holds the last error
+bool RenameHeld(std::filesystem::path const &From, std::filesystem::path const &To, std::error_code &Error, RenameWait &Wait);
+// with a wait of its own, about a second
+bool RenameHeld(std::filesystem::path const &From, std::filesystem::path const &To, std::error_code &Error);
 // how many names asked for so far were found on the disk only in another case; none on Windows
 std::size_t FilesInAnotherCase();
 // one line with that count in the log, none when it's 0

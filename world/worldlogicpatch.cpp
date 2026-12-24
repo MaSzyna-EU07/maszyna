@@ -376,7 +376,7 @@ std::string CachePatch::prepare() {
 		item.file = file.file;
 		item.before = file.before;
 		for (auto const &edit : file.edits)
-			item.edits.emplace_back(world_tape_patch::SpanEdit{edit.begin, edit.end, edit.text});
+			item.edits.emplace_back(edit.begin, edit.end, edit.text);
 	}
 	if (auto const failure{world_tape_patch::PrepareEdits(edits, request.sceneryFolder, request.loadTraction, prepared)}; !failure.empty())
 		return failure;
@@ -611,7 +611,7 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 	for (std::size_t index = 0; index < request.files.size(); ++index) {
 		auto const &file{request.files[index]};
 		auto const stamp{world_logic_cache::stamp_files({file.file}).front()};
-		if (stamp.size != file.after.size() || stamp.content != world_logic_cache::fnv1a(file.after))
+		if (false == world_logic_cache::stamp_of(stamp, file.after))
 			return std::format(R"(the file "{}" isn't the text the save wrote)", file.file);
 		stamps[indices[index]] = stamp;
 	}
@@ -645,7 +645,7 @@ std::string CheckBaseline(split_blocks const &Blocks, Request const &Request, st
 		if (found == Blocks.files.end())
 			return std::format(R"(the file "{}" isn't among the files of the cache)", file.file);
 		auto const index{static_cast<std::size_t>(found - Blocks.files.begin())};
-		if (auto const &stamp{Blocks.stamps[index]}; stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
+		if (false == world_logic_cache::stamp_of(Blocks.stamps[index], file.before))
 			return std::format(R"(the cache wasn't made of the text of "{}" the save started from)", file.file);
 		Indices.push_back(index);
 		written[index] = true;

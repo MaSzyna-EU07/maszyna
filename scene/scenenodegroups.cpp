@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenenodegroups.h"
+#include "utilities/Globals.h"
 #include "scene/sortednames.h"
 
 #include "world/Event.h"
@@ -325,7 +326,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
             node->export_as_text( Output );
         }
         for( auto *groupEvent : group.second.events ) {
-			if (Dirty)
+			if (Dirty || false == groupEvent->m_exportable)
 				continue;
 
 			if (!any)

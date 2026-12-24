@@ -55,6 +55,7 @@ extern thread_local bool g_model_layout_only_request;
 #include "model/Model3d.h"
 #include "vehicle/doorwings.h"
 #include "vehicle/driverfigure.h"
+#include "vehicle/continuousload.h"
 #include "rendering/renderer.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "application/uitranscripts.h"
@@ -984,7 +985,8 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                 }
 }
 
-// animwiperprefix: <prefix>, the parts of wiper N named <prefix>N_p1, _p2 (arms) and _p3 (blade)
+// animwiperprefix: <prefix>, the parts of wiper N named <prefix>N_p1, _p2 (arms) and _p3 (blade), and the rubber of its blade
+// <prefix>N_guma when the model has it (TDynamicObject::wiperRubbers)
 void TDynamicObject::loadWiperPrefix(cParser &parser, std::string &token, std::string &asAnimName)
 {
 	parser.getTokens(1, false);
@@ -992,10 +994,12 @@ void TDynamicObject::loadWiperPrefix(cParser &parser, std::string &token, std::s
 	if (wipers)
 	{
 		fitWipers();
+		wiperRubbers.assign(static_cast<std::size_t>(std::max(iAnimType[ANIM_WIPERS], 0)), nullptr);
 		for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++) // zebranie wszystkich submodeli wycieraczek
 		{
 			asAnimName = std::format("{}{}", token, i + 1);
 			bindWiperArm(i, {asAnimName + "_p1", asAnimName + "_p2", asAnimName + "_p3"});
+			wiperRubbers[i] = GetSubmodelFromName(mdModel, asAnimName + "_guma");
 		}
 	}
 }
@@ -2490,8 +2494,17 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
         loadmodel = TModelsManager::GetModel( genericloadfilename, true, false );
     }
 
-    if ( loadmodel != nullptr )
+    if ( loadmodel != nullptr ) {
         loadmodel->GetSMRoot()->WillBeAnimated();
+        // the pieces of a load lying on more than one wagon are placed anew in each frame: without the mark the renderer leaves
+        // their placement out, and the conversion of the model (convertmodels) works their transforms into the vertices
+        for( std::size_t index = 0; auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) }; ++index ) {
+            piece->WillBeAnimated();
+            if( auto *farpiece { loadmodel->GetFromName( continuous_load::FarPieceName( index ) ) }; farpiece != nullptr ) {
+                farpiece->WillBeAnimated();
+            }
+        }
+    }
 
     return loadmodel;
 }

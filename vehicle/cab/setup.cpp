@@ -430,7 +430,12 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				TSubModel const *speaker{nullptr};
 				for (auto const *source : {DynamicObject->mdKabina, DynamicObject->mdLowPolyInt})
 				{
-					if (source != nullptr && (speaker = source->GetFromName(speakername)) != nullptr)
+					if (source == nullptr)
+					{
+						continue;
+					}
+					speaker = source->GetFromName(speakername);
+					if (speaker != nullptr)
 					{
 						break;
 					}
@@ -1074,6 +1079,10 @@ void TTrain::set_cab_controls(int const Cab)
 		wiperSwitchGauges[wiper].PutValue(static_cast<float>(occupied->wipers.SelectorPosition(wiper)));
 		wiperCutOffGauges[wiper].PutValue(occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f);
 	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperReducerGauges[wiper].PutValue(static_cast<float>(occupied->wipers.ReducerSetting(wiper)));
+	}
 
 	if (ggBrakeOperationModeCtrl.SubModel != nullptr)
 	{
@@ -1595,7 +1604,11 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 	                                                          {"wiper1drive:", wiperDriveGauges[0]},
 	                                                          {"wiper2drive:", wiperDriveGauges[1]},
 	                                                          {"wiper3drive:", wiperDriveGauges[2]},
-	                                                          {"wiper4drive:", wiperDriveGauges[3]}};
+	                                                          {"wiper4drive:", wiperDriveGauges[3]},
+	                                                          {"wiper1reducer:", wiperReducerGauges[0]},
+	                                                          {"wiper2reducer:", wiperReducerGauges[1]},
+	                                                          {"wiper3reducer:", wiperReducerGauges[2]},
+	                                                          {"wiper4reducer:", wiperReducerGauges[3]}};
 	{
 		auto const lookup{gauges.find(Label)};
 		if (lookup != gauges.end())

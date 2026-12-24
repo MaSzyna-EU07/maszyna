@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <array>
 #include <cmath>
@@ -24,7 +25,7 @@ namespace {
 // a folder of data files in the build folder, removed when the test is through with it
 class TypeFolder {
   public:
-	explicit TypeFolder(std::string const &name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name) {
+	explicit TypeFolder(std::string const &name) : path(test::scratch_path(name)) {
 		std::error_code ignored;
 		std::filesystem::remove_all(path, ignored);
 		std::filesystem::create_directories(path);
@@ -288,7 +289,7 @@ std::vector<SpanCase> plainSpans() {
 		        points.messenger_start.y = 5.7;
 		        points.messenger_end.y = 5.75;
 	        }},
-	    {"too short", plainNet(), 0.5, {}, [](catenary::span_points &) { /* as they are */ }},
+	    {"too short", plainNet(), 0.04, {}, [](catenary::span_points &) { /* as they are */ }},
 	};
 }
 
@@ -515,7 +516,7 @@ std::string_view constexpr plainExpected{R"#(== one wire solved=true
   1 (35.62 5.7 39.34) (38.0125 5.7075 41.1625)
   1 (38.0125 5.7075 41.1625) (38.81 5.71 41.77)
   1 (38.81 5.71 41.77) (42 5.75 44.2)
-== too short solved=false span shorter than 1 m
+== too short solved=false span shorter than 5 cm
 )#"};
 
 std::string_view constexpr ropeExpected{R"#(== Y ropes solved=true

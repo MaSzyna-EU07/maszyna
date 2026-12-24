@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
+#include "world/worldsourcepaths.h"
 
 namespace world_logic_cache {
 
@@ -88,18 +89,57 @@ std::pair<std::uint64_t, std::uint64_t> file_state(std::filesystem::path const &
 	return {size, static_cast<std::uint64_t>(time.time_since_epoch().count())};
 }
 
-// the hash of the bytes of the file, read in parts; all ones when it can't be read
-std::uint64_t content_hash(std::filesystem::path const &Path) {
+// the hash of a text with each "\r\n" as "\n" (text_hash()), its bytes given a part at a time: a "\r" at the end of a part waits for
+// the first byte of the next
+struct text_hasher {
+	std::uint64_t hash{fnv1a(std::string_view{})};
+	bool pendingReturn{false};
+
+	void Add(std::string_view Bytes) {
+		if (Bytes.empty())
+			return;
+		if (pendingReturn && Bytes.front() != '\n')
+			hash = fnv1a("\r", hash);
+		pendingReturn = Bytes.back() == '\r';
+		if (pendingReturn)
+			Bytes.remove_suffix(1);
+		std::size_t from{0};
+		auto at{Bytes.find("\r\n")};
+		while (at != std::string_view::npos) {
+			hash = fnv1a(Bytes.substr(from, at - from), hash);
+			from = at + 1;
+			at = Bytes.find("\r\n", from);
+		}
+		hash = fnv1a(Bytes.substr(from), hash);
+	}
+
+	std::uint64_t End() const { return pendingReturn ? fnv1a("\r", hash) : hash; }
+};
+
+// the hashes of the bytes of a file: of its text (text_hash()), which a stamp holds, and of the bytes as they are, which a stamp made
+// before 21.12.2026 holds
+struct content_hashes {
+	std::uint64_t text{missing};
+	std::uint64_t bytes{missing};
+};
+
+// the hashes of the bytes of the file, read in parts; all ones when it can't be read
+content_hashes content_hash(std::filesystem::path const &Path) {
 	std::ifstream input{Path, std::ios::binary};
 	if (!input)
-		return missing;
+		return {};
 	std::vector<char> buffer(std::size_t{1} << 20);
-	auto hash{fnv1a(std::string_view{})};
+	text_hasher text;
+	auto bytes{fnv1a(std::string_view{})};
 	while (input) {
 		input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-		hash = fnv1a(std::string_view{buffer.data(), static_cast<std::size_t>(input.gcount())}, hash);
+		std::string_view const part{buffer.data(), static_cast<std::size_t>(input.gcount())};
+		text.Add(part);
+		bytes = fnv1a(part, bytes);
 	}
-	return input.bad() ? missing : hash;
+	if (input.bad())
+		return {};
+	return {text.End(), bytes};
 }
 
 } // namespace
@@ -628,6 +668,16 @@ std::uint64_t engine_hash(std::string_view const Version) {
 	return fnv1a(Version);
 }
 
+std::uint64_t text_hash(std::string_view const Bytes) {
+	text_hasher text;
+	text.Add(Bytes);
+	return text.End();
+}
+
+bool stamp_of(file_stamp const &Stamp, std::string_view const Bytes) {
+	return Stamp.size == Bytes.size() && (Stamp.content == text_hash(Bytes) || Stamp.content == fnv1a(Bytes));
+}
+
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
 	std::vector<file_stamp> stamps;
 	stamps.reserve(Files.size());
@@ -638,21 +688,27 @@ std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
 		}
 		auto const path{source_path(name)};
 		auto const [size, time]{file_state(path)};
-		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path));
+		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path).text);
 	}
 	return stamps;
 }
 
 namespace {
 
-// the memo of the stamps (use_stamp_memo): the stamps of the files a check hashed, by their full names, as read from its file and added
-// since
+// what the memo of the stamps holds of a file: its size, its time and the hashes of its bytes
+struct memo_entry {
+	std::uint64_t size{0};
+	std::uint64_t time{0};
+	content_hashes hashes;
+};
+
+// the memo of the stamps (use_stamp_memo): the files a check hashed, by their full names, as read from its file and added since
 struct stamp_memo {
 	std::mutex lock;
 	std::filesystem::path file;
 	bool loaded{false};
 	bool changed{false};
-	std::map<std::string, file_stamp, std::less<>> stamps;
+	std::map<std::string, memo_entry, std::less<>> stamps;
 };
 
 stamp_memo &memo() {
@@ -660,7 +716,8 @@ stamp_memo &memo() {
 	return state;
 }
 
-constexpr std::string_view memo_header{"eu07 file stamps 1"};
+// 2: the hash of the text of each file and that of its bytes; a memo of version 1, of the hash of the bytes alone, is as none
+constexpr std::string_view memo_header{"eu07 file stamps 2"};
 
 // a number of a line of the memo, in hex from the position on, and the space after it
 bool get_hex(std::string_view const Line, std::size_t &Position, std::uint64_t &Value) {
@@ -672,27 +729,28 @@ bool get_hex(std::string_view const Line, std::size_t &Position, std::uint64_t &
 	return true;
 }
 
-// the stamps of the memo file, a line for each: the size, the time and the hash in hex, then the name; none when the file isn't there,
-// or anything in it doesn't read
-std::map<std::string, file_stamp, std::less<>> read_memo(std::filesystem::path const &File) {
+// the files of the memo file, a line for each: the size, the time, the hash of the text and that of the bytes in hex, then the name;
+// none when the file isn't there, or anything in it doesn't read
+std::map<std::string, memo_entry, std::less<>> read_memo(std::filesystem::path const &File) {
 	std::ifstream input{File, std::ios::binary};
 	std::string line;
 	if (!std::getline(input, line) || line != memo_header)
 		return {};
-	std::map<std::string, file_stamp, std::less<>> stamps;
+	std::map<std::string, memo_entry, std::less<>> stamps;
 	while (std::getline(input, line)) {
 		std::size_t position{0};
-		file_stamp stamp;
-		if (!get_hex(line, position, stamp.size) || !get_hex(line, position, stamp.time) || !get_hex(line, position, stamp.content) || position == line.size())
+		memo_entry entry;
+		if (!get_hex(line, position, entry.size) || !get_hex(line, position, entry.time) || !get_hex(line, position, entry.hashes.text) || !get_hex(line, position, entry.hashes.bytes)
+		    || position == line.size())
 			return {};
-		stamps.insert_or_assign(line.substr(position), stamp);
+		stamps.insert_or_assign(line.substr(position), entry);
 	}
 	return stamps;
 }
 
 // writes the memo through a temporary file of a name of its own, as two games may write it at once (the later one is kept). a memo
 // that couldn't be written costs only the hashing again
-void write_memo(std::filesystem::path const &File, std::map<std::string, file_stamp, std::less<>> const &Stamps) {
+void write_memo(std::filesystem::path const &File, std::map<std::string, memo_entry, std::less<>> const &Stamps) {
 	std::error_code error;
 	std::filesystem::create_directories(File.parent_path(), error);
 	auto const unique{std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
@@ -700,8 +758,8 @@ void write_memo(std::filesystem::path const &File, std::map<std::string, file_st
 	own += std::format(".{:x}", unique);
 	std::ofstream output{own, std::ios::binary | std::ios::trunc};
 	output << memo_header << '\n';
-	for (auto const &[name, stamp] : Stamps)
-		output << std::format("{:x} {:x} {:x} {}\n", stamp.size, stamp.time, stamp.content, name);
+	for (auto const &[name, entry] : Stamps)
+		output << std::format("{:x} {:x} {:x} {:x} {}\n", entry.size, entry.time, entry.hashes.text, entry.hashes.bytes, name);
 	output.close();
 	if (!output.fail())
 		std::filesystem::rename(own, File, error);
@@ -711,9 +769,9 @@ void write_memo(std::filesystem::path const &File, std::map<std::string, file_st
 	}
 }
 
-// the hash of the bytes of the file, which has this size and time: from the memo when it has them for both, otherwise read and added
+// the hashes of the bytes of the file, which has this size and time: from the memo when it has them for both, otherwise read and added
 // to the memo
-std::uint64_t memo_content(std::filesystem::path const &Path, std::uint64_t const Size, std::uint64_t const Time) {
+content_hashes memo_content(std::filesystem::path const &Path, std::uint64_t const Size, std::uint64_t const Time) {
 	auto &state{memo()};
 	std::scoped_lock const guard{state.lock};
 	std::error_code error;
@@ -726,13 +784,13 @@ std::uint64_t memo_content(std::filesystem::path const &Path, std::uint64_t cons
 	}
 	std::string const name(full.begin(), full.end());
 	if (auto const known{state.stamps.find(name)}; known != state.stamps.end() && known->second.size == Size && known->second.time == Time)
-		return known->second.content;
-	auto const content{content_hash(Path)};
-	if (content != missing) {
-		state.stamps.insert_or_assign(name, file_stamp{Size, Time, content});
+		return known->second.hashes;
+	auto const hashes{content_hash(Path)};
+	if (hashes.text != missing) {
+		state.stamps.insert_or_assign(name, memo_entry{Size, Time, hashes});
 		state.changed = true;
 	}
-	return content;
+	return hashes;
 }
 
 // writes the memo of the stamps when a check added to it
@@ -750,13 +808,21 @@ void save_stamp_memo() {
 bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
 	if (Name.empty())
 		return true;
+	// the files of a scenery are on this machine
+	if (world_source_paths::OnNetwork(Name))
+		return false;
 	auto const path{source_path(Name)};
 	auto const [size, time]{file_state(path)};
-	if (size != Stamp.size)
-		return false;
-	if (time == Stamp.time)
+	if (size == Stamp.size && time == Stamp.time)
 		return true;
-	return memo_content(path, size, time) == Stamp.content;
+	if (size == missing)
+		return false;
+	// a stamp made before 21.12.2026, of the bytes, is taken at the same size; one of the text at any, as the same text with other line
+	// ends (a checkout of svn:eol-style native on another system) has another size
+	auto const hashes{memo_content(path, size, time)};
+	if (size == Stamp.size && hashes.bytes == Stamp.content)
+		return true;
+	return hashes.text != missing && hashes.text == Stamp.content;
 }
 
 void use_stamp_memo(std::filesystem::path File) {
@@ -769,7 +835,8 @@ void use_stamp_memo(std::filesystem::path File) {
 }
 
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings) {
-	// the files stamped by their bytes since version 2
+	// the files stamped by their bytes since version 2, by their text since 21.12.2026 (text_hash()): the version stays, so that the
+	// stamps made before, which stamp_current() still takes, keep their caches current
 	auto hash{fnv1a("eu07 logic cache 2")};
 	for (std::size_t index = 0; index < Files.size(); ++index) {
 		auto const &name{Files[index]};
@@ -828,6 +895,8 @@ namespace {
 
 // whether the file isn't there at all: not one that is there and can't be read (access denied, a directory, a share gone)
 bool not_found(std::string const &Name) {
+	if (world_source_paths::OnNetwork(Name))
+		return false;
 	std::error_code error;
 	return std::filesystem::status(source_path(Name), error).type() == std::filesystem::file_type::not_found;
 }
@@ -841,13 +910,15 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 		return "the sources or the settings changed";
 	std::string reason;
 	std::size_t absent{0};
-	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index) {
+	for (std::size_t index = 0; index < Files.size(); ++index) {
 		if (AbsentStamped && false == Files[index].empty() && not_found(Files[index])) {
 			++absent;
 			continue;
 		}
-		if (!stamp_current(Files[index], Stamps[index]))
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	}
 	save_stamp_memo();
 	if (reason.empty() && absent > 0)
@@ -1569,6 +1640,27 @@ bool take_earlier(earlier_cache const &Earlier, std::span<statement> const Run, 
 	return found->second.whole;
 }
 
+// the segment of the run: taken over from the cache written before, given and holding it, else made (make_segment()). scenarioTokens:
+// whether a token of the scenario file came within the run. returns: the reason of the failure, empty on success
+std::string fillSegment(run_source const &source, earlier_cache const *earlier, run_span const &run, std::optional<std::uint32_t> const sharedFile, std::uint32_t const index, segment &part, bool &scenarioTokens) {
+	auto earlierwhole{false};
+	if (earlier != nullptr)
+		earlierwhole = take_earlier(*earlier, std::span{source.table.statements}.subspan(run.first, run.last - run.first), index, part);
+	// a segment taken over has the tokens it had when it was made of the same bytes: none of the scenario file only if it held an
+	// include whole then
+	scenarioTokens = part.taken != 0 && !earlierwhole;
+	if (part.taken != 0)
+		return {};
+	return make_segment(source, run, sharedFile, index, part, scenarioTokens);
+}
+
+// whether what ends a run at the statement last comes after the include which opened within the first statement of the run ended: the
+// end, a cut, the opening of another include, or a statement of the scenario file. opened, cut: as for end_run()
+template <typename Opened, typename Cut>
+bool endsPastInclude(std::vector<statement_origin> const &origins, Opened const &opened, Cut const &cut, std::size_t const last) {
+	return last == origins.size() || cut(last) || opened(last).has_value() || (!origins[last].included && origins[last].file == 0);
+}
+
 } // namespace
 
 std::string split_tape(std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, statement_table &Table, std::vector<segment> &Segments, std::string const &Spillfiles, earlier_cache const *Earlier, std::vector<std::size_t> const &Cuts) {
@@ -1611,22 +1703,12 @@ std::string split_tape(std::string_view const Tape, std::vector<std::string> con
 		segment part;
 		if (shared)
 			part.key = run_key(reader, Tape, Table, Files, run, fileshash);
-		auto earlierwhole{false};
-		if (Earlier != nullptr)
-			earlierwhole = take_earlier(*Earlier, std::span{statements}.subspan(run.first, run.last - run.first), index, part);
-		// a segment taken over has the tokens it had when it was made of the same bytes: none of the scenario file only if it held an
-		// include whole then
-		auto scenariotokens{part.taken != 0 && !earlierwhole};
-		if (part.taken == 0) {
-			if (auto const error{make_segment(source, run, shared ? std::optional{origins[run.first].file} : std::nullopt, index, part, scenariotokens)}; !error.empty())
-				return error;
-		}
+		auto scenariotokens{false};
+		if (auto const error{fillSegment(source, Earlier, run, shared ? std::optional{origins[run.first].file} : std::nullopt, index, part, scenariotokens)}; !error.empty())
+			return error;
 		// the include which opened within the first statement of a shared run is held whole when nothing of the scenario file came
-		// within the run, and what ends the run comes after the include ended: the end, a cut, the opening of another include, or a
-		// statement of the scenario file
-		auto const last{run.last};
-		auto const whole{!scenariotokens
-		    && (last == statements.size() || cut(last) || opened(last).has_value() || (!origins[last].included && origins[last].file == 0))};
+		// within the run, and what ends the run comes after the include ended
+		auto const whole{!scenariotokens && endsPastInclude(origins, opened, cut, run.last)};
 		if (part.shared != 0 && whole && opening.has_value())
 			part.opening = *opening;
 		Segments.push_back(std::move(part));
@@ -2081,6 +2163,26 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 	return {};
 }
 
+namespace {
+
+// the segment of the list with its hash read: a shared one left in its file, one of the scenario taken from the tapes the cache holds
+std::string readPart(std::string const &sceneryFolder, std::uint64_t const engine, std::uint64_t const size, std::string &inlineTapes, std::size_t &inlinePosition, segment &part) {
+	if (part.shared != 0)
+		return leaveStored(sceneryFolder, engine, static_cast<std::size_t>(size), part);
+	if (auto error{read_segment(sceneryFolder, engine, size, inlineTapes, inlinePosition, part)}; !error.empty())
+		return error;
+	std::size_t entries{0};
+	if (!parser_tape::check(part.bytes(), part.files, entries))
+		return "the tape of a segment doesn't read";
+	return {};
+}
+
+bool withinSegments(statement_table const &table, std::vector<segment> const &parts) {
+	return std::ranges::all_of(table.statements, [&parts](statement const &item) { return item.segment < parts.size() && item.offset < parts[item.segment].Size(); });
+}
+
+} // namespace
+
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
                        bool const AbsentStamped) {
 	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {segment_files_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
@@ -2112,23 +2214,15 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 		std::uint64_t size{0};
 		if (!get_varint(list, position, part.shared) || !get_varint(list, position, size) || size == 0)
 			return "the list of segments doesn't read";
-		if (part.shared != 0) {
-			if (auto const error{leaveStored(Sceneryfolder, Engine, static_cast<std::size_t>(size), part)}; !error.empty())
-				return error;
-			std::ranges::transform((*segmentfiles)[index], std::back_inserter(part.files), [&files](std::uint32_t const file) { return files[file]; });
-			continue;
-		}
-		if (auto const error{read_segment(Sceneryfolder, Engine, size, inline_tapes, inlineposition, part)}; !error.empty())
+		if (auto const error{readPart(Sceneryfolder, Engine, size, inline_tapes, inlineposition, part)}; !error.empty())
 			return error;
-		std::size_t entries{0};
-		if (!parser_tape::check(part.bytes(), part.files, entries))
-			return "the tape of a segment doesn't read";
+		if (part.shared != 0)
+			std::ranges::transform((*segmentfiles)[index], std::back_inserter(part.files), [&files](std::uint32_t const file) { return files[file]; });
 	}
 	if (position != list.size() || inlineposition != inlinesize)
 		return "the list of segments doesn't match the tapes";
-	for (auto const &item : table.statements)
-		if (item.segment >= parts.size() || item.offset >= parts[item.segment].Size())
-			return "a statement lies outside the segments";
+	if (!withinSegments(table, parts))
+		return "a statement lies outside the segments";
 	Segments = std::move(parts);
 	Statements = std::move(table);
 	return {};
