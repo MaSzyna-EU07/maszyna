@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "tools/package/packageevents.h"
@@ -33,11 +35,19 @@ struct RecordEntry {
 	world_source_record::Record record;
 	// the name it goes by as written, empty for none (RecordName())
 	std::string name;
+	// its place among the pieces of its run, in a package which keeps records
+	std::optional<std::size_t> piece{};
 };
+// the length of the text of a piece, as it is in the text of its run (world_source_record::Text())
+std::size_t TextSize(world_source_record::Piece const &piece);
 
 // the comments ahead of a statement as they may go into the package: white space and closed comments alone, one to the end of its line
 // with a line end after it, which is added where it is missing. the reason why the text can't be a comment otherwise
 std::string MendComments(std::string &comments);
+// whether the word names nothing: none, or an empty one, as the nodes without a name and the fields which refer to nothing have it
+bool NamesNothing(std::string_view word);
+// the names the record refers to with what each is of (world_source_record::References()), those which name nothing left out
+std::vector<std::pair<std::string_view, std::string>> NamesReferred(world_source_record::Record const &record);
 // the name of a record as written: the value of its field "name", or else of its first field of a text or a name; empty for none
 std::string RecordName(world_source_record::Record const &record);
 // the type of the record by its name, "?" for one this build doesn't know, with its form where the type has several
@@ -61,6 +71,7 @@ public:
 	explicit RecordIndex(std::vector<EventSource> const &sources);
 
 	std::vector<RecordEntry> const &Records() const { return m_records; }
+	std::uint64_t Serial() const { return m_serial; }
 	// the records of the type (0 for all) whose name, type or a name they refer to holds the text (case aside); all for an empty one
 	std::vector<std::size_t> Filter(std::uint32_t type, std::string_view text) const;
 	// the other records which refer to the name of the record (case aside)
@@ -75,6 +86,9 @@ public:
 private:
 	std::vector<RecordEntry> m_records;
 	std::vector<std::size_t> m_unplaced;
+	// the first record of each name, lower case
+	std::unordered_map<std::string, std::size_t> m_names;
+	std::uint64_t m_serial{NextSerial()};
 };
 
 } // namespace package_tool

@@ -333,6 +333,28 @@ struct RegionFile {
 };
 // the runs of the bytes of a region file of either form. returns the empty string on success, the reason why it can't be read otherwise
 std::string ReadRegionFile(std::string bytes, RegionFile &result);
+// a piece of a run as a region file of version 7 holds it: a text, an instance record or a record, and its bytes among the fields of
+// the file, from the kind of the piece on
+struct StoredPiece {
+	world_source_record::Piece piece;
+	std::size_t begin{0};
+	std::size_t end{0};
+};
+struct StoredRunPieces {
+	std::size_t index{0};
+	std::string layer;
+	std::vector<StoredPiece> pieces;
+};
+// what a region file of the binary form holds, for the tool which shows it as it is: its version, its size on the disk, its fields
+// unpacked and the pieces of its runs, one of text each before version 6
+struct StoredRegion {
+	int version{0};
+	std::size_t packedSize{0};
+	std::string fields;
+	std::vector<StoredRunPieces> runs;
+};
+// returns the empty string on success, the reason why the bytes can't be read otherwise
+std::string ReadStoredRegion(std::string_view bytes, StoredRegion &result);
 // the runs as the region file of the text form holds them, each after its mark line
 std::string RegionFileText(std::vector<RegionRun> const &runs);
 
