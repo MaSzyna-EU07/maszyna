@@ -600,6 +600,14 @@ collision::end_definition collision_definition(std::string const &Line)
 	return definition;
 }
 
+// how a device starts, by the word of the .fiz for it
+std::map<std::string, start_t, std::less<>> startTypes()
+{
+	using enum start_t;
+	return {{"Disabled", disabled}, {"Manual", manual},       {"Automatic", automatic}, {"Mixed", manualwithautofallback},
+	        {"Battery", battery},   {"Converter", converter}, {"Direction", direction}};
+}
+
 } // namespace
 
 void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Index)
@@ -945,9 +953,10 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 // Cntrl.: how the devices start (MainStart, BatteryStart, ...) and their relays
 void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 {
-	using enum start_t;
-	std::map<std::string, start_t, std::less<>> starts{{"Disabled", disabled}, {"Manual", manual},       {"Automatic", automatic}, {"Mixed", manualwithautofallback},
-	                                      {"Battery", battery},   {"Converter", converter}, {"Direction", direction}};
+	// not all of start_t: its converter has the name of a member
+	using start_t::automatic;
+	using start_t::manual;
+	auto const starts{startTypes()};
 
 	// main circuit
 	extract_value(lineBreaker.config.initTime, "MainInitTime", line, "");
@@ -1055,7 +1064,7 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	{
 		auto lookup = starts.find(extract_value("ConverterOverloadRelayStart", line));
 		// the relay of a multiple unit activates when the converter is switched off
-		auto const defaultstart{trainType == train_type::emu ? converter : manual};
+		auto const defaultstart{trainType == train_type::emu ? start_t::converter : manual};
 		this->converter.config.overloadRelayStart = lookup != starts.end() ? lookup->second : defaultstart;
 	}
 }
@@ -1670,22 +1679,13 @@ void physics::Vehicle::LoadFIZ_Switches(std::string const &Input)
 void physics::Vehicle::LoadFIZ_MotorParamTable(std::string const &Input)
 {
 
-	switch (EngineType)
-	{
-
-	case TEngineType::DieselEngine:
+	if (EngineType == TEngineType::DieselEngine)
 	{
 
 		extract_value(diesel.fullEngageMinVelocity, "minVelfullengage", Input, "");
 		extract_value(diesel.clutchDiameter, "engageDia", Input, "");
 		extract_value(diesel.clutchMaxForce, "engageMaxForce", Input, "");
 		extract_value(diesel.clutchFriction, "engagefriction", Input, "");
-		break;
-	}
-	default:
-	{
-		// nothing here
-	}
 	}
 }
 

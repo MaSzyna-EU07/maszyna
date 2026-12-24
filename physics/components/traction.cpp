@@ -1373,7 +1373,7 @@ void physics::Vehicle::UpdateInverterFrequency()
 {
 	auto const tmpV{std::abs(inductionMotor.state.supplyFrequency)};
 	auto const useFFEDList = FFEDListSize > 0 && brakes.electrodynamic.on;
-	auto const list = useFFEDList ? FFEDlist : FFlist;
+	auto const &list = useFFEDList ? FFEDlist : FFlist;
 
 	if (auto const listSize = useFFEDList ? FFEDListSize : FFListSize; listSize > 0 && std::abs(inductionMotor.state.fieldCurrent) > 1.0 && tmpV > 0.0001)
 	{
