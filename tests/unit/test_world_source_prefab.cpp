@@ -305,7 +305,9 @@ TEST_CASE("an editor's save of a package of records with no maker keeps the inst
 	package.newest = true;
 	world_source_prefab::Forget();
 	static_cast<void>(world_source_prefab::TakeCensus());
-	world_source_prefab::Note("tpl/pole.inc", *make_known("tpl/pole.inc"));
+	auto const pole{make_known("tpl/pole.inc")};
+	REQUIRE(pole.has_value());
+	world_source_prefab::Note("tpl/pole.inc", *pole); // NOSONAR: REQUIRE above ends the case where it is empty
 	auto const written{world_source::write(folder.path("package"), package)};
 	world_source_prefab::Forget();
 	REQUIRE(written.empty());
