@@ -842,6 +842,10 @@ brake of the Vectron switched on), and `event0` of the track gives the driver `O
 starts up, charges the brake pipe and leaves on time (the stop after 209 s and 1393 m); without the `H`
 the pipe stays below 1 bar and the case ends as a standstill after 300 s.
 
+`eu07_td_two_signals_behind` (fragment `td_signals_behind.scn`, eu07/maszyna#587): a shunting EU07 runs past two shunting
+signals of the opposite direction on one track, the nearer at proceed, the farther at stop and first in the events of the
+track, to a signal at stop. It has to change direction and back; it used to stand there for good.
+
 `eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` (fragment `td_leaked_pipe.scn`) are an EU07 and an SM42,
 both with the FV4a handle and the LSt valve, with three coaches, standing cold as in `td_cold_timetable.scn`, but the
 order to run as a train comes only at 10:44 (`vars.order_time`), 10 minutes in. Until then nothing feeds the brake
