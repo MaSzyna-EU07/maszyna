@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashdump.h"
 #include "utilities/sessionstate.h"
 #include "utilities/gpupolicy.h"
+#include "application/modelview.h"
 #include "utilities/hardwareinfo.h"
 #include <algorithm>
 #include <chrono>
@@ -64,6 +65,8 @@ http://mozilla.org/MPL/2.0/.
 #include "ref/discord-rpc/include/discord_rpc.h"
 #include <discord_rpc.h>
 #endif
+
+#include "rendering/common/watersurroundings.h"
 
 #ifdef _WIN32
 #pragma comment(lib, "dsound.lib")
@@ -557,6 +560,19 @@ int eu07_application::init(int Argc, char *Argv[])
 {
 
 	int result{0};
+	// a model opened from Explorer (-model): the game reads its data in the folder of the exe, wherever it was started from, and the
+	// file is named whole while the folder it was started from is known
+	if (std::span const arguments{Argv, static_cast<std::size_t>(Argc)}; model_view::Asked(arguments))
+	{
+		if (auto const model{std::ranges::find_if(arguments, [](char const *Argument) { return std::string_view{Argument} == "-model"; })}; model + 1 < arguments.end())
+		{
+			Global.model_view = std::filesystem::absolute(std::filesystem::path{*(model + 1)}).generic_string();
+			if (auto const root{model_view::DataRoot(Global.model_view)}; root.has_value())
+				model_view::SetOwnData(*root);
+		}
+		std::error_code error;
+		std::filesystem::current_path(model_view::GameFolder(), error);
+	}
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
 	Global.test.enabled = simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc)).enabled;
@@ -965,6 +981,9 @@ int eu07_application::run()
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
+		// and the map of the water around the camera, for the fog over the water (gfx.water.fog)
+		if (simulation::is_ready)
+			gfx::water_surroundings::instance().update(simulation::Region, Global.pCamera.Pos);
 		Timer::subsystem.loop_terrain.stop();
 
 		// the geometry of the streamed scenery models (modelstreaming): asked for around the camera ahead of its drawing, handed to the
@@ -1381,7 +1400,7 @@ bool eu07_application::WindowsHaveGlContext() const
 }
 
 // private:
-GLFWmonitor *eu07_application::find_monitor(const std::string &str) const
+GLFWmonitor *eu07_application::find_monitor(std::string_view const str) const
 {
 	int monitor_count;
 	GLFWmonitor **monitors = glfwGetMonitors(&monitor_count);
@@ -1611,6 +1630,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	bool sceneryfromcommandline{false};
 	bool editwithoutscenery{false};
 	bool seedfromcommandline{false};
+	bool vrfromcommandline{false};
 	bool vehiclefromcommandline{false};
 	for (int i = 1; i < Argc; ++i)
 	{
@@ -1645,6 +1665,22 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			}
 			else
 				editwithoutscenery = true;
+		}
+		else if (token == "-model")
+		{
+			// a model shown alone in the editor (the file taken above): an empty scene lit at noon, no vehicle, nothing converted
+			++i;
+			// among the caches of the user, not in the shared temporary folder
+			auto const scene{user_cache_path("model_view")};
+			if (false == Global.model_view.empty() && model_view::WriteScenery(scene, "model.scn"))
+			{
+				Global.editor_session = true;
+				Global.local_start_vehicle = "ghostview";
+				Global.iConvertModels = 0;
+				Global.asCurrentSceneryPath = scene.generic_string() + '/';
+				Global.SceneryFile = "model.scn";
+				sceneryfromcommandline = true;
+			}
 		}
 		else if (token == "-seed")
 		{
@@ -1705,6 +1741,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			i += withmoment ? 2 : 1;
 			crashdump::ArmCrashTest(*test);
 		}
+		else if (token == "-vr")
+		{
+			vrfromcommandline = true;
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1726,8 +1766,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			(Global.test.enabled ? std::cerr : std::cout) << "usage: " << std::string(Argv[0]) << " [-s sceneryfilepath]"
 			          << " [-v vehiclename]"
 			          << " [-edit [sceneryfilepath]]"
+			          << " [-model modelfile]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
@@ -1735,6 +1777,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
+	}
+	if (vrfromcommandline)
+	{
+		// whatever the settings files say, those given with -ini too
+		Global.vr = true;
+		Global.FinalizeConfig();
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();

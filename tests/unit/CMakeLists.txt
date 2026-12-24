@@ -25,8 +25,13 @@ add_executable(${UNIT_TESTS_NAME}
 	world_stubs.cpp
 	catenary_scene_world.cpp
 	freed_memory.cpp
-	# the messages of the network as they come from another machine (test_network_message.cpp)
+	# the signals of the scenery, writing to an output of the test (test_signal_table.cpp)
+	"${CMAKE_SOURCE_DIR}/simulation/signals.cpp"
+	# the messages of the network as they come from another machine (test_network_message.cpp), and what the server takes of a
+	# client (test_network_server.cpp), also through sockets of this machine (test_network_tcp.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
+	"${CMAKE_SOURCE_DIR}/network/network.cpp"
+	"${CMAKE_SOURCE_DIR}/network/backend/asio.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
@@ -55,6 +60,12 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# and the ice on the water, as the frost of the weeks before makes it
+	"${CMAKE_SOURCE_DIR}/environment/waterice.cpp"
+	# and the fog over the water, as the air and the water make it
+	"${CMAKE_SOURCE_DIR}/environment/waterfog.cpp"
+	# and the map of the water around a place, which tells that fog where to lie
+	"${CMAKE_SOURCE_DIR}/environment/watermap.cpp"
 	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
 	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
 	# the answer of the live weather read into a report
@@ -89,8 +100,14 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the ktx2 texture files, with the zstd their levels are packed with
 	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
 	"${DEPS_DIR}/zstd/zstd.c"
+	# and the tga texture files
+	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the view the controls are picked along with a vr headset
+	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
+	# and the hands of the player with it: how the fingers lie around things, the shapes of a hand
+	"${CMAKE_SOURCE_DIR}/vr/handpose.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
@@ -101,6 +118,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorZielsko.cpp"
+	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine
@@ -115,8 +138,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
+	# and which hectometre posts are those of a line
+	"${CMAKE_SOURCE_DIR}/editor/editorHectometrePosts.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# the long rails lying on a row of wagons (test_continuous_load.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/continuousload.cpp"
 	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
 	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
@@ -135,6 +162,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# the lights gathered around the camera and the maps of the sky held back by the scenery, on stand-ins of what they go through
 	# (test_local_lights_characterisation.cpp, test_sky_occlusion_characterisation.cpp)
 	light_stubs.cpp
+	# the lamps of the vehicles, with their submodels (test_air_coupler.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it

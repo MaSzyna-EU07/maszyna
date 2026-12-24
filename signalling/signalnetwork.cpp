@@ -36,7 +36,7 @@ int valueOf(LampState const State)
 
 } // namespace
 
-SignalNetwork::SignalNetwork(SignallingSystem const &System, bool const Compose) : m_system{System}, m_compose{Compose} {}
+SignalNetwork::SignalNetwork(SignallingSystem const &System) : m_system{System} {}
 
 SignalNetwork::Signal *SignalNetwork::find(std::string_view const Name)
 {
@@ -56,10 +56,9 @@ std::optional<Aspect> SignalNetwork::aspectFor(Signal const &Of, SignalRequest c
 	if (Request.dark)
 		return Aspect{};
 	auto const &head{Of.definition.head};
-	auto const next{IndicationOf(Of.state.next)};
-	if (Of.state.occupied)
-		return m_system.Compose(Intent{}, next, head);
-	if (Request.aspect.has_value() && (false == m_compose || false == next.has_value()))
+	// a head which doesn't tell what the next signal shows isn't told of it: without the lamps of S5 it would fall to the stop
+	auto const next{head.dependentOnNext ? IndicationOf(Of.definition.refersTo) : std::nullopt};
+	if (Request.aspect.has_value() && false == next.has_value())
 		return m_system.CanShow(Request.aspect->name, head) ? Request.aspect : std::nullopt;
 	return m_system.Compose(Request.intent, next, head);
 }
@@ -72,7 +71,8 @@ bool SignalNetwork::Add(SignalDefinition Definition)
 		return false;
 	added->second.definition = std::move(Definition);
 	m_changed.push_back(name);
-	link(name, added->second.definition.belongsTo);
+	if (auto const &other{added->second.definition.refersTo}; false == other.empty())
+		m_rear.emplace(other, name);
 	refresh(name);
 	// those in its rear may have been added before it
 	auto const [first, last]{m_rear.equal_range(name)};
@@ -125,31 +125,15 @@ bool SignalNetwork::AskByAlias(std::string_view const Name, std::string_view con
 	return true;
 }
 
-void SignalNetwork::link(std::string const &Name, std::string_view const Next)
-{
-	auto &state{m_signals.find(Name)->second.state};
-	auto const [first, last]{m_rear.equal_range(state.next)};
-	if (auto const old{std::find_if(first, last, [&Name](auto const &Entry) { return Entry.second == Name; })}; old != last)
-		m_rear.erase(old);
-	state.next = Next;
-	if (false == Next.empty())
-		m_rear.emplace(Next, Name);
-}
-
-void SignalNetwork::SetNext(std::string_view const Name, std::string_view const Next)
-{
-	if (auto const *signal{find(Name)}; signal == nullptr || signal->state.next == Next)
-		return;
-	link(std::string{Name}, Next);
-	refresh(Name);
-}
-
-void SignalNetwork::SetOccupied(std::string_view const Name, bool const Occupied)
+void SignalNetwork::Restore(std::string_view const Name, SignalRequest const &Request, std::optional<double> const SubstituteUntil)
 {
 	auto *signal{find(Name)};
-	if (signal == nullptr || signal->state.occupied == Occupied)
+	if (signal == nullptr)
 		return;
-	signal->state.occupied = Occupied;
+	signal->state.asked = Request;
+	signal->state.substituteUntil = SubstituteUntil;
+	if (false == std::exchange(signal->changed, true))
+		m_changed.emplace_back(Name);
 	refresh(Name);
 }
 

@@ -1,0 +1,1036 @@
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2A E4 22 E4 27 97 2E 53 1F 36 61 42 F2 FE 66 99 
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset 83 0 action 1 to 0
+  radiochannelset 2 0 action 1 to 0
+  radiovolumeset 1 0 action 1 to 0
+  dynamicbrakecontrollerset 0.996078 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 21 00 00 02 04 00 00 60 05 8B 0C B0 12 07 07 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 21 00 00 02 04 00 00 60 05 8b 0c b0 12 07 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: EF EF EF EF EF EF 90 D1 CD 27 CA 24 E7 45 AB A1 
+  mastercontrollerincrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset -47 0 action 1 to 0
+  radiochannelset 7 0 action 1 to 0
+  radiovolumeset 0.933333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.270588 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 65 00 00 00 00 20 00 60 05 8B 0C B0 12 0D 0A EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 01 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 65 00 00 00 00 20 00 60 05 8b 0c b0 12 0d 0a ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+step
+  log: uart: bad sync
+  log: uart: read byte: 30
+  log: uart: read byte: 24
+  log: uart: read byte: 243
+  log: uart: read byte: 238
+  log: uart: read byte: 73
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: read byte: 43
+  log: uart: tired of trying
+  = open connected true synced false sent 3 received 2 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: DB BD 01 5A 1C D4 66 78 10 C3 E2 67 8C C6 4E F2 
+  trainbrakeset 0 0 action 1 to 0
+  secondcontrollerset 120 0 action 1 to 0
+  radiochannelset 12 0 action 1 to 0
+  radiovolumeset 0.533333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.776471 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 17 00 10 00 00 00 00 60 05 8B 0C B0 12 24 08 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 01 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 17 00 10 00 00 00 00 60 05 8b 0c b0 12 24 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 3A 6F 44 5C DC 76 5C 74 55 30 67 7A DA E6 82 81 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  secondcontrollerset 116 0 action 1 to 0
+  radiochannelset 10 0 action 1 to 0
+  radiovolumeset 0.866667 0 action 1 to 0
+  dynamicbrakecontrollerset 0.901961 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 7B 00 40 00 40 00 00 60 05 8B 0C B0 12 BB 06 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 7b 00 40 00 40 00 00 60 05 8b 0c b0 12 bb 06 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: EB 8C B2 94 54 CF FE 95 85 04 C7 DB 9E FB A2 AB 
+  mastercontrollerincrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset -107 0 action 1 to 0
+  radiochannelset 14 0 action 1 to 0
+  radiovolumeset 0.6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.984314 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 42 00 00 00 00 40 0C 60 05 8B 0C B0 12 18 0A EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 42 00 00 00 00 40 0c 60 05 8b 0c b0 12 18 0a ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2D A2 88 C7 92 27 43 6E D3 8A 38 2A B4 86 AF D3 
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  secondcontrollerset 110 0 action 1 to 0
+  radiochannelset 4 0 action 1 to 0
+  radiovolumeset 0.733333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.52549 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 19 00 00 00 01 08 00 60 05 8B 0C B0 12 7F 07 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 19 00 00 00 01 08 00 60 05 8b 0c b0 12 7f 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2D 66 7B B0 66 F8 85 81 BF 02 66 C2 94 25 00 0F 
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset -127 0 action 1 to 0
+  radiochannelset 4 0 action 1 to 0
+  radiovolumeset 0.6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.145098 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 41 00 00 00 00 10 40 60 05 8B 0C B0 12 41 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 41 00 00 00 00 10 40 60 05 8b 0c b0 12 41 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 0E 7D FE 39 2D 8B 11 E8 7B A9 C9 1E 8C 9B 95 DA 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset -24 0 action 1 to 0
+  radiochannelset 12 0 action 1 to 0
+  radiovolumeset 0.533333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.607843 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 33 00 04 02 00 00 00 60 05 8B 0C B0 12 64 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 33 00 04 02 00 00 00 60 05 8b 0c b0 12 64 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2E D5 4D 77 FF 3B 11 DF C0 6C 48 84 C8 79 74 3F 
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  secondcontrollerset -33 0 action 1 to 0
+  radiochannelset 8 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  dynamicbrakecontrollerset 0.47451 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 1F 00 10 40 00 00 00 60 05 8B 0C B0 12 DD 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 1f 00 10 40 00 00 00 60 05 8b 0c b0 12 dd 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: A9 93 82 F5 DD 2B 88 E1 42 F7 BE E4 D2 C1 D9 56 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset -31 0 action 1 to 0
+  radiochannelset 2 0 action 1 to 0
+  radiovolumeset 0.866667 0 action 1 to 0
+  dynamicbrakecontrollerset 0.756863 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 6D 00 00 04 00 00 0C 60 05 8B 0C B0 12 EB 07 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 6d 00 00 04 00 00 0c 60 05 8b 0c b0 12 eb 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 56 BE 44 CC 5F 1D 32 0B 8E 93 09 5B EF 6A 14 1B 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  secondcontrollerset 11 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  radiovolumeset 0.933333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.415686 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 1A 00 00 50 00 00 04 60 05 8B 0C B0 12 00 05 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 1a 00 00 50 00 00 04 60 05 8b 0c b0 12 00 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 92 C3 88 D3 BD 31 F3 08 EC 21 35 14 21 70 E0 63 
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  mastercontrollerset 66.61 0 action 1 to 0
+  trainbrakeset 0.132509 0 action 1 to 0
+  radiochannelset 1 0 action 1 to 0
+  radiovolumeset 0.133333 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 2A 00 10 40 00 00 00 60 05 8B 0C B0 12 8F 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 2a 00 10 40 00 00 00 60 05 8b 0c b0 12 8f 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 2.43
+step
+  log: uart: sync ok
+  log: uart: rx: A9 EC 98 E3 80 AF 8F 0B A3 21 E0 36 CE C2 62 F4 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 39.61 0 action 1 to 0
+  trainbrakeset 0.131395 0 action 1 to 0
+  radiochannelset 14 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 06 00 00 40 01 00 00 60 05 8B 0C B0 12 60 04 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 06 00 00 40 01 00 00 60 05 8b 0c b0 12 60 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 1.43
+step
+  log: uart: sync ok
+  log: uart: rx: CF B7 CA 54 8E D6 B7 46 82 7A 27 D8 27 9E EA 97 
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 50.41 0 action 1 to 0
+  trainbrakeset 0.478553 0 action 1 to 0
+  radiochannelset 7 0 action 1 to 0
+  radiovolumeset 0.133333 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 62 00 00 00 02 00 04 60 05 8B 0C B0 12 6B 01 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 01 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 62 00 00 00 02 00 04 60 05 8b 0c b0 12 6b 01 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 1.83
+step
+  log: uart: sync ok
+  log: uart: rx: 95 B6 7A 2E 45 1D 20 F6 0E C0 02 30 EC 89 25 BC 
+  sandboxactivate 0 0 action 0 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 9.64 0 action 1 to 0
+  trainbrakeset 0.750225 0 action 1 to 0
+  radiochannelset 12 0 action 1 to 0
+  radiovolumeset 0.933333 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 08 00 08 02 00 00 04 60 05 8B 0C B0 12 88 02 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 08 00 08 02 00 00 04 60 05 8b 0c b0 12 88 02 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0.32
+step
+  log: uart: sync ok
+  log: uart: rx: B4 83 09 B1 CA 9E 86 01 63 17 5C FD EF BC B8 5C 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 37.18 0 action 1 to 0
+  trainbrakeset 0.091356 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  radiovolumeset 0.933333 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 32 00 00 00 00 40 20 60 05 8B 0C B0 12 38 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 32 00 00 00 00 40 20 60 05 8b 0c b0 12 38 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 1.34
+step
+  log: uart: sync ok
+  log: uart: rx: E5 38 56 75 BB D4 89 35 5B 54 E9 C7 00 C3 67 E5 
+  mastercontrollerincrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 37.99 0 action 1 to 0
+  trainbrakeset 0.329519 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  radiovolumeset 0 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 5F 00 02 00 02 00 00 60 05 8B 0C B0 12 A7 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 5f 00 02 00 02 00 00 60 05 8b 0c b0 12 a7 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 1.37
+step
+  log: uart: sync ok
+  log: uart: rx: 6C EB 9B 61 25 B1 3B E3 4B 80 7E 1C 16 06 35 C0 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  mastercontrollerset 16.93 0 action 1 to 0
+  trainbrakeset 0.501152 0 action 1 to 0
+  radiochannelset 6 0 action 1 to 0
+  radiovolumeset 0.066667 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 6C 00 02 00 01 00 04 60 05 8B 0C B0 12 87 07 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 6c 00 02 00 01 00 04 60 05 8b 0c b0 12 87 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0.59
+step
+  log: uart: sync ok
+  log: uart: rx: 44 D3 EA D6 BF FE 37 51 35 7B 75 1F AF 95 4C D8 
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 15.85 0 action 1 to 0
+  trainbrakeset 0.481285 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  radiovolumeset 0.666667 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 24 00 00 10 40 00 00 60 05 8B 0C B0 12 B9 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 24 00 00 10 40 00 00 60 05 8b 0c b0 12 b9 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0.55
+step
+  log: uart: sync ok
+  log: uart: rx: CE 9F 4F 74 96 B7 26 E7 3F BD 21 82 A3 01 62 FE 
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 11.26 0 action 1 to 0
+  trainbrakeset 0.739254 0 action 1 to 0
+  radiochannelset 3 0 action 1 to 0
+  radiovolumeset 0.666667 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 62 00 00 40 00 40 04 60 05 8B 0C B0 12 F4 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 62 00 00 40 00 40 04 60 05 8b 0c b0 12 f4 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0.38
+step
+  log: uart: sync ok
+  log: uart: rx: 2E 29 91 6F A1 98 FE CA 91 C9 15 BF EE CB D4 5F 
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 69.58 0 action 1 to 0
+  trainbrakeset 0.787381 0 action 1 to 0
+  radiochannelset 14 0 action 1 to 0
+  radiovolumeset 0.933333 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 34 00 40 20 00 00 00 60 05 8B 0C B0 12 36 04 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 34 00 40 20 00 00 00 60 05 8b 0c b0 12 36 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 2.54
+step
+  log: uart: sync ok
+  log: uart: rx: B5 B1 E2 6A 45 1E 8C 49 6F C8 AD 5C CC 09 D0 93 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 38.8 0 action 1 to 0
+  trainbrakeset 0.782956 0 action 1 to 0
+  radiochannelset 12 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 46 00 24 00 00 00 04 60 05 8B 0C B0 12 2C 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 46 00 24 00 00 00 04 60 05 8b 0c b0 12 2c 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 1.4
+step
+  log: uart: sync ok
+  log: uart: rx: EF EF EF E8 21 FD A0 67 3D 1B BD 0C 1F 36 E8 85 
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 44.2 0 action 1 to 0
+  trainbrakeset 0.106401 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  radiovolumeset 0.066667 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 05 00 00 40 00 00 0C 60 05 8B 0C B0 12 3C 03 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 05 00 00 40 00 00 0c 60 05 8b 0c b0 12 3c 03 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 13 received 12 baud 115200 port COM3 master 1.6
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  mastercontrollerset 102 0 action 1 to 0
+  secondcontrollerset -53 0 action 1 to 0
+  independentbrakeset 0.769024 0 action 1 to 0
+  dynamicbrakecontrollerset 0.172549 0 action 1 to 0
+  sent ef ef ef ef 55 00 00 04 00 00 04 60 05 8b 0c b0 12 86 01 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 218 0 action 1 to 0
+  secondcontrollerset -73 0 action 1 to 0
+  independentbrakeset 0.461479 0 action 1 to 0
+  dynamicbrakecontrollerset 0.831373 0 action 1 to 0
+  sent ef ef ef ef 34 00 04 00 04 00 04 60 05 8b 0c b0 12 55 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 233 0 action 1 to 0
+  secondcontrollerset -113 0 action 1 to 0
+  independentbrakeset 0.770245 0 action 1 to 0
+  dynamicbrakecontrollerset 0.964706 0 action 1 to 0
+  sent ef ef ef ef 50 00 00 00 40 00 08 60 05 8b 0c b0 12 ed 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 217 0 action 1 to 0
+  secondcontrollerset 95 0 action 1 to 0
+  independentbrakeset 0.717861 0 action 1 to 0
+  dynamicbrakecontrollerset 0.227451 0 action 1 to 0
+  sent ef ef ef ef 61 00 00 04 00 00 00 60 05 8b 0c b0 12 29 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+step
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 169 0 action 1 to 0
+  secondcontrollerset -51 0 action 1 to 0
+  independentbrakeset 0.382239 0 action 1 to 0
+  dynamicbrakecontrollerset 0.843137 0 action 1 to 0
+  sent ef ef ef ef 41 00 00 00 00 00 40 60 05 8b 0c b0 12 04 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+step
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 246 0 action 1 to 0
+  secondcontrollerset -112 0 action 1 to 0
+  independentbrakeset 0.232364 0 action 1 to 0
+  dynamicbrakecontrollerset 0.941176 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 01 04 00 04 60 05 8b 0c b0 12 d9 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+step
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 18 0 action 1 to 0
+  secondcontrollerset 25 0 action 1 to 0
+  independentbrakeset 0.113863 0 action 1 to 0
+  dynamicbrakecontrollerset 0.945098 0 action 1 to 0
+  sent ef ef ef ef 77 00 08 00 00 00 0c 60 05 8b 0c b0 12 55 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 122 0 action 1 to 0
+  secondcontrollerset 68 0 action 1 to 0
+  independentbrakeset 0.614404 0 action 1 to 0
+  dynamicbrakecontrollerset 0.462745 0 action 1 to 0
+  sent ef ef ef ef 5a 00 00 00 40 00 04 60 05 8b 0c b0 12 17 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 150 0 action 1 to 0
+  secondcontrollerset -91 0 action 1 to 0
+  independentbrakeset 0.529824 0 action 1 to 0
+  dynamicbrakecontrollerset 0.639216 0 action 1 to 0
+  sent ef ef ef ef 19 00 00 20 00 00 40 60 05 8b 0c b0 12 74 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 39 0 action 1 to 0
+  secondcontrollerset -94 0 action 1 to 0
+  independentbrakeset 0.589532 0 action 1 to 0
+  dynamicbrakecontrollerset 0.545098 0 action 1 to 0
+  sent ef ef ef ef 24 00 20 00 00 08 04 60 05 8b 0c b0 12 ee 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+step
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 8 0 action 1 to 0
+  secondcontrollerset 49 0 action 1 to 0
+  independentbrakeset 0.258793 0 action 1 to 0
+  dynamicbrakecontrollerset 0.564706 0 action 1 to 0
+  sent ef ef ef ef 57 00 00 00 00 00 a4 60 05 8b 0c b0 12 49 06 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 32 0 action 1 to 0
+  secondcontrollerset 124 0 action 1 to 0
+  independentbrakeset 0.639536 0 action 1 to 0
+  dynamicbrakecontrollerset 0.721569 0 action 1 to 0
+  sent ef ef ef ef 03 00 00 04 00 00 00 60 05 8b 0c b0 12 b5 06 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 13 received 12 baud 115200 port COM3 master 0
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 32 0 action 1 to 0
+  radiochannelset 11 0 action 1 to 0
+  dynamicbrakecontrollerset 0.72549 0 action 1 to 0
+  sent ef ef ef ef 05 00 00 08 00 00 84 60 05 8b 0c b0 12 e0 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 55 0 action 1 to 0
+  radiochannelset 11 0 action 1 to 0
+  dynamicbrakecontrollerset 0.05098 0 action 1 to 0
+  sent ef ef ef ef 2e 00 00 0a 00 00 04 60 05 8b 0c b0 12 52 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 145 0 action 1 to 0
+  radiochannelset 4 0 action 1 to 0
+  dynamicbrakecontrollerset 0.870588 0 action 1 to 0
+  sent ef ef ef ef 58 00 00 08 02 00 04 60 05 8b 0c b0 12 f3 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 145 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  dynamicbrakecontrollerset 0.309804 0 action 1 to 0
+  sent ef ef ef ef 70 00 00 30 00 00 00 60 05 8b 0c b0 12 30 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 39 0 action 1 to 0
+  radiochannelset 14 0 action 1 to 0
+  dynamicbrakecontrollerset 0.494118 0 action 1 to 0
+  sent ef ef ef ef 1f 00 00 01 00 01 00 60 05 8b 0c b0 12 ae 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  mastercontrollerset 74 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  dynamicbrakecontrollerset 0.701961 0 action 1 to 0
+  sent ef ef ef ef 35 00 00 00 00 28 04 60 05 8b 0c b0 12 80 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 0 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 209 0 action 1 to 0
+  radiochannelset 8 0 action 1 to 0
+  dynamicbrakecontrollerset 0.682353 0 action 1 to 0
+  sent ef ef ef ef 3e 00 00 20 00 20 04 60 05 8b 0c b0 12 ae 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+step
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 47 0 action 1 to 0
+  radiochannelset 6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.717647 0 action 1 to 0
+  sent ef ef ef ef 63 00 00 00 00 09 00 60 05 8b 0c b0 12 25 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+step
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 4 0 action 1 to 0
+  radiochannelset 6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.015686 0 action 1 to 0
+  sent ef ef ef ef 55 00 00 00 80 10 04 60 05 8b 0c b0 12 32 03 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+step
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 206 0 action 1 to 0
+  radiochannelset 7 0 action 1 to 0
+  dynamicbrakecontrollerset 0.121569 0 action 1 to 0
+  sent ef ef ef ef 57 00 08 00 00 20 04 60 05 8b 0c b0 12 a3 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+step
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 202 0 action 1 to 0
+  radiochannelset 6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.176471 0 action 1 to 0
+  sent ef ef ef ef 1a 00 04 01 00 00 00 60 05 8b 0c b0 12 e2 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+step
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 75 0 action 1 to 0
+  radiochannelset 6 0 action 1 to 0
+  dynamicbrakecontrollerset 0.623529 0 action 1 to 0
+  sent ef ef ef ef 62 00 00 03 00 00 00 60 05 8b 0c b0 12 a7 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 13 received 12 baud 115200 port COM3 master 0
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 19 BC E3 36 E0 DB C0 BF 23 FD 6D EB 6D 34 28 AF 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.919646 0 action 1 to 0
+  radiovolumeset 0.4 0 action 1 to 0
+  dynamicbrakecontrollerset 0.203922 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 76 00 00 00 00 10 08 60 05 8B 0C B0 12 07 03 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 76 00 00 00 00 10 08 60 05 8b 0c b0 12 07 03 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: CD F5 1E C1 9E 71 75 D3 97 36 69 1A C3 F6 90 79 
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  independentbrakeset 0.103166 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  dynamicbrakecontrollerset 0.964706 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 31 00 00 01 00 00 84 60 05 8B 0C B0 12 96 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 31 00 00 01 00 00 84 60 05 8b 0c b0 12 96 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 13 68 15 09 12 3C 17 2E 02 58 0D FF 39 01 56 5A 
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.996307 0 action 1 to 0
+  radiovolumeset 0.2 0 action 1 to 0
+  dynamicbrakecontrollerset 0.003922 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 76 00 00 00 00 0C 04 60 05 8B 0C B0 12 48 05 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 76 00 00 00 00 0c 04 60 05 8b 0c b0 12 48 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: EF EF EF EF EF EF 9D 72 C8 6D 67 B7 8D 42 26 FE 
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.716426 0 action 1 to 0
+  radiovolumeset 0.533333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.258824 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 3F 00 00 02 00 00 14 60 05 8B 0C B0 12 27 04 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 3f 00 00 02 00 00 14 60 05 8b 0c b0 12 27 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+step
+  log: uart: bad sync
+  log: uart: read byte: 150
+  log: uart: read byte: 216
+  log: uart: read byte: 67
+  log: uart: read byte: 246
+  log: uart: read byte: 207
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: read byte: 154
+  log: uart: tired of trying
+  = open connected true synced false sent 5 received 4 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: CA A1 DC EB 67 33 2D D2 51 AE 1E 94 F5 71 D6 B8 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  independentbrakeset 0.578592 0 action 1 to 0
+  radiovolumeset 1 0 action 1 to 0
+  dynamicbrakecontrollerset 0.443137 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 5E 00 00 10 04 00 00 60 05 8B 0C B0 12 85 08 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 5e 00 00 10 04 00 00 60 05 8b 0c b0 12 85 08 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 0F 14 56 A3 C4 38 59 42 F4 A2 7A B7 C4 06 E4 10 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  independentbrakeset 0.716716 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  dynamicbrakecontrollerset 0.023529 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 38 00 02 00 00 00 20 60 05 8B 0C B0 12 10 07 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 38 00 02 00 00 00 20 60 05 8b 0c b0 12 10 07 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: E9 58 07 44 39 2E E2 CB 6B 63 F8 9C 39 C1 AD 82 
+  sandboxactivate 0 0 action 0 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.613169 0 action 1 to 0
+  radiovolumeset 0.2 0 action 1 to 0
+  dynamicbrakecontrollerset 0.756863 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 56 00 20 00 00 00 00 60 05 8B 0C B0 12 68 04 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 01 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 56 00 20 00 00 00 00 60 05 8b 0c b0 12 68 04 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2E C4 CD 4D C5 A2 6E FD 26 CC D7 E7 C7 18 09 A9 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.905638 0 action 1 to 0
+  radiovolumeset 0.8 0 action 1 to 0
+  dynamicbrakecontrollerset 0.094118 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 61 00 00 40 01 00 00 60 05 8B 0C B0 12 37 0A EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 61 00 00 40 01 00 00 60 05 8b 0c b0 12 37 0a ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: CC E6 A9 D0 64 9B 35 07 A6 44 83 84 54 AE B2 3D 
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0.517632 0 action 1 to 0
+  radiovolumeset 0.333333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.682353 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 40 00 00 00 01 04 00 60 05 8B 0C B0 12 40 02 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 40 00 00 00 01 04 00 60 05 8b 0c b0 12 40 02 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 79 AC 3C 05 55 A6 4A 24 A4 6B 9A 4F 4D E7 CD D6 
+  mastercontrollerincrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.310948 0 action 1 to 0
+  radiovolumeset 0.266667 0 action 1 to 0
+  dynamicbrakecontrollerset 0.905882 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 13 00 00 00 00 00 00 60 05 8B 0C B0 12 EA 03 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 01 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 13 00 00 00 00 00 00 60 05 8b 0c b0 12 ea 03 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 01 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 0D ED 65 24 2C E1 FF C7 6F 89 4A F6 D1 84 3C AE 
+  independentbrakeset 0.962081 0 action 1 to 0
+  radiovolumeset 0.866667 0 action 1 to 0
+  dynamicbrakecontrollerset 0.517647 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 6E 00 02 08 00 00 04 60 05 8B 0C B0 12 27 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 6e 00 02 08 00 00 04 60 05 8b 0c b0 12 27 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+run
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  log: uart: tx: EF EF EF EF 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 F3 FF 60 FA 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 2E 17 60 A5 0A DB 53 59 EE 0D 09 6A 5C 10 FC C5 
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.414206 0 action 1 to 0
+  dynamicbrakecontrollerset 0.062745 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 3A 00 01 01 00 00 00 60 05 8B 0C B0 12 B5 05 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 3a 00 01 01 00 00 00 60 05 8b 0c b0 12 b5 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: CB A7 40 82 DE 26 1D C9 43 32 45 62 D6 FD 13 1A 
+  mastercontrollerincrease 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  independentbrakeset 0.383871 0 action 1 to 0
+  dynamicbrakecontrollerset 0.992157 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 28 00 04 00 02 00 00 60 05 8B 0C B0 12 04 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 28 00 04 00 02 00 00 60 05 8b 0c b0 12 04 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 3F 24 47 1D 68 01 1B 24 A3 67 26 1B 34 33 B3 A2 
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0.10605 0 action 1 to 0
+  dynamicbrakecontrollerset 0.2 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 47 00 00 08 00 00 00 60 05 8B 0C B0 12 ED 02 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 47 00 00 08 00 00 00 60 05 8b 0c b0 12 ed 02 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 17 64 C3 3C C4 B0 BD AF 12 C5 06 C2 B8 A7 E3 14 
+  none 0 0 action 1 to 0
+  independentbrakeset 0.757916 0 action 1 to 0
+  dynamicbrakecontrollerset 0.654902 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 31 00 02 00 00 00 00 60 05 8B 0C B0 12 4A 09 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 31 00 02 00 00 00 00 60 05 8b 0c b0 12 4a 09 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 46 5E 61 60 95 C5 DA 20 35 6A 24 28 FA 3B FC 4C 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.156802 0 action 1 to 0
+  dynamicbrakecontrollerset 0.231373 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 6C 00 00 00 00 10 80 60 05 8B 0C B0 12 18 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 6c 00 00 00 00 10 80 60 05 8b 0c b0 12 18 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 22 3E D8 5E A4 D5 69 ED 92 38 6B 14 79 BC 21 A9 
+  independentbrakeset 0.079759 0 action 1 to 0
+  dynamicbrakecontrollerset 0.737255 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 5B 00 00 00 00 18 04 60 05 8B 0C B0 12 F7 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 5b 00 00 00 00 18 04 60 05 8b 0c b0 12 f7 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 36 9A D6 2A C0 56 6A 37 26 97 EA 4C 3A 43 14 74 
+  none 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  independentbrakeset 0.30045 0 action 1 to 0
+  dynamicbrakecontrollerset 0.262745 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 02 00 10 00 00 01 00 60 05 8B 0C B0 12 4A 05 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 02 00 10 00 00 01 00 60 05 8b 0c b0 12 4a 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 8 received 7 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 24 39 69 5B 95 85 19 26 CB 93 B2 F4 18 C1 77 4F 
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.955856 0 action 1 to 0
+  dynamicbrakecontrollerset 0.756863 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 59 00 10 04 00 00 00 60 05 8B 0C B0 12 1E 05 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 59 00 10 04 00 00 00 60 05 8b 0c b0 12 1e 05 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 9 received 8 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 37 86 AE DE 1D 41 55 58 E1 01 A2 A5 06 E1 66 90 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  independentbrakeset 0.647013 0 action 1 to 0
+  dynamicbrakecontrollerset 0.882353 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 79 00 00 04 00 00 00 60 05 8B 0C B0 12 74 06 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 79 00 00 04 00 00 00 60 05 8b 0c b0 12 74 06 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 10 received 9 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: 94 15 82 12 5C 42 85 C9 BC 43 94 A8 3C 81 12 85 
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0.658518 0 action 1 to 0
+  dynamicbrakecontrollerset 0.505882 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 19 00 40 40 00 00 00 60 05 8B 0C B0 12 D2 00 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 19 00 40 40 00 00 00 60 05 8b 0c b0 12 d2 00 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 11 received 10 baud 115200 port COM3 master 0
+step
+  log: uart: sync ok
+  log: uart: rx: EF EF EF EF F7 F6 B8 11 3D 32 3C 86 3B C7 FC B7 
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  independentbrakeset 0.524361 0 action 1 to 0
+  dynamicbrakecontrollerset 0.780392 0 action 1 to 0
+  log: uart: tx: EF EF EF EF 36 00 00 00 40 20 00 60 05 8B 0C B0 12 51 02 EF 07 F7 03 F8 01 F3 FF 60 FA 00 00 3F E2 01 00 BB BB 07 43 0B 00 00 00 00 00 00 00 00 00 00 00 00 
+  sent ef ef ef ef 36 00 00 00 40 20 00 60 05 8b 0c b0 12 51 02 ef 07 f7 03 f8 01 f3 ff 60 fa 00 00 3f e2 01 00 bb bb 07 43 0b 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 12 received 11 baud 115200 port COM3 master 0
+step
+  log: uart: bad sync
+  log: uart: read byte: 23
+  log: uart: read byte: 92
+  log: uart: read byte: 11
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: read byte: 213
+  log: uart: tired of trying
+  = open connected true synced false sent 12 received 11 baud 115200 port COM3 master 0

@@ -52,8 +52,19 @@ class speed_tool final : public editor_tool
 	speed_state m_speed;
 	void take_norms(speed_state &State) const;
 	void speed_start();
+	void queue_track(TTrack *Track);
+	void queue_switches(editor_track::chain const &line);
+	void queue_line(TTrack *track);
 	void speed_focus(int const Index);
 	// with Branches the limits of the switch branches count too, otherwise they're only warnings
 	void speed_apply(std::vector<int> const &Indices, bool const Branches);
 	std::vector<int> speed_listed() const;
+	void render_check();
+	void render_threshold_fields();
+	void render_thresholds();
+	// the paths listed, by the filter shown over them
+	std::vector<int> render_filter();
+	void render_result(int const index);
+	void render_results(std::vector<int> const &listed, float const namewidth, float const details);
+	void render_chosen();
 };

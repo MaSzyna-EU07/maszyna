@@ -950,92 +950,70 @@ void editor_mode::road_profile_select_points()
 	view.synced = tool.points;
 }
 
-void editor_mode::render_road_profile_window()
+namespace
 {
-	auto &view{m_road_profile};
-	if (false == view.open)
-		return;
-	auto &tool{m_roadtool};
-	// the road gone (deleted, or another scenery): the window waits for another one
-	if (view.road != nullptr)
-	{
-		bool alive{false};
-		for (auto const *road : simulation::Roads.sequence())
-			if (road == view.road && road->uuid == view.road_id && false == road->m_editorremoved)
-				alive = true;
-		if (false == alive)
-		{
-			view.follow(nullptr);
-			road_profile_sample();
-		}
-	}
-	// the window follows the road selected: another piece clicked, the profile of its road read
-	if (tool.selected != nullptr && tool.selected != view.road)
-	{
-		view.follow(tool.selected);
-		view.selected.clear();
-		view.node_positions.clear();
-		road_profile_sample();
-	}
-	// undone or done again: read anew
-	if (view.road != nullptr && (view.history != m_history.size() || view.history_changes != m_history_changes))
-		road_profile_sample();
-	// points selected in the view: the nodes of the graph with them
-	if (tool.points != view.synced)
-	{
-		view.synced = tool.points;
-		for (std::size_t i = 0; i < view.selected.size(); ++i)
-			view.selected[i] = std::any_of(tool.points.begin(), tool.points.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
-		// a point of another road: the window goes to it
-		if (false == tool.points.empty() && std::none_of(view.selected.begin(), view.selected.end(), [](char const Selected) { return Selected != 0; }))
-		{
-			auto const ends{editor_road::ends_at(tool.points.front())};
-			if (false == ends.empty() && ends.front().road != view.road)
-			{
-				view.follow(ends.front().road);
-				view.node_positions.clear();
-				road_profile_sample();
-				for (std::size_t i = 0; i < view.selected.size(); ++i)
-					view.selected[i] = std::any_of(tool.points.begin(), tool.points.end(), [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
-			}
-		}
-	}
-	ImGui::SetNextWindowSize(ImVec2(820.0f, 560.0f), ImGuiCond_FirstUseEver);
-	if (false == ImGui::Begin(STR_C("Vertical profile of the road###roadprofile"), &view.open))
-	{
-		ImGui::End();
-		return;
-	}
-	if (view.road == nullptr || view.node_runs.size() < 2)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
-		ImGui::TextWrapped("%s", STR_C("Select a road (Roads, Select, LMB on a piece) and its profile shows here"));
-		ImGui::PopStyleColor();
-		ImGui::End();
-		return;
-	}
-	ImGui::TextUnformatted(view.road->name().c_str());
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
-		road_profile_sample();
-	item_tooltip("Reads the heights of the road and of the ground under it anew, after they were changed outside of this window");
-	ImGui::SameLine();
-	std::array<char const *, 7> const exaggerations{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
-	std::array const factors{0, 1, 2, 5, 10, 20, 50};
-	ImGui::SetNextItemWidth(150.0f);
-	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations.data(), static_cast<int>(exaggerations.size()));
-	item_tooltip("How much more the heights are drawn than the lengths: fit to the window shows every little change as a hill;\n1:10 is what the profiles of roads are usually drawn at");
 
-	// the graph
-	auto const size{ImVec2(ImGui::GetContentRegionAvail().x, 230.0f)};
-	auto const origin{ImGui::GetCursorScreenPos()};
-	ImGui::InvisibleButton("##roadprofilegraph", size);
-	auto const graph_hovered{ImGui::IsItemHovered()};
-	auto *draw{ImGui::GetWindowDrawList()};
-	draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(25, 28, 32, 255));
-	auto const length{std::max(1.0f, view.node_runs.back())};
-	float low{std::numeric_limits<float>::max()};
-	float high{-low};
+// the parts of render_road_profile_window(); View is editor_mode::road_profile_view, Tool editor_mode::road_tool
+
+// the road of the window gone (deleted, or another scenery): the window waits for another one
+template <typename View, typename Sample> void forget_gone_road(View &view, Sample const &sample)
+{
+	bool alive{false};
+	for (auto const *road : simulation::Roads.sequence())
+		if (road == view.road && road->uuid == view.road_id && false == road->m_editorremoved)
+			alive = true;
+	if (false == alive)
+	{
+		view.follow(nullptr);
+		sample();
+	}
+}
+
+// the nodes of the graph at the points
+template <typename View> void select_nodes_at(View &view, std::vector<glm::dvec3> const &Points)
+{
+	auto const count{view.selected.size()};
+	for (std::size_t i = 0; i < count; ++i)
+		view.selected[i] = std::ranges::any_of(Points, [&](glm::dvec3 const &Point) { return glm::distance(Point, view.node_positions[i]) < 0.3; }) ? 1 : 0;
+}
+
+// points selected in the view: the nodes of the graph with them; a point of another road: the window goes to it
+template <typename View, typename Sample> void sync_road_points(View &view, std::vector<glm::dvec3> const &Points, Sample const &sample)
+{
+	view.synced = Points;
+	select_nodes_at(view, Points);
+	if (Points.empty() || std::ranges::any_of(view.selected, [](char const Selected) { return Selected != 0; }))
+		return;
+	auto const ends{editor_road::ends_at(Points.front())};
+	if (false == ends.empty() && ends.front().road != view.road)
+	{
+		view.follow(ends.front().road);
+		view.node_positions.clear();
+		sample();
+		select_nodes_at(view, Points);
+	}
+}
+
+// the place of the graph in the window, and what it shows: the run along the road across, the heights up
+struct profile_frame
+{
+	ImVec2 origin{0.0f, 0.0f};
+	ImVec2 size{0.0f, 0.0f};
+	float length{1.0f};
+	float low{0.0f};
+	float high{1.0f};
+
+	ImVec2 at(float const Run, float const Height) const { return ImVec2(origin.x + Run / length * size.x, origin.y + size.y - (Height - low) / (high - low) * size.y); }
+};
+
+// the lowest and the highest of the heights of the road and of the ground, stretched as the factor asks: 0 fits them to the
+// window, else metres for a pixel across and that over the factor up
+template <typename View> void profile_heights(View const &view, int const Factor, profile_frame &Frame)
+{
+	auto &low{Frame.low};
+	auto &high{Frame.high};
+	low = std::numeric_limits<float>::max();
+	high = -low;
 	for (auto const h : view.heights)
 	{
 		low = std::min(low, h);
@@ -1047,8 +1025,7 @@ void editor_mode::render_road_profile_window()
 			low = std::min(low, h);
 			high = std::max(high, h);
 		}
-	auto const factor{factors[std::clamp(view.exaggeration, 0, 6)]};
-	if (factor == 0)
+	if (Factor == 0)
 	{
 		high = std::max(high, low + 2.0f);
 		auto const margin{(high - low) * 0.08f};
@@ -1057,32 +1034,38 @@ void editor_mode::render_road_profile_window()
 	}
 	else
 	{
-		// metres for a pixel across, and that over the factor up
-		auto const span{length / size.x * size.y / static_cast<float>(factor)};
+		auto const span{Frame.length / Frame.size.x * Frame.size.y / static_cast<float>(Factor)};
 		auto const middle{(low + high) * 0.5f};
 		low = middle - span * 0.5f;
 		high = middle + span * 0.5f;
 	}
-	auto const at = [&](float const Run, float const Height) {
-		return ImVec2(origin.x + Run / length * size.x, origin.y + size.y - (Height - low) / (high - low) * size.y);
-	};
-	auto const metres_per_pixel{(high - low) / size.y};
-	draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
-	// the grid: heights every round number of metres, the run every round number of metres
-	auto const round_step = [](float const Range, float const Lines) {
-		std::array const steps{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
-		for (auto const step : steps)
-			if (Range / step <= Lines)
-				return step;
-		return 10000.0f;
-	};
+}
+
+// a round number of metres between the lines of the grid, so there are no more of them than Lines
+float round_step(float const Range, float const Lines)
+{
+	std::array const steps{0.1f, 0.2f, 0.5f, 1.0f, 2.0f, 5.0f, 10.0f, 20.0f, 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f};
+	for (auto const step : steps)
+		if (Range / step <= Lines)
+			return step;
+	return 10000.0f;
+}
+
+// the grid: heights every round number of metres, the run every round number of metres
+void draw_profile_grid(ImDrawList *draw, profile_frame const &Frame)
+{
+	auto const &origin{Frame.origin};
+	auto const &size{Frame.size};
+	auto const low{Frame.low};
+	auto const high{Frame.high};
+	auto const length{Frame.length};
 	auto const ystep{round_step(high - low, 6.0f)};
 	auto const first_line{static_cast<int>(std::ceil(low / ystep))};
 	auto const last_line{static_cast<int>(std::floor(high / ystep))};
 	for (int line = first_line; line <= last_line; ++line)
 	{
 		auto const y{static_cast<float>(line) * ystep};
-		auto const p{at(0.0f, y)};
+		auto const p{Frame.at(0.0f, y)};
 		draw->AddLine(ImVec2(origin.x, p.y), ImVec2(origin.x + size.x, p.y), IM_COL32(255, 255, 255, 22));
 		auto const label{format("%.*f m", ystep < 1.0f ? 1 : 0, y)};
 		draw->AddText(ImVec2(origin.x + 4.0f, p.y - ImGui::GetTextLineHeight()), IM_COL32(200, 200, 200, 140), label.c_str());
@@ -1091,190 +1074,183 @@ void editor_mode::render_road_profile_window()
 	for (int line = 1; static_cast<float>(line) * xstep < length; ++line)
 	{
 		auto const x{static_cast<float>(line) * xstep};
-		auto const p{at(x, low)};
+		auto const p{Frame.at(x, low)};
 		draw->AddLine(ImVec2(p.x, origin.y), ImVec2(p.x, origin.y + size.y), IM_COL32(255, 255, 255, 18));
 		auto const label{format("%.0f", x)};
 		draw->AddText(ImVec2(p.x + 3.0f, origin.y + size.y - ImGui::GetTextLineHeight() - 2.0f), IM_COL32(200, 200, 200, 120), label.c_str());
 	}
-	// the ground brown, the road grey
+}
+
+// the ground brown, the road grey
+template <typename View> void draw_profile_lines(ImDrawList *draw, View const &view, profile_frame const &Frame)
+{
 	for (std::size_t i = 1; i < view.ground.size(); ++i)
 		if (std::isfinite(view.ground[i - 1]) && std::isfinite(view.ground[i]))
-			draw->AddLine(at(view.ground_runs[i - 1], view.ground[i - 1]), at(view.ground_runs[i], view.ground[i]), IM_COL32(170, 120, 70, 255), 2.0f);
+			draw->AddLine(Frame.at(view.ground_runs[i - 1], view.ground[i - 1]), Frame.at(view.ground_runs[i], view.ground[i]), IM_COL32(170, 120, 70, 255), 2.0f);
 	for (std::size_t i = 1; i < view.runs.size(); ++i)
-		draw->AddLine(at(view.runs[i - 1], view.heights[i - 1]), at(view.runs[i], view.heights[i]), IM_COL32(220, 220, 225, 255), 2.0f);
+		draw->AddLine(Frame.at(view.runs[i - 1], view.heights[i - 1]), Frame.at(view.runs[i], view.heights[i]), IM_COL32(220, 220, 225, 255), 2.0f);
+}
 
-	// the nodes: picked, dragged up or down, boxed
-	auto const &io{ImGui::GetIO()};
-	auto const mouse{io.MousePos};
+// the node within 8 px of the mouse, the nearest; -1 when there's none
+template <typename View> int profile_node_at(View const &view, profile_frame const &Frame, ImVec2 const &mouse)
+{
 	int hovered_node{-1};
+	float best{8.0f * 8.0f};
+	for (std::size_t i = 0; i < view.node_runs.size(); ++i)
 	{
-		float best{8.0f * 8.0f};
-		for (std::size_t i = 0; i < view.node_runs.size(); ++i)
+		auto const p{Frame.at(view.node_runs[i], view.node_heights[i])};
+		auto const d{(p.x - mouse.x) * (p.x - mouse.x) + (p.y - mouse.y) * (p.y - mouse.y)};
+		if (d < best)
 		{
-			auto const p{at(view.node_runs[i], view.node_heights[i])};
-			auto const d{(p.x - mouse.x) * (p.x - mouse.x) + (p.y - mouse.y) * (p.y - mouse.y)};
-			if (d < best)
-			{
-				best = d;
-				hovered_node = static_cast<int>(i);
-			}
+			best = d;
+			hovered_node = static_cast<int>(i);
 		}
 	}
-	if (view.selected.size() != view.node_runs.size())
-		view.selected.assign(view.node_runs.size(), 0);
-	auto const drag_offset = [&]() {
-		auto offset{(view.drag_mouse - mouse.y) * view.drag_scale};
-		if (io.KeyCtrl)
-			offset *= 0.1f;
-		return std::round(offset * 100.0f) / 100.0f;
-	};
-	if (graph_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	return hovered_node;
+}
+
+// the metres the nodes dragged are moved by, to a centimetre; Ctrl: finer
+template <typename View> float drag_offset(View const &view, ImGuiIO const &io, ImVec2 const &mouse)
+{
+	auto offset{(view.drag_mouse - mouse.y) * view.drag_scale};
+	if (io.KeyCtrl)
+		offset *= 0.1f;
+	return std::round(offset * 100.0f) / 100.0f;
+}
+
+// a click in the graph: on a node it's selected (Shift: added or taken out) and dragged, elsewhere a box is started
+template <typename View, typename Select> void profile_click(View &view, int const hovered_node, ImVec2 const &mouse, float const metres_per_pixel, Select const &select_points)
+{
+	auto const &io{ImGui::GetIO()};
+	if (hovered_node < 0)
 	{
-		if (hovered_node >= 0)
-		{
-			auto &chosen{view.selected[hovered_node]};
-			if (io.KeyShift)
-				chosen = chosen != 0 ? 0 : 1;
-			else if (chosen == 0)
-			{
-				std::ranges::fill(view.selected, 0);
-				chosen = 1;
-			}
-			if (chosen != 0)
-			{
-				view.dragging = true;
-				view.drag_mouse = mouse.y;
-				view.drag_scale = metres_per_pixel;
-			}
-			road_profile_select_points();
-		}
-		else
-		{
-			view.boxing = true;
-			view.box_from = mouse;
-		}
+		view.boxing = true;
+		view.box_from = mouse;
+		return;
 	}
-	if (view.dragging && false == ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	auto &chosen{view.selected[hovered_node]};
+	if (io.KeyShift)
+		chosen = chosen != 0 ? 0 : 1;
+	else if (chosen == 0)
 	{
-		view.dragging = false;
-		auto const offset{drag_offset()};
-		auto profile{build_profile(view.road)};
-		if (std::abs(offset) >= 0.005f && profile.runs.size() == view.selected.size())
-		{
-			auto heights{profile.heights};
-			auto grades{profile.grades};
-			for (std::size_t i = 0; i < heights.size(); ++i)
-				if (view.selected[i] != 0)
-					heights[i] += offset;
-			moved_grades(profile, heights, view.selected, grades);
-			keep_joined_ends(profile, view.selected, grades);
-			if (road_profile_commit(view.road, heights, grades))
-			{
-				tool.status = format(STR_C("Nodes moved by %+.2f m. Ctrl+Z takes it back"), offset);
-				road_profile_select_points();
-			}
-		}
+		std::ranges::fill(view.selected, 0);
+		chosen = 1;
 	}
-	if (view.boxing)
+	if (chosen != 0)
 	{
-		auto const a{ImVec2(std::min(view.box_from.x, mouse.x), std::min(view.box_from.y, mouse.y))};
-		auto const b{ImVec2(std::max(view.box_from.x, mouse.x), std::max(view.box_from.y, mouse.y))};
-		if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
-		{
-			draw->AddRectFilled(a, b, IM_COL32(40, 220, 255, 30));
-			draw->AddRect(a, b, IM_COL32(40, 220, 255, 160));
-		}
-		else
-		{
-			view.boxing = false;
-			auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
-			if (false == io.KeyShift)
-				std::ranges::fill(view.selected, 0);
-			if (false == tiny)
-				for (std::size_t i = 0; i < view.node_runs.size(); ++i)
-				{
-					auto const p{at(view.node_runs[i], view.node_heights[i])};
-					// across the run is enough: a box over a stretch takes all its nodes, whatever their heights
-					if (p.x >= a.x && p.x <= b.x)
-						view.selected[i] = 1;
-				}
-			road_profile_select_points();
-		}
+		view.dragging = true;
+		view.drag_mouse = mouse.y;
+		view.drag_scale = metres_per_pixel;
 	}
-	auto const preview{view.dragging ? drag_offset() : 0.0f};
+	select_points();
+}
+
+// the nodes dropped: the selected ones moved by the offset, with the grades around them, written by Commit; false when
+// nothing was written
+template <typename View, typename Commit> bool drop_profile_nodes(View &view, float const offset, Commit const &commit)
+{
+	auto profile{build_profile(view.road)};
+	if (false == (std::abs(offset) >= 0.005f && profile.runs.size() == view.selected.size()))
+		return false;
+	auto heights{profile.heights};
+	auto grades{profile.grades};
+	auto const count{heights.size()};
+	for (std::size_t i = 0; i < count; ++i)
+		if (view.selected[i] != 0)
+			heights[i] += offset;
+	moved_grades(profile, heights, view.selected, grades);
+	keep_joined_ends(profile, view.selected, grades);
+	return commit(view.road, heights, grades);
+}
+
+// a box being drawn over the graph; let go, the nodes of the stretch across it are selected (Shift: added)
+template <typename View, typename Select> void profile_box(View &view, ImDrawList *draw, profile_frame const &Frame, ImVec2 const &mouse, Select const &select_points)
+{
+	auto const &io{ImGui::GetIO()};
+	auto const a{ImVec2(std::min(view.box_from.x, mouse.x), std::min(view.box_from.y, mouse.y))};
+	auto const b{ImVec2(std::max(view.box_from.x, mouse.x), std::max(view.box_from.y, mouse.y))};
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		draw->AddRectFilled(a, b, IM_COL32(40, 220, 255, 30));
+		draw->AddRect(a, b, IM_COL32(40, 220, 255, 160));
+		return;
+	}
+	view.boxing = false;
+	auto const tiny{b.x - a.x < 3.0f && b.y - a.y < 3.0f};
+	if (false == io.KeyShift)
+		std::ranges::fill(view.selected, 0);
+	auto const count{view.node_runs.size()};
+	if (false == tiny)
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			auto const p{Frame.at(view.node_runs[i], view.node_heights[i])};
+			// across the run is enough: a box over a stretch takes all its nodes, whatever their heights
+			if (p.x >= a.x && p.x <= b.x)
+				view.selected[i] = 1;
+		}
+	select_points();
+}
+
+// the nodes, the selected ones where they're dragged to, the hovered one ringed
+template <typename View> void draw_profile_nodes(ImDrawList *draw, View const &view, profile_frame const &Frame, float const preview, int const hovered_node)
+{
 	for (std::size_t i = 0; i < view.node_runs.size(); ++i)
 	{
 		auto const chosen{view.selected[i] != 0};
-		auto const p{at(view.node_runs[i], view.node_heights[i] + (chosen ? preview : 0.0f))};
+		auto const p{Frame.at(view.node_runs[i], view.node_heights[i] + (chosen ? preview : 0.0f))};
 		if (chosen && view.dragging)
-			draw->AddLine(at(view.node_runs[i], view.node_heights[i]), p, IM_COL32(255, 210, 60, 200), 1.5f);
+			draw->AddLine(Frame.at(view.node_runs[i], view.node_heights[i]), p, IM_COL32(255, 210, 60, 200), 1.5f);
 		draw->AddCircleFilled(p, chosen ? 5.5f : 4.0f, chosen ? IM_COL32(40, 220, 255, 255) : IM_COL32(255, 255, 255, 230));
 		if (static_cast<int>(i) == hovered_node)
 			draw->AddCircle(p, 8.0f, IM_COL32(255, 255, 255, 200), 0, 1.5f);
 	}
-	draw->PopClipRect();
-	if (view.dragging)
-		ImGui::SetTooltip(STR_C("%+.2f m"), preview);
-	else if (graph_hovered && view.runs.size() >= 2)
-	{
-		auto const run{(mouse.x - origin.x) / size.x * length};
-		auto const it{std::ranges::lower_bound(view.runs, run)};
-		auto const i{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - view.runs.begin(), 1, static_cast<std::ptrdiff_t>(view.runs.size()) - 1))};
-		auto const grade{(view.heights[i] - view.heights[i - 1]) / std::max(0.01f, view.runs[i] - view.runs[i - 1]) * 100.0f};
-		auto const g{std::ranges::lower_bound(view.ground_runs, run)};
-		auto const gi{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(g - view.ground_runs.begin(), 0, static_cast<std::ptrdiff_t>(view.ground.size()) - 1))};
-		draw->AddLine(ImVec2(mouse.x, origin.y), ImVec2(mouse.x, origin.y + size.y), IM_COL32(255, 255, 255, 60));
-		if (hovered_node >= 0)
-			ImGui::SetTooltip(STR_C("Node %d: %.0f m, height %.2f m"), hovered_node + 1, view.node_runs[hovered_node], view.node_heights[hovered_node]);
-		else
-			ImGui::SetTooltip(STR_C("%.0f m: road %.2f m, ground %.2f m, grade %.1f %%"), view.runs[i], view.heights[i], view.ground.empty() ? 0.0f : view.ground[gi], grade);
-	}
-	// the hints, yellow as everywhere
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
-	ImGui::TextWrapped("%s", STR_C("LMB on a node: select it   Shift+LMB: add or take out   drag a node up or down: its height (Ctrl: finer)   drag over the graph: select a stretch   the selected nodes show in the view too"));
-	ImGui::PopStyleColor();
-	ImGui::TextDisabled(STR_C("%.0f m long, nodes: %zu, heights %.1f - %.1f m; the road grey, the ground brown"), length, view.node_runs.size(), low, high);
+}
 
-	// what's done to the selected nodes
+// the mouse over the graph: the node under it, or the road, the ground and the grade where it is
+template <typename View> void profile_tooltip(ImDrawList *draw, View const &view, profile_frame const &Frame, ImVec2 const &mouse, int const hovered_node)
+{
+	auto const &origin{Frame.origin};
+	auto const &size{Frame.size};
+	auto const run{(mouse.x - origin.x) / size.x * Frame.length};
+	auto const it{std::ranges::lower_bound(view.runs, run)};
+	auto const i{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(it - view.runs.begin(), 1, static_cast<std::ptrdiff_t>(view.runs.size()) - 1))};
+	auto const grade{(view.heights[i] - view.heights[i - 1]) / std::max(0.01f, view.runs[i] - view.runs[i - 1]) * 100.0f};
+	auto const g{std::ranges::lower_bound(view.ground_runs, run)};
+	auto const gi{static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(g - view.ground_runs.begin(), 0, static_cast<std::ptrdiff_t>(view.ground.size()) - 1))};
+	draw->AddLine(ImVec2(mouse.x, origin.y), ImVec2(mouse.x, origin.y + size.y), IM_COL32(255, 255, 255, 60));
+	if (hovered_node >= 0)
+		ImGui::SetTooltip(STR_C("Node %d: %.0f m, height %.2f m"), hovered_node + 1, view.node_runs[hovered_node], view.node_heights[hovered_node]);
+	else
+		ImGui::SetTooltip(STR_C("%.0f m: road %.2f m, ground %.2f m, grade %.1f %%"), view.runs[i], view.heights[i], view.ground.empty() ? 0.0f : view.ground[gi], grade);
+}
+
+// the nodes selected: how many, the first and the last, the sum of their heights
+struct selected_nodes
+{
 	std::size_t count{0};
-	std::size_t first{view.selected.size()};
+	std::size_t first{0};
 	std::size_t last{0};
 	float sum{0.0f};
+};
+
+template <typename View> selected_nodes nodes_selected(View const &view)
+{
+	selected_nodes nodes;
+	nodes.first = view.selected.size();
 	for (std::size_t i = 0; i < view.selected.size(); ++i)
 		if (view.selected[i] != 0)
 		{
-			++count;
-			first = std::min(first, i);
-			last = std::max(last, i);
-			sum += view.node_heights[i];
+			++nodes.count;
+			nodes.first = std::min(nodes.first, i);
+			nodes.last = std::max(nodes.last, i);
+			nodes.sum += view.node_heights[i];
 		}
-	ImGui::SeparatorText(STR_C("Selected nodes##roadprofile"));
-	auto const selectall{ImGui::SmallButton(STR_C("Select all##roadprofile"))};
-	item_tooltip("Selects every node of the road, in the graph and in the view");
-	if (selectall)
-	{
-		std::ranges::fill(view.selected, 1);
-		road_profile_select_points();
-	}
-	ImGui::SameLine();
-	auto const selectnone{ImGui::SmallButton(STR_C("Select none##roadprofile"))};
-	item_tooltip("Clears the selection of the nodes, in the graph and in the view");
-	if (selectnone)
-	{
-		std::ranges::fill(view.selected, 0);
-		road_profile_select_points();
-	}
-	ImGui::SameLine();
-	if (count == 0)
-		ImGui::TextDisabled("%s", STR_C("none: click the nodes in the graph or the points in the view"));
-	else
-		ImGui::Text(STR_C("%zu, from %.0f m to %.0f m"), count, view.node_runs[first], view.node_runs[last]);
-	std::array<char const *, 6> const operations{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
-	ImGui::SetNextItemWidth(200.0f);
-	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations.data(), static_cast<int>(operations.size()));
-	item_tooltip("Level: all at one height. One grade: a straight grade through them. Vertical curve: a rounding between the grades on both sides.\n"
-	             "Over the ground: each at a height over the terrain. Up or down by: each moved by a step. Even out: by the grade and the radii below.\n"
-	             "Done with the button under it");
+	return nodes;
+}
+
+// the fields of the change chosen for the selected nodes
+template <typename View> void profile_operation_fields(View &view, std::size_t const count, float const sum)
+{
 	switch (view.op)
 	{
 	case 0:
@@ -1323,12 +1299,31 @@ void editor_mode::render_road_profile_window()
 	default:
 		break;
 	}
-	ImGui::BeginDisabled(count == 0);
-	if (change_button(STR_C("Apply to the selected nodes##roadprofile")))
-		road_profile_operation();
-	item_tooltip("Makes the chosen change to the selected nodes; Ctrl+Z takes it back");
-	ImGui::EndDisabled();
+}
 
+// the window follows its road: gone (deleted, or another scenery) it waits for another one; another piece selected, the
+// profile of its road read; undone or done again (History, Changes: the length of the history and its changes now), read
+// anew; points selected in the view, the nodes of the graph with them
+template <typename View, typename Tool, typename Sample> void follow_road(View &view, Tool const &tool, std::size_t const History, std::size_t const Changes, Sample const &sample)
+{
+	if (view.road != nullptr)
+		forget_gone_road(view, sample);
+	if (tool.selected != nullptr && tool.selected != view.road)
+	{
+		view.follow(tool.selected);
+		view.selected.clear();
+		view.node_positions.clear();
+		sample();
+	}
+	if (view.road != nullptr && (view.history != History || view.history_changes != Changes))
+		sample();
+	if (tool.points != view.synced)
+		sync_road_points(view, tool.points, sample);
+}
+
+// the class of the road, and the steepest grade and the smallest radii Even out keeps to
+template <typename View, typename Tool> void road_class_fields(View &view, Tool &tool)
+{
 	ImGui::SeparatorText(STR_C("The whole road##roadprofile"));
 	{
 		std::vector<char const *> classes;
@@ -1360,6 +1355,136 @@ void editor_mode::render_road_profile_window()
 		item_tooltip("The smallest radius of the vertical curve in a dip, in metres (50 to 50000 m)");
 		ImGui::TreePop();
 	}
+}
+
+} // namespace
+
+void editor_mode::render_road_profile_window()
+{
+	auto &view{m_road_profile};
+	if (false == view.open)
+		return;
+	auto &tool{m_roadtool};
+	auto const sample = [this]() { road_profile_sample(); };
+	auto const select_points = [this]() { road_profile_select_points(); };
+	follow_road(view, tool, m_history.size(), m_history_changes, sample);
+	ImGui::SetNextWindowSize(ImVec2(820.0f, 560.0f), ImGuiCond_FirstUseEver);
+	if (false == ImGui::Begin(STR_C("Vertical profile of the road###roadprofile"), &view.open))
+	{
+		ImGui::End();
+		return;
+	}
+	if (view.road == nullptr || view.node_runs.size() < 2)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+		ImGui::TextWrapped("%s", STR_C("Select a road (Roads, Select, LMB on a piece) and its profile shows here"));
+		ImGui::PopStyleColor();
+		ImGui::End();
+		return;
+	}
+	ImGui::TextUnformatted(view.road->name().c_str());
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Read again##roadprofile")))
+		road_profile_sample();
+	item_tooltip("Reads the heights of the road and of the ground under it anew, after they were changed outside of this window");
+	ImGui::SameLine();
+	std::array<char const *, 7> const exaggerations{STR_C("fit to the window"), "1 : 1", "1 : 2", "1 : 5", "1 : 10", "1 : 20", "1 : 50"};
+	std::array const factors{0, 1, 2, 5, 10, 20, 50};
+	ImGui::SetNextItemWidth(150.0f);
+	ImGui::Combo(STR_C("Heights stretched##roadprofile"), &view.exaggeration, exaggerations.data(), static_cast<int>(exaggerations.size()));
+	item_tooltip("How much more the heights are drawn than the lengths: fit to the window shows every little change as a hill;\n1:10 is what the profiles of roads are usually drawn at");
+
+	// the graph
+	profile_frame frame;
+	frame.size = ImVec2(ImGui::GetContentRegionAvail().x, 230.0f);
+	frame.origin = ImGui::GetCursorScreenPos();
+	auto const &size{frame.size};
+	auto const &origin{frame.origin};
+	ImGui::InvisibleButton("##roadprofilegraph", size);
+	auto const graph_hovered{ImGui::IsItemHovered()};
+	auto *draw{ImGui::GetWindowDrawList()};
+	draw->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(25, 28, 32, 255));
+	frame.length = std::max(1.0f, view.node_runs.back());
+	auto const length{frame.length};
+	profile_heights(view, factors[std::clamp(view.exaggeration, 0, 6)], frame);
+	auto const low{frame.low};
+	auto const high{frame.high};
+	auto const metres_per_pixel{(high - low) / size.y};
+	draw->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+	draw_profile_grid(draw, frame);
+	draw_profile_lines(draw, view, frame);
+
+	// the nodes: picked, dragged up or down, boxed
+	auto const &io{ImGui::GetIO()};
+	auto const mouse{io.MousePos};
+	auto const hovered_node{profile_node_at(view, frame, mouse)};
+	if (view.selected.size() != view.node_runs.size())
+		view.selected.assign(view.node_runs.size(), 0);
+	if (graph_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		profile_click(view, hovered_node, mouse, metres_per_pixel, select_points);
+	if (view.dragging && false == ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		view.dragging = false;
+		auto const offset{drag_offset(view, io, mouse)};
+		if (drop_profile_nodes(view, offset, [this](road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades) { return road_profile_commit(Road, Heights, Grades); }))
+		{
+			tool.status = format(STR_C("Nodes moved by %+.2f m. Ctrl+Z takes it back"), offset);
+			road_profile_select_points();
+		}
+	}
+	if (view.boxing)
+		profile_box(view, draw, frame, mouse, select_points);
+	auto const preview{view.dragging ? drag_offset(view, io, mouse) : 0.0f};
+	draw_profile_nodes(draw, view, frame, preview, hovered_node);
+	draw->PopClipRect();
+	if (view.dragging)
+		ImGui::SetTooltip(STR_C("%+.2f m"), preview);
+	else if (graph_hovered && view.runs.size() >= 2)
+		profile_tooltip(draw, view, frame, mouse, hovered_node);
+
+	// the hints, yellow as everywhere
+	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.82f, 0.24f, 1.0f));
+	ImGui::TextWrapped("%s", STR_C("LMB on a node: select it   Shift+LMB: add or take out   drag a node up or down: its height (Ctrl: finer)   drag over the graph: select a stretch   the selected nodes show in the view too"));
+	ImGui::PopStyleColor();
+	ImGui::TextDisabled(STR_C("%.0f m long, nodes: %zu, heights %.1f - %.1f m; the road grey, the ground brown"), length, view.node_runs.size(), low, high);
+
+	// what's done to the selected nodes
+	auto const [count, first, last, sum]{nodes_selected(view)};
+	ImGui::SeparatorText(STR_C("Selected nodes##roadprofile"));
+	auto const selectall{ImGui::SmallButton(STR_C("Select all##roadprofile"))};
+	item_tooltip("Selects every node of the road, in the graph and in the view");
+	if (selectall)
+	{
+		std::ranges::fill(view.selected, 1);
+		road_profile_select_points();
+	}
+	ImGui::SameLine();
+	auto const selectnone{ImGui::SmallButton(STR_C("Select none##roadprofile"))};
+	item_tooltip("Clears the selection of the nodes, in the graph and in the view");
+	if (selectnone)
+	{
+		std::ranges::fill(view.selected, 0);
+		road_profile_select_points();
+	}
+	ImGui::SameLine();
+	if (count == 0)
+		ImGui::TextDisabled("%s", STR_C("none: click the nodes in the graph or the points in the view"));
+	else
+		ImGui::Text(STR_C("%zu, from %.0f m to %.0f m"), count, view.node_runs[first], view.node_runs[last]);
+	std::array<char const *, 6> const operations{STR_C("Level##roadop"), STR_C("One grade"), STR_C("Vertical curve"), STR_C("Over the ground"), STR_C("Up or down by"), STR_C("Even out")};
+	ImGui::SetNextItemWidth(200.0f);
+	ImGui::Combo(STR_C("What to make of them##roadprofile"), &view.op, operations.data(), static_cast<int>(operations.size()));
+	item_tooltip("Level: all at one height. One grade: a straight grade through them. Vertical curve: a rounding between the grades on both sides.\n"
+	             "Over the ground: each at a height over the terrain. Up or down by: each moved by a step. Even out: by the grade and the radii below.\n"
+	             "Done with the button under it");
+	profile_operation_fields(view, count, sum);
+	ImGui::BeginDisabled(count == 0);
+	if (change_button(STR_C("Apply to the selected nodes##roadprofile")))
+		road_profile_operation();
+	item_tooltip("Makes the chosen change to the selected nodes; Ctrl+Z takes it back");
+	ImGui::EndDisabled();
+
+	road_class_fields(view, tool);
 	if (change_button(STR_C("Even out the whole road")))
 		road_profile_smooth();
 	item_tooltip("The heights of the whole road: grades no steeper and curves no sharper than set, as near the heights it had as that lets;\n"

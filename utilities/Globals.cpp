@@ -1805,7 +1805,8 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
 
     if (token == "vr.backend")
     {
-        ParseOne(Parser, vr_backend, 1);
+        // of the time there was openvr: there's only openxr to choose now
+        Parser.getTokens();
         return true;
     }
 
@@ -2504,6 +2505,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_grass_light;
     }
+    else if (Token == "gfx.grass.shade")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_shade;
+    }
     else if (Token == "gfx.grass.distance")
     {
         Parser.getTokens(1);
@@ -2881,6 +2887,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.cabprobe.sun" ) { readvalue( gfx_cabprobe_sun, 0.f, 4.f ); }
     else if( Token == "gfx.interior.bounce" ) { readvalue( gfx_interior_bounce, 0.f, 1.f ); }
     else if( Token == "gfx.water.realistic" ) { readswitch( gfx_water_realistic ); }
+    else if( Token == "gfx.water.fog" ) { readswitch( gfx_water_fog ); }
     else if( Token == "gfx.skyvisibility" ) {
         // no/low/medium/high, or the number of the level
         Parser.getTokens( 1 );
@@ -3226,7 +3233,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << projection.pe.x << " " << projection.pe.y << " " << projection.pe.z << "\n";
     }
     export_as_text( Output, "vr.enabled", vr );
-    export_as_text( Output, "vr.backend", vr_backend );
     // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
     // coordinates after the switch, off as well
     Output
@@ -3645,6 +3651,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass.ground", grassGround );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
+    export_as_text( Output, "gfx.grass.shade", gfx_grass_shade );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3744,6 +3751,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.cabprobe.sun", gfx_cabprobe_sun );
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
+    export_as_text( Output, "gfx.water.fog", gfx_water_fog );
     export_as_text( Output, "gfx.skyvisibility", std::string{ gfx_skyvisibility == 3 ? "high" : gfx_skyvisibility == 2 ? "medium" : gfx_skyvisibility == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {

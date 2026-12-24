@@ -500,6 +500,8 @@ private:
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
+    bool drives_train() const;
+    void control_brake_pipe();
     void control_braking_force();
     // how far short of a stop the AI aims: in train running the middle of the 8-15 m window before a signal,
     // otherwise (a W4 stop point, shunting, coupling) half the minimum proximity distance, as before
@@ -507,10 +509,12 @@ private:
         return ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain) ) && !IsAtPassengerStop ?
             fMinProximityDist + 3.5 :
             0.5 * fMinProximityDist; }
+    // distance to a stop within which the train brakes to a stand, Vel is the present speed in the direction of travel
+    double final_approach_range( double const Vel ) const;
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
+    void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
     void remove_train_brake_hints();

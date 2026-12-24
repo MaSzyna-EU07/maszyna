@@ -52,6 +52,10 @@ void main()
 #else
 	float specular = 0.2;
 #endif
+	// gfx.grass.shade: a blade of the sward (grass_plant.glsl) has no highlight of its own, the blades lit as the ground under
+	// them would shine together as one sheet
+	if (f_canopy.x < -0.5)
+		matte = true;
 	vec3 fragcolor = apply_lights(ambient, fragnormal, albedo, 0.0, specular, shadow_tone);
 	fragcolor += canopy_light(fragnormal, albedo);
 

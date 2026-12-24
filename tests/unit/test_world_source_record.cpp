@@ -10,9 +10,14 @@
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // the records of the source packages (world/worldsourcerecord.h): a statement of a type of records kept as the fields of its form, made
@@ -150,6 +155,36 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
 }
 
+TEST_CASE("the words cParser::parseNumber() takes for a double or a float are the same on every library") {
+	struct Case {
+		std::string_view word;
+		std::optional<double> number;
+	};
+	for (auto const &[word, number] : std::vector<Case>{
+	         {"0.5", 0.5},         {"0.50", 0.5},       {"-0.5", -0.5},           {".5", 0.5},         {"-.5", -0.5},           {"5.", 5.},
+	         {"7", 7.},            {"-0", -0.},         {"1e5", 1e5},             {"1E-3", 1e-3},      {"-7.62939e-005", -7.62939e-005},
+	         {"+1", std::nullopt}, {"+.5", std::nullopt}, {" 1", std::nullopt},  {"1 ", std::nullopt}, {"", std::nullopt},     {"-", std::nullopt},
+	         {".", std::nullopt},  {"-.", std::nullopt}, {"e5", std::nullopt},   {"inf", std::nullopt}, {"-inf", std::nullopt}, {"nan", std::nullopt},
+	         {"INF", std::nullopt}, {"0x10", std::nullopt}, {"1,5", std::nullopt}, {"1.5.2", std::nullopt}, {"1e", std::nullopt}, {"1e999", std::nullopt},
+	         {"-1e999", std::nullopt}, {"undefined", std::nullopt}}) {
+		INFO(word);
+		double value{0.};
+		CHECK(cParser::parseNumber(word, value) == number.has_value());
+		CHECK(world_source_record::PlainNumber(word, value) == number.has_value());
+		float single{0.f};
+		CHECK(cParser::parseNumber(word, single) == number.has_value());
+		if (false == number.has_value())
+			continue;
+		CHECK(cParser::parseNumber(word, value));
+		CHECK(std::bit_cast<std::uint64_t>(value) == std::bit_cast<std::uint64_t>(*number));
+		CHECK(cParser::parseNumber(word, single));
+		CHECK(std::bit_cast<std::uint32_t>(single) == std::bit_cast<std::uint32_t>(static_cast<float>(*number)));
+	}
+	// two writings of a number read to the same, so that a record is made of either
+	auto const record{made(EventType(), "event e1 updatevalues 0.50 c t 1 2 endevent")};
+	CHECK(world_source_record::Statement(record) == "event e1 updatevalues 0.5 c t 1 2 endevent");
+}
+
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {
 	world_source_record::Record record{made(EventType(), "event e1 getvalues 0 cell1 endevent")};
 	{
@@ -188,7 +223,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "node 900 0 m model 1 2 3 none 3 endmodel\n"
+	                       "camera 0 0 0 0 0 0 1 endcamera\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -201,7 +236,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("node model") == 1);
+	CHECK(census.untyped.at("camera") == 1);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }
@@ -238,12 +273,85 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
 }
 
-TEST_CASE("a package without events and memory cells is written as before though the writes make records") {
+TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
+	constexpr std::uint64_t otherRegion{0x0123456789abcdefULL};
+	std::string const logic{"// cells\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\narea 1 endarea\n"};
+	std::string const other{"event e1 updatevalues 0.5 c1 a 1 2 endevent // the last\n"};
+	std::set<std::pair<bool, std::uint64_t>> const logicOnly{{false, 0}};
+	world_source_checks::Register();
+	for (auto const binary : {true, false}) {
+		CAPTURE(binary);
+		test::scratch_folder const folder{"world_source_record_newest"};
+		auto const path{folder.path("package")};
+		world_source::package package;
+		package.file = "map/a.scm";
+		package.stands_for = "include map/a.scm end";
+		package.runs.emplace_back(0, logic, false, "map/a.scm");
+		package.runs.emplace_back(otherRegion, other, false, "map/a.scm");
+		package.binary = binary;
+		REQUIRE(world_source::write(path, package).empty());
+		// one region asked for: the other isn't there in the newest version, and is written with it
+		package.binary = true;
+		package.newest = true;
+		world_source::write_counts counts;
+		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
+		CHECK(counts.kept == 0);
+		using namespace world_source_binary;
+		std::vector<std::pair<std::string, std::uint32_t>> const written{
+		    {"package.eu07", package_type}, {world_source::region_file_name(0, true), region_type}, {world_source::region_file_name(otherRegion, true), region_type}};
+		for (auto const &[name, type] : written) {
+			CAPTURE(name);
+			std::string bytes;
+			REQUIRE(world_source::ReadBytes(folder.path("package/" + name), bytes));
+			CHECK(static_cast<std::uint32_t>(bytes[8]) == NewestVersion(type));
+		}
+		CHECK_FALSE(std::filesystem::exists(folder.path("package/" + world_source::region_file_name(otherRegion, false))));
+		world_source::package read;
+		REQUIRE(world_source::ReadPackage(path, read).empty());
+		REQUIRE(read.runs.size() == 2);
+		CHECK(words_of(read.runs[0].text) == words_of(logic));
+		CHECK(words_of(read.runs[1].text) == words_of(other));
+		CHECK(read.runs[0].text.starts_with("// cells\n"));
+		CHECK(read.runs[1].text.ends_with("// the last\n"));
+		// all of it there in the newest version: the other region is left as it is, though the package holds another text of it
+		package.runs[1].text = "event e2 updatevalues 0.5 c1 a 1 2 endevent\n";
+		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
+		world_source::package again;
+		REQUIRE(world_source::ReadPackage(path, again).empty());
+		CHECK(words_of(again.runs[1].text) == words_of(other));
+	}
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+TEST_CASE("the pieces given of a run are written as they are") {
+	test::scratch_folder const folder{"world_source_record_pieces"};
+	world_source_checks::Register();
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, std::string{}, false, "map/a.scm");
+	package.binary = true;
+	package.newest = true;
+	auto &run{package.runs.front()};
+	run.pieces = world_source_record::RecordPieces("node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n");
+	REQUIRE(run.pieces.front().record.has_value());
+	// a statement left as a piece of text stays one: nothing is made of the text of the run
+	run.pieces.emplace_back().text = "event e1 updatevalues 0.5 c1 a 1 2 endevent\n";
+	run.text = world_source_record::Text(run.pieces);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(world_source::write(folder.path("package"), package).empty());
+	CHECK(world_source_record::TakeCensus().records.empty());
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(folder.path("package"), read).empty());
+	CHECK(words_of(read.runs.front().text) == words_of(run.text));
+}
+
+TEST_CASE("a package without statements of the types of records is written as before though the writes make records") {
 	test::scratch_folder const folder{"world_source_record_none"};
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "camera 0 0 0 0 0 0 1 endcamera\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -269,7 +377,7 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 3); // the rotate a placement
 	auto const again{world_source_record::Text(pieces)};
 	CHECK(again.find("endevent//glued\n") != std::string::npos);
 	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);
@@ -404,7 +512,14 @@ TEST_CASE("an event whose word holds quotes inside it becomes a record which wri
 TEST_CASE("a sound event whose mode is written as a name becomes a record, as the game reads it into an int as 0") {
 	// calkowo/events_turkol.ctr
 	auto const event{made(EventType(), "event ctk_g23 sound 1 1 ctk_g23 1 endevent")};
-	CHECK(world_source_record::Statement(event) == "event ctk_g23 sound 1 1 0 1 endevent");
+	// a name where a number goes is a mistake of the data: noted ahead of the record
+	CHECK(world_source_record::Statement(event) == "// words of the statement which the game reads as others, written in its record as it reads them: ctk_g23 (read as 0)\nevent ctk_g23 sound 1 1 0 1 endevent");
+}
+
+TEST_CASE("a list of events written with commas becomes a record which writes it with |, and isn't noted as a word read as another") {
+	// drawinowo/drawinowo.ctr
+	auto const event{made(EventType(), "event Drw_It2]Gra1 updatevalues 0 Drw_Ig32,Drw_Ig31 It2-Gra1 1 1 condition memcompare * * 0 endevent")};
+	CHECK(world_source_record::Statement(event).starts_with("event "));
 }
 
 TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
@@ -418,4 +533,21 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
 	CHECK(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
+}
+
+TEST_CASE("a word with quotes inside it and a comment outside them is no word a record holds") {
+	CHECK(world_source_record::QuotedInside(R"(do="a//b"&x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"//x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"/*x*/)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(a//"b")"));
+	// a record of another tool holding one is refused as it is read, so its statement never gets a comment in its middle
+	auto event{made(EventType(), R"(event e1 texture 0 m 1 make:x?do="a"&y none endevent)")};
+	auto &text{event.values[fieldIndex(event, "skin")].items[0]};
+	REQUIRE(std::holds_alternative<std::string>(text));
+	text = std::string{R"(make:x?do="a"//y)"};
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, event);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
 }

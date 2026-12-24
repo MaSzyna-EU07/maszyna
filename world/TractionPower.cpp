@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TractionPower.h"
 
 #include "utilities/parser.h"
+#include "world/TractionReading.h"
 #include "utilities/Logs.h"
 #include <format>
 
@@ -34,33 +35,25 @@ void TTractionPowerSource::Init(double const u, double const i)
 
 bool TTractionPowerSource::Load(cParser *parser) {
 
-    parser->getTokens( 10, false );
-    *parser
-        >> m_area.center.x
-        >> m_area.center.y
-        >> m_area.center.z
-        >> NominalVoltage
-        >> VoltageFrequency
-        >> InternalRes
-        >> MaxOutputCurrent
-        >> FastFuseTimeOut
-        >> FastFuseRepetition
-        >> SlowFuseTimeOut;
+    // the words of the statement, read as the check of the records of the world source reads them (world/TractionReading.h)
+    traction_reading::PowerSource source;
+    static_cast<void>( traction_reading::ReadPowerSource( *parser, source ) );
+    m_area.center = source.location;
+    NominalVoltage = source.voltage;
+    VoltageFrequency = source.frequency;
+    InternalRes = source.resistance;
+    MaxOutputCurrent = source.current;
+    FastFuseTimeOut = source.fastFuseTime;
+    FastFuseRepetition = source.fastFuseRepetition;
+    SlowFuseTimeOut = source.slowFuseTime;
 
-    std::string token { parser->getToken<std::string>() };
-    if( token == "recuperation" ) {
+    if( source.mode == "recuperation" ) {
         Recuperation = true;
     }
-    else if( token == "section" ) {
+    else if( source.mode == "section" ) {
         // odłącznik sekcyjny
         // nie jest źródłem zasilania, a jedynie informuje o prądzie odłączenia sekcji z obwodu
         bSection = true;
-    }
-    // skip rest of the section
-    while( false == token.empty()
-        && token != "end" ) {
-
-        token = parser->getToken<std::string>();
     }
 
     if( InternalRes < 0.1 ) {

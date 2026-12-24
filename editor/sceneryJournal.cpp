@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <sstream>
+#include <thread>
 
 namespace scenery_journal
 {
@@ -64,6 +65,19 @@ std::optional<std::string> readText(fs::path const &path)
 	return text;
 }
 
+// a file of the journal may be held a moment by another program (a virus scanner, the search indexer), which on Windows keeps it
+// from being read (as RenameHeld() from being renamed over): Step is tried again for about a second before it is given up
+template <typename Step> auto retried(Step const &step)
+{
+	auto result{step()};
+	for (auto attempt = 0; false == static_cast<bool>(result) && attempt < 50; ++attempt)
+	{
+		std::this_thread::sleep_for(std::chrono::milliseconds{20});
+		result = step();
+	}
+	return result;
+}
+
 // through a temporary file renamed over the old one: a hard link to the file is replaced, not written through, as the save of
 // the scenery does it
 bool writeText(fs::path const &path, std::string_view text)
@@ -83,8 +97,7 @@ bool writeText(fs::path const &path, std::string_view text)
 			return false;
 		}
 	}
-	fs::rename(temporary, path, error);
-	if (error)
+	if (false == RenameHeld(temporary, path, error))
 	{
 		fs::remove(temporary, error);
 		return false;
@@ -296,7 +309,7 @@ std::string_view nodeEnd(std::string_view type)
 	    {"spawn", "endspawn"}, {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"},
 	    {"tractionpowersource", "end"}, {"model", "endmodel"}, {"triangles", "endtri"}, {"triangle_strip", "endtri"},
 	    {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
-	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
+	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
 	    {"powerpole", "endpowerpole"}};
 	auto const found{ends.find(type)};
 	return found == ends.end() ? std::string_view{} : std::string_view{found->second};
@@ -501,12 +514,50 @@ bool waitingKept(fs::path const &scenario, std::vector<std::string> const &names
 	});
 }
 
+// the files waiting for a version: none without the list; nothing when the list is there but can't be read, which isn't an
+// empty one
+std::optional<std::vector<std::string>> waitingList(fs::path const &scenario)
+{
+	auto const path{HistoryFolder(scenario) / kWaitingFile};
+	if (false == present(path))
+		return std::vector<std::string>{};
+	auto const text{retried([&path] { return readText(path); })};
+	if (false == text.has_value())
+	{
+		WriteLog(std::format("Editor: the journal can't read \"{}\"", path.generic_string()), logtype::generic);
+		return std::nullopt;
+	}
+	std::vector<std::string> list;
+	for (auto &line : linesOf(*text))
+	{
+		if (SafeName(line))
+			list.emplace_back(std::move(line));
+	}
+	return list;
+}
+
+// a file of the journal written, or the failure in the log
+void writeLogged(fs::path const &path, std::string_view text)
+{
+	if (false == writeText(path, text))
+		WriteLog(std::format("Editor: the journal can't write \"{}\"", path.generic_string()), logtype::generic);
+}
+
 void writeWaiting(fs::path const &scenario, std::vector<std::string> const &names)
 {
 	std::string text;
 	for (auto const &name : names)
 		text += name + '\n';
-	writeText(HistoryFolder(scenario) / kWaitingFile, text);
+	writeLogged(HistoryFolder(scenario) / kWaitingFile, text);
+}
+
+// the names of the files, quoted and parted by commas
+std::string quotedList(std::vector<std::string> const &files)
+{
+	std::string list;
+	for (auto const &file : files)
+		list += std::format("{}\"{}\"", list.empty() ? "" : ", ", file);
+	return list;
 }
 
 } // namespace
@@ -555,7 +606,11 @@ bool SafeName(std::string_view name)
 
 void NoteSaved(std::filesystem::path const &scenario, std::span<SavedFile const> files)
 {
-	auto list{Waiting(scenario)};
+	// a list which can't be read is left as it is, not written anew without the names it has
+	auto waiting{waitingList(scenario)};
+	if (false == waiting.has_value())
+		return;
+	auto &list{*waiting};
 	auto const versions{Entries(scenario)};
 	auto const before{list.size()};
 	for (auto const &file : files)
@@ -565,7 +620,7 @@ void NoteSaved(std::filesystem::path const &scenario, std::span<SavedFile const>
 		list.emplace_back(file.name);
 		// its content from before the editor first wrote it, for the first version which has it
 		if (auto const base{HistoryFolder(scenario) / kBase / file.name}; file.before.has_value() && false == seenIn(versions, file.name) && false == present(base))
-			writeText(base, *file.before);
+			writeLogged(base, *file.before);
 	}
 	if (list.size() != before)
 		writeWaiting(scenario, list);
@@ -573,13 +628,7 @@ void NoteSaved(std::filesystem::path const &scenario, std::span<SavedFile const>
 
 std::vector<std::string> Waiting(std::filesystem::path const &scenario)
 {
-	std::vector<std::string> list;
-	for (auto &line : linesOf(readText(HistoryFolder(scenario) / kWaitingFile).value_or(std::string{})))
-	{
-		if (SafeName(line))
-			list.emplace_back(std::move(line));
-	}
-	return list;
+	return waitingList(scenario).value_or(std::vector<std::string>{});
 }
 
 std::vector<FileState> Take(std::filesystem::path const &folder, std::span<std::string const> names)
@@ -611,7 +660,14 @@ int Record(std::filesystem::path const &scenario, std::filesystem::path const &f
 	made.number = nextNumber(versions);
 	made.time = nowText();
 	made.text = text;
-	auto names{Waiting(scenario)};
+	// a list which can't be read makes no version, which would leave its files out and remove it
+	auto waiting{waitingList(scenario)};
+	if (false == waiting.has_value())
+	{
+		errorText = STR("can't read the list of the files waiting for a version");
+		return 0;
+	}
+	auto &names{*waiting};
 	names.insert(names.end(), also.begin(), also.end());
 	auto const target{entryFolder(scenario, made.number)};
 	auto const fail = [&target, &errorText](std::string message) {
@@ -709,9 +765,7 @@ bool Restore(std::filesystem::path const &scenario, std::filesystem::path const 
 			errorText = say("can't bring back \"{}\"", name);
 			if (auto const left{rollBack(scenario, folder, before, touched)}; false == left.empty())
 			{
-				std::string list;
-				for (auto const &file : left)
-					list += std::format("{}\"{}\"", list.empty() ? "" : ", ", file);
+				auto const list{quotedList(left)};
 				errorText += say("; these couldn't be put back as they were, entry #{} has them: {}", before, list);
 				WriteLog(std::format("Editor: going back to #{} stopped at {}, not put back: {}", number, name, list), logtype::generic);
 			}

@@ -59,7 +59,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world/RailProfileFile.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourcesignal.h"
+#include "simulation/signals.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
@@ -78,6 +81,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -1135,29 +1139,32 @@ log_prefab_census() {
     }
 }
 
-// the census of the records the packages written hold, and of the statements which stay text, by their reasons and kinds: what is
-// still to become records (docs/world-format-eu07.md, section 13, "Records")
+// the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
+// reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
-log_record_census() {
+log_record_census( std::string_view const What = "the records" ) {
 
     auto const census { world_source_record::TakeCensus() };
     for( auto const &[ type, count ] : census.records ) {
-        WriteLog( std::format( "World source: the records: {} of the type {}", count, type ) );
+        WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
     }
     for( auto const &[ reason, count ] : census.kept ) {
-        WriteLog( std::format( "World source: the records: {} statements stay text, {}", count, reason ) );
+        WriteLog( std::format( "World source: {}: {} statements stay text, {}", What, count, reason ) );
     }
     for( auto const &[ kind, count ] : census.untyped ) {
-        WriteLog( std::format( "World source: the records: {} statements of no type of records yet stay text: {}", count, kind ) );
+        WriteLog( std::format( "World source: {}: {} statements of no type of records yet stay text: {}", What, count, kind ) );
     }
     if( census.moved > 0 ) {
-        WriteLog( std::format( "World source: the records: {} comments inside their statements moved ahead of them", census.moved ) );
+        WriteLog( std::format( "World source: {}: {} comments inside their statements moved ahead of them", What, census.moved ) );
     }
     if( census.dropped > 0 ) {
-        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+        WriteLog( std::format( "World source: {}: {} words the game reads to no effect left out of their records, written in a comment ahead of them", What, census.dropped ) );
+    }
+    if( census.replaced > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads as others written in their records as it reads them, with the words in a comment ahead of them", What, census.replaced ) );
     }
     for( auto const &note : census.notes ) {
-        WriteLog( std::format( "World source: the records: {}", note ) );
+        WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
 }
 
@@ -1334,6 +1341,21 @@ storedListing( std::vector<std::string> const &Sources, std::vector<world_source
     return listed;
 }
 
+// the profiles of the rails read from their texts go into their files of the binary form (world/RailProfileFile.h), so that the tracks
+// get them where the texts aren't there
+void
+writeRailProfiles() {
+
+    world_source::write_counts counts;
+    for( auto const &[ name, points ] : rail_profile::Noted() ) {
+        auto const path { rail_profile::StoredName( Global.asCurrentSceneryPath, name ) };
+        if( auto const failure { world_source::StorePacked( FileOnDiskToWrite( path ), rail_profile::Pack( points ), counts ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}", failure ) );
+        }
+    }
+    WriteLog( std::format( "World source: the profiles of the rails stored: {} written, {} as they were", counts.written, counts.kept ) );
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file. a file that isn't there keeps the stored file it has
 void
@@ -1481,6 +1503,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        writeRailProfiles();
+        log_record_census( "the records of the stored files" );
         writeStoredScenario( Loading, result.packages );
     }
 }
@@ -1654,6 +1678,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const storedonly { stored_scenario_only( Scenariofile ) };
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
     cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
+    // and so a profile of the rails whose text isn't there
+    rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
@@ -1792,6 +1818,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
     scene::FarTerrain.Close();
+    // and the map of the water around the camera, made of the shapes of that region
+    gfx::water_surroundings::instance().clear();
     scene::terrain_file::references().clear();
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii
@@ -2654,6 +2682,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         replay_statement( *m_regions.state, index );
     }
     auto const reborn { restore_released( Regions ) };
+    // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
+    // aspect by now
+    simulation::Signals.LightMissing();
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
@@ -3044,6 +3075,12 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	}
 
 	keep_regions( state );
+	// the regions left to load may hold the models which aren't there
+	if( m_regions.waiting.empty() ) {
+		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
+			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
+		}
+	}
 	load_cache::enable(false);
 
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
@@ -3313,6 +3350,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
     package_wide_catenary();
+    // ahead of the events, which tell by its cell whether a reading of it is a signal to be scanned
+    simulation::Signals.ShowAll();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -3910,6 +3949,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         scene::Groups.insert( scene::Groups.handle(), memorycell );
         simulation::Region->insert( memorycell );
         scene::Layers.track( memorycell, { sourcebegin, Input.TokenEnd() } );
+    }
+    else if( nodedata.type == "signal" ) {
+
+        deserialize_signal( Input, Scratchpad, nodedata, inputline );
     }
     else if( nodedata.type == "eventlauncher" ) {
 
@@ -4776,6 +4819,60 @@ state_serializer::deserialize_memorycell( cParser &Input, scene::scratch_data &S
     return memorycell;
 }
 
+// a signal, with the memory cell and the events the scenery knows a signal by (simulation/signals.h)
+void
+state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::size_t const Line ) {
+
+    world_source_signal::PlacedSignal placed;
+    if( auto const fault { world_source_signal::ReadSignal( Input, Nodedata.name, placed ) }; false == fault.empty() ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}): {})", Nodedata.name, Input.Name(), Line, fault ) );
+        return;
+    }
+    placed.position = transform( placed.position, Scratchpad );
+    placed.heading += Scratchpad.location.rotation.y;
+    auto const name { placed.definition.name };
+    auto const position { placed.position };
+    if( placed.definition.head.arms > 0 ) {
+        WriteLog( std::format( "Signal \"{}\": the arms of its model aren't moved by it yet", name ) );
+    }
+    if( false == simulation::Signals.Add( std::move( placed ) ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate signal name "{}" defined in file "{}" (line {}))", name, Input.Name(), Line ) );
+        return;
+    }
+    for( auto const &aspect : simulation::Signals.UnusedAspects( name ) ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}) can't show the aspect "{}" its statement describes)", name, Input.Name(), Line, aspect ) );
+    }
+    if( auto const suffix { simulation::Signals.CellSuffix( name ) }; false == suffix.empty() ) {
+        auto *cell { new TMemCell( { 0, -1, std::format( "{}{}", name, suffix ), "memcell" } ) };
+        cell->location( position );
+        cell->is_exportable = false;
+        if( false == insert_named( simulation::Memory, cell ) ) {
+            ErrorLog( std::format( R"(Bad scenario: duplicate memory cell name "{}" defined in file "{}" (line {}))", cell->name(), Input.Name(), Line ) );
+        }
+        // the map of the driver finds the signals by the cells of the groups, and their models and events in the same group
+        scene::Groups.insert( scene::Groups.handle(), cell );
+        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals.ReadingSuffix( name ), cell->name() ) };
+        auto *event { make_event( reading, Scratchpad ) };
+        event->deserialize( reading, Scratchpad );
+        event->m_exportable = false;
+        insert_signal_event( event );
+    }
+    for( auto const alias : simulation::Signals.EventsOf( name ) ) {
+        insert_signal_event( new simulation::SignalEvent( name, std::string { alias } ) );
+    }
+}
+
+void
+state_serializer::insert_signal_event( basic_event *Event ) {
+
+    if( simulation::Events.insert( Event ) ) {
+        scene::Groups.insert( scene::Groups.handle(), Event );
+    }
+    else {
+        delete Event;
+    }
+}
+
 TEventLauncher *
 state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
@@ -5122,6 +5219,10 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 		}
 	}
 
+	// signals, ahead of the events which name theirs
+	ctrfile << "// signals\n";
+	Signals.ExportAsText( ctrfile );
+
 	// events
 	Events.export_as_text( ctrfile );
 
@@ -5298,7 +5399,7 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "dynamic", "enddynamic" }, { "track", "endtrack" }, { "road", "endroad" }, { "junction", "endjunction" }, { "crossing", "endcrossing" }, { "spawn", "endspawn" }, { "despawn", "enddespawn" },
 	    { "crosswalk", "endcrosswalk" }, { "traction", "endtraction" }, { "tractionpowersource", "end" }, { "model", "endmodel" },
 	    { "triangles", "endtri" }, { "triangle_strip", "endtri" }, { "triangle_fan", "endtri" }, { "lines", "endline" }, { "line_strip", "endline" }, { "line_loop", "endline" },
-	    { "memcell", "endmemcell" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
+	    { "memcell", "endmemcell" }, { "signal", "endsignal" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
 	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },

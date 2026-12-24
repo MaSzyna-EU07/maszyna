@@ -1,0 +1,6 @@
+plugged in
+  log: Connected gamepad: pad
+  log: Gamepad binding for button0 didn't specify associated command(s)
+  mastercontrollerset 0.764706 0 action 1 to 0
+pulled out
+  mastercontrollerset 0.764706 0 action 1 to 0

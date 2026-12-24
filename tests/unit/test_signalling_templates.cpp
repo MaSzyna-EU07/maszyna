@@ -79,8 +79,8 @@ std::vector<TemplateEvent> templateEvents(std::string const &File)
 	return result;
 }
 
-// the signal after A, showing the speed the template reads in its cell
-void setNext(SignalNetwork &Signals, int const Speed)
+// the signal A names, showing the speed the template reads in its cell
+void addNext(SignalNetwork &Signals, int const Speed)
 {
 	SignalDefinition next;
 	next.name = "B";
@@ -93,7 +93,6 @@ void setNext(SignalNetwork &Signals, int const Speed)
 	if (Speed > 0 && Speed < 160)
 		route.intent.speed = SpeedLimit::Of(Speed);
 	Signals.Ask("B", route, 0.0);
-	Signals.SetNext("A", "B");
 }
 
 bool sameValue(std::string const &Written, double const Value)
@@ -137,11 +136,15 @@ std::string difference(TemplateEvent const &Of)
 	auto const alias{ReadAlias(Of.event, ie1, Of.definition.head)};
 	if (false == alias.has_value())
 		return "unknown";
-	SignalNetwork signals{ie1, true};
-	signals.Add(Of.definition);
-	signals.Ask("A", alias->request, 0.0);
+	SignalNetwork signals{ie1};
+	auto definition{Of.definition};
 	if (Of.next != "-")
-		setNext(signals, std::stoi(Of.next));
+	{
+		definition.refersTo = "B";
+		addNext(signals, std::stoi(Of.next));
+	}
+	signals.Add(definition);
+	signals.Ask("A", alias->request, 0.0);
 	auto const isCell{sameCell(Of, signals.Cell("A"))};
 	auto const isLights{sameLights(Of, signals.Lights("A"))};
 	if (isCell && isLights)

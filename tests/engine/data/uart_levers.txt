@@ -1,0 +1,82 @@
+opened
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+nothing pressed
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  radiovolumeset 0 0 action 1 to 0
+  dynamicbrakecontrollerset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+pins of the first bytes
+  mastercontrollerincrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  radiovolumeset 0 0 action 1 to 0
+  dynamicbrakecontrollerset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0
+still pressed
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  radiovolumeset 0 0 action 1 to 0
+  dynamicbrakecontrollerset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0
+let go
+  mastercontrollerdecrease 0 0 action 1 to 0
+  sandboxactivate 0 0 action 0 to 0
+  trainbrakeset 0 0 action 1 to 0
+  none 0 0 action 1 to 0
+  sandboxactivate 0 0 action 1 to 0
+  none 0 0 action 0 to 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 0 0 action 1 to 0
+  trainbrakeset 0 0 action 1 to 0
+  independentbrakeset 0 0 action 1 to 0
+  radiochannelset 0 0 action 1 to 0
+  radiovolumeset 0 0 action 1 to 0
+  dynamicbrakecontrollerset 0 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0
+levers
+  mastercontrollerset 12 0 action 1 to 0
+  secondcontrollerset -2 0 action 1 to 0
+  trainbrakeset 0.071107 0 action 1 to 0
+  independentbrakeset 0.337774 0 action 1 to 0
+  radiochannelset 10 0 action 1 to 0
+  radiovolumeset 0.333333 0 action 1 to 0
+  dynamicbrakecontrollerset 0.784314 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 0
+levers at their ends
+  mastercontrollerset 255 0 action 1 to 0
+  secondcontrollerset -128 0 action 1 to 0
+  trainbrakeset 1 0 action 1 to 0
+  independentbrakeset 1 0 action 1 to 0
+  radiochannelset 15 0 action 1 to 0
+  radiovolumeset 1 0 action 1 to 0
+  dynamicbrakecontrollerset 1 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 0

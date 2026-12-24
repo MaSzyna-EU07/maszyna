@@ -321,6 +321,13 @@ public:
     std::vector<vehicle_section> Sections; // table of recognized vehicle sections
     bool SectionLightsActive { false }; // flag indicating whether section lights were set.
     std::vector<vehicle_section *> SectionLoadOrder; // helper, activation/deactivation load chunk sequence
+    // a piece of a load lying on a row of wagons, such as long rails (continuousload.h)
+    struct ContinuousLoadPart {
+        TSubModel *submodel { nullptr };
+        glm::mat4 parents { 1.f }; // the transforms of the submodels above it, from the root of the load model down
+    };
+    std::vector<ContinuousLoadPart> continuousLoadPieces;
+    std::vector<ContinuousLoadPart> continuousLoadFarPieces; // their versions seen from afar, one for each piece, null where there's none
 
 private:
     // zmienne i metody do animacji submodeli; Ra: sprzatam animacje w pojeździe
@@ -386,16 +393,20 @@ private:
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
+	// the rubbers of the blades of the wipers (<prefix>N_guma of animwiperprefix:, children of the arms), null where the model has
+	// none: the glasses of the cab work their masks out from them (gfx::wiper_rubber) instead of reading the texture of the mask
+	std::vector<TSubModel *> wiperRubbers;
 	// the wipers of the vehicle (physics/components/wipers.h) as their last step left them, for the renderers: where each is
 	// (0 parked .. 1 at the far end) and whether it goes back
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
 	// the cab the masks of the glasses are read in (1 the front one, -1 the rear one, 0 none): the one the vehicle is driven from,
-	// or with CabWipers (WiperMaskByCab()) the one the crew is in, the cab drawn
+	// or with CabWipers the one the crew is in, the cab drawn
 	int WiperMaskCab() const;
-	bool WiperMaskByCab() const;
 	// the wiper each channel of the masks follows (R, G, B, A), -1 none, read in Cab (Wipers::MaskChannelWiper())
 	std::array<int, 4> WiperMaskChannels( int const Cab ) const;
+	// the sweep of wiper Wiper, degrees at the far end (the arm turns around its local y by it; Wipers::Angle())
+	double WiperAngle( int const Wiper ) const;
     double NoVoltTime { 0 }; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
@@ -604,11 +615,13 @@ private:
     AirCoupler m_headlamp11; // oswietlenie czolowe - przod
     AirCoupler m_headlamp12;
     AirCoupler m_headlamp13;
-	AirCoupler m_highbeam12;    // dlugie
+	AirCoupler m_highbeam11;    // dlugie
+	AirCoupler m_highbeam12;
 	AirCoupler m_highbeam13;    
     AirCoupler m_headlamp21; // oswietlenie czolowe - tyl
     AirCoupler m_headlamp22;
     AirCoupler m_headlamp23;
+	AirCoupler m_highbeam21;
 	AirCoupler m_highbeam22;
 	AirCoupler m_highbeam23;
     AirCoupler m_headsignal12;
@@ -794,6 +807,9 @@ private:
     std::uint32_t m_variantseed { 0 };
     std::uint32_t variant_seed() const {
         return m_variantseed; }
+    // a test run without the assets: the part of the seeds of its engines which is the vehicle's own (vehicle_table::update())
+    std::uint32_t draw_key() const {
+        return m_drawkey; }
     std::string asBaseDir;
 
 
@@ -858,6 +874,12 @@ private:
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();
+    // the coupled wagons carrying the same load lying on more than one of them, this one among them, in the order they are coupled
+    std::vector<TDynamicObject *> continuousLoadRow();
+    // sets the pieces of such a load this wagon draws along the row, before the load is drawn
+    void updateContinuousLoad();
+    void findContinuousLoadPieces();
+    bool continuousLoadShort { false }; // the load model has too few pieces for the wagon, said in the log
     void update_load_offset();
     void shuffle_load_order();
     void update_destinations();
@@ -897,6 +919,8 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // whether the masks of the glasses follow the wipers of the cab the crew is in (CabWipers), not those of the activated one
+    bool wiperMaskByCab() const;
     // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
     // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
     // of the group of the vehicle
@@ -1241,7 +1265,7 @@ public:
     // a state of its choice, and the pantographs held up or down, whatever the vehicle does with them. nothing is held at first
     enum class part_hold : std::uint8_t { none, off, on, xon };
     enum class pantograph_hold : std::uint8_t { none, down, up };
-    static constexpr std::size_t held_part_total{ 24 };
+    static constexpr std::size_t held_part_total{ 26 };
     // the name of the part, as its submodels are named in the model (headlamp11 for headlamp11_on and the like)
     static char const *held_part_name( std::size_t Part );
     // whether the model of the vehicle has the part
@@ -1281,6 +1305,7 @@ public:
     static void move_pantograph( TAnimPant &Pantograph, bool Up, double Timedelta );
     std::array<part_hold, held_part_total> m_heldparts {};
     std::array<pantograph_hold, 2> m_heldpantographs {};
+    std::uint32_t m_drawkey { 0 }; // own_draw_key() of the name, set with it in Init()
   public:
     bool has_signal_pc1_on() const;
     bool has_signal_pc2_on() const;
@@ -1319,9 +1344,6 @@ public:
     // closed, less than 0 when it is already in it. none where there is no such crossing, or without the road collisions acting
     // (physics.collisions new, physics.collisions.road) or with physics.collisions.road.yield no
     std::optional<double> FindClosedCrossing( int const Direction, double const Range ) const;
-    // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
-    // (vehicle_table::update()), made at the first use
-    mutable std::optional<std::uint32_t> m_drawkey;
     // locates potential vehicle connected with specific coupling type and satisfying supplied predicate
     template <typename Predicate_>
     auto find_vehicle( CouplingSet const couplings, Predicate_ const Predicate ) -> TDynamicObject *;

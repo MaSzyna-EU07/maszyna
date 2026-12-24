@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-// the signals of a scenery as objects (signalling/signalnetwork.h): the aspect worked out of the next signal, the warning
-// discs and the repeaters following, the events of the templates and the memory cell of old
+// the signals of a scenery as objects (signalling/signalnetwork.h): the aspect worked out of the signal
+// it refers to, the warning discs and the repeaters following, the events of the templates and the memory cell of old
 
 namespace {
 
@@ -46,17 +46,19 @@ SignalCell cell(std::string const &Command, double const Value1, double const Va
 	return {Command, Value1, Value2};
 }
 
-// an entry A with its warning disc and its repeater, and the exit B after it
-SignalNetwork station(bool const Compose)
+// an entry A with its warning disc and its repeater, and the exit B after it. Next is the signal A names, if any
+SignalNetwork station(std::string_view const Next = {})
 {
-	SignalNetwork signals{ie1, Compose};
+	SignalNetwork signals{ie1};
 	auto disc{light("ToA", SignalKind::distant, "zp")};
-	disc.belongsTo = "A";
+	disc.refersTo = "A";
 	auto repeater{light("IA", SignalKind::repeater, "pzb")};
-	repeater.belongsTo = "A";
+	repeater.refersTo = "A";
 	// the disc before the signal it belongs to, as a scenery may have them
 	signals.Add(disc);
-	signals.Add(light("A", SignalKind::main, "zpcpb"));
+	auto entry{light("A", SignalKind::main, "zpcpb")};
+	entry.refersTo = Next;
+	signals.Add(entry);
 	signals.Add(light("B", SignalKind::main, "zpcpb"));
 	signals.Add(repeater);
 	return signals;
@@ -64,14 +66,13 @@ SignalNetwork station(bool const Compose)
 
 } // namespace
 
-TEST_CASE("a signal follows the next one, and its warning disc and repeater follow it")
+TEST_CASE("a signal follows the one it names, and its warning disc and repeater follow it")
 {
-	auto signals{station(true)};
+	auto signals{station("B")};
 	CHECK(shown(signals, "A") == "S1");
 	CHECK(shown(signals, "ToA") == "Os1");
 	CHECK(shown(signals, "IA") == "Sp1");
 
-	signals.SetNext("A", "B");
 	CHECK(signals.Ask("A", proceed(SpeedLimit::Of(40)), 0.0));
 	CHECK(shown(signals, "A") == "S13");
 	CHECK(shown(signals, "ToA") == "Os4");
@@ -83,48 +84,62 @@ TEST_CASE("a signal follows the next one, and its warning disc and repeater foll
 	CHECK(shown(signals, "A") == "S12");
 	CHECK(signals.Ask("B", SignalRequest{}, 3.0));
 	CHECK(shown(signals, "A") == "S13");
-	// the route on from A not known any more
-	signals.SetNext("A", "");
-	CHECK(signals.Ask("B", proceed(SpeedLimit::Line()), 4.0));
-	CHECK(shown(signals, "A") == "S13");
 }
 
-TEST_CASE("the events of the templates ask for an intent, and for their aspect while the next signal isn't known")
+TEST_CASE("a head which doesn't tell what the next signal shows isn't held at stop by the one it names")
 {
-	auto signals{station(true)};
+	auto signals{station()};
+	// the exit without an orange lamp, as ss3zcbi: it can't show S5
+	auto exit{light("E", SignalKind::main, "zcb")};
+	exit.refersTo = "B";
+	exit.head.dependentOnNext = false;
+	signals.Add(exit);
+	CHECK(shown(signals, "B") == "S1");
+	CHECK(signals.AskByAlias("E", "s2", 0.0));
+	CHECK(shown(signals, "E") == "S2");
+	CHECK(signals.Ask("E", proceed(SpeedLimit::Line()), 1.0));
+	CHECK(shown(signals, "E") == "S2");
+	CHECK(signals.Ask("B", proceed(SpeedLimit::Line()), 2.0));
+	CHECK(shown(signals, "E") == "S2");
+}
+
+TEST_CASE("the events of the templates ask for their aspect, and for an intent where the signal names another")
+{
+	auto signals{station()};
 	CHECK(signals.AskByAlias("A", "s10", 0.0));
 	CHECK(shown(signals, "A") == "S10");
 	CHECK(signals.Cell("A") == cell("SetVelocity", 40.0, -1.0));
 	CHECK(signals.Cell("ToA") == cell("SetProximityVelocity", 500.0, 40.0));
 	CHECK_FALSE(signals.Cell("IA").has_value());
-	// B at stop is known now
-	signals.SetNext("A", "B");
-	CHECK(shown(signals, "A") == "S13");
-	CHECK(signals.Cell("A") == cell("SetVelocity", 40.0, 0.0));
-	CHECK(signals.AskByAlias("A", "s2", 1.0));
-	CHECK(shown(signals, "A") == "S5");
+	// whatever B shows, as A doesn't name it
+	CHECK(signals.AskByAlias("B", "s2", 0.0));
+	CHECK(shown(signals, "A") == "S10");
+
+	// it names B, at stop
+	auto named{station("B")};
+	CHECK(named.AskByAlias("A", "s10", 0.0));
+	CHECK(shown(named, "A") == "S13");
+	CHECK(named.Cell("A") == cell("SetVelocity", 40.0, 0.0));
+	CHECK(named.AskByAlias("A", "s2", 1.0));
+	CHECK(shown(named, "A") == "S5");
 	// not an aspect of the signal, and an aspect it has no stripe for: it stays at what it showed
 	CHECK_FALSE(signals.AskByAlias("A", "dzwiek", 2.0));
 	CHECK_FALSE(signals.AskByAlias("A", "s10a", 2.0));
 	CHECK_FALSE(signals.AskByAlias("C", "s2", 2.0));
-	CHECK(shown(signals, "A") == "S5");
+	CHECK(shown(signals, "A") == "S10");
 }
 
-TEST_CASE("with the composing turned off a signal shows the aspect its event asks for")
+TEST_CASE("a signal naming one the scenery doesn't have shows the aspect its event asks for")
 {
-	auto signals{station(false)};
-	signals.SetNext("A", "B");
+	auto signals{station("missing")};
 	CHECK(signals.AskByAlias("A", "s2", 0.0));
 	CHECK(shown(signals, "A") == "S2");
-	// the warning disc keeps to its own events, but follows its signal until one comes
 	CHECK(shown(signals, "ToA") == "Os2");
-	CHECK(signals.AskByAlias("ToA", "os1", 0.0));
-	CHECK(shown(signals, "ToA") == "Os1");
 }
 
 TEST_CASE("the substitute signal goes out after 90 seconds, unless something else was asked meanwhile")
 {
-	auto signals{station(true)};
+	auto signals{station()};
 	CHECK(signals.AskByAlias("A", "sz1", 10.0));
 	CHECK(shown(signals, "A") == "Sz");
 	CHECK(signals.Cell("A") == cell("SetVelocity", 40.0, 0.0));
@@ -152,8 +167,7 @@ TEST_CASE("the substitute signal goes out after 90 seconds, unless something els
 
 TEST_CASE("shunting: the speed given goes to the cell, and the signal in the rear announces the stop")
 {
-	auto signals{station(true)};
-	signals.SetNext("A", "B");
+	auto signals{station("B")};
 	CHECK(signals.Ask("A", proceed(SpeedLimit::Line()), 0.0));
 	CHECK(signals.AskByAlias("B", "ms2", 0.0));
 	CHECK(signals.Cell("B") == cell("ShuntVelocity", 25.0, 0.0));
@@ -166,21 +180,19 @@ TEST_CASE("shunting: the speed given goes to the cell, and the signal in the rea
 	CHECK(signals.TakeChanged().empty());
 }
 
-TEST_CASE("the automatic block follows its occupancy, on a line closed into a loop too")
+TEST_CASE("block signals naming each other follow what is asked of one, on a line closed into a loop too")
 {
-	SignalNetwork signals{ie1, true};
+	SignalNetwork signals{ie1};
 	std::vector<std::string> const names{"1", "2", "3", "4", "5"};
-	for (auto const &name : names)
-	{
-		auto block{light(name, SignalKind::block, "zcp")};
-		block.head.fourAspectBlock = true;
-		signals.Add(block);
-	}
 	for (std::size_t index{0}; index < names.size(); ++index)
 	{
-		signals.SetNext(names[index], names[(index + 1) % names.size()]);
-		CHECK(signals.Ask(names[index], proceed(SpeedLimit::Line()), 0.0));
+		auto block{light(names[index], SignalKind::block, "zcp")};
+		block.head.fourAspectBlock = true;
+		block.refersTo = names[(index + 1) % names.size()];
+		signals.Add(block);
 	}
+	for (auto const &name : names)
+		CHECK(signals.Ask(name, proceed(SpeedLimit::Line()), 0.0));
 	auto const line{[&signals, &names]()
 	{
 		std::string result;
@@ -189,20 +201,20 @@ TEST_CASE("the automatic block follows its occupancy, on a line closed into a lo
 		return result;
 	}};
 	CHECK(line() == "S2 S2 S2 S2 S2 ");
-	signals.SetOccupied("4", true);
+	CHECK(signals.Ask("4", SignalRequest{}, 1.0));
 	CHECK(line() == "S2 S3 S5 S1 S2 ");
 	CHECK(signals.Cell("4") == cell("SetVelocity", 0.0, 20.0));
 	CHECK(signals.Cell("2") == cell("SetVelocity", -1.0, 100.0));
-	signals.SetOccupied("5", true);
-	signals.SetOccupied("4", false);
+	CHECK(signals.Ask("5", SignalRequest{}, 2.0));
+	CHECK(signals.Ask("4", proceed(SpeedLimit::Line()), 2.0));
 	CHECK(line() == "S2 S2 S3 S5 S1 ");
-	signals.SetOccupied("5", false);
+	CHECK(signals.Ask("5", proceed(SpeedLimit::Line()), 3.0));
 	CHECK(line() == "S2 S2 S2 S2 S2 ");
 }
 
 TEST_CASE("the events of the automatic block work only from the aspect before, as in the templates")
 {
-	SignalNetwork signals{ie1, false};
+	SignalNetwork signals{ie1};
 	signals.Add(light("1", SignalKind::block, "zcp"));
 	// at stop: the green comes only after the orange
 	CHECK(signals.AskByAlias("1", "s2", 0.0));
@@ -223,15 +235,17 @@ TEST_CASE("the events of the automatic block work only from the aspect before, a
 
 TEST_CASE("a dark signal, and the lamps and the cell a template has of its own")
 {
-	auto signals{station(true)};
-	signals.SetNext("B", "A");
-	CHECK(signals.Ask("B", proceed(SpeedLimit::Line()), 0.0));
+	auto signals{station()};
+	auto rear{light("D", SignalKind::main, "zpcpb")};
+	rear.refersTo = "A";
+	signals.Add(rear);
+	CHECK(signals.Ask("D", proceed(SpeedLimit::Line()), 0.0));
 	CHECK(signals.AskByAlias("A", "uszk", 0.0));
 	CHECK(shown(signals, "A").empty());
 	CHECK(signals.Lights("A") == std::vector<int>{0, 0, 0, 0, 0});
 	CHECK(signals.Cell("A") == cell("SetVelocity", 0.0, 0.0));
 	CHECK(shown(signals, "ToA") == "Os1");
-	CHECK(shown(signals, "B") == "S5");
+	CHECK(shown(signals, "D") == "S5");
 
 	auto own{light("C", SignalKind::main, "zpcpb")};
 	own.overrides["Sz"] = {cell("SetVelocity", 20.0, 0.0), {0, 0, 0, 0, 2}};
@@ -243,7 +257,7 @@ TEST_CASE("a dark signal, and the lamps and the cell a template has of its own")
 
 TEST_CASE("a signal is added once, and the names of the changed ones are told once")
 {
-	auto signals{station(true)};
+	auto signals{station()};
 	CHECK_FALSE(signals.Add(light("A", SignalKind::main, "zc")));
 	auto changed{signals.TakeChanged()};
 	std::ranges::sort(changed);
@@ -258,7 +272,7 @@ TEST_CASE("a signal is added once, and the names of the changed ones are told on
 
 TEST_CASE("the indicator of the track of the other direction stays lit until the stop or its own event")
 {
-	SignalNetwork signals{ie1, true};
+	SignalNetwork signals{ie1};
 	auto exit{light("A", SignalKind::main, "zpcpb")};
 	CHECK_FALSE(ReadAlias("w24", ie1, exit.head).has_value());
 	exit.head.leftTrackIndicator = true;
@@ -289,7 +303,7 @@ TEST_CASE("the indicator of the track of the other direction stays lit until the
 
 TEST_CASE("the names the older templates have for the stop of the shunting and for the last signal of the automatic block")
 {
-	auto signals{station(true)};
+	auto signals{station()};
 	CHECK(signals.AskByAlias("A", "ms2", 0.0));
 	CHECK(signals.AskByAlias("A", "ms1", 0.0));
 	CHECK(shown(signals, "A") == "S1");

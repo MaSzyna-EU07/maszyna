@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 
 void
-TController::hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter ) {
+TController::hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter ) {
 
     if( Predicate( Predicateparameter ) ) { return; }
     // check already recorded hints, if there's a match update it instead of adding a new one
@@ -306,10 +306,11 @@ unlockReverser( CueContext const &cue, float ) {
 float
 decreasedTractiveForce( CueContext const &cue, float ) {
 
+    // the counterpart of increasedBrakingForce(): lower by 5%, and by 5 N at least
     auto const force { std::abs( cue.controlling->Ft() ) };
-    return static_cast<float>(std::min(
+    return static_cast<float>(std::max(
         0.0,
-        std::max(
+        std::min(
             force * 0.95,
             force - 5.0 ) ));
 }
@@ -404,7 +405,7 @@ releaseBrakes( CueContext const &cue, float ) {
 float
 decreasedBrakingForce( CueContext const &cue, float ) {
 
-    return static_cast<float>(std::min( 0.0, 0.95 * std::abs( cue.controlling->Fb() ) )); // keep hint until 5% decrease
+    return static_cast<float>( 0.95 * std::abs( cue.controlling->Fb() ) ); // keep hint until 5% decrease
 }
 
 float
@@ -433,7 +434,7 @@ applyIndependentBrake( CueContext const &cue, float ) {
 float
 appliedIndependentBrakePosition( CueContext const &cue, float ) {
 
-    return static_cast<float>( ( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
+    return static_cast<float>( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo;
 }
 
 // doors
@@ -605,7 +606,7 @@ constexpr auto cues { std::to_array<HintCue>( {
       .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == true; } },
     { .hint = pantographairsourcesetauxiliary,
       .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.ConnectToMainReservoir(false); },
-      .takesBack = listOf( pantographcompressoron ),
+      .takesBack = listOf( pantographairsourcesetmain ),
       .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == false; } },
     { .hint = pantographcompressoron,
       .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.SwitchCompressor(true); },
@@ -980,11 +981,13 @@ constexpr auto cues { std::to_array<HintCue>( {
     // TODO: run also for potential settings-based virtual assistant
     { .hint = couplingadapterattach,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->attach_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
-      .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; } },
+      .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; },
+      .parameter = sameParameter },
     { .hint = couplingadapterremove,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->remove_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
       .isTakenOverFromHuman = []( CueContext const & ) { return Global.AITrainman; },
-      .isMet = []( CueContext const &cue, float const end ) { return false == frontVehicleCoupler( cue, end ).has_adapter(); } },
+      .isMet = []( CueContext const &cue, float const end ) { return false == frontVehicleCoupler( cue, end ).has_adapter(); },
+      .parameter = sameParameter },
     // lights
     { .hint = headcodepc1,
       .act = []( CueContext const &cue, float ) {
