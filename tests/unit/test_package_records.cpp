@@ -674,6 +674,7 @@ TEST_CASE("a definition is stored only as the game reads its records: the commen
 	REQUIRE(recordCount(original) == 2);
 	auto const second{[](world_source_prefab_records::Body &body) -> Record & {
 		auto const found{std::ranges::find_if(body.pieces.rbegin(), body.pieces.rend(), [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+		REQUIRE(found != body.pieces.rend());
 		return *found->record;
 	}};
 	std::uint64_t name{0};
@@ -719,10 +720,11 @@ TEST_CASE("the very template named is opened and pointed away, not one whose nam
 	REQUIRE(document.Open(path / "package.eu07") == "");
 	package_tool::PrefabView view;
 	view.SelectTemplate(document, "cell.inc");
-	REQUIRE(view.EditedBody() != nullptr);
-	CHECK(recordCount(*view.EditedBody()) == 1);
+	auto *const edited{view.EditedBody()};
+	REQUIRE(edited != nullptr);
+	CHECK(recordCount(*edited) == 1);
 	CHECK_FALSE(view.DefinitionPending());
-	view.EditedBody()->parameters.front().name = "cell";
+	edited->parameters.front().name = "cell";
 	CHECK(view.DefinitionPending());
 	// an instance selected leaves the definition as edited
 	view.Select(document, "a/cell.inc");
@@ -732,9 +734,13 @@ TEST_CASE("the very template named is opened and pointed away, not one whose nam
 	CHECK_FALSE(saved->error);
 	CHECK_FALSE(view.DefinitionPending());
 	// edited again, it isn't what would be pointed to
-	view.EditedBody()->parameters.front().name = "other";
-	CHECK(view.Repoint(document)->error);
-	view.EditedBody()->parameters.front().name = "cell";
+	auto *const again{view.EditedBody()};
+	REQUIRE(again != nullptr);
+	again->parameters.front().name = "other";
+	auto const other{view.Repoint(document)};
+	REQUIRE(other.has_value());
+	CHECK(other->error);
+	again->parameters.front().name = "cell";
 	auto const pointed{view.Repoint(document)};
 	REQUIRE(pointed.has_value());
 	CHECK_FALSE(pointed->error);
@@ -747,7 +753,9 @@ TEST_CASE("the very template named is opened and pointed away, not one whose nam
 	CHECK(instances[2].parameters == std::vector<std::string>{"z"});
 	// none is left with it: pressed again it does nothing, to the other template neither
 	CHECK(view.EditedBody() == nullptr);
-	CHECK(view.Repoint(document)->error);
+	auto const none{view.Repoint(document)};
+	REQUIRE(none.has_value());
+	CHECK(none->error);
 	CHECK(document.Prefabs().Instances()[0].file == "a/cell.inc");
 	static_cast<void>(world_source_record::TakeCensus());
 	world_source_prefab::Forget();
@@ -770,8 +778,9 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 		REQUIRE(document.Open(writeTemplatesPackage(scenery, {{"cell.inc", bytes}}, run) / "package.eu07") == "");
 		package_tool::PrefabView view;
 		view.SelectTemplate(document, "cell.inc");
-		REQUIRE(view.EditedBody() != nullptr);
-		auto &body{*view.EditedBody()};
+		auto *const edited{view.EditedBody()};
+		REQUIRE(edited != nullptr);
+		auto &body{*edited};
 		body.parameters.front().fallback = typed;
 		body.parameters.front().name = typed;
 		auto const status{view.SaveDefinition(document)};
