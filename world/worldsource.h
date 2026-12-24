@@ -232,17 +232,22 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 // StoredFileName: the stored file of the file, as the tape names it: in the folder source/files/ of the folder of the sceneries, the
 // file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
 std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
+// whether a stored file holds the statements of the types of records as records: none, its bytes as they are (version 5), or made,
+// as records where it holds any (version 7)
+enum class StoredRecords { none, made };
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
-// already; counted into Counts. a terrain file (.txtf) where the writes make records (world_source_record::Making()) is written in
-// version 7, as its pieces, the statements of the types of records as records. returns the empty string on success, the reason of the
-// failure otherwise
-std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
+// already; counted into Counts. with Records made (the caller's choice: the files of the catenary and the terrain files, where the
+// writes make records; a save of a file that holds records) the statements of the types of records go in as records
+// (world_source_record::RecordPieces()), the rest as text, in a stored file of version 7, where it holds any. returns the empty
+// string on success, the reason of the failure otherwise
+std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts, StoredRecords records = StoredRecords::none);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
 // (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
-// the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
-// reason why it can't be read otherwise
-std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes);
+// the name and the bytes of the file a stored file holds, from the bytes of the stored file; of one of version 7 its records as their
+// statements; Records (given): made for one of version 7, which a save keeps. returns the empty string on success, the reason why it
+// can't be read otherwise
+std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes, StoredRecords *records = nullptr);
 // writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
 // Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
@@ -256,13 +261,12 @@ struct stored_run {
 // the stored scenario (docs/world-format-eu07.md, section 13, "The stored scenario"): the scenario file (Name: relative to the folder
 // of the sceneries) into its stored file (Path), so that the scenario loads with its file gone too, unless that holds the same already.
 // what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
-// stands for, by the name of the package. the statements of the types of records go in as records (version 7) where the writes make
-// them (world_source_record::Making(), a compile with world.binary.standalone) or Records says so: a save of the editor, which keeps a
-// stored scenario binary whatever eu07.ini says. counted into Counts; returns the empty string on success, the reason of the failure
-// otherwise
-enum class StoredRecords { asWrites, always };
+// stands for, by the name of the package. the statements of the types of records go in as records (version 7) as Records says, the
+// caller's choice: made where the writes make them (world_source_record::Making(), a compile with world.binary.standalone) or for a
+// save of the editor, which keeps a stored scenario binary whatever eu07.ini says. counted into Counts; returns the empty string on
+// success, the reason of the failure otherwise
 std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts,
-                          StoredRecords records = StoredRecords::asWrites);
+                          StoredRecords records = StoredRecords::none);
 // the packages of the stored scenario of the file (Path), each with the text it stands for now, in the order the scenario has them and
 // each once: what StoreScenario() takes to store the scenario anew, as the editor saved it. returns the empty string on success, the
 // reason of the failure otherwise

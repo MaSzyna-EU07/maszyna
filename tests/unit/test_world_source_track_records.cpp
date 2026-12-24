@@ -11,6 +11,7 @@
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcetracks.h"
+#include "world_source_records.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -29,36 +30,8 @@ using world_source_tracks::RailProfileType;
 using world_source_tracks::TractionType;
 using world_source_tracks::TrackType;
 
-world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	auto const failure{world_source_record::Make(Type, Statement, "", record)};
-	INFO(Statement);
-	INFO(failure);
-	REQUIRE(failure.empty());
-	auto const checked{world_source_record::Check(record)};
-	INFO(checked);
-	CHECK(checked.empty());
-	auto const again{world_source_record::Statement(record)};
-	INFO(again);
-	world_source_record::Record remade;
-	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
-	CHECK(remade == record);
-	world_source_binary::FieldWriter fields;
-	world_source_record::Write(fields, record);
-	world_source_binary::FieldReader reader{fields.Bytes()};
-	world_source_record::Record read;
-	REQUIRE(world_source_record::Read(reader, read).empty());
-	CHECK(reader.Done());
-	CHECK(read == record);
-	return record;
-}
-
-std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
-	world_source_checks::Register();
-	world_source_record::Record record;
-	return world_source_record::Make(Type, Statement, "", record);
-}
+using test::made;
+using test::refused;
 
 std::string const path{"0 0 0 0 0 0 0 0 0 0 0 100 0 0 0"};
 std::string const curve{"10.5 1.25 -3 2.5 0 0 33.3 0 0 -33.3 20 1.5 97 0 300"};
@@ -379,22 +352,7 @@ TEST_CASE("a profile of the rails is read from its text as before, and its file 
 TEST_CASE("a record of a profile of the rails in a region file is refused, its statement being bare numbers") {
 	test::scratch_folder const folder{"world_source_rail_profile_region"};
 	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
-	world_source::package package;
-	package.file = "map/a.scm";
-	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, cell + "\n", false, "map/a.scm");
-	package.binary = true;
-	world_source_checks::Register();
-	world_source_record::MakeRecords(true);
-	auto const written{world_source::write(folder.path("package"), package)};
-	world_source_record::MakeRecords(false);
-	static_cast<void>(world_source_record::TakeCensus());
-	REQUIRE(written.empty());
-	std::string packed;
-	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
-	std::string fields;
-	std::uint32_t version{0};
-	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
+	auto region{test::written_region(folder, cell + "\n")};
 	// the record of the memory cell swapped for one of a profile
 	auto const bytesOf{[](world_source_record::Record const &Record) {
 		world_source_binary::FieldWriter writer;
@@ -402,10 +360,10 @@ TEST_CASE("a record of a profile of the rails in a region file is refused, its s
 		return std::string{writer.Bytes()};
 	}};
 	auto const cellBytes{bytesOf(made(world_source_events::MemoryCellType(), cell))};
-	auto const at{fields.find(cellBytes)};
+	auto const at{region.fields.find(cellBytes)};
 	REQUIRE(at != std::string::npos);
-	fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
-	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {fields}, version)};
+	region.fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
+	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {region.fields}, region.version)};
 	static_cast<void>(folder.write("package/logic/package.eu07", bytes));
 	std::string text;
 	CHECK(world_source::read(folder.path("package"), text).find("a record of rail profile, which is no statement") != std::string::npos);
@@ -418,7 +376,7 @@ TEST_CASE("a record of a profile of the rails in a stored scenario is refused to
 	world_source::write_counts counts;
 	auto const stored{folder.path("source/files/main.scn.eu07")};
 	world_source_record::MakeRecords(true);
-	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts)};
+	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts, world_source::StoredRecords::made)};
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
 	REQUIRE(written.empty());

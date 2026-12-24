@@ -574,7 +574,7 @@ std::string MapStore::writeScenario(std::string const &text, std::vector<Snapsho
 	snapshots.push_back(std::move(snapshot));
 	world_source::write_counts counts;
 	// binary as it was read, whatever eu07.ini says: its statements as records
-	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts, world_source::StoredRecords::always)}; false == failure.empty())
+	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts, world_source::StoredRecords::made)}; false == failure.empty())
 		return failure;
 	if (false == world_source::ReadStoredFile(stored, storedAs))
 		return std::format(R"(the stored scenario of "{}" can't be read back)", m_scenario);
