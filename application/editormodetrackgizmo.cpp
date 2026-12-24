@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -410,8 +411,8 @@ void editor_mode::track_gizmo_take_switches(TTrack &Track)
 	std::vector<editor_track::point_ref> ends;
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
 	{
-		ends.emplace_back(i, editor_track::point_kind::start);
-		ends.emplace_back(i, editor_track::point_kind::end);
+		ends.push_back({i, editor_track::point_kind::start});
+		ends.push_back({i, editor_track::point_kind::end});
 	}
 	for (auto const &own : ends)
 		for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, own)))
