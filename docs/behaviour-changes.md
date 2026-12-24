@@ -853,7 +853,13 @@ existing data.
   58 km/h in P and G (under that the dynamic brake fades to none at rest), and have 2.45 bar (R) or 1.36 bar (P, G) at
   80 km/h. The limit is taken off as soon as the motors don't brake: standing, with the line breaker open or
   the reverser in neutral, with the engine stopped, and in an emergency application (the pipe under 2.5 bar), where the
-  motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held.
+  motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held. The file has `Cntrl. ASB=Yes`, the anti-slip brake
+  of the game (the wheel slide protection of the short description 5.6): while a wheelset slides under the braked
+  vehicle moving over 1 km/h, its cylinders are let out. Without it (`Automatic` does nothing by itself) the
+  wheelsets of a BR 285 alone lock under a full service application from 100 km/h on a rail of fallen leaves, for 37 s
+  (P) and 43 s (R); with it the deepest slip is under 3 km/h and it stops in 630 m instead of 720 (P) and in 605 m
+  instead of 755 (R). On a wet rail the same stop in R with the motors braking is 340 m instead of 319 (test
+  `br285: the anti-slip brake keeps the wheels turning under the train brake on a slippery rail`).
   While the train brake asks the motors to brake the controller gives no tractive force, and of the brake set by the
   controller and that of the train brake the greater holds. As the brake is let go the motors go on braking until the
   pipe is within 0.15 bar of its 5 bar; the distributor valve has the pressure of the application for longer (17 s in
@@ -969,7 +975,9 @@ existing data.
   tractive force away by the pressure switch of the game (`Engine: PressureSwitchOff=3.0
   PressureSwitchBrakeCylinder=No`), which the circuit of the BR 285 honours as no tractive force while the brake still
   works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
-  papers give none, and the motors give back only what the braking resistors take (assumed). Shared code: the circuit
+  papers give none, and the motors give back only what the braking resistors take (assumed). In multiple traction a
+  unit coupled for control goes by the brake handle of the unit with the master desk, not by its own, which stays at
+  the lap with no driver and would hold its traction for good; the handle set off running holds every unit. Shared code: the circuit
   of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
   whether the handle of the train brake is at running or at the filling stroke
   (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application

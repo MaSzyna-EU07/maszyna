@@ -990,6 +990,31 @@ void physics::Vehicle::dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit co
 	}
 }
 
+// the vehicle whose desk the locomotives coupled for control are driven from
+physics::Vehicle const &physics::Vehicle::vehicleOfControlDesk() const
+{
+	if (CabMaster())
+	{
+		return *this;
+	}
+	for (auto const end : VehicleEnds)
+	{
+		auto const *vehicle{this};
+		auto const *coupler{&Couplers[end]};
+		while (coupler->Connected != nullptr && coupler->Connected != this && coupler->CouplingFlag.HasAny(Coupling::control))
+		{
+			vehicle = coupler->Connected;
+			if (vehicle->CabMaster())
+			{
+				return *vehicle;
+			}
+			// on through the other end of the one reached
+			coupler = &vehicle->Couplers[Opposite(coupler->ConnectedEnd())];
+		}
+	}
+	return *this;
+}
+
 // what a main circuit which takes the effort set is given besides: the effort and the speed along the reverser, the
 // cooling, the air, the brake handle and the button of the priority of the dynamic brake
 void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inputs &inputs) const
@@ -1002,7 +1027,10 @@ void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inpu
 	inputs.rapidBrakeSetting = brakes.delaySetting == bdelay_R;
 	inputs.compressorShaftPower = 1000.0 * dieselCompressorLoad();
 	inputs.mainAirPressure = air.MainReservoirPressure();
-	inputs.brakeHandleRunning = brakes.HandlePosition() < brakes.driverValve->GetPos(bh_RP) + 0.5;
+	// the handle of the train brake the driver has a hand on: a unit driven from another one, its own handle left where it
+	// was (at the lap with no driver), goes by that of the unit with the master desk
+	auto const &desk{vehicleOfControlDesk()};
+	inputs.brakeHandleRunning = desk.brakes.HandlePosition() < desk.brakes.driverValve->GetPos(bh_RP) + 0.5;
 	// no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
 	// engine of a scenery which sets it
 	inputs.heightAboveSea = 0.0;

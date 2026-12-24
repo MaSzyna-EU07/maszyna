@@ -621,6 +621,57 @@ TEST_CASE("br285: the control of the slip takes the dynamic brake back on a slip
 	CHECK(deepest > -3.0);
 }
 
+// the locomotive alone stopped by the full service application on the track, from the speed [km/h]: how far it went [m],
+// how deep a wheelset slid [km/h] and for how long one turned at under half the speed of the vehicle [s]
+struct slide {
+	double distance{0.0};
+	double deepest{0.0};
+	double locked{0.0};
+};
+
+slide full_service_stop(std::string const &File, test::track const &Track, int const Delay, double const Speed) {
+	standing run{File};
+	auto &loco{run.loco};
+	loco->BrakeDelaySwitch(Delay);
+	hold(run.driven, Track, Speed, 5.0);
+	loco->BrakeLevelSet(loco->brakes.driverValve->GetPos(bh_FB));
+	slide result;
+	for (int step = 0; step < 30000 && loco->V() > 0.05; ++step) {
+		if (step % 100 == 0 && run.driven.cab.SecuritySystem.is_blinking()) {
+			run.driven.cab.SecuritySystemReset();
+		}
+		run.driven.run(test::heldStep, Track);
+		auto const slip{std::ranges::min(loco->Wheelsets().SlipVelocities())};
+		result.deepest = std::min(result.deepest, 3.6 * slip);
+		if (loco->V() > 1.0 && -slip > 0.5 * loco->V()) {
+			result.locked += test::heldStep;
+		}
+		result.distance += loco->V() * test::heldStep;
+	}
+	REQUIRE(loco->V() <= 0.05);
+	return result;
+}
+
+TEST_CASE("br285: the anti-slip brake keeps the wheels turning under the train brake on a slippery rail") {
+	// on a rail of fallen leaves the friction brake, which makes up what the control of the slip takes from the motors,
+	// asks for more than the rail holds. ASB=Automatic does nothing by itself: the wheelsets lock
+	air_temperature const air{20.f};
+	test::track const leaves{0.15 * 0.30 / 1.10, 0.0};
+	test::scratch_folder const folder{"br285_asb"};
+	auto const without{br285_changed(folder, {{"ASB=Yes MCPN", "ASB=Automatic MCPN"}})};
+	for (auto const delay : {bdelay_P, bdelay_R}) {
+		CAPTURE(delay);
+		auto const with{full_service_stop(br285_fiz, leaves, delay, 100.0)};
+		auto const locked{full_service_stop(without, leaves, delay, 100.0)};
+		MESSAGE(std::format("full service from 100 km/h on leaves: {:.1f} m, the deepest slip {:.1f} km/h; without the anti-slip brake {:.1f} m, {:.1f} km/h, locked for {:.1f} s", with.distance, with.deepest, locked.distance, locked.deepest,
+		                    locked.locked));
+		CHECK(with.deepest > -5.0);
+		CHECK(with.locked == 0.0);
+		CHECK(locked.locked > 20.0);
+		CHECK(with.distance < 0.95 * locked.distance);
+	}
+}
+
 TEST_CASE("br285: the control of the slip is the file's to give") {
 	test::scratch_folder const folder{"br285_slip"};
 	SUBCASE("without the section the force isn't taken back and nothing sands") {

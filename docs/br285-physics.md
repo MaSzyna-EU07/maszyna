@@ -161,7 +161,8 @@ No tractive force (the dynamic brake stays):
   and with the train brake applied over 3 km/h (`BrakedTractionSpeed`); up to it, the handle at running, the
   locomotive may pull against its brake still releasing to start on a gradient. The AI starts uphill that way: it
   releases the train brake first, keeps the controller at 0 until the interlock lets go, and then puts the power on
-  (`TController::control_uphill_start()`);
+  (`TController::control_uphill_start()`). In multiple traction (S2 1-64: up to four) the handle is that of the unit
+  with the master desk (`physics::Vehicle::vehicleOfControlDesk()`), for every unit coupled for control;
 - with the spring brake applied (the existing cut-off of the drive), and driven over 5 km/h with it applied the
   locomotive brakes by itself (`Cntrl. SpringBrakeDriveEmergencyVel=5`, S1 9-4).
 
@@ -212,7 +213,9 @@ The friction brake is the papers' KE-GPR-E mZ with discs on the wheels: 32.57 kN
 stopping distances of S5 p. 23 (the reference model's 29.99 / 26.22 kN/bar over 0.338 bar left P from 50 km/h 6.7 %
 short), 3.6 bar in R, 2.55 bar
 in P and G (`MaxBP=3.60 RM=1.412`). The nozzles of the valve's impulse chamber (`KEFillG`, `KEFillPR`, `KEReleaseG`,
-`KEReleasePR`, new optional keys) give 3 s / 18 s to fill and 17 s / 50 s to let go. The independent brake is an air brake
+`KEReleasePR`, new optional keys) give 3 s / 18 s to fill and 17 s / 50 s to let go. The friction brake lets its cylinders
+out as a wheelset slides under them (`Cntrl. ASB=Yes`, the anti-slip brake of the game; S2 5.6), since on a slippery rail
+what the motors lose to the slip comes back through the discs of the same wheels. The independent brake is an air brake
 alone, all of it in 5 s (`Cntrl. LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20`, `UCList: LocalBrakeED=No`). The spring
 brake holds with 36.1 kN and is released 28 s after it is let go. The compressor is electric (`CompressorPower=Converter`): 8.5 to 10 bar in 30 s whatever the
 revolutions of the engine, its 26.1 kW taken from the DC link.
@@ -486,6 +489,12 @@ The physics model and its numbers:
 - `SpringBrake: MaxSP=6.0`, the pressure the cylinders of the spring brake are filled to, is over the 4.8 bar of the
   papers so that they reach it: the springs are wholly released at 4.8 bar (`MinFP`), 28 s after they are let go
   (S1 4-2: up to about 30 s).
+- The wheel slide protection of the locomotive acts on each wheelset (S2 5.6); the game's anti-slip brake
+  (`ASB=Yes`) lets the cylinders of the whole vehicle out at once. On a wet rail it makes the full service stop in R
+  from 100 km/h 340 m instead of 319.
+- In multiple traction each unit gives what it would alone: the limits of the sum of the tractive forces, 550 kN
+  (S1 4-1), and of the dynamic brake asked by the controller, 150 kN shared between the units (S1 4-20), are not
+  modelled.
 - Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a
   fuel tank and `fuel_level_*`, `tractionacmotor:` and `inverter:` sounds for a diesel-electric, a second sound of the
   resistor's fan.

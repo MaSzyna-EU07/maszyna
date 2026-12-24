@@ -59,6 +59,10 @@ Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 CouplerHeight=1.06 PivotHeight=
 // precedence of the dynamic brake over the train brake off (the controller at 0) and on again: the first universal
 // brake button (UBB1=32, ub_EDPriority), which has no key of its own; the player binds universalbrakebutton1 or
 // clicks universalbrake1_bt: of the cab
+// A (S2 5.6): the wheel slide protection acts on each wheelset, on the pneumatic and the electric brake (ASB=Yes of the
+// line Cntrl.: the cylinders let out as a wheelset slides under them; the game has one for the whole vehicle, and
+// ASB=Manual and Automatic don't act by themselves). the electric brake's is the control of the slip
+// (TraxxSlipControl:)
 Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.8 BCS=1.8 BM=Disk2 DiskMuV=6.0e-4 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0449 CompressorPower=Converter UBB1=32
 
 // A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 36.1 kN, the 64.4 kN of
@@ -94,7 +98,7 @@ BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC
 // (SpringBrakeDriveEmergencyVel). Z: IniCDelay 0, the effort starts to move as soon as the controller does, as the
 // papers' 4 s from none to full and the reference model have it. the other keys of the line are of the controls of the
 // cab
-Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes BrakeHandleFirstStage=0.4 LocalBrakeTraxxAck=120 LocalBrakeTraxxSpeed=60 LocalBrakeTraxxTime=4 LocalBrakeTraxxDistance=700 LocalBrakeTraxxWarning=500 ASB=Automatic MCPN=7 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes BrakeHandleFirstStage=0.4 LocalBrakeTraxxAck=120 LocalBrakeTraxxSpeed=60 LocalBrakeTraxxTime=4 LocalBrakeTraxxDistance=700 LocalBrakeTraxxWarning=500 ASB=Yes MCPN=7 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
 -1 0.50 -1 20 Pneumatic
  0 0.50 -1 2 Pneumatic
  1 0.50 -1 2 Pneumatic

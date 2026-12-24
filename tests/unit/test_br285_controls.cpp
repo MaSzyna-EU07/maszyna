@@ -9,6 +9,7 @@
 
 #include "doctest.h"
 #include "br285.h"
+#include "consist.h"
 #include "dieselelectric.h"
 #include "drive.h"
 #include "physics/brakes.h"
@@ -918,4 +919,52 @@ TEST_CASE("br285: the sand") {
 		test::HoldSpeed(off.driven, 100.0, 3.0);
 		CHECK_FALSE(off.loco->SandDose());
 	}
+}
+
+// two BR 285 coupled for control (S2 1-64: up to four), driven from the first: the second takes the effort set from it,
+// as TDynamicObject::updateDriver() sends it, and its own brake handle stays at the lap with no driver
+TEST_CASE("br285: the second unit in multiple traction goes by the brake handle of the driven one") {
+	air_temperature const air{20.f};
+	test::consist train;
+	train.add(definition::source(br285_fiz), 1);
+	train.add(definition::source(br285_fiz), 0, Coupling::coupler | Coupling::brakeHose | Coupling::mainHose | Coupling::control);
+	auto const driven{test::driving(train)};
+	train[0].hold_main_reservoir(10.05);
+	train[1].hold_main_reservoir(10.05);
+	test::MakeReady(driven);
+	no_effort(driven.controlling);
+	auto const run{[&](double const Speed, double const Seconds) {
+		for (int i = 0; i < static_cast<int>(std::lround(Seconds / test::heldStep)); ++i) {
+			if (i % 100 == 0 && driven.cab.SecuritySystem.is_blinking()) {
+				driven.cab.SecuritySystemReset();
+			}
+			if (Speed >= 0.0) {
+				train[0]->SetSpeedForTest(Speed);
+				train[1]->SetSpeedForTest(Speed);
+			}
+			driven.run(test::heldStep, test::heldTrack);
+			driven.cab.SendCtrlToNext(VehicleCommand::integratedController, driven.cab.EimicReal(), driven.cab.CabActive);
+		}
+	}};
+	run(-1.0, 60.0);
+	REQUIRE(train[1]->brakes.HandlePosition() > train[1]->brakes.driverValve->GetPos(bh_RP) + 0.5);
+	CHECK_FALSE(train[0]->TractionHeldByBrakeHandle());
+	CHECK_FALSE(train[1]->TractionHeldByBrakeHandle());
+	full_effort(driven);
+	run(20.0, 10.0);
+	CHECK(train[0]->Ft() > 100000.0);
+	CHECK(train[1]->Ft() == doctest::Approx(train[0]->Ft()).epsilon(0.01));
+	// the handle of the driven unit set off running holds both, until it is back and the controller at 0
+	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_NP));
+	run(20.0, 1.0);
+	CHECK(train[0]->TractionHeldByBrakeHandle());
+	CHECK(train[1]->TractionHeldByBrakeHandle());
+	driven.cab.BrakeLevelSet(driven.cab.brakes.driverValve->GetPos(bh_RP));
+	run(20.0, 1.0);
+	CHECK(train[0]->TractionHeldByBrakeHandle());
+	CHECK(train[1]->TractionHeldByBrakeHandle());
+	no_effort(driven.controlling);
+	run(20.0, 2.0);
+	CHECK_FALSE(train[0]->TractionHeldByBrakeHandle());
+	CHECK_FALSE(train[1]->TractionHeldByBrakeHandle());
 }
