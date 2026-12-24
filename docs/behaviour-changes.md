@@ -149,6 +149,11 @@ existing data.
   leaves 4-18 s earlier. Trains that reach a `pt` stop after its departure time, cargo trains and rows passed without
   a stop are unchanged. Notices: missions with `pt` stations, which can run ahead of the timetable there (on the
   missions compared the signal held the train, and the departure moved by 0-4 s). Needs: nothing.
+- **A train held by its brake down a gradient no longer slows to a crawl before a speed limit** (#PRNR). The demand on the
+  train brake grows as the point ahead comes near, by up to ten times in the last 10 m, also for a train already below the
+  speed asked for there; the AI then braked far too hard. Now it grows only for a train faster than that. An ET41 with
+  25 loaded coal wagons, 20 per mille down into a limit of 20 km/h, went down to 4.7 km/h; now to 13.7 km/h. Coming up to a
+  stop is as before. Notices: running times on gradients with speed limits can get shorter. Needs: nothing.
 - **Passengers get off at the last stop they can use, not at a technical one after it** (#1187, eu07/maszyna#600). With a
   timetable ending with technical stops (`pt`) everybody stayed on at the last passenger station and got off at the
   technical one. In the same way the first passenger stop is the first one which isn't technical: nobody gets off there
