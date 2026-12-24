@@ -32055,4 +32055,1592 @@ msgctxt "eu07-package"
 msgid "its name leads out of the folder of the sceneries"
 msgstr "jego nazwa prowadzi poza folder scenerii"
 
+msgctxt "eu07-package"
+msgid "0642"
+msgstr "0642"
+
+msgctxt "eu07-package"
+msgid "0648"
+msgstr "0648"
+
+msgctxt "eu07-package"
+msgid "0650"
+msgstr "0650"
+
+msgctxt "eu07-package"
+msgid "0652"
+msgstr "0652"
+
+msgctxt "eu07-package"
+msgid "1"
+msgstr "1"
+
+msgctxt "eu07-package"
+msgid "1 with the insulating sleeves, 0 without"
+msgstr "1 z osłonami izolacyjnymi, 0 bez nich"
+
+msgctxt "eu07-package"
+msgid "2"
+msgstr "2"
+
+msgctxt "eu07-package"
+msgid "22 or 35"
+msgstr "22 albo 35"
+
+msgctxt "eu07-package"
+msgid "At"
+msgstr "Miejsce"
+
+msgctxt "eu07-package"
+msgid "Attach"
+msgstr "Mocowanie"
+
+msgctxt "eu07-package"
+msgid "Connections"
+msgstr "Połączenia"
+
+msgctxt "eu07-package"
+msgid "Cord band"
+msgstr "Opaska linki"
+
+msgctxt "eu07-package"
+msgid "Foundation"
+msgstr "Fundament"
+
+msgctxt "eu07-package"
+msgid "Gantry"
+msgstr "Bramka"
+
+msgctxt "eu07-package"
+msgid "Guys"
+msgstr "Odciągi"
+
+msgctxt "eu07-package"
+msgid "Hangers"
+msgstr "Wieszaki"
+
+msgctxt "eu07-package"
+msgid "Insulators"
+msgstr "Izolatory"
+
+msgctxt "eu07-package"
+msgid "Isolated"
+msgstr "Izolowanie"
+
+msgctxt "eu07-package"
+msgid "Messenger from"
+msgstr "Lina nośna z"
+
+msgctxt "eu07-package"
+msgid "Middle ground"
+msgstr "Grunt pod liną środkową"
+
+msgctxt "eu07-package"
+msgid "Middle height"
+msgstr "Wysokość liny środkowej"
+
+msgctxt "eu07-package"
+msgid "Overrides"
+msgstr "Zamienniki"
+
+msgctxt "eu07-package"
+msgid "Pole"
+msgstr "Słup"
+
+msgctxt "eu07-package"
+msgid "Rope"
+msgstr "Lina"
+
+msgctxt "eu07-package"
+msgid "Scheme"
+msgstr "Schemat"
+
+msgctxt "eu07-package"
+msgid "Shared"
+msgstr "Wspólne"
+
+msgctxt "eu07-package"
+msgid "Sign"
+msgstr "Tabliczka"
+
+msgctxt "eu07-package"
+msgid "Spread"
+msgstr "Rozstaw"
+
+msgctxt "eu07-package"
+msgid "Toward"
+msgstr "Kierunek"
+
+msgctxt "eu07-package"
+msgid "a new one"
+msgstr "nowy"
+
+msgctxt "eu07-package"
+msgid "a sectioning cabin, not a substation"
+msgstr "kabina sekcyjna, a nie podstacja"
+
+msgctxt "eu07-package"
+msgid "a surge arrester, this much below its default place"
+msgstr "odgromnik, o tyle poniżej zwykłego miejsca"
+
+msgctxt "eu07-package"
+msgid "above"
+msgstr "powyżej"
+
+msgctxt "eu07-package"
+msgid "above pole"
+msgstr "nad słupem"
+
+msgctxt "eu07-package"
+msgid "across, from the eye on the pole to the eye on the foundation"
+msgstr "w poprzek, od ucha na słupie do ucha na fundamencie"
+
+msgctxt "eu07-package"
+msgid "after"
+msgstr "za"
+
+msgctxt "eu07-package"
+msgid "anchor"
+msgstr "kotwienie"
+
+msgctxt "eu07-package"
+msgid "anchor end"
+msgstr "kotwienie na końcu"
+
+msgctxt "eu07-package"
+msgid "anchor end contact"
+msgstr "kotwienie przewodów na końcu"
+
+msgctxt "eu07-package"
+msgid "anchor start"
+msgstr "kotwienie na początku"
+
+msgctxt "eu07-package"
+msgid "anchor start contact"
+msgstr "kotwienie przewodów na początku"
+
+msgctxt "eu07-package"
+msgid "area"
+msgstr "obszar"
+
+msgctxt "eu07-package"
+msgid "arm"
+msgstr "ramię"
+
+msgctxt "eu07-package"
+msgid "arms spread"
+msgstr "rozstaw ramion"
+
+msgctxt "eu07-package"
+msgid "arrester"
+msgstr "odgromnik"
+
+msgctxt "eu07-package"
+msgid "arrester away"
+msgstr "odsunięcie odgromnika"
+
+msgctxt "eu07-package"
+msgid "arrester earth at"
+msgstr "uziemienie odgromnika na"
+
+msgctxt "eu07-package"
+msgid "arrester lead at"
+msgstr "przewód odgromnika na"
+
+msgctxt "eu07-package"
+msgid "at"
+msgstr "miejsce"
+
+msgctxt "eu07-package"
+msgid "attach"
+msgstr "mocowanie"
+
+msgctxt "eu07-package"
+msgid "away"
+msgstr "odsunięcie"
+
+msgctxt "eu07-package"
+msgid "away from the track"
+msgstr "od strony przeciwnej do toru"
+
+msgctxt "eu07-package"
+msgid "back"
+msgstr "z tyłu"
+
+msgctxt "eu07-package"
+msgid "bare"
+msgstr "goły"
+
+msgctxt "eu07-package"
+msgid "beam"
+msgstr "belka"
+
+msgctxt "eu07-package"
+msgid "before"
+msgstr "przed"
+
+msgctxt "eu07-package"
+msgid "black"
+msgstr "poczerniały"
+
+msgctxt "eu07-package"
+msgid "both"
+msgstr "oba"
+
+msgctxt "eu07-package"
+msgid "cabin"
+msgstr "kabina"
+
+msgctxt "eu07-package"
+msgid "card"
+msgstr "karta"
+
+msgctxt "eu07-package"
+msgid "catenary"
+msgstr "sieć trakcyjna"
+
+msgctxt "eu07-package"
+msgid "catenary anchor"
+msgstr "kotwienie sieci"
+
+msgctxt "eu07-package"
+msgid "catenary chain"
+msgstr "łańcuch sieci"
+
+msgctxt "eu07-package"
+msgid "catenary disconnector"
+msgstr "odłącznik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary earthing"
+msgstr "uszynienie sieci"
+
+msgctxt "eu07-package"
+msgid "catenary file"
+msgstr "plik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary file catenary"
+msgstr "plik sieci"
+
+msgctxt "eu07-package"
+msgid "catenary gantry"
+msgstr "bramka sieci"
+
+msgctxt "eu07-package"
+msgid "catenary skin"
+msgstr "tekstura sieci"
+
+msgctxt "eu07-package"
+msgid "catenary skin skin"
+msgstr "tekstura sieci"
+
+msgctxt "eu07-package"
+msgid "catenary substation"
+msgstr "podstacja trakcyjna"
+
+msgctxt "eu07-package"
+msgid "catenary suspension"
+msgstr "podwieszenie sieci"
+
+msgctxt "eu07-package"
+msgid "ceramic"
+msgstr "ceramiczne"
+
+msgctxt "eu07-package"
+msgid "chain"
+msgstr "łańcuch"
+
+msgctxt "eu07-package"
+msgid "closed, open or earthed"
+msgstr "zamknięty, otwarty albo uziemiony"
+
+msgctxt "eu07-package"
+msgid "color"
+msgstr "kolor"
+
+msgctxt "eu07-package"
+msgid "connections"
+msgstr "połączenia"
+
+msgctxt "eu07-package"
+msgid "construction"
+msgstr "konstrukcja"
+
+msgctxt "eu07-package"
+msgid "cord band"
+msgstr "opaska linki"
+
+msgctxt "eu07-package"
+msgid "cord shift"
+msgstr "przesunięcie linki"
+
+msgctxt "eu07-package"
+msgid "cu or al"
+msgstr "cu albo al"
+
+msgctxt "eu07-package"
+msgid "cut"
+msgstr "przecięcie"
+
+msgctxt "eu07-package"
+msgid "device"
+msgstr "urządzenie"
+
+msgctxt "eu07-package"
+msgid "direction"
+msgstr "kierunek"
+
+msgctxt "eu07-package"
+msgid "dismantled"
+msgstr "zdemontowane"
+
+msgctxt "eu07-package"
+msgid "dismantled hangers"
+msgstr "zdemontowane: wieszaki"
+
+msgctxt "eu07-package"
+msgid "dismantled insulators"
+msgstr "zdemontowane: izolatory"
+
+msgctxt "eu07-package"
+msgid "dismantled lift"
+msgstr "zdemontowane: podniesienie"
+
+msgctxt "eu07-package"
+msgid "dismantled steady"
+msgstr "zdemontowane: ramię odciągowe"
+
+msgctxt "eu07-package"
+msgid "dismantled tilt"
+msgstr "zdemontowane: pochylenie"
+
+msgctxt "eu07-package"
+msgid "dismantled turn"
+msgstr "zdemontowane: obrót"
+
+msgctxt "eu07-package"
+msgid "dismantled weights"
+msgstr "zdemontowane: ciężary"
+
+msgctxt "eu07-package"
+msgid "elongation"
+msgstr "wydłużenie"
+
+msgctxt "eu07-package"
+msgid "execution"
+msgstr "wykonanie"
+
+msgctxt "eu07-package"
+msgid "far"
+msgstr "daleko"
+
+msgctxt "eu07-package"
+msgid "feeder arm"
+msgstr "ramię zasilacza"
+
+msgctxt "eu07-package"
+msgid "foundation"
+msgstr "fundament"
+
+msgctxt "eu07-package"
+msgid "from"
+msgstr "od"
+
+msgctxt "eu07-package"
+msgid "from at"
+msgstr "od miejsca"
+
+msgctxt "eu07-package"
+msgid "from the axis of the pole to the foundation, in plan; 0 is +x, 90 is +z"
+msgstr "od osi słupa do fundamentu, w planie; 0 to +x, 90 to +z"
+
+msgctxt "eu07-package"
+msgid "from the head clamp, + towards the pole"
+msgstr "od uchwytu na głowicy, + w stronę słupa"
+
+msgctxt "eu07-package"
+msgid "from the pole along the earthing rope"
+msgstr "od słupa wzdłuż liny uszynienia"
+
+msgctxt "eu07-package"
+msgid "from the pole to the clamp on the messenger, 0.3 at least either way"
+msgstr "od słupa do uchwytu na linie nośnej, co najmniej 0.3 w każdą stronę"
+
+msgctxt "eu07-package"
+msgid "from the suspension"
+msgstr "od podwieszenia"
+
+msgctxt "eu07-package"
+msgid "gantry"
+msgstr "bramka"
+
+msgctxt "eu07-package"
+msgid "gone"
+msgstr "brak"
+
+msgctxt "eu07-package"
+msgid "ground"
+msgstr "grunt"
+
+msgctxt "eu07-package"
+msgid "guide"
+msgstr "prowadnica"
+
+msgctxt "eu07-package"
+msgid "guys"
+msgstr "odciągi"
+
+msgctxt "eu07-package"
+msgid "half the spread of the arms along the track; 0 for the set's"
+msgstr "połowa rozstawu ramion wzdłuż toru; 0 oznacza rozstaw zestawu"
+
+msgctxt "eu07-package"
+msgid "hang"
+msgstr "zwis"
+
+msgctxt "eu07-package"
+msgid "hangers"
+msgstr "wieszaki"
+
+msgctxt "eu07-package"
+msgid "height"
+msgstr "wysokość"
+
+msgctxt "eu07-package"
+msgid "hidden"
+msgstr "ukryte"
+
+msgctxt "eu07-package"
+msgid "high"
+msgstr "wysoko"
+
+msgctxt "eu07-package"
+msgid "holder"
+msgstr "uchwyt"
+
+msgctxt "eu07-package"
+msgid "holder skin"
+msgstr "tekstura uchwytu"
+
+msgctxt "eu07-package"
+msgid "holders"
+msgstr "uchwyty"
+
+msgctxt "eu07-package"
+msgid "in the coordinates of the scenery"
+msgstr "we współrzędnych scenerii"
+
+msgctxt "eu07-package"
+msgid "indicator"
+msgstr "wskaźnik"
+
+msgctxt "eu07-package"
+msgid "insulated"
+msgstr "izolowany"
+
+msgctxt "eu07-package"
+msgid "insulators"
+msgstr "izolatory"
+
+msgctxt "eu07-package"
+msgid "intact"
+msgstr "sprawne"
+
+msgctxt "eu07-package"
+msgid "internal"
+msgstr "wewnętrzny"
+
+msgctxt "eu07-package"
+msgid "it takes the energy of the recuperation"
+msgstr "przyjmuje energię z hamowania odzyskowego"
+
+msgctxt "eu07-package"
+msgid "its mast, 1 or 2"
+msgstr "jego maszt, 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "its name"
+msgstr "nazwa"
+
+msgctxt "eu07-package"
+msgid "its number in the plan of the sections"
+msgstr "numer w planie sekcjonowania"
+
+msgctxt "eu07-package"
+msgid "its pole"
+msgstr "jego słup"
+
+msgctxt "eu07-package"
+msgid "its suspensions, in their order"
+msgstr "jego podwieszenia, po kolei"
+
+msgctxt "eu07-package"
+msgid "its texture"
+msgstr "tekstura"
+
+msgctxt "eu07-package"
+msgid "jumper shift"
+msgstr "przesunięcie łącznika"
+
+msgctxt "eu07-package"
+msgid "kN"
+msgstr "kN"
+
+msgctxt "eu07-package"
+msgid "lean"
+msgstr "pochylenie"
+
+msgctxt "eu07-package"
+msgid "level"
+msgstr "poziom"
+
+msgctxt "eu07-package"
+msgid "limiter"
+msgstr "ogranicznik"
+
+msgctxt "eu07-package"
+msgid "line"
+msgstr "linia"
+
+msgctxt "eu07-package"
+msgid "load"
+msgstr "obciążenie"
+
+msgctxt "eu07-package"
+msgid "lockout"
+msgstr "blokada"
+
+msgctxt "eu07-package"
+msgid "long"
+msgstr "długi"
+
+msgctxt "eu07-package"
+msgid "looted"
+msgstr "rozkradzione"
+
+msgctxt "eu07-package"
+msgid "low"
+msgstr "nisko"
+
+msgctxt "eu07-package"
+msgid "lowest"
+msgstr "najniższy"
+
+msgctxt "eu07-package"
+msgid "lpn model"
+msgstr "model LPN"
+
+msgctxt "eu07-package"
+msgid "mast"
+msgstr "maszt"
+
+msgctxt "eu07-package"
+msgid "masts"
+msgstr "maszty"
+
+msgctxt "eu07-package"
+msgid "messenger from"
+msgstr "lina nośna z"
+
+msgctxt "eu07-package"
+msgid "messenger_only"
+msgstr "sama lina nośna"
+
+msgctxt "eu07-package"
+msgid "middle"
+msgstr "środek"
+
+msgctxt "eu07-package"
+msgid "middle device"
+msgstr "urządzenie środkowe"
+
+msgctxt "eu07-package"
+msgid "middle dismantled"
+msgstr "zdemontowane kotwienie środkowe"
+
+msgctxt "eu07-package"
+msgid "middle ground"
+msgstr "grunt pod liną środkową"
+
+msgctxt "eu07-package"
+msgid "middle height"
+msgstr "wysokość liny środkowej"
+
+msgctxt "eu07-package"
+msgid "middle skin"
+msgstr "tekstura kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "missing"
+msgstr "brakujące"
+
+msgctxt "eu07-package"
+msgid "moved along"
+msgstr "przesunięte wzdłuż"
+
+msgctxt "eu07-package"
+msgid "moved up"
+msgstr "przesunięte w górę"
+
+msgctxt "eu07-package"
+msgid "near"
+msgstr "blisko"
+
+msgctxt "eu07-package"
+msgid "network"
+msgstr "sieć"
+
+msgctxt "eu07-package"
+msgid "new"
+msgstr "nowe"
+
+msgctxt "eu07-package"
+msgid "no jumper"
+msgstr "bez łącznika"
+
+msgctxt "eu07-package"
+msgid "no y"
+msgstr "bez Y"
+
+msgctxt "eu07-package"
+msgid "none"
+msgstr "brak"
+
+msgctxt "eu07-package"
+msgid "not drawn"
+msgstr "nie rysowane"
+
+msgctxt "eu07-package"
+msgid "of a pull-off without a pole: the one on the next track its rope comes from"
+msgstr "odciągu bez słupa: podwieszenie na sąsiednim torze, od którego idzie jego lina"
+
+msgctxt "eu07-package"
+msgid "of a section: its end"
+msgstr "sekcji: jej koniec"
+
+msgctxt "eu07-package"
+msgid "of a section: its first pole"
+msgstr "sekcji: jej pierwszy słup"
+
+msgctxt "eu07-package"
+msgid "of a section: its last pole"
+msgstr "sekcji: jej ostatni słup"
+
+msgctxt "eu07-package"
+msgid "of a section: its start"
+msgstr "sekcji: jej początek"
+
+msgctxt "eu07-package"
+msgid "of a spread cantilever: the point on the axis of its plane at the pole"
+msgstr "rozstawionego wysięgnika: punkt na osi jego płaszczyzny przy słupie"
+
+msgctxt "eu07-package"
+msgid "of the foundation, against the default one"
+msgstr "fundamentu, względem zwykłego"
+
+msgctxt "eu07-package"
+msgid "off"
+msgstr "wyłączone"
+
+msgctxt "eu07-package"
+msgid "on"
+msgstr "włączone"
+
+msgctxt "eu07-package"
+msgid "on a mast of a gantry"
+msgstr "na maszcie bramki"
+
+msgctxt "eu07-package"
+msgid "on an arm"
+msgstr "na ramieniu"
+
+msgctxt "eu07-package"
+msgid "on or off"
+msgstr "włączone albo wyłączone"
+
+msgctxt "eu07-package"
+msgid "on the other side"
+msgstr "po drugiej stronie"
+
+msgctxt "eu07-package"
+msgid "on the pole after; 0 at the messenger of the neighbour"
+msgstr "na następnym słupie; 0 przy linie nośnej sąsiada"
+
+msgctxt "eu07-package"
+msgid "on the pole before; 0 at the messenger of the neighbour"
+msgstr "na poprzednim słupie; 0 przy linie nośnej sąsiada"
+
+msgctxt "eu07-package"
+msgid "on the pole of this suspension"
+msgstr "na słupie tego podwieszenia"
+
+msgctxt "eu07-package"
+msgid "other"
+msgstr "drugi"
+
+msgctxt "eu07-package"
+msgid "other side"
+msgstr "druga strona"
+
+msgctxt "eu07-package"
+msgid "outlets"
+msgstr "wyjścia"
+
+msgctxt "eu07-package"
+msgid "partner"
+msgstr "para"
+
+msgctxt "eu07-package"
+msgid "plain"
+msgstr "zwykłe"
+
+msgctxt "eu07-package"
+msgid "point"
+msgstr "punkt"
+
+msgctxt "eu07-package"
+msgid "pole"
+msgstr "słup"
+
+msgctxt "eu07-package"
+msgid "pole lift"
+msgstr "podniesienie słupa"
+
+msgctxt "eu07-package"
+msgid "pole skin"
+msgstr "tekstura słupa"
+
+msgctxt "eu07-package"
+msgid "poles"
+msgstr "słupy"
+
+msgctxt "eu07-package"
+msgid "power"
+msgstr "zasilanie"
+
+msgctxt "eu07-package"
+msgid "pull from"
+msgstr "odciąg od"
+
+msgctxt "eu07-package"
+msgid "raise"
+msgstr "podniesienie"
+
+msgctxt "eu07-package"
+msgid "reclose"
+msgstr "ponowne załączenie"
+
+msgctxt "eu07-package"
+msgid "repeat"
+msgstr "powtórzenia"
+
+msgctxt "eu07-package"
+msgid "resin"
+msgstr "żywiczne"
+
+msgctxt "eu07-package"
+msgid "resin or ceramic"
+msgstr "żywiczne albo ceramiczne"
+
+msgctxt "eu07-package"
+msgid "role"
+msgstr "rola"
+
+msgctxt "eu07-package"
+msgid "rope"
+msgstr "lina"
+
+msgctxt "eu07-package"
+msgid "rope height"
+msgstr "wysokość liny"
+
+msgctxt "eu07-package"
+msgid "rope shift"
+msgstr "przesunięcie liny"
+
+msgctxt "eu07-package"
+msgid "scattered"
+msgstr "rozrzucone"
+
+msgctxt "eu07-package"
+msgid "scheme"
+msgstr "schemat"
+
+msgctxt "eu07-package"
+msgid "scrapped"
+msgstr "zezłomowane"
+
+msgctxt "eu07-package"
+msgid "second net"
+msgstr "druga sieć"
+
+msgctxt "eu07-package"
+msgid "shared"
+msgstr "wspólne"
+
+msgctxt "eu07-package"
+msgid "shared pole"
+msgstr "wspólny słup"
+
+msgctxt "eu07-package"
+msgid "shift"
+msgstr "przesunięcie"
+
+msgctxt "eu07-package"
+msgid "sign"
+msgstr "tabliczka"
+
+msgctxt "eu07-package"
+msgid "spacing"
+msgstr "odstęp"
+
+msgctxt "eu07-package"
+msgid "split"
+msgstr "podział"
+
+msgctxt "eu07-package"
+msgid "stay"
+msgstr "odciąg"
+
+msgctxt "eu07-package"
+msgid "stay gap"
+msgstr "odstęp odciągu"
+
+msgctxt "eu07-package"
+msgid "stay hole"
+msgstr "otwór odciągu"
+
+msgctxt "eu07-package"
+msgid "stay shift"
+msgstr "przesunięcie odciągu"
+
+msgctxt "eu07-package"
+msgid "strut"
+msgstr "zastrzał"
+
+msgctxt "eu07-package"
+msgid "strut shift"
+msgstr "przesunięcie zastrzału"
+
+msgctxt "eu07-package"
+msgid "substation"
+msgstr "podstacja"
+
+msgctxt "eu07-package"
+msgid "support"
+msgstr "wspornik"
+
+msgctxt "eu07-package"
+msgid "suspension"
+msgstr "podwieszenie"
+
+msgctxt "eu07-package"
+msgid "suspensions"
+msgstr "podwieszenia"
+
+msgctxt "eu07-package"
+msgid "suspensions of the second net, plain here"
+msgstr "podwieszenia drugiej sieci, tu zwykłe"
+
+msgctxt "eu07-package"
+msgid "tarnished"
+msgstr "zaśniedziały"
+
+msgctxt "eu07-package"
+msgid "the anchor after the last suspension"
+msgstr "kotwienie za ostatnim podwieszeniem"
+
+msgctxt "eu07-package"
+msgid "the anchor before the first suspension"
+msgstr "kotwienie przed pierwszym podwieszeniem"
+
+msgctxt "eu07-package"
+msgid "the anchor of the contact wires apart, at the end"
+msgstr "osobne kotwienie przewodów jezdnych na końcu"
+
+msgctxt "eu07-package"
+msgid "the anchor of the contact wires apart, at the start"
+msgstr "osobne kotwienie przewodów jezdnych na początku"
+
+msgctxt "eu07-package"
+msgid "the arm of the feeder"
+msgstr "ramię zasilacza"
+
+msgctxt "eu07-package"
+msgid "the arrester on the other side"
+msgstr "odgromnik po drugiej stronie"
+
+msgctxt "eu07-package"
+msgid "the axis of the contact wires at it, given straight"
+msgstr "oś przewodów jezdnych w tym miejscu, podana wprost"
+
+msgctxt "eu07-package"
+msgid "the axis of the messenger at it, given straight"
+msgstr "oś liny nośnej w tym miejscu, podana wprost"
+
+msgctxt "eu07-package"
+msgid "the axis of the pole at the rail head"
+msgstr "oś słupa na poziomie główki szyny"
+
+msgctxt "eu07-package"
+msgid "the band on the strut the cord goes to"
+msgstr "opaska na zastrzale, do której idzie linka"
+
+msgctxt "eu07-package"
+msgid "the beam"
+msgstr "belka"
+
+msgctxt "eu07-package"
+msgid "the cantilever turned on its hinge"
+msgstr "wysięgnik obrócony na zawiasie"
+
+msgctxt "eu07-package"
+msgid "the card and execution of its scheme; without it the game chooses"
+msgstr "karta i wykonanie schematu; bez nich wybiera gra"
+
+msgctxt "eu07-package"
+msgid "the card of its set on the pole"
+msgstr "karta zestawu na słupie"
+
+msgctxt "eu07-package"
+msgid "the card of the catalogue of the scheme, as 1110"
+msgstr "karta katalogowa schematu, np. 1110"
+
+msgctxt "eu07-package"
+msgid "the card of the connection"
+msgstr "karta połączenia"
+
+msgctxt "eu07-package"
+msgid "the card of the middle anchoring, 0406 or 0408"
+msgstr "karta kotwienia środkowego, 0406 albo 0408"
+
+msgctxt "eu07-package"
+msgid "the card of the tensioning device, as 0461"
+msgstr "karta urządzenia naprężającego, np. 0461"
+
+msgctxt "eu07-package"
+msgid "the cast foundation of the pole"
+msgstr "lany fundament słupa"
+
+msgctxt "eu07-package"
+msgid "the chain"
+msgstr "łańcuch"
+
+msgctxt "eu07-package"
+msgid "the chain it connects from"
+msgstr "łańcuch, od którego łączy"
+
+msgctxt "eu07-package"
+msgid "the chain it connects to"
+msgstr "łańcuch, do którego łączy"
+
+msgctxt "eu07-package"
+msgid "the chain of a shared run a pantograph may pass onto"
+msgstr "łańcuch wspólnego przebiegu, na który może przejść pantograf"
+
+msgctxt "eu07-package"
+msgid "the clamp of the cord moved along the auxiliary arm"
+msgstr "uchwyt linki przesunięty wzdłuż ramienia pomocniczego"
+
+msgctxt "eu07-package"
+msgid "the clamp of the stay from the head clamp along the strut; 0 for the choice"
+msgstr "uchwyt odciągu od uchwytu głowicy wzdłuż zastrzału; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the clamps may go above the pole"
+msgstr "uchwyty mogą sięgać ponad słup"
+
+msgctxt "eu07-package"
+msgid "the clamps of the rope of the middle anchoring"
+msgstr "uchwyty liny kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the clamps over the rail heads; below 0 over the top of the pole"
+msgstr "uchwyty nad główkami szyn; poniżej 0 nad wierzchołkiem słupa"
+
+msgctxt "eu07-package"
+msgid "the colour of the top weight"
+msgstr "kolor górnego ciężaru"
+
+msgctxt "eu07-package"
+msgid "the colour of the weights"
+msgstr "kolor ciężarów"
+
+msgctxt "eu07-package"
+msgid "the connections to other chains"
+msgstr "połączenia z innymi łańcuchami"
+
+msgctxt "eu07-package"
+msgid "the cord goes to a band on the strut"
+msgstr "linka idzie do opaski na zastrzale"
+
+msgctxt "eu07-package"
+msgid "the current the breaker trips at"
+msgstr "prąd, przy którym wyłącznik zadziała"
+
+msgctxt "eu07-package"
+msgid "the damage flags, as of a span"
+msgstr "flagi uszkodzeń, jak w przęśle"
+
+msgctxt "eu07-package"
+msgid "the disconnector of the outlet"
+msgstr "odłącznik wyjścia"
+
+msgctxt "eu07-package"
+msgid "the droppers and the contact wires"
+msgstr "wieszaki i przewody jezdne"
+
+msgctxt "eu07-package"
+msgid "the droppers of a chain with the messenger only"
+msgstr "wieszaki łańcucha z samą liną nośną"
+
+msgctxt "eu07-package"
+msgid "the elongation of the wires"
+msgstr "wydłużenie przewodów"
+
+msgctxt "eu07-package"
+msgid "the end of the chain"
+msgstr "koniec łańcucha"
+
+msgctxt "eu07-package"
+msgid "the execution of the card"
+msgstr "wykonanie karty"
+
+msgctxt "eu07-package"
+msgid "the execution of the cast foundation, 1 to 4; 0 as the pole has it"
+msgstr "wykonanie lanego fundamentu, 1 do 4; 0 jak ma słup"
+
+msgctxt "eu07-package"
+msgid "the file of the catenary, as relative to the folder of the sceneries"
+msgstr "plik sieci, ścieżka od folderu scenerii"
+
+msgctxt "eu07-package"
+msgid "the gantry it is on"
+msgstr "bramka, na której stoi"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope after the middle, every 4 m, over the rail heads"
+msgstr "grunt pod liną za środkiem, co 4 m, nad główkami szyn"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope before the middle, every 4 m, over the rail heads"
+msgstr "grunt pod liną przed środkiem, co 4 m, nad główkami szyn"
+
+msgctxt "eu07-package"
+msgid "the ground under the rope of the middle anchoring"
+msgstr "grunt pod liną kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the ground under the weights"
+msgstr "grunt pod ciężarami"
+
+msgctxt "eu07-package"
+msgid "the guide of the weights"
+msgstr "prowadnica ciężarów"
+
+msgctxt "eu07-package"
+msgid "the guys of the masts to the ground, up to 4 a mast"
+msgstr "odciągi masztów do gruntu, do 4 na maszt"
+
+msgctxt "eu07-package"
+msgid "the guys of the pole to the ground, up to 4"
+msgstr "odciągi słupa do gruntu, do 4"
+
+msgctxt "eu07-package"
+msgid "the height of the anchoring on the pole"
+msgstr "wysokość kotwienia na słupie"
+
+msgctxt "eu07-package"
+msgid "the height of the rail head there"
+msgstr "wysokość główki szyny w tym miejscu"
+
+msgctxt "eu07-package"
+msgid "the height of the rope on the pole"
+msgstr "wysokość liny na słupie"
+
+msgctxt "eu07-package"
+msgid "the holders on the poles, other than the default ones"
+msgstr "uchwyty na słupach inne niż zwykłe"
+
+msgctxt "eu07-package"
+msgid "the hole of the end of the stay the pin goes through, from 1; 0 for the choice"
+msgstr "otwór na końcu odciągu, przez który idzie sworzeń, od 1; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the indicator on its pole"
+msgstr "wskaźnik na słupie"
+
+msgctxt "eu07-package"
+msgid "the insulators"
+msgstr "izolatory"
+
+msgctxt "eu07-package"
+msgid "the insulators gone of a dismantled one"
+msgstr "brakujące izolatory zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the internal resistance"
+msgstr "opór wewnętrzny"
+
+msgctxt "eu07-package"
+msgid "the isolated parts at its ends"
+msgstr "izolowane części na końcach"
+
+msgctxt "eu07-package"
+msgid "the jumper moved"
+msgstr "przesunięty łącznik"
+
+msgctxt "eu07-package"
+msgid "the lead to the wires of the chain from"
+msgstr "przewód do sieci łańcucha początkowego"
+
+msgctxt "eu07-package"
+msgid "the lead to the wires of the chain to"
+msgstr "przewód do sieci łańcucha końcowego"
+
+msgctxt "eu07-package"
+msgid "the length of the anchoring"
+msgstr "długość kotwienia"
+
+msgctxt "eu07-package"
+msgid "the level of the beam"
+msgstr "poziom belki"
+
+msgctxt "eu07-package"
+msgid "the lift of a dismantled one"
+msgstr "podniesienie zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the long one"
+msgstr "długi"
+
+msgctxt "eu07-package"
+msgid "the lower clamp moved up or down"
+msgstr "dolny uchwyt przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the lowest dropper"
+msgstr "najkrótszy wieszak"
+
+msgctxt "eu07-package"
+msgid "the mast, 1 or 2"
+msgstr "maszt, 1 albo 2"
+
+msgctxt "eu07-package"
+msgid "the mast; none for the tip of a single beam element"
+msgstr "maszt; none oznacza koniec pojedynczego elementu belki"
+
+msgctxt "eu07-package"
+msgid "the messenger held at another suspension"
+msgstr "lina nośna trzymana na innym podwieszeniu"
+
+msgctxt "eu07-package"
+msgid "the messenger moved along the cantilever"
+msgstr "lina nośna przesunięta wzdłuż wysięgnika"
+
+msgctxt "eu07-package"
+msgid "the model on this pole in place of the default one"
+msgstr "model na tym słupie zamiast zwykłego"
+
+msgctxt "eu07-package"
+msgid "the name of the entry, which the others name it by; none for none"
+msgstr "nazwa wpisu, której używają inne wpisy; none oznacza brak"
+
+msgctxt "eu07-package"
+msgid "the name of the outlet"
+msgstr "nazwa wyjścia"
+
+msgctxt "eu07-package"
+msgid "the node model of the structure holding it"
+msgstr "obiekt node model konstrukcji, która to trzyma"
+
+msgctxt "eu07-package"
+msgid "the number of the contact wires"
+msgstr "liczba przewodów jezdnych"
+
+msgctxt "eu07-package"
+msgid "the one whose clamp holds the messenger"
+msgstr "to, którego uchwyt trzyma linę nośną"
+
+msgctxt "eu07-package"
+msgid "the outlet of the other end"
+msgstr "wyjście na drugim końcu"
+
+msgctxt "eu07-package"
+msgid "the outlets and their breakers"
+msgstr "wyjścia i ich wyłączniki"
+
+msgctxt "eu07-package"
+msgid "the part in it"
+msgstr "część w tym miejscu"
+
+msgctxt "eu07-package"
+msgid "the parts put in place of a role"
+msgstr "części wstawione zamiast danej roli"
+
+msgctxt "eu07-package"
+msgid "the point on the pole, 1 to 4; 0 for the choice of the game"
+msgstr "punkt na słupie, 1 do 4; 0 oznacza wybór gry"
+
+msgctxt "eu07-package"
+msgid "the point the wires go to"
+msgstr "punkt, do którego idą przewody"
+
+msgctxt "eu07-package"
+msgid "the pole another entry puts up"
+msgstr "słup stawiany przez inny wpis"
+
+msgctxt "eu07-package"
+msgid "the pole from the catalogue the game puts up"
+msgstr "słup z katalogu, który stawia gra"
+
+msgctxt "eu07-package"
+msgid "the pole leaning towards the track"
+msgstr "słup pochylony w stronę toru"
+
+msgctxt "eu07-package"
+msgid "the pole moved up or down"
+msgstr "słup przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the poles, without a section"
+msgstr "słupy, bez sekcji"
+
+msgctxt "eu07-package"
+msgid "the power source beyond it; - for the same"
+msgstr "zasilacz za nim; - oznacza ten sam"
+
+msgctxt "eu07-package"
+msgid "the power source feeding it"
+msgstr "zasilacz, który to zasila"
+
+msgctxt "eu07-package"
+msgid "the reclosings before the lockout"
+msgstr "liczba ponownych załączeń przed blokadą"
+
+msgctxt "eu07-package"
+msgid "the resistance of the wires"
+msgstr "opór przewodów"
+
+msgctxt "eu07-package"
+msgid "the role in the cantilever"
+msgstr "rola w wysięgniku"
+
+msgctxt "eu07-package"
+msgid "the section insulators"
+msgstr "izolatory sekcyjne"
+
+msgctxt "eu07-package"
+msgid "the set of the insulators; without it the default one"
+msgstr "zestaw izolatorów; bez niego zwykły"
+
+msgctxt "eu07-package"
+msgid "the side, 1 or -1"
+msgstr "strona, 1 albo -1"
+
+msgctxt "eu07-package"
+msgid "the spacing of the contact wires"
+msgstr "odstęp przewodów jezdnych"
+
+msgctxt "eu07-package"
+msgid "the spacing of the droppers"
+msgstr "odstęp wieszaków"
+
+msgctxt "eu07-package"
+msgid "the spans whose contact wire it holds"
+msgstr "przęsła, których przewód jezdny trzyma"
+
+msgctxt "eu07-package"
+msgid "the spans whose messenger it holds, up to 2"
+msgstr "przęsła, których linę nośną trzyma, do 2"
+
+msgctxt "eu07-package"
+msgid "the state of its dismantling"
+msgstr "stan demontażu"
+
+msgctxt "eu07-package"
+msgid "the state of the middle anchoring of a dismantled chain"
+msgstr "stan kotwienia środkowego zdemontowanego łańcucha"
+
+msgctxt "eu07-package"
+msgid "the state of the wires"
+msgstr "stan przewodów"
+
+msgctxt "eu07-package"
+msgid "the steady arm of a dismantled one"
+msgstr "ramię odciągowe zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the suspension it is after"
+msgstr "podwieszenie, za którym jest"
+
+msgctxt "eu07-package"
+msgid "the suspension of the chain; - for a cable"
+msgstr "podwieszenie łańcucha; - oznacza kabel"
+
+msgctxt "eu07-package"
+msgid "the suspension of the list"
+msgstr "podwieszenie z listy"
+
+msgctxt "eu07-package"
+msgid "the suspension of the middle anchoring"
+msgstr "podwieszenie kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the suspension whose pole holds it"
+msgstr "podwieszenie, którego słup to trzyma"
+
+msgctxt "eu07-package"
+msgid "the suspension, or start"
+msgstr "podwieszenie albo start"
+
+msgctxt "eu07-package"
+msgid "the suspensions shared with another chain"
+msgstr "podwieszenia wspólne z innym łańcuchem"
+
+msgctxt "eu07-package"
+msgid "the symbol of the type of the catenary"
+msgstr "symbol typu sieci"
+
+msgctxt "eu07-package"
+msgid "the symbol of the type of the catenary, as YwsC120-2C"
+msgstr "symbol typu sieci, np. YwsC120-2C"
+
+msgctxt "eu07-package"
+msgid "the texture"
+msgstr "tekstura"
+
+msgctxt "eu07-package"
+msgid "the texture of the foundation, 1 to 4; 0 as the pole has it"
+msgstr "tekstura fundamentu, 1 do 4; 0 jak ma słup"
+
+msgctxt "eu07-package"
+msgid "the texture of the middle anchoring"
+msgstr "tekstura kotwienia środkowego"
+
+msgctxt "eu07-package"
+msgid "the texture of the pole"
+msgstr "tekstura słupa"
+
+msgctxt "eu07-package"
+msgid "the texture of the suspensions of the file without one of their own"
+msgstr "tekstura podwieszeń pliku, które nie mają własnej"
+
+msgctxt "eu07-package"
+msgid "the texture of the whole cantilever"
+msgstr "tekstura całego wysięgnika"
+
+msgctxt "eu07-package"
+msgid "the texture variant, a digit"
+msgstr "wariant tekstury, cyfra"
+
+msgctxt "eu07-package"
+msgid "the tilt of a dismantled one"
+msgstr "pochylenie zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the time of the lockout"
+msgstr "czas blokady"
+
+msgctxt "eu07-package"
+msgid "the time to the reclosing"
+msgstr "czas do ponownego załączenia"
+
+msgctxt "eu07-package"
+msgid "the turn of a dismantled one"
+msgstr "obrót zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the two masts, or a mast and the tip of a single beam element"
+msgstr "dwa maszty albo maszt i koniec pojedynczego elementu belki"
+
+msgctxt "eu07-package"
+msgid "the type of the pole (traction_supports.txt)"
+msgstr "typ słupa (traction_supports.txt)"
+
+msgctxt "eu07-package"
+msgid "the upper clamp moved up or down"
+msgstr "górny uchwyt przesunięty w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "the vertical of the clamps of the insulators, given straight"
+msgstr "pion uchwytów izolatorów, podany wprost"
+
+msgctxt "eu07-package"
+msgid "the voltage"
+msgstr "napięcie"
+
+msgctxt "eu07-package"
+msgid "the voltage limiter, near or far"
+msgstr "ogranicznik napięcia, bliski albo daleki"
+
+msgctxt "eu07-package"
+msgid "the weights missing"
+msgstr "brakujące ciężary"
+
+msgctxt "eu07-package"
+msgid "the weights of a dismantled one"
+msgstr "ciężary zdemontowanego"
+
+msgctxt "eu07-package"
+msgid "the wire (an earthing_line); without it the first one"
+msgstr "przewód (earthing_line); bez niego pierwszy"
+
+msgctxt "eu07-package"
+msgid "thickness"
+msgstr "grubość"
+
+msgctxt "eu07-package"
+msgid "to"
+msgstr "do"
+
+msgctxt "eu07-package"
+msgid "to at"
+msgstr "do miejsca"
+
+msgctxt "eu07-package"
+msgid "top color"
+msgstr "kolor górnego"
+
+msgctxt "eu07-package"
+msgid "toward"
+msgstr "w stronę"
+
+msgctxt "eu07-package"
+msgid "trip"
+msgstr "wyzwalanie"
+
+msgctxt "eu07-package"
+msgid "turn by hand"
+msgstr "obrót ręczny"
+
+msgctxt "eu07-package"
+msgid "turned back"
+msgstr "odwrócone"
+
+msgctxt "eu07-package"
+msgid "two entries of one name: two cantilevers on one pole"
+msgstr "dwa wpisy o jednej nazwie: dwa wysięgniki na jednym słupie"
+
+msgctxt "eu07-package"
+msgid "umbrella"
+msgstr "parasol"
+
+msgctxt "eu07-package"
+msgid "up, in the coordinates of the scenery"
+msgstr "w górę, we współrzędnych scenerii"
+
+msgctxt "eu07-package"
+msgid "variant"
+msgstr "wariant"
+
+msgctxt "eu07-package"
+msgid "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"
+msgstr "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"
+
+msgctxt "eu07-package"
+msgid "where it stands"
+msgstr "gdzie stoi"
+
+msgctxt "eu07-package"
+msgid "where the isolated part ends"
+msgstr "gdzie kończy się izolowana część"
+
+msgctxt "eu07-package"
+msgid "wire spacing"
+msgstr "odstęp przewodów"
+
+msgctxt "eu07-package"
+msgid "without the Y suspension"
+msgstr "bez podwieszenia Y"
+
+msgctxt "eu07-package"
+msgid "without the insulation"
+msgstr "bez izolacji"
+
+msgctxt "eu07-package"
+msgid "without the jumper"
+msgstr "bez łącznika"
+
+msgctxt "eu07-package"
+msgid "working"
+msgstr "sprawny"
+
+msgctxt "eu07-package"
+msgid "worn"
+msgstr "zużyty"
+
+msgctxt "eu07-package"
+msgid "foundation lift"
+msgstr "podniesienie fundamentu"
+
+msgctxt "eu07-package"
+msgid "the cast foundation raised or lowered against the pole"
+msgstr "lany fundament podniesiony albo obniżony względem słupa"
+
+msgctxt "eu07-package"
+msgid "km"
+msgstr "km"
+
+msgctxt "eu07-package"
+msgid "the km of the line"
+msgstr "kilometr linii"
+
+msgctxt "eu07-package"
+msgid "the number of the support on it"
+msgstr "numer słupa na tym kilometrze"
+
+msgctxt "eu07-package"
+msgid "manual"
+msgstr "ręcznie"
+
+msgctxt "eu07-package"
+msgid "given by hand, not numbered again by the editor"
+msgstr "nadany ręcznie, edytor go nie zmienia przy numerowaniu"
+
+msgctxt "eu07-package"
+msgid "the number of the support in the plan of the line"
+msgstr "numer słupa w planie linii"
+
+msgctxt "eu07-package"
+msgid "sign2"
+msgstr "druga tabliczka"
+
+msgctxt "eu07-package"
+msgid "a second indicator on its pole, facing the other way"
+msgstr "drugi wskaźnik na słupie, zwrócony w przeciwną stronę"
+
+msgctxt "eu07-package"
+msgid "the beam turned end for end"
+msgstr "belka obrócona końcami"
+
+msgctxt "eu07-package"
+msgid "down"
+msgstr "w dół"
+
+msgctxt "eu07-package"
+msgid "the file of the catenary of its pole or gantry, where that is in another one"
+msgstr "plik sieci z jego słupem albo bramką, gdy są w innym pliku"
+
+msgctxt "eu07-package"
+msgid "the anchoring moved along the track"
+msgstr "kotwienie przesunięte wzdłuż toru"
+
+msgctxt "eu07-package"
+msgid "safety"
+msgstr "zabezpieczenie"
+
+msgctxt "eu07-package"
+msgid "the way the arms of the safety device go, up or down"
+msgstr "kierunek ramion urządzenia zabezpieczającego: w górę albo w dół"
+
+msgctxt "eu07-package"
+msgid "Number"
+msgstr "Numer"
+
+msgctxt "eu07-package"
+msgid "Sign2"
+msgstr "Druga tabliczka"
+
 # eu07-package: end

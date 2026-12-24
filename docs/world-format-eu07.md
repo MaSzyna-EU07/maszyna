@@ -2073,7 +2073,7 @@ of such a statement keeps it text, as there is no line end to move it to.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
+  before. The editor's save always writes the records (`StoredRecords::made`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
@@ -2101,6 +2101,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | --- | --- | --- | --- |
 | 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
 | 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files; the profiles in `models/tory` | feat/world-source-track-records |
+| 2b | the entries of the catenary (suspensions, chains, gantries, anchors, earthings, disconnectors, substations), the skin of a file of the catenary, the directive `catenary`; the stored files of the catenary as records | the region files; the stored files (`ESFL`) | feat/world-source-catenary-records |
 | 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`); the `.txtf` terrain files as records | the region files; the stored files (`ESFL`) of the `.txtf` | group (b), feat/world-source-geometry-records |
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
 | 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
@@ -2148,7 +2149,7 @@ of files of their own:
   profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as a table of
   its points (or as text, a line of five numbers each), edited and saved through the game's writer, with a preview of the outline of
   the rail and the blade in which the point chosen, and one with a fault, is marked.
-  Its statement is bare numbers, so a record of it in a region file is refused as the file is read.
+  Its statement is bare numbers, so a record of it in a region file or a stored file is refused as the file is read.
 - **The values of the entries.** A record whose attribute of a track or entry of a span lacks a value it takes is refused
   (`Type::Consistent`), when it is checked and when it is read: its statement would have the game read the next word in its place
   (`endtraction` as a number, `none` as a name). Only `noy` goes without its end.
@@ -2159,6 +2160,46 @@ number read through a stream, a value with `;` and the words ended by `;` of an 
 or an entry without its value refused; a profile of the rails from its text, its record and its file, its record refused in a region
 file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the gate on pctga
 is in the PR.
+
+**The entries of the catenary** (step 2b, `world/worldsourcecatenary.h`). The new catenary (`world/catenary_suspension.h`) is read
+by `catenary::parse_suspensions()`, from a scenery (a node of one of its types, `catenary_scene_node()`) and from a file of the
+catenary (`catenary <file> endcatenary`, `catenary_scene_load()`), each entry a list of keys with their values up to its end word.
+Three types:
+
+- **An entry** (`CATN`, `node ... <type> ... end<type>`): a form for each type (`suspension`, `chain`, `gantry`, `anchor`,
+  `earthing`, `disconnector`, `substation`), with the head of the node and a field for each key the reader takes, as the struct of
+  the entry has it: a number, a name (of a suspension, a chain, an anchor, a gantry, a disconnector, a power source, a span of the
+  old traction, a node model), a word, a choice of the very words the reader compares (`dismantled`, `level`, `state`, `wires`,
+  `limiter`, ...), a flag of a key without a value (`shared_pole`, `no_y`, `cabin`), a group of the values of a key (`at`, `pole`,
+  `scheme`, `hangers`), a list of the names up to the next key (`messenger`, `contact`, `suspensions`, `poles`), a list of groups of
+  a key which comes again (`guy`, `override`, `mast` / `tip`, `messenger_from`, `shared`), and of a key followed by its own keys
+  (`isolated ... at ... hidden`, `insulator ... at ... skin ... name`, `connection ... at`, the `holder` of an earthing with its
+  settings, the `outlet` of a substation with its breaker) a list of groups with optional members. The fields go in the order
+  `catenary::write_suspension()` and the others write their keys, which is the order of the files the editor writes; an entry whose
+  keys are in another order stays text (`its keys aren't in the order the editor writes them`), as its record would write them
+  otherwise. An entry the reader reports a fault of stays text, the game reading it as before. A record is made only where
+  `catenary::parse_suspensions()` makes of the words of its fields the very entry it makes of the words written: the two entries
+  written again by the writers of the editor are compared. An edited record is checked by the same reader (`Type::Consistent`), so
+  that a fault between fields (a variant of the texture its sign hasn't) is refused, and its words are read back to its values: a
+  name in a list which is also a key (`skin` among the contact wires of a suspension), which the reader would take for that key, is
+  refused. A key the reader takes which the tables of the record lack leaves its entries text, so a unit test tries every word in
+  quotes of the reader as a key of each type and requires each one taken to be in the tables.
+- **The skin of a file of the catenary** (`CSKN`, `skin <texture>`) and **the directive of a file** (`CATF`, `catenary <file>
+  endcatenary`, the words between, which the game passes over, left out).
+- **The stored files of the catenary** (section 13, "The stored files"): with `world.binary.standalone` a file of the catenary is
+  stored with its statements as records: a stored file of version 7 (`ESFL`) holding the name and the pieces of the file, a text or a
+  record each, as a region file holds them; a file with no record in it, and every other stored file, stays of version 5, its bytes
+  as they are. The reader reads both, the records as their statements, the comments at the head of the file in the lead of the first.
+  The editor saves a file of the catenary which isn't there into its stored file the same way, and eu07-package opens it as its
+  text, saved with the records made again, as a load makes them.
+
+Check: unit tests (`test_world_source_catenary_records.cpp`): every type of an entry with every key, as the editor writes it
+(`catenary::write_suspension()` and the others) and as the samples of the tests of the catenary write it, made a record whose
+statement `catenary::parse_suspensions()` reads to the same entry, its binary fields read back the same; the refusals (keys out of
+order, an unknown key, a word not of a choice, a number where the reader compares a word, a value out of range, an end word in
+capitals, an entry the reader reports a fault of); a field edited and checked, a fault between fields and a name which is also a key
+refused; every key the reader takes in the tables; the skin and the directive; a whole file of the catenary as records with its comments at the
+head, its stored file of version 7 read back, stored again the same, and of version 5 without records.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
@@ -2226,9 +2267,10 @@ keeps a word between its file and `endsound` which may stand for a parameter (a 
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
 make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
-its statement; any other stored file keeps its bytes (version 5). The builds of `staging` before the records refuse a stored
-file of version 7 with "its fields are broken", not as newer than they read, and eu07-package opens one read only, as its writer
-would store it in version 5.
+its statement; any other stored file keeps its bytes (version 5). Which files go in as records the caller of `StoreFile()` decides
+(`StoredRecords`): the writes pass it for the terrain files and the files of the catenary, a save of eu07-package for a file that
+holds records. The builds of `staging` before the records refuse a stored file of version 7 with "its fields are broken", not as
+newer than they read; eu07-package opens one for editing and saves it in version 7 again, its records made anew, as a load makes them.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of

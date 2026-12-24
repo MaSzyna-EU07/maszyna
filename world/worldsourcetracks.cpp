@@ -371,7 +371,6 @@ std::vector<std::string> trackWords(Record const &record) {
 	return words;
 }
 
-// a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
 // the values the entries of a list take (the attributes of a track, the entries of a span), each present: the statement written of an
 // entry without one would have its reader read the next word (endtrack as a number, none as a name). Takes: the members each entry
 // takes, as hexadecimal digits, by the index of its choice; Optional: an entry which may go without its members (noy), or none
@@ -388,6 +387,7 @@ std::string entriesConsistent(Value const &entries, std::span<std::string_view c
 	return {};
 }
 
+// a track is visible where its word is vis, invisible whatever else it is but a parameter of a prefab, which may be put vis in its place
 std::string visibleCanonical(std::size_t const place, std::size_t const visible, std::string_view const word) {
 	if (place == visible && false == holdsParameter(word))
 		return word == "vis" ? "vis" : "unvis";

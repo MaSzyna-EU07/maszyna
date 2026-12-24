@@ -1625,11 +1625,10 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 
 namespace {
 
-// the pieces of a terrain file (.txtf) as records, where the writes make them (world_source_record::Making()): empty where they don't,
-// or the file holds no statement of a type of records
-std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes) {
-	auto const terrain{name.size() > 5 && world_source_record::Lowered(name.substr(name.size() - 5)) == ".txtf"};
-	if (false == terrain || false == world_source_record::Making())
+// the pieces of a file of statements as records, where Records makes them: empty where it doesn't, or the file holds no statement of a
+// type of records
+std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
+	if (records == StoredRecords::none)
 		return {};
 	auto pieces{world_source_record::RecordPieces(bytes, name)};
 	if (std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
@@ -1638,7 +1637,7 @@ std::vector<world_source_record::Piece> stored_records(std::string_view const na
 }
 
 // the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece), made again
-// of its fields
+// of its fields as a load reads them (read_statement_record())
 std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
 	content.clear();
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
@@ -1657,22 +1656,28 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
+// a piece of a stored file of version 7: a text or a record
+void write_stored_piece(world_source_binary::FieldWriter &head, world_source_record::Piece const &piece) {
+	if (false == piece.record.has_value()) {
+		head.U8(0);
+		head.Text(piece.text);
+		return;
+	}
+	head.U8(world_source_record::record_piece);
+	world_source_record::Write(head, *piece.record);
+}
+
 } // namespace
 
-std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts) {
-	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them; a terrain file of version
-	// 7 its pieces, the statements of the types of records as records
+std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts, StoredRecords const records) {
+	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them; a file of version 7 its
+	// pieces, the statements of the types of records as records
 	world_source_binary::FieldWriter head;
 	head.Text(name);
-	if (auto const pieces{stored_records(name, bytes)}; false == pieces.empty()) {
+	if (auto const pieces{stored_records(name, bytes, records)}; false == pieces.empty()) {
 		head.U64(pieces.size());
-		for (auto const &piece : pieces) {
-			head.U8(piece.record.has_value() ? world_source_record::record_piece : 0);
-			if (piece.record.has_value())
-				world_source_record::Write(head, *piece.record);
-			else
-				head.Text(piece.text);
-		}
+		for (auto const &piece : pieces)
+			write_stored_piece(head, piece);
 		auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()}, world_source_binary::record_version)};
 		if (packed.empty())
 			return std::format("the file \"{}\" can't be packed", path);
@@ -1694,7 +1699,7 @@ std::string StorePacked(std::string const &path, std::string_view const packed, 
 	return {};
 }
 
-std::string UnpackStoredFile(std::string_view const packed, std::string &name, std::string &bytes) {
+std::string UnpackStoredFile(std::string_view const packed, std::string &name, std::string &bytes, StoredRecords *const records) {
 	std::string fields;
 	std::uint32_t version{0};
 	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version)};
@@ -1711,6 +1716,8 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 	if (failure.empty()) {
 		name.assign(stored);
 		bytes.assign(content);
+		if (records != nullptr)
+			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
 }
@@ -1889,7 +1896,7 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	for (auto const &run : runs)
 		texts.push_back(LfLineEnds(run.standsFor));
 	scenario_parts parts;
-	parts.making = records == StoredRecords::always || world_source_record::Making();
+	parts.making = records != StoredRecords::none;
 	parts.file = name;
 	std::size_t from{0};
 	auto const startOf{[&from]() { return from == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part; }};

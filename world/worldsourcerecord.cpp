@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcescenario.h"
 #include "world/worldsourcesignal.h"
 #include "world/worldsourcetracks.h"
+#include "world/worldsourcecatenary.h"
 #include "world/worldsourcescenery.h"
 
 namespace world_source_record {
@@ -850,10 +851,11 @@ bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 		found.end = tokens.End();
 		return true;
 	}
-	// a word alone, as the loader reads it: an endtrainset without its trainset is one too (calkowo_v2/v2_dekoracje.scm has one)
+	// a word alone, as the loader reads it: an endtrainset without its trainset is one too (calkowo_v2/v2_dekoracje.scm has one); lua and
+	// skin (the default skin of the suspensions of the catenary of the file) take a word
 	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua"
-	    || keyword == "endtrainset") {
-		if (keyword == "lua" && false == tokens.Next())
+	    || keyword == "endtrainset" || keyword == "skin") {
+		if ((keyword == "lua" || keyword == "skin") && false == tokens.Next())
 			return false;
 		found.end = tokens.End();
 		return true;
@@ -1130,7 +1132,7 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
 	using namespace world_source_scenery;
-	static std::array<Type const *, 29> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 32> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &world_source_tracks::TrackType(),
 	                                                &world_source_tracks::TractionType(),
@@ -1158,7 +1160,10 @@ std::span<Type const *const> Types() {
 	                                                &TrainsetEndType(),
 	                                                &VehicleType(),
 	                                                &IncludeType(),
-	                                                &world_source_signal::SignalType()};
+	                                                &world_source_catenary::CatenaryType(),
+                                                &world_source_catenary::CatenarySkinType(),
+                                                &world_source_catenary::CatenaryFileType(),
+                                                &world_source_signal::SignalType()};
 	return types;
 }
 
