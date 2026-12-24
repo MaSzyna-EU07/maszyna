@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/scenarioindex.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 
 namespace package_tool {
@@ -444,9 +445,11 @@ std::string Document::open(fs::path const &path) {
 	if (PathText(path.filename()).ends_with(indexExtension)) {
 		m_kind = FileKind::scenarioIndex;
 		scenario_index::Index index;
-		if (auto const failure{scenario_index::Parse(m_bytes, index)}; false == failure.empty())
+		// an index of the old text form holds the statements and the texts a starter reads (StarterText()), which a save leaves out
+		std::string fields;
+		if (auto const failure{scenario_index::Parse(m_bytes, index, &fields)}; false == failure.empty())
 			m_readOnly = std::format("the index can't be read: {}", failure);
-		else if (scenario_index::Text(index) != m_bytes)
+		else if (scenario_index::Text(index) != fields)
 			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
 	}
@@ -475,10 +478,25 @@ std::string Document::openBinary(std::string const &bytes) {
 		}
 		return {};
 	}
+	if (type == world_source_binary::index_type) {
+		// shown and edited in its text form, written back in the binary one
+		m_kind = FileKind::scenarioIndex;
+		m_fileBytes = bytes;
+		m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
+		scenario_index::Index index;
+		if (auto const failure{scenario_index::Decode(bytes, index)}; false == failure.empty()) {
+			m_readOnly = std::format("the index can't be read: {}", failure);
+			return {};
+		}
+		m_bytes = scenario_index::Text(index);
+		if (scenario_index::Bytes(index) != bytes)
+			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
+		return {};
+	}
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
 		m_fileBytes = bytes;
-		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes)}; false == failure.empty()) {
+		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes, &m_storedRecords)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
 			m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
@@ -487,7 +505,10 @@ std::string Document::openBinary(std::string const &bytes) {
 		m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 		m_nodes.emplace_back(NodeType::file, 1, shown(m_storedName), 0);
 		m_firstNode = 1;
-		// the writer of this build stores the same name and bytes in the same fields
+		// the writer of this build stores the same name and bytes in the same fields; the records made by the game's own reading of
+		// their statements, as a load makes them
+		if (m_storedRecords == world_source::StoredRecords::made)
+			world_source_checks::Register();
 		TemporaryFolder temporary;
 		if (temporary.Path().empty()) {
 			m_readOnly = "no temporary folder can be made, which the check that this build writes the file the same needs";
@@ -496,7 +517,7 @@ std::string Document::openBinary(std::string const &bytes) {
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
-		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts)}; false == failure.empty() || false == readBytes(copy, written)
+		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts, m_storedRecords)}; false == failure.empty() || false == readBytes(copy, written)
 		    || false == sameContent(bytes, written, world_source_binary::file_type))
 			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
@@ -841,6 +862,11 @@ std::string Document::Save() {
 	return {};
 }
 
+void Document::noteRepointed() const {
+	for (auto const &[file, definition] : m_repointed)
+		world_source_prefab::Note(file, definition);
+}
+
 std::string Document::changedOnDisk() const {
 	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
 	if (m_kind != FileKind::package)
@@ -850,6 +876,7 @@ std::string Document::changedOnDisk() const {
 	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
+	noteRepointed();
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
 }
 
@@ -935,7 +962,7 @@ std::string Document::saveStored() {
 	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
 		return failure;
 	world_source::write_counts counts;
-	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts)}; false == failure.empty())
+	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts, m_storedRecords)}; false == failure.empty())
 		return restoredAfter(failure, {{m_path, m_fileBytes}});
 	return {};
 }
@@ -967,7 +994,10 @@ bool Document::MapFilesThere() const {
 	auto const game{gameFolderOf(m_folder)};
 	std::error_code error;
 	return m_kind == FileKind::package && false == game.empty()
-	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) { return fs::exists(game / fs::path{file}, error); });
+	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) {
+		       auto const path{world_source_paths::In(game, file)};
+		       return path.has_value() && fs::exists(*path, error);
+	       });
 }
 
 void Document::openStoredScenario(std::string const &bytes) {

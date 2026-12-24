@@ -2247,7 +2247,17 @@ void layers_panel::render_list()
 			ImGui::SetTooltip("%s", STR_C("Active layer: nodes created in the editor are placed in it"));
 		}
 		ImGui::SameLine();
-		auto label{std::string(2 * scene::Layers.depth(handle), ' ') + layer_name(handle) + " (" + (layer.binary ? std::string{STR_C("binary terrain")} : std::to_string(layer.item_count())) + ")"};
+		// the catenary entries kept in the file of the layer itself (an inline catenary file) count among its nodes (the user 2026-12-19)
+		auto items{layer.item_count()};
+		for (auto const &file : catenary_scene_files())
+		{
+			if (auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
+			    catenary_scene_file_inline(file) && (owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) == handle)
+			{
+				items += catenary_scene_file_entries(file);
+			}
+		}
+		auto label{std::string(2 * scene::Layers.depth(handle), ' ') + layer_name(handle) + " (" + (layer.binary ? std::string{STR_C("binary terrain")} : std::to_string(items)) + ")"};
 		if (layer.created)
 		{
 			label += std::string{"  "} + STR_C("[new]");
@@ -2325,7 +2335,7 @@ void layers_panel::render_list()
 					continue;
 				}
 				auto const istarget{file == catenary_scene_target()};
-				auto filelabel{std::string(2 * scene::Layers.depth(handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file)};
+				auto filelabel{std::string(2 * scene::Layers.depth(handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file) + " (" + std::to_string(catenary_scene_file_entries(file)) + ")"};
 				if (catenary_scene_file_changed(file))
 				{
 					filelabel += " *";

@@ -76,7 +76,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     void
         Shutdown() override;
     bool
-        AddViewport(const global_settings::extraviewport_config &conf) override;
+        AddViewport(const extraviewport_config &conf) override;
     // main draw call. returns false on error
     bool
         Render() override;

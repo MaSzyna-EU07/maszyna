@@ -163,6 +163,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     // the power lines
     {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},
+    {command::catenary_hang, STRN("Hang the wires to another pole"), STRN("The span from the selected pole is hung to the poles clicked after it; pressed again, it stops."), icon::wires, cs('H'), catenary, group::catenary_tools},
+    {command::catenary_next_remark, STRN("Next remark"), STRN("The camera flies to the pole of the next remark of the checks of the catenary, in turn."), icon::place, cs('N'), catenary, group::catenary_tools},
 }};
 
 // the table is in the order of the commands, so a command is found by its number
@@ -269,13 +271,39 @@ std::string text(chord const &Key)
 	}
 }
 
+std::optional<chord> from_bare(int const Key)
+{
+	if (Key == keys::letter('O'))
+		return cs('A');
+	if (Key == keys::letter('V'))
+		return cs('S');
+	if (Key == keys::letter('A') || Key == keys::letter('S'))
+		return std::nullopt;
+	if ((Key >= keys::letter_a && Key <= keys::letter('Z')) || (Key >= keys::digit_0 && Key <= keys::digit(9)) || Key == keys::end)
+		return chord{Key, held::ctrl_shift};
+	return std::nullopt;
+}
+
+std::string shown(chord const &Key)
+{
+	if (Key.with != held::ctrl_shift)
+		return text(Key);
+	if (Key.key == keys::letter('A'))
+		return "O";
+	if (Key.key == keys::letter('S'))
+		return "V";
+	if (Key.key != keys::letter('O') && Key.key != keys::letter('V') && from_bare(Key.key).has_value())
+		return key_name(Key.key);
+	return text(Key);
+}
+
 char const *key_text(command const Id)
 {
 	// built once, on the first call: the table doesn't change while the editor runs
 	static auto const texts{[]() {
 		std::array<std::string, table.size()> result;
 		for (std::size_t index = 0; index < table.size(); ++index)
-			result[index] = text(table[index].key);
+			result[index] = shown(table[index].key);
 		return result;
 	}()};
 	return texts[static_cast<std::size_t>(Id)].c_str();
@@ -335,6 +363,8 @@ bool toggles(command const Id)
 	case catenary_continue:
 	case catenary_swap:
 	case catenary_span_step:
+	case catenary_hang:
+	case catenary_next_remark:
 	case ride_way:
 		return false;
 	default:

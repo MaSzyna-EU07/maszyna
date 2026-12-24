@@ -542,7 +542,7 @@ void opengl46_renderer::Shutdown()
     vr.reset();
 }
 
-bool opengl46_renderer::AddViewport(const global_settings::extraviewport_config &conf)
+bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
 {
     viewport_config *vp;
 
