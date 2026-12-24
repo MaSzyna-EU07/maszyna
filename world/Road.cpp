@@ -4486,6 +4486,368 @@ bool junction_node::occupied() const
 	return std::ranges::any_of(m_links, [](TTrack const *Track) { return Track != nullptr && false == Track->Dynamics.empty(); });
 }
 
+namespace
+{
+
+// edges of the two roadways of a stretch of road drawn in place of a junction of two roads, as distances from the way the stretch goes,
+// positive to the left of it
+struct StretchEdges
+{
+	double right;
+	double forward; // edge of the roadway going along the way, on the side of the other one
+	double backward; // edge of the roadway going against it, on the side of the other one
+	double left;
+	double lanewidth;
+};
+
+// the way from the first road to the second, and the edges at each of them
+struct StretchCurve
+{
+	glm::dvec3 p0;
+	glm::dvec3 p1;
+	glm::dvec3 p2;
+	glm::dvec3 p3;
+	glm::dvec2 todirection; // of the second road
+	StretchEdges start;
+	StretchEdges end;
+};
+
+struct StretchSection
+{
+	glm::dvec3 position;
+	glm::dvec3 left;
+	glm::dvec3 tangent;
+	double station;
+	double fraction;
+	StretchEdges offsets;
+};
+
+struct Stretch
+{
+	junction_node::state const &state;
+	StretchCurve curve;
+	std::vector<StretchSection> sections;
+	bool apart; // the two directions are apart at either road
+};
+
+// triangles are gathered separately for each look
+struct StretchBatch
+{
+	std::string material;
+	lighting_data lighting;
+	std::vector<world_vertex> vertices;
+};
+
+bool usableMaterial(std::string_view const material)
+{
+	return false == material.empty() && material != "none";
+}
+
+lighting_data markingPaint(road_node::marking_colour const colour)
+{
+	lighting_data paint;
+	paint.diffuse = (colour == road_node::marking_colour::white ? glm::vec4{0.92f, 0.92f, 0.92f, 1.f} : glm::vec4{0.95f, 0.5f, 0.08f, 1.f});
+	paint.ambient = paint.diffuse;
+	return paint;
+}
+
+// two triangles between the left and the right edge of a band
+void addQuad(std::vector<world_vertex> &output, world_vertex const &leftstart, world_vertex const &rightstart, world_vertex const &leftend, world_vertex const &rightend)
+{
+	output.push_back(leftstart);
+	output.push_back(rightstart);
+	output.push_back(leftend);
+	output.push_back(rightstart);
+	output.push_back(rightend);
+	output.push_back(leftend);
+}
+
+// the same painted with a plain colour
+void addPaintedQuad(std::vector<world_vertex> &output, glm::vec3 const &normal, glm::dvec3 const &leftstart, glm::dvec3 const &rightstart, glm::dvec3 const &leftend, glm::dvec3 const &rightend)
+{
+	addQuad(output, {leftstart, normal, {0.f, 0.f}}, {rightstart, normal, {1.f, 0.f}}, {leftend, normal, {0.f, 1.f}}, {rightend, normal, {1.f, 1.f}});
+}
+
+// cross-section of the stretch at specified value of the curve parameter
+StretchSection sectionAt(StretchCurve const &curve, double const T)
+{
+	auto const &start{curve.start};
+	auto const &end{curve.end};
+	StretchSection result;
+	auto const u{1.0 - T};
+	result.position = u * u * u * curve.p0 + 3.0 * u * u * T * curve.p1 + 3.0 * u * T * T * curve.p2 + T * T * T * curve.p3;
+	auto const direction{3.0 * u * u * (curve.p1 - curve.p0) + 6.0 * u * T * (curve.p2 - curve.p1) + 3.0 * T * T * (curve.p3 - curve.p2)};
+	auto const heading{world_geometry::plan_xz_vector(direction)};
+	result.tangent = (glm::length2(direction) > 1e-12 ? glm::normalize(direction) : flat(curve.todirection, result.position));
+	result.left = flat(left_of(glm::length(heading) > 1e-9 ? glm::normalize(heading) : curve.todirection), result.position);
+	// the edges get from where they are at one road to where they are at the other the way the edges of a road which changes its width do
+	auto const blend{taper_progress(T)};
+	result.offsets = {glm::mix(start.right, end.right, blend), glm::mix(start.forward, end.forward, blend), glm::mix(start.backward, end.backward, blend), glm::mix(start.left, end.left, blend),
+	                  glm::mix(start.lanewidth, end.lanewidth, blend)};
+	result.station = 0.0;
+	result.fraction = T;
+	return result;
+}
+
+std::vector<StretchSection> stretchSections(StretchCurve const &curve, double const span)
+{
+	auto const steps{std::clamp(static_cast<int>(span / 2.0), 8, 32)};
+	std::vector<StretchSection> sections;
+	for (int idx = 0; idx <= steps; ++idx)
+	{
+		sections.emplace_back(sectionAt(curve, static_cast<double>(idx) / steps));
+		if (idx > 0)
+		{
+			sections[idx].station = sections[idx - 1].station + glm::distance(sections[idx - 1].position, sections[idx].position);
+		}
+	}
+	return sections;
+}
+
+// triangles of the batch with specified look
+std::vector<world_vertex> &batchFor(std::vector<StretchBatch> &batches, std::string_view const material, lighting_data const &lighting)
+{
+	for (auto &entry : batches)
+	{
+		if (entry.material == material && entry.lighting == lighting)
+		{
+			return entry.vertices;
+		}
+	}
+	batches.emplace_back();
+	batches.back().material = material;
+	batches.back().lighting = lighting;
+	return batches.back().vertices;
+}
+
+glm::dvec3 placeCorner(StretchSection const &section, section_corner const &corner)
+{
+	return section.position + section.left * corner.offset + world_geometry::up_at(section.position) * corner.height;
+}
+
+// a band of triangles between two lines running along the stretch, from a section to another.
+// left, right: give the distance from the way, the height and the texture coordinate of each line at a section
+template <class Left_, class Right_>
+void addStrip(Stretch const &stretch, std::vector<world_vertex> &output, Left_ const &left, Right_ const &right, std::size_t const first, std::size_t const last)
+{
+	auto const &sections{stretch.sections};
+	auto const texturelength{stretch.state.texturelength};
+	for (auto idx{first}; idx < last && idx + 1 < sections.size(); ++idx)
+	{
+		auto const &here{sections[idx]};
+		auto const &there{sections[idx + 1]};
+		section_corner const left0{left(here)};
+		section_corner const right0{right(here)};
+		section_corner const left1{left(there)};
+		section_corner const right1{right(there)};
+		auto const leftstart{placeCorner(here, left0)};
+		auto const rightstart{placeCorner(here, right0)};
+		auto const leftend{placeCorner(there, left1)};
+		auto const rightend{placeCorner(there, right1)};
+		auto const facing{glm::cross(here.tangent, leftstart - rightstart)};
+		glm::vec3 const normal{glm::length2(facing) < 1e-12 ? world_geometry::up_at(here.position) : glm::normalize(facing)};
+		auto const texturestart{static_cast<float>(here.station / texturelength)};
+		auto const textureend{static_cast<float>(there.station / texturelength)};
+		addQuad(output, {leftstart, normal, {left0.texture, texturestart}}, {rightstart, normal, {right0.texture, texturestart}}, {leftend, normal, {left1.texture, textureend}}, {rightend, normal, {right1.texture, textureend}});
+	}
+}
+
+// surface. the image is centered on the way, like it is on a road
+void addStretchSurface(Stretch const &stretch, std::vector<StretchBatch> &batches)
+{
+	auto const &state{stretch.state};
+	auto const whole{stretch.sections.size() - 1};
+	auto const tile{static_cast<double>(texture_ratio(state.surface)) * state.texturelength};
+	auto const along = [tile](double StretchEdges::*Edge) {
+		return [tile, Edge](StretchSection const &Section) { return section_corner{Section.offsets.*Edge, 0.0, static_cast<float>(0.5 + Section.offsets.*Edge / tile)}; };
+	};
+	auto &surface{batchFor(batches, state.surface, lighting_data{})};
+	auto const first{surface.size()};
+	if (stretch.apart && state.median == road_node::median_type::gap)
+	{
+		// a roadway for each direction, with the ground showing between them
+		addStrip(stretch, surface, along(&StretchEdges::forward), along(&StretchEdges::right), 0, whole);
+		addStrip(stretch, surface, along(&StretchEdges::left), along(&StretchEdges::backward), 0, whole);
+	}
+	else
+	{
+		addStrip(stretch, surface, along(&StretchEdges::left), along(&StretchEdges::right), 0, whole);
+	}
+	if (state.textureangle.has_value())
+	{
+		flatten_texture(surface, first, tile, state.texturelength, *state.textureangle);
+	}
+}
+
+// an island where the two directions part
+void addStretchIsland(Stretch const &stretch, std::vector<StretchBatch> &batches)
+{
+	auto const &state{stretch.state};
+	auto const whole{stretch.sections.size() - 1};
+	auto const &from{state.arms[0]};
+	auto const &to{state.arms[1]};
+	double const height{state.kerbheight};
+	auto const &material{usableMaterial(state.medianmaterial) ? state.medianmaterial : state.kerbmaterial};
+	auto const tile{static_cast<double>(texture_ratio(material)) * state.texturelength};
+	auto const widest{std::max(from.median, to.median)};
+	auto &island{batchFor(batches, material, lighting_data{})};
+	auto const corner = [](double StretchEdges::*Edge, double const Height, float const Texture) {
+		return [Edge, Height, Texture](StretchSection const &Section) { return section_corner{Section.offsets.*Edge, Height, Texture}; };
+	};
+	auto const top{static_cast<float>(height / tile)};
+	auto const across{static_cast<float>((height + widest) / tile)};
+	addStrip(stretch, island, corner(&StretchEdges::backward, 0.0, 0.f), corner(&StretchEdges::backward, height, top), 0, whole);
+	addStrip(stretch, island, corner(&StretchEdges::backward, height, top), corner(&StretchEdges::forward, height, across), 0, whole);
+	addStrip(stretch, island, corner(&StretchEdges::forward, height, across), corner(&StretchEdges::forward, 0.0, static_cast<float>((2.0 * height + widest) / tile)), 0, whole);
+}
+
+// what lines the edges: the same the corners of a junction of more roads get. the right edge is the corner which starts
+// at the first road, the left one is the corner which starts at the second road, so it's gone along backwards
+void addStretchLining(Stretch const &stretch, std::vector<world_vertex> &output, edge_lining const &lining, int const side)
+{
+	auto const whole{stretch.sections.size() - 1};
+	auto const sign{side == 0 ? -1.0 : 1.0};
+	for (std::size_t band = 0; band + 1 < lining.profile.size(); ++band)
+	{
+		auto const corner = [side, sign](edge_point const &Point) {
+			return [sign, &Point, side](StretchSection const &Section) {
+				auto const fraction{side == 0 ? Section.fraction : 1.0 - Section.fraction};
+				auto const edge{side == 0 ? Section.offsets.right : Section.offsets.left};
+				return section_corner{edge + sign * (Point.offset + Point.grow * fraction), Point.height + Point.sink * fraction, Point.texture};
+			};
+		};
+		auto const inner{corner(lining.profile[band])};
+		auto const outer{corner(lining.profile[band + 1])};
+		if (side == 0)
+		{
+			addStrip(stretch, output, inner, outer, 0, whole);
+		}
+		else
+		{
+			addStrip(stretch, output, outer, inner, 0, whole);
+		}
+	}
+}
+
+// a line running at some distance from one of the edges
+void paintLine(Stretch const &stretch, std::vector<world_vertex> &lines, double StretchEdges::*edge, double const shift, double const lanes, std::size_t const first, std::size_t const last)
+{
+	auto const side = [edge, shift, lanes](double const Half, float const Texture) {
+		return [edge, shift, lanes, Half, Texture](StretchSection const &Section) {
+			return section_corner{Section.offsets.*edge + shift + lanes * Section.offsets.lanewidth + Half, line_lift, Texture};
+		};
+	};
+	addStrip(stretch, lines, side(0.5 * line_width, 0.f), side(-0.5 * line_width, 1.f), first, last);
+}
+
+// true if the roadway of a direction is wide enough at the section for the line on the far side of specified lane
+bool hasRoom(StretchSection const &section, int const direction, int const lane)
+{
+	auto const &offsets{section.offsets};
+	return (direction == 0 ? offsets.forward - offsets.right : offsets.left - offsets.backward) >= (lane + 0.5) * offsets.lanewidth;
+}
+
+// lines between the lanes of a direction, dashed. the lanes are counted from the middle of the road, so the ones
+// both roads have run all the way; a line of a lane only one of them has starts where the roadway got wide enough for the lane
+void paintLaneLines(Stretch const &stretch, std::vector<world_vertex> &lines, int const direction, int const lanes)
+{
+	auto const &sections{stretch.sections};
+	auto const whole{sections.size() - 1};
+	auto const edge{direction == 0 ? &StretchEdges::forward : &StretchEdges::backward};
+	for (int lane = 1; lane < lanes; ++lane)
+	{
+		auto const shift{direction == 0 ? -lane : lane};
+		for (std::size_t idx = 0; idx < whole; ++idx)
+		{
+			if (std::fmod(sections[idx].station, dash_period) >= dash_period / 3.0)
+			{
+				continue;
+			}
+			if (hasRoom(sections[idx], direction, lane) && hasRoom(sections[idx + 1], direction, lane))
+			{
+				paintLine(stretch, lines, edge, 0.0, shift, idx, idx + 1);
+			}
+		}
+	}
+}
+
+// point of the edge of one of the roadways, a bit into what's between them
+glm::dvec3 medianEdge(Stretch const &stretch, double const station, bool const left)
+{
+	auto const length{stretch.sections.back().station};
+	auto const inset{edge_inset + 0.5 * line_width};
+	auto const where{sectionAt(stretch.curve, std::clamp(station / length, 0.0, 1.0))};
+	auto const gap{where.offsets.backward - where.offsets.forward};
+	auto const margin{std::min(2.0 * inset, 0.5 * gap)};
+	return where.position + where.left * (left ? where.offsets.backward - margin : where.offsets.forward + margin) + world_geometry::up_at(where.position) * line_lift;
+}
+
+// what's between the roadways is closed to the traffic: slanted stripes are led from one edge line to the other
+void paintMedianStripes(Stretch const &stretch, std::vector<world_vertex> &lines)
+{
+	auto const length{stretch.sections.back().station};
+	double const period{3.0};
+	double const stripe{0.5};
+	glm::vec3 const upwards{world_geometry::up_at(stretch.curve.p0)};
+	auto const count{std::max(1, static_cast<int>(std::lround(length / period)))};
+	auto const spacing{length / count};
+	for (int index = 0; index < count; ++index)
+	{
+		auto const centre{(index + 0.5) * spacing};
+		auto const middle{sectionAt(stretch.curve, std::clamp(centre / length, 0.0, 1.0))};
+		auto const gap{middle.offsets.backward - middle.offsets.forward};
+		if (gap < 1.0)
+		{
+			continue;
+		}
+		auto const slant{std::clamp(gap, 0.0, std::max(0.0, spacing - stripe - 0.25))};
+		auto const station{centre - 0.5 * (slant + stripe)};
+		auto const leftstart{medianEdge(stretch, station, true)};
+		auto const leftend{medianEdge(stretch, station + stripe, true)};
+		auto const rightstart{medianEdge(stretch, station + slant, false)};
+		auto const rightend{medianEdge(stretch, station + slant + stripe, false)};
+		addPaintedQuad(lines, upwards, leftstart, rightstart, leftend, rightend);
+	}
+}
+
+void paintStretch(Stretch const &stretch, std::vector<StretchBatch> &batches)
+{
+	auto const &state{stretch.state};
+	auto const &from{state.arms[0]};
+	auto const &to{state.arms[1]};
+	auto const whole{stretch.sections.size() - 1};
+	auto &lines{batchFor(batches, "colored", markingPaint(state.markings))};
+	auto const inset{edge_inset + 0.5 * line_width};
+	paintLine(stretch, lines, &StretchEdges::right, inset, 0.0, 0, whole);
+	paintLine(stretch, lines, &StretchEdges::left, -inset, 0.0, 0, whole);
+	auto const forth{from.incoming > 0 || to.outgoing > 0};
+	auto const back{from.outgoing > 0 || to.incoming > 0};
+	if (forth && back)
+	{
+		if (stretch.apart)
+		{
+			// each of the two roadways gets its edge line
+			paintLine(stretch, lines, &StretchEdges::forward, -inset, 0.0, 0, whole);
+			paintLine(stretch, lines, &StretchEdges::backward, inset, 0.0, 0, whole);
+		}
+		else
+		{
+			// traffic going opposite ways is kept apart with a double line
+			auto const pair{0.5 * (line_width + line_spacing)};
+			paintLine(stretch, lines, &StretchEdges::forward, pair, 0.0, 0, whole);
+			paintLine(stretch, lines, &StretchEdges::forward, -pair, 0.0, 0, whole);
+		}
+	}
+	paintLaneLines(stretch, lines, 0, std::max(from.incoming, to.outgoing));
+	paintLaneLines(stretch, lines, 1, std::max(from.outgoing, to.incoming));
+	if (stretch.apart && state.median == road_node::median_type::painted && stretch.sections.back().station > 0.0)
+	{
+		paintMedianStripes(stretch, lines);
+	}
+}
+
+} // namespace
+
 // geometry of a junction of two roads: a stretch of road, on which the lanes of one are led to the lanes of the other
 std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 {
@@ -4503,282 +4865,33 @@ std::vector<scene::shape_node> junction_node::create_transition_shapes() const
 	}
 	auto const p1{p0 - flat(from.direction, p0) * (0.39 * span)};
 	auto const p2{p3 - flat(to.direction, p3) * (0.39 * span)};
-	// edges of the two roadways as distances from that way, positive to the left of it. at the first road the lanes
-	// leading into the junction go the way the stretch does, at the second one it's the lanes leading out of it
-	struct edges
-	{
-		double right;
-		double forward; // edge of the roadway going along the way, on the side of the other one
-		double backward; // edge of the roadway going against it, on the side of the other one
-		double left;
-		double lanewidth;
-	};
+	// at the first road the lanes leading into the junction go the way the stretch does, at the second one it's the lanes leading out of it
 	auto const width0{m_state.arm_width(0)};
 	auto const width1{m_state.arm_width(1)};
-	edges const start{-0.5 * width0, -0.5 * width0 + from.incoming * from.width, 0.5 * width0 - from.outgoing * from.width, 0.5 * width0, from.width};
-	edges const end{-0.5 * width1, -0.5 * width1 + to.outgoing * to.width, 0.5 * width1 - to.incoming * to.width, 0.5 * width1, to.width};
-	struct section
-	{
-		glm::dvec3 position;
-		glm::dvec3 left;
-		glm::dvec3 tangent;
-		double station;
-		double fraction;
-		edges offsets;
-	};
-	auto const at = [&](double const T) {
-		section result;
-		auto const u{1.0 - T};
-		result.position = u * u * u * p0 + 3.0 * u * u * T * p1 + 3.0 * u * T * T * p2 + T * T * T * p3;
-		auto const direction{3.0 * u * u * (p1 - p0) + 6.0 * u * T * (p2 - p1) + 3.0 * T * T * (p3 - p2)};
-		auto const heading{world_geometry::plan_xz_vector(direction)};
-		result.tangent = (glm::length2(direction) > 1e-12 ? glm::normalize(direction) : flat(to.direction, result.position));
-		result.left = flat(left_of(glm::length(heading) > 1e-9 ? glm::normalize(heading) : to.direction), result.position);
-		// the edges get from where they are at one road to where they are at the other the way the edges of a road which changes its width do
-		auto const blend{taper_progress(T)};
-		result.offsets = {glm::mix(start.right, end.right, blend), glm::mix(start.forward, end.forward, blend), glm::mix(start.backward, end.backward, blend), glm::mix(start.left, end.left, blend),
-		                  glm::mix(start.lanewidth, end.lanewidth, blend)};
-		result.station = 0.0;
-		result.fraction = T;
-		return result;
-	};
-	auto const steps{std::clamp(static_cast<int>(span / 2.0), 8, 32)};
-	std::vector<section> sections;
-	for (int idx = 0; idx <= steps; ++idx)
-	{
-		sections.emplace_back(at(static_cast<double>(idx) / steps));
-		if (idx > 0)
-		{
-			sections[idx].station = sections[idx - 1].station + glm::distance(sections[idx - 1].position, sections[idx].position);
-		}
-	}
-	auto const length{sections.back().station};
+	StretchEdges const start{-0.5 * width0, -0.5 * width0 + from.incoming * from.width, 0.5 * width0 - from.outgoing * from.width, 0.5 * width0, from.width};
+	StretchEdges const end{-0.5 * width1, -0.5 * width1 + to.outgoing * to.width, 0.5 * width1 - to.incoming * to.width, 0.5 * width1, to.width};
+	StretchCurve const curve{p0, p1, p2, p3, to.direction, start, end};
+	Stretch const stretch{m_state, curve, stretchSections(curve, span), from.median > 0.f || to.median > 0.f};
 
-	// triangles are gathered separately for each look
-	struct batch
-	{
-		std::string material;
-		lighting_data lighting;
-		std::vector<world_vertex> vertices;
-	};
-	std::vector<batch> batches;
-	auto const vertices = [&batches](std::string_view const Material, lighting_data const &Lighting) -> std::vector<world_vertex> & {
-		for (auto &entry : batches)
-		{
-			if (entry.material == Material && entry.lighting == Lighting)
-			{
-				return entry.vertices;
-			}
-		}
-		batches.emplace_back();
-		batches.back().material = Material;
-		batches.back().lighting = Lighting;
-		return batches.back().vertices;
-	};
-	auto const usable = [](std::string_view const Material) { return false == Material.empty() && Material != "none"; };
-	auto const place = [](section const &Section, section_corner const &Corner) { return Section.position + Section.left * Corner.offset + world_geometry::up_at(Section.position) * Corner.height; };
-	// a band of triangles between two lines running along the stretch, from a section to another.
-	// Left, Right: give the distance from the way, the height and the texture coordinate of each line at a section
-	auto const strip = [&](std::vector<world_vertex> &Output, auto const &Left, auto const &Right, std::size_t const First, std::size_t const Last) {
-		for (auto idx{First}; idx < Last && idx + 1 < sections.size(); ++idx)
-		{
-			auto const &here{sections[idx]};
-			auto const &there{sections[idx + 1]};
-			section_corner const left0{Left(here)};
-			section_corner const right0{Right(here)};
-			section_corner const left1{Left(there)};
-			section_corner const right1{Right(there)};
-			auto const leftstart{place(here, left0)};
-			auto const rightstart{place(here, right0)};
-			auto const leftend{place(there, left1)};
-			auto const rightend{place(there, right1)};
-			auto const facing{glm::cross(here.tangent, leftstart - rightstart)};
-			glm::vec3 const normal{glm::length2(facing) < 1e-12 ? world_geometry::up_at(here.position) : glm::normalize(facing)};
-			auto const texturestart{static_cast<float>(here.station / m_state.texturelength)};
-			auto const textureend{static_cast<float>(there.station / m_state.texturelength)};
-			Output.push_back({leftstart, normal, {left0.texture, texturestart}});
-			Output.push_back({rightstart, normal, {right0.texture, texturestart}});
-			Output.push_back({leftend, normal, {left1.texture, textureend}});
-			Output.push_back({rightstart, normal, {right0.texture, texturestart}});
-			Output.push_back({rightend, normal, {right1.texture, textureend}});
-			Output.push_back({leftend, normal, {left1.texture, textureend}});
-		}
-	};
-	auto const whole{sections.size() - 1};
-	// the two directions are apart at either road
-	auto const apart{from.median > 0.f || to.median > 0.f};
-	auto const forth{from.incoming > 0 || to.outgoing > 0};
-	auto const back{from.outgoing > 0 || to.incoming > 0};
-	double const height{m_state.kerbheight};
-
-	// surface. the image is centered on the way, like it is on a road
+	std::vector<StretchBatch> batches;
 	if (m_state.surface != "none")
 	{
-		auto const tile{static_cast<double>(texture_ratio(m_state.surface)) * m_state.texturelength};
-		auto const along = [tile](double edges::*Edge) {
-			return [tile, Edge](section const &Section) { return section_corner{Section.offsets.*Edge, 0.0, static_cast<float>(0.5 + Section.offsets.*Edge / tile)}; };
-		};
-		auto &surface{vertices(m_state.surface, lighting_data{})};
-		auto const first{surface.size()};
-		if (apart && m_state.median == road_node::median_type::gap)
-		{
-			// a roadway for each direction, with the ground showing between them
-			strip(surface, along(&edges::forward), along(&edges::right), 0, whole);
-			strip(surface, along(&edges::left), along(&edges::backward), 0, whole);
-		}
-		else
-		{
-			strip(surface, along(&edges::left), along(&edges::right), 0, whole);
-		}
-		if (m_state.textureangle.has_value())
-		{
-			flatten_texture(surface, first, tile, m_state.texturelength, *m_state.textureangle);
-		}
+		addStretchSurface(stretch, batches);
 	}
-	// an island where the two directions part
-	if (apart && m_state.median == road_node::median_type::island && (usable(m_state.medianmaterial) || (m_state.kerbs && usable(m_state.kerbmaterial))))
+	if (stretch.apart && m_state.median == road_node::median_type::island && (usableMaterial(m_state.medianmaterial) || (m_state.kerbs && usableMaterial(m_state.kerbmaterial))))
 	{
-		auto const &material{usable(m_state.medianmaterial) ? m_state.medianmaterial : m_state.kerbmaterial};
-		auto const tile{static_cast<double>(texture_ratio(material)) * m_state.texturelength};
-		auto const widest{std::max(from.median, to.median)};
-		auto &island{vertices(material, lighting_data{})};
-		auto const corner = [](double edges::*Edge, double const Height, float const Texture) {
-			return [Edge, Height, Texture](section const &Section) { return section_corner{Section.offsets.*Edge, Height, Texture}; };
-		};
-		auto const top{static_cast<float>(height / tile)};
-		auto const across{static_cast<float>((height + widest) / tile)};
-		strip(island, corner(&edges::backward, 0.0, 0.f), corner(&edges::backward, height, top), 0, whole);
-		strip(island, corner(&edges::backward, height, top), corner(&edges::forward, height, across), 0, whole);
-		strip(island, corner(&edges::forward, height, across), corner(&edges::forward, 0.0, static_cast<float>((2.0 * height + widest) / tile)), 0, whole);
+		addStretchIsland(stretch, batches);
 	}
-	// what lines the edges: the same the corners of a junction of more roads get. the right edge is the corner which starts
-	// at the first road, the left one is the corner which starts at the second road, so it's gone along backwards
 	for (int side = 0; side < 2; ++side)
 	{
-		auto const sign{side == 0 ? -1.0 : 1.0};
 		for (auto const &lining : edge_linings(m_state, arms[side].bank))
 		{
-			auto &output{vertices(lining.material, lighting_data{})};
-			for (std::size_t band = 0; band + 1 < lining.profile.size(); ++band)
-			{
-				auto const corner = [side, sign](edge_point const &Point) {
-					return [sign, &Point, side](section const &Section) {
-						auto const fraction{side == 0 ? Section.fraction : 1.0 - Section.fraction};
-						auto const edge{side == 0 ? Section.offsets.right : Section.offsets.left};
-						return section_corner{edge + sign * (Point.offset + Point.grow * fraction), Point.height + Point.sink * fraction, Point.texture};
-					};
-				};
-				auto const inner{corner(lining.profile[band])};
-				auto const outer{corner(lining.profile[band + 1])};
-				if (side == 0)
-				{
-					strip(output, inner, outer, 0, whole);
-				}
-				else
-				{
-					strip(output, outer, inner, 0, whole);
-				}
-			}
+			addStretchLining(stretch, batchFor(batches, lining.material, lighting_data{}), lining, side);
 		}
 	}
-
-	// markings
 	if (m_state.markings != road_node::marking_colour::none)
 	{
-		lighting_data paint;
-		paint.diffuse = (m_state.markings == road_node::marking_colour::white ? glm::vec4{0.92f, 0.92f, 0.92f, 1.f} : glm::vec4{0.95f, 0.5f, 0.08f, 1.f});
-		paint.ambient = paint.diffuse;
-		auto &lines{vertices("colored", paint)};
-		// a line running at some distance from one of the edges
-		auto const line = [&](double edges::*Edge, double const Shift, double const Lanes, std::size_t const First, std::size_t const Last) {
-			auto const side = [Edge, Shift, Lanes](double const Half, float const Texture) {
-				return [Edge, Shift, Lanes, Half, Texture](section const &Section) {
-					return section_corner{Section.offsets.*Edge + Shift + Lanes * Section.offsets.lanewidth + Half, line_lift, Texture};
-				};
-			};
-			strip(lines, side(0.5 * line_width, 0.f), side(-0.5 * line_width, 1.f), First, Last);
-		};
-		auto const inset{edge_inset + 0.5 * line_width};
-		line(&edges::right, inset, 0.0, 0, whole);
-		line(&edges::left, -inset, 0.0, 0, whole);
-		if (forth && back)
-		{
-			if (apart)
-			{
-				// each of the two roadways gets its edge line
-				line(&edges::forward, -inset, 0.0, 0, whole);
-				line(&edges::backward, inset, 0.0, 0, whole);
-			}
-			else
-			{
-				// traffic going opposite ways is kept apart with a double line
-				auto const pair{0.5 * (line_width + line_spacing)};
-				line(&edges::forward, pair, 0.0, 0, whole);
-				line(&edges::forward, -pair, 0.0, 0, whole);
-			}
-		}
-		// lines between the lanes of each direction, dashed. the lanes are counted from the middle of the road, so the ones
-		// both roads have run all the way; a line of a lane only one of them has starts where the roadway got wide enough for the lane
-		for (int direction = 0; direction < 2; ++direction)
-		{
-			auto const lanes{direction == 0 ? std::max(from.incoming, to.outgoing) : std::max(from.outgoing, to.incoming)};
-			for (int lane = 1; lane < lanes; ++lane)
-			{
-				for (std::size_t idx = 0; idx < whole; ++idx)
-				{
-					if (std::fmod(sections[idx].station, dash_period) >= dash_period / 3.0)
-					{
-						continue;
-					}
-					auto const room = [&](section const &Section) {
-						auto const &offsets{Section.offsets};
-						return (direction == 0 ? offsets.forward - offsets.right : offsets.left - offsets.backward) >= (lane + 0.5) * offsets.lanewidth;
-					};
-					if (room(sections[idx]) && room(sections[idx + 1]))
-					{
-						line(direction == 0 ? &edges::forward : &edges::backward, 0.0, direction == 0 ? -lane : lane, idx, idx + 1);
-					}
-				}
-			}
-		}
-		if (apart && m_state.median == road_node::median_type::painted && length > 0.0)
-		{
-			// what's between the roadways is closed to the traffic: slanted stripes are led from one edge line to the other
-			double const period{3.0};
-			double const stripe{0.5};
-			glm::vec3 const upwards{world_geometry::up_at(p0)};
-			// point of the edge of one of the roadways, a bit into what's between them
-			auto const edge = [&](double const Station, bool const Left) {
-				auto const where{at(std::clamp(Station / length, 0.0, 1.0))};
-				auto const gap{where.offsets.backward - where.offsets.forward};
-				auto const margin{std::min(2.0 * inset, 0.5 * gap)};
-				return where.position + where.left * (Left ? where.offsets.backward - margin : where.offsets.forward + margin) + world_geometry::up_at(where.position) * line_lift;
-			};
-			auto const count{std::max(1, static_cast<int>(std::lround(length / period)))};
-			auto const spacing{length / count};
-			for (int index = 0; index < count; ++index)
-			{
-				auto const centre{(index + 0.5) * spacing};
-				auto const middle{at(std::clamp(centre / length, 0.0, 1.0))};
-				auto const gap{middle.offsets.backward - middle.offsets.forward};
-				if (gap < 1.0)
-				{
-					continue;
-				}
-				auto const slant{std::clamp(gap, 0.0, std::max(0.0, spacing - stripe - 0.25))};
-				auto const station{centre - 0.5 * (slant + stripe)};
-				auto const leftstart{edge(station, true)};
-				auto const leftend{edge(station + stripe, true)};
-				auto const rightstart{edge(station + slant, false)};
-				auto const rightend{edge(station + slant + stripe, false)};
-				lines.push_back({leftstart, upwards, {0.f, 0.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({rightend, upwards, {1.f, 1.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
-			}
-		}
+		paintStretch(stretch, batches);
 	}
 
 	for (auto &entry : batches)
