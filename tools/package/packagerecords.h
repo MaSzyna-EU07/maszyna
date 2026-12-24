@@ -35,6 +35,9 @@ struct RecordEntry {
 	std::string name;
 };
 
+// the comments ahead of a statement as they may go into the package: white space and closed comments alone, one to the end of its line
+// with a line end after it, which is added where it is missing. the reason why the text can't be a comment otherwise
+std::string MendComments(std::string &comments);
 // the name of a record as written: the value of its field "name", or else of its first field of a text or a name; empty for none
 std::string RecordName(world_source_record::Record const &record);
 // the type of the record by its name, "?" for one this build doesn't know, with its form where the type has several
