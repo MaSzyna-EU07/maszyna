@@ -274,6 +274,11 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **The brake commands given beside the train, in the free camera, leave the other trains alone.** They went to the first
+  vehicle within 10 m of the camera, so also to one of a train standing next to that of the player. The vehicles in charge of
+  another driver are passed over now; the wagons nobody is in charge of, as those uncoupled, stay in reach. The coupling
+  commands are as before. Notices: players who worked the brakes of a train driven by the AI or by another player this way.
+  Needs: nothing.
 - **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
   brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
   term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already

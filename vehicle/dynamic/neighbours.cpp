@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
 #include "vehicle/pulleemode.h"
+#include "vehicle/vehicleowner.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
 #include <chrono>
@@ -157,7 +158,7 @@ passOnRoad( physics::Vehicle const &vehicle, physics::Vehicle const &other, bool
 
 // ABu 29.01.05 koniec przeklejenia *************************************
 
-TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, [[maybe_unused]] TDynamicObject *MyPointer, int &CouplNr)
+TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack const *Track, TDynamicObject const *MyPointer, int &CouplNr)
 {
 	// zwraca wskaznik do obiektu znajdujacego sie na torze (Track), którego sprzęg jest najblizszy punktowi
     // służy np. do łączenia i rozpinania sprzęgów
@@ -166,12 +167,16 @@ TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack cons
     // WY: CouplNr    - który sprzęg znalezionego obiektu jest bliższy kamerze
 
     // Uwaga! Jesli CouplNr==-2 to szukamy njblizszego obiektu, a nie sprzegu!!!
+    // the vehicles of the other trains are left out then
+    auto const incharge = []( TDynamicObject const &Vehicle ) {
+        return Vehicle.ctOwner != nullptr ? Vehicle.ctOwner : Vehicle.Mechanik; };
     for( auto dynamic : Track->Dynamics ) {
 
         if( CouplNr == -2 ) {
             // wektor [kamera-obiekt] - poszukiwanie obiektu
 			// length2 is better than length for comparing because it does not require sqrt function
-			if (glm::length2(glm::dvec3(pos) - dynamic->vPosition) < sq(10.0))
+			if (glm::length2(glm::dvec3(pos) - dynamic->vPosition) < sq(10.0)
+			 && false == vehicle_owner::IsOtherTrain(incharge(*dynamic), incharge(*MyPointer)))
 			{
                 // 10 metrów
                 return dynamic;
