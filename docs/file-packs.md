@@ -75,10 +75,21 @@ folder" from the loose files and from read-only packs:
   - `cParser` and `load_cache`
   - `FileExists()` and `FileCased()`
   - `read_whole_file()`, used by the `.e3d` and `.ng3d` readers
+  - the `geometry.ng3p` stores, which `geometry_store` (`model/eu07m/eu07m_store.cpp`) opens and reads by itself
+  - the shader files (`rendering/common/shadersource.cpp`), if those are to be packed
   - the texture loaders. DDS, KTX and STBI read from memory once the bytes are there.
   - the sound decoder. libsndfile has a virtual-IO entry point (`sf_open_virtual`).
   - Lua scripts, through `luaL_loadbuffer`
   - the Python screens, which open their own `.py` files and textures. They could stay loose at first.
+- **The code that lists folders** has to go through the layer too. With the loose files of a release gone, it would find nothing:
+  - The launcher in the game. `launcher/textures_scanner.cpp` walks `dynamic/` for every `textures.txt`, and
+    `launcher/scenery_scanner.cpp` lists `scenery/` for the `.scn`. Without them the lists of vehicles and scenarios are empty.
+  - The scenery editor and the model viewer. They list `models/`, `textures/` and `scenery/` with `directory_iterator` in more than
+    ten places, for example `application/editoruimodel.cpp`, `editormodetextures.cpp`, `editormodesweep.cpp` and `modelview.cpp`.
+  - Smaller ones, such as the search for power line poles in `models/` (`world/powerline_pole.cpp`).
+- **Programs outside the game can't use the layer.** StarterNG reads `textures.txt`, the vehicle pictures and the `.scn` by itself.
+  Either these files stay loose in every release, or the starters learn to read the packs. Leaving them loose is the smaller step:
+  they are few beside the textures, models and sounds.
 
 ### The container
 
@@ -94,7 +105,8 @@ folder" from the loose files and from read-only packs:
 Compressing per entry gains little. Textures (DDS, already block-compressed) and Ogg sounds are four fifths of the bytes and
 don't shrink. The 1,050 text files of tomaszewo go from 1.9 MiB to 0.6 MiB with deflate, which doesn't matter at this scale.
 Storing every entry uncompressed keeps the pack mappable and simple. ZIP64 with stored, aligned entries gives that and stays
-open to authors. A container of our own would only gain a slightly faster index.
+open to authors, and to StarterNG, as .NET reads ZIP by itself. A container of our own would only gain a
+slightly faster index.
 
 ### Who makes the packs
 
@@ -122,6 +134,8 @@ open to authors. A container of our own would only gain a slightly faster index.
   remove.
 - **Disk.** For releases with packs, no more than today (the loose files go). For a pack made by the game itself, double.
 
+- **The starters.** No change as long as the files they read stay loose. See "Programs outside the game" above.
+
 ## For the reviewers to decide
 
 1. Whether packs are wanted at all, or whether opening ahead and the `.ng3p` stores are enough.
@@ -132,3 +146,4 @@ open to authors. A container of our own would only gain a slightly faster index.
 6. How a pack relates to the `.ng3p` stores: whether a family's store could become an entry of its pack.
 7. What is done about old loose files that hide packed ones: only logged and listed by the starter, or also a way to set them
    aside (a folder they're moved into, a switch that ignores loose files under a pack).
+8. Whether `textures.txt`, the vehicle pictures and the `.scn` stay loose in every release, or the starters learn to read the packs.
