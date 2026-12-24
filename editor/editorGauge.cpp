@@ -36,16 +36,18 @@ struct side_widening
 	double outer{0.0};
 };
 
-// above the lower part the gauge includes the curves of R >= 250 m already
+// m of the radius table 1 goes down to
+double constexpr kTableLowest{150.0};
+
+// above the lower part the gauge includes the curves of R >= 250 m already. the table goes down to 150 m, the sharper curves
+// of the trams aren't in it: they get its value of 150 m
 side_widening upper_widening(double const Radius)
 {
 	if (Radius >= 250.0)
 		return {};
-	return {std::max(0.0, 50.0 / Radius - 0.185), std::max(0.0, 60.0 / Radius - 0.225)};
+	auto const radius{std::max(Radius, kTableLowest)};
+	return {std::max(0.0, 50.0 / radius - 0.185), std::max(0.0, 60.0 / radius - 0.225)};
 }
-
-// m of the radius table 1 goes down to
-double constexpr kTableLowest{150.0};
 
 } // namespace
 
@@ -53,8 +55,7 @@ double curve_widening(double const Radius, bool const Inner)
 {
 	if (Radius <= 0.0)
 		return 0.0;
-	// the table goes down to 150 m, the sharper curves of the trams aren't in it: they get its value of 150 m
-	auto const widening{upper_widening(std::max(Radius, kTableLowest))};
+	auto const widening{upper_widening(Radius)};
 	return Inner ? widening.inner : widening.outer;
 }
 

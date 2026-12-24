@@ -86,7 +86,64 @@ TEST_CASE("gauge sections: the widening along a route is that of every kind of g
 	auto const unified{dump(gauge::kind::unified)};
 	auto const installation{dump(gauge::kind::installation)};
 	auto const road{dump(gauge::kind::road)};
-	CHECK(fnv(unified) == 16438071077065424465ull);
-	CHECK(fnv(installation) == 17912128511201339309ull);
+	CHECK(fnv(unified) == 13649943316019826887ull);
+	CHECK(fnv(installation) == 13505742280722051679ull);
 	CHECK(fnv(road) == 4067575538422187533ull);
+}
+
+namespace {
+
+// the section in the middle of a curve of the radius to the left (m) with no cant, 200 m long: past the reach of its ends
+gauge::section within(gauge::kind const Kind, double const Radius)
+{
+	std::vector<double> chainage;
+	for (int i = 0; i <= 100; ++i)
+		chainage.push_back(i * 2.0);
+	std::vector<double> const curvature(chainage.size(), 1.0 / Radius);
+	std::vector<double> const cant(chainage.size(), 0.0);
+	return gauge::sections(Kind, chainage, curvature, cant)[50];
+}
+
+} // namespace
+
+TEST_CASE("gauge sections: a curve sharper than the 150 m the table goes down to widens the gauge as one of 150 m")
+{
+	// of 150 m, on the inner side (the left one) and on the outer one
+	auto const inner{50.0 / 150.0 - 0.185};
+	auto const outer{60.0 / 150.0 - 0.225};
+	for (auto const kind : {gauge::kind::unified, gauge::kind::installation})
+	{
+		for (auto const radius : {150.0, 100.0, 20.0, 3.8})
+		{
+			CAPTURE(radius);
+			auto const section{within(kind, radius)};
+			CHECK(section.upper[1] == doctest::Approx(inner));
+			CHECK(section.upper[0] == doctest::Approx(outer));
+			CHECK(section.lower[1] == doctest::Approx(inner));
+			CHECK(section.lower[0] == doctest::Approx(outer));
+		}
+	}
+}
+
+TEST_CASE("gauge sections: the widening in the curves of 150 m and more is that of the table")
+{
+	for (auto const radius : {150.0, 151.0, 180.0, 220.0, 249.0})
+	{
+		CAPTURE(radius);
+		auto const section{within(gauge::kind::unified, radius)};
+		CHECK(section.upper[1] == doctest::Approx(50.0 / radius - 0.185));
+		CHECK(section.upper[0] == doctest::Approx(60.0 / radius - 0.225));
+		CHECK(section.lower[1] == doctest::Approx(50.0 / radius - 0.185));
+		CHECK(section.lower[0] == doctest::Approx(60.0 / radius - 0.225));
+	}
+	for (auto const radius : {250.0, 300.0, 1000.0})
+	{
+		CAPTURE(radius);
+		auto const unified{within(gauge::kind::unified, radius)};
+		CHECK(unified.upper[1] == 0.0);
+		CHECK(unified.upper[0] == 0.0);
+		CHECK(unified.lower[1] == doctest::Approx(3.75 / radius));
+		CHECK(unified.lower[0] == doctest::Approx(3.75 / radius));
+		CHECK(within(gauge::kind::installation, radius).upper[1] == doctest::Approx(3.75 / radius));
+	}
 }

@@ -861,6 +861,13 @@ existing data.
   a road or junction of another surface (dirt from asphalt or the other way round) gets an arm of 0.5 m past the edge
   rather than 4 m of the junction's surface. The surface of the junction is that of the road it was made on. Notices:
   authors laying roads; only junctions made from now on, the ones in the sceneries keep their arms. Needs: nothing.
+- **The structure gauge widens no further in the curves under 150 m** (#1194). The table of the standard ends at 150 m,
+  but the formula went on below it: 0.32 m on the inner side at a radius of 100 m, 2.3 m at 20 m, 13 m at 3.8 m. A
+  sharper curve now gets the widening of 150 m, 0.15 m on the inner side and 0.18 m on the outer one, as the fouling
+  points already had it. The models laid along a curve with `widen` or `platform` (platforms, walls) stand nearer to such
+  a track, and the gauge check of the editor draws a narrower outline there and shows fewer objects in it. Notices:
+  authors and players of sceneries with tram curves and other curves under 150 m. Needs: nothing; an offset lowered to
+  make up for the old widening has to be raised back.
 
 ## Data keys that need new data
 
