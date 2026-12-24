@@ -3556,6 +3556,19 @@ basic_region::insert( lines_node Lines, scratch_data &Scratchpad ) {
     }
 }
 
+void
+basic_region::note_outside( void const *Node, std::string const &Name, glm::dvec3 const &Location ) {
+
+    std::size_t constexpr limit { 50 };
+    if( outsideNodes.size() >= limit || false == outsideNodes.insert( Node ).second ) { return; }
+    ErrorLog( std::format(
+        "Bad scenario: node{} placed in location outside region bounds ({})",
+        Name.empty() ? std::string{} : " \"" + Name + "\"", to_string( Location ) ) );
+    if( outsideNodes.size() == limit ) {
+        ErrorLog( std::format( "Bad scenario: {} nodes outside region bounds, further ones aren't listed", limit ) );
+    }
+}
+
 // find a vehicle located neares to specified location, within specified radius, optionally discarding vehicles without drivers
 std::tuple<TDynamicObject *, float>
 basic_region::find_vehicle( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) {

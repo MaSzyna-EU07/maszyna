@@ -850,7 +850,7 @@ public:
             note_insert( location );
             if( false == point_inside( location ) ) {
                 // NOTE: nodes placed outside of region boundaries are discarded
-                // TBD, TODO: clamp coordinates to region boundaries?
+                note_outside( Node, Node->name(), location );
                 return; }
             section( location ).insert( Node ); }
     // inserts provided node in the region and registers its ends in lookup directory
@@ -1044,12 +1044,18 @@ public:
     void
         gather_tile_sections( std::uint64_t Cube, glm::dvec3 const &Point, float Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const;
 
+    // tells the log of a node placed outside the boundaries of the region, once however often it's moved there (the animals are, at
+    // each frame), and of the first few alone
+    void
+        note_outside( void const *Node, std::string const &Name, glm::dvec3 const &Location );
+
 // members
     section_array m_sections;
     // the sections on the tiles of a curved body by the cube of space (EU07_TILECUBESIZE on a side) their centres lie in
     std::unordered_map<std::uint64_t, std::vector<std::pair<section_key, basic_section *>>> m_tilecubes;
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
+    std::unordered_set<void const *> outsideNodes; // the nodes the log was told of, see note_outside()
     bool storesGround { false }; // see StoresGround()
     bool shapesFlat { false }; // see KeepShapesFlat()
     bool shapesLeftOut { false }; // see LeaveShapesOut()
