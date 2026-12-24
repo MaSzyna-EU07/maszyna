@@ -41,6 +41,10 @@ class basic_cell;
 namespace bufferstop {
 struct installation;
 }
+namespace track_reading {
+struct Attribute;
+struct Statement;
+}
 
 enum TTrackType {
     tt_Unknown,
@@ -569,6 +573,17 @@ private:
     void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
+    // the parts of Load(): the kind of the track, its materials and its attributes by what they're of
+    void loadKind( track_reading::Statement const &statement );
+    void loadMaterials( track_reading::Statement const &statement );
+    void loadStraightVelocity( track_reading::Attribute const &attribute );
+    bool loadRunningAttribute( track_reading::Attribute const &attribute );
+    bool loadSwitchAttribute( track_reading::Attribute const &attribute );
+    bool loadRailAttribute( track_reading::Attribute const &attribute );
+    bool loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
+    void loadBlend( track_reading::Attribute const &attribute );
+    void loadSleeperModel( track_reading::Attribute const &attribute );
+    void loadPieces( track_reading::Attribute const &attribute, glm::dvec3 const &origin );
     // init_segments() for a plain track or a turntable, and for a switch or a crossroads
     void initPlainSegment();
     void initSwitchSegments( bool const initial );

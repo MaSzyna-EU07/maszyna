@@ -489,15 +489,71 @@ void TTrack::ConnectNextNext(TTrack *pTrack, int typ)
     }
 }
 
-void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
-{ // pobranie obiektu trajektorii ruchu
-    // the words of the statement, read as the check of the records of the world source reads them (world/TrackReading.h), then the
-    // track made of them
-    track_reading::Statement statement;
-    static_cast<void>( track_reading::Read( *parser, statement ) );
-    size_t i; //,state; //Ra: teraz już nie ma początkowego stanu zwrotnicy we wpisie
-    std::string str { statement.kind }; // typ toru
+namespace {
 
+TEnvironmentType environmentOf( std::string const &name ) {
+
+    if( name == "flat" ) {
+        return e_flat;
+    }
+    if( name == "mountains" || name == "mountain" ) {
+        return e_mountains;
+    }
+    if( name == "canyon" ) {
+        return e_canyon;
+    }
+    if( name == "tunnel" ) {
+        return e_tunnel;
+    }
+    if( name == "bridge" ) {
+        return e_bridge;
+    }
+    if( name == "bank" ) {
+        return e_bank;
+    }
+    Error( "Unknown track environment: \"" + name + "\"" );
+    return e_unknown;
+}
+
+// the material of the name, none for the word none. unloaded: the name of a material which couldn't be loaded
+material_handle fetchMaterial( std::string name, std::string &unloaded ) {
+
+    replace_slashes( name );
+    material_handle const material { name == "none" ? null_handle : GfxRenderer->Fetch_Material( name ) };
+    unloaded = ( material == null_handle && name != "none" ) ? name : std::string{};
+    return material;
+}
+
+// the events an attribute adds to, null where it isn't one of an event
+TTrack::event_sequence *eventsOf( TTrack &track, std::string_view const keyword ) {
+
+    if( keyword == "event0" ) {
+        return &track.m_events0;
+    }
+    if( keyword == "event1" ) {
+        return &track.m_events1;
+    }
+    if( keyword == "event2" ) {
+        return &track.m_events2;
+    }
+    if( keyword == "eventall0" ) {
+        return &track.m_events0all;
+    }
+    if( keyword == "eventall1" ) {
+        return &track.m_events1all;
+    }
+    if( keyword == "eventall2" ) {
+        return &track.m_events2all;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+// the type of the track by the keyword of its kind
+void TTrack::loadKind( track_reading::Statement const &statement ) {
+
+    auto const &str { statement.kind }; // typ toru
     if (str == "normal")
     {
         eType = tt_Normal;
@@ -539,8 +595,260 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     }
     else
         eType = tt_Unknown; // left out by the loader
+}
+
+void TTrack::loadMaterials( track_reading::Statement const &statement ) {
+
+    m_material1 = fetchMaterial( statement.material1, unloadedMaterials[0] ); // railtex
+    fTexLength = statement.textureLength; // tex tile length
+    if (fTexLength < 0.01)
+        fTexLength = 4; // Ra: zabezpiecznie przed zawieszeniem
+    m_material2 = fetchMaterial( statement.material2, unloadedMaterials[1] ); // sub || railtex
+    fTexHeight1 = statement.textureHeight;
+    fTexWidth = statement.textureWidth;
+    fTexSlope = statement.textureSlope;
+
+    if (iCategoryFlag & 4)
+        fTexHeight1 = -fTexHeight1; // rzeki mają wysokość odwrotnie niż drogi
+}
+
+// the limit of the main path of a switch, world/switchspeed.h
+void TTrack::loadStraightVelocity( track_reading::Attribute const &attribute ) {
+
+    auto const velocity { attribute.single };
+    if( SwitchExtension && eType == tt_Switch ) {
+        SwitchExtension->straightVelocity = velocity >= 1.f ? velocity : -1.f;
+    }
+    else {
+        ErrorLog( std::format( R"(Bad track: "{}" defined for track "{}" which isn't a switch)", attribute.keyword, m_name ) );
+    }
+}
+
+// the attributes of the running over the track. false where it's none of them, as from the others below
+bool TTrack::loadRunningAttribute( track_reading::Attribute const &attribute ) {
+
+    auto const &str { attribute.keyword };
+    if( auto *events { eventsOf( *this, str ) }; events != nullptr )
+    {
+        events->emplace_back( attribute.word, nullptr );
+    }
+    else if (str == "velocity")
+    {
+        fVelocity = attribute.number; //*0.28; McZapkie-010602
+        if (SwitchExtension && std::abs(fVelocity) >= 1.0) // jeśli tor ruchomy, żeby zero nie ograniczało dożywotnio
+            // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
+            SwitchExtension->fVelocity = static_cast<float>(fVelocity);
+    }
+    else if (str == "velocitystraight")
+    {
+        loadStraightVelocity( attribute );
+    }
+    else if (str == "isolated")
+    { // obwód izolowany, do którego tor należy
+        Isolated.push_back(TIsolated::Find(attribute.word));
+    }
+    else if (str == "angle1" || str == "angle2" || str == "fouling1" || str == "fouling2")
+    { // kąt ścięcia końca, wskazanie modelu ukresu w kierunku 1 albo 2
+        // NOTE: not used/implemented
+    }
+    else if (str == "overhead")
+    { // informacja o stanie sieci: 0-jazda bezprądowa, >0-z opuszczonym i ograniczeniem prędkości
+        fOverhead = attribute.single;
+        if (fOverhead > 0.0)
+            iAction |= 0x40; // flaga opuszczenia pantografu (tor uwzględniany w skanowaniu jako
+        // ograniczenie dla pantografujących)
+    }
+    else if( str == "vradius" ) {
+        // y-axis track radius
+        // NOTE: not used/implemented
+        fVerticalRadius = attribute.single;
+    }
+    else if( str == "friction" ) {
+        // memory cell holding friction value modifiers
+        m_friction.first = attribute.word;
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+// the attributes of a switch alone, passed over on another track
+bool TTrack::loadSwitchAttribute( track_reading::Attribute const &attribute ) {
+
+    auto const &str { attribute.keyword };
+    if( str == "trackbed" ) {
+        // switch trackbed texture
+        if( eType == tt_Switch ) {
+            SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( attribute.word );
+        }
+    }
+    else if( str == "frogs" ) {
+        // frog and check rails made from the rails of the switch
+        if( eType == tt_Switch ) {
+            SwitchExtension->m_frogs = true;
+        }
+    }
+    else if( str == "movablenose" ) {
+        // the frog of the switch with a movable nose
+        if( eType == tt_Switch ) {
+            SwitchExtension->m_movablenose = true;
+        }
+    }
+    else if( str == "blades" ) {
+        // blades <heel> <throw>: where the moving blades of the switch end and how far their tips move over, 0: from the shape of the switch
+        if( eType == tt_Switch ) {
+            SwitchExtension->m_bladeheel = std::max( 0.0, attribute.number );
+            SwitchExtension->m_bladethrow = std::max( 0.0, attribute.number2 );
+        }
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+// the attributes of the rails and their state
+bool TTrack::loadRailAttribute( track_reading::Attribute const &attribute ) {
+
+    auto const &str { attribute.keyword };
+    if( str == "railprofile" ) {
+        // rail profile
+        if( iCategoryFlag == 1 ) {
+            m_profile1 = fetch_track_rail_profile( attribute.word );
+        }
+    }
+    else if( str == "uneven" ) {
+        // uneven <mm>[;<mm>...]: see TrackUneven.h. The semicolons stay in the token
+        if( ( eType == tt_Normal || eType == tt_Switch ) && iCategoryFlag == 1 ) {
+            m_uneven = track_uneven::read_attribute( attribute.word, eType == tt_Switch );
+        }
+    }
+    else if( str == "buckle" ) {
+        // buckle <mm>;<m>;<m>[;<side>]: the track buckled by the heat, see TrackBuckle.h
+        if( eType == tt_Normal && iCategoryFlag == 1 ) {
+            m_buckledeclared = track_buckle::read_buckle( attribute.word );
+        }
+    }
+    else if( str == "cwr" ) {
+        // cwr <C>;<grade>[;<worked>]: the welded rail, for the buckling by the temperature
+        if( eType == tt_Normal && iCategoryFlag == 1 ) {
+            m_cwr = track_buckle::read_cwr( attribute.word );
+        }
+    }
+    else if( str == "bufferstop1" || str == "bufferstop2" ) {
+        // bufferstop<n> <kind>[;<a>[;<b>[;<setback>]]]: a buffer stop at the end n of the track, see physics/bufferstop.h.
+        // checked once the tracks are joined (path_table::InitBufferStops()); the semicolons stay in the token
+        m_bufferstopattributes[ str.back() - '1' ] = attribute.word;
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+// the attributes of the timbers, the sleepers and the blends, and the parts of the paths
+bool TTrack::loadMakeupAttribute( track_reading::Attribute const &attribute, glm::dvec3 const &origin ) {
+
+    auto const &str { attribute.keyword };
+    if( str == "timbermodel" ) {
+        // timbermodel <model> <skin>: the model of the timbers under the switch or the crossing the track is part of, put together
+        // from its submodels begin, main and end, or drawn whole; skin none: the textures of the model
+        auto modelpath { attribute.word };
+        replace_slashes( modelpath );
+        m_timber_model_name = modelpath;
+        m_timber_skin_name = ( attribute.skin == "none" ? std::string{} : attribute.skin );
+    }
+    else if( str == "blendrails" || str == "blendballast" || str == "blend" ) {
+        loadBlend( attribute );
+    }
+    else if( str == "sleepermodel" ) {
+        loadSleeperModel( attribute );
+    }
+    else if( str == "pieces1" || str == "pieces2" ) {
+        loadPieces( attribute, origin );
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+void TTrack::loadBlend( track_reading::Attribute const &attribute ) {
+
+    auto const &str { attribute.keyword };
+    // blendrails/blendballast <end> <length>: how far from the end 1 (p1), 2 (p2) or 3 (p4 of a switch) the rails or the ballast
+    // blend into those of the track joined there, where their textures differ; 0: not at all. blend: both of them
+    auto const end { attribute.whole };
+    auto const length { static_cast<float>( std::max( 0.0, attribute.number2 ) ) };
+    if( end >= 1 && end <= static_cast<int>( m_blend[ 0 ].size() ) ) {
+        if( str != "blendballast" ) {
+            m_blend[ static_cast<int>( track_blend::kind::rails ) ][ end - 1 ] = length;
+        }
+        if( str != "blendrails" ) {
+            m_blend[ static_cast<int>( track_blend::kind::ballast ) ][ end - 1 ] = length;
+        }
+    }
+    else {
+        ErrorLog(std::format("Bad track: {} at end {} of track \"{}\" which has no such end", str, end, m_name));
+    }
+}
+
+void TTrack::loadSleeperModel( track_reading::Attribute const &attribute ) {
+
+    // sleepermodel <frequency> <model> <skin> <offsetX> <offsetY> <offsetZ> <ballastZ>
+    // - frequency: meters between consecutive sleeper instances (must be > 0)
+    // - model:     path to the .e3d sleeper model
+    // - skin:      replacable skin path, or "none" for the model's defaults
+    // - offset:    local-space offset applied per-instance (x=left/right, y=forward/back, z=up/down)
+    // - ballastZ:  vertical shift applied to the auto-generated trackbed (ballast). negative pushes ballast down.
+    auto const frequency { attribute.sleeper[ 0 ] };
+    auto modelpath { attribute.word };
+
+    if( frequency <= 0.01f ) {
+        ErrorLog( std::format( R"(Bad track: invalid sleepermodel frequency ({:f}) for track "{}")", frequency, m_name ) );
+    }
+    else {
+        replace_slashes( modelpath );
+        m_sleeper_enabled = true;
+        m_sleeper_frequency = frequency;
+        m_sleeper_model_name = modelpath;
+        m_sleeper_skin_name = attribute.skin;
+        m_sleeper_offset = glm::vec3( attribute.sleeper[ 1 ], attribute.sleeper[ 2 ], attribute.sleeper[ 3 ] );
+        m_sleeper_ballast_z = attribute.sleeper[ 4 ];
+        // model and skin are resolved (and instance transforms baked) in build_sleeper_transforms,
+        // called after segment initialisation so the path geometry is final.
+    }
+}
+
+void TTrack::loadPieces( track_reading::Attribute const &attribute, glm::dvec3 const &origin ) {
+
+    auto const &str { attribute.keyword };
+    // consecutive parts of a path, kept after the path itself for versions which know only the path
+    auto const index { static_cast<std::size_t>( str.back() - '1' ) };
+    std::vector<segment_data> pieces;
+    for( auto const &piece : attribute.pieces ) {
+        pieces.emplace_back();
+        pieces.back().place( piece, origin );
+    }
+    if( index < m_paths.size() ) {
+        m_paths[ index ].pieces = std::move( pieces );
+    }
+    else {
+        ErrorLog( "Bad track: \"" + str + "\" defined for track \"" + m_name + "\" which has no such path" );
+    }
+}
+
+void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
+{ // pobranie obiektu trajektorii ruchu
+    // the words of the statement, read as the check of the records of the world source reads them (world/TrackReading.h), then the
+    // track made of them
+    track_reading::Statement statement;
+    static_cast<void>( track_reading::Read( *parser, statement ) );
+
+    loadKind( statement );
     if (Global.iWriteLogEnabled & 4)
-        WriteLog(str);
+        WriteLog(statement.kind);
     fTrackWidth = statement.width;
     fFriction = statement.friction;
     fSoundDistance = statement.soundDistance;
@@ -553,44 +861,11 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     iDamageFlag = statement.damage;
     if (iDamageFlag & 128)
         iAction |= 0x80; // flaga wykolejania z powodu uszkodzenia
-    str = statement.environment; // environment
-    if (str == "flat")
-        eEnvironment = e_flat;
-    else if (str == "mountains" || str == "mountain")
-        eEnvironment = e_mountains;
-    else if (str == "canyon")
-        eEnvironment = e_canyon;
-    else if (str == "tunnel")
-        eEnvironment = e_tunnel;
-    else if (str == "bridge")
-        eEnvironment = e_bridge;
-    else if (str == "bank")
-        eEnvironment = e_bank;
-    else
-    {
-        eEnvironment = e_unknown;
-        Error( "Unknown track environment: \"" + str + "\"" );
-    }
+    eEnvironment = environmentOf( statement.environment ); // environment
     m_visible = statement.visible; // visible
     if (m_visible)
     {
-        str = statement.material1; // railtex
-        replace_slashes(str);
-        m_material1 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
-        unloadedMaterials[0] = (m_material1 == null_handle && str != "none") ? str : std::string{};
-        fTexLength = statement.textureLength; // tex tile length
-        if (fTexLength < 0.01)
-            fTexLength = 4; // Ra: zabezpiecznie przed zawieszeniem
-        str = statement.material2; // sub || railtex
-        replace_slashes(str);
-        m_material2 = str == "none" ? null_handle : GfxRenderer->Fetch_Material(str);
-        unloadedMaterials[1] = (m_material2 == null_handle && str != "none") ? str : std::string{};
-        fTexHeight1 = statement.textureHeight;
-        fTexWidth = statement.textureWidth;
-        fTexSlope = statement.textureSlope;
-
-        if (iCategoryFlag & 4)
-            fTexHeight1 = -fTexHeight1; // rzeki mają wysokość odwrotnie niż drogi
+        loadMaterials( statement );
     }
     else if (Global.iWriteLogEnabled & 4)
         WriteLog("unvis");
@@ -604,193 +879,12 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
     // optional attributes
     for( auto const &attribute : statement.attributes )
     {
-        str = attribute.keyword;
-        if (str == "event0")
-        {
-            m_events0.emplace_back( attribute.word, nullptr );
+        if( false == ( loadRunningAttribute( attribute )
+                    || loadSwitchAttribute( attribute )
+                    || loadRailAttribute( attribute )
+                    || loadMakeupAttribute( attribute, pOrigin ) ) ) {
+            ErrorLog("Bad track: unknown property: \"" + attribute.keyword + "\" defined for track \"" + m_name + "\"");
         }
-        else if (str == "event1")
-        {
-            m_events1.emplace_back( attribute.word, nullptr );
-        }
-        else if (str == "event2")
-        {
-            m_events2.emplace_back( attribute.word, nullptr );
-        }
-        else if (str == "eventall0")
-        {
-            m_events0all.emplace_back( attribute.word, nullptr );
-        }
-        else if (str == "eventall1")
-        {
-            m_events1all.emplace_back( attribute.word, nullptr );
-        }
-        else if (str == "eventall2")
-        {
-            m_events2all.emplace_back( attribute.word, nullptr );
-        }
-        else if (str == "velocity")
-        {
-            fVelocity = attribute.number; //*0.28; McZapkie-010602
-            if (SwitchExtension && std::abs(fVelocity) >= 1.0) // jeśli tor ruchomy, żeby zero nie ograniczało dożywotnio
-                // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
-                SwitchExtension->fVelocity = static_cast<float>(fVelocity);
-        }
-        else if (str == "velocitystraight")
-        { // the limit of the main path of a switch, world/switchspeed.h
-            auto const velocity { attribute.single };
-            if( SwitchExtension && eType == tt_Switch ) {
-                SwitchExtension->straightVelocity = velocity >= 1.f ? velocity : -1.f;
-            }
-            else {
-                ErrorLog( std::format( R"(Bad track: "{}" defined for track "{}" which isn't a switch)", str, m_name ) );
-            }
-        }
-        else if (str == "isolated")
-        { // obwód izolowany, do którego tor należy
-            Isolated.push_back(TIsolated::Find(attribute.word));
-        }
-        else if (str == "angle1" || str == "angle2" || str == "fouling1" || str == "fouling2")
-        { // kąt ścięcia końca, wskazanie modelu ukresu w kierunku 1 albo 2
-            // NOTE: not used/implemented
-        }
-        else if (str == "overhead")
-        { // informacja o stanie sieci: 0-jazda bezprądowa, >0-z opuszczonym i ograniczeniem prędkości
-            fOverhead = attribute.single;
-            if (fOverhead > 0.0)
-                iAction |= 0x40; // flaga opuszczenia pantografu (tor uwzględniany w skanowaniu jako
-            // ograniczenie dla pantografujących)
-        }
-        else if( str == "vradius" ) {
-            // y-axis track radius
-            // NOTE: not used/implemented
-            fVerticalRadius = attribute.single;
-        }
-        else if( str == "trackbed" ) {
-            // switch trackbed texture
-            if( eType == tt_Switch ) {
-                SwitchExtension->m_material3 = GfxRenderer->Fetch_Material( attribute.word );
-            }
-        }
-        else if( str == "railprofile" ) {
-            // rail profile
-            if( iCategoryFlag == 1 ) {
-                m_profile1 = fetch_track_rail_profile( attribute.word );
-            }
-        }
-        else if( str == "frogs" ) {
-            // frog and check rails made from the rails of the switch
-            if( eType == tt_Switch ) {
-                SwitchExtension->m_frogs = true;
-            }
-        }
-        else if( str == "movablenose" ) {
-            // the frog of the switch with a movable nose
-            if( eType == tt_Switch ) {
-                SwitchExtension->m_movablenose = true;
-            }
-        }
-        else if( str == "blades" ) {
-            // blades <heel> <throw>: where the moving blades of the switch end and how far their tips move over, 0: from the shape of the switch
-            if( eType == tt_Switch ) {
-                SwitchExtension->m_bladeheel = std::max( 0.0, attribute.number );
-                SwitchExtension->m_bladethrow = std::max( 0.0, attribute.number2 );
-            }
-        }
-        else if( str == "timbermodel" ) {
-            // timbermodel <model> <skin>: the model of the timbers under the switch or the crossing the track is part of, put together
-            // from its submodels begin, main and end, or drawn whole; skin none: the textures of the model
-            auto modelpath { attribute.word };
-            replace_slashes( modelpath );
-            m_timber_model_name = modelpath;
-            m_timber_skin_name = ( attribute.skin == "none" ? std::string{} : attribute.skin );
-        }
-        else if( str == "blendrails" || str == "blendballast" || str == "blend" ) {
-            // blendrails/blendballast <end> <length>: how far from the end 1 (p1), 2 (p2) or 3 (p4 of a switch) the rails or the ballast
-            // blend into those of the track joined there, where their textures differ; 0: not at all. blend: both of them
-            auto const end { attribute.whole };
-            auto const length { static_cast<float>( std::max( 0.0, attribute.number2 ) ) };
-            if( end >= 1 && end <= static_cast<int>( m_blend[ 0 ].size() ) ) {
-                if( str != "blendballast" ) {
-                    m_blend[ static_cast<int>( track_blend::kind::rails ) ][ end - 1 ] = length;
-                }
-                if( str != "blendrails" ) {
-                    m_blend[ static_cast<int>( track_blend::kind::ballast ) ][ end - 1 ] = length;
-                }
-            }
-            else {
-                ErrorLog(std::format("Bad track: {} at end {} of track \"{}\" which has no such end", str, end, m_name));
-            }
-        }
-        else if( str == "uneven" ) {
-            // uneven <mm>[;<mm>...]: see TrackUneven.h. The semicolons stay in the token
-            if( ( eType == tt_Normal || eType == tt_Switch ) && iCategoryFlag == 1 ) {
-                m_uneven = track_uneven::read_attribute( attribute.word, eType == tt_Switch );
-            }
-        }
-        else if( str == "buckle" ) {
-            // buckle <mm>;<m>;<m>[;<side>]: the track buckled by the heat, see TrackBuckle.h
-            if( eType == tt_Normal && iCategoryFlag == 1 ) {
-                m_buckledeclared = track_buckle::read_buckle( attribute.word );
-            }
-        }
-        else if( str == "cwr" ) {
-            // cwr <C>;<grade>[;<worked>]: the welded rail, for the buckling by the temperature
-            if( eType == tt_Normal && iCategoryFlag == 1 ) {
-                m_cwr = track_buckle::read_cwr( attribute.word );
-            }
-        }
-        else if( str == "bufferstop1" || str == "bufferstop2" ) {
-            // bufferstop<n> <kind>[;<a>[;<b>[;<setback>]]]: a buffer stop at the end n of the track, see physics/bufferstop.h.
-            // checked once the tracks are joined (path_table::InitBufferStops()); the semicolons stay in the token
-            m_bufferstopattributes[ str.back() - '1' ] = attribute.word;
-        }
-        else if( str == "friction" ) {
-            // memory cell holding friction value modifiers
-            m_friction.first = attribute.word;
-        }
-        else if( str == "sleepermodel" ) {
-            // sleepermodel <frequency> <model> <skin> <offsetX> <offsetY> <offsetZ> <ballastZ>
-            // - frequency: meters between consecutive sleeper instances (must be > 0)
-            // - model:     path to the .e3d sleeper model
-            // - skin:      replacable skin path, or "none" for the model's defaults
-            // - offset:    local-space offset applied per-instance (x=left/right, y=forward/back, z=up/down)
-            // - ballastZ:  vertical shift applied to the auto-generated trackbed (ballast). negative pushes ballast down.
-            auto const frequency { attribute.sleeper[ 0 ] };
-            auto modelpath { attribute.word };
-
-            if( frequency <= 0.01f ) {
-                ErrorLog( std::format( R"(Bad track: invalid sleepermodel frequency ({:f}) for track "{}")", frequency, m_name ) );
-            }
-            else {
-                replace_slashes( modelpath );
-                m_sleeper_enabled = true;
-                m_sleeper_frequency = frequency;
-                m_sleeper_model_name = modelpath;
-                m_sleeper_skin_name = attribute.skin;
-                m_sleeper_offset = glm::vec3( attribute.sleeper[ 1 ], attribute.sleeper[ 2 ], attribute.sleeper[ 3 ] );
-                m_sleeper_ballast_z = attribute.sleeper[ 4 ];
-                // model and skin are resolved (and instance transforms baked) in build_sleeper_transforms,
-                // called after segment initialisation so the path geometry is final.
-            }
-        }
-        else if( str == "pieces1" || str == "pieces2" ) {
-            // consecutive parts of a path, kept after the path itself for versions which know only the path
-            auto const index { static_cast<std::size_t>( str.back() - '1' ) };
-            std::vector<segment_data> pieces;
-            for( auto const &piece : attribute.pieces ) {
-                pieces.emplace_back();
-                pieces.back().place( piece, pOrigin );
-            }
-            if( index < m_paths.size() ) {
-                m_paths[ index ].pieces = std::move( pieces );
-            }
-            else {
-                ErrorLog( "Bad track: \"" + str + "\" defined for track \"" + m_name + "\" which has no such path" );
-            }
-        }
-        else
-            ErrorLog("Bad track: unknown property: \"" + str + "\" defined for track \"" + m_name + "\"");
     }
 
     // a switch made sets itself straight with Switch(0), which overwrites fVelocity from SwitchExtension->fVelocity; the velocity read
@@ -812,7 +906,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         fVelocity = velocity;
     }
     // alternatywny zapis nazwy odcinka izolowanego - po znaku "@" w nazwie toru
-    if ((i = m_name.find("@")) != std::string::npos && i < m_name.length())
+    if( auto const i { m_name.find("@") }; i != std::string::npos && i < m_name.length() )
     {
         Isolated.push_back(TIsolated::Find(m_name.substr(i + 1, m_name.length())));
         m_name = m_name.substr(0, i - 1); // usunięcie z nazwy
