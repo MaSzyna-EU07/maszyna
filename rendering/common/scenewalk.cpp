@@ -55,16 +55,6 @@ namespace gfx
 namespace
 {
 
-// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
-material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
-{
-	if (Material >= 0)
-	{
-		return Material;
-	}
-	return (Skins != nullptr ? Skins[-Material] : null_handle);
-}
-
 // the environment of a track the drawing takes into its light: the flag of the track (a tunnel, a canyon) only with
 // Global.gfx_tunnelflags. otherwise the light is the one of the geometry around it (gfx::sky_occlusion)
 TEnvironmentType track_environment(TTrack const *Track)

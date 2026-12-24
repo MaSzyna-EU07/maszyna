@@ -69,6 +69,16 @@ struct lod_fade_walk
 // none where the model doesn't crossfade (Fades)
 lod_fade_walk Band_Lod_Fade(std::size_t Band, std::span<float const> Bounds, bool Fades);
 
+// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
+inline material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
+{
+	if (Material >= 0)
+	{
+		return Material;
+	}
+	return (Skins != nullptr ? Skins[-Material] : null_handle);
+}
+
 class scene_walk
 {
   public:

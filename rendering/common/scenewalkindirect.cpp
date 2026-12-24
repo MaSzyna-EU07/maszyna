@@ -30,16 +30,6 @@ namespace gfx
 namespace
 {
 
-// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
-material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
-{
-	if (Material >= 0)
-	{
-		return Material;
-	}
-	return (Skins != nullptr ? Skins[-Material] : null_handle);
-}
-
 // the group of the sleepers of a track in the gpu culling: their model, and the skin in the slot Render_Sleepers() sets it in
 scene::basic_cell::instance_bucket_key sleeper_key(TTrack const &Track)
 {

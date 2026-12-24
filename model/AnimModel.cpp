@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/stringhash.h"
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
@@ -268,16 +269,6 @@ void TAnimContainer::EventAssign(basic_event *ev)
 //------------------------------------------------------------------------------
 //------------------------------------------------------------------------------
 
-namespace {
-
-// transparent hasher, so the skins can be looked up with any string type without a temporary std::string
-struct SkinKeyHash {
-    using is_transparent = void;
-    std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-};
-
-} // namespace
-
 TAnimModel::TAnimModel( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {
 
     m_lightcolors.fill( glm::vec3{ -1.f } );
@@ -295,7 +286,7 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
         // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
         // scenario, so that search is cheap and no negative cache is needed on top of it
-        static std::unordered_map<std::string, material_data, SkinKeyHash, std::equal_to<>> skins;
+        static std::unordered_map<std::string, material_data, string_hash, std::equal_to<>> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
         if( lookup != skins.end() ) {
