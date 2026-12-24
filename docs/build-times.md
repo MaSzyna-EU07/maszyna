@@ -94,9 +94,9 @@ reaches only the targets made after it. The generated projects show it: `MultiPr
 the package tool, and missing in `eu07.vcxproj` and `eu07_core.vcxproj`. `tools/agent/build.py` counts on it being there, so its
 `CL_MPCount` has no effect on these two.
 
-- **Change:** move the block up, before the first target.
-- **Mind the load:** `/MP` without a number takes all the cores. Whoever limits it with `CL=-MP4` should pass `-p:CL_MPCount=4` too,
-  as the option of the project may win over the variable.
+- **Change:** the two targets get the option where the block stands, for C and C++ only, as `rc.exe` refuses `/MP`.
+- **Mind the load:** `/MP` without a number takes all the cores. `CL=-MP4` and `-p:CL_MPCount=4` both keep it at four compilers,
+  either one alone (measured on a small project).
 - **Check:** both projects have `MultiProcessorCompilation`, and with `CL_MPCount=4` no more than four compilers run.
 
 ### Step 2: the tests on demand (a small PR)
