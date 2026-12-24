@@ -463,10 +463,12 @@ void state_manager::process_commands() {
 			if (!targetvehicle)
 				continue;
 
-            if( auto *senderlocaltrain { simulation::Trains.find_id( static_cast<std::uint16_t>( commanddata.param2 ) ) }; senderlocaltrain != nullptr ) {
+            auto *senderlocaltrain { simulation::Trains.find_id( static_cast<std::uint16_t>( commanddata.param2 ) ) };
+            if( senderlocaltrain  ) {
                 auto *currentvehicle { senderlocaltrain->Dynamic() };
+                auto const samevehicle { currentvehicle == targetvehicle };
 
-                if( currentvehicle == targetvehicle ) {
+                if( samevehicle ) {
                     // we already control desired vehicle so don't overcomplicate things
                     continue;
                 }

@@ -2284,7 +2284,12 @@ texture_bank::find_on_disk( std::string const &Texturename ) {
         Texturename,
         paths::textures + Texturename };
 
-    if( auto lookup { FileExists( filenames, { Global.szDefaultExt } ) }; false == lookup.first.empty() ) {
+    auto lookup =
+        FileExists(
+            filenames,
+            { Global.szDefaultExt } );
+
+    if( false == lookup.first.empty() ) {
         return lookup;
     }
 
