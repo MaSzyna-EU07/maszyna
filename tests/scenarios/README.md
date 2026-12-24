@@ -570,6 +570,8 @@ by #409). They stop after 145 m and 141 m.
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
 cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
+`sm03_coal_td_shunt_slow_red_signal` has five loaded coal wagons behind the SM03, a train the AI brakes with the train
+brake: it has to stop once, without the longer range, which made it stop after 72 m and creep on.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the

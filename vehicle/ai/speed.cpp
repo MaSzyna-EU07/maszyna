@@ -565,6 +565,8 @@ TController::final_approach_range( double const Vel ) const {
     if( ( false == is_train() )
      || ( false == OrderCurrentGet().HasAny( DriverOrder::shunt ) )
      || ( false == occupied->brakes.independentValve->Time )
+     // braked with the train brake it has no use of the longer range: it stops short of the signal and creeps on to it
+     || ( ( BrakeSystem != TBrakeSystem::Individual ) && ( false == brakesAsLightEngine() ) )
      || ( Obstacle.distance < 50 ) ) { // approaching another vehicle it coasts, see below
         return fMaxProximityDist;
     }
