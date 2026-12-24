@@ -146,13 +146,13 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
 	return true;
 }
 
-bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
+bool TTrack::RemoveDynamicObject(TDynamicObject const *Dynamic)
 {
 	test::note(std::format("{} taken off {}", called(Dynamic), name()));
 	return std::erase(Dynamics, Dynamic) > 0;
 }
 
-bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
+bool TTrack::CheckDynamicObject(TDynamicObject const *Dynamic) const
 {
 	return std::ranges::find(Dynamics, Dynamic) != Dynamics.end();
 }

@@ -5,6 +5,7 @@
 #include "vehicle/Driver.h"
 #include "widgets/vehicleparams.h"
 #include <format>
+#include <memory>
 
 ui::vehiclelist_panel::vehiclelist_panel(ui_layer &parent)
     : ui_panel(STR_C("Vehicle list"), false), m_parent(parent)
@@ -19,8 +20,7 @@ void ui::vehiclelist_panel::render_contents()
             if (!vehicle->Mechanik || vehicle->name() != ToLower(Global.local_start_vehicle))
                 continue;
 
-            ui_panel *panel = new vehicleparams_panel(vehicle->name());
-            m_parent.add_owned_panel(panel);
+            m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()).release());
         }
 
         m_first_show = false;
@@ -43,8 +43,7 @@ void ui::vehiclelist_panel::render_contents()
 
 		ImGui::PushID(vehicle);
 		if (ImGui::Button(label.c_str())) {
-			ui_panel *panel = new vehicleparams_panel(vehicle->name());
-			m_parent.add_owned_panel(panel);
+			m_parent.add_owned_panel(std::make_unique<vehicleparams_panel>(vehicle->name()).release());
 		}
 		ImGui::PopID();
 	}

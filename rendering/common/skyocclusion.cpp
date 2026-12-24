@@ -13,6 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <bit>
+#include <format>
+
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
@@ -108,15 +111,13 @@ double wrap(double const Value, double const Size)
 
 std::uint64_t hash_mix(std::uint64_t Hash, std::uint64_t const Value)
 {
-	Hash ^= Value + 0x9e3779b97f4a7c15ull + (Hash << 6) + (Hash >> 2);
+	Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
 	return Hash;
 }
 
 std::uint64_t hash_mix_double(std::uint64_t Hash, double const Value)
 {
-	std::uint64_t bits;
-	std::memcpy(&bits, &Value, sizeof(bits));
-	return hash_mix(Hash, bits);
+	return hash_mix(Hash, std::bit_cast<std::uint64_t>(Value));
 }
 
 // the share of the sky of an elevation band, from the tangents of its ends: the share of the solid angle of the hemisphere, not
@@ -447,9 +448,9 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 	std::vector<TTrack const *> paths;
 	auto const &found{Region->sections(FromMap(center), static_cast<float>(Tilesize * 0.75 + Reach))};
 	std::vector<scene::basic_section *> const sections{found.begin(), found.end()};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
-		for (auto &cell : section->m_cells)
+		for (auto const &cell : section->m_cells)
 		{
 			auto const &area{cell.area()};
 			auto const centre{ToMap(area.center)};
@@ -653,7 +654,7 @@ void sky_occlusion::start(int const Level)
 	m_checkslot = 0;
 	m_thread = std::jthread{[this]() { work(); }};
 	g_current = this;
-	WriteLog("sky occlusion: " + std::to_string(side) + "x" + std::to_string(side) + " texels of " + to_string(m_layout.texel(), 2) + " m, tiles of " + to_string(m_layout.tile, 0) + " m");
+	WriteLog(std::format("sky occlusion: {}x{} texels of {} m, tiles of {} m", side, side, to_string(m_layout.texel(), 2), to_string(m_layout.tile, 0)));
 }
 
 void sky_occlusion::stop()
@@ -964,12 +965,12 @@ void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raste
 	// all of them at once, or the one of the frame whole: the editor moves and removes what the gathers read
 	m_cursor.active = false;
 	auto const budget{bulk ? count : 1};
-	for (auto const &entry : wanted)
+	for (auto const &[distance, slotindex] : wanted)
 	{
 		if ((static_cast<int>(Jobs.size()) >= budget) || ((false == bulk) && (queued + static_cast<int>(Jobs.size()) >= 8)))
 			break;
 		auto const gatherstart{std::chrono::steady_clock::now()};
-		begin_gather(Region, entry.second);
+		begin_gather(Region, slotindex);
 		step_gather(std::chrono::steady_clock::time_point::max());
 		m_cursor.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gatherstart).count();
 		end_gather(Region, Jobs);
@@ -1176,7 +1177,7 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 				continue;
 			}
 			hash = hash_mix(hash, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(instance)) ^ static_cast<std::uint64_t>(instance->visible() ? 1 : 0));
-			auto const location{instance->location()};
+			auto const &location{instance->location()};
 			hash = hash_mix_double(hash, location.x);
 			hash = hash_mix_double(hash, location.y);
 			hash = hash_mix_double(hash, location.z);
@@ -1297,9 +1298,9 @@ void sky_occlusion::gather_triangle(gather_bounds const &Bounds, glm::dvec3 cons
 		down = (faceNormal.y < 0.f);
 	else
 		down = (geometric.y < 0.f);
-	Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
-	                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
-	                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
+	Triangles.emplace_back(glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
+	                       glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
+	                       glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down);
 }
 
 bool sky_occlusion::gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const
@@ -1524,9 +1525,9 @@ void sky_occlusion::gather_part(TSubModel const &Part, glm::dmat4 const &Transfo
 		glm::vec3 const faceNormal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 		auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
 		auto const down{std::abs(faceNormal.y) > 0.1f ? (faceNormal.y < 0.f) : (geometric.y < 0.f)};
-		Triangles.push_back(triangle{glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
-		                             glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down});
+		Triangles.emplace_back(glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
+		                       glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down);
 	}
 }
 
@@ -1923,10 +1924,9 @@ std::string sky_occlusion::info() const
 		workertime = m_workertime;
 		done = m_workertiles_done;
 	}
-	return "sky occlusion: " + std::to_string(m_side) + "x" + std::to_string(m_side) + " of " + to_string(m_layout.texel(), 2) + " m, tiles " + std::to_string(ready) + "/" +
-	       std::to_string(m_slots.size()) + " ready, " + std::to_string(m_pending) + " queued; gathered " + std::to_string(m_gathered) + " (" + std::to_string(m_regathered) + " again, last " +
-	       std::to_string(m_triangles) + " triangles), " + to_string(m_gathertime / std::max<std::uint32_t>(m_gathered, 1), 2) + " ms each on the main thread; " + std::to_string(done) +
-	       " worked out in the background, " + to_string(workertime / std::max<std::uint32_t>(done, 1), 1) + " ms each; " + std::to_string(m_uploaded) + " uploads";
+	return std::format("sky occlusion: {}x{} of {} m, tiles {}/{} ready, {} queued; gathered {} ({} again, last {} triangles), {} ms each on the main thread; {} worked out in the background, {} ms each; {} uploads",
+	                   m_side, m_side, to_string(m_layout.texel(), 2), ready, m_slots.size(), m_pending, m_gathered, m_regathered, m_triangles, to_string(m_gathertime / std::max<std::uint32_t>(m_gathered, 1), 2), done,
+	                   to_string(workertime / std::max<std::uint32_t>(done, 1), 1), m_uploaded);
 }
 
 void sky_occlusion::draw_debug_ui()

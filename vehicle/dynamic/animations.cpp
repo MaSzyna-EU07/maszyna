@@ -401,7 +401,7 @@ void fold_wing( TSubModel *Wing, door_wings::fold_angles const &Angles ) {
 } // namespace
 
 // animacja drzwi - przesuw
-void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorTranslate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -414,7 +414,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorRotate(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -427,7 +427,7 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorFold(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -438,7 +438,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
 };
 
 // animacja drzwi - odskokprzesuw
-void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
+void TDynamicObject::UpdateDoorPlug(TAnim const *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -451,7 +451,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
 }
 
 // a wing animated in its own way (animdoor: of the .mmd): as far along its own range as the door of its side is
-void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const {
+void TDynamicObject::UpdateDoorWing( TAnim const *pAnim, door_wings::wing_spec const &Spec ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -587,7 +587,7 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) const {
 }
 
 // wipers
-void TDynamicObject::UpdateWiper(TAnim* pAnim) const
+void TDynamicObject::UpdateWiper(TAnim const *pAnim) const
 {
 	if (!pAnim || !pAnim->smElement)
 		return;

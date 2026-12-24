@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/enginelessbraking.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -473,6 +474,24 @@ TController::uphill_brake_committed( double const Velocity ) const {
      && ( Velocity / 3.6 / -fAccGravity < vehicle_ai::brake_response_horizon( occupied, BrakeSystem, -1.0, fBrake_a0[ 0 ] ) ) );
 }
 
+namespace {
+
+// whether the driver of a train Withoutengine keeps its brake on rather than letting it off (engineless_braking::KeepsBrake())
+bool keepsBrake(
+    bool const Withoutengine, physics::Vehicle const &Occupied, physics::Vehicle const &Controlled,
+    bool const Electropneumatic, double const Nextvelocity, double const Distance ) {
+
+    return Withoutengine
+        && engineless_braking::KeepsBrake( {
+            .main_reservoir = std::max( Occupied.air.MainReservoirPressure(), Controlled.air.MainReservoirPressure() ),
+            .electro_pneumatic = Electropneumatic,
+            .slow_brake = Occupied.brakes.delaySetting <= bdelay_G,
+            .stop_ahead = Nextvelocity == 0.0,
+            .distance = Distance } );
+}
+
+} // namespace
+
 // the braking force of a multiple unit braking with its electro-pneumatic brake
 void TController::controlBrakingForceMultipleUnit( double const velocity, double const accDesiredResultant ) {
     // właściwie, to warunek powinien być na działający EP
@@ -492,7 +511,9 @@ void TController::controlBrakingForceMultipleUnit( double const velocity, double
         cue_action( driver_hint::brakingforceincrease );
     }
     else if( OrderCurrentGet() != DriverOrder::disconnect ) { // przy odłączaniu nie zwalniamy tu hamulca
-        if( AbsAccS < accDesiredResultant - 0.05 ) {
+        if( ( AbsAccS < accDesiredResultant - 0.05 )
+         && ( false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
+                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) ) {
             // jeśli opóźnienie większe od wymaganego (z histerezą) luzowanie, gdy za dużo
             // TBD: check if the condition isn't redundant with the DecBrake() code
             if( BrakeCtrlPosition >= 0 && VelDesired > 0.0 ) {
@@ -537,6 +558,8 @@ void TController::controlBrakingForceIncrease( double const accDesiredResultant,
 
 // the train brake released, when the train slows down more than asked for
 void TController::controlBrakingForceDecrease( double const accDesiredResultant ) {
+    if( keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
+                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) { return; }
     if ( (accDesiredResultant < fAccGravity - 0.05
           || AccDesired >= EU07_AI_NOACCELERATION) // no braking asked for, yet the train is slowing down more than that
         && accDesiredResultant - fBrake_a1[0] * 0.51 - AbsAccS > 0.05 && OrderCurrentGet() != DriverOrder::disconnect && VelDesired > 0.0
@@ -620,7 +643,9 @@ void TController::control_braking_force() {
     // jeśli przyspieszamy, to nie hamujemy
     if( AccDesired > 0.0 && OrderCurrentGet() != DriverOrder::disconnect // przy odłączaniu nie zwalniamy tu hamulca
 	    && false == drivingFlags.press
-	    && false == slippingbackuphill ) {
+	    && false == slippingbackuphill
+	    && false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
+                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) {
 		cue_action(driver_hint::brakingforcesetzero);
 	}
 
@@ -711,7 +736,11 @@ void TController::control_releaser() {
      && ( occupied->Vel < EU07_AI_NOMOVEMENT )
      && ( ( occupied->brakes.pipeLock.unlockHandlePosition == -3 ) || ( BrakeCtrlPosition <= 0.0 ) );
     auto const wanted { brake_releaser::decide( state ) };
-    auto const actuate { wanted.actuate };
+    // the locomotive brake kept with the brake of the train
+    auto const actuate {
+        wanted.actuate
+     && ( false == keepsBrake( is_train() && ( false == iEngineActive ), *occupied, *mvControlling,
+                BrakeSystem == TBrakeSystem::ElectroPneumatic, VelNext, ActualProximityDist ) ) };
     auto isbrakehandleinrightposition { true };
 
     // some vehicles require brake handle to be moved to specific position to fill up the brake pipe
@@ -761,6 +790,7 @@ void TController::control_main_pipe() {
         if( auto const departblocked { is_departure_blocked( DepartBlockedFSDelay ) }; (drivingFlags.oerlikons || true == IsCargoTrain || departblocked) && BrakeCtrlPosition == gbh_RP && AbsAccS < 0.03 && AccDesired > -0.03 && VelDesired - occupied->Vel > 2.0 && fReady > 0.35 &&
 		    ( occupied->brakes.equivalentPipePressure < 4.5 || departblocked ) // don't charge with a risk of overcharging the main pipe
 		    && occupied->air.MainReservoirPressure() >= 7.5 // don't charge without sufficient pressure in the tank
+		    && iEngineActive // nor with no compressor to give the air back
 		    && BrakeChargingCooldown >= 0.0 // don't charge while cooldown is active
 		    && (ActualProximityDist > 100.0 // don't charge if we're about to be braking soon
 		        || min_speed(occupied->Vel, VelNext) >= occupied->Vel) ) {
@@ -772,7 +802,9 @@ void TController::control_main_pipe() {
 
         update_brake_charging();
 
-        if( ( occupied->air.MainReservoirPressure() < 5.0
+        // a train on the move keeps its brake with the tank low, too: let off here each time, it never got past the first step
+        if( ( ( occupied->air.MainReservoirPressure() < 5.0
+             && ( BrakeCtrlPosition < gbh_RP || occupied->Vel < EU07_AI_NOMOVEMENT ) )
            || ( BrakeCtrlPosition < gbh_RP
              && ( occupied->brakes.equivalentPipePressure > (fReady < 0.25 ? 5.1 : 5.2) || is_brake_charging_done() ) ) )
          // the light application a charging train stands on stays, as in DecBrake()

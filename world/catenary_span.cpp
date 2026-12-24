@@ -292,7 +292,8 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     Geometry.elements.swap( kept );
     Geometry.fittings.erase(std::ranges::remove_if(Geometry.fittings, [ & ]( catenary::span_fitting const &F ) {
             auto const d { plan_along( Traction, F.position ) };
-            return ( F.kind == catenary::fitting_kind::rope_clamp || F.kind == catenary::fitting_kind::wire_clamp || F.kind == catenary::fitting_kind::spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); }).begin(), Geometry.fittings.end());
+            using enum catenary::fitting_kind;
+            return ( F.kind == rope_clamp || F.kind == wire_clamp || F.kind == spacer ) && ( in_gap( span, 0, d ) || in_gap( span, 1, d ) ); }).begin(), Geometry.fittings.end());
 }
 
 // zbiera elementy przęsła: policzone, z linkami Y uzgodnionymi z sąsiadami także w planie; Gaps - z przerwami na izolator sekcyjny
@@ -306,7 +307,7 @@ build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const 
     std::array<catenary::y_plan, 2> plans;
     for( int end = 0; end < 2; ++end ) {
         if( false == y_at( Traction, end ) ) { continue; }
-        auto &neighbour { *Traction.hvNext[ end ] };
+        auto const &neighbour { *Traction.hvNext[ end ] };
         catenary::span_solution neighboursolution;
         if( false == solve_joined( neighbour, neighboursolution ) ) { continue; }
         plans[ end ] =
@@ -933,7 +934,7 @@ struct clamp_taking {
             return true;
         };
         std::vector<catenary::span_element> dressed;
-        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &eyebar, &rope, &tip, &bend ]( catenary::span_element const &Element ) {
+        std::erase_if( geometry.elements, [ this, &eye_at, &dressed, &tip, &bend ]( catenary::span_element const &Element ) {
             if( Element.kind != element_kind::hanger ) { return false; }
             glm::dvec3 alongfrom;
             glm::dvec3 alongto;

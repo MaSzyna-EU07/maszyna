@@ -191,11 +191,11 @@ bool TController::brakesAsLightEngine() const
 bool TController::IncBrake()
 { // zwiększenie hamowania
     auto OK { false };
-    auto const bs {
-        BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
-            TBrakeSystem::Pneumatic :
-            BrakeSystem };
-    switch( bs ) {
+    switch( auto const bs {
+                BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
+                    TBrakeSystem::Pneumatic :
+                    BrakeSystem };
+            bs ) {
         case TBrakeSystem::Individual: {
             if( occupied->brakes.config.localKind == TLocalBrake::ManualBrake ) {
                 OK = occupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
@@ -341,14 +341,14 @@ bool TController::IncBrakeEIM()
 bool TController::DecBrake() {
 
     auto OK { false };
-    auto const bs {
-        BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
-            TBrakeSystem::Pneumatic :
-            BrakeSystem };
-    switch( bs ) {
+    switch( auto const bs {
+                BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
+                    TBrakeSystem::Pneumatic :
+                    BrakeSystem };
+            bs ) {
         case TBrakeSystem::Individual: {
             auto const positionchange { 1 + std::floor( 0.5 + std::abs( AccDesired ) ) };
-            OK = occupied->brakes.config.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);
+            OK = occupied->brakes.config.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(static_cast<int>(positionchange)) : occupied->DecLocalBrakeLevel(static_cast<float>(positionchange));
             break;
         }
         case TBrakeSystem::Pneumatic: {
@@ -542,7 +542,8 @@ bool TController::IncSpeed()
 			// if it generates enough traction force
 			// to build up speed to 30/40 km/h for passenger/cargo train (10 km/h less if going uphill)
 			auto const sufficienttractionforce{std::abs(mvControlling->Ft()) * ControlledEnginesCount > (IsHeavyCargoTrain ? 75 : 50) * 1000.0};
-			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : IsCargoTrain ? 0.06 : 0.09)};
+			auto const lightertrainacceleration{IsCargoTrain ? 0.06 : 0.09};
+			auto const sufficientacceleration{AbsAccS >= (IsHeavyCargoTrain ? 0.03 : lightertrainacceleration)};
 			auto const seriesmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1};
 			auto const parallelmodefieldshunting{mvControlling->ScndCtrlPos() > 0 && mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1};
 			auto const minvoltage{(pantographUnit->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? pantographUnit->EnginePowerSource.CollectorParameters.MinV : 0.0)};
@@ -553,11 +554,10 @@ bool TController::IncSpeed()
 			                            occupied->Vel <= (IsCargoTrain ? 40 : 30) + (seriesmodefieldshunting ? 5 : 0) - (fAccGravity < -0.025 ? 10 : 0));
 			// when not in series mode use the first available parallel mode configuration until 50/60 km/h for passenger/cargo train
 			// (if there's only one parallel mode configuration it'll be used regardless of current speed)
+			auto const usefirstparallelmode{true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0)};
+			auto const isparallelmodereached{usefirstparallelmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1 : mvControlling->MainCtrlPos() == mvControlling->MainCtrlPosNo};
 			auto const usefieldshunting = mvControlling->lineContactors.IsClosed() && mvControlling->RList[mvControlling->MainCtrlPos()].R < 0.01 && false == mvControlling->IsScndCtrlLockedByMainCtrl() &&
-			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1 :
-			                               true == sufficientacceleration && true == sufficienttractionforce && occupied->Vel <= (IsCargoTrain ? 60 : 50) + (parallelmodefieldshunting ? 5 : 0) ?
-			                                               mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1 :
-			                                               mvControlling->MainCtrlPos() == mvControlling->MainCtrlPosNo);
+			                              (useseriesmode ? mvControlling->RList[mvControlling->MainCtrlPos()].Bn == 1 : isparallelmodereached);
 
 			// if needed enable high threshold for overload relay...
 			if (mvControlling->TrainType() != train_type::et42)
@@ -976,6 +976,9 @@ void TController::SpeedSet() {
                         case 5:
                             if( VelDesired >= 100 )
                                 mvControlling->IncMainCtrl( 1 ); // bocznik 3
+                            break;
+                        default:
+                            break;
                     }
                 }
                 if( mvControlling->MainCtrlPos() ) // jak załączył pozycję
@@ -1067,7 +1070,7 @@ void TController::SpeedCntrl(double DesiredSpeed)
 	}
 	else if (mvControlling->ScndCtrlPosNo() > 1 && !occupied->SpeedCtrlTypeTime())
 	{
-		int DesiredPos = static_cast<int>( 1 + mvControlling->ScndCtrlPosNo() * ((DesiredSpeed - 1.0) / mvControlling->Vmax()) );
+		auto DesiredPos = static_cast<int>( 1 + mvControlling->ScndCtrlPosNo() * ((DesiredSpeed - 1.0) / mvControlling->Vmax()) );
         while( mvControlling->ScndCtrlPos() > DesiredPos && true == mvControlling->DecScndCtrl(1) ) { // all work is done in the condition loop
         }
         while( mvControlling->ScndCtrlPos() < DesiredPos && true == mvControlling->IncScndCtrl(1) ) { // all work is done in the condition loop
@@ -1213,9 +1216,8 @@ void TController::SetTimeControllers()
 		if (BrakeCtrlPosition < 0.1) //jesli nie hamuje
 			occupied->BrakeLevelSet(mvControlling->UniCtrlList[mvControlling->MainCtrlPos()].mode); //zeby nie bruzdzilo machanie zespolonym
 	}
-	else
 	//5.2. Analog direct controller
-	if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->Vmax() > 30)
+	else if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->Vmax() > 30)
 	{
 		int MaxPos = mvControlling->MainCtrlPosNo;
 		int MinPos = MaxPos;
@@ -1223,7 +1225,7 @@ void TController::SetTimeControllers()
 		if (MaxPos > MinPos && mvControlling->MainCtrlPos() > 0 && AccDesired > 0)
 		{
 			double Factor = 5 * mvControlling->Vmax() / (mvControlling->Vmax() + mvControlling->Vel);
-			int DesiredPos = MinPos + (MaxPos - MinPos)*(VelDesired > mvControlling->Vel ? (VelDesired - mvControlling->Vel) / Factor : 0);
+			auto DesiredPos = static_cast<int>(MinPos + (MaxPos - MinPos)*(VelDesired > mvControlling->Vel ? (VelDesired - mvControlling->Vel) / Factor : 0));
 			if (DesiredPos > MaxPos) DesiredPos = MaxPos;
 			if (DesiredPos < MinPos) DesiredPos = MinPos;
 			if (!mvControlling->SlippingWheels())
@@ -1258,7 +1260,8 @@ void TController::SetTimeControllers()
 			}
 		}
 
-		auto const DesiredPos{(AccDesired > AbsAccS + 0.05 ? PosInc : AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep)};
+		auto const PosNoInc{AccDesired < AbsAccS - 0.05 ? PosDec : PosKeep};
+		auto const DesiredPos{AccDesired > AbsAccS + 0.05 ? PosInc : PosNoInc};
 
 		while (mvControlling->MainCtrlPos() > DesiredPos && mvControlling->DecMainCtrl(1))
 		{
@@ -1327,7 +1330,7 @@ void TController::CheckTimeControllers()
 	//5.1. Digital controller in DMUs with hydro
 	if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->EIMCtrlType == 3)
 	{
-		int DizelActualPercentage = static_cast<int>( 100.4 * mvControlling->EimicReal() );
+		auto DizelActualPercentage = static_cast<int>( 100.4 * mvControlling->EimicReal() );
 		int NeutralPos = mvControlling->MainCtrlPosNo - 1; //przedostatnia powinna wstrzymywać - hipoteza robocza
 		for (int i = mvControlling->MainCtrlPosNo; i >= 0; i--)
 			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown < 0.01) //niby zero, ale nie zmniejsza procentów

@@ -539,19 +539,8 @@ static int const bom_EP = 4;
 /// <summary>Brake-of-mode flag: MED (mixed pneumatic+ED).</summary>
 static int const bom_MED = 8;
 
-/// <summary>Bit flags reporting vehicle problems that prevent driving.</summary>
-enum TProblem // lista problemów taboru, które uniemożliwiają jazdę
-{ // flagi bitowe
-  /// <summary>The vehicle has the brake applied or seized axles.</summary>
-	pr_Hamuje = 1, // pojazd ma załączony hamulec lub zatarte osie
-	               /// <summary>The vehicle requires pantographs to be inflated/raised.</summary>
-	pr_Pantografy = 2, // pojazd wymaga napompowania pantografów
-	                   /// <summary>Reserved sentinel — last bit flag.</summary>
-	pr_Ostatni = 0x80000000 // ostatnia flaga bitowa
-};
-
 /// <summary>Compressor parameter list — indices into the compressor programmer table.</summary>
-enum TCompressorList // lista parametrów w programatorze sprężarek
+enum class TCompressorList // lista parametrów w programatorze sprężarek
 { // pozycje kolejne
   /// <summary>Compressor enable permission (0/1).</summary>
 	cl_Allow = 0, // zezwolenie na pracę sprężarek
