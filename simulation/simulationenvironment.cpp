@@ -285,8 +285,11 @@ world_environment::update() {
         auto const factor { weather_physics::adhesion_factor( Global.physics_weather, m_weather.rails().state(), 0.0, -1.0 ) };
         Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
     }
+    else if( Global.Weather == "rain:" ) {
+        Global.FrictionWeatherFactor = 0.85f;
+    }
     else {
-        Global.FrictionWeatherFactor = Global.Weather == "rain:" ? 0.85f : Global.Weather == "snow:" ? 0.75f : 1.0f;
+        Global.FrictionWeatherFactor = Global.Weather == "snow:" ? 0.75f : 1.0f;
     }
 
     Global.Period = m_sun.getAngle() > -12.0f ? "day:" : "night:";

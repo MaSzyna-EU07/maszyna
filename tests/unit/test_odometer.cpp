@@ -191,6 +191,44 @@ TEST_CASE("odometer: a guessed state is the same for the same vehicle, in range"
 	CHECK(odometer::guessed_state("ET22-100") != odometer::guessed_state("ET22-101"));
 }
 
+TEST_CASE("odometer: both cabs of a unit nothing is known about start from the same state") {
+	scratch_directory directory{"odometer_unit"};
+	odometer::store const store;
+	auto const start = [&](char const *Vehicle) { return odometer::starting_state(store, Vehicle, directory.path, directory.path).km; };
+	CHECK(start("EN76-022a") == start("EN76-022d"));
+	CHECK(start("EN57-001ra") == start("EN57-001rb"));
+	CHECK(start("EN57-2062RA'21") == start("EN57-2062RB'21"));
+	CHECK(start("EN57-082'11RA") == start("EN57-082'11RB"));
+	// other units have states of their own
+	CHECK(start("EN76-022a") != start("EN76-023a"));
+
+	for (auto const &[vehicle, unit] : {std::pair{"EN76-022a", "EN76-022"}, std::pair{"EN57-1051RA", "EN57-1051"}, std::pair{"EN57-2062RA'21", "EN57-2062'21"},
+	                                    std::pair{"EN57-082'11S", "EN57-082'11"}, std::pair{"36WEa-008c", "36WEa-008"}, std::pair{"SM42-001", "SM42-001"},
+	                                    std::pair{"EN57-2062'21", "EN57-2062'21"}, std::pair{"loco", "loco"}, std::pair{"wagon_a", "wagon_a"}, std::pair{"a", "a"},
+	                                    std::pair{"", ""}, std::pair{"'21", "'21"}, std::pair{"ra'21", "ra'21"}, std::pair{"12", "12"}, std::pair{"EN57-1abc", "EN57-1abc"}}) {
+		CAPTURE(vehicle);
+		CHECK(odometer::unit_name(vehicle) == unit);
+	}
+}
+
+TEST_CASE("odometer: a saved state counted from the state made up of the whole name of the car keeps its distance run") {
+	// the made up states of the names, as every build before gave them
+	scratch_directory directory{"odometer_unit_saved"};
+	for (auto const &[vehicle, madeup] : {std::pair{"EN76-022a", 375849.0}, std::pair{"EN76-022d", 300482.0}, std::pair{"EN57-001ra", 232917.0}, std::pair{"EN57-001rb", 308284.0}}) {
+		CAPTURE(vehicle);
+		// saved by such a build, and by this one: 12.5 km run either way
+		for (auto const from : {madeup, odometer::guessed_state(vehicle)}) {
+			std::stringstream file{std::format("~{} {}\n", from + 12.5, vehicle)};
+			odometer::store store;
+			REQUIRE(store.read(file) == 1);
+			auto const state{odometer::starting_state(store, vehicle, directory.path, directory.path)};
+			CHECK(state.source == odometer::origin::guessed);
+			CHECK(state.km == doctest::Approx(from + 12.5));
+			CHECK(state.guess == doctest::Approx(from));
+		}
+	}
+}
+
 TEST_CASE("odometer: the cab's counter offset replaces only a guessed state, the distance run kept") {
 	CHECK(odometer::counter_seed(101532.f, 1.f).value() == 101532.0);
 	CHECK(odometer::counter_seed(1015320.f, 10.f).value() == doctest::Approx(101532.0));

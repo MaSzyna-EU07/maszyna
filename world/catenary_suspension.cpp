@@ -226,9 +226,16 @@ void chain_insulator( chain_reader &Chain ) {
     Chain.line.insulators.push_back( insulator );
 }
 
+bool is_chain_key( std::string const &Token );
+
+// nazwy do końca wpisu. Łańcuch bez zasilacza jest błędny, więc dopóki go nie było, słowo kluczowe kończy listę: "power" może stać za nią.
+// Gdy zasilacz już jest, każde słowo to nazwa, choćby brzmiała jak słowo kluczowe
 void chain_suspensions( chain_reader &Chain ) {
     auto &reader { Chain.reader };
-    while( reader.index < reader.count && reader.tokens[ reader.index ] != "endchain" && reader.tokens[ reader.index ] != "node" ) { Chain.line.suspensions.push_back( reader.tokens[ reader.index++ ] ); }
+    while( reader.index < reader.count && reader.tokens[ reader.index ] != "endchain" && reader.tokens[ reader.index ] != "node" ) {
+        if( Chain.line.power.empty() && is_chain_key( reader.tokens[ reader.index ] ) ) { return; }
+        Chain.line.suspensions.push_back( reader.tokens[ reader.index++ ] );
+    }
 }
 
 constexpr auto kChainKeys { std::to_array<key_reader<chain_reader>>( {
@@ -262,6 +269,10 @@ constexpr auto kChainKeys { std::to_array<key_reader<chain_reader>>( {
     { "hangers", []( chain_reader &Chain ) { for( auto &value : Chain.line.hangers ) { Chain.number( value ); } } },
     { "suspensions", chain_suspensions },
 } ) };
+
+bool is_chain_key( std::string const &Token ) {
+    return std::ranges::find( kChainKeys, std::string_view { Token }, &key_reader<chain_reader>::name ) != kChainKeys.end();
+}
 
 void parse_chain( entry_reader &Reader, suspension const &Entry, bool Good, suspension_file &Output ) {
     // łańcuch: słowa kluczowe z wartościami do endchain

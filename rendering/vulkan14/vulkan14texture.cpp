@@ -182,10 +182,10 @@ VkDeviceSize compressed_levels(std::size_t const Bytes, unsigned int const Count
 {
 	VkDeviceSize offset{0};
 	auto last{false};
-	for (unsigned int level = 0; (level < Count) && (false == last); ++level)
+	for (unsigned int level = 0; level < Count; ++level)
 	{
 		auto const levelsize{static_cast<VkDeviceSize>((std::max(Width, 4u) + 3) / 4) * ((std::max(Height, 4u) + 3) / 4) * BlockBytes};
-		if (offset + levelsize > Bytes)
+		if (last || (offset + levelsize > Bytes))
 		{
 			break;
 		}

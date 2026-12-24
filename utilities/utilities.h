@@ -333,6 +333,23 @@ std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, s
 // is opened by FileOnDisk()
 std::pair<std::string, std::string> FileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions);
 
+// true for a path made of a name the data gives (a scenery, a vehicle, a model: a model, a texture, a sound, an include) which
+// stays in the folder of the simulator: relative, with '/' or '\' between the folders, without a leading separator (the root of
+// the drive, or a share of the network as \\host\share), without a colon (a drive, a stream of the file, a scheme), without a
+// NUL, and with no more steps up ("..") than the folders before them: "models/../dynamic/pkp/x" is the data's, "../x" isn't.
+// a path which isn't is never looked for on the disk
+bool data_path_safe(std::string_view Path);
+// the same for a Name the data gives looked for in a Folder the code gives ("scenery/", the folder of a file being read): the
+// name may start with a separator, and step up as far as the folder goes
+bool data_path_safe(std::string_view Folder, std::string_view Name);
+// FileExists() for the paths made of names the data gives: a path data_path_safe() rejects is not looked for. when it rejects
+// them all, the first is written to the log once, unless it's a name of a texture with its traits ("kolo:st") or of one made by a
+// script ("make:..."), which the lookups of the materials are given too and which no file has
+std::pair<std::string, std::string> DataFileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions);
+// data_path_safe(), with a path it rejects written to the log once
+bool DataPathAllowed(std::string_view Path);
+bool DataPathAllowed(std::string_view Folder, std::string_view Name);
+
 // returns time of last modification for specified file
 std::time_t last_modified(std::string const &Filename);
 

@@ -261,6 +261,7 @@ class cParser //: public std::stringstream
             items.clear();
             head = 0; }
     };
+	bool includeAllowed(std::string_view includefile) const;
 	bool includeTaken(std::string_view includefile);
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) const;

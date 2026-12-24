@@ -17,13 +17,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/scenenode.h"
 #include "utilities/mappedfile.h"
+#include "utilities/functionref.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -158,7 +158,7 @@ public:
     // gives each shape to Visit, with its material and its vertices, in the order of the sections and of their shapes. the vertices
     // stay where they are given while the spill lives: in the file mapped, in the buffer a failed write left them in, or in a copy the
     // spill keeps where neither holds them. returns: false when one can't be read back, and nothing more is given then
-    bool Visit( std::function<void( material_handle, std::span<world_vertex const> )> const &Visitor );
+    bool Visit( function_ref<void( material_handle, std::span<world_vertex const> )> Visitor );
     // the bytes of all the vertices added
     std::uint64_t Size() const {
         return file.Size(); }

@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <format>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -34,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/stringhash.h"
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
@@ -55,14 +58,11 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone)
+    if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania
-        if (iAnim >= 0)
-        { // jeśli nie jest jeszcze na liście animacyjnej
-			TAnimModel::acAnimList.push_back(shared_from_this());
-			iAnim |= 0x80000000; // dodany do listy
-        }
+        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
+        TAnimModel::acAnimList.push_back(shared_from_this());
+        iAnim |= 0x80000000; // dodany do listy
     }
 }
 
@@ -75,14 +75,11 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone)
+    if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania
-        if (iAnim >= 0)
-        { // jeśli nie jest jeszcze na liście animacyjnej
-			TAnimModel::acAnimList.push_back(shared_from_this());
-            iAnim |= 0x80000000; // dodany do listy
-        }
+        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
+        TAnimModel::acAnimList.push_back(shared_from_this());
+        iAnim |= 0x80000000; // dodany do listy
     }
 }
 
@@ -196,7 +193,7 @@ void TAnimContainer::UpdateModel() {
     }
     if( fAngleSpeed != 0.f ) {
         // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
-        fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
+        fAngleCurrent = static_cast<float>(fAngleCurrent + fAngleSpeed * Timer::GetDeltaTime()); // aktualny parametr interpolacji
     }
 }
 
@@ -237,9 +234,6 @@ void TAnimContainer::PrepareModel()
             pSubModel->mAnimMatrix = mAnim; // użyczenie do submodelu (na czas renderowania!)
         }
     }
-    // if (!strcmp(pSubModel->pName,"?Z?“?^?[")) //jak główna kość
-    // WriteLog(AnsiString(pMovementData->iFrame)+": "+AnsiString(iAnim)+"
-    // "+AnsiString(vTranslation.x)+" "+AnsiString(vTranslation.y)+" "+AnsiString(vTranslation.z));
 }
 
 void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translation, int const Kinds)
@@ -284,7 +278,7 @@ TAnimModel::TAnimModel( scene::node_data const &Nodedata ) : basic_node( Nodedat
 bool TAnimModel::Init(std::string const &asName, std::string const &asReplacableTexture)
 {
     m_skintoken = asReplacableTexture;
-    if( asReplacableTexture.substr( 0, 1 ) == "*" ) {
+    if( asReplacableTexture.starts_with( '*' ) ) {
         // od gwiazdki zaczynają się teksty na wyświetlaczach
         asText = asReplacableTexture.substr( 1, asReplacableTexture.length() - 1 ); // zapamiętanie tekstu
     }
@@ -292,7 +286,7 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         // the same skin is typically shared by lots of instances, and locating its files takes a couple dozen disk lookups.
         // NOTE: only located skins are kept here. A missing one is searched for again, but TextureTest() keeps its misses for the
         // scenario, so that search is cheap and no negative cache is needed on top of it
-        static std::unordered_map<std::string, material_data> skins;
+        static std::unordered_map<std::string, material_data, string_hash, std::equal_to<>> skins;
         auto const skinkey { Global.asCurrentTexturePath + '|' + asReplacableTexture };
         auto const lookup { skins.find( skinkey ) };
         if( lookup != skins.end() ) {
@@ -491,12 +485,13 @@ namespace {
 // triggered SetRotate/SetTranslate at runtime, which would silently break if
 // the model were batched.
 bool anim_type_unsafe_for_instancing( TAnimType a ) {
+    using enum TAnimType;
     switch( a ) {
-    case TAnimType::at_Rotate:
-    case TAnimType::at_RotateXYZ:
-    case TAnimType::at_Translate:
-    case TAnimType::at_DigiClk:    // mutates child submodels via SetRotate
-    case TAnimType::at_Undefined:  // `anim: true` / unknown — driven by events
+    case at_Rotate:
+    case at_RotateXYZ:
+    case at_Translate:
+    case at_DigiClk:    // mutates child submodels via SetRotate
+    case at_Undefined:  // `anim: true` / unknown — driven by events
         return true;
     default:
         return false;
@@ -508,17 +503,18 @@ bool anim_type_unsafe_for_instancing( TAnimType a ) {
 // transform. The batch evaluates it once and the per-instance placement comes
 // from the instance matrix, the result is the same as with per-instance drawing.
 bool anim_type_shared_by_instances( TAnimType a ) {
+    using enum TAnimType;
     switch( a ) {
-    case TAnimType::at_SecondsJump:
-    case TAnimType::at_MinutesJump:
-    case TAnimType::at_HoursJump:
-    case TAnimType::at_Hours24Jump:
-    case TAnimType::at_Seconds:
-    case TAnimType::at_Minutes:
-    case TAnimType::at_Hours:
-    case TAnimType::at_Hours24:
-    case TAnimType::at_Wind:
-    case TAnimType::at_Sky:
+    case at_SecondsJump:
+    case at_MinutesJump:
+    case at_HoursJump:
+    case at_Hours24Jump:
+    case at_Seconds:
+    case at_Minutes:
+    case at_Hours:
+    case at_Hours24:
+    case at_Wind:
+    case at_Sky:
         return true;
     default:
         return false;
@@ -646,6 +642,7 @@ std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float c
     if( Fraction < 0.01f ) {
         return { fOnTime, fOffTime };
     }
+    using enum TLightState;
     switch( Mode ) {
         case ls_Off: {
             return { Fraction * 0.5f, Fraction * 0.5f };
@@ -665,6 +662,7 @@ std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float c
 // moves the timer and the brightness of a light by the time of the frame
 void TAnimModel::animateLight( int const Light, double const Timedelta, bool const Transition ) {
 
+    using enum TLightState;
     float modeintegral;
     float const modefractional = std::modf( std::abs( lsLights[ Light ] ), &modeintegral );
     auto const mode = static_cast<TLightState>( modeintegral );
@@ -760,7 +758,8 @@ void TAnimModel::prepareLight( int const Light ) const {
 
     auto *const lit { LightsOn[ Light ] };
     auto *const dark { LightsOff[ Light ] };
-    if( auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) }; lightmode < ls_Dark ) {
+    using enum TLightState;
+    if( auto const lightmode { static_cast<TLightState>( static_cast<int>( std::abs( lsLights[ Light ] ) ) ) }; lightmode < ls_Dark ) {
         showFaded( lit, dark, m_lightopacities[ Light ] );
     }
     else {
@@ -827,7 +826,8 @@ void TAnimModel::RaPrepare()
 // the state of the lit and the dark part of a numbered light, as RaPrepare() shows them
 void TAnimModel::light_parts_shown( int const Light, bool &Lit, bool &Dark ) const {
 
-    auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) };
+    using enum TLightState;
+    auto const lightmode { static_cast<TLightState>( static_cast<int>( std::abs( lsLights[ Light ] ) ) ) };
     switch( lightmode ) {
         case ls_On:
         case ls_Off:
@@ -1033,7 +1033,7 @@ int TAnimModel::TerrainCount() const
 
 TSubModel * TAnimModel::TerrainSquare(int n)
 { // pobieranie wskaźników do pierwszego submodelu
-    return pModel ? pModel->TerrainSquare(n) : 0;
+    return pModel ? pModel->TerrainSquare(n) : nullptr;
 }
 
 //---------------------------------------------------------------------------
@@ -1080,7 +1080,7 @@ void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
     ++scene::node_state_version;
 }
 
-void TAnimModel::AnimUpdate(double dt)
+void TAnimModel::AnimUpdate(double)
 { // wykonanie zakolejkowanych animacji, nawet gdy modele nie są aktualnie wyświetlane
 	acAnimList.remove_if([](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1200,10 +1200,7 @@ TAnimModel::exportLights( std::ostream &Output ) const {
             continue;
         }
         auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
-        Output
-            << std::hex << std::setfill( '0' ) << std::setw( 6 )
-            << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
-            << std::dec << std::setfill( ' ' ) << ' ';
+        Output << std::format( "{:06x} ", component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) );
     }
 }
 

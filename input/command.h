@@ -506,6 +506,7 @@ enum class user_command
 	watershutterstoggle, // the shutters of the water radiator by hand
 	oilshutterstoggle, // the shutters of the oil radiator by hand
 	radiatorfantoggle, // the fan of the radiators by hand
+	tempomatdisable, // the cruise control off, never on: its own off button (tempomatoff_sw:)
 	none = -1
 };
 

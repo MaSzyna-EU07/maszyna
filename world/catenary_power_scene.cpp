@@ -237,7 +237,7 @@ outlet_map collect_outlets( name_map<bool> &used ) {
         if( station == nullptr ) { continue; }
         for( std::size_t outlet = 0; outlet < station->outlets.size(); ++outlet ) {
             if( false == station->outlets[ outlet ].disconnector.empty() ) {
-                outletof.try_emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
+                outletof.try_emplace( station->outlets[ outlet ].disconnector, station->name, static_cast<int>( outlet ) );
                 used.try_emplace( station->name, true );
             }
         }
@@ -295,7 +295,8 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
 
 // odłącznik między dwoma punktami łańcuchów jako końcami przęseł
 void add_disconnector( std::size_t const item, catenary::disconnector const &data, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
-    TTraction *from { nullptr }, *to { nullptr };
+    TTraction *from { nullptr };
+    TTraction *to { nullptr };
     int fromend { 0 };
     int toend { 0 };
     if( false == catenary_disconnector_ends( item, from, fromend, to, toend ) ) {
@@ -307,7 +308,8 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
         }
         return;
     }
-    auto const a { index.find( from ) }, b { index.find( to ) };
+    auto const a { index.find( from ) };
+    auto const b { index.find( to ) };
     if( a == index.end() || b == index.end() ) { return; }
     catenary_power::link_input link;
     link.name = data.name;

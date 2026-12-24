@@ -753,6 +753,21 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
+// whether the file an include names may be opened: only one in the folder of the simulator
+bool cParser::includeAllowed(std::string_view const includefile) const {
+	// the loader puts the includes of the terrain files ahead of the next token, in a text with no folder of its own: named from
+	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one). the names are read in
+	// lowercase, the folder may have capitals
+	std::string_view const scenery{Global.asCurrentSceneryPath};
+	auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
+	                     std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	if (mPath.empty() && inscenery)
+	{
+		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
+	}
+	return DataPathAllowed(mPath, includefile);
+}
+
 // whether one more include is opened: not one of a file which includes itself, nor any past the limits. told of once for each file the
 // loader reads
 bool cParser::includeTaken(std::string_view const includefile) {
@@ -789,6 +804,13 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool /*ToLower*/, std::
 		!allowTraction) {
 		// skip include block until "end" (original behavior in token-mode include)
 		skipIncludeBlock();
+		return;
+	}
+	// the name comes from the data: an include leading out of the folder of the simulator isn't opened. its parameters go with
+	// it, off the parser which gave the name: for a file read by its lines (.fiz) that's one of the line alone
+	if (false == includeAllowed(includefile))
+	{
+		readParameters(srcParser);
 		return;
 	}
 
