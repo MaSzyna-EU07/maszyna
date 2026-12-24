@@ -1061,6 +1061,7 @@ void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 	} while (out.size() >= 7 && out[0] == 'i' && handleIncludeIfPresent(out, ToLower, Break));
 }
 
+// the checker of the records of an include directive reads the same tokens: readInclude() in world/worldsourcechecks.cpp
 std::vector<std::string> cParser::readParameters(cParser &Input)
 {
 

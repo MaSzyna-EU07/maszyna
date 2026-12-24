@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "scratch.h"
 #include "tools/package/packageprefabs.h"
+#include "world/scenarioindex.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceeditor.h"
@@ -129,4 +130,19 @@ TEST_CASE("a file of a cache on a share of the network isn't looked at") {
 	CHECK(world_source_paths::OnNetwork("//./pipe/a"));
 	CHECK_FALSE(world_source_paths::OnNetwork("/a"));
 	CHECK_FALSE(world_source_paths::OnNetwork("scenery//a"));
+}
+
+TEST_CASE("the files a scenario includes are read for its index in the folder of the sceneries alone") {
+	test::scratch_folder const folder{"world_source_index_outside"};
+	auto const outside{folder.write("other.scm", "trainset a none 0 0 endtrainset\n")};
+	static_cast<void>(folder.write("scenery/map/a.scm", "trainset b none 0 0 endtrainset\n"));
+	auto const read{scenario_index::SceneryFiles(folder.path("scenery") + "/", [](std::string const &path) { return path; })};
+	std::string bytes;
+	CHECK(read("map/a.scm", bytes));
+	bytes.clear();
+	for (auto const &name : {std::string{"../other.scm"}, std::string{"map/../../other.scm"}, outside}) {
+		CAPTURE(name);
+		CHECK_FALSE(read(name, bytes));
+		CHECK(bytes.empty());
+	}
 }
