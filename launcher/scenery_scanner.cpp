@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scenery_scanner.h"
+#include "utilities/utilities.h"
 #include "utilities/Logs.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
