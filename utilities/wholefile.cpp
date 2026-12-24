@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/wholefile.h"
+#include "utilities/filesopenedahead.h"
 
 #include <filesystem>
 #include <system_error>
@@ -27,6 +28,7 @@ whole_file read_whole_file(std::string const &Path)
 	{
 		return result;
 	}
+	files_opened_ahead::Opened(Path);
 	// without a buffer of its own the stream hands the read to the system in one piece, straight into the memory
 	std::setvbuf(file, nullptr, _IONBF, 0);
 #ifdef _WIN32
@@ -69,6 +71,7 @@ file_parts::file_parts(std::string const &Path)
 	{
 		return;
 	}
+	files_opened_ahead::Opened(Path);
 	std::setvbuf(m_file, nullptr, _IONBF, 0);
 	seek_to(m_file, 0, SEEK_END);
 #ifdef _WIN32

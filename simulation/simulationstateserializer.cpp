@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "model/TreeGenXModels.h"
 #include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
@@ -2004,6 +2005,12 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	// the load keeps what it reads of the disk until it ends (load_cache): the .fiz and .mmd of a vehicle read once for all of its
 	// kind. not in the editor, which writes the files of the scenery while it's open, nor with file.loadcache no
 	load_cache::enable(load_cache::ForLoad());
+	// the files the last load of the scenario opened, opened ahead of this one
+	if( true == Global.file_open_ahead ) {
+		if( auto const list { user_cache_path( "filesahead/" + files_opened_ahead::ListName( Scenariofile ) ) }; false == list.empty() ) {
+			files_opened_ahead::Begin( list );
+		}
+	}
 
 	// prepare deserialization function table
 	// since all methods use the same objects, we can have simple, hard-coded binds or lambdas for the task
@@ -3113,6 +3120,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		}
 	}
 	load_cache::enable(false);
+	files_opened_ahead::End();
 
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
 		WriteLog( std::format( "test: {} road vehicles left out (test.roadtraffic)", Scratchpad.skipped_road_vehicles ) );

@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
 #include "model/TextModelsAhead.h"
+#include "utilities/filesopenedahead.h"
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
@@ -166,6 +167,7 @@ bool scenarioloader_mode::update() {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
 		text_models_ahead::Stop();
+		files_opened_ahead::Stop();
 		state.reset();
 		if( Global.test.enabled ) {
 			// there's nothing to test; the exit code says the run went wrong
