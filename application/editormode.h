@@ -3270,7 +3270,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_context_press();
 	void track_context_release();
 	void render_track_context();
-	void split_track_at(TTrack &Track, glm::dvec3 const &Point);
+	void split_track_at(TTrack &Track, glm::dvec3 const &Point, bool const gradeBreak);
 	void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) override;
 	// the camera flies over Duration seconds to the place Distance back from the target along Look, looking along it
 	void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) override;
@@ -4367,6 +4367,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
+	bool catenary_redo(); // false: nothing of its own to do again
+	bool catenary_can_redo() const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
 	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
@@ -4378,6 +4380,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_pick_part(scene::basic_node const *Node);
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
+	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
 
 	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks

@@ -28,7 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/scenarioindex.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourcebinary.h"
-#include "world/worldsourcechecks.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 
 namespace package_tool {
@@ -862,6 +862,11 @@ std::string Document::Save() {
 	return {};
 }
 
+void Document::noteRepointed() const {
+	for (auto const &[file, definition] : m_repointed)
+		world_source_prefab::Note(file, definition);
+}
+
 std::string Document::changedOnDisk() const {
 	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
 	if (m_kind != FileKind::package)
@@ -871,6 +876,7 @@ std::string Document::changedOnDisk() const {
 	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
+	noteRepointed();
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
 }
 
@@ -988,7 +994,10 @@ bool Document::MapFilesThere() const {
 	auto const game{gameFolderOf(m_folder)};
 	std::error_code error;
 	return m_kind == FileKind::package && false == game.empty()
-	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) { return fs::exists(game / fs::path{file}, error); });
+	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) {
+		       auto const path{world_source_paths::In(game, file)};
+		       return path.has_value() && fs::exists(*path, error);
+	       });
 }
 
 void Document::openStoredScenario(std::string const &bytes) {

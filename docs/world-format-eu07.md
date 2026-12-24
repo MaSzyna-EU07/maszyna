@@ -1784,6 +1784,35 @@ byte as before. `world/worldsourceprefab.h`.
   measurement of December 2026 found not to pay. What is left for later: the logic of a template made once at load from its
   definition rather than parsed per instance (the statements of the definition are the place for it), and a record moved by the
   editor without its text.
+- **Definitions as records** (step 6 of the records, 22.12.2026, `world/worldsourceprefabrecords.h`). A definition read from the
+  store is made into records once (`MakeBody()`): its statements of the types of records as records, each `(pN)` a slot of the
+  field it stands in (a parameter, or a text of words and parameters, `ev_(p1)_a`), the rest of it text with its `(pN)` as written,
+  and a statement whose slot can't be a value of its field (a parameter in a number written with other digits) text too. Its
+  parameters are those it declares, or, for a definition made of an old template, `1` to the highest `(pN)` up to 999, unnamed, each of the
+  type the fields it fills have (a number, a text, the name of a track, a model, a texture, an event, a memory cell, a sound, any
+  other name; `any` where they disagree). With `world.prefab.records` (on by default) each instance is put together of the records
+  with its values (`Instantiate()`), not by the parser putting its values into the text of the template; a value missing is `none`,
+  as the parser has it, or the value the definition declares for none. The statements are those the parser makes of the text, as a
+  record is made only where the game reads its statement the same (above), so the scene is the same, which the gate shows (the
+  physics logs and the black box the same with the switch on and off).
+- **The parameters declared.** An edited definition declares its parameters: for each its number, a name (or none), its type (the
+  list above, `any` included) and a value for none (or none). The declarations go into the definition, after its bytes, in the file
+  of version 7 of the kind `ESPF`:
+
+  | Field | Type |
+  | --- | --- |
+  | count | uint32 |
+  | each: number | uint32 |
+  | name | text, empty for none |
+  | type | uint8: 0 any, 1 a number, 2 a text, 3 a track, 4 a model, 5 a texture, 6 an event, 7 a memory cell, 8 a sound, 9 another name |
+  | value for none | uint8, 1 with one and 0 without, then a text, empty without one |
+
+  The name of such a definition is the hash of the fields of version 6 and then of the declarations, so a definition edited in any
+  of them is another definition; one without declarations is of version 6, byte for byte as before. A build which reads up to
+  version 6 refuses the definition as newer, and the directives of a package naming it then stay errors in its log, as of a
+  template not there. eu07-package writes an edited definition into the store (`source/prefabs/<name>.eu07`), and the instances
+  pointed to it name its template `<file>~<name><extension>` (`tpl/cell~0123456789abcdef.inc`), a name which only the records of
+  a package of version 6 or newer give a definition to; the other instances keep the definition they had.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
 text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
@@ -2076,7 +2105,7 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`); the `.txtf` terrain files as records | the region files; the stored files (`ESFL`) of the `.txtf` | group (b), feat/world-source-geometry-records |
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
 | 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
-| 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
+| 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash (made at load as records, declared in `ESPF` of version 7, edited in eu07-package: "Definitions as records" above) | the definitions (`ESPF`) hold the text of the template and its declarations | feat/world-source-prefab-editor |
 | 7 | the stored files: every file read as a file (the maps, the templates, the catenary, the `.txtf` terrain) as records, with the line ends inside their statements; the definitions of the templates through step 6 | the stored files (`ESFL`) | feat/world-source-stored-file-records |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
 | - | signals (`SGNL`, `world/worldsourcesignal.h`): a new statement, `node ... signal ... endsignal`, in place of the uses of the signal templates (`docs/signalling.md`) | the instance records of the templates | feat/signalling-signal-record |
@@ -2325,11 +2354,16 @@ it reads and writes exactly what the game does. It is built with the game on Win
   [<text>]` lists them on the command line.
 - **The prefabs** (the view Prefabs, for a package or a region file): the instances of the templates of the runs (their include
   directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
-  form of the parameters of its template, each with its value and where the template uses it (the lines with
+  form of the parameters of its template, each with its name, its type, its value and where the template uses it (the lines with
   its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
   only, with the text it expands to; applied, the directive is written again with the values, one space between its words. A
   value with a break, a quote or a comment anywhere in it, or the word `end`, is refused. A template which includes another one
-  gets no definition when it is made from its file (no maker of the nested ones is given), only from the store of the prefabs.
+  gets no definition when it is made from its file (no maker of the nested ones is given), only from the store of the prefabs. The
+  definitions: the templates of the package, the definition of the one selected made into records (above, "Definitions as
+  records"): its parameters, added, taken away, named, typed and given a value for none, and its records in the form of the
+  records with their slots, offered in every field which can hold one; saved as a new definition into the store of the prefabs.
+  "Where used" lists the instances of the template in the packages of the folder `source/` of the scenery (either name of it),
+  and the instances of the package chosen (or all of them) are pointed to the new definition, an edit of their runs saved as any.
 - **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
   (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
   them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
