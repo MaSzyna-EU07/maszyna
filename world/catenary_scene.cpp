@@ -12673,6 +12673,7 @@ catenary_scene_clear() {
     for( auto const &earthing : Earthings ) { for( auto *part : earthing.parts ) { catenary_part_delete( part ); } }
     Earthings.clear();
     Disconnectors.clear();
+    DisconnectorParts.clear(); // by the addresses of the models, which the next scenery may get for its own
     Substations.clear();
     ++DisconnectorGeneration;
     Files.clear();
