@@ -2756,6 +2756,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void insert_curved_switch(int const Direction, int const Side);
 	// a crossover between two tracks running side by side along a curve (editormodeconnectioncurve.cpp)
 	struct curve_mapping;
+	class CurvedCrossover;
 	// Beyond: the straights past the ends of the curve go with it up to that far, and a straight track that near the curve is taken
 	// as its part
 	static bool curve_of(TTrack &Track, editor_track::straight_tolerance const &Tolerance, double const Gauge, std::vector<curve_sample> &Frame, std::vector<TTrack *> &Tracks, double const Beyond = 0.0);
