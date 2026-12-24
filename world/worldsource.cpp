@@ -2678,6 +2678,55 @@ std::string ReadPackageFile(std::string_view const bytes, PackageFile &result) {
 	return {};
 }
 
+namespace {
+
+// a piece read from the fields, its bytes noted; the reason why it can't be read otherwise
+std::string readPiece(world_source_binary::FieldReader &fields, StoredPiece &stored) {
+	stored.begin = fields.Position();
+	auto const kind{fields.U8()};
+	if (kind == 0)
+		stored.piece.text = fields.Text();
+	else if (kind == world_source_record::record_piece) {
+		if (auto failure{world_source_record::Read(fields, stored.piece.record.emplace())}; false == failure.empty())
+			return failure;
+	}
+	else if (kind != 1 || false == world_source_prefab::Read(fields, stored.piece.instance.emplace()))
+		return "its fields are broken";
+	stored.end = fields.Position();
+	return {};
+}
+
+} // namespace
+
+std::string ReadStoredRegion(std::string_view const bytes, StoredRegion &result) {
+	std::uint32_t version{0};
+	result.packedSize = bytes.size();
+	if (auto failure{world_source_binary::Unpack(bytes, world_source_binary::region_type, result.fields, &version)}; false == failure.empty())
+		return failure;
+	result.version = static_cast<int>(version);
+	world_source_binary::FieldReader fields{result.fields};
+	static_cast<void>(fields.U8());
+	static_cast<void>(fields.U64());
+	result.runs.clear();
+	for (auto count{fields.U64()}; count > 0 && false == fields.Failed(); --count) {
+		auto &run{result.runs.emplace_back()};
+		run.index = static_cast<std::size_t>(fields.U64());
+		run.layer = fields.Text();
+		if (version < world_source_binary::prefab_version) {
+			auto &text{run.pieces.emplace_back()};
+			text.begin = fields.Position();
+			text.piece.text = fields.Text();
+			text.end = fields.Position();
+			continue;
+		}
+		for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
+			if (auto failure{readPiece(fields, run.pieces.emplace_back())}; false == failure.empty())
+				return failure;
+		}
+	}
+	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
 std::string ReadRegionFile(std::string bytes, RegionFile &result) {
 	std::map<std::size_t, marked_run> runs;
 	std::pair where{result.surroundings, result.region};
