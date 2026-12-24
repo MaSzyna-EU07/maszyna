@@ -850,7 +850,7 @@ public:
             note_insert( location );
             if( false == point_inside( location ) ) {
                 // NOTE: nodes placed outside of region boundaries are discarded
-                note_outside( Node, Node->name(), location );
+                if( false == works_outside( *Node ) ) { note_outside( Node, Node->name(), location ); }
                 return; }
             section( location ).insert( Node ); }
     // inserts provided node in the region and registers its ends in lookup directory
@@ -1044,6 +1044,15 @@ public:
     void
         gather_tile_sections( std::uint64_t Cube, glm::dvec3 const &Point, float Radius, std::vector<std::pair<section_key, basic_section *>> &Found ) const;
 
+    // whether a node left out of the region does its work all the same: the events find the memory cells by their names, and play a sound
+    // without a range, also as a message of the radio, wherever it is
+    template <class Type_>
+    static bool
+        works_outside( Type_ const & ) { return false; }
+    static bool
+        works_outside( TMemCell const & ) { return true; }
+    static bool
+        works_outside( sound_source const &Sound ) { return Sound.range() <= 0.f; }
     // tells the log of a node placed outside the boundaries of the region, once however often it's moved there (the animals are, at
     // each frame), and of the first few alone
     void

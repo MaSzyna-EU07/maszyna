@@ -78,10 +78,11 @@ existing data.
   told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
   `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
   and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
-- **An object placed outside the region is named in errors.txt.** Models, tracks, wires, memory cells, event launchers and
-  sounds beyond 250 km from the zero of a scenery were left out without a word, only shapes and lines were told of. Each is
-  told of once now, the first 50 of them. Notices: new lines in errors.txt for sceneries with such objects. Needs: the places
-  of those objects corrected in the scenery.
+- **An object lost outside the region is named in errors.txt.** Models, tracks, wires, event launchers and sounds with a range
+  were left out without a word when placed beyond 250 km from the zero of a scenery; only shapes and lines were told of. Each
+  is told of once now, the first 50 of them. Memory cells and sounds without a range (0 or below, as -1) work out there as
+  before, so they aren't told of. Notices: new lines in errors.txt for sceneries with such lost objects. Needs: the places of
+  those objects corrected in the scenery.
 
 ## AI
 
