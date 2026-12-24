@@ -17,6 +17,51 @@ namespace vk14
 
 // samplers
 
+namespace
+{
+
+struct SamplerSettings
+{
+	VkFilter filter;
+	VkSamplerAddressMode address;
+	bool mipmaps;
+	float anisotropy;
+	bool compare;
+	VkSamplerAddressMode address_v; // along v, VK_SAMPLER_ADDRESS_MODE_MAX_ENUM: as along u
+};
+
+VkSamplerCreateInfo samplerInfo(SamplerSettings const &Settings, float const Maxanisotropy, float const Lodbias)
+{
+	VkSamplerCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	info.magFilter = Settings.filter;
+	info.minFilter = Settings.filter;
+	info.mipmapMode = (Settings.filter == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST);
+	info.addressModeU = Settings.address;
+	info.addressModeV = (Settings.address_v != VK_SAMPLER_ADDRESS_MODE_MAX_ENUM ? Settings.address_v : Settings.address);
+	info.addressModeW = Settings.address;
+	info.maxLod = (Settings.mipmaps ? VK_LOD_CLAMP_NONE : 0.f);
+	if (Settings.anisotropy > 1.f)
+	{
+		info.anisotropyEnable = VK_TRUE;
+		info.maxAnisotropy = std::min(Settings.anisotropy, Maxanisotropy);
+	}
+	info.mipLodBias = Lodbias;
+	// the border of the clamped samplers: the farthest depth of the reverse z, black
+	info.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+	if (Settings.compare)
+	{
+		// as GL_LEQUAL of the opengl renderer: 1 (in the shadow) where the reference isn't nearer the light than the map (reverse
+		// z: its depth isn't greater), the shaders take the result as the amount of the shadow
+		info.compareEnable = VK_TRUE;
+		info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+		info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
+	}
+	return info;
+}
+
+} // namespace
+
 bool samplers::create(device const &Device, float Anisotropy, std::string &Reason, float const LodBias)
 {
 	auto const handle{Device.handle()};
@@ -26,37 +71,11 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 	VkFormatProperties depthformat{};
 	vkGetPhysicalDeviceFormatProperties(Device.physical(), VK_FORMAT_D32_SFLOAT, &depthformat);
 	auto const depthlinear{(depthformat.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0};
-	auto const make = [&](VkSampler &Sampler, VkFilter Filter, VkSamplerAddressMode Address, bool Mipmaps, float Aniso, bool Compare, char const *Name, VkSamplerAddressMode AddressV = VK_SAMPLER_ADDRESS_MODE_MAX_ENUM) {
-		VkSamplerCreateInfo info{};
-		info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-		info.magFilter = Filter;
-		info.minFilter = Filter;
-		info.mipmapMode = (Filter == VK_FILTER_LINEAR ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST);
-		info.addressModeU = Address;
-		info.addressModeV = (AddressV != VK_SAMPLER_ADDRESS_MODE_MAX_ENUM ? AddressV : Address);
-		info.addressModeW = Address;
-		info.maxLod = (Mipmaps ? VK_LOD_CLAMP_NONE : 0.f);
-		if (Aniso > 1.f)
-		{
-			info.anisotropyEnable = VK_TRUE;
-			info.maxAnisotropy = std::min(Aniso, maxanisotropy);
-		}
+	auto const make = [this, handle, maxanisotropy, lodbias, &Reason](VkSampler &Sampler, VkFilter Filter, VkSamplerAddressMode Address, bool Mipmaps, float Aniso, bool Compare, char const *Name, VkSamplerAddressMode AddressV = VK_SAMPLER_ADDRESS_MODE_MAX_ENUM) {
 		// the textures of the scene (the mipmapped samplers with the anisotropy of the settings), sampled as at the size of the
 		// window when the scene is drawn smaller for dlss
-		if ((&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso) || (&Sampler == &clamp_s_aniso) || (&Sampler == &clamp_t_aniso))
-		{
-			info.mipLodBias = lodbias;
-		}
-		// the border of the clamped samplers: the farthest depth of the reverse z, black
-		info.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
-		if (Compare)
-		{
-			// as GL_LEQUAL of the opengl renderer: 1 (in the shadow) where the reference isn't nearer the light than the map (reverse
-			// z: its depth isn't greater), the shaders take the result as the amount of the shadow
-			info.compareEnable = VK_TRUE;
-			info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
-			info.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;
-		}
+		auto const biased{(&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso) || (&Sampler == &clamp_s_aniso) || (&Sampler == &clamp_t_aniso)};
+		auto const info{samplerInfo({Filter, Address, Mipmaps, Aniso, Compare, AddressV}, maxanisotropy, biased ? lodbias : 0.f)};
 		if (!VK14_VERIFY(vkCreateSampler(handle, &info, nullptr, &Sampler)))
 		{
 			Sampler = VK_NULL_HANDLE;
