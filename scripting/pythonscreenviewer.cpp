@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "scripting/pythonscreenviewer.h"
+#include "utilities/Globals.h"
 #include "application/application.h"
 #include "utilities/Logs.h"
 

@@ -2194,7 +2194,7 @@ int eu07_application::init_gfx()
 		}
 	}
 
-	for (const global_settings::extraviewport_config &conf : Global.extra_viewports)
+	for (const extraviewport_config &conf : Global.extra_viewports)
 		if (!GfxRenderer->AddViewport(conf))
 			return -1;
 

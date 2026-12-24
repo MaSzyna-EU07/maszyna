@@ -20,7 +20,6 @@ http:
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIncludeInfo.hpp"
 
-#include "utilities/Globals.h"
 #include "rendering/renderer.h"
 #include "world/Track.h"
 #include "world/TrackFeatures.h"

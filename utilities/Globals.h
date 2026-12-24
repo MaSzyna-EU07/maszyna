@@ -11,7 +11,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "vehicle/Camera.h"
-#include "utilities/Float3d.h"
 #include "rendering/light.h"
 #include "utilities/utilities.h"
 #include "utilities/motiontelemetry.h"
@@ -22,7 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #ifdef WITH_UART
-#include "utilities/uart.h"
+#include "utilities/uartconfig.h"
 #endif
 #ifdef WITH_ZMQ
 #include "input/zmq_input.h"
@@ -32,6 +31,17 @@ http://mozilla.org/MPL/2.0/.
 enum class config_source {
 	ini, // eu07.ini, and the file given with -ini
 	scenery // a config block of a scenery (.scn, .inc), read as it loads
+};
+
+// a viewport besides the main one (extra_viewports), named by the renderers
+struct extraviewport_config {
+	std::string monitor;
+
+	int width;
+	int height;
+	float draw_range;
+
+    viewport_proj_config projection;
 };
 
 struct global_settings {
@@ -198,6 +208,12 @@ struct global_settings {
     // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
     // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
     bool world_source_read{ true };
+    // world.prefab.records: a template read from its definition in the store of the prefabs (a package of version 6 or newer) is made
+    // into records with the slots of its parameters once, and each instance of it is put together of them with its values, the
+    // parameters declared by an edited definition (its names, types and values for none) taken into account
+    // (world/worldsourceprefabrecords.h); the objects are the same as of the text. on by default; off: the parser puts the values
+    // into the text of the template, as before, and the values for none of an edited definition aren't used
+    bool world_prefab_records{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -530,7 +546,7 @@ struct global_settings {
     int iCalibrateOutDebugInfo{ -1 }; // numer wyjścia kalibrowanego dla którego wyświetlać informacje podczas kalibracji
     int iPoKeysPWM[ 7 ] = { 0, 1, 2, 3, 4, 5, 6 }; // numery wejść dla PWM
 #ifdef WITH_UART
-    uart_input::conf_t uart_conf;
+    uart_config uart_conf;
     std::map<std::string, bool *> uartfeatures_map = {
         {"main", &uart_conf.mainenable},
         {"scnd", &uart_conf.scndenable},
@@ -1121,15 +1137,6 @@ struct global_settings {
 	std::string exec_on_exit;
     std::string prepend_scn;
 
-	struct extraviewport_config {
-		std::string monitor;
-
-		int width;
-		int height;
-		float draw_range;
-
-        viewport_proj_config projection;
-	};
 	std::vector<extraviewport_config> extra_viewports;
 
 	struct pythonviewport_config {
