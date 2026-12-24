@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <map>
 #include <random>
@@ -42,16 +43,20 @@ struct pantograph_state {
     bool touched { false };         // ten pantograf był w styku w tym kroku (czyszczenie nieużywanych)
 };
 
-std::unordered_map<void const *, pantograph_state> Pantographs;
-std::vector<arc> Arcs;
-std::vector<spark> Sparks;
-std::size_t Revision { 0 };
-double WireIce { -1.0 };            // lód na drutach z pogody symulatora (wire_ice), m; poniżej zera - nieznany
 double constexpr kFullIce { 0.004 }; // m, przy tylu oblodzenie pełne (na oko)
-std::mt19937 Random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
+
+struct arcing_state {
+    std::unordered_map<void const *, pantograph_state> pantographs;
+    std::vector<arc> arcs;
+    std::vector<spark> sparks;
+    std::size_t revision { 0 };
+    double wireice { -1.0 };        // lód na drutach z pogody symulatora (wire_ice), m; poniżej zera - nieznany
+    std::mt19937 random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
+};
+arcing_state Arcing;
 
 float uniform( float const Low, float const High ) {
-    return std::uniform_real_distribution<float>( Low, High )( Random );
+    return std::uniform_real_distribution<float>( Low, High )( Arcing.random );
 }
 
 // kolor z pliku: #RRGGBB (sRGB) albo trzy liczby 0-1 (sRGB); Linear - zamienione na liniowe
@@ -61,8 +66,7 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear )
     glm::vec3 color;
     if( word[ 0 ] == '#' && word.size() == 7 ) {
         unsigned int value { 0 };
-        std::istringstream hex { word.substr( 1 ) };
-        if( false == static_cast<bool>( hex >> std::hex >> value ) ) { return false; }
+        if( std::istringstream hex { word.substr( 1 ) }; false == static_cast<bool>( hex >> std::hex >> value ) ) { return false; }
         color = glm::vec3 { ( value >> 16 ) & 0xff, ( value >> 8 ) & 0xff, value & 0xff } / 255.f;
     }
     else {
@@ -73,28 +77,60 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear )
     return true;
 }
 
+// klucz -> liczby
+using number_map = std::map<std::string, std::pair<float *, int>, std::less<>>;
+
+// liczby jednego klucza; przy złych zostają dotychczasowe
+bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Target ) {
+    std::array<float, 3> values;
+    auto good { true };
+    for( int index = 0; index < Target.second; ++index ) { good = good && static_cast<bool>( Line >> values[ index ] ); }
+    if( good ) { std::copy_n( values.begin(), Target.second, Target.first ); }
+    return good;
+}
+
+// kolor iskier albo rdzenia łuku: kolor sRGB, jasność, alfa
+bool read_spark_color( std::string const &Key, std::istringstream &Line, settings &Result ) {
+    glm::vec3 color;
+    float brightness { 1.f };
+    float alpha { 1.f };
+    auto const good { read_color( Line, color, false ) && static_cast<bool>( Line >> brightness >> alpha ) };
+    auto *target { Key == "core_color" ? &Result.core_color : nullptr };
+    if( Key.size() == 13 && Key[ 11 ] == '_' && Key[ 12 ] >= '1' && Key[ 12 ] <= '4' ) { target = &Result.spark_color[ Key[ 12 ] - '1' ]; }
+    if( target == nullptr || false == good ) { return false; }
+    *target = glm::vec4 { color * brightness, alpha };
+    return true;
+}
+
+// wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
+bool read_key( std::string const &Key, std::istringstream &Line, number_map const &Numbers, settings &Result ) {
+    if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) { return read_numbers( Line, found->second ); }
+    if( Key == "arc_color" ) { return read_color( Line, Result.arc_color[ 0 ], true ) && read_color( Line, Result.arc_color[ 1 ], true ); }
+    if( Key.compare( 0, 11, "spark_color" ) == 0 || Key == "core_color" ) { return read_spark_color( Key, Line, Result ); }
+    return false;
+}
+
 settings load_settings() {
     settings result;
     std::ifstream file { "data/traction_arcing.txt" };
     if( false == file.is_open() ) { return result; }
-    // klucz -> liczby
-    std::map<std::string, std::pair<float *, int>> numbers {
+    number_map numbers {
         { "icing_start", { &result.icing_start, 1 } }, { "icing_peak", { &result.icing_peak, 1 } },
         { "icing_cold_span", { &result.icing_cold_span, 1 } }, { "icing_cold_floor", { &result.icing_cold_floor, 1 } },
-        { "icing_fog", { result.icing_fog, 2 } }, { "icing_dry", { &result.icing_dry, 1 } }, { "icing_spread", { result.icing_spread, 2 } },
+        { "icing_fog", { result.icing_fog.data(), 2 } }, { "icing_dry", { &result.icing_dry, 1 } }, { "icing_spread", { result.icing_spread.data(), 2 } },
         { "ice_rate", { &result.ice_rate, 1 } }, { "ice_speed", { &result.ice_speed, 1 } }, { "ice_current", { &result.ice_current, 1 } },
-        { "ice_min_speed", { &result.ice_min_speed, 1 } }, { "ice_duration", { result.ice_duration, 2 } },
+        { "ice_min_speed", { &result.ice_min_speed, 1 } }, { "ice_duration", { result.ice_duration.data(), 2 } },
         { "sustain_from", { &result.sustain_from, 1 } }, { "sustain_level", { &result.sustain_level, 1 } }, { "sustain_sparks", { &result.sustain_sparks, 1 } },
         { "section_current", { &result.section_current, 1 } }, { "section_reference", { &result.section_reference, 1 } },
-        { "section_duration", { result.section_duration, 2 } },
+        { "section_duration", { result.section_duration.data(), 2 } },
         { "release_current", { &result.release_current, 1 } }, { "release_reference", { &result.release_reference, 1 } },
-        { "release_duration", { result.release_duration, 2 } },
+        { "release_duration", { result.release_duration.data(), 2 } },
         { "touch_base", { &result.touch_base, 1 } }, { "touch_filter", { &result.touch_filter, 1 } }, { "touch_ice", { &result.touch_ice, 1 } },
-        { "touch_current", { &result.touch_current, 1 } }, { "touch_duration", { result.touch_duration, 2 } },
+        { "touch_current", { &result.touch_current, 1 } }, { "touch_duration", { result.touch_duration.data(), 2 } },
         { "arc_flicker", { &result.arc_flicker, 1 } }, { "arc_light", { &result.arc_light, 1 } }, { "arc_light_range", { &result.arc_light_range, 1 } },
-        { "arc_core_size", { result.arc_core_size, 2 } },
-        { "sparks_rate", { result.sparks_rate, 2 } }, { "sparks_spray", { result.sparks_spray, 2 } }, { "sparks_carry", { result.sparks_carry, 2 } },
-        { "sparks_life", { result.sparks_life, 3 } }, { "sparks_drag", { &result.sparks_drag, 1 } }, { "sparks_max", { &result.sparks_max, 1 } } };
+        { "arc_core_size", { result.arc_core_size.data(), 2 } },
+        { "sparks_rate", { result.sparks_rate.data(), 2 } }, { "sparks_spray", { result.sparks_spray.data(), 2 } }, { "sparks_carry", { result.sparks_carry.data(), 2 } },
+        { "sparks_life", { result.sparks_life.data(), 3 } }, { "sparks_drag", { &result.sparks_drag, 1 } }, { "sparks_max", { &result.sparks_max, 1 } } };
     std::string text;
     int linenumber { 0 };
     while( std::getline( file, text ) ) {
@@ -104,28 +140,8 @@ settings load_settings() {
         line.imbue( std::locale::classic() );
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
-        auto good { true };
-        if( auto const found { numbers.find( key ) }; found != numbers.end() ) {
-            float values[ 3 ];
-            for( int index = 0; index < found->second.second; ++index ) { good = good && static_cast<bool>( line >> values[ index ] ); }
-            if( good ) { std::copy( values, values + found->second.second, found->second.first ); }
-        }
-        else if( key == "arc_color" ) {
-            good = read_color( line, result.arc_color[ 0 ], true ) && read_color( line, result.arc_color[ 1 ], true );
-        }
-        else if( key.compare( 0, 11, "spark_color" ) == 0 || key == "core_color" ) {
-            // kolor sRGB, jasność, alfa
-            glm::vec3 color;
-            float brightness { 1.f }, alpha { 1.f };
-            good = read_color( line, color, false ) && static_cast<bool>( line >> brightness >> alpha );
-            auto *target { key == "core_color" ? &result.core_color : nullptr };
-            if( key.size() == 13 && key[ 11 ] == '_' && key[ 12 ] >= '1' && key[ 12 ] <= '4' ) { target = &result.spark_color[ key[ 12 ] - '1' ]; }
-            if( target == nullptr ) { good = false; }
-            if( good ) { *target = glm::vec4 { color * brightness, alpha }; }
-        }
-        else { good = false; }
-        if( false == good ) {
-            ErrorLog( "Bad file \"data/traction_arcing.txt\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
+        if( false == read_key( key, line, numbers, result ) ) {
+            ErrorLog( std::format( R"(Bad file "data/traction_arcing.txt" (line {}): unknown key or wrong values "{}")", linenumber, text ) );
         }
     }
     return result;
@@ -162,15 +178,16 @@ void emit( pantograph_state const &State, float const Strength, double const Dt,
     auto count { static_cast<int>( rate * static_cast<float>( Dt ) ) };
     if( uniform( 0.f, 1.f ) < rate * static_cast<float>( Dt ) - static_cast<float>( count ) ) { ++count; }
     for( int index = 0; index < count; ++index ) {
-        if( Sparks.size() >= limit ) { Sparks.erase( Sparks.begin(), Sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
+        if( Arcing.sparks.size() >= limit ) { Arcing.sparks.erase( Arcing.sparks.begin(), Arcing.sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
         spark item;
-        item.position = item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
+        item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
+        item.position = item.previous;
         auto const spray { set.sparks_spray[ 0 ] + set.sparks_spray[ 1 ] * Strength };
         item.velocity = glm::vec3 { State.velocity } * uniform( set.sparks_carry[ 0 ], std::max( set.sparks_carry[ 0 ], set.sparks_carry[ 1 ] ) )
             + glm::vec3 { uniform( -spray, spray ), uniform( -0.3f * spray, 0.8f * spray ), uniform( -spray, spray ) };
         item.life = uniform( set.sparks_life[ 0 ], std::max( set.sparks_life[ 0 ], set.sparks_life[ 1 ] + set.sparks_life[ 2 ] * Strength ) );
         item.heat = uniform( 0.7f, 1.f );
-        Sparks.push_back( item );
+        Arcing.sparks.push_back( item );
     }
 }
 
@@ -183,7 +200,7 @@ settings const &parameters() {
 
 float icing() {
     if( false == Global.CatenaryArcing ) { return 0.f; }
-    if( WireIce >= 0.0 ) { return static_cast<float>( std::min( 1.0, WireIce / kFullIce ) ); }
+    if( Arcing.wireice >= 0.0 ) { return static_cast<float>( std::min( 1.0, Arcing.wireice / kFullIce ) ); }
     auto const &set { parameters() };
     auto const temperature { Global.AirTemperature };
     // szadź i gołoledź: od icing_start w dół, najwięcej przy icing_peak, przy silnym mrozie powietrze suche i mniej osadu
@@ -201,7 +218,7 @@ float icing() {
     return std::clamp( frost * moisture, 0.f, 1.f );
 }
 
-void wire_ice( double const Thickness ) { WireIce = Thickness; }
+void wire_ice( double const Thickness ) { Arcing.wireice = Thickness; }
 
 double touch_strength( bool const Filter, double const Current ) {
     auto const &set { parameters() };
@@ -210,7 +227,7 @@ double touch_strength( bool const Filter, double const Current ) {
 
 float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current, TTraction const *Span, double const Dt ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Dt <= 0.0 ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
+    auto &state { Arcing.pantographs[ Key ] };
     // prędkość z drogi punktu styku (podana służy, gdy pantograf jest nowy albo przeskoczył - teleport, nowy pojazd)
     auto velocity { Velocity };
     if( state.touched || state.span != nullptr ) {
@@ -262,7 +279,7 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
 
 float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Strength <= 0.0 ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
+    auto &state { Arcing.pantographs[ Key ] };
     state.point = Point;
     state.touched = true;
     auto const strength { std::clamp( static_cast<float>( Strength ), 0.f, 1.f ) };
@@ -273,7 +290,7 @@ float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
 
 float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current ) {
     if( false == Global.CatenaryArcing || Key == nullptr ) { return 0.f; }
-    auto &state { Pantographs[ Key ] };
+    auto &state { Arcing.pantographs[ Key ] };
     state.point = Point;
     if( glm::length( Velocity ) > 0.0 ) { state.velocity = Velocity; }
     state.span = nullptr;
@@ -288,57 +305,74 @@ float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
     return strength;
 }
 
-void update( double const Dt ) {
-    Arcs.clear();
-    if( Dt > 0.0 ) {
-        auto const dt { static_cast<float>( Dt ) };
-        auto const &set { parameters() };
-        for( auto entry { Pantographs.begin() }; entry != Pantographs.end(); ) {
-            auto &state { entry->second };
-            // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
-            auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
-            if( false == state.touched ) { state.sustain = 0.f; }
-            if( state.arctime > 0.f || sustained > 0.f ) {
-                // łuk migocze: jasność skacze z kroku na krok
-                auto const flicker { uniform( std::clamp( set.arc_flicker, 0.f, 1.f ), 1.f ) };
-                arc item;
-                item.position = state.point;
-                item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
-                // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
-                item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
-                Arcs.push_back( item );
-                if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
-                if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
-                state.arctime -= dt;
-                state.sparktime -= dt;
-                if( state.arctime <= 0.f ) { state.arcstrength = 0.f; }
-            }
-            // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
-            if( false == state.touched && state.arctime <= 0.f ) { entry = Pantographs.erase( entry ); continue; }
-            state.touched = false;
-            ++entry;
-        }
-        for( auto &item : Sparks ) {
-            item.previous = item.position;
-            item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
-            item.position += glm::dvec3 { item.velocity * dt };
-            item.age += dt;
-            item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
-        }
-        Sparks.erase( std::remove_if( Sparks.begin(), Sparks.end(), []( spark const &Item ) { return Item.age >= Item.life; } ), Sparks.end() );
-    }
-    ++Revision;
+namespace {
+
+// łuk trwający na pantografie; Sustained - siła ciągłego słabego łuku
+void burn( pantograph_state &state, float const sustained, double const Dt ) {
+    auto const &set { parameters() };
+    // łuk migocze: jasność skacze z kroku na krok
+    auto const flicker { uniform( std::clamp( set.arc_flicker, 0.f, 1.f ), 1.f ) };
+    arc item;
+    item.position = state.point;
+    item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
+    // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
+    item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
+    Arcing.arcs.push_back( item );
+    if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
+    if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
+    auto const dt { static_cast<float>( Dt ) };
+    state.arctime -= dt;
+    state.sparktime -= dt;
+    if( state.arctime <= 0.f ) { state.arcstrength = 0.f; }
 }
 
-std::vector<arc> const &arcs() { return Arcs; }
-std::vector<spark> const &sparks() { return Sparks; }
-std::size_t revision() { return Revision; }
+void update_pantographs( double const Dt ) {
+    auto const &set { parameters() };
+    for( auto entry { Arcing.pantographs.begin() }; entry != Arcing.pantographs.end(); ) {
+        auto &state { entry->second };
+        // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
+        auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
+        if( false == state.touched ) { state.sustain = 0.f; }
+        if( state.arctime > 0.f || sustained > 0.f ) { burn( state, sustained, Dt ); }
+        // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
+        if( false == state.touched && state.arctime <= 0.f ) { entry = Arcing.pantographs.erase( entry ); continue; }
+        state.touched = false;
+        ++entry;
+    }
+}
+
+void update_sparks( float const dt ) {
+    auto const &set { parameters() };
+    for( auto &item : Arcing.sparks ) {
+        item.previous = item.position;
+        item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
+        item.position += glm::dvec3 { item.velocity * dt };
+        item.age += dt;
+        item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
+    }
+    std::erase_if( Arcing.sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
+}
+
+} // namespace
+
+void update( double const Dt ) {
+    Arcing.arcs.clear();
+    if( Dt > 0.0 ) {
+        update_pantographs( Dt );
+        update_sparks( static_cast<float>( Dt ) );
+    }
+    ++Arcing.revision;
+}
+
+std::vector<arc> const &arcs() { return Arcing.arcs; }
+std::vector<spark> const &sparks() { return Arcing.sparks; }
+std::size_t revision() { return Arcing.revision; }
 
 void clear() {
-    Pantographs.clear();
-    Arcs.clear();
-    Sparks.clear();
-    ++Revision;
+    Arcing.pantographs.clear();
+    Arcing.arcs.clear();
+    Arcing.sparks.clear();
+    ++Arcing.revision;
 }
 
 } // namespace catenary_arcing

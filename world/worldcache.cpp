@@ -12,13 +12,18 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <exception>
 #include <format>
 #include <istream>
 #include <limits>
 #include <ostream>
+#include <thread>
 #include <tuple>
+#include <vector>
 
 #include "scene/sn_utils.h"
+#include "utilities/workerpool.h"
 #include "zstd.h"
 
 namespace world_cache {
@@ -36,6 +41,7 @@ enum class section_id : std::uint32_t {
 // the fixed part of the header, before the count of sections: magic, type, versions, flags, the body (17), package, layer, tile
 // level, LOD count and the two hashes
 constexpr std::size_t header_size{4 + 4 + 2 + 2 + 4 + 17 + 4 + 1 + 1 + 1 + 8 + 8};
+static_assert(header_size == source_hash_offset + 8, "the source hash ends the fixed part of the header");
 // a section: its id, offset and size
 constexpr std::size_t section_entry_size{4 + 8 + 8};
 constexpr std::uint32_t section_limit{64};
@@ -88,11 +94,10 @@ std::vector<std::byte> raw_block(std::vector<chunk> const &Chunks) {
 	return raw;
 }
 
-// the block packed with zstd, a frame per 64 KB, the frames one after another as zstd reads them
-bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) {
-	Packed.clear();
+// the frames of the block from First up to Last packed with zstd, appended one after another as zstd reads them
+bool pack_frames(std::span<std::byte const> const Raw, std::size_t const First, std::size_t const Last, std::vector<std::byte> &Packed) {
 	std::vector<std::byte> frame;
-	for (std::size_t start = 0; start < Raw.size(); start += frame_size) {
+	for (auto start{First * frame_size}; start < std::min(Last * frame_size, Raw.size()); start += frame_size) {
 		auto const length{std::min(frame_size, Raw.size() - start)};
 		frame.resize(ZSTD_compressBound(length));
 		auto const size{ZSTD_compress(frame.data(), frame.size(), Raw.data() + start, length, compression_level)};
@@ -103,10 +108,79 @@ bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) 
 	return true;
 }
 
-struct stored_block {
-	directory_entry entry;
-	std::vector<std::byte> bytes;
+// the threads the packs of all the blocks run now besides the threads which asked for them: a block can be packed in a job of the pool,
+// several at once, so their slices share capacity() - 1 threads rather than each block starting as many
+std::atomic<std::size_t> &packing_threads() {
+	static std::atomic<std::size_t> count{0};
+	return count;
+}
+
+// threads taken for the slices of a block from those the packs share (packing_threads()), as many as are left up to the count wanted,
+// and given back when it goes
+class ThreadShare {
+public:
+	explicit ThreadShare(std::size_t const Wanted) {
+		auto &count{packing_threads()};
+		auto const limit{worker_pool::capacity() - 1};
+		auto held{count.load()};
+		do {
+			taken = std::min(Wanted, limit - std::min(limit, held));
+		} while (taken != 0 && !count.compare_exchange_weak(held, held + taken));
+	}
+	~ThreadShare() {
+		if (taken != 0)
+			packing_threads() -= taken;
+	}
+	ThreadShare(ThreadShare const &) = delete;
+	ThreadShare &operator=(ThreadShare const &) = delete;
+
+	std::size_t Taken() const { return taken; }
+
+private:
+	std::size_t taken{0};
 };
+
+// the block packed with zstd, a frame per 64 KB, the frames one after another as zstd reads them. the frames are independent of one
+// another, so those of a large block are packed in slices on threads of their own (a slice of 16 frames at least, on as many threads
+// as the block is worth, up to those left of the capacity() - 1 which the packs of all the blocks share), into the same bytes.
+// threads of their own rather than the pool's, as a block can be packed in a job of the pool, which can't start another one. an
+// exception thrown on a thread (no memory for a frame) is passed on once all of them are done, as the packing on one thread passes it
+bool pack(std::span<std::byte const> const Raw, std::vector<std::byte> &Packed) {
+	constexpr std::size_t frames_per_thread{16};
+	Packed.clear();
+	auto const frames{(Raw.size() + frame_size - 1) / frame_size};
+	auto const wanted{std::min(worker_pool::capacity(), frames / frames_per_thread)};
+	ThreadShare const share{wanted > 1 ? wanted - 1 : 0};
+	auto const threads{share.Taken() + 1};
+	if (threads <= 1)
+		return pack_frames(Raw, 0, frames, Packed);
+	std::vector<std::vector<std::byte>> slices(threads);
+	// not a std::vector<bool>, whose elements the threads couldn't write at once
+	std::vector<char> packed(threads, 0);
+	std::vector<std::exception_ptr> failures(threads);
+	auto const pack_slice{[Raw, frames, threads, &slices, &packed, &failures](std::size_t const Index) {
+		try {
+			packed[Index] = pack_frames(Raw, frames * Index / threads, frames * (Index + 1) / threads, slices[Index]) ? 1 : 0;
+		}
+		catch (...) {
+			failures[Index] = std::current_exception();
+		}
+	}};
+	{
+		std::vector<std::jthread> workers;
+		workers.reserve(threads - 1);
+		for (std::size_t index = 1; index < threads; ++index)
+			workers.emplace_back(pack_slice, index);
+		pack_slice(0);
+	}
+	if (auto const failure{std::ranges::find_if(failures, [](std::exception_ptr const &Failure) { return Failure != nullptr; })}; failure != failures.end())
+		std::rethrow_exception(*failure);
+	if (std::ranges::find(packed, 0) != packed.end())
+		return false;
+	for (auto const &slice : slices)
+		Packed.insert(Packed.end(), slice.begin(), slice.end());
+	return true;
+}
 
 // the package block packed, with its entry but for its offset
 std::string store_package_block(package_block const &Block, package_entry &Entry, std::vector<std::byte> &Packed) {
@@ -132,40 +206,6 @@ std::string unpack(std::vector<std::byte> const &Stored, std::uint32_t const Crc
 	return {};
 }
 
-// the tiles checked, packed and sorted by tile and level of detail
-std::string store_blocks(file_contents const &Contents, std::vector<stored_block> &Blocks) {
-	for (auto const &tile : Contents.tiles) {
-		if (!tile.tile.valid())
-			return "a tile of the cache isn't a valid tile";
-		if (tile.lod >= Contents.header.lod_count)
-			return std::format("a level of detail {} beyond the count of {}", tile.lod, Contents.header.lod_count);
-		stored_block block;
-		block.entry.tile = tile.tile;
-		block.entry.lod = tile.lod;
-		block.entry.flags = tile.flags;
-		block.entry.y_min = tile.y_min;
-		block.entry.y_max = tile.y_max;
-		auto const empty{(tile.flags & entry_flags::empty) != 0};
-		if (empty && !tile.chunks.empty())
-			return "a tile marked empty has chunks";
-		if (!empty) {
-			auto const raw{raw_block(tile.chunks)};
-			if (raw.size() > block_size_limit)
-				return "a tile block over the size limit";
-			if (!pack(raw, block.bytes))
-				return "a tile block couldn't be packed";
-			block.entry.raw_size = static_cast<std::uint32_t>(raw.size());
-			block.entry.stored_size = static_cast<std::uint32_t>(block.bytes.size());
-			block.entry.crc = crc32(block.bytes);
-		}
-		Blocks.push_back(std::move(block));
-	}
-	auto const key{[](stored_block const &Block) { return std::tuple{Block.entry.tile.raw(), Block.entry.lod}; }};
-	std::ranges::sort(Blocks, {}, key);
-	if (auto const repeated{std::ranges::adjacent_find(Blocks, {}, key)}; repeated != Blocks.end())
-		return "a tile repeated in the same level of detail";
-	return {};
-}
 
 void write_header(std::ostream &Output, file_header const &Header) {
 	sn_utils::ls_uint32(Output, file_magic);
@@ -237,11 +277,52 @@ std::string split_chunks(std::vector<std::byte> const &Raw, std::vector<chunk> &
 
 } // namespace
 
+std::size_t PackThreads() {
+	return packing_threads().load();
+}
+
 std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};
-	for (std::size_t k = 0; k < Data.size(); ++k)
-		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(Data[k])) & 0xFFu] ^ (crc >> 8);
+	for (auto const octet : Data)
+		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(octet)) & 0xFFu] ^ (crc >> 8);
 	return crc ^ 0xFFFF'FFFFu;
+}
+
+std::string PackTile(tile_block const &Tile, std::uint8_t const LodCount, PackedTile &Packed) {
+	if (!Tile.tile.valid())
+		return "a tile of the cache isn't a valid tile";
+	if (Tile.lod >= LodCount)
+		return std::format("a level of detail {} beyond the count of {}", Tile.lod, LodCount);
+	Packed = {};
+	Packed.entry.tile = Tile.tile;
+	Packed.entry.lod = Tile.lod;
+	Packed.entry.flags = Tile.flags;
+	Packed.entry.y_min = Tile.y_min;
+	Packed.entry.y_max = Tile.y_max;
+	auto const empty{(Tile.flags & entry_flags::empty) != 0};
+	if (empty && !Tile.chunks.empty())
+		return "a tile marked empty has chunks";
+	if (!empty) {
+		auto const raw{raw_block(Tile.chunks)};
+		if (raw.size() > block_size_limit)
+			return "a tile block over the size limit";
+		if (!pack(raw, Packed.bytes))
+			return "a tile block couldn't be packed";
+		Packed.entry.raw_size = static_cast<std::uint32_t>(raw.size());
+		Packed.entry.stored_size = static_cast<std::uint32_t>(Packed.bytes.size());
+		Packed.entry.crc = crc32(Packed.bytes);
+	}
+	return {};
+}
+
+std::string write(std::ostream &Output, file_contents const &Contents) {
+	std::vector<PackedTile> blocks;
+	blocks.reserve(Contents.tiles.size());
+	for (auto const &tile : Contents.tiles) {
+		if (auto const error{PackTile(tile, Contents.header.lod_count, blocks.emplace_back())}; !error.empty())
+			return error;
+	}
+	return write(Output, Contents, std::move(blocks));
 }
 
 namespace {
@@ -260,7 +341,7 @@ struct file_layout {
 };
 
 // the header, the sections, the names, the directory and the table of package blocks: what comes ahead of the blocks
-void write_tables(std::ostream &Output, file_contents const &Contents, file_layout const &Layout, std::vector<stored_block> const &Blocks, std::vector<package_entry> const &Package) {
+void write_tables(std::ostream &Output, file_contents const &Contents, file_layout const &Layout, std::vector<PackedTile> const &Blocks, std::vector<package_entry> const &Package) {
 	constexpr std::uint32_t section_count{4};
 	write_header(Output, Contents.header);
 	sn_utils::ls_uint32(Output, section_count);
@@ -291,12 +372,39 @@ void write_tables(std::ostream &Output, file_contents const &Contents, file_layo
 	}
 }
 
+// the place of a tile in the order of the file
+std::tuple<std::uint64_t, std::uint8_t> tile_key(PackedTile const &Block) {
+	return {Block.entry.tile.raw(), Block.entry.lod};
+}
+
+// whether the tile Index comes after the one ahead of it in the order of the file. returns the empty string when it does, the reason
+// otherwise
+std::string out_of_order(std::vector<PackedTile> const &Blocks, std::size_t const Index) {
+	if (Index == 0)
+		return {};
+	auto const previous{tile_key(Blocks[Index - 1])};
+	auto const current{tile_key(Blocks[Index])};
+	if (previous == current)
+		return "a tile repeated in the same level of detail";
+	if (current < previous)
+		return "a tile out of the order of the file";
+	return {};
+}
+
 } // namespace
 
-std::string write(std::ostream &Output, file_contents const &Contents) {
-	std::vector<stored_block> blocks;
-	if (auto const error{store_blocks(Contents, blocks)}; !error.empty())
-		return error;
+std::string write(std::ostream &Output, file_contents const &Contents, std::vector<PackedTile> Tiles) {
+	auto &blocks{Tiles};
+	std::ranges::sort(blocks, {}, tile_key);
+	if (std::ranges::adjacent_find(blocks, {}, tile_key) != blocks.end())
+		return "a tile repeated in the same level of detail";
+	return write(Output, Contents, blocks.size(), [&blocks](std::size_t const Index, PackedTile &Packed) {
+		Packed = std::move(blocks[Index]);
+		return std::string{};
+	});
+}
+
+std::string write(std::ostream &Output, file_contents const &Contents, std::size_t const Count, tile_packer const Pack) {
 	if (std::ranges::any_of(Contents.package, [](package_block const &Block) { return Block.bytes().size() > block_size_limit; }))
 		return "a package block over the size limit";
 	// the layout: the header, the sections, the names, the directory, the table of package blocks, then the blocks from the first
@@ -308,19 +416,14 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 		layout.names_size += 4 + name.size();
 	layout.names_offset = header_size + 4 + section_count * section_entry_size;
 	layout.directory_offset = layout.names_offset + layout.names_size;
-	layout.directory_size = 4 + blocks.size() * directory_entry_size;
+	layout.directory_size = 4 + Count * directory_entry_size;
 	layout.package_offset = layout.directory_offset + layout.directory_size;
 	layout.package_size = 4 + Contents.package.size() * package_entry_size;
 	layout.blocks_offset = aligned(layout.package_offset + layout.package_size);
-	auto offset{layout.blocks_offset};
-	for (auto &block : blocks) {
-		if (block.bytes.empty())
-			continue;
-		block.entry.offset = offset;
-		offset = aligned(offset + block.bytes.size());
-	}
-	// the package blocks are packed one at a time as they are written, rather than all of them first: a tape of gigabytes isn't held
-	// packed whole. the tables ahead of the blocks go in as they will be, then again with the sizes of the packed blocks
+	// the tiles and the package blocks are packed one at a time as they are written, rather than all of them first: neither the
+	// tiles of a large scenery nor a tape of gigabytes is held packed whole. the tables ahead of the blocks go in with the room they
+	// take, then again with the places and the sizes of the packed blocks. a tile keeps only its entry once written
+	std::vector<PackedTile> blocks(Count);
 	std::vector<package_entry> package(Contents.package.size());
 	auto const start{Output.tellp()};
 	if (start == std::ostream::pos_type(-1))
@@ -332,9 +435,19 @@ std::string write(std::ostream &Output, file_contents const &Contents) {
 		Output.write(reinterpret_cast<char const *>(Bytes.data()), static_cast<std::streamsize>(Bytes.size()));
 		written = Offset + Bytes.size();
 	}};
-	for (auto const &block : blocks) {
-		if (!block.bytes.empty())
-			put_block(block.entry.offset, block.bytes);
+	auto offset{layout.blocks_offset};
+	for (std::size_t index = 0; index < Count; ++index) {
+		auto &block{blocks[index]};
+		if (auto const error{Pack(index, block)}; !error.empty())
+			return error;
+		if (auto const error{out_of_order(blocks, index)}; !error.empty())
+			return error;
+		if (block.bytes.empty())
+			continue;
+		block.entry.offset = offset;
+		put_block(offset, block.bytes);
+		offset = aligned(offset + block.bytes.size());
+		std::vector<std::byte>().swap(block.bytes);
 	}
 	std::vector<std::byte> packed;
 	for (std::size_t index = 0; index < package.size(); ++index) {
@@ -550,6 +663,18 @@ std::string reader::read_package_block(std::istream &Input, package_entry const 
 		return "a package block couldn't be read";
 	Data.assign(Entry.raw_size, std::byte{0});
 	return unpack(stored, Entry.crc, Data);
+}
+
+std::string reader::check_package_block(std::istream &Input, package_entry const &Entry) const {
+	std::vector<std::byte> stored(Entry.stored_size);
+	Input.clear();
+	Input.seekg(static_cast<std::streamoff>(Entry.offset));
+	Input.read(reinterpret_cast<char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
+	if (!Input)
+		return "a package block couldn't be read";
+	if (crc32(stored) != Entry.crc)
+		return "the CRC of a block doesn't match";
+	return {};
 }
 
 } // namespace world_cache

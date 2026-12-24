@@ -40,7 +40,7 @@ double polyline(line const &Line, double const Chainage)
 		return points.front().elevation + (points.size() > 1 ? grade_after(Line, 0) * (Chainage - points.front().chainage) : 0.0);
 	if (Chainage >= points.back().chainage)
 		return points.back().elevation + grade_after(Line, points.size() - 2) * (Chainage - points.back().chainage);
-	auto const next{std::upper_bound(points.begin(), points.end(), Chainage, [](double const Value, pvi const &Point) { return Value < Point.chainage; })};
+	auto const next{std::ranges::upper_bound(points, Chainage, std::less{}, &pvi::chainage)};
 	auto const index{static_cast<std::size_t>(std::distance(points.begin(), next)) - 1};
 	return points[index].elevation + grade_after(Line, index) * (Chainage - points[index].chainage);
 }
@@ -147,7 +147,7 @@ std::optional<pvi> jointOf(line const &Line, context const &Context, pvi const &
 void complete(line &Line, context const &Context)
 {
 	auto &points{Line.points};
-	points.erase(std::remove_if(points.begin(), points.end(), [](pvi const &Point) { return Point.joint; }), points.end());
+	std::erase_if(points, [](pvi const &Point) { return Point.joint; });
 	if (points.size() < 2)
 		return;
 	bool const start{Line.join_start && Context.start_joined};
@@ -382,12 +382,10 @@ void Checker::joinedEnd(bool const Atend)
 {
 	auto const &points{design.points};
 	auto const &norms{design.norms};
-	auto const joined{Atend ? facts.end_joined : facts.start_joined};
-	if (false == joined)
+	if (auto const joined{Atend ? facts.end_joined : facts.start_joined}; false == joined)
 		return;
 	auto const chainage{Atend ? points.back().chainage : points.front().chainage};
-	auto const departure{elevation(design, chainage) - (Atend ? facts.end_elevation : facts.start_elevation)};
-	if (std::abs(departure) > norms.fixed_tolerance)
+	if (auto const departure{elevation(design, chainage) - (Atend ? facts.end_elevation : facts.start_elevation)}; std::abs(departure) > norms.fixed_tolerance)
 		add(false, Atend ? static_cast<int>(points.size()) - 1 : 0, chainage, format(Atend ? STR_C("The end of the grade line is %.3f m off the adjoining track") : STR_C("The start of the grade line is %.3f m off the adjoining track"), departure));
 	auto const slope{grade(design, chainage)};
 	auto const change{std::abs(slope - (Atend ? facts.end_grade : facts.start_grade)) * 1000.0};
@@ -413,7 +411,7 @@ std::vector<issue> Checker::run()
 	fixedPoints();
 	joinedEnd(false);
 	joinedEnd(true);
-	std::stable_sort(result.begin(), result.end(), [](issue const &A, issue const &B) { return A.error && false == B.error; });
+	std::ranges::stable_sort(result, [](issue const &A, issue const &B) { return A.error && false == B.error; });
 	return std::move(result);
 }
 
@@ -546,8 +544,7 @@ void addPointBetween(line &Result, TrackSamples const &Track, GradePart const &A
 	point.automatic = false;
 	point.chainage = chainage;
 	point.elevation = A.slope * chainage + A.offset;
-	auto const gap{to - from};
-	if (gap >= Options.sharp_gap && std::abs(change) > 1e-9)
+	if (auto const gap{to - from}; gap >= Options.sharp_gap && std::abs(change) > 1e-9)
 		point.radius = std::round(gap / std::abs(change));
 	if (point.chainage - Result.points.back().chainage >= 0.5)
 		Result.points.push_back(point);
@@ -576,9 +573,10 @@ void radiiBySagitta(line &Result, TrackSamples const &Track)
 		auto room{std::numeric_limits<double>::max()};
 		if (auto const change{std::abs(grade_after(Result, i) - grade_after(Result, i - 1))}; change > 1e-9)
 			room = std::min(point.chainage - Result.points[i - 1].chainage, Result.points[i + 1].chainage - point.chainage) / change;
+		// a sagitta of 0, the track right through the point, is no curve, as one of a few nanometres is
 		if (radius > room)
 			point.radius = std::floor(room);
-		else if (radius > 0.0)
+		else
 			point.radius = std::round(radius);
 	}
 }
@@ -655,7 +653,7 @@ void takeBends(line &Result, TrackSamples const &Track, std::size_t const First,
 void insertBends(line &Result, std::vector<pvi> const &Bends)
 {
 	Result.points.insert(Result.points.end() - 1, Bends.begin(), Bends.end());
-	std::sort(Result.points.begin(), Result.points.end(), [](pvi const &Left, pvi const &Right) { return Left.chainage < Right.chainage; });
+	std::ranges::stable_sort(Result.points, {}, &pvi::chainage);
 	std::vector<pvi> points;
 	for (auto const &point : Result.points)
 		if (points.empty() || point.chainage - points.back().chainage >= 0.5 || &point == &Result.points.back())
@@ -704,12 +702,12 @@ line recognize(std::vector<double> const &Chainages, std::vector<double> const &
 	auto parts{gradeParts(track, Grades, Options)};
 	mergeParts(track, parts, Options);
 
-	result.points.push_back({Chainages.front(), Elevations.front(), 0.0});
+	result.points.emplace_back(Chainages.front(), Elevations.front(), 0.0);
 	for (std::size_t i = 0; i + 1 < parts.size(); ++i)
 		addPointBetween(result, track, parts[i], parts[i + 1], Options);
 	if (Chainages[count - 1] - result.points.back().chainage < 0.5 && result.points.size() > 1)
 		result.points.pop_back();
-	result.points.push_back({Chainages[count - 1], Elevations[count - 1], 0.0});
+	result.points.emplace_back(Chainages[count - 1], Elevations[count - 1], 0.0);
 
 	radiiBySagitta(result, track);
 	if (Options.detail <= 0.0)
@@ -781,7 +779,7 @@ class HumpSearch
 HumpSearch::HumpSearch(std::vector<double> const &Chainages, std::vector<double> const &Ground, std::size_t const Count, context const &Context, double const Tolerance, std::vector<double> const &Tolerances)
 	: facts{Context}, origin{Chainages.front()}, end{Chainages[Count - 1]}, cells{static_cast<std::ptrdiff_t>(std::lround((end - origin) / spacing)) + 1}, level(cells, 0.0)
 {
-	std::vector<int> taken(cells, 0);
+	std::vector taken(cells, 0);
 	for (std::size_t i = 0; i < Count; ++i)
 	{
 		if (false == std::isfinite(Ground[i]) || (i < Tolerances.size() && Tolerances[i] > 0.0 && Tolerances[i] < Tolerance))
@@ -1147,11 +1145,11 @@ void GroundFit::holdHeights()
 	}
 	// the bounds which contradict each other about one place, as of two crossovers into lines fitted apart in height, hold as far
 	// as both can: the line keeps between them. Held both, it would tear itself apart over them
-	std::sort(bounds.begin(), bounds.end(), [](Held const &A, Held const &B) { return static_cast<double>(A.cell) + A.part < static_cast<double>(B.cell) + B.part; });
+	std::ranges::stable_sort(bounds, {}, [](Held const &Bound) { return static_cast<double>(Bound.cell) + Bound.part; });
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
-		while (last < bounds.size() && bounds[last].cell + bounds[last].part - bounds[first].cell - bounds[first].part <= 1.0)
+		while (last < bounds.size() && static_cast<double>(bounds[last].cell) + bounds[last].part - static_cast<double>(bounds[first].cell) - bounds[first].part <= 1.0)
 			++last;
 		auto low{-std::numeric_limits<double>::max()};
 		auto high{std::numeric_limits<double>::max()};
@@ -1296,8 +1294,8 @@ double GroundFit::cost(std::vector<double> const &Line, bool const Derivatives)
 	derivatives = Derivatives;
 	if (Derivatives)
 	{
-		std::fill(gradient.begin(), gradient.end(), 0.0);
-		std::fill(diagonal.begin(), diagonal.end(), 1e-9);
+		std::ranges::fill(gradient, 0.0);
+		std::ranges::fill(diagonal, 1e-9);
 		std::ranges::fill(firstBelow, 0.0);
 		std::ranges::fill(secondBelow, 0.0);
 	}
@@ -1590,7 +1588,7 @@ std::size_t GroundFit::layPoint(std::size_t const First, std::set<std::size_t> c
 // radius stays within the nodes of its bend; where the ends held the line sharper, the curve is as sharp as the line
 void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 {
-	result.points.push_back({origin, x[0]});
+	result.points.emplace_back(origin, x[0]);
 	for (std::size_t k = 1; k + 1 < nodes;)
 	{
 		if (false == bends(k))
@@ -1600,7 +1598,7 @@ void GroundFit::layPoints(std::set<std::size_t> const &Splits, Bends &Laid)
 		}
 		k = layPoint(k, Splits, Laid);
 	}
-	result.points.push_back({node(nodes - 1), x[nodes - 1]});
+	result.points.emplace_back(node(nodes - 1), x[nodes - 1]);
 	Laid.rooms.push_back(0.0);
 	Laid.lengths.push_back(0.0);
 	Laid.runs.emplace_back(nodes, nodes);
@@ -1679,7 +1677,7 @@ std::ptrdiff_t GroundFit::errors(line const &Line) const
 	auto completed{Line};
 	complete(completed, facts);
 	auto const found{check(completed, facts)};
-	return std::count_if(found.begin(), found.end(), [](issue const &Issue) { return Issue.error; });
+	return std::ranges::count_if(found, [](issue const &Issue) { return Issue.error; });
 }
 
 // a convex curve over a switch which the room of its bend cut sharper than a switch may lie on takes the radius it may have,
@@ -1775,7 +1773,8 @@ void GroundFit::simplify(std::ptrdiff_t Faults)
 	for (;;)
 	{
 		auto candidates{simpler()};
-		std::sort(candidates.begin(), candidates.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+		// stable: of the candidates which depart alike the first one, with every standard library
+		std::ranges::stable_sort(candidates, {}, &std::pair<double, line>::first);
 		auto const chosen{std::ranges::find_if(candidates, [&](auto const &Candidate) { return Candidate.first <= 0.5 && errors(Candidate.second) <= Faults; })};
 		if (chosen == candidates.end())
 			break;
@@ -1905,21 +1904,21 @@ std::vector<double> breaks(line const &Line)
 		result.push_back(c.start);
 		result.push_back(c.end);
 	}
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 
 std::vector<double> fewest_breaks(line const &Line, std::vector<double> Joints, double const Tolerance)
 {
-	return fewest_breaks(breaks(Line), std::move(Joints), Tolerance, [&](double const Chainage) { return elevation(Line, Chainage); }, [&](double const Chainage) { return grade(Line, Chainage); });
+	return fewest_breaks(breaks(Line), std::move(Joints), Tolerance, [&Line](double const Chainage) { return elevation(Line, Chainage); }, [&Line](double const Chainage) { return grade(Line, Chainage); });
 }
 
-std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, std::function<double(double)> const &Elevation, std::function<double(double)> const &Grade)
+std::vector<double> fewest_breaks(std::vector<double> const &Breaks, std::vector<double> Joints, double const Tolerance, function_ref<double(double)> const Elevation, function_ref<double(double)> const Grade)
 {
-	std::sort(Joints.begin(), Joints.end());
-	Joints.erase(std::unique(Joints.begin(), Joints.end(), [](double const A, double const B) { return std::abs(A - B) < 1e-6; }), Joints.end());
+	std::ranges::sort(Joints);
+	Joints.erase(std::ranges::unique(Joints, [](double const A, double const B) { return std::abs(A - B) < 1e-6; }).begin(), Joints.end());
 	auto all{Breaks};
-	std::sort(all.begin(), all.end());
+	std::ranges::sort(all);
 	auto const inward = [&](double const Chainage, double const Other) { return Grade(Chainage + std::min(1e-3, std::abs(Other - Chainage) * 0.5) * (Other > Chainage ? 1.0 : -1.0)); };
 	auto const follows = [&](double const From, double const To) {
 		auto const length{To - From};
@@ -1968,7 +1967,7 @@ std::string format_chainage(double const Chainage)
 {
 	auto const value{std::abs(Chainage)};
 	auto const kilometres{static_cast<long>(value / 1000.0)};
-	return format("%s%ld+%06.2f", Chainage < 0.0 ? "-" : "", kilometres, value - kilometres * 1000.0);
+	return format("%s%ld+%06.2f", Chainage < 0.0 ? "-" : "", kilometres, value - static_cast<double>(kilometres) * 1000.0);
 }
 
 }

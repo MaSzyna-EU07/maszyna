@@ -17,13 +17,13 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrkFoll.h"
 
 #include "simulation/simulation.h"
-#include "utilities/Globals.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Driver.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include "physics/vehicle.h"
 #include "world/worldgeometry.h"
 
@@ -50,11 +50,60 @@ bool cross_start( TTrack const &Cross, int const Code, glm::dvec3 &Point, glm::d
     return true;
 }
 
+// whether the way of specified code starts where an axle gets on the crossroads, at the Joint
+bool cross_starts_at( TTrack const &Cross, int const Code, glm::dvec3 const &Joint ) {
+
+    glm::dvec3 point;
+    glm::dvec3 direction;
+    return cross_start( Cross, Code, point, direction ) && glm::distance( point, Joint ) < cross_reach;
+}
+
+// how far from the Joint the nearest of the ways starts, cross_reach if it's farther than that
+double cross_nearest( TTrack const &Cross, glm::dvec3 const &Joint ) {
+
+    auto nearest { cross_reach };
+    for( int way = 1; way <= cross_count( Cross ); ++way ) {
+        for( auto const code : { way, -way } ) {
+            glm::dvec3 point;
+            glm::dvec3 direction;
+            if( cross_start( Cross, code, point, direction ) ) {
+                nearest = std::min( nearest, glm::distance( point, Joint ) );
+            }
+        }
+    }
+    return nearest;
+}
+
+// the code of the way leading the most straight on for an axle which gets on at the Joint going the Incoming way, of the ways
+// which start there, about as close to it as the Nearest one
+std::optional<int> cross_straightest( TTrack const &Cross, glm::dvec3 const &Joint, glm::dvec3 const &Incoming, double const Nearest ) {
+
+    std::optional<int> result;
+    auto straightest { -2.0 };
+    for( int way = 1; way <= cross_count( Cross ); ++way ) {
+        for( auto const code : { way, -way } ) {
+            glm::dvec3 point;
+            glm::dvec3 direction;
+            if( false == cross_start( Cross, code, point, direction )
+             || glm::distance( point, Joint ) > Nearest + 0.05 ) {
+                continue;
+            }
+            auto const straight {
+                glm::length2( Incoming ) > 0.0 && glm::length2( direction ) > 0.0 ?
+                    glm::dot( glm::normalize( Incoming ), glm::normalize( direction ) ) :
+                    -1.0 };
+            if( straight > straightest ) {
+                straightest = straight;
+                result = code;
+            }
+        }
+    }
+    return result;
+}
+
 } // namespace
 
-TTrackFollower::~TTrackFollower()
-{
-}
+TTrackFollower::~TTrackFollower() = default;
 
 bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
 {
@@ -68,6 +117,16 @@ bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
     if (pCurrentSegment) // && (pCurrentSegment->GetLength()<fFirstDistance))
         return false;
     return true;
+}
+
+void TTrackFollower::Detach()
+{
+    pCurrentTrack = nullptr;
+    pCurrentSegment = nullptr;
+    iSegment = 0;
+    iPath = -1;
+    m_paths.clear();
+    m_facingentry = nullptr;
 }
 
 void TTrackFollower::Reset()
@@ -104,57 +163,77 @@ int TTrackFollower::JoinedEnd(int const End) const
     return End ? track.iNextDirection : track.iPrevDirection;
 }
 
+TTrackFollower::SwitchEntry TTrackFollower::EnterSwitch( TTrack &Switch, int const End )
+{
+    if( pCurrentTrack == nullptr ) { return {}; }
+
+    int const i = JoinedEnd( End );
+    if( i > 0 && probe ) { return { false, i >> 1 }; }
+    if( i > 0 ) { // jeżeli wjazd z ostrza
+        Switch.SwitchForced( i >> 1, Owner ); // to przełożenie zwrotnicy - rozprucie!
+        return {};
+    }
+    return { true, -1 }; // from the points: the way the switch is set to
+}
+
+void TTrackFollower::EnterCross( TTrack &Cross, int const End )
+{
+    iSegment = Owner->RouteWish(&Cross); // nr segmentu został ustalony podczas skanowania
+    // Ra 2014-08: aby ustalić dalszą trasę, należy zapytać AI - trasa jest ustalana podczas
+    // skanowania
+    // Ra 15-01: zapytanie AI nie wybiera segmentu - kolejny skanujący może przestawić
+    // pTrack->CrossSegment(end?pCurrentTrack->iNextDirection:pCurrentTrack->iPrevDirection,i);
+    // //ustawienie właściwego wskaźnika
+    // powinno zwracać kierunek do zapamiętania, bo segmenty mogą mieć różny kierunek
+    // if fDirection=(iSegment>0)?1.0:-1.0; //kierunek na tym segmencie jest ustalany
+    // bezpośrednio
+    if (iSegment == 0)
+    { // to jest błędna sytuacja - generuje pętle zawracające za skrzyżowaniem - ustalić,
+        // kiedy powstaje!
+        iSegment = 1; // doraźna poprawka
+    }
+    // the way has to start where the axle gets on. the one the driver picked may not: the driver may have looked
+    // again since the other axle got on, the vehicle may have no driver of its own, or it may be going backwards
+    iSegment = CrossEntry( Cross, iSegment, End );
+    if ((End ? iSegment : -iSegment) < 0)
+        fDirection = -fDirection; // wtórna zmiana
+    if( false == probe )
+        Cross.SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
+}
+
+void TTrackFollower::KeepWay( SwitchEntry const &Entry )
+{
+    if( probe && pCurrentTrack != nullptr && pCurrentTrack->SwitchExtension != nullptr ) {
+        // a probe goes the way an axle would, without the track thrown for it
+        auto const way { pCurrentTrack->eType == tt_Cross ? std::abs( iSegment ) - 1 : Entry.trailed };
+        if( way >= 0 && way < 6 && pCurrentTrack->SwitchExtension->Segments[ way ] != nullptr ) {
+            pCurrentSegment = pCurrentTrack->SwitchExtension->Segments[ way ];
+        }
+    }
+    // on a switch the axle keeps to the way it ran onto: a throw under it doesn't move it to the other one
+    iPath = -1;
+    if( pCurrentTrack != nullptr && pCurrentTrack->eType == tt_Switch && pCurrentTrack->SwitchExtension != nullptr ) {
+        iPath = ( Entry.trailed >= 0 ? ( Entry.trailed & 1 ) : ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 ) );
+        m_paths.record( pCurrentTrack, iPath );
+        if( Entry.facing ) {
+            m_facingentry = pCurrentTrack;
+        }
+    }
+}
+
 TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
 { // przejechanie na inny odcinkek toru, z ewentualnym rozpruciem
-    auto facing { false }; // onto a switch from its points
-    auto trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
     if( pTrack == nullptr && probe ) {
         // where its tracks end, a probe stops
         return nullptr;
     }
-    if (pTrack)
-        switch (pTrack->eType)
-        {
-        case tt_Switch: // jeśli zwrotnica, to przekładamy ją, aby uzyskać dobry segment
-        {
-            if( pCurrentTrack == nullptr ) {
-                break;
-            }
-            int i = JoinedEnd( end );
-            if( i > 0 && probe )
-                trailed = ( i >> 1 );
-            else if (i > 0) // jeżeli wjazd z ostrza
-                pTrack->SwitchForced(i >> 1, Owner); // to przełożenie zwrotnicy - rozprucie!
-            else
-                facing = true; // from the points: the way the switch is set to
-        }
-        break;
-        case tt_Cross: // skrzyżowanie trzeba tymczasowo przełączyć, aby wjechać na właściwy tor
-        {
-            iSegment = Owner->RouteWish(pTrack); // nr segmentu został ustalony podczas skanowania
-            // Ra 2014-08: aby ustalić dalszą trasę, należy zapytać AI - trasa jest ustalana podczas
-            // skanowania
-            // Ra 15-01: zapytanie AI nie wybiera segmentu - kolejny skanujący może przestawić
-            // pTrack->CrossSegment(end?pCurrentTrack->iNextDirection:pCurrentTrack->iPrevDirection,i);
-            // //ustawienie właściwego wskaźnika
-            // powinno zwracać kierunek do zapamiętania, bo segmenty mogą mieć różny kierunek
-            // if fDirection=(iSegment>0)?1.0:-1.0; //kierunek na tym segmencie jest ustalany
-            // bezpośrednio
-            if (iSegment == 0)
-            { // to jest błędna sytuacja - generuje pętle zawracające za skrzyżowaniem - ustalić,
-                // kiedy powstaje!
-                iSegment = 1; // doraźna poprawka
-            }
-            // the way has to start where the axle gets on. the one the driver picked may not: the driver may have looked
-            // again since the other axle got on, the vehicle may have no driver of its own, or it may be going backwards
-            iSegment = CrossEntry( *pTrack, iSegment, end );
-            if ((end ? iSegment : -iSegment) < 0)
-                fDirection = -fDirection; // wtórna zmiana
-            if( false == probe )
-                pTrack->SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
-        }
-        break;
-        }
+    SwitchEntry entry;
+    if( pTrack != nullptr && pTrack->eType == tt_Switch ) { // jeśli zwrotnica, to przekładamy ją, aby uzyskać dobry segment
+        entry = EnterSwitch( *pTrack, end );
+    }
+    else if( pTrack != nullptr && pTrack->eType == tt_Cross ) { // skrzyżowanie trzeba tymczasowo przełączyć, aby wjechać na właściwy tor
+        EnterCross( *pTrack, end );
+    }
     if (!pTrack) {
         // gdy nie ma toru w kierunku jazdy tworzenie toru wykolejącego na przedłużeniu pCurrentTrack
         pTrack = pCurrentTrack->NullCreate(end);
@@ -169,26 +248,27 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
     }
     pCurrentTrack = pTrack;
     pCurrentSegment = pCurrentTrack != nullptr ? pCurrentTrack->CurrentSegment() : nullptr;
-    if( probe && pCurrentTrack != nullptr && pCurrentTrack->SwitchExtension != nullptr ) {
-        // a probe goes the way an axle would, without the track thrown for it
-        auto const way { pCurrentTrack->eType == tt_Cross ? std::abs( iSegment ) - 1 : trailed };
-        if( way >= 0 && way < 6 && pCurrentTrack->SwitchExtension->Segments[ way ] != nullptr ) {
-            pCurrentSegment = pCurrentTrack->SwitchExtension->Segments[ way ];
-        }
-    }
-    // on a switch the axle keeps to the way it ran onto: a throw under it doesn't move it to the other one
-    iPath = -1;
-    if( pCurrentTrack != nullptr && pCurrentTrack->eType == tt_Switch && pCurrentTrack->SwitchExtension != nullptr ) {
-        iPath = ( trailed >= 0 ? ( trailed & 1 ) : ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 ) );
-        m_paths.record( pCurrentTrack, iPath );
-        if( facing ) {
-            m_facingentry = pCurrentTrack;
-        }
-    }
+    KeepWay( entry );
     if (!pCurrentTrack)
         Error(Owner->physics->Name + " at NULL track");
     return pCurrentTrack;
 };
+
+// the way (its code) another axle of the vehicle, or of a vehicle coupled to it, took across the crossroads (Cross), if it starts
+// where the axle gets on it, at the Joint; 0 if there's none
+int TTrackFollower::CrossingWay( TTrack const &Cross, glm::dvec3 const &Joint ) const {
+
+    for( auto const *vehicle : { Owner, Owner->Prev(), Owner->Next() } ) {
+        if( vehicle == nullptr ) { continue; }
+        for( auto const *axle : { &vehicle->Axle0, &vehicle->Axle1 } ) {
+            if( axle == this || axle->pCurrentTrack != &Cross || axle->iSegment == 0 ) { continue; }
+            if( cross_starts_at( Cross, axle->iSegment, Joint ) ) { return axle->iSegment; }
+            // a vehicle going back over the crossroads gets on the way at its other end
+            if( cross_starts_at( Cross, -axle->iSegment, Joint ) ) { return -axle->iSegment; }
+        }
+    }
+    return 0;
+}
 
 // picks the way across the crossroads (Cross) for the axle which gets on it by specified end of the path it's on. it's the way
 // taken by another axle of the vehicle, or of a vehicle coupled to it, which is on the crossroads already; or the one the driver
@@ -198,60 +278,127 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     if( pCurrentSegment == nullptr || Cross.SwitchExtension == nullptr ) { return Wish; }
 
     auto const joint { End ? pCurrentSegment->FastGetPoint_1() : pCurrentSegment->FastGetPoint_0() };
-    auto const starts_here = [&]( int const Code ) {
-        glm::dvec3 point;
-        glm::dvec3 direction;
-        return cross_start( Cross, Code, point, direction ) && glm::distance( point, joint ) < cross_reach; };
 
     if( Owner != nullptr ) {
-        for( auto const *vehicle : { Owner, Owner->Prev(), Owner->Next() } ) {
-            if( vehicle == nullptr ) { continue; }
-            for( auto const *axle : { &vehicle->Axle0, &vehicle->Axle1 } ) {
-                if( axle == this || axle->pCurrentTrack != &Cross || axle->iSegment == 0 ) { continue; }
-                if( starts_here( axle->iSegment ) ) { return axle->iSegment; }
-                // a vehicle going back over the crossroads gets on the way at its other end
-                if( starts_here( -axle->iSegment ) ) { return -axle->iSegment; }
-            }
-        }
+        if( auto const way { CrossingWay( Cross, joint ) }; way != 0 ) { return way; }
     }
-    if( starts_here( Wish ) ) { return Wish; }
+    if( cross_starts_at( Cross, Wish, joint ) ) { return Wish; }
 
     auto const incoming { joint - ( End ? pCurrentSegment->FastGetPoint( 0.95 ) : pCurrentSegment->FastGetPoint( 0.05 ) ) };
-    auto nearest { cross_reach };
-    for( int way = 1; way <= cross_count( Cross ); ++way ) {
-        for( auto const code : { way, -way } ) {
-            glm::dvec3 point;
-            glm::dvec3 direction;
-            if( cross_start( Cross, code, point, direction ) ) {
-                nearest = std::min( nearest, glm::distance( point, joint ) );
-            }
-        }
-    }
+    auto const nearest { cross_nearest( Cross, joint ) };
     if( nearest >= cross_reach ) {
         // no way starts there, the crossroads isn't joined with the path; it's left the way it was
         return Wish;
     }
-    auto result { Wish };
-    auto straightest { -2.0 };
-    for( int way = 1; way <= cross_count( Cross ); ++way ) {
-        for( auto const code : { way, -way } ) {
-            glm::dvec3 point;
-            glm::dvec3 direction;
-            if( false == cross_start( Cross, code, point, direction )
-             || glm::distance( point, joint ) > nearest + 0.05 ) {
-                continue;
-            }
-            auto const straight {
-                glm::length2( incoming ) > 0.0 && glm::length2( direction ) > 0.0 ?
-                    glm::dot( glm::normalize( incoming ), glm::normalize( direction ) ) :
-                    -1.0 };
-            if( straight > straightest ) {
-                straightest = straight;
-                result = code;
-            }
-        }
+    return cross_straightest( Cross, joint, incoming, nearest ).value_or( Wish );
+}
+
+// tylko dla jednego członu: true if the vehicle carries the driver of its consist
+bool TTrackFollower::CarriesDriver() const {
+
+    return Owner->Mechanik != nullptr
+        && Owner->Mechanik->primary();
+}
+
+// which of the events of type 1/2 the axle going by the Distance along its track sets off: these of the start of the track (below 0),
+// of its end (above 0) or none (0). only moving vehicles activate events type 1/2
+int TTrackFollower::EventFilter( double const Distance, bool const Primary ) const {
+
+    if( false == Primary ) { return 0; } // only primary axle activates events type 1/2
+    if( Owner->ctOwner == nullptr ) {
+        // loose vehicle has no means to determine 'intended' direction so the filter does effectively nothing in such case
+        return Distance > 0 ? 1 : -1;
     }
-    return result;
+    return ( fDirection > 0 ? 1 : -1 ) * Owner->ctOwner->Direction() * ( Owner->ctOwner->Vehicle()->DirectionGet() == Owner->DirectionGet() ? 1 : -1 );
+}
+
+// queues the events of the Kind (1, 2) of the current track, unless the axle set them off already
+void TTrackFollower::QueuePassingEvents( int const Kind ) {
+
+    // zawsze zeruje flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
+    if( SetFlag( iEventFlag, -Kind ) && CarriesDriver() ) {
+        // McZapkie-280503: wyzwalanie event tylko dla pojazdow z obsada
+        pCurrentTrack->QueueEvents( Kind == 1 ? pCurrentTrack->m_events1 : pCurrentTrack->m_events2, Owner );
+    }
+    // sprawdza i zeruje na przyszłość, true jeśli zmieni z 2 na 0
+    if( SetFlag( iEventallFlag, -Kind ) ) {
+        // McZapkie-280503: wyzwalanie eventall dla wszystkich pojazdow
+        pCurrentTrack->QueueEvents( Kind == 1 ? pCurrentTrack->m_events1all : pCurrentTrack->m_events2all, Owner );
+    }
+}
+
+// queues the events of the current track the axle going by the Distance along it sets off
+// TODO: refactor following block as track method
+void TTrackFollower::QueueTrackEvents( double const Distance, bool const Moving, bool const Primary ) {
+
+    if( false == Moving ) {
+        //McZapkie-140602: wyzwalanie zdarzenia gdy pojazd stoi
+        if( CarriesDriver() ) {
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events0, Owner );
+        }
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events0all, Owner );
+        return;
+    }
+
+    int const eventfilter { EventFilter( Distance, Primary ) };
+
+    if( Distance < 0 && eventfilter < 0 ) {
+        QueuePassingEvents( 1 ); // event1, eventall1
+    }
+    else if( Distance > 0 && eventfilter > 0 ) {
+        QueuePassingEvents( 2 ); // event2, eventall2
+    }
+}
+
+// puts the axle at the Distance along the track it stays on
+bool TTrackFollower::StayOnTrack( double const Distance, bool const Primary ) {
+
+    if( Primary )
+    { // tylko gdy początkowe ustawienie, dodajemy eventy stania do kolejki
+        if (Owner->physics->CabOccupied() != 0) {
+
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner, -1.0 );
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner, -1.0 );
+        }
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner, -1.0 );
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner, -1.0 );
+    }
+    fCurrentDistance = Distance;
+    return ComputatePosition(); // przeliczenie XYZ, true o ile nie wyjechał na NULL
+}
+
+// takes the axle over the End (0, 1) of its path onto the next track. Distance: how far past the end the axle goes, along the path
+// it leaves; how far it goes along the new one after the call
+// returns: false if there's no such track, or it takes the vehicle off the tracks
+bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Primary ) {
+
+    auto const handover { Primary && pCurrentTrack->CheckDynamicObject( Owner ) }; // czy przemieścić pojazd na inny tor
+    if( handover ) {
+        // tylko główna oś przenosi pojazd do innego toru
+        // zdejmujemy pojazd z dotychczasowego toru
+        Owner->MyTrack->RemoveDynamicObject( Owner );
+    }
+    auto const direction { fDirection }; // zapamiętany kierunek do sprawdzenia, czy się zmienił
+    auto const side { End != 0 ? 1 : -1 };
+    // ustawia fDirection
+    if( auto *const next {
+            pCurrentTrack->eType == tt_Cross ?
+                pCurrentTrack->Connected( iSegment, fDirection ) :
+                pCurrentTrack->Connected( side, fDirection, LeavingPath() ) };
+        SetCurrentTrack( next, End ) == nullptr ) { return false; } // wyjście z błędem
+
+    auto const turned { direction != fDirection }; // gdy zmiana kierunku toru (Point1->Point1, Point2->Point2)
+    if( turned ) {
+        Distance = -Distance;
+    }
+    fCurrentDistance = ( turned == ( End != 0 ) ) ? pCurrentSegment->GetLength() : 0;
+    if( false == handover ) { return true; }
+
+    // jak główna oś, to dodanie pojazdu do nowego toru
+    pCurrentTrack->AddDynamicObject( Owner );
+    iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
+    iEventallFlag = 3; // McZapkie-280503: jw, dla eventall1,2
+    return Owner->MyTrack != nullptr;
 }
 
 bool TTrackFollower::Move(double fDistance, bool bPrimary)
@@ -260,67 +407,15 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
     // Ra: zwraca false, jeśli pojazd ma być usunięty
     auto const ismoving { /* ( std::abs( fDistance ) > 0.01 ) && */ ( Owner->GetVelocity() > 0.01 ) };
     fDistance *= fDirection; // dystans mnożnony przez kierunek
-    double s; // roboczy dystans
-    double dir; // zapamiętany kierunek do sprawdzenia, czy się zmienił
-    bool bCanSkip; // czy przemieścić pojazd na inny tor
-    while (true) // pętla wychodzi, gdy przesunięcie wyjdzie zerowe
+    while( pCurrentTrack != nullptr ) // pętla wychodzi, gdy przesunięcie wyjdzie zerowe
     { // pętla przesuwająca wózek przez kolejne tory, aż do trafienia w jakiś
-        if( pCurrentTrack == nullptr ) { return false; } // nie ma toru, to nie ma przesuwania
-        // TODO: refactor following block as track method
         if( pCurrentTrack->m_events && false == probe ) { // sumaryczna informacja o eventach
             // omijamy cały ten blok, gdy tor nie ma on żadnych eventów (większość nie ma)
-            int const eventfilter { (
-                false == ismoving ? 0 : // only moving vehicles activate events type 1/2
-                false == bPrimary ? 0 : // only primary axle activates events type 1/2
-                Owner->ctOwner == nullptr ?
-                    ( fDistance > 0 ? 1 : -1 ) : // loose vehicle has no means to determine 'intended' direction so the filter does effectively nothing in such case
-                    ( fDirection > 0 ? 1 : -1 ) * Owner->ctOwner->Direction() * ( Owner->ctOwner->Vehicle()->DirectionGet() == Owner->DirectionGet() ? 1 : -1 ) ) };
-
-            if( false == ismoving ) {
-                //McZapkie-140602: wyzwalanie zdarzenia gdy pojazd stoi
-                if( Owner->Mechanik != nullptr
-                 && Owner->Mechanik->primary() ) {
-                    // tylko dla jednego członu
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events0, Owner );
-                }
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events0all, Owner );
-            }
-            else if( fDistance < 0 && eventfilter < 0 ) {
-                // event1, eventall1
-                if( SetFlag( iEventFlag, -1 ) ) {
-                    // zawsze zeruje flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
-                    if( Owner->Mechanik != nullptr
-                     && Owner->Mechanik->primary() ) {
-                        // tylko dla jednego członu
-                        // McZapkie-280503: wyzwalanie event tylko dla pojazdow z obsada
-                        pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner );
-                    }
-                }
-                if( SetFlag( iEventallFlag, -1 ) ) {
-                    // McZapkie-280503: wyzwalanie eventall dla wszystkich pojazdow
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner );
-                }
-            }
-            else if( fDistance > 0 && eventfilter > 0 ) {
-                // event2, eventall2
-                if( SetFlag( iEventFlag, -2 ) ) {
-                    // zawsze ustawia flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
-                    if( Owner->Mechanik != nullptr
-                     && Owner->Mechanik->primary() ) {
-                        // tylko dla jednego członu
-                         pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner );
-                    }
-                }
-                if( SetFlag( iEventallFlag, -2 ) ) {
-                    // sprawdza i zeruje na przyszłość, true jeśli zmieni z 2 na 0
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner );
-                }
-            }
+            QueueTrackEvents( fDistance, ismoving, bPrimary );
         }
         if (!pCurrentSegment) // jeżeli nie ma powiązanego segmentu toru?
             return false;
-        // if (fDistance==0.0) return true; //Ra: jak stoi, to chyba dalej nie ma co kombinować?
-        s = fCurrentDistance + fDistance; // doliczenie przesunięcia
+        double const s { fCurrentDistance + fDistance }; // doliczenie przesunięcia
         if( passages != nullptr ) {
             passages->push_back( { pCurrentTrack, fCurrentDistance, std::clamp( s, 0.0, pCurrentSegment->GetLength() ) } );
         }
@@ -330,99 +425,56 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
         // podziału energii kinetycznej.
         // Współczynnik normalnie 1, z dziurą np. 0.99, a -1 będzie oznaczało 100% odbicia (kozioł).
         // Albo w postaci kąta: normalnie 0°, a 180° oznacza 100% odbicia (cosinus powyższego).
-        /*
-          if (pCurrentTrack->eType==tt_Cross)
-          {//zjazdu ze skrzyżowania nie da się określić przez (iPrevDirection) i (iNextDirection)
-           //int segment=Owner->RouteWish(pCurrentTrack); //numer segmentu dla skrzyżowań
-           //pCurrentTrack->SwitchForced(abs(segment)-1,NULL); //tymczasowo ustawienie tego segmentu
-           //pCurrentSegment=pCurrentTrack->CurrentSegment(); //odświeżyć sobie wskaźnik segmentu
-          (?)
-          }
-        */
         if (s < 0)
         { // jeśli przekroczenie toru od strony Point1
-            bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
-            if( bCanSkip ) {
-                // tylko główna oś przenosi pojazd do innego toru
-                // zdejmujemy pojazd z dotychczasowego toru
-                Owner->MyTrack->RemoveDynamicObject( Owner );
-            }
-            dir = fDirection;
-            if (pCurrentTrack->eType == tt_Cross)
-            {
-                if (!SetCurrentTrack(pCurrentTrack->Connected(iSegment, fDirection), 0))
-                    return false; // wyjście z błędem
-            }
-            else if (!SetCurrentTrack(pCurrentTrack->Connected(-1, fDirection, LeavingPath()), 0)) // ustawia fDirection
-                return false; // wyjście z błędem
-            if (dir == fDirection) //(pCurrentTrack->iPrevDirection)
-            { // gdy kierunek bez zmiany (Point1->Point2)
-                fCurrentDistance = pCurrentSegment->GetLength();
-                fDistance = s;
-            }
-            else
-            { // gdy zmiana kierunku toru (Point1->Point1)
-                fCurrentDistance = 0;
-                fDistance = -s;
-            }
-            if (bCanSkip)
-            { // jak główna oś, to dodanie pojazdu do nowego toru
-                pCurrentTrack->AddDynamicObject(Owner);
-                iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
-                iEventallFlag = 3; // McZapkie-280503: jw, dla eventall1,2
-                if (!Owner->MyTrack)
-                    return false;
-            }
-            continue;
+            fDistance = s;
+            if( false == ChangeTrack( fDistance, 0, bPrimary ) )
+                return false;
         }
         else if (s > pCurrentSegment->GetLength())
         { // jeśli przekroczenie toru od strony Point2
-            bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
-            if (bCanSkip) // tylko główna oś przenosi pojazd do innego toru
-                Owner->MyTrack->RemoveDynamicObject(Owner); // zdejmujemy pojazd z dotychczasowego toru
             fDistance = s - pCurrentSegment->GetLength();
-            dir = fDirection;
-            if (pCurrentTrack->eType == tt_Cross)
-            {
-                if (!SetCurrentTrack(pCurrentTrack->Connected(iSegment, fDirection), 1))
-                    return false; // wyjście z błędem
-            }
-            else if (!SetCurrentTrack(pCurrentTrack->Connected(1, fDirection, LeavingPath()), 1)) // ustawia fDirection
-                return false; // wyjście z błędem
-            if (dir != fDirection) //(pCurrentTrack->iNextDirection)
-            { // gdy zmiana kierunku toru (Point2->Point2)
-                fDistance = -fDistance; //(s-pCurrentSegment->GetLength());
-                fCurrentDistance = pCurrentSegment->GetLength();
-            }
-            else // gdy kierunek bez zmiany (Point2->Point1)
-                fCurrentDistance = 0;
-            if (bCanSkip)
-            { // jak główna oś, to dodanie pojazdu do nowego toru
-                pCurrentTrack->AddDynamicObject(Owner);
-                iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
-                iEventallFlag = 3;
-                if (!Owner->MyTrack)
-                    return false;
-            }
-            continue;
+            if( false == ChangeTrack( fDistance, 1, bPrimary ) )
+                return false;
         }
         else
         { // gdy zostaje na tym samym torze (przesuwanie już nie zmienia toru)
-            if (bPrimary)
-            { // tylko gdy początkowe ustawienie, dodajemy eventy stania do kolejki
-                if (Owner->physics->CabOccupied() != 0) {
-
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner, -1.0 );
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner, -1.0 );
-                }
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner, -1.0 );
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner, -1.0 );
-            }
-            fCurrentDistance = s;
-            return ComputatePosition(); // przeliczenie XYZ, true o ile nie wyjechał na NULL
+            return StayOnTrack( s, bPrimary );
         }
     }
+    return false; // nie ma toru, to nie ma przesuwania
 };
+
+path_move::Axle TTrackFollower::PathState( bool const Events ) const {
+
+    path_move::Axle state;
+    state.track = ( pCurrentTrack != nullptr );
+    state.segment = ( pCurrentSegment != nullptr );
+    state.facingEntry = ( m_facingentry != nullptr );
+    // the events are looked up only when they count (path_move::Stays())
+    state.events = Events && state.track && state.segment && ( false == state.facingEntry ) && pCurrentTrack->has_events();
+    state.distance = fCurrentDistance;
+    state.direction = fDirection;
+    state.length = state.segment ? pCurrentSegment->GetLength() : 0.0;
+    return state;
+}
+
+bool TTrackFollower::StaysOnPath( double const Distance ) const {
+
+    return path_move::Stays( PathState( true ), Distance );
+}
+
+bool TTrackFollower::LeavesPath( double const Distance ) const {
+
+    return path_move::Leaves( PathState( false ), Distance );
+}
+
+void TTrackFollower::MoveOnPath( double const Distance ) {
+
+    // Move() with no events to queue and no track to change: the place on the path, and in the world
+    fCurrentDistance = path_move::End( fCurrentDistance, Distance, fDirection );
+    ComputatePosition();
+}
 
 int TTrackFollower::Path() const {
 
@@ -459,9 +511,10 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
     iSegment = crossingsegment;
     // the way of a switch the axle keeps whichever way it's thrown, as SetCurrentTrack() sets it: the one it stands on.
     // it ran onto no switch from its points that its vehicle has yet to look at
-    iPath = ( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ?
-                  ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 ) :
-                  -1 );
+    iPath = -1;
+    if( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ) {
+        iPath = ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 );
+    }
     m_facingentry = nullptr;
     fDirection = ( Direction < 0.0 ? -1.0 : 1.0 );
     fCurrentDistance = std::clamp( Distance, 0.0, pCurrentSegment->GetLength() );
@@ -510,11 +563,11 @@ bool TTrackFollower::ComputatePosition()
     {
         pCurrentSegment->RaPositionGet(fCurrentDistance, pPosition, vAngles);
         if (fDirection < 0) // kąty zależą jeszcze od zwrotu na torze
-        { // kąty są w przedziale <-M_PI;M_PI>
+        { // kąty są w przedziale <-π;π>
             vAngles.x = -vAngles.x; // przechyłka jest w przecinwą stronę
             vAngles.y = -vAngles.y; // pochylenie jest w przecinwą stronę
-            vAngles.z +=
-                vAngles.z >= M_PI ? -M_PI : M_PI; // ale kierunek w planie jest obrócony o 180°
+            vAngles.z = static_cast<float>(
+                vAngles.z + ( vAngles.z >= std::numbers::pi ? -std::numbers::pi : std::numbers::pi ) ); // ale kierunek w planie jest obrócony o 180°
         }
         if (fOffsetH != 0.0)
         { // jeśli przesunięcie względem osi toru, to je doliczyć

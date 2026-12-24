@@ -1,0 +1,38 @@
+{
+  "description": "Road collision search past a car passed by (ABuFindObject, physics.collisions new, physics.derailment new): on road d2 of td.scn a Golf runs at 50 km/h into a Fiat 126p ahead of it in the same direction at 10 km/h; a second Golf stands on the other side of the road, facing the other way, 69 m along it, so that at the hit it is between the two in the search of either of them. The search passes it by (it stands beside the lane), and the coupler it gives back has to be the one of the Fiat (its rear), not the one of the Golf passed by (its front): with the wrong coupler the hit took the speed of the Fiat the wrong way round and logged 55 km/h. The cars meet at 36 km/h.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_road.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none d2 5.0 50.0",
+      "node -1 0 {{vehicle}}_behind dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none d2 60.0 10.0",
+      "node -1 0 {{vehicle}}_ahead dynamic road\\fiat126p 73blue 73a 0 nobody 0 0 enddynamic",
+      "endtrainset",
+      "trainset none d2 69.0 0.0",
+      "reversed",
+      "node -1 0 {{vehicle}}_parked dynamic road\\golf none golf 0 nobody 0 0 enddynamic",
+      "endtrainset"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.collisions new",
+    "physics.derailment new"
+  ],
+  "expect": "timeout",
+  "duration": 20,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+_behind and autotest_\\S+_ahead collided with velocity 3\\d km/h"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "_parked (and|wrecked)|and autotest_\\S+_parked"
+    }
+  ]
+}

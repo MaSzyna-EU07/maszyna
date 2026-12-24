@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/liveweather.h"
 #include "environment/railsurface.h"
 #include "environment/snowcover.h"
+#include "environment/waterfog.h"
+#include "environment/waterice.h"
 
 class cParser;
 
@@ -126,6 +129,9 @@ struct weather_conditions
 	// the share of the snow lying on the tracks too, as before the first train cleared them, 0..1 (0: cleared); negative: the
 	// snow on the tracks left as it is (without the fourth number of the snowcover entry, and when the snow is set by hand)
 	float snow_tracks{-1.f};
+	// ice on the water (the ice entry), applied with the weather: its thickness on still water, m, and the snow lying on it, m
+	std::optional<float> ice_thickness;
+	float ice_snow{0.f};
 
 	// share of the sky the clouds hold back, 0-1, and the precipitation past it: the overcast the rest of the simulation goes by
 	float overcast() const;
@@ -187,7 +193,8 @@ class world_weather
 	{
 		return m_described_clouds;
 	}
-	// world height (y) of the ground the heights of the weather are counted from
+	// the height of the ground the heights of the weather are counted from, above the body (world_geometry::height_above_body(), y on
+	// the plane)
 	float ground() const
 	{
 		return m_ground;
@@ -223,6 +230,24 @@ class world_weather
 	rail_surface &rails()
 	{
 		return m_rails;
+	}
+	// the ice on the water of the scenery, with the snow lying on it
+	water_ice const &water() const
+	{
+		return m_water;
+	}
+	water_ice &water()
+	{
+		return m_water;
+	}
+	// the fog over the water of the scenery and in its valleys, apart from the fog of the weather
+	water_fog const &water_fog_state() const
+	{
+		return m_waterfog;
+	}
+	water_fog &water_fog_state()
+	{
+		return m_waterfog;
 	}
 	// the mean wind at the ground the weather describes, world x and z of where it blows to, m/s; without a described wind the one
 	// the clouds go with, slowed down as it is near the ground
@@ -262,6 +287,17 @@ class world_weather
 	// the snow of a description applied, and the snow cover moved on by a step
 	void apply_snow();
 	void update_snow(double const Deltatime);
+	// the ice of a description applied, the ice the days before the start left (by the climate of the place and the day of the
+	// year), and the ice moved on by a step
+	void apply_ice();
+	void settle_water();
+	// the ice the days given left (the live weather has the ones before today at the place); none of them: the ice left as it is
+	void settle_water(std::span<water_ice::day const> const Days);
+	void update_water(double const Deltatime, snow_weather const &Weather);
+	// the air the fog over the water goes by
+	water_fog::air water_air() const;
+	// the fog over the water as the weather of now makes it, at once: a start, the first live report
+	void settle_water_fog();
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it
@@ -281,6 +317,9 @@ class world_weather
 	weather_conditions m_current;
 	snow_cover m_snow;
 	rail_surface m_rails;
+	water_ice m_water;
+	int m_wateryearday{0}; // the day of the year the ice was last moved on at, 0: not yet
+	water_fog m_waterfog;
 	live_weather m_live;
 	live_weather::schedule m_liveschedule; // when the next fetch is due, by the real time
 	bool m_liveapplied{false}; // the first report came and was applied with the snow it gives

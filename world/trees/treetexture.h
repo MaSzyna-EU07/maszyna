@@ -46,6 +46,9 @@ bark_look look_of_bark(species const &Species);
 
 // the bark in Colour, Size texels square; the twigs (Twig) finer
 image bark_image(species const &Species, glm::ivec3 const &Colour, bool Twig, int Size = 256);
+// the relief of the bark (not of the twigs) as a map of normals in the space of the texture, x along u, y up v, z out of the bark,
+// each 0..255 for -1..1: tiling as bark_image() and over the same texels (treegenx.detail)
+image BarkNormals(species const &profile, int size = 256);
 // a leaf or a needle in Colour, Size texels square
 image leaf_image(species const &Species, glm::ivec3 const &Colour, int Size = 128);
 // four leaves two by two, in the colours from First to Last, each Cell texels square: a leaf takes the one of its rank

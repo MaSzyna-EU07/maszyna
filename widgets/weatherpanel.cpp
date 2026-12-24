@@ -12,8 +12,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "environment/climate.h"
 #include "environment/weather.h"
+#include "rendering/common/watersurroundings.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
+
+#include <array>
 
 namespace
 {
@@ -50,8 +53,7 @@ bool climate_controls(world_weather &Weather)
 bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 {
 	auto edited{false};
-	auto described{Conditions.wind_described};
-	if (ImGui::Checkbox("wind at the ground described##weatherwind", &described))
+	if (auto described{Conditions.wind_described}; ImGui::Checkbox("wind at the ground described##weatherwind", &described))
 	{
 		Conditions.wind_described = described;
 		if (described && (Conditions.wind_speed <= 0.f))
@@ -68,16 +70,14 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 		edited |= ImGui::SliderFloat("gusts, m/s##weathergroundwindgust", &Conditions.wind_gust, 0.f, 45.f, "%.1f");
 	}
 	auto lowest{Conditions.temperature_min.value_or(Global.AirTemperature)};
-	auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)};
-	if (ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
+	if (auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)}; ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
 	{
 		Conditions.temperature_min = lowest;
 		Conditions.temperature_max = std::max(highest, lowest);
 		Conditions.temperature = 0.5f * (lowest + highest);
 		edited = true;
 	}
-	auto dewpoint{Weather.dew_point()};
-	if (ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
+	if (auto dewpoint{Weather.dew_point()}; ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
 	{
 		Conditions.dew_point = dewpoint;
 		edited = true;
@@ -92,19 +92,19 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 
 bool ui::weather_controls(world_weather &Weather)
 {
-	static char input[512]{};
+	static std::array<char, 512> input{};
 	static float transition{0.f};
 
 	auto changed{climate_controls(Weather)};
 	ImGui::Separator();
 	auto conditions{Weather.target()};
 	ImGui::TextWrapped("%s: %s", Weather.described() ? "described" : "made from the overcast", to_metar(conditions).c_str());
-	ImGui::InputText("##weatherinput", input, sizeof(input));
+	ImGui::InputText("##weatherinput", input.data(), sizeof(input));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("a weather report (METAR), e.g. 24012KT 4000 -RA BR SCT008 BKN015 OVC040 08/06,\nor entries of the weather section, e.g. visibility 800 groundfog 60 300 clouds stratus ovc 150 400");
 	ImGui::SameLine();
 	if (ImGui::Button("apply##weatherapply"))
-		changed = Weather.apply_text(input, transition) || changed;
+		changed = Weather.apply_text(input.data(), transition) || changed;
 	ImGui::SliderFloat("change over, s##weathertransition", &transition, 0.f, 600.f, "%.0f");
 
 	auto edited{false};
@@ -113,8 +113,8 @@ bool ui::weather_controls(world_weather &Weather)
 	edited |= ImGui::SliderFloat("ground fog, m##weathergroundfog", &conditions.groundfog_thickness, 0.f, 500.f, "%.0f");
 	edited |= ImGui::SliderFloat("visibility in it, m##weathergroundfogvisibility", &conditions.groundfog_visibility, 20.f, 5000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	edited |= ImGui::SliderFloat("patchiness##weathernoise", &conditions.fog_noise, 0.f, 1.f);
-	char const *precipitations[]{"by the temperature", "none", "rain", "snow"};
-	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
+	std::array precipitations{"by the temperature", "none", "rain", "snow"};
+	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations.data(), static_cast<int>(precipitations.size())))
 	{
 		conditions.precipitation = static_cast<precipitation_type>(precipitation);
 		edited = true;
@@ -169,6 +169,8 @@ bool ui::weather_controls(world_weather &Weather)
 		changed = true;
 	}
 	snow_controls(Weather.snow(), Weather.ground_wind());
+	ice_controls(Weather.water());
+	water_fog_readout(Weather.water_fog_state());
 	return changed;
 }
 
@@ -197,4 +199,39 @@ void ui::snow_controls(snow_cover &Snow, glm::vec2 const &Wind)
 	ImGui::Text("drifts made by %.1f m/s from %.0f deg; wet %.0f%%, blowing %.0f%%, stuck to the windward faces %.0f%%", glm::length(driftwind),
 	            std::fmod(glm::degrees(std::atan2(-driftwind.x, driftwind.y)) + 180.f + 360.f, 360.f), Snow.wetness() * 100.f, Snow.blowing() * 100.f, Snow.plaster() * 100.f);
 	ImGui::Text("ice on the wires %.1f mm, %.0f kg/m3", Snow.wire_ice() * 1000.f, Snow.wire_ice_density());
+}
+
+void ui::ice_controls(water_ice &Water)
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("ice on the water");
+	auto const &still{Water.state(water_ice::water_kind::still)};
+	auto thickness{still.thickness};
+	auto lying{still.snow};
+	auto edited{false};
+	edited |= ImGui::SliderFloat("thickness on still water, m##icethickness", &thickness, 0.f, 0.6f, "%.3f");
+	edited |= ImGui::SliderFloat("snow on it, m##icesnow", &lying, 0.f, 0.5f, "%.2f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("the snow lies on ice of a centimetre and more; it keeps the frost off the ice");
+	if (edited)
+		Water.set(thickness, lying);
+	auto const &slow{Water.state(water_ice::water_kind::slow)};
+	auto const &fast{Water.state(water_ice::water_kind::fast)};
+	ImGui::Text("still %.1f cm, water %.1f C; slowly flowing %.1f cm, %.1f C; fast flowing %.1f cm, %.1f C", still.thickness * 100.f, still.temperature, slow.thickness * 100.f,
+	            slow.temperature, fast.thickness * 100.f, fast.temperature);
+	ImGui::Text("slush %.0f%% / %.0f%% / %.0f%%; water on the ice %.0f%%", still.slush * 100.f, slow.slush * 100.f, fast.slush * 100.f, still.melt * 100.f);
+}
+
+void ui::water_fog_readout(water_fog const &Fog)
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("fog over the water");
+	auto const still{Fog.steam(water_ice::water_kind::still)};
+	auto const slow{Fog.steam(water_ice::water_kind::slow)};
+	auto const fast{Fog.steam(water_ice::water_kind::fast)};
+	ImGui::Text("steam fog %.0f%% / %.0f%% / %.0f%% (still, slowly flowing, fast flowing); on flowing water %.1f m deep, %.0f m seen", still.strength * 100.f, slow.strength * 100.f,
+	            fast.strength * 100.f, slow.thickness, slow.visibility);
+	auto const valley{Fog.radiation()};
+	ImGui::Text("fog of the valleys %.0f%%, %.0f m deep, %.0f m seen", valley.strength * 100.f, valley.thickness, valley.visibility);
+	ImGui::TextWrapped("%s", gfx::water_surroundings::instance().info(Global.pCamera.Pos).c_str());
 }

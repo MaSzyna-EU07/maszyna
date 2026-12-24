@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -57,9 +56,18 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
 	    scndCtrlPosNo > MotorParametersArraySize)
 	{
-		WriteLog("SCPN=" + std::to_string(scndCtrlPosNo) + " exceeds motor parameter table size, limited to " + std::to_string(MotorParametersArraySize));
+		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
 		scndCtrlPosNo = MotorParametersArraySize;
 	}
+	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
+	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
+	{
+		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
+		MainCtrlPosNo = last;
+	}
+
+	CompleteDieselElectricDefinition();
+	completeDieselCircuitDefinition();
 
 	if (contains(AxleArangement, "o") && EngineType == TEngineType::ElectricSeriesMotor)
 	{
@@ -72,7 +80,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 
 	if (brakes.config.valveVolume == 0 && brakes.config.maxCylinderPressure[3] > 0 && brakes.config.kind != TBrakeSystem::Individual)
 	{
-		brakes.config.valveVolume = brakes.config.maxCylinderPressure[3] / (5.0 - brakes.config.maxCylinderPressure[3]) * (brakes.config.cylinders.radius * brakes.config.cylinders.radius * brakes.config.cylinders.stroke * brakes.config.cylinders.count * M_PI) * 1000;
+		brakes.config.valveVolume = brakes.config.maxCylinderPressure[3] / (5.0 - brakes.config.maxCylinderPressure[3]) * (brakes.config.cylinders.radius * brakes.config.cylinders.radius * brakes.config.cylinders.stroke * brakes.config.cylinders.count * std::numbers::pi) * 1000;
 	}
 	if (brakes.config.valveVolume == 0.0)
 	{
@@ -89,7 +97,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		lightsPos = LightsDefPos;
 
 	// set default wiper switch position
-	wiperSwitchPos = WiperDefaultPos;
+	wipers.SetToDefault();
 
 	air.compressor.ResetListPosition();
 
@@ -146,13 +154,13 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		{
 			IncBrakeMult();
 			IncBrakeMult();
-			DecBrakeMult(); // TODO: przeinesiono do physics.cpp
+			DecBrakeMult();
 			if (loadAmount < maxLoad * 0.35)
 				DecBrakeMult();
 		}
 		else
 		{
-			IncBrakeMult(); // TODO: przeinesiono do physics.cpp
+			IncBrakeMult();
 			if (loadAmount >= maxLoad * 0.55)
 				IncBrakeMult();
 		}
@@ -304,6 +312,10 @@ void physics::Vehicle::CreateBrakeValve()
 
 	brakes.distributor->SetASBP(brakes.config.maxCylinderPressure[4]);
 	brakes.distributor->SetRV(brakes.config.rapidSpeed);
+	if (brakes.config.rapidOnSpeed > 0.0)
+	{
+		brakes.distributor->SetRapidSpeeds(brakes.config.rapidOnSpeed, brakes.config.rapidOffSpeed > 0.0 ? brakes.config.rapidOffSpeed : brakes.config.rapidOnSpeed);
+	}
 }
 
 // the driver's handle and the local brake handle of the vehicle's kinds
@@ -336,6 +348,9 @@ void physics::Vehicle::CreateBrakeHandles()
 		break;
 	case St113:
 		brakes.driverValve = std::make_shared<TSt113>();
+		break;
+	case D2:
+		brakes.driverValve = std::make_shared<KnorrD2>();
 		break;
 	case MHZ_K5P:
 		brakes.driverValve = std::make_shared<TMHZ_K5P>();

@@ -10,24 +10,33 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/Timer.h"
 #include "utilities/Globals.h"
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 namespace Timer {
 
 subsystem_stopwatches subsystem;
 
-double DeltaTime = 0.0;
-double DeltaRenderTime = 0.0;
-double fFPS{ 0.0f };
-double fLastTime{ 0.0f };
-DWORD dwFrames{ 0 };
-double fSimulationTime{ 0.0 };
-double fRenderTime{ 0.0 };
-double fSoundTimer{ 0.0 };
-double fSinceStart{ 0.0 };
-double override_delta = -1.0f;
-
 namespace {
+
+// the clocks of the simulation and of the drawing, and the count of the frames
+struct clock_state {
+	double delta{0.0}; // length of the frame in the time of the simulation
+	double renderdelta{0.0}; // and in the real time
+	double overridedelta{-1.0}; // the delta given instead of the one of the frame, -1: none
+	double simulation{0.0};
+	double render{0.0};
+	double sound{0.0};
+	std::uint64_t count{0}; // the counter of the system at the frame
+	// the frame rate, updated once per second
+	double fps{0.0};
+	double fpstime{0.0};
+	DWORD frames{0};
+};
+clock_state &clocks()
+{
+	static clock_state state;
+	return state;
+}
 
 // when set (test mode), every frame lasts this long, see set_fixed_step()
 double &fixed_step()
@@ -51,28 +60,28 @@ simulation_frames &frames()
 
 double GetTime()
 {
-    return fSimulationTime;
+    return clocks().simulation;
 }
 
 double GetRenderTime() {
-    return fRenderTime;
+    return clocks().render;
 }
 
 double GetDeltaTime()
 { // czas symulacji (stoi gdy pauza)
-	if (override_delta != -1.0f)
-		return override_delta;
-    return DeltaTime;
+	if (clocks().overridedelta != -1.0f)
+		return clocks().overridedelta;
+    return clocks().delta;
 }
 
 double GetDeltaRenderTime()
 { // czas renderowania (do poruszania się)
-    return DeltaRenderTime;
+    return clocks().renderdelta;
 }
 
 void set_delta_override(double t)
 {
-	override_delta = t;
+	clocks().overridedelta = t;
 }
 
 void set_fixed_step(double t)
@@ -87,83 +96,82 @@ void set_simulation_frames(bool const On)
 
 void begin_simulation_frame(double const Length)
 {
-	frames().savedoverride = override_delta;
-	override_delta = Length;
-	fSimulationTime += Length;
+	frames().savedoverride = clocks().overridedelta;
+	clocks().overridedelta = Length;
+	clocks().simulation += Length;
 }
 
 void end_simulation_frame()
 {
-	override_delta = frames().savedoverride;
+	clocks().overridedelta = frames().savedoverride;
 }
 
 void set_time(double t)
 {
-	fSimulationTime = t;
+	clocks().simulation = t;
 }
 
 void ResetTimers()
 {
     UpdateTimers( Global.iPause != 0 );
-	DeltaTime = 0.0;
-    DeltaRenderTime = 0.0;
+	clocks().delta = 0.0;
+    clocks().renderdelta = 0.0;
 }
-
-uint64_t fr;
-uint64_t count;
-uint64_t oldCount;
 
 void UpdateTimers(bool pause)
 {
+    static uint64_t oldCount{0};
+    auto &state{clocks()};
+    uint64_t fr{1};
 #ifdef _WIN32
     QueryPerformanceFrequency((LARGE_INTEGER *)&fr);
-    QueryPerformanceCounter((LARGE_INTEGER *)&count);
+    QueryPerformanceCounter((LARGE_INTEGER *)&state.count);
 #elif __unix__
 	timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
-	count = (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
+	state.count = (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec;
 	fr = 1000000000;
 #endif
-    DeltaRenderTime = double(count - oldCount) / double(fr);
+    state.renderdelta = double(state.count - oldCount) / double(fr);
     auto const fixedstep{fixed_step()};
     if (fixedstep > 0.0)
     {
         // the frame lasts exactly as long as said, however long it took to compute; the time speed doesn't apply
-        DeltaRenderTime = fixedstep;
+        state.renderdelta = fixedstep;
     }
-    fRenderTime += DeltaRenderTime;
+    state.render += state.renderdelta;
     if (!pause)
     {
-        DeltaTime = (fixedstep > 0.0 || Global.ClockLocked ? 1.0 : Global.fTimeSpeed) * DeltaRenderTime;
-        fSoundTimer += DeltaTime;
-        if (fSoundTimer > 0.1)
-            fSoundTimer = 0.0;
+        state.delta = (fixedstep > 0.0 || Global.ClockLocked ? 1.0 : Global.fTimeSpeed) * state.renderdelta;
+        state.sound += state.delta;
+        if (state.sound > 0.1)
+            state.sound = 0.0;
 
-        if (DeltaTime > 1.0)
-            DeltaTime = 1.0;
+        if (state.delta > 1.0)
+            state.delta = 1.0;
 
 		if (false == frames().on)
-			fSimulationTime += GetDeltaTime();
+			state.simulation += GetDeltaTime();
     }
     else
-        DeltaTime = 0.0; // wszystko stoi, bo czas nie płynie
+        state.delta = 0.0; // wszystko stoi, bo czas nie płynie
 
-    oldCount = count;
+    oldCount = state.count;
     // Keep track of the time lapse and frame count
 #if __unix__
-	auto fTime = (double)(count / 1000000000);
+	auto fTime = (double)(state.count / 1000000000);
 #elif _WIN32_WINNT >= _WIN32_WINNT_VISTA
     double fTime = ::GetTickCount64() * 0.001f; // Get current time in seconds
 #elif _WIN32
     double fTime = ::GetTickCount() * 0.001f; // Get current time in seconds
 #endif
-    ++dwFrames; // licznik ramek
+    ++state.frames; // licznik ramek
     // update the frame rate once per second
-    if (fTime - fLastTime > 1.0f)
+    if (fTime - state.fpstime > 1.0f)
     {
-        fFPS = dwFrames / (fTime - fLastTime);
-        fLastTime = fTime;
-        dwFrames = 0L;
+        state.fps = state.frames / (fTime - state.fpstime);
+        state.fpstime = fTime;
+        state.frames = 0L;
     }
 };
 
@@ -171,6 +179,7 @@ double GetSinceUpdate()
 {
 	if (fixed_step() > 0.0)
 		return 0.0;
+	auto const framecount{clocks().count};
 	std::uint64_t now{0};
 	std::uint64_t frequency{1};
 #ifdef _WIN32
@@ -182,7 +191,7 @@ double GetSinceUpdate()
 	now = static_cast<std::uint64_t>(ts.tv_sec) * 1000000000 + static_cast<std::uint64_t>(ts.tv_nsec);
 	frequency = 1000000000;
 #endif
-	return (now > count ? static_cast<double>(now - count) / static_cast<double>(frequency) : 0.0);
+	return (now > framecount ? static_cast<double>(now - framecount) / static_cast<double>(frequency) : 0.0);
 }
 
 }; // namespace timer

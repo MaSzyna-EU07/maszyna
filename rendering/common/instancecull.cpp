@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 #include <string_view>
 
@@ -65,6 +66,7 @@ void instance_cull::begin_pass(pass_setup const &Setup)
 	m_sleepergroupmap.clear();
 	m_cpucounts.clear();
 	m_candidates = 0;
+	m_outputs = 0;
 	m_entries = 0;
 	m_sleepertracks = 0;
 	m_sleepers = 0;
@@ -122,15 +124,18 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 			lodcount = static_cast<std::uint32_t>(lodbounds.size());
 		}
 
-		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, lodcount + 1, distancemin, distancemax};
-		m_grouplist.push_back({lodfirst, lodcount, m_entries, 0});
+		// a tree crossfading its levels has the entries of its bands twice: the second set draws the instances again by the level
+		// they're fading to
+		auto const lodfade{(false == Sleepers) && m_setup.lodfade && Key.pModel->sways()};
+		group_data const group{static_cast<std::uint32_t>(m_grouplist.size()), m_entries, (lodcount + 1) * (lodfade ? 2u : 1u), distancemin, distancemax, lodfade};
+		m_grouplist.push_back({lodfirst, lodcount, m_entries, lodfade ? 1u : 0u});
 		m_entries += group.entrycount;
 		lookup = groupmap.try_emplace(Key, group).first;
 		if (m_setup.drawing)
 		{
 			// any instance of the group serves; it's only prepared and asked for its material
 			TAnimModel *instance{firstInstance(Bucket)};
-			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax);
+			m_drawgroups.emplace_back(&lookup->first, instance, Sleepers, lodfirst, lodcount, group.entryfirst, distancemin, distancemax, lodfade);
 		}
 	}
 	else
@@ -164,10 +169,11 @@ void instance_cull::add(scene::basic_cell::instance_bucket_key const &Key, scene
 	job.count = static_cast<std::uint32_t>(cache.records.size());
 	job.group = lookup->second.index;
 	job.candidatestart = m_candidates;
-	job.flags = (Sleepers ? gl::INSTANCE_JOB_SLEEPERS : 0u);
+	job.flags = (Sleepers ? static_cast<std::uint32_t>(gl::instance_cull_job_flags::INSTANCE_JOB_SLEEPERS) : 0u);
 	m_joblist.push_back(job);
 	m_buckets.push_back(&Bucket);
 	m_candidates += job.count;
+	m_outputs += job.count * (lookup->second.lodfade ? 2u : 1u);
 	if (Sleepers)
 	{
 		++m_sleepertracks;
@@ -264,10 +270,18 @@ void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
 	auto const &frustumplanes{m_setup.frustum->planes()};
 	for (int plane = 0; plane < 6; ++plane)
 	{
-		auto const *source{frustumplanes[plane]};
-		Planes[plane] = glm::vec4{source[0], source[1], source[2],
+		auto const &source{frustumplanes[plane]};
+		Planes[plane] = glm::vec4{static_cast<float>(source[0]), static_cast<float>(source[1]), static_cast<float>(source[2]),
 		                          static_cast<float>(source[0] * m_setup.camera.x + source[1] * m_setup.camera.y + source[2] * m_setup.camera.z + source[3])};
 	}
+}
+
+void instance_cull::frustum_sides(std::array<glm::vec4, cFrustum::max_sides> &Sides) const
+{
+	Sides.fill(glm::vec4{0.f, 0.f, 0.f, 1.f});
+	std::ranges::transform(m_setup.frustum->sides(), Sides.begin(), [this](glm::vec4 const &Side) {
+		return glm::vec4{Side.x, Side.y, Side.z, static_cast<float>(Side.x * m_setup.camera.x + Side.y * m_setup.camera.y + Side.z * m_setup.camera.z + Side.w)};
+	});
 }
 
 void instance_cull::dispatch_end()
@@ -374,12 +388,13 @@ void instance_cull::collect()
 			result.largestdifference = std::max(result.largestdifference, difference);
 		}
 	}
-	m_cpupasses.pop_front();
 
 	m_last = result;
 	++m_comparedframes;
 	if ((result.mismatched > 0) || (result.gputotal != result.cputotal) || (result.entries != cpu.counts.size()))
 		++m_mismatchedframes;
+	// only now: cpu refers to the pass
+	m_cpupasses.pop_front();
 }
 
 std::string instance_cull::info(std::string const &Label, bool const Occlusion) const

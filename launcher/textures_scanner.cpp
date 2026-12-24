@@ -144,13 +144,6 @@ void ui::vehicles_bank::parse_texture_info(const std::string &target, const std:
 
 	set.skin = ToLower(target);
 	erase_extension(set.skin);
-	/*
-	std::istringstream tex_stream(target);
-	std::string texture;
-	while (std::getline(tex_stream, texture, '|')) {
-		set.skins.push_back(ctx_path / ToLower(texture));
-	}
-	*/
 
 	group_map[set.group].insert(vehicle);
 	vehicle->matching_skinsets.push_back(std::make_shared<skin_set>(std::move(set)));

@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "rendering/geometrystreamer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/nullrenderer.h"
@@ -19,9 +20,14 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashreporter.h"
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
+#include "utilities/crashdump.h"
 
 #include <format>
 #include <ranges>
+#include <source_location>
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
 
 namespace
 {
@@ -146,8 +152,11 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 		}
 	}
 
-	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart
-	async_compute = Global.gfx_vulkan_asynccompute && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
+	// the async compute: a family of its own for the passes of the sky and the weather, the frames it's done with counted apart.
+	// shortcut: off with metalfx, which takes the one split of the frame (command_stream::split()); moltenvk has no family of its own
+	// for compute unless MVK_CONFIG_SPECIALIZED_QUEUE_FAMILIES is set, so nothing is lost by default. give the stream two splits
+	// when both are wanted together
+	async_compute = Global.gfx_vulkan_asynccompute && (false == Global.GfxMetalfx()) && device.families().dedicated_compute && (device.families().compute != vk14::queue_families::invalid) && (device.compute_queue() != VK_NULL_HANDLE);
 	if (async_compute)
 	{
 		if (!VK14_VERIFY(vkCreateSemaphore(handle, &semaphoreinfo, nullptr, &compute_timeline)))
@@ -183,7 +192,7 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 			Reason = "no command buffer";
 			return false;
 		}
-		instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].uploads), "uploads " + std::to_string(i));
+		instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].uploads), std::format("uploads {}", i));
 		frames[i].compute_stream.set_compute_queue(true);
 		if (async_compute)
 		{
@@ -198,7 +207,7 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 				Reason = "no command buffer of the compute queue";
 				return false;
 			}
-			instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].compute_buffer), "async compute " + std::to_string(i));
+			instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].compute_buffer), std::format("async compute {}", i));
 		}
 	}
 	if (Global.gfx_vulkan_renderthread)
@@ -248,15 +257,15 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 		Frame.workers.emplace_back().pool = pool;
 	}
 	Frame.chunks.assign(chunks, VK_NULL_HANDLE);
-	workers.run(threads, threads, [&](std::size_t const Worker) {
-		auto &commands{Frame.workers[Worker]};
+	workers.run(threads, threads, [&Frame, &chunks, &threads, &handle, &begin](std::size_t const Worker) {
+		auto &workerCommands{Frame.workers[Worker]};
 		for (auto chunk = chunks * Worker / threads; chunk < chunks * (Worker + 1) / threads; ++chunk)
 		{
-			if (commands.used == commands.buffers.size())
+			if (workerCommands.used == workerCommands.buffers.size())
 			{
 				VkCommandBufferAllocateInfo bufferinfo{};
 				bufferinfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-				bufferinfo.commandPool = commands.pool;
+				bufferinfo.commandPool = workerCommands.pool;
 				bufferinfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 				bufferinfo.commandBufferCount = 1;
 				VkCommandBuffer buffer{VK_NULL_HANDLE};
@@ -264,9 +273,9 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 				{
 					return;
 				}
-				commands.buffers.push_back(buffer);
+				workerCommands.buffers.push_back(buffer);
 			}
-			auto const buffer{commands.buffers[commands.used++]};
+			auto const buffer{workerCommands.buffers[workerCommands.used++]};
 			VK14_VERIFY(vkBeginCommandBuffer(buffer, &begin));
 			Frame.commands.replay(chunk, buffer);
 			VK14_VERIFY(vkEndCommandBuffer(buffer));
@@ -277,7 +286,7 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 	record_time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	record_calls = Frame.commands.calls();
 	record_chunks = chunks;
-	return std::find(Frame.chunks.begin(), Frame.chunks.end(), VK_NULL_HANDLE) == Frame.chunks.end();
+	return std::ranges::find(Frame.chunks, VK_NULL_HANDLE) == Frame.chunks.end();
 }
 
 bool vulkan14_renderer::context::execute(render_job &Job, char const *&Failure)
@@ -308,6 +317,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	{
 		return skip_frame(Job, false, "recording a frame", Failure);
 	}
+	std::vector<VkSemaphoreSubmitInfo> waits;
 	if (Job.async)
 	{
 		// the passes of the compute queue, once the graphics queue is done with the frame before, which read what they write
@@ -332,7 +342,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.pCommandBufferInfos = &buffer;
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
-		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", __FILE__, __LINE__))
+		auto constexpr here{std::source_location::current()};
+		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here))
 		{
 			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
 			if (result == VK_ERROR_DEVICE_LOST)
@@ -342,15 +353,17 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 			}
 			return skip_frame(Job, false, "submitting the async compute of a frame", Failure);
 		}
+		// what the graphics queue draws after the split waits for it
+		waits.push_back(signal);
 	}
 	// the uploads first, in the same submit: their barriers make them done before the frame uses what they copied
-	std::vector<VkCommandBufferSubmitInfo> commands;
+	std::vector<VkCommandBufferSubmitInfo> submitInfos;
 	if (Job.uploaded)
 	{
 		VkCommandBufferSubmitInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
 		info.commandBuffer = frame.uploads;
-		commands.push_back(info);
+		submitInfos.push_back(info);
 	}
 	// the chunks of the frame in their order: a rendering suspended at the end of one is resumed at the start of the next
 	for (auto const chunk : frame.chunks)
@@ -358,31 +371,75 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		VkCommandBufferSubmitInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
 		info.commandBuffer = chunk;
-		commands.push_back(info);
+		submitInfos.push_back(info);
 	}
 	VkLatencySubmissionPresentIdNV latency{};
 	latency.sType = VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV;
 	latency.presentID = Job.present_id;
 	// with the async compute in two submits: the part before the split goes on at the same time as the compute queue, the rest waits
 	// for it. the waits for the images of the windows and the signals go with the rest, which draws them
-	std::array<VkSubmitInfo2, 2> submits{};
+	std::array<VkSubmitInfo2, 3> submits{};
 	std::uint32_t count{0};
-	auto first{commands.size()};
-	std::vector<VkSemaphoreSubmitInfo> waits;
-	if (Job.async)
+	auto first{submitInfos.size()};
+	// with metalfx the part before the split ends with the inputs of the scaler, which runs on the metal queue once it's done, and
+	// the rest waits for it (vulkan14metalfx.h). its frame interpolation splits the rest once more the same way: the values of its
+	// semaphore are four for each frame
+#ifdef __APPLE__
+	auto const metal{Job.metal};
+	auto const interpolate{metal && Job.interpolate};
+	VkSemaphoreSubmitInfo metalStart{};
+	VkSemaphoreSubmitInfo metalDone{};
+	VkSemaphoreSubmitInfo interpolationStart{};
+	VkSemaphoreSubmitInfo interpolationDone{};
+	if (metal)
+	{
+		metalStart.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		metalStart.semaphore = metalfx.Semaphore();
+		metalStart.value = 4 * Job.value - 3;
+		metalStart.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		metalDone = metalStart;
+		metalDone.value = 4 * Job.value - 2;
+		interpolationStart = metalStart;
+		interpolationStart.value = 4 * Job.value - 1;
+		interpolationDone = metalStart;
+		interpolationDone.value = 4 * Job.value;
+		waits.push_back(metalDone);
+	}
+	auto const split{Job.async || metal};
+#else
+	auto const split{Job.async};
+#endif
+	if (split)
 	{
 		first = (Job.uploaded ? 1 : 0) + std::min(frame.commands.split_chunk(), frame.chunks.size());
 		auto &before{submits[count++]};
 		before.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
 		before.commandBufferInfoCount = static_cast<std::uint32_t>(first);
-		before.pCommandBufferInfos = commands.data();
-		VkSemaphoreSubmitInfo compute{};
-		compute.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-		compute.semaphore = compute_timeline;
-		compute.value = Job.value;
-		compute.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		waits.push_back(compute);
+		before.pCommandBufferInfos = submitInfos.data();
+#ifdef __APPLE__
+		before.signalSemaphoreInfoCount = (metal ? 1 : 0);
+		before.pSignalSemaphoreInfos = &metalStart;
+#endif
 	}
+#ifdef __APPLE__
+	// the part between the two splits: the post-processing, up to the inputs of the frame interpolation
+	std::vector<VkSemaphoreSubmitInfo> middleWaits;
+	if (interpolate)
+	{
+		auto const second{(Job.uploaded ? std::size_t{1} : std::size_t{0}) + std::min(frame.commands.split_chunk(1), frame.chunks.size())};
+		middleWaits = std::move(waits);
+		auto &middle{submits[count++]};
+		middle.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
+		middle.waitSemaphoreInfoCount = static_cast<std::uint32_t>(middleWaits.size());
+		middle.pWaitSemaphoreInfos = middleWaits.data();
+		middle.commandBufferInfoCount = static_cast<std::uint32_t>(second - first);
+		middle.pCommandBufferInfos = submitInfos.data() + first;
+		middle.signalSemaphoreInfoCount = 1;
+		middle.pSignalSemaphoreInfos = &interpolationStart;
+		first = second;
+		waits.assign(1, interpolationDone);
+	}
+#endif
 	waits.insert(waits.end(), Job.waits.begin(), Job.waits.end());
 	auto &submit{submits[count++]};
 	submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
@@ -392,11 +449,12 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	}
 	submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
 	submit.pWaitSemaphoreInfos = waits.data();
-	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (Job.async ? first : 0));
-	submit.pCommandBufferInfos = commands.data() + (Job.async ? first : 0);
+	submit.commandBufferInfoCount = static_cast<std::uint32_t>(submitInfos.size() - (split ? first : 0));
+	submit.pCommandBufferInfos = submitInfos.data() + (split ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
-	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
+	auto constexpr here{std::source_location::current()};
+	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here))
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
@@ -405,6 +463,16 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		}
 		return skip_frame(Job, Job.async, "submitting a frame", Failure);
 	}
+#ifdef __APPLE__
+	if (metal)
+	{
+		metalfx.Encode(Job.metalfx, metalStart.value, metalDone.value);
+	}
+	if (interpolate)
+	{
+		metalfx.EncodeInterpolation(Job.interpolation, interpolationStart.value, interpolationDone.value);
+	}
+#endif
 	if (lowlatency)
 	{
 		main->latency_marker(Job.present_id, VK_LATENCY_MARKER_RENDERSUBMIT_END_NV);
@@ -453,7 +521,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 	++skipped_frames;
 	if ((skipped_frames % 600) == 1)
 	{
-		vk14::log_error(std::string(What) + " failed, the frame is left out (" + std::to_string(skipped_frames) + " so far)");
+		vk14::log_error(std::format("{} failed, the frame is left out ({} so far)", What, skipped_frames));
 	}
 	return true;
 }
@@ -461,7 +529,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &Windows, std::uint64_t const Id)
 {
 	auto *main{windows.empty() ? nullptr : windows.front().get()};
-	auto const withmain{(main != nullptr) && (std::find(Windows.begin(), Windows.end(), main) != Windows.end())};
+	auto const withmain{(main != nullptr) && (std::ranges::find(Windows, main) != Windows.end())};
 	auto const generated{withmain ? main->generated_count() : 0u};
 	auto const lowlatency{withmain && main->low_latency() && (Id > 0)};
 	auto const ids{device.low_latency_enabled()};
@@ -501,6 +569,10 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 		info.pImageIndices = &image;
 		auto const result{vkQueuePresentKHR(device.graphics_queue(), &info)};
 		main->presented(result);
+		if ((result == VK_SUCCESS) || (result == VK_SUBOPTIMAL_KHR))
+		{
+			++generated_presented;
+		}
 		// a lost surface is made anew with the swapchain before the next image (swapchain::presented())
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
@@ -515,14 +587,14 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 
 	std::vector<VkSemaphore> waits;
 	std::vector<VkSwapchainKHR> swapchains;
-	std::vector<std::uint32_t> images;
+	std::vector<std::uint32_t> imageIndices;
 	std::vector<std::uint64_t> presentids;
 	std::vector results(Windows.size(), VK_SUCCESS);
 	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
-		images.push_back(window->image_index());
+		imageIndices.push_back(window->image_index());
 		presentids.push_back(window == main ? Id : 0);
 	}
 	VkPresentIdKHR presentid{};
@@ -536,7 +608,7 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	info.pWaitSemaphores = waits.data();
 	info.swapchainCount = static_cast<std::uint32_t>(swapchains.size());
 	info.pSwapchains = swapchains.data();
-	info.pImageIndices = images.data();
+	info.pImageIndices = imageIndices.data();
 	info.pResults = results.data();
 	if (lowlatency)
 	{
@@ -562,7 +634,12 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 void vulkan14_renderer::context::start_render_thread()
 {
 	render_stop = false;
-	render_thread = std::thread([this]() {
+	render_thread = std::jthread([this]() {
+#if defined(__APPLE__)
+		// the class of the main thread, which waits for the frame submitted here: a new thread gets the default class, below it,
+		// and may be put on the efficiency cores. the call fails only for a thread taken out of the QoS classes, which this one isn't
+		static_cast<void>(pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0));
+#endif
 		std::unique_lock lock(render_mutex);
 		while (true)
 		{
@@ -586,7 +663,8 @@ void vulkan14_renderer::context::start_render_thread()
 				if (present_last != std::chrono::steady_clock::time_point{})
 				{
 					auto const period{std::chrono::duration<double>(handed - present_last).count()};
-					present_interval = ((period > 0.0) && (period < 0.25)) ? (present_interval > 0.0 ? 0.9 * present_interval + 0.1 * period : period) : 0.0;
+					auto const averaged{present_interval > 0.0 ? 0.9 * present_interval + 0.1 * period : period};
+					present_interval = ((period > 0.0) && (period < 0.25)) ? averaged : 0.0;
 				}
 				present_last = handed;
 				{
@@ -690,15 +768,14 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	uploads.init(memory, deletions, device.physical());
 	// the textures of the background threads filled by the host, where the device can do it to the layout they're sampled in
 	uploads.enable_host_copy(device.caps().host_image_copy && device.caps().host_copy_sampled);
-	if (false == sampling.create(device, static_cast<float>(Global.AnisotropicFiltering), Reason, lod_bias))
+	if (false == sampling.create(device, Global.AnisotropicFiltering, Reason, lod_bias))
 	{
 		return false;
 	}
 	auto const &limits{device.caps().limits};
 	(void)limits;
 	// the blocks of the frame are read by the passes of the compute queue too (the async compute)
-	auto const ringusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
-	if (false == ring.create(memory, ring_size, Frames, ringusage, "frame ring", ring_tail, true))
+	if (auto const ringusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT}; false == ring.create(memory, ring_size, Frames, ringusage, "frame ring", ring_tail, true))
 	{
 		Reason = "no ring for the data of the frames";
 		return false;
@@ -770,6 +847,10 @@ void vulkan14_renderer::context::destroy()
 	deletions.flush();
 	// the features of dlss released by the deletions above, ngx goes before the device
 	dlss.shutdown();
+#ifdef __APPLE__
+	metalfx.Shutdown();
+#endif
+	fsr.Shutdown();
 	pipelines.shutdown();
 	shaders.shutdown();
 	passes.destroy();
@@ -853,7 +934,7 @@ vulkan14_renderer::vulkan14_renderer() = default;
 
 vulkan14_renderer::~vulkan14_renderer()
 {
-	Shutdown();
+	vulkan14_renderer::Shutdown();
 }
 
 std::unique_ptr<gfx_renderer> vulkan14_renderer::create_func()
@@ -867,6 +948,9 @@ gfx_backend_desc vulkan14_renderer::backend_desc()
 	desc.name = "vulkan 1.4";
 	desc.create = &vulkan14_renderer::create_func;
 	desc.probe = &probe;
+#ifdef __APPLE__
+	desc.beforeGlfwInit = &vk14::FindLoader;
+#endif
 	desc.window_hints = &window_hints;
 	desc.window_failed = &window_failed;
 	desc.gl_context = false;
@@ -893,7 +977,7 @@ void vulkan14_renderer::start_dlss()
 			m_dlssrender = render;
 			m_dlssoutput = output;
 			ctx.lod_bias = ctx.dlss.lod_bias();
-			vk14::log_info("dlss: the bias of the mipmaps of the scene " + std::to_string(ctx.lod_bias) + ", " + std::to_string(ctx.dlss.jitter_phases()) + " offsets of the jitter");
+			vk14::log_info(std::format("dlss: the bias of the mipmaps of the scene {:f}, {} offsets of the jitter", ctx.lod_bias, ctx.dlss.jitter_phases()));
 			// the frame generation, as far as the gpu goes (x3 and x4 from the rtx 50 series on)
 			if (Global.gfx_framegeneration > 1)
 			{
@@ -901,7 +985,7 @@ void vulkan14_renderer::start_dlss()
 				m_generated = std::min(wanted, ctx.dlss.generation_max());
 				if ((m_generated > 0) && (m_generated < wanted))
 				{
-					vk14::log_info("gfx.framegeneration x" + std::to_string(wanted + 1) + ": the gpu goes up to x" + std::to_string(m_generated + 1) + ", using that");
+					vk14::log_info(std::format("gfx.framegeneration x{}: the gpu goes up to x{}, using that", wanted + 1, m_generated + 1));
 				}
 				if ((m_generated > 0) && (false == Global.gfx_vulkan_renderthread))
 				{
@@ -910,10 +994,83 @@ void vulkan14_renderer::start_dlss()
 			}
 			return;
 		}
-		reason = "it doesn't upscale to the window of " + std::to_string(output.x) + "x" + std::to_string(output.y);
+		reason = std::format("it doesn't upscale to the window of {}x{}", output.x, output.y);
 	}
 	ctx.dlss.shutdown();
 	vk14::log_info("gfx.antialiasing dlss: " + reason + ", using taa");
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+
+#ifdef __APPLE__
+// metalfx on the device made with VK_EXT_metal_objects, and the size the scene of the main window is drawn at; where it can't be
+// had, taa instead
+void vulkan14_renderer::startMetalfx()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.metalfx.Init(ctx.device.handle(), reason) && ctx.metalfx.Plan(output, Global.gfx_buffer_scale, render))
+	{
+		m_dlssrender = render;
+		m_dlssoutput = output;
+		ctx.lod_bias = ctx.metalfx.LodBias();
+		vk14::log_info(std::format("metalfx: the bias of the mipmaps of the scene {}, {} offsets of the jitter", ctx.lod_bias, ctx.metalfx.JitterPhases()));
+		startMetalfxGeneration();
+		return;
+	}
+	ctx.metalfx.Shutdown();
+	vk14::log_info(std::format("gfx.antialiasing metalfx: {}, using taa", reason));
+	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
+}
+
+// the frame interpolation of metalfx (gfx.framegeneration), one frame between two drawn; where it can't be had, the frames aren't
+// generated
+void vulkan14_renderer::startMetalfxGeneration()
+{
+	if (Global.gfx_framegeneration <= 1)
+	{
+		return;
+	}
+	auto &ctx{*m_context};
+	if (std::string reason; false == ctx.metalfx.InitInterpolation(reason))
+	{
+		vk14::log_info(std::format("gfx.framegeneration: {}, the frames aren't generated", reason));
+		return;
+	}
+	m_generated = 1;
+	if (Global.gfx_framegeneration > 2)
+	{
+		vk14::log_info(std::format("gfx.framegeneration x{}: metalfx makes one frame between two, using x2", Global.gfx_framegeneration));
+	}
+	if (false == Global.gfx_vulkan_renderthread)
+	{
+		vk14::log_info("gfx.framegeneration: without the render thread (gfx.vulkan.renderthread no) the frames generated are shown at once, spaced only by vsync");
+	}
+}
+#endif
+
+// fsr on the device, and the size the scene of the main window is drawn at; where it can't be had, taa instead
+void vulkan14_renderer::startFsr()
+{
+	auto &ctx{*m_context};
+	std::string reason;
+	glm::ivec2 render{0};
+	auto const output{glm::max(Global.fb_size, glm::ivec2(1))};
+	if (ctx.fsr.Init(ctx.device.physical(), ctx.device.handle(), reason) && ctx.fsr.Plan(output, Global.gfxFsrNative ? 1.f : Global.gfx_buffer_scale, render))
+	{
+		m_dlssrender = render;
+		m_dlssoutput = output;
+		ctx.lod_bias = ctx.fsr.LodBias();
+		vk14::log_info(std::format("fsr: the bias of the mipmaps of the scene {}, {} offsets of the jitter", ctx.lod_bias, ctx.fsr.JitterPhases()));
+		return;
+	}
+	if (reason.empty())
+	{
+		reason = std::format("it doesn't upscale to the window of {}x{}", output.x, output.y);
+	}
+	ctx.fsr.Shutdown();
+	vk14::log_info(std::format("gfx.antialiasing fsr: {}, using taa", reason));
 	Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 }
 
@@ -927,6 +1084,12 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	vk14::instance_config config;
 	config.validation = Global.gfx_vulkan_validation;
 	config.debug_utils = (Global.gfx_vulkan_validation > 0);
+	// the vr headset: its backend before the instance, which is made with the extensions its runtime needs
+	startVr();
+	if (vrBackend)
+	{
+		std::ranges::copy(vrBackend->VulkanInstanceExtensions(), std::back_inserter(config.wanted_extensions));
+	}
 
 	// dlss (gfx.antialiasing dlss): the extensions ngx needs go into the instance and the device; where it can't be had, taa
 	if (Global.gfx_dlss() && (false == vk14::dlss::compiled()))
@@ -938,22 +1101,72 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	{
 		vk14::dlss::instance_extensions(config.wanted_extensions);
 	}
-	else if (Global.gfx_framegeneration > 1)
+	else if ((Global.gfx_framegeneration > 1) && (false == Global.GfxMetalfx()))
 	{
+#ifdef __APPLE__
+		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing metalfx on macOS, the frames aren't generated");
+#else
 		vk14::log_info("gfx.framegeneration: it goes with gfx.antialiasing dlss or dlaa, the frames aren't generated");
+#endif
+	}
+	config.metalDevice = Global.GfxMetalfx();
+	// fsr (gfx.antialiasing fsr): without the sdk taa, before the device is made with the features fsr needs
+	if (Global.GfxFsr() && (false == vk14::Fsr::Compiled()))
+	{
+		vk14::log_info("gfx.antialiasing fsr: this build is without the fsr sdk (WITH_FSR), using taa");
+		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
 	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
-	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
+	auto ok{ctx.instance.create(config, reason)};
+	// the headset takes images only from the gpu its runtime names
+	VkPhysicalDevice const headsetdevice{(ok && vrBackend) ? vrBackend->VulkanDevice(ctx.instance.handle()) : VK_NULL_HANDLE};
+	if (ok && (headsetdevice != VK_NULL_HANDLE) && (false == ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason, headsetdevice)))
+	{
+		vk14::log_info("vr: the renderer can't use the gpu of the headset: " + reason);
+		dropVr();
+	}
+	if ((!vrBackend) || (headsetdevice == VK_NULL_HANDLE))
+	{
+		ok = ok && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason);
+	}
 	std::vector<std::string> deviceextensions;
 	if (ok && Global.gfx_dlss() && (ctx.device.caps().vendor_id == nvidia_vendor_id))
 	{
 		vk14::dlss::device_extensions(ctx.instance.handle(), ctx.device.physical(), deviceextensions);
 	}
+#ifdef __APPLE__
+	if (Global.GfxMetalfx())
+	{
+		deviceextensions.emplace_back(vk14::MetalFx::DeviceExtension());
+	}
+#endif
+	if (Global.GfxFsr())
+	{
+		vk14::Fsr::DeviceExtensions(deviceextensions);
+	}
+	if (ok && vrBackend)
+	{
+		std::ranges::copy(vrBackend->VulkanDeviceExtensions(), std::back_inserter(deviceextensions));
+	}
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
+	if (ok && vrBackend && (false == vrBackend->StartVulkan({ctx.instance.handle(), ctx.device.physical(), ctx.device.handle(), ctx.device.families().graphics})))
+	{
+		dropVr();
+	}
 	if (ok && Global.gfx_dlss())
 	{
 		start_dlss();
+	}
+#ifdef __APPLE__
+	if (ok && Global.GfxMetalfx())
+	{
+		startMetalfx();
+	}
+#endif
+	if (ok && Global.GfxFsr())
+	{
+		startFsr();
 	}
 	ok = ok && ctx.create_frames(framesinflight, reason) && ctx.create_core(framesinflight, reason);
 	if (ok)
@@ -973,6 +1186,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == ok)
 	{
 		vk14::log_error("the renderer can't start: " + reason);
+		dropVr();
 		m_contextstore.reset();
 		m_context = nullptr;
 		return false;
@@ -981,6 +1195,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == init_scene(reason))
 	{
 		vk14::log_error("the renderer can't start: " + reason);
+		dropVr();
 		destroy_scene();
 		m_contextstore.reset();
 		m_context = nullptr;
@@ -988,19 +1203,21 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	}
 	init_frame_data();
 
-	vk14::log_info(std::to_string(framesinflight) + " frames in flight");
+	vk14::log_info(std::format("{} frames in flight", framesinflight));
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
-	vk14::log_info("not available with vulkan yet: the map panel, python screens in their own windows (N5), panels in their own windows (R5b), VR (X4)");
+	vk14::log_info("not available with vulkan yet: the map panel, panels in their own windows (R5b)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
-	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.depthprepass.replay (the scene "
-	               "is walked again for its depth), gfx.bufferstreaming, gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the "
-	               "targets are fixed), gfx.gldebug (gfx.vulkan.validation instead)");
+	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.bufferstreaming, "
+	               "gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the targets are fixed), gfx.gldebug "
+	               "(gfx.vulkan.validation instead)");
+	// the colour pass draws the walk its depth pass recorded, as the opengl renderer does (replayScene()); the debug window switches it too
+	sceneReplay = Global.gfx_depthprepass_replay;
 	WriteLog("Gfx Renderer: setup complete");
 	update_info();
 	return true;
 }
 
-bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const &conf)
+bool vulkan14_renderer::AddViewport(extraviewport_config const &conf)
 {
 	if (!m_context || m_viewports.empty())
 	{
@@ -1029,8 +1246,7 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 			return false;
 		}
 		auto swapchain{std::make_unique<vk14::swapchain>()};
-		std::string reason;
-		if (false == swapchain->create(ctx.instance, ctx.device, window, "viewport " + conf.monitor, static_cast<std::uint32_t>(ctx.frames.size()), reason))
+		if (std::string reason; false == swapchain->create(ctx.instance, ctx.device, window, "viewport " + conf.monitor, static_cast<std::uint32_t>(ctx.frames.size()), reason))
 		{
 			vk14::log_error(reason);
 			return false;
@@ -1050,10 +1266,72 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 	viewport->width = conf.width;
 	viewport->height = conf.height;
 	viewport->projection = conf.projection;
-	viewport->proj_type = viewport_config::custom;
+	viewport->proj_type = viewport_config::vp_type::custom;
 	viewport->draw_range = conf.draw_range;
-	vk14::log_info("viewport " + conf.monitor + ": " + std::to_string(conf.width) + "x" + std::to_string(conf.height));
+	vk14::log_info(std::format("viewport {}: {}x{}", conf.monitor, conf.width, conf.height));
 	return true;
+}
+
+bool vulkan14_renderer::AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale)
+{
+	if (!m_context || (Window == nullptr))
+	{
+		return false;
+	}
+	auto &ctx{*m_context};
+	// the windows the render thread presents are left as they are until it's done
+	if (auto const *failure{ctx.drain()})
+	{
+		report_device_lost(failure);
+		return false;
+	}
+	auto swapchain{std::make_unique<vk14::swapchain>()};
+	if (std::string reason; false == swapchain->create(ctx.instance, ctx.device, Window, "python screen window", static_cast<std::uint32_t>(ctx.frames.size()), reason))
+	{
+		vk14::log_error(reason);
+		return false;
+	}
+	textureWindows.emplace_back(Window, swapchain.get(), Texture, Offset, Scale);
+	ctx.windows.emplace_back(std::move(swapchain));
+	return true;
+}
+
+void vulkan14_renderer::RemoveTextureWindow(GLFWwindow const *Window)
+{
+	auto const window{std::ranges::find(textureWindows, Window, &TextureWindow::window)};
+	if (window == textureWindows.end())
+	{
+		return;
+	}
+	auto const *swapchain{window->swapchain};
+	textureWindows.erase(window);
+	if (!m_context)
+	{
+		// gone with the renderer already
+		return;
+	}
+	auto &ctx{*m_context};
+	auto const index{std::ranges::find_if(ctx.windows, [swapchain](std::unique_ptr<vk14::swapchain> const &Each) { return Each.get() == swapchain; })};
+	if (index == ctx.windows.end())
+	{
+		return;
+	}
+	// the frames in flight and the presentation are done with its images before the swapchain and its surface go
+	if (auto const *failure{ctx.drain()})
+	{
+		report_device_lost(failure);
+	}
+	vkDeviceWaitIdle(ctx.device.handle());
+	auto const removed{static_cast<std::size_t>(index - ctx.windows.begin())};
+	ctx.windows.erase(index);
+	// the windows of the extra viewports after it move down
+	for (auto &viewport : m_viewports)
+	{
+		if (viewport.window > removed)
+		{
+			--viewport.window;
+		}
+	}
 }
 
 void vulkan14_renderer::Shutdown()
@@ -1063,6 +1341,8 @@ void vulkan14_renderer::Shutdown()
 		// a walker has nothing of its own to let go of
 		return;
 	}
+	// the loads of the streamed geometry end before the banks they're for go
+	gfx::geometry_streamer::instance().stop();
 	if (m_context)
 	{
 		join_walks();
@@ -1073,6 +1353,8 @@ void vulkan14_renderer::Shutdown()
 		m_context->stop_render_thread();
 		vkDeviceWaitIdle(m_context->device.handle());
 	}
+	// the images of the headset are of the device, they go before it
+	vrBackend.reset();
 	// the geometry on the gpu goes with the context; the data of the banks stays for the simulation
 	for (auto *bank : m_banks)
 	{
@@ -1099,12 +1381,12 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	ctx.devicelost = true;
 	// the timeline can't be read once the device is lost: the value read before then
 	auto const done{std::max(ctx.completed(), ctx.lastcompleted.load())};
-	std::string report{std::string("the device was lost (") + Where + "); the gpu was done with the timeline value " + std::to_string(done) + " of " + std::to_string(ctx.timelinevalue)};
+	std::string report{std::format("the device was lost ({}); the gpu was done with the timeline value {} of {}", Where, done, ctx.timelinevalue)};
 	for (auto const &frame : ctx.frames)
 	{
 		if ((frame.done > done) && (frame.done <= ctx.timelinevalue))
 		{
-			report += "; frame " + std::to_string(frame.number) + " (value " + std::to_string(frame.done) + ") wasn't done, its passes: " + ctx.passes.passes_of(frame.number);
+			report += std::format("; frame {} (value {}) wasn't done, its passes: {}", frame.number, frame.done, ctx.passes.passes_of(frame.number));
 		}
 	}
 	// where the gpu got to (the pass it hung or failed in is after the one done last, up to the one taken in last)
@@ -1122,6 +1404,8 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	}
 	vk14::log_error(report);
 	crashreport_add_info("vulkan_device_lost", report);
+	// a report of its own, with the dump of the process at the loss: the stacks of the threads that drew
+	crashdump::ReportFatal("vulkan_device_lost", report);
 }
 
 void vulkan14_renderer::SwapBuffers()
@@ -1143,6 +1427,10 @@ void vulkan14_renderer::SwapBuffers()
 		ctx.acquired.clear();
 	}
 	++ctx.framecount;
+	if (vrBackend)
+	{
+		vrBackend->finish_frame();
+	}
 
 	Timer::subsystem.gfx_swap.stop();
 }
@@ -1169,7 +1457,7 @@ void vulkan14_renderer::Frame_Start()
 		wait.semaphoreCount = 1;
 		wait.pSemaphores = &ctx.reflex;
 		wait.pValues = &ctx.reflexvalue;
-		vkWaitSemaphores(ctx.device.handle(), &wait, 100000000ull);
+		vkWaitSemaphores(ctx.device.handle(), &wait, 100000000ULL);
 	}
 	main.latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_START_NV);
 	main.latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_INPUT_SAMPLE_NV);
@@ -1184,6 +1472,7 @@ float vulkan14_renderer::Framerate()
 
 void vulkan14_renderer::Update(double const Deltatime)
 {
+	want_hover_pick(Deltatime);
 	Update_Pick_Control();
 	Update_Pick_Node();
 	update_screenshot();
@@ -1259,6 +1548,12 @@ void vulkan14_renderer::Update(double const Deltatime)
 	{
 		update_texture_release();
 	}
+	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
+	{
+		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
+		auto const cullRange{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
+	}
 	save_pipeline_cache();
 	update_info();
 }
@@ -1299,32 +1594,46 @@ void vulkan14_renderer::update_info()
 	}
 	auto const &ctx{*m_context};
 	auto const &caps{ctx.device.caps()};
-	m_infotimes = "vulkan " + vk14::version_string(caps.api_version) + ": " + caps.device_name + " (" + caps.driver_name + ")\n" + "frames: " + std::to_string(ctx.framecount) + ", in flight " + std::to_string(ctx.frames.size()) + "\n" +
-	              "mainloop total: " + to_string(Timer::subsystem.mainloop_total.average(), 2) + " ms, frame cpu: " + to_string(Timer::subsystem.gfx_total.average(), 2) + " ms, ui: " + to_string(Timer::subsystem.gfx_gui.average(), 2) +
-	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
-	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
-	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
+	auto const generated{m_generated > 0 ? std::format(", generated and presented {}", ctx.generated_presented.load()) : std::string{}};
+	auto const waited{ctx.render_threaded() ? std::format(", on the render thread; waited for it: {} ms", to_string(ctx.render_wait, 2)) : std::string{}};
+	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated) +
+	              std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
+	                          to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2)) +
+	              std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
+	                          ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
 	VkDeviceSize usage{0};
 	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
-	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +
-	              "\n" + ctx.pipelines.info() + "\n" + background_info() + "frame ring: " + vk14::memory_size_string(ctx.ring.used()) + " of " + vk14::memory_size_string(ctx.ring.capacity()) + ", of the draws: " +
-	              vk14::memory_size_string(ctx.scene.draws.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.draws.ring.capacity()) + ", of the instances: " +
-	              vk14::memory_size_string(ctx.scene.instances.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.instances.ring.capacity()) + "\n";
+	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory)) +
+	              std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
+	                          ctx.textures ? ctx.textures->info() + "\n" : std::string{}) +
+	              std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info()) +
+	              std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
+	                          vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
+	                          vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
 	if (auto const full{ctx.scene.draws.full.load() + ctx.scene.instances.full.load()}; full > 0)
 	{
-		m_infostats += "draws left out of full rings: " + std::to_string(full) + "\n";
+		m_infostats += std::format("draws left out of full rings: {}\n", full);
 	}
 	for (auto const &window : ctx.windows)
 	{
 		auto const extent{window->extent()};
-		m_infostats += "window: " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + (window->srgb() ? ", srgb" : ", unorm") + (window->present_mode() == VK_PRESENT_MODE_FIFO_KHR ? ", vsync" : ", no vsync") + "\n";
+		m_infostats += std::format("window: {}x{}{}{}\n", extent.width, extent.height, window->srgb() ? ", srgb" : ", unorm", window->present_mode() == VK_PRESENT_MODE_FIFO_KHR ? ", vsync" : ", no vsync");
 	}
 	if (false == m_viewports.empty())
 	{
 		auto const &main{m_viewports.front()};
-		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (dlss_active() ? ", " + ctx.dlss.info() : std::string{}) + "\n";
+		m_infostats += std::format("scene drawn at {}x{}{}\n", main.width, main.height, dlss_active() ? ", " + ctx.dlss.info() : std::string{});
+#ifdef __APPLE__
+		if (metalfxActive())
+		{
+			m_infostats += std::format("{}\n", ctx.metalfx.Info());
+		}
+#endif
+		if (fsrActive())
+		{
+			m_infostats += std::format("{}\n", ctx.fsr.Info());
+		}
 	}
 	// the statistics of the scene and of the cullings, as the opengl renderer gives them
 	collect_cluster_stats();
@@ -1338,8 +1647,8 @@ std::string vulkan14_renderer::background_info() const
 	if (ctx.background.running())
 	{
 		auto const pending{ctx.pending.made_count.load()};
-		info += "background threads: " + std::to_string(ctx.background.pending()) + " tasks waiting; pipelines made ahead: " + std::to_string(ctx.warm_made.load()) + ", made late: " +
-		        std::to_string(ctx.pipelines_late.load()) + "; textures made: " + std::to_string(pending) + ", draws without theirs: " + std::to_string(ctx.pending.late_count.load()) + "\n";
+		info += std::format("background threads: {} tasks waiting; pipelines made ahead: {}, made late: {}; textures made: {}, draws without theirs: {}\n", ctx.background.pending(), ctx.warm_made.load(),
+		                    ctx.pipelines_late.load(), pending, ctx.pending.late_count.load());
 	}
 	else
 	{
@@ -1347,8 +1656,8 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.walks.running())
 	{
-		info += "walkers: " + std::to_string(m_walkpasses) + " passes in the last frame, " + std::to_string(vk14::walk_threads()) + (vk14::walk_threads() == 1 ? " thread" : " threads") +
-		        ", the main thread waited for them: " + to_string(m_walkwait, 2) + " ms\n";
+		info += std::format("walkers: {} passes in the last frame, {}{}, the main thread waited for them: {} ms\n", m_walkpasses, vk14::walk_threads(), vk14::walk_threads() == 1 ? " thread" : " threads",
+		                    to_string(m_walkwait, 2));
 	}
 	else
 	{
@@ -1356,7 +1665,7 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.models.running())
 	{
-		info += "helpers of the walks: " + std::to_string(m_helpedgroups) + " groups of the cullings walked by them in the last frame\n";
+		info += std::format("helpers of the walks: {} groups of the cullings walked by them in the last frame\n", m_helpedgroups);
 	}
 	else
 	{
@@ -1364,8 +1673,7 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.async_compute)
 	{
-		info += std::string("async compute: the sky and the weather on the compute queue (family ") + std::to_string(ctx.device.families().compute) + "), " +
-		        (m_asyncframe ? "in the last frame" : "not in the last frame") + "\n";
+		info += std::format("async compute: the sky and the weather on the compute queue (family {}), {}\n", ctx.device.families().compute, m_asyncframe ? "in the last frame" : "not in the last frame");
 	}
 	else
 	{
@@ -1376,7 +1684,7 @@ std::string vulkan14_renderer::background_info() const
 
 bool vulkan14_renderer::Debug_Ui_State(std::optional<bool> State)
 {
-	if (State)
+	if (State.has_value())
 	{
 		gfx::debug_windows_all(*State);
 	}

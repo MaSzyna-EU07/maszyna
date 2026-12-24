@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 
 #include "model/material.h"
 #include "rendering/renderer.h"
@@ -16,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "scene/sn_utils.h"
 #include "utilities/Globals.h"
+#include "world/trees/treepool.h"
+
+#include <format>
 
 opengl_material::path_data opengl_material::paths;
 
@@ -45,19 +49,19 @@ opengl_material::deserialize( cParser &Input, bool const Loadnow ) {
         else {
             path = paths.data.size();
             paths.data.emplace_back( Global.asCurrentTexturePath );
-            paths.index_map.emplace( Global.asCurrentTexturePath, path );
+            paths.index_map.try_emplace( Global.asCurrentTexturePath, path );
         }
     }
 
     return result;
 }
 
-void opengl_material::log_error(const std::string &str)
+void opengl_material::log_error(const std::string &str) const
 {
     ErrorLog("bad material: " + name + ": " + str, logtype::material);
 }
 
-std::map<std::string, int> texture_bindings {
+std::map<std::string, int> const texture_bindings {
 
     { "diffuse", 0 },
     { "normals", 1 },
@@ -76,7 +80,7 @@ int opengl_material::texture_slot( std::string const &Key )
         if( num < gl::MAX_TEXTURES ) {
             return static_cast<int>( num );
         }
-        log_error( "invalid texture binding: " + std::to_string( num ) );
+        log_error( std::format( "invalid texture binding: {}", num ) );
         is_good = false;
         return -1;
     }
@@ -223,7 +227,7 @@ void opengl_material::finalize(bool Loadnow)
                         params[num] = value;
                     }
                     else {
-                        log_error("invalid param binding: " + std::to_string(num));
+                        log_error(std::format("invalid param binding: {}", num));
                         is_good = false;
                     }
                 }
@@ -352,7 +356,7 @@ bool opengl_material::update() {
     return result;
 }
 
-std::unordered_set<std::string> seasons = {
+std::unordered_set<std::string> const seasons = {
     "winter:", "spring:", "summer:", "autumn:"
 };
 
@@ -361,7 +365,7 @@ bool is_season( std::string const &String ) {
     return seasons.contains(String);
 }
 
-std::unordered_set<std::string> weather = {
+std::unordered_set<std::string> const weather = {
     "clear:", "cloudy:", "rain:", "snow:" };
 
 bool is_weather( std::string const &String ) {
@@ -425,7 +429,8 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
 
         // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
         // snowfall: a snow: block is skipped like any other which doesn't apply
-        auto const weatherapplies { ( key == Global.Weather ) && ( Global.WinterTextures || ( key != "snow:" ) ) };
+        // nor in the summer of the editor
+        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
         if( weatherapplies ) {
             // weather textures override generic (pri 0) and seasonal (pri 1) textures
             // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
@@ -435,7 +440,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
                 // all work is done in the header
             }
         }
-        else if( key == Global.Season ) {
+        else if( key == Global.SeasonShown() ) {
             // seasonal textures override generic textures
             // skip the opening bracket
             auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
@@ -597,8 +602,7 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
         erase_leading_slashes( filename );
     }
 
-    auto const databanklookup { find_in_databank( filename ) };
-    if( databanklookup != null_handle ) {
+    if(auto const databanklookup { find_in_databank( filename ) }; databanklookup != null_handle ) {
         return databanklookup;
     }
 
@@ -641,15 +645,18 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
         }
 */
             // HACK: create parse info for material finalize() method
+            // the leaves of a tree of TreeGenX let the sun through (treegenx.translucency); told by the path the texture was
+            // found at, as a model names it relative to its own folder
+            auto const leaves { Global.treegenx_translucency && trees::translucent_leaves( material.name ) };
             cParser materialparser(
-                "texture1: \"" + Filename + "\"",
+                "texture1: \"" + Filename + "\"" + ( leaves ? " shader: leaves" : "" ),
                 cParser::buffer_TEXT );
             material.deserialize( materialparser, Loadnow );
         }
     }
 
 	if( false == material.name.empty() ) {
-		// if we have material name and shader it means resource was processed succesfully.
+		// if we have material name and shader it means resource was processed successfully.
 		//
 		// IMPORTANT: capture the handle ONLY after emplace_back succeeds. The
 		// previous version pre-assigned `materialhandle = m_materials.size()`
@@ -672,12 +679,12 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 			ErrorLog("invalid shader: " + std::string(e.what()));
 			// record the failure so subsequent Fetch_Material(filename) calls
 			// short-circuit without re-running the failing compile.
-			m_materialmappings.emplace( material.name, null_handle );
+			m_materialmappings.try_emplace( material.name, null_handle );
 		}
     }
     else {
         // otherwise record our failure to process the resource, to speed up subsequent attempts
-        m_materialmappings.emplace( filename, materialhandle );
+        m_materialmappings.try_emplace( filename, materialhandle );
     }
 
     return materialhandle;
@@ -687,8 +694,7 @@ material_handle
 material_manager::create_from_text( std::string const &Name, std::string const &Definition ) {
 
     opengl_material material;
-    cParser materialparser( Definition, cParser::buffer_TEXT );
-    if( false == material.deserialize( materialparser, true ) ) {
+    if(cParser materialparser( Definition, cParser::buffer_TEXT ); false == material.deserialize( materialparser, true ) ) {
         return null_handle;
     }
     material.name = Name;
@@ -789,8 +795,7 @@ make_tinted( opengl_material &Variant, glm::vec3 const &Colour ) {
         return false;
     }
     // the shaders that declare the tint keep it in the rgb of the slot; those that don't, take it from there all the same
-    auto const tint { conf.find( "tint" ) };
-    if( tint != conf.end()
+    if(auto const tint { conf.find( "tint" ) }; tint != conf.end()
      && ( tint->second.location != weathering->second.location
        || tint->second.offset != 0 ) ) {
         return false;
@@ -1048,8 +1053,7 @@ material_manager::create_blend( material_handle const Material, std::array<mater
         return lookup->second;
     }
     auto result { Material };
-    opengl_material blend;
-    if( build_blend( key, blend ) ) {
+    if(opengl_material blend; build_blend( key, blend ) ) {
         result = static_cast<material_handle>( m_materials.size() );
         m_materials.emplace_back( std::move( blend ) );
         m_blendsources.emplace_back( result, key );
@@ -1102,10 +1106,13 @@ material_manager::on_season_change() {
 material_handle
 material_manager::find_in_databank( std::string const &Materialname ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Materialname,
         Materialname,
         paths::textures + Materialname };
+    // of a model opened by itself (eu07 -model), its own data first
+    auto const own { model_view::OwnPaths( Materialname ) };
+    filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_materialmappings.find( filename ) };
@@ -1122,8 +1129,14 @@ material_manager::find_in_databank( std::string const &Materialname ) const {
 std::pair<std::string, std::string>
 material_manager::find_on_disk( std::string const &Materialname ) {
 
+    // of a model opened by itself (eu07 -model), the folders of the user first
+    if( auto own { model_view::OwnFile( ToLower( Materialname ), { ".mat" } ) }; false == own.first.empty() ) {
+        return own;
+    }
+
     auto const materialname { ToLower( Materialname ) };
-    return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for
+    return DataFileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
 }
 
 //---------------------------------------------------------------------------

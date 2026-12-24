@@ -35,4 +35,12 @@ constexpr std::uint8_t alpha_test_kept{136};
 // translucent texture
 bool texels_pass_alpha_test(alpha_layout Layout, std::span<std::uint8_t const> Data);
 
+// whether the alpha test of the depth prepass of a material of this opacity (depthprepass_alpha.frag: it discards below the opacity
+// and 1/255) keeps every texel of a texture which passes the test of the shadow maps: only up to alpha_test_kept. above it the colour
+// pass discards texels the prepass would draw the depth of without its test
+constexpr bool PrepassKeepsKeptAlpha(float const Opacity)
+{
+	return Opacity + 1.f / 255.f <= static_cast<float>(alpha_test_kept) / 255.f;
+}
+
 } // namespace gfx

@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/vulkan14/vulkan14common.h"
 
+#include <span>
+
 namespace vk14
 {
 
@@ -65,6 +67,6 @@ struct push_set
 };
 
 // a pipeline layout of the given sets and push constants
-VkPipelineLayout make_pipeline_layout(VkDevice Device, std::vector<VkDescriptorSetLayout> const &Sets, std::vector<VkPushConstantRange> const &PushConstants, std::string const &Name);
+VkPipelineLayout make_pipeline_layout(VkDevice Device, std::span<VkDescriptorSetLayout const> const Sets, std::span<VkPushConstantRange const> const PushConstants, std::string const &Name);
 
 } // namespace vk14

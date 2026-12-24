@@ -18,12 +18,15 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
+#include "utilities/wholefile.h"
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <string_view>
 
@@ -70,7 +73,7 @@ std::size_t basic_layer::item_count() const
 layer_handle node_layers::open(std::string const &Name)
 {
 	// the same file can be included more than once, all its content goes to a single layer then
-	auto const lookup{std::find_if(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })};
+	auto const lookup{std::ranges::find_if(m_layers, [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })};
 	auto layerhandle{static_cast<layer_handle>(std::distance(std::begin(m_layers), lookup) + 1)};
 	if (lookup == std::end(m_layers))
 	{
@@ -145,6 +148,56 @@ void node_layers::clear()
 	m_terraindirective = false;
 	m_marked.clear();
 	m_marking.clear();
+	m_store.reset();
+}
+
+bool node_layers::Stored(layer_handle const Layer) const
+{
+	return m_store != nullptr && valid(Layer) && m_store->Holds(layer(Layer).name);
+}
+
+bool node_layers::Read(layer_handle const Layer, std::string &Text) const
+{
+	if (false == valid(Layer))
+	{
+		return false;
+	}
+	if (Stored(Layer))
+	{
+		auto const text{m_store->Text(layer(Layer).name)};
+		if (text == nullptr)
+		{
+			return false;
+		}
+		Text = *text;
+		return true;
+	}
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const file{read_whole_file(path(Layer))};
+	if (std::error_code error; file.data == nullptr && false == std::filesystem::is_regular_file(path(Layer), error))
+	{
+		return false;
+	}
+	Text.assign(file.data.get(), file.size);
+	return true;
+}
+
+bool node_layers::readSpan(layer_handle const Layer, source_span const &Span, std::string &Text) const
+{
+	auto const size{static_cast<std::size_t>(Span.end - Span.begin)};
+	if (Stored(Layer))
+	{
+		auto const text{m_store->Text(layer(Layer).name)};
+		if (text == nullptr || Span.begin < 0 || static_cast<std::size_t>(Span.begin) + size > text->size())
+		{
+			return false;
+		}
+		Text = text->substr(static_cast<std::size_t>(Span.begin), size);
+		return true;
+	}
+	Text.assign(size, '\0');
+	std::ifstream input{path(Layer), std::ios_base::binary};
+	return input.is_open() && input.seekg(Span.begin).good() && input.read(Text.data(), static_cast<std::streamsize>(Text.size())).good();
 }
 
 // indicates the scenario initialization (FirstInit) is being performed
@@ -164,10 +217,7 @@ void node_layers::initialization(source_span const &Span, bool const Infile)
 	if (Infile)
 	{
 		// NOTE: scenario without the directive is initialized at its end, with nothing in the file to point at
-		std::string text(Span.valid() ? static_cast<std::size_t>(Span.end - Span.begin) : 0, '\0');
-		std::ifstream input{path(m_stack.back()), std::ios_base::binary};
-		if (text.empty() || false == input.is_open() || false == input.seekg(Span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good() ||
-		    ToLower(text) != "firstinit")
+		if (std::string text; false == Span.valid() || Span.end == Span.begin || false == readSpan(m_stack.back(), Span, text) || ToLower(text) != "firstinit")
 		{
 			return;
 		}
@@ -506,7 +556,7 @@ void node_layers::forget(basic_node const *Node)
 void node_layers::renamed(basic_node const *Node)
 {
 	// NOTE: a node which isn't defined by a scenery file yet is written whole on save, along with its name
-	if (m_sources.find(Node) != m_sources.end())
+	if (m_sources.contains(Node))
 	{
 		m_renamed.emplace(Node);
 	}
@@ -519,15 +569,15 @@ void node_layers::shape(material_handle const Material, source_span const &Span)
 	{
 		return;
 	}
-	m_shapes.push_back({current, Span, Material, false});
+	m_shapes.emplace_back(current, Span, Material, false);
 }
 
-std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Layers)
+std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_handle> const &Materials, std::set<layer_handle> const *Chosen)
 {
 	std::pair<std::size_t, std::size_t> result{0, 0};
 	for (auto &shape : m_shapes)
 	{
-		if (shape.erased || Materials.count(shape.material) == 0 || (Layers != nullptr && Layers->count(shape.layer) == 0))
+		if (shape.erased || false == Materials.contains(shape.material) || (Chosen != nullptr && false == Chosen->contains(shape.layer)))
 		{
 			continue;
 		}
@@ -547,13 +597,15 @@ std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_
 bool node_layers::is_descendant(layer_handle Layer, layer_handle const Ancestor) const
 {
 	// NOTE: content of a merged layer, includes of other files among it, belongs to the layer it was merged into
-	for (auto hops = 0; hops < 64 && valid(Layer); ++hops)
+	auto hops{0};
+	while (hops < 64 && valid(Layer))
 	{
 		Layer = resolve(layer(Layer).parent);
 		if (Layer == Ancestor)
 		{
 			return true;
 		}
+		++hops;
 	}
 	return false;
 }
@@ -567,6 +619,13 @@ std::string node_layers::path(layer_handle const Layer) const
 // stores current state of the layer file, to detect later whether it was changed behind our back
 void node_layers::stat(layer_handle const Layer)
 {
+	if (Stored(Layer))
+	{
+		// only the editor writes the packages while it holds them
+		layer(Layer).filesize = 0;
+		layer(Layer).filetime = {};
+		return;
+	}
 	std::error_code error;
 	auto const filepath{std::filesystem::path(path(Layer))};
 	auto const filesize{std::filesystem::file_size(filepath, error)};
@@ -619,7 +678,7 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 		return null_handle;
 	}
 	// a file there in another case counts as well, path() would write over it
-	if (auto const taken{std::any_of(std::begin(m_layers), std::end(m_layers), [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
+	if (auto const taken{std::ranges::any_of(m_layers, [&](basic_layer const &Layer) { return Layer.name == Name && false == Layer.dead; })}; taken || false == FileCased(Global.asCurrentSceneryPath + Name).empty())
 	{
 		Reason = format(STR_C("the file \"%s\" already exists"), Name.c_str());
 		return null_handle;
@@ -627,7 +686,7 @@ layer_handle node_layers::create(std::string Name, layer_handle Parent, std::str
 
 	// the include directive goes after the last file included by the parent ahead of the scenario initialization,
 	// so the scenery files stay ahead of what follows them in a scenario, like the vehicles
-	auto anchor{null_handle};
+	layer_handle anchor{null_handle};
 	std::streamoff anchorend{-1};
 	auto const &init{layer(Parent).init};
 	for (std::size_t idx = 0; idx < m_layers.size(); ++idx)
@@ -688,6 +747,12 @@ bool node_layers::can_remove(layer_handle Layer, std::string &Reason) const
 		Reason = STR_C("the file is loaded from binary terrain cache");
 		return false;
 	}
+	if (Stored(Layer))
+	{
+		// its include stands in the text the package stands for
+		Reason = STR_C("the file is held by a package of the world source");
+		return false;
+	}
 	if (target.sites.size() > 1)
 	{
 		Reason = STR_C("the file is included more than once");
@@ -704,8 +769,7 @@ bool node_layers::can_remove(layer_handle Layer, std::string &Reason) const
 // marks specified layer and the layers it includes as dropped from the scenery. their files are left on the disk
 bool node_layers::remove(layer_handle Layer)
 {
-	std::string reason;
-	if (false == can_remove(Layer, reason))
+	if (std::string reason; false == can_remove(Layer, reason))
 	{
 		return false;
 	}
@@ -740,8 +804,7 @@ void node_layers::restore(layer_handle Layer)
 		return;
 	}
 	// a layer can't be brought back without the file which includes it
-	auto const parent{resolve(layer(Layer).parent)};
-	if (valid(parent) && layer(parent).removed)
+	if (auto const parent{resolve(layer(Layer).parent)}; valid(parent) && layer(parent).removed)
 	{
 		restore(parent);
 	}
@@ -775,6 +838,11 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 	{
 		return false;
 	}
+	if (Stored(Source))
+	{
+		Reason = STR_C("the file is held by a package of the world source");
+		return false;
+	}
 	if (is_descendant(Target, Source))
 	{
 		// the merged text would include the file it was put in
@@ -791,7 +859,7 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 	if (false == source.context_insert().matches(target.context_insert()))
 	{
 		// directives of includes placed in the editor are prepared for the place their layer file receives them at
-		auto const unsaved{std::any_of(std::begin(m_instances), std::end(m_instances), [&](include_instance const &Instance) {
+		auto const unsaved{std::ranges::any_of(m_instances, [&](include_instance const &Instance) {
 			return false == Instance.dead && false == Instance.removed && false == Instance.span.valid() && resolve(Instance.layer) == Source;
 		})};
 		if (unsaved)
@@ -819,15 +887,12 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 		Reason = STR_C("the file is included by an include template (.inc)");
 		return false;
 	}
-	if (resolve(source.sites.front().parent) != Target)
+	// the text is moved to another file. its statements have to keep their meaning there,
+	// and can't leave anything behind for what used to follow it
+	if (resolve(source.sites.front().parent) != Target && (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin)))
 	{
-		// the text is moved to another file. its statements have to keep their meaning there,
-		// and can't leave anything behind for what used to follow it
-		if (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin))
-		{
-			Reason = STR_C("the layers are loaded with different origin, rotation or scale");
-			return false;
-		}
+		Reason = STR_C("the layers are loaded with different origin, rotation or scale");
+		return false;
 	}
 	return true;
 }
@@ -835,8 +900,7 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 // moves content of the source layer to the target layer
 bool node_layers::merge(layer_handle Source, layer_handle Target)
 {
-	std::string reason;
-	if (false == can_merge(Source, Target, reason))
+	if (std::string reason; false == can_merge(Source, Target, reason))
 	{
 		return false;
 	}
@@ -859,7 +923,7 @@ bool node_layers::merge(layer_handle Source, layer_handle Target)
 bool node_layers::pending() const
 {
 	return false == m_marking.empty() ||
-	       std::any_of(std::begin(m_layers), std::end(m_layers), [](basic_layer const &Layer) { return false == Layer.dead && (Layer.created || Layer.removed || Layer.merged != null_handle); });
+	       std::ranges::any_of(m_layers, [](basic_layer const &Layer) { return false == Layer.dead && (Layer.created || Layer.removed || Layer.merged != null_handle); });
 }
 
 namespace
@@ -900,7 +964,9 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 		// "on 0" or "on 1", the origin after it (older builds put the settings of the imagery there, from the year on); a trainset
 		// described as "on ..." isn't the editor's
 		std::istringstream words{Text};
-		std::string on, state, next;
+		std::string on;
+		std::string state;
+		std::string next;
 		return words >> on >> state && on == "on" && (state == "0" || state == "1") && (false == static_cast<bool>(words >> next) || next == "origin" || next == "year");
 	}
 	static std::array<std::pair<std::string_view, std::array<std::string_view, 11>>, 8> const words{{
@@ -913,26 +979,35 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 	    {"//$t", {"#", "fitted"}},
 	    {"//$u", {"#", "area", "outline", "template", "end"}},
 	}};
-	auto const lookup{std::find_if(words.begin(), words.end(), [&](auto const &Entry) { return Entry.first == Mark; })};
+	auto const lookup{std::ranges::find_if(words, [&](auto const &Entry) { return Entry.first == Mark; })};
 	if (lookup == words.end())
 	{
 		return true;
 	}
 	auto const word{first_word(Text)};
-	return std::any_of(lookup->second.begin(), lookup->second.end(), [&](std::string_view const Known) { return false == Known.empty() && Known == word; });
+	return std::ranges::any_of(lookup->second, [&](std::string_view const Known) { return false == Known.empty() && Known == word; });
 }
 } // namespace
 
 void node_layers::scan(layer_handle const Layer)
 {
-	m_marked.erase(Layer);
-	std::ifstream file{path(Layer), std::ios_base::binary};
-	if (false == file.is_open())
+	if (Stored(Layer))
 	{
+		if (auto const text{m_store->Text(layer(Layer).name)}; text != nullptr)
+		{
+			scan(Layer, *text);
+		}
 		return;
 	}
-	std::string content{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-	if (content.find("//$") == std::string::npos)
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const file{read_whole_file(path(Layer))};
+	scan(Layer, std::string_view{file.data.get(), file.size});
+}
+
+void node_layers::scan(layer_handle const Layer, std::string_view const content)
+{
+	m_marked.erase(Layer);
+	if (content.find("//$") == std::string_view::npos)
 	{
 		return;
 	}
@@ -943,7 +1018,7 @@ void node_layers::scan(layer_handle const Layer)
 		end = (end == std::string::npos ? content.size() : end + 1);
 		auto const first{content.find_first_not_of(" \t", begin)};
 		// the text after the mark, if the line starts with it
-		auto const marked_text = [&](std::string_view const Mark, std::string &Text) {
+		auto const marked_text = [&content, first, end](std::string_view const Mark, std::string &Text) {
 			auto const length{Mark.size()};
 			if (content.compare(first, length, Mark) != 0 || (first + length < end && content[first + length] != ' ' && content[first + length] != '\t' && content[first + length] != '\r' && content[first + length] != '\n'))
 			{
@@ -962,12 +1037,11 @@ void node_layers::scan(layer_handle const Layer)
 			std::string text;
 			char const *taken{nullptr};
 			bool moved{false};
-			auto const mark{std::find_if(editormarks.begin(), editormarks.end(), [&](char const *Mark) { return marked_text(Mark, text); })};
-			if (mark != editormarks.end())
+			if (auto const mark{std::ranges::find_if(editormarks, [&](char const *Mark) { return marked_text(Mark, text); })}; mark != editormarks.end())
 			{
 				taken = (editor_line(*mark, text) ? *mark : nullptr);
 			}
-			else if (auto const before{std::find_if(movedmarks.begin(), movedmarks.end(), [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
+			else if (auto const before{std::ranges::find_if(movedmarks, [&](moved_mark const &Moved) { return marked_text(Moved.before, text); })}; before != movedmarks.end())
 			{
 				taken = (first_word(text) == before->word || text.starts_with(before->note) ? before->now : nullptr);
 				moved = true;
@@ -1004,18 +1078,18 @@ std::vector<std::string> node_layers::marked(layer_handle const Layer, std::stri
 std::vector<layer_handle> node_layers::marked_layers(std::string const &Mark) const
 {
 	std::vector<layer_handle> result;
-	for (auto const &entry : m_marked)
+	for (auto const &[owner, lines] : m_marked)
 	{
-		if (listed(entry.first) && std::any_of(entry.second.begin(), entry.second.end(), [&](marked_line const &Line) { return Line.mark == Mark; }))
+		if (listed(owner) && std::ranges::any_of(lines, [&](marked_line const &Line) { return Line.mark == Mark; }))
 		{
-			result.push_back(entry.first);
+			result.push_back(owner);
 		}
 	}
-	for (auto const &entry : m_marking)
+	for (auto const &[key, lines] : m_marking)
 	{
-		if (entry.first.second == Mark && std::find(result.begin(), result.end(), entry.first.first) == result.end())
+		if (key.second == Mark && std::ranges::find(result, key.first) == result.end())
 		{
-			result.push_back(entry.first.first);
+			result.push_back(key.first);
 		}
 	}
 	return result;
@@ -1040,7 +1114,7 @@ void node_layers::instance_begin(std::string const &File, source_span const &Spa
 	m_instances.emplace_back();
 	auto &included{m_instances.back()};
 	included.layer = handle();
-	included.file = &(*m_templates.emplace(File).first);
+	included.file = std::to_address(m_templates.emplace(File).first);
 	included.span = Span;
 	included.context = m_context;
 	m_instance = static_cast<instance_handle>(m_instances.size());
@@ -1123,7 +1197,7 @@ void node_layers::removed(instance_handle Instance, bool Removed)
 }
 
 // registers include directive made in the editor, to be written to the file of specified layer on save
-instance_handle node_layers::place(layer_handle Layer, std::string const &File, std::string const &Directive)
+instance_handle node_layers::place(layer_handle Layer, std::string_view const File, std::string const &Directive)
 {
 	Layer = resolve(Layer);
 	if (false == accepts(Layer) || m_instances.size() + 1 >= untracked_instance)
@@ -1133,7 +1207,7 @@ instance_handle node_layers::place(layer_handle Layer, std::string const &File, 
 	m_instances.emplace_back();
 	auto &included{m_instances.back()};
 	included.layer = Layer;
-	included.file = &(*m_templates.emplace(File).first);
+	included.file = std::to_address(m_templates.emplace(File).first);
 	included.directive = Directive;
 	included.context = layer(Layer).context_insert();
 	return static_cast<instance_handle>(m_instances.size());
@@ -1155,9 +1229,8 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return kept->second;
 	}
-	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
-	std::ifstream input{path(included.layer), std::ios_base::binary};
-	if (false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
+	std::string text;
+	if (false == readSpan(included.layer, included.span, text))
 	{
 		return {};
 	}
@@ -1165,8 +1238,24 @@ std::string node_layers::directive(instance_handle const Instance) const
 	return text;
 }
 
+void node_layers::forgetDirectives(std::vector<layer_handle> const &layers)
+{
+	if (m_directives->empty() || layers.empty())
+	{
+		return;
+	}
+	// through the includes, not the cache: their vector is walked faster than the nodes of the map
+	for (std::size_t idx = 0; idx < m_instances.size(); ++idx)
+	{
+		if (std::ranges::find(layers, m_instances[idx].layer) != std::end(layers))
+		{
+			m_directives->erase(static_cast<instance_handle>(idx + 1));
+		}
+	}
+}
+
 // replaces the directive of specified include, the scenery file receives it on save
-bool node_layers::modify(instance_handle const Instance, std::string const &Directive, std::string const &File)
+bool node_layers::modify(instance_handle const Instance, std::string const &Directive, std::string_view const File)
 {
 	if (false == tracked(Instance) || m_instances[Instance - 1].dead || Directive.empty())
 	{
@@ -1175,7 +1264,7 @@ bool node_layers::modify(instance_handle const Instance, std::string const &Dire
 	m_instances[Instance - 1].directive = Directive;
 	if (false == File.empty())
 	{
-		m_instances[Instance - 1].file = &(*m_templates.emplace(File).first);
+		m_instances[Instance - 1].file = std::to_address(m_templates.emplace(File).first);
 	}
 	return true;
 }
@@ -1224,8 +1313,7 @@ std::string scene::node_layers::check_sources() const
 		auto &text{files[source.layer]};
 		if (text.empty())
 		{
-			std::ifstream file(path(source.layer), std::ios::binary);
-			text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+			Read(source.layer, text);
 		}
 		auto const ok{source.span.valid() && static_cast<std::size_t>(source.span.end) <= text.size()};
 		std::string piece{ok ? text.substr(source.span.begin, source.span.end - source.span.begin) : std::string{}};
@@ -1236,5 +1324,5 @@ std::string scene::node_layers::check_sources() const
 		else if (++bad <= 5)
 			report += " [" + node->name() + " " + std::to_string(source.span.begin) + "-" + std::to_string(source.span.end) + ": " + piece.substr(0, 60) + " ... " + (piece.size() > 30 ? piece.substr(piece.size() - 30) : std::string{}) + "]"; // NOSONAR
 	}
-	return std::to_string(good) + " good, " + std::to_string(bad) + " bad" + report;
+	return std::format("{} good, {} bad{}", good, bad, report);
 }

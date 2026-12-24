@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
 
+#include <string_view>
+
 float const EU07_SOUND_GLOBALRANGE { -1.f };
 float const EU07_SOUND_CABCONTROLSCUTOFFRANGE { 7.5f };
 float const EU07_SOUND_CABANNOUNCEMENTCUTOFFRANGE{ -10.f };
@@ -25,16 +27,20 @@ enum class sound_type {
     multipart
 };
 
-enum sound_parameters {
-    range     = 0x1,
-    amplitude = 0x2,
-    frequency = 0x4,
+struct sound_parameters {
+    enum : int {
+        range     = 0x1,
+        amplitude = 0x2,
+        frequency = 0x4,
+    };
 };
 
-enum sound_flags {
-    looping = 0x1, // the main sample will be looping
-    exclusive = 0x2, // the source won't dispatch more than one active instance of the sound
-    event = 0x80 // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
+struct sound_flags {
+    enum : int {
+        looping = 0x1, // the main sample will be looping
+        exclusive = 0x2, // the source won't dispatch more than one active instance of the sound
+        event = 0x80 // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
+    };
 };
 
 enum class sound_placement {
@@ -50,6 +56,8 @@ auto const EU07_SOUNDPROOFING_NONE{ 1.f };
 auto const EU07_SOUNDPROOFING_SOME{ std::sqrt( 0.65f ) };
 auto const EU07_SOUNDPROOFING_STRONG{ std::sqrt( 0.20f ) };
 auto const EU07_SOUNDPROOFING_VERYSTRONG{ std::sqrt( 0.01f ) };
+
+double const EU07_SOUND_VARIANTCROSSFADE { 0.3 }; // seconds, crossfade between a definition and its inside variant when the listener moves
 
 // mini controller and audio dispatcher; issues play commands for the audio renderer,
 // updates parameters of created audio emitters for the playback duration
@@ -159,9 +167,25 @@ public:
 
 private:
 // types
+    // number of emitters the renderer plays a sound with. an emitter reports back to the source at its address, so the
+    // count goes with the object, not with the sounds copied into it: a copy has no emitters and starts at zero, and an
+    // assignment keeps the count of the emitters still bound to the object, which take it back as they end. a count
+    // copied over them (an assignment to the guard's whistle while it plays) went below zero once they did
+    class play_counter {
+    public:
+        play_counter() = default;
+        play_counter( play_counter const & ) {}
+        play_counter &operator=( play_counter const & ) { return *this; }
+        play_counter &operator=( int const Value ) { m_value = Value; return *this; }
+        play_counter &operator+=( int const Value ) { m_value += Value; return *this; }
+        operator int() const { return m_value; }
+    private:
+        int m_value { 0 };
+    };
+
     struct sound_data {
         audio::buffer_handle buffer;
-        int playing; // number of currently active sample instances
+        play_counter playing; // number of currently active sample instances
     };
 
     struct chunk_data {
@@ -183,9 +207,55 @@ private:
     };
 
 // methods
+    // parameters given explicitly in the definition; an inside variant takes the others from the definition it belongs to
+    enum explicit_parameter {
+        explicit_offset = 0x1,
+        explicit_range = 0x2,
+        explicit_placement = 0x4,
+        explicit_soundproofing = 0x8,
+        explicit_pitchvariation = 0x10,
+        explicit_startoffset = 0x20,
+    };
+
     // imports member data pair from the provided data stream
     bool
-        deserialize_mapping( cParser &Input );
+        deserialize_mapping( cParser &Input, int const Chunkrange );
+    // reads the block of the inside variant and adds the variant, if it's usable
+    void
+        deserialize_variant( cParser &Input, int const Chunkrange );
+    // imports custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
+    void
+        deserialize_soundproofing( cParser &Input );
+    // imports sound chunk pitch, defined with key pitchX where X = activation threshold
+    void
+        deserialize_chunk_pitch( cParser &Input, std::string_view const Key );
+    // imports one of the floating point properties, if the key names one
+    void
+        deserialize_property( cParser &Input, std::string_view const Key );
+    // issues contextual play commands for the audio renderer, for this definition alone
+    void
+        play_definition( int const Flags );
+    // plays the definition or its inside variant, whichever suits the listener, crossfading them when that changes
+    void
+        play_variants( int const Flags );
+    // gives the inside variant what it takes from this definition
+    void
+        sync_variant( sound_source &Variant ) const;
+    // stops currently active play commands of this definition alone
+    void
+        stop_definition( bool const Skipend );
+    // adjusts parameters of provided implementation-side sound source, for this definition alone
+    void
+        update_definition( audio::openal_source &Source );
+    // updates the crossfade volume factor of a definition which has a variant, or is one
+    void
+        update_variant_fade();
+    // returns true if this definition alone emits any sound
+    bool
+        is_definition_playing() const;
+    // returns true if this definition alone has no sound buffer
+    bool
+        is_definition_empty() const;
     // imports values for initial, main and ending sounds from provided data stream
     void
         deserialize_soundset( cParser &Input );
@@ -205,6 +275,9 @@ private:
         update_crossfade( sound_handle const Chunk );
     void
         update_counter( sound_handle const Sound, int const Value );
+    // returns: the sound whose play counter the given emitter holds, for an emitter that has stopped
+    sound_handle
+        finished_sound( audio::openal_source const &Source ) const;
     void
         update_location();
     // potentially updates area-based gain factor of the source. returns: true if location has changed
@@ -215,14 +288,27 @@ private:
     template <class Iterator_>
     void
         insert( Iterator_ First, Iterator_ Last ) {
-            update_counter( *First, 1 );
-            std::vector<audio::buffer_handle> buffers;
+            // the renderer queues only the sounds which have an AL buffer. one without (its file failed to decode in the
+            // background, or no buffer could be made) is left out here too, so the emitter's sequence is what it plays:
+            // the sounds of a sequence hand the play counter on as the emitter moves to the next one, and a sound the
+            // renderer skipped would leave the count on one sound and take it off another
             uint32_sequence sounds;
-            std::for_each(
+            std::copy_if(
                 First, Last,
+                std::back_inserter( sounds ),
                 [&]( sound_handle const &soundhandle ) {
-                    buffers.emplace_back( sound( soundhandle ).buffer );
-                    sounds.emplace_back( soundhandle ); } );
+                    return audio::renderer.buffer( sound( soundhandle ).buffer ).id != audio::null_resource; } );
+            if( sounds.empty() ) {
+                // nothing to play, as with no audio device. the emitter fails to start and gives its count back
+                sounds.assign( First, Last );
+            }
+            update_counter( sounds.front(), 1 );
+            std::vector<audio::buffer_handle> buffers;
+            std::ranges::transform(
+                sounds,
+                std::back_inserter( buffers ),
+                [&]( sound_handle const &soundhandle ) {
+                    return sound( soundhandle ).buffer; } );
             audio::renderer.insert( std::begin( buffers ), std::end( buffers ), this, sounds ); }
     sound_data &
         sound( sound_handle const Sound );
@@ -240,15 +326,21 @@ private:
     float m_pitchvariation {}; // emitter-specific shift for base pitch
     float m_startoffset {}; // emitter-specific shift for playback starting point
     bool m_stop { false }; // indicates active sample instances should be terminated
-/*
-    bool m_stopend { false }; // indicates active instances of optional ending sound should be terminated
-*/
     bool m_playbeginning { true }; // indicates started sounds should be preceeded by opening bookend if there's one
     std::array<sound_data, 3> m_sounds { {} }; // basic sounds emitted by the source, main and optional bookends
     std::vector<soundchunk_pair> m_soundchunks; // table of samples activated when associated variable is within certain range
     bool m_soundchunksempty { true }; // helper, cached check whether sample table is linked with any actual samples
     int m_crossfaderange {}; // range of transition from one chunk to another
     std::optional< std::array<float, 6> > m_soundproofing; // custom soundproofing parameters
+    int m_explicit {}; // parameters given explicitly in the definition, combination of explicit_parameter flags
+    // optional inside variant, played instead of this definition when the listener is enclosed in its vehicle (at most one;
+    // a vector, as the type isn't complete yet)
+    std::vector<sound_source> m_variants;
+    bool m_isvariant { false }; // this definition is an inside variant of another one
+    // crossfade state of a definition which has a variant, or is one
+    bool m_variantchosen { true }; // the definition is the one chosen for the listener
+    double m_variantswitchtime { -1.0e9 }; // audio time of the last change of the chosen definition, the start of the crossfade
+    float m_variantgain { 1.f }; // current crossfade volume factor
 };
 
 // owner setter/getter

@@ -25,7 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
-#include <cstdio>
+#include <format>
 
 namespace
 {
@@ -73,7 +73,7 @@ std::string vulkan14_renderer::cull_info()
 				continue;
 			}
 			cull.cascades[cascade].collect();
-			text += cull.cascades[cascade].info("gpu cull shadows " + std::to_string(cascade + 1), false);
+			text += cull.cascades[cascade].info(std::format("gpu cull shadows {}", cascade + 1), false);
 		}
 	}
 	if (Global.gfx_gpucull != 0)
@@ -91,7 +91,7 @@ std::string vulkan14_renderer::cull_info()
 					continue;
 				}
 				Culls[idx]->collect();
-				text += Culls[idx]->info("gpu cull " + Label + " " + std::to_string(idx + 1), false);
+				text += Culls[idx]->info(std::format("gpu cull {} {}", Label, idx + 1), false);
 			}
 		};
 		add(cull.headlights, Global.gfx_gpucull_shadows_headlights, "headlight shadows");
@@ -101,9 +101,8 @@ std::string vulkan14_renderer::cull_info()
 	{
 		// all passes of the last frame
 		auto const &walks{m_lastwalkcounts};
-		text += "\nwalks of the submodel trees in the frame: " + std::to_string(walks.walked) + " made (" + std::to_string(walks.changing) + " not kept), " + std::to_string(walks.reused) +
-		        " kept from earlier frames (" + std::to_string(m_walkrecords.size()) + " groups), cpu " + to_string(walks.walktime, 3) + " ms; the draws put in order and sent, cpu " +
-		        to_string(walks.ordertime, 3) + " ms";
+		text += std::format("\nwalks of the submodel trees in the frame: {} made ({} not kept), {} kept from earlier frames ({} groups), cpu {} ms; the draws put in order and sent, cpu {} ms", walks.walked,
+		                    walks.changing, walks.reused, m_walkrecords.size(), to_string(walks.walktime, 3), to_string(walks.ordertime, 3));
 	}
 	return text;
 }
@@ -112,10 +111,14 @@ std::string vulkan14_renderer::cull_info()
 std::string vulkan14_renderer::scene_info()
 {
 	auto const &scene{m_context->scene};
+	// the cascades which kept the map of an earlier frame drew nothing in this one
 	debug_stats shadowstats;
-	for (auto const &shadowpass : m_shadowpass)
+	for (std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade)
 	{
-		shadowstats += shadowpass.draw_stats;
+		if ((cascade >= m_shadowfitstate.kept.size()) || (false == m_shadowfitstate.kept[cascade]))
+		{
+			shadowstats += m_shadowpass[cascade].draw_stats;
+		}
 	}
 	auto const &colour{m_laststats};
 	auto const line = [](char const *Name, int const Colour, int const Shadows) {
@@ -138,6 +141,10 @@ std::string vulkan14_renderer::scene_info()
 			cascades += " " + to_string(100.f * fit.drawn[cascade] / size, 1);
 		}
 		cascades += " cm";
+		if (Global.gfx_shadow_cascade_interval > 1)
+		{
+			cascades += std::format(", maps of an earlier frame {}{}{}", fit.kept[0] ? "1" : "-", fit.kept[1] ? "2" : "-", fit.kept[2] ? "3" : "-");
+		}
 		if (Global.gfx_shadow_sdsm)
 		{
 			if (fit.fitted)
@@ -147,8 +154,7 @@ std::string vulkan14_renderer::scene_info()
 				{
 					cascades += " " + to_string(100.f * fit.slice[cascade] / size, 1);
 				}
-				cascades += "), fitted to pixels " + to_string(fit.depthmin, 2) + "-" + to_string(fit.depthmax, 1) + " m " + std::to_string(fit.age) + " frames ago, view turned " + to_string(fit.turn, 1) +
-				            " deg since";
+				cascades += std::format("), fitted to pixels {}-{} m {} frames ago, view turned {} deg since", to_string(fit.depthmin, 2), to_string(fit.depthmax, 1), fit.age, to_string(fit.turn, 1));
 			}
 			else
 			{
@@ -157,14 +163,15 @@ std::string vulkan14_renderer::scene_info()
 		}
 		cascades += "\n";
 	}
-	std::string text{"triangles: " + to_string(static_cast<int>(m_geometry.primitives_count()), 7) + "\n" + line("vehicles:  ", colour.dynamics, shadowstats.dynamics) +
-	                 line("models:    ", colour.models, shadowstats.models) + line("drawcalls: ", colour.drawcalls, shadowstats.drawcalls) + " instanced:" + to_string(colour.instances, 7) + " +" +
-	                 to_string(shadowstats.instances, 7) + " =" + to_string(colour.instances + shadowstats.instances, 7) + " (" +
-	                 std::to_string(colour.instanced_drawcalls + shadowstats.instanced_drawcalls) + " batches)\n"};
+	std::string text{std::format("triangles: {}\n{}{}{} instanced:{} +{} ={} ({} batches)\n", to_string(static_cast<int>(m_geometry.primitives_count()), 7),
+	                             line("vehicles:  ", colour.dynamics, shadowstats.dynamics), line("models:    ", colour.models, shadowstats.models),
+	                             line("drawcalls: ", colour.drawcalls, shadowstats.drawcalls), to_string(colour.instances, 7), to_string(shadowstats.instances, 7),
+	                             to_string(colour.instances + shadowstats.instances, 7), colour.instanced_drawcalls + shadowstats.instanced_drawcalls)};
 	if (Global.gfx_contactshadows > 0)
 	{
-		text += " contact shadows: " + std::string{Global.gfx_contactshadows == 3 ? "high" : Global.gfx_contactshadows == 2 ? "medium" : "low"} + ", rays " +
-		        to_string(Global.gfx_contactshadows_length, 2) + " m within " + to_string(Global.gfx_contactshadows_range, 0) + " m\n";
+		auto const *belowhigh{Global.gfx_contactshadows == 2 ? "medium" : "low"};
+		text += std::format(" contact shadows: {}, rays {} m within {} m\n", Global.gfx_contactshadows == 3 ? "high" : belowhigh, to_string(Global.gfx_contactshadows_length, 2),
+		                    to_string(Global.gfx_contactshadows_range, 0));
 	}
 	if (Global.gfx_cabprobe > 0)
 	{
@@ -178,19 +185,23 @@ std::string vulkan14_renderer::scene_info()
 	{
 		text += " " + scene.snowwake.Info() + "\n";
 	}
-	text += cascades + line(" submodels:", colour.submodels, shadowstats.submodels) + line(" paths:    ", colour.paths, shadowstats.paths) +
-	        line(" shapes:   ", colour.shapes, shadowstats.shapes) + " traction: " + to_string(colour.traction, 7) + "\n" + " lines:    " + to_string(colour.lines, 7) + "\n" +
-	        "particles: " + to_string(colour.particles, 7) + "\nlights:    " + to_string(static_cast<int>(m_lights_lit), 7) + " (" + std::to_string(m_lights_dropped) + " over capacity), " +
-	        (Global.gfx_lights_clustered ? "clustered" : "first " + std::to_string(std::max(Global.DynamicLightCount, 0))) + "\n" + m_locallights.info() + scene.lamps.info() +
-	        scene.particles.info() + scene.water.info();
-	auto const &stats{scene.clusters.stats};
-	if (stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
+	// the snow lying, and its drifts (the gpu times are those of the passes "snow drifts" and "snow")
+	if (Global.gfx_snow > 0)
 	{
-		text += "cluster lists: " + std::to_string(stats.index_count) + ", overflow " + std::to_string(stats.overflow_count) + " (peak " + std::to_string(stats.overflow_peak) + ")\n";
+		text += " " + scene.snowCells.Drifts().Info() + "\n";
+	}
+	auto const lightlists{Global.gfx_lights_clustered ? std::string{"clustered"} : std::format("first {}", std::max(Global.DynamicLightCount, 0))};
+	text += std::format("{}{}{}{} traction: {}\n lines:    {}\n", cascades, line(" submodels:", colour.submodels, shadowstats.submodels), line(" paths:    ", colour.paths, shadowstats.paths),
+	                    line(" shapes:   ", colour.shapes, shadowstats.shapes), to_string(colour.traction, 7), to_string(colour.lines, 7)) +
+	        std::format("particles: {}\nlights:    {} ({} over capacity), {}\n{}{}{}{}", to_string(colour.particles, 7), to_string(static_cast<int>(m_lights_lit), 7), m_lights_dropped, lightlists,
+	                    m_locallights.info(), scene.lamps.info(), scene.particles.info(), scene.water.info());
+	if (auto const &stats{scene.clusters.stats}; stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
+	{
+		text += std::format("cluster lists: {}, overflow {} (peak {})\n", stats.index_count, stats.overflow_count, stats.overflow_peak);
 	}
 	if (scene.raytracing && m_raytracingon)
 	{
-		text += scene.raytracing->info() + "; processor: walk " + to_string(m_rtwalkms, 2) + " ms, build " + to_string(m_rtbuildms, 2) + " ms, " + std::to_string(m_rtdraws.size()) + " draws\n";
+		text += std::format("{}; processor: walk {} ms, build {} ms, {} draws\n", scene.raytracing->info(), to_string(m_rtwalkms, 2), to_string(m_rtbuildms, 2), m_rtdraws.size());
 	}
 	return text;
 }
@@ -231,8 +242,7 @@ void vulkan14_renderer::draw_debug_ui()
 			ImGui::Text("grid %u x %u x %u, %s", gl::CLUSTER_GRID_X, gl::CLUSTER_GRID_Y, gl::CLUSTER_GRID_Z, params.valid ? "built" : "none (orthographic view)");
 			ImGui::Text("near %.3f m, far %.1f m", params.znear, params.zfar);
 			ImGui::Text("headlights %u, %u over capacity of %u", m_lights_lit, m_lights_dropped, static_cast<unsigned>(gl::MAX_LIGHTS - 1));
-			auto const &stats{scene.clusters.stats};
-			if (stats.valid)
+			if (auto const &stats{scene.clusters.stats}; stats.valid)
 			{
 				ImGui::Text("index list %u of %u", stats.index_count, gl::CLUSTER_COUNT * gl::MAX_LIGHTS_PER_CLUSTER);
 				ImGui::Text("overflow: %u lights dropped from full clusters (limit %u each), peak %u", stats.overflow_count, gl::MAX_LIGHTS_PER_CLUSTER, stats.overflow_peak);
@@ -244,8 +254,8 @@ void vulkan14_renderer::draw_debug_ui()
 			ImGui::Separator();
 			scene.cabprobe.draw_debug_ui();
 			ImGui::Separator();
-			char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-			ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
+			std::array<char const *, 4> const contactlevels{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
+			ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels.data(), static_cast<int>(contactlevels.size()));
 			ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
 			ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 		}
@@ -257,7 +267,7 @@ void vulkan14_renderer::draw_debug_ui()
 		if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
 		{
 			ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test", &m_shadowskipalphatest);
+			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test (also in the depth prepass)", &m_shadowskipalphatest);
 			ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
 			auto const &fit{m_shadowfitstate};
 			if (Global.gfx_shadow_sdsm)
@@ -333,12 +343,18 @@ void vulkan14_renderer::draw_debug_ui()
 				ImGui::Text("moon: elevation %.1f, azimuth %.1f, lit %.0f%%, age %.1f d", moon.getAngle(), azimuth(moon.getDirection()), 100.f * moon.getIllumination(), moon.getPhase());
 			}
 			ImGui::Separator();
-			gfx::exposure_settings::draw_debug_ui(scene.exposure.values);
+			gfx::exposure_settings::draw_debug_ui(scene.exposure.values.data());
 			ImGui::Separator();
 			// dlss (gfx.antialiasing dlss), set at the start
-			if (Global.gfx_dlss() || (m_dlssrender.x > 0))
+			if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::fsr))
 			{
 				m_context->dlss.draw_debug_ui();
+				ImGui::Separator();
+			}
+			// fsr (gfx.antialiasing fsr), set at the start
+			if (Global.gfx_antialiasing == global_settings::antialiasing_mode::fsr)
+			{
+				m_context->fsr.DrawDebugUi();
 				ImGui::Separator();
 			}
 			// the ambient occlusion (opengl46_ao::draw_debug_ui()): its images are made with the targets of the viewports
@@ -348,8 +364,8 @@ void vulkan14_renderer::draw_debug_ui()
 			}
 			else
 			{
-				char const *modes[]{"off", "older ssao", "ground truth (gtao)"};
-				ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes, IM_ARRAYSIZE(modes));
+				std::array<char const *, 3> const modes{"off", "older ssao", "ground truth (gtao)"};
+				ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes.data(), static_cast<int>(modes.size()));
 				if (Global.gfx_postfx_ao == 2)
 				{
 					ImGui::SliderFloat("ao radius (m)", &Global.gfx_postfx_ao_radius, 0.1f, 10.f, "%.2f", ImGuiSliderFlags_Logarithmic);
@@ -372,9 +388,7 @@ void vulkan14_renderer::draw_debug_ui()
 				raytracing = m_context->scene.raytracing->info();
 				if (m_raytracingon)
 				{
-					char cpu[96];
-					std::snprintf(cpu, sizeof(cpu), "\nprocessor: walk %.2f ms, build %.2f ms, %zu draws", m_rtwalkms, m_rtbuildms, m_rtdraws.size());
-					raytracing += cpu;
+					raytracing += std::format("\nprocessor: walk {:.2f} ms, build {:.2f} ms, {} draws", m_rtwalkms, m_rtbuildms, m_rtdraws.size());
 				}
 			}
 			else
@@ -390,8 +404,8 @@ void vulkan14_renderer::draw_debug_ui()
 	{
 		if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
 		{
-			char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-			ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
+			std::array<char const *, 3> const modes{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
+			ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes.data(), static_cast<int>(modes.size()));
 			if (Global.gfx_gpucull == 1)
 			{
 				ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
@@ -414,6 +428,7 @@ void vulkan14_renderer::draw_debug_ui()
 			}
 			ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
 			ImGui::Checkbox("the colour pass leaves the depth of the alpha tested surfaces as the depth of the scene drew it", &m_keepprepassdepth);
+			ImGui::Checkbox("the colour pass draws the walk of the scene its depth pass recorded, without walking it again", &sceneReplay);
 			if (Global.gfx_contactshadows > 0)
 			{
 				ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");
@@ -424,6 +439,7 @@ void vulkan14_renderer::draw_debug_ui()
 				ImGui::SliderFloat("the grass drawn whole up to, m (gfx.grass.distance)", &Global.gfx_grass_distance, 10.f, 300.f, "%.0f");
 				ImGui::SliderFloat("thinning out up to, m (gfx.grass.fadedistance)", &Global.gfx_grass_fadedistance, 10.f, 350.f, "%.0f");
 				ImGui::SliderFloat("density of the grass (gfx.grass.density)", &Global.gfx_grass_density, 0.1f, 2.f, "%.2f");
+				ImGui::SliderFloat("reach of the crops, times; 0: no crops (gfx.grass.crops)", &Global.gfx_grass_crops, 0.f, 2.f, "%.2f");
 			}
 			auto const info{cull_info()};
 			if (false == info.empty())
@@ -488,7 +504,7 @@ void vulkan14_renderer::render_cluster_heatmap(std::size_t const Index)
 	commands->begin_rendering(&rendering);
 	// the clusters of the pass set of the colour pass, with the offsets it was drawn with
 	auto const offsets{std::array<std::uint32_t, 4>{draw.scene_offset, draw.light_offset, draw.cluster_offset, draw.weather_offset}};
-	start_draws(targets.output_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), m_viewports[Index].main ? vk14::scene_state::set_colour : vk14::scene_state::set_plain, false);
+	start_draws(targets.output_formats, static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height), m_viewports[Index].main ? vk14::pass_set_kind::set_colour : vk14::pass_set_kind::set_plain, false);
 	draw.scene_offset = offsets[0];
 	draw.light_offset = offsets[1];
 	draw.cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);

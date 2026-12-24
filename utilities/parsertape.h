@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <cstddef>
 #include <cstdint>
 #include <ios>
@@ -127,7 +128,7 @@ private:
 	// the bytes sent out already
 	std::size_t m_spilled{0};
 	std::vector<std::string> m_files;
-	std::unordered_map<std::string, std::uint32_t> m_fileindices;
+	std::unordered_map<std::string, std::uint32_t, string_hash, std::equal_to<>> m_fileindices;
 	state m_previous;
 	std::size_t m_entries{0};
 	std::vector<std::size_t> m_includes;
@@ -137,12 +138,13 @@ private:
 class reader {
 public:
 	reader() = default;
-	// Includes: the include entries come out too, rather than being passed over
-	explicit reader(std::string_view Bytes, bool Includes = false);
+	// Includes: the include entries come out too, rather than being passed over; Files: the file entries too, each with its name as
+	// its text, so that the entries can be copied through a writer one by one into the same bytes
+	explicit reader(std::string_view Bytes, bool Includes = false, bool Files = false);
 
 	// the next entry that isn't internal to the tape, decoded, or entry_kind::end at the end of the tape or past a broken entry
 	entry_kind next_kind() const { return m_next; }
-	// the text of the next entry, a token or a text
+	// the text of the next entry, a token or a text, or the name of a file entry
 	std::string_view next_text() const { return m_nexttext; }
 	// the include of the next entry, an include
 	include_entry const &next_include() const { return m_nextinclude; }
@@ -160,14 +162,23 @@ public:
 	bool broken() const { return m_broken; }
 	// how far into the bytes the reader got, and their count, for the progress of a load
 	std::size_t consumed() const { return m_position; }
+	// where the next entry begins on the tape, past the internal ones ahead of it; where the reader stopped at the end
+	std::size_t next_offset() const { return m_nextoffset; }
 	std::size_t size() const { return m_bytes.size(); }
 
 private:
 	// decodes the next entry that isn't internal
 	void decode();
+	// the file entry just begun: true when decoding is over with it
+	bool decode_file_entry();
+	// the include entry just begun, read into the next include
+	void decode_include();
+	// the entry of the kind just begun, as the next one
+	void decode_entry(std::uint8_t Kind);
 
 	std::string_view m_bytes;
 	std::size_t m_position{0};
+	std::size_t m_nextoffset{0};
 	// the end of the part being read, the end of the bytes unless seek() set it
 	std::size_t m_end{static_cast<std::size_t>(-1)};
 	// the table of files given whole by seek(): the file entries met on the way add nothing to it
@@ -177,6 +188,7 @@ private:
 	std::string_view m_nexttext;
 	include_entry m_nextinclude;
 	bool m_includes{false};
+	bool m_fileentries{false};
 	state m_nextstate;
 	state m_current;
 	bool m_broken{false};

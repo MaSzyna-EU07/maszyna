@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -68,8 +69,9 @@ struct catenary_insulator_mark {
     std::size_t span { 0 };                 // przęsło (od punktu k do k+1, z kotwieniami)
     std::string after;                      // podwieszenie przed nim
     std::string kind;
-    double point[ 3 ] { 0.0, 0.0, 0.0 };     // środek części izolatora w scenerii
-    std::string power_before, power_after;
+    std::array<double, 3> point { 0.0, 0.0, 0.0 };     // środek części izolatora w scenerii
+    std::string power_before;
+    std::string power_after;
 };
 std::vector<catenary_insulator_mark> catenary_chain_insulators( std::size_t Index );
 int catenary_scene_part_owner( void const *Part, std::size_t &Index, std::size_t *Span = nullptr );
@@ -87,6 +89,9 @@ std::vector<std::string> catenary_scene_files();
 std::size_t catenary_scene_add( std::string const &File, catenary::suspension const &Data );
 // zmienia podwieszenie i składa wysięgnik od nowa (w parasolu oba wysięgniki). false gdy numer jest zły
 bool catenary_scene_update( std::size_t Index, catenary::suspension const &Data );
+// podczas przeciągania suwaka, który zmienia sam wysięgnik (dolne / górne mocowanie): składa tylko wysięgniki słupa, bez przęseł,
+// kotwień i uszynień - po puszczeniu suwaka catenary_scene_update z tymi samymi danymi. false gdy numer jest zły
+bool catenary_scene_update_cantilever( std::size_t Index, catenary::suspension const &Data );
 // usuwa podwieszenie razem z jego częściami
 void catenary_scene_remove( std::size_t Index );
 // przywraca usunięte podwieszenie (cofnięcie w edytorze) z podanymi danymi
@@ -103,6 +108,8 @@ void catenary_scene_file_included( std::string const &File );
 // wpisy pliku są zwykłymi wpisami node w pliku scenerii o tej nazwie (warstwie): zapisuje je zapis scenerii, bez dyrektywy "catenary"
 bool catenary_scene_file_inline( std::string const &File );
 void catenary_scene_file_inline( std::string const &File, bool Inline );
+// wpisy sieci pliku (podwieszenia, łańcuchy, bramki, kotwienia, uszynienia, odłączniki, podstacje): do liczby przy warstwie
+std::size_t catenary_scene_file_entries( std::string_view File );
 bool catenary_scene_file_changed( std::string const &File );
 // zapis scenerii zapisał wpisy pliku
 void catenary_scene_file_saved( std::string const &File );
@@ -113,15 +120,20 @@ std::vector<std::string> catenary_scene_entries( std::string const &File );
 std::size_t catenary_scene_file_layer( std::string const &File );
 void catenary_scene_file_layer( std::string const &File, std::size_t Layer );
 // przenosi podwieszenie do innego pliku sieci razem ze wszystkim, co jest z nim powiązane nazwami (łańcuchy, które je mają,
-// ich podwieszenia, kotwienia, bramki z kotwieniami na nogach, uszynienia) - ten sam ciąg; nazwy zajęte w pliku docelowym dostają
-// nowe. Nowy plik jest zakładany. Apply == false: tylko liczy, co poszłoby. Ten sam plik albo zły numer - nic
+// ich podwieszenia, kotwienia, uszynienia) - ten sam ciąg; nazwy zajęte w pliku docelowym dostają nowe. Słup albo bramka, na której
+// stoi kotwienie, zostaje w swoim pliku: kotwienie wskazuje go wtedy wpisem "file" (2026-12-16; dawniej szła z nim). Nowy plik
+// jest zakładany. Apply == false: tylko liczy, co poszłoby. Ten sam plik albo zły numer - nic
 // plik, do którego edytor wstawia teraz nowe słupy (pokazuje go panel warstw); panel może poprosić o inny - edytor odbiera prośbę raz
 std::string const &catenary_scene_target();
 void catenary_scene_target( std::string const &File );
 void catenary_scene_target_request( std::string const &File );
 std::string catenary_scene_target_take();
 struct catenary_move_result {
-    std::size_t suspensions { 0 }, chains { 0 }, anchors { 0 }, gantries { 0 }, earthings { 0 };
+    std::size_t suspensions { 0 };
+    std::size_t chains { 0 };
+    std::size_t anchors { 0 };
+    std::size_t gantries { 0 };
+    std::size_t earthings { 0 };
     std::size_t renamed { 0 };          // wpisy, które w pliku docelowym dostały nową nazwę
     std::size_t total() const { return suspensions + chains + anchors + gantries + earthings; }
 };
@@ -139,6 +151,8 @@ catenary::chain const *catenary_chain_get( std::size_t Index );
 std::string catenary_chain_file( std::size_t Index );
 // numery podwieszeń łańcucha po kolei (catenary_scene_size() w miejscu brakującego)
 std::vector<std::size_t> catenary_chain_members( std::size_t Index );
+// lina nośna zakotwiona na słupie skrajnego podwieszenia (samych przewodów), przewody dalej na osobnym kotwieniu (Jan 2026-12-21)
+bool catenary_chain_messenger_early( std::size_t Index, bool Start );
 // przęsło łańcucha między jego podwieszeniami Member i Member+1 (numeracja catenary_chain_members, bez kotwień); nullptr - nie ma
 TTraction const *catenary_chain_member_span( std::size_t Index, std::size_t Member );
 // dodaje łańcuch (podwieszenia muszą mieć nazwy i być w tym samym pliku) i od razu robi jego przęsła. zwraca numer
@@ -162,8 +176,10 @@ struct catenary_overlap {
     std::vector<std::size_t> spans;         // wspólne przęsła tego łańcucha (numery od 0), po kolei
     std::vector<std::size_t> other_spans;   // odpowiadające im przęsła drugiego
     std::vector<std::size_t> crossing;      // podwieszenia tego łańcucha na słupach krzyżowych (numery podwieszeń w scenie)
-    std::size_t outer[ 2 ] { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) }; // skrajne podwieszenia części wspólnej
+    std::array<std::size_t, 2> outer { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) }; // skrajne podwieszenia części wspólnej
     bool connected { false };               // ten sam zasilacz: przęsło zwarte; inaczej izolowane
+    int end { 0 };                          // koniec tego łańcucha (0 - początek, 1 - koniec), przy którym jest część wspólna
+    int other_end { 0 };                    // to samo drugiego łańcucha
 };
 std::vector<catenary_overlap> catenary_chain_overlaps( std::size_t Index );
 // druga sieć wysięgnika podwieszenia z ostatniego złożenia (102x, 117x/118x, 0120, 120x, przerwy izolacyjne teowników): drugi
@@ -175,7 +191,9 @@ int catenary_scene_second_net_chain( std::size_t Index );
 struct catenary_overlap_miss {
     std::size_t other { 0 };
     std::size_t span { 0 };     // przęsło tego łańcucha
-    double across { 0.0 }, height { 0.0 }, along { 0.0 };
+    double across { 0.0 };
+    double height { 0.0 };
+    double along { 0.0 };
 };
 bool catenary_chain_overlap_miss( std::size_t Index, catenary_overlap_miss &Miss );
 
@@ -211,7 +229,6 @@ std::string catenary_earthing_holder_text( std::size_t Index, std::string const 
 bool catenary_earthing_beam( std::size_t Index, std::string const &Pole, double &Length, double &At );
 std::string catenary_scene_new_earthing_name( std::string const &File );
 
-class TTraction;
 // ---- odłączniki (wpisy "disconnector" w pliku sieci; na razie bez modelu - stan dla obwodu prądu) ---------------------------------
 std::size_t catenary_disconnector_size();
 catenary::disconnector const *catenary_disconnector_get( std::size_t Index );
@@ -219,6 +236,13 @@ std::string catenary_disconnector_file( std::size_t Index );
 std::size_t catenary_disconnector_add( std::string const &File, catenary::disconnector const &Data );
 bool catenary_disconnector_update( std::size_t Index, catenary::disconnector const &Data );
 void catenary_disconnector_remove( std::size_t Index );
+// czy przy punkcie łańcucha (za nim albo przed nim) jest izolator sekcyjny: odłącznik z "od" i "do" w tym punkcie go mostkuje
+bool catenary_chain_insulator_at( std::string const &File, std::string const &Chain, std::string const &Point );
+// długości przęseł, w których może być przyłącze linki "od" (To false) / "do": Back - po drugiej stronie słupa (ujemne "at"), Ahead - dodatnie
+bool catenary_disconnector_lead_range( std::size_t Index, bool To, double &Back, double &Ahead );
+// nowa nazwa odłącznika (użytkownik 2026-12-13), z odpływami podstacji pliku, które go wskazują; false - nazwa zła albo zajęta w pliku.
+// Eventy scenerii przełączające go po nazwie trzeba poprawić samemu
+bool catenary_disconnector_rename( std::size_t Index, std::string const &Name );
 // przełączenie po nazwie (event "disconnector"), we wszystkich plikach; false, gdy takiego nie ma. State: 0 zamknięty, 1 otwarty, 2 uszyniony
 bool catenary_disconnector_switch( std::string const &Name, int State );
 // animacja przełączania (event, klik): kołyska / nóż i wajcha dochodzą do stanu; wywoływać co klatkę. Zwraca liczbę poruszanych
@@ -241,6 +265,17 @@ void catenary_substation_remove( std::size_t Index );
 // nowa nazwa podstacji / kabiny razem z łańcuchami, które ją biorą jako zasilacz (także za izolatorami sekcyjnymi), i wskazaniami
 // współpracujących wyłączników ("partner <podstacja>.<odpływ>"); false - nazwa pusta, ze spacją albo zajęta przez inną
 bool catenary_substation_rename( std::size_t Index, std::string const &Name );
+// nowa nazwa łańcucha (użytkownik 2026-12-13): z nią odłączniki, połączenia innych łańcuchów i bieżnie wspólne, które go wskazują
+// (w tym samym pliku); false - nazwa pusta, ze spacją albo inny łańcuch pliku już ją ma
+bool catenary_chain_rename( std::size_t Index, std::string const &Name );
+// nazwa słupa (podwieszenia) wstawianego do łańcucha na miejsce Position jego listy (użytkownik 2026-12-13): łańcuch z nazwą nadaną
+// przez użytkownika - "<łańcuch>_S<numer>" (numer miejsca w łańcuchu, zajęty - następny po najwyższym), z domyślną - s0001 jak dotąd
+std::string catenary_chain_pole_name( std::size_t Chain, std::size_t Position );
+// słupy łańcucha z nazwą nadaną przez użytkownika nazwane od niego po kolei, "<łańcuch>_S1", "_S2", ... z odwołaniami w pliku
+// (łańcuchy, kotwienia, uszynienia, odłączniki); słup nazwany już od innego łańcucha, w którym też stoi, zostaje. Liczba przemianowanych
+std::size_t catenary_chain_name_poles( std::size_t Index );
+// how many poles catenary_chain_name_poles would rename, without renaming them
+std::size_t catenary_chain_poles_to_name( std::size_t Index );
 // wolna nazwa nowej podstacji ("<plik>_pt<n>") albo kabiny ("<plik>_ks<n>")
 std::string catenary_scene_new_substation_name( std::string const &File, bool Cabin );
 // odłącznik z kablem zasilacza (strona "do" - "cable"): przęsło i koniec po stronie "od" (przyłącze zasilacza w obwodzie); false - inny
@@ -249,7 +284,7 @@ bool catenary_disconnector_feed( std::size_t Index, TTraction *&From, int &FromE
 // łańcuch każdego przęsła nowej sieci; przęsło naprężenia łańcuchów A i B zwarte (łącznik 0640); łączniki 0642 / 0648 / 0650 / 0652
 // jako połączenia końców przęseł (przęsło z izolatorem - koniec po stronie przerwy, w której stoi łącznik)
 void catenary_span_chains( std::unordered_map<TTraction const *, int> &Owners );
-bool catenary_chains_shorted( int A, int B );
+bool catenary_spans_shorted( int A, TTraction const *SpanA, int B, TTraction const *SpanB );
 struct catenary_span_link {
     TTraction *a { nullptr };
     int a_end { 0 };
@@ -265,6 +300,12 @@ std::string catenary_scene_new_disconnector_name( std::string const &File );
 std::size_t catenary_anchor_size();
 catenary::anchor const *catenary_anchor_get( std::size_t Index );
 std::string catenary_anchor_file( std::size_t Index );
+// plik, w którym stoi słup albo bramka kotwienia Data z pliku File, w pisowni, pod którą sceneria go wczytała ("file" wpisu bywa inna)
+std::string catenary_anchor_pole_file( catenary::anchor const &Data, std::string const &File );
+// słup kotwienia na istniejącym słupie albo nodze bramki (2026-12-17): ok - jest (albo kotwienie ma własny słup), no_file - plik z "file"
+// nie jest w scenerii, missing - pliku nie brak, ale słupa albo bramki w nim nie ma
+enum class catenary_anchor_pole { ok, no_file, missing };
+catenary_anchor_pole catenary_anchor_pole_state( std::size_t Index );
 std::size_t catenary_anchor_parts( std::size_t Index );
 // wynik solvera ostatniego złożenia (b, s, ciężary, naciągi, uwagi); nullptr gdy usunięte
 catenary::tensioner_result const *catenary_anchor_result( std::size_t Index );

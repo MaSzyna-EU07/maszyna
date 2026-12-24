@@ -22,7 +22,6 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/compartmentlightsswitch.h"
 #include "vehicle/odometer.h"
 #include "vehicle/mainctrlact.h"
-#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "simulation/blackboxrecorder.h"
 #include "world/Event.h"
@@ -35,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -66,7 +65,6 @@ bool closeDoors(TTrain *train, command_data const &command, DoorSide const &door
 {
 	if (train->ggDoorAllOffButton.SubModel != nullptr && door.offButton.SubModel == nullptr)
 	{
-		// OnCommand_doorcloseall( Train, Command );
 		// if two-button setup lacks dedicated closing button require the user to press appropriate button manually
 		return false;
 	}

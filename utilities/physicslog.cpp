@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/physicslog.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cctype>
@@ -17,11 +18,29 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <future>
 #include <memory>
-#include <string_view>
 #include <system_error>
 #include <utility>
 
 physicslog_writer PhysicsLogs;
+
+// what no file name may have on Windows is replaced, on every system, so the logs are named alike everywhere: a
+// spawned vehicle is named <spawn>:<number>, and on NTFS "a:1.dat" isn't even an error but the stream 1.dat of the
+// file a, which nothing lists
+std::string vehicle_log_name(std::string const &Name) {
+	std::string name{Name};
+	for (auto &character : name) {
+		if (static_cast<unsigned char>(character) < 0x20 || std::string_view{R"(<>:"/\|?*)"}.find(character) != std::string_view::npos)
+			character = '_';
+	}
+	// a device rather than a file, with any extension: con.dat is the console. told by the name before its first dot
+	auto stem{name.substr(0, name.find('.'))};
+	while (false == stem.empty() && stem.back() == ' ')
+		stem.pop_back();
+	std::ranges::transform(stem, stem.begin(), [](unsigned char const Character) { return static_cast<char>(std::toupper(Character)); });
+	if (auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'}; numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+		name.insert(0, 1, '_');
+	return name;
+}
 
 namespace {
 
@@ -36,26 +55,6 @@ void keep_last(std::string &Text, std::size_t const Most) {
 		return;
 	auto const cut{Text.find('\n', Text.size() - Most)};
 	Text.erase(0, cut == std::string::npos ? Text.size() : cut + 1);
-}
-
-// the name of the file of the log Name, its extension too. what no file name may have on Windows is replaced, on every
-// system, so the logs are named alike everywhere: a spawned vehicle is named <spawn>:<number>, and on NTFS "a:1.dat"
-// isn't even an error but the stream 1.dat of the file a, which nothing lists
-std::string file_name(std::string const &Name) {
-	std::string name{Name};
-	for (auto &character : name) {
-		if (static_cast<unsigned char>(character) < 0x20 || std::string_view{R"(<>:"/\|?*)"}.find(character) != std::string_view::npos)
-			character = '_';
-	}
-	// a device rather than a file, with any extension: con.dat is the console. told by the name before its first dot
-	auto stem{name.substr(0, name.find('.'))};
-	while (false == stem.empty() && stem.back() == ' ')
-		stem.pop_back();
-	std::ranges::transform(stem, stem.begin(), [](unsigned char const Character) { return static_cast<char>(std::toupper(Character)); });
-	auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'};
-	if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
-		name.insert(0, 1, '_');
-	return name + ".dat";
 }
 
 // told in the log of the simulator, if there's the memory for it
@@ -137,7 +136,7 @@ void physicslog_writer::stop() {
 }
 
 std::filesystem::path physicslog_writer::file(std::string const &Name) const {
-	auto const name{file_name(Name)};
+	auto const name{vehicle_log_name(Name) + ".dat"};
 #ifdef _WIN32
 	// in the code page of the system, as the standard library would convert it, but with the bytes not of it replaced
 	// instead of an exception thrown: a vehicle of a scenery written in 1250 on a Windows set to UTF-8, say
@@ -145,6 +144,9 @@ std::filesystem::path physicslog_writer::file(std::string const &Name) const {
 	std::wstring wide(static_cast<std::size_t>(::MultiByteToWideChar(CP_ACP, 0, name.data(), size, nullptr, 0)), L'\0');
 	::MultiByteToWideChar(CP_ACP, 0, name.data(), size, wide.data(), static_cast<int>(wide.size()));
 	return m_folder / wide;
+#elif defined(__APPLE__)
+	// the file systems of macOS take only names in utf-8: a name of a scenery in 1250 is turned into it
+	return m_folder / data_text_to_utf8(name);
 #else
 	// the bytes are the name of the file as they are
 	return m_folder / name;
@@ -152,7 +154,7 @@ std::filesystem::path physicslog_writer::file(std::string const &Name) const {
 }
 
 std::string physicslog_writer::shown(std::string const &Name) const {
-	return m_shownfolder + '/' + file_name(Name);
+	return m_shownfolder + '/' + vehicle_log_name(Name) + ".dat";
 }
 
 void physicslog_writer::start() {
@@ -191,7 +193,7 @@ void physicslog_writer::flush_safely() noexcept {
 }
 
 void physicslog_writer::write() {
-	std::map<std::string, pending> taken;
+	std::map<std::string, pending, std::less<>> taken;
 	{
 		std::scoped_lock lock{m_mutex};
 		taken.swap(m_pending);
@@ -200,7 +202,7 @@ void physicslog_writer::write() {
 		return;
 	std::error_code error;
 	std::filesystem::create_directories(m_folder, error);
-	std::map<std::string, pending> failed;
+	std::map<std::string, pending, std::less<>> failed;
 	for (auto &[name, lines] : taken) {
 		if (lines.text.empty() && false == lines.fresh)
 			continue;
@@ -220,7 +222,7 @@ void physicslog_writer::write() {
 		}
 		if (m_failed.insert(name).second)
 			ErrorLog("Bad physics log: " + problem + " " + shown(name) + ", its last lines are kept for the next try");
-		failed.emplace(name, std::move(lines));
+		failed.try_emplace(name, std::move(lines));
 	}
 	if (failed.empty())
 		return;

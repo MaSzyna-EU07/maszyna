@@ -6,9 +6,11 @@
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,13 +31,13 @@ constexpr double degree{std::numbers::pi / 180.0};
 // the given model of derailment for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::derailment_model Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit model_setting(global_settings::derailment_model Model) { Global.derailment = Model; }
 	~model_setting() { Global.derailment = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // EU07 (4E of data/fiz): its dimensions and the centre of gravity of its body
@@ -184,6 +186,48 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 		auto const result{slide(leaving(100.0 * kmh, dm::cause::collision, 1, 5.0), ballast)};
 		CHECK(std::abs(result.across) < 1e-6);
 	}
+	SUBCASE("a road vehicle wrecked in a road collision: straight on, on its tyres") {
+		CHECK(dm::departure_angle(dm::cause::road, 30.0, 10.0) == 0.0);
+		dm::vehicle_shape car;
+		car.length = 4.1 + 2.0 * dm::buffer_length;
+		car.width = 1.7;
+		car.height = 1.45;
+		car.centre_of_gravity = 0.55;
+		car.contact_spacing = 1.45;
+		car.base = 2.5;
+		car.mass = 1000.0;
+		dm::flat_ground const road{0.0};
+		auto const result{slide(leaving(50.0 * kmh, dm::cause::road), road, 0.01, car)};
+		CHECK(result.travelled == doctest::Approx(*dm::stopping_distance(50.0 * kmh, dm::tyreFriction)).epsilon(0.02));
+		CHECK(std::abs(result.across) < 1e-6);
+		CHECK_FALSE(result.lying);
+		// thrown sideways by the hit and spinning: it slides to a stop on its wheels, the friction of its tyres across it
+		// under what tips a car over
+		dm::body body;
+		body.begin(leaving(50.0 * kmh, dm::cause::road), car, road);
+		body.kick(glm::dvec3{8.0, 0.0, -5.0}, -2.0);
+		auto speed{body.speed()};
+		auto most{0.0};
+		for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
+			auto const direction{speed >= 0.0 ? 1.0 : -1.0};
+			auto next{speed - dm::gravity * body.friction() * direction * 0.01};
+			if (next * speed <= 0.0) {
+				next = 0.0;
+			}
+			auto const reversals{body.reversals()};
+			body.step(0.01, 0.5 * (speed + next) * 0.01, next, road);
+			speed = (body.reversals() - reversals) % 2 != 0 ? -next : next;
+			most = std::max(most, std::abs(body.tipping()));
+		}
+		MESSAGE(std::format("a car thrown sideways and spinning: tipped up to {:.1f} deg", glm::degrees(most)));
+		CHECK(body.at_rest());
+		CHECK_FALSE(body.lying());
+		// in a snapshot: it comes back a wreck of the road
+		dm::body restored;
+		CHECK(restored.state(body.state()));
+		CHECK(restored.reason() == dm::cause::road);
+		CHECK(restored.friction() == doctest::Approx(body.friction()));
+	}
 	SUBCASE("the flange climbing the rail: towards the rail it climbed, out of the curve, upright") {
 		for (auto const outward : {1, -1}) {
 			CAPTURE(outward);
@@ -222,10 +266,11 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 }
 
 TEST_CASE("derail motion: tipping over goes as far as the overturning went over its limit") {
+	using enum derail_motion::cause;
 	// the curve keeps pushing it out while its outer wheels are on the rail: the further over the limit, the sooner it lies
-	auto const barely{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 1.2 * eu07_tipping), ballast)};
-	auto const well{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 2.0 * eu07_tipping), ballast)};
-	auto const hard{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 5.0 * eu07_tipping), ballast)};
+	auto const barely{slide(leaving(120.0 * kmh, overturned, 1, 1.2 * eu07_tipping), ballast)};
+	auto const well{slide(leaving(120.0 * kmh, overturned, 1, 2.0 * eu07_tipping), ballast)};
+	auto const hard{slide(leaving(120.0 * kmh, overturned, 1, 5.0 * eu07_tipping), ballast)};
 	MESSAGE(std::format("on its side after {:.2f} / {:.2f} / {:.2f} s at a wheel unloading of 1.2 / 2 / 5", barely.lying_at, well.lying_at, hard.lying_at));
 	REQUIRE(barely.lying);
 	REQUIRE(well.lying);
@@ -236,12 +281,12 @@ TEST_CASE("derail motion: tipping over goes as far as the overturning went over 
 	CHECK(hard.lying_at > 0.3);
 
 	SUBCASE("a body on the rails stays upright, on a level ground it isn't tipped by anything") {
-		auto const upright{slide(leaving(120.0 * kmh, dm::cause::off_rails, 1, 2.0 * eu07_tipping), ballast)};
+		auto const upright{slide(leaving(120.0 * kmh, off_rails, 1, 2.0 * eu07_tipping), ballast)};
 		CHECK(upright.tipping == 0.0);
 	}
 	SUBCASE("slowing down below the limit, the curve doesn't tip it any more") {
 		dm::body body;
-		body.begin(leaving(30.0 * kmh, dm::cause::overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
+		body.begin(leaving(30.0 * kmh, overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
 		// stopped at once: the curve pushes it out no more, it falls back on its wheels
 		body.step(0.01, 0.0, 0.0, ballast);
 		for (int step = 0; step < 300; ++step) {
@@ -349,9 +394,9 @@ TEST_CASE("derail motion: the ground of the scenery") {
 	SUBCASE("the triangles of the terrain") {
 		std::vector<dm::mesh_ground::triangle> triangles;
 		// a square 10 m wide at 2 m rising to 4 m along x, and a roof over half of it at 10 m
-		triangles.push_back({glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}});
-		triangles.push_back({glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}, glm::dvec3{0.0, 2.0, 10.0}});
-		triangles.push_back({glm::dvec3{0.0, 10.0, 0.0}, glm::dvec3{5.0, 10.0, 0.0}, glm::dvec3{0.0, 10.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}, glm::dvec3{0.0, 2.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 10.0, 0.0}, glm::dvec3{5.0, 10.0, 0.0}, glm::dvec3{0.0, 10.0, 10.0}});
 		dm::mesh_ground const terrain{triangles, glm::dvec2{-5.0, -5.0}, glm::dvec2{15.0, 15.0}, 2.0};
 		CHECK(terrain.size() == 3);
 		CHECK(*terrain.height(5.0, 5.0, 8.0) == doctest::Approx(3.0));
@@ -571,7 +616,7 @@ std::vector<car> run_train(std::vector<std::pair<dm::start, dm::scatter>> const 
 		std::vector<std::array<dm::end_force, 2>> ends(train.size());
 		for (std::size_t index = 0; index + 1 < train.size(); ++index) {
 			auto &ahead{train[index]};
-			auto &behind{train[index + 1]};
+			auto const &behind{train[index + 1]};
 			auto const rear{dm::meet(end_of(ahead.body, false), end_of(behind.body, true))};
 			auto const front{dm::meet(end_of(behind.body, true), end_of(ahead.body, false))};
 			auto const closing{(ahead.gap - rear.gap) / Dt};
@@ -689,6 +734,25 @@ TEST_CASE("derail motion: the buffers and the coupling of two ends") {
 	// a body turned about, its end facing the same way as the first one, 5 m behind it: they don't press each other
 	dm::end_point const about{glm::dvec3{0.0, 1.0, -5.0}, glm::dvec3{0.0, 0.0, 1.0}};
 	CHECK(dm::meet(first, about).gap == doctest::Approx(5.0));
+}
+
+TEST_CASE("derail motion: crushed ends still press into each other as deep as they are crushed") {
+	// Szczekociny on td.scn: the ET22 and the coach behind it, whose front crushed by 1.13 m, were 2.4 m into each other
+	// and taken for ends gone past each other, their gap jumping from -0.2 to +2.6 m
+	dm::end_point first{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
+	dm::end_point second{glm::dvec3{0.0, 1.0, -2.4}, glm::dvec3{0.0, 0.0, -1.0}};
+	// not crushed, no buffers press as deep: the ends went past each other
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.4));
+	// the crush of either end makes the room for it
+	second.crush = 1.13;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	CHECK(dm::meet(second, first).gap == doctest::Approx(-2.4));
+	first.crush = 0.5;
+	second.crush = 0.5;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	// but no more than it
+	second.point.z = -2.6;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.6));
 }
 
 TEST_CASE("derail motion: ends side by side, the buffers almost touching, are drawn hook to hook, not across (GH#579)") {
@@ -1178,4 +1242,123 @@ TEST_CASE("derail motion: a body hitting one on the rails from the side") {
 	first.velocity = glm::dvec3{10.0, 0.0, 10.0};
 	auto const slanted{dm::contact_impulse(hit, first, second)};
 	CHECK(dm::impulse_change(second, slanted, hit.point).first.x > 0.5);
+}
+
+namespace {
+
+// a car of the usual shape, as TDynamicObject::begin_off_track() makes a road wreck of a Golf
+dm::vehicle_shape golf() {
+	dm::vehicle_shape car;
+	car.length = 4.2 + 2.0 * dm::buffer_length;
+	car.width = 1.75;
+	car.height = 1.45;
+	car.centre_of_gravity = 0.38 * car.height;
+	car.contact_spacing = 0.85 * car.width;
+	car.base = 2.5;
+	car.mass = 1200.0;
+	return car;
+}
+
+struct ThrowResult {
+	double most{0.0}; // the most it tipped [rad]
+	bool lying{false};
+	bool atRest{false};
+};
+
+// a road wreck on the axis of a road along +z, thrown across it (+x) at the speed, slid as physics::Vehicle drives it
+ThrowResult throwAcross(double const Speed, dm::ground const &Ground) {
+	dm::body body;
+	body.begin(leaving(0.0, dm::cause::road), golf(), Ground);
+	body.kick(glm::dvec3{Speed, 0.0, 0.0}, 0.0);
+	auto speed{body.speed()};
+	ThrowResult result;
+	for (int step = 0; step < 3000 && false == body.at_rest(); ++step) {
+		auto const direction{speed >= 0.0 ? 1.0 : -1.0};
+		auto next{speed - dm::gravity * body.friction() * direction * 0.01};
+		if (next * speed <= 0.0) {
+			next = 0.0;
+		}
+		auto const reversals{body.reversals()};
+		body.step(0.01, 0.5 * (speed + next) * 0.01, next, Ground);
+		speed = (body.reversals() - reversals) % 2 != 0 ? -next : next;
+		result.most = std::max(result.most, std::abs(body.tipping()));
+	}
+	result.lying = body.lying();
+	result.atRest = body.at_rest();
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("derail motion: a road wreck tripped over off the road") {
+	// the road 3 m to each side of its axis, past it a field level with it
+	dm::flat_ground const field{0.0};
+	dm::formation road;
+	road.depth = 0.0;
+	road.half_width = 3.0;
+	road.slope = 3.0;
+	dm::site const verge{&field, road};
+	CHECK(verge.Firm(2.9, 0.0));
+	CHECK_FALSE(verge.Firm(3.1, 0.0));
+	CHECK(dm::site{nullptr, road}.Firm(10.0, 0.0));
+	// the speed across it trips over at, found in steps of 0.5 m/s
+	auto tripping{-1.0};
+	// thrown from the edge of the road: at the speed it reaches the field with
+	dm::formation edge{road};
+	edge.half_width = 0.0;
+	dm::site const kerb{&field, edge};
+	int step{2};
+	while (step <= 40 && tripping < 0.0) {
+		if (auto const speed{0.5 * step}; throwAcross(speed, kerb).lying) {
+			tripping = speed;
+		}
+		++step;
+	}
+	MESSAGE(std::format("a car sliding sideways off the road onto a field trips over from {:.1f} m/s ({:.0f} km/h)", tripping, tripping * 3.6));
+	// the order of the critical sliding velocity of the cars (NHTSA): not at walking speed, by 30 km/h
+	CHECK(tripping >= 3.0);
+	CHECK(tripping <= 30.0 * kmh);
+	// at walking speed it stays on its wheels; on the road surface, its tyres sliding, even at 50 km/h
+	auto const walking{throwAcross(5.0 * kmh, verge)};
+	CHECK_FALSE(walking.lying);
+	CHECK(walking.atRest);
+	auto const onroad{throwAcross(50.0 * kmh, dm::site{nullptr, road})};
+	MESSAGE(std::format("on the road at 50 km/h across: tipped up to {:.1f} deg", glm::degrees(onroad.most)));
+	CHECK_FALSE(onroad.lying);
+	// tripped over it comes to rest on its side
+	auto const tripped{throwAcross(40.0 * kmh, verge)};
+	CHECK(tripped.lying);
+	CHECK(tripped.atRest);
+}
+
+TEST_CASE("derail motion: a road wreck sliding onto soft ground comes back from a snapshot with the friction it had") {
+	// thrown across a road along +z from its edge onto a field level with it, a few steps on: its rims furrow the soil
+	dm::flat_ground const field{0.0};
+	dm::formation edge;
+	edge.depth = 0.0;
+	edge.half_width = 0.0;
+	edge.slope = 3.0;
+	dm::site const kerb{&field, edge};
+	dm::body body;
+	body.begin(leaving(0.0, dm::cause::road), golf(), kerb);
+	body.kick(glm::dvec3{2.0, 0.0, 0.0}, 0.0);
+	auto speed{body.speed()};
+	for (int step = 0; step < 5; ++step) {
+		auto const direction{speed >= 0.0 ? 1.0 : -1.0};
+		auto const next{std::max(0.0, std::abs(speed) - dm::gravity * body.friction() * 0.01) * direction};
+		body.step(0.01, 0.5 * (speed + next) * 0.01, next, kerb);
+		speed = next;
+	}
+	REQUIRE_FALSE(kerb.Firm(body.current().position.x, body.current().position.z));
+	auto const state{body.state()};
+	dm::body restored;
+	REQUIRE(restored.state(state));
+	// the friction before its next step, which reads the ground of the last one: as it was, not that of a firm road
+	CHECK(restored.friction() == body.friction());
+	// the list of a build before the road wrecks, one number shorter: taken, the ground firm under it
+	dm::body older;
+	REQUIRE(older.state(std::span<double const>{state.data(), state.size() - 1}));
+	CHECK(older.friction() < body.friction());
+	// shorter still: refused
+	CHECK_FALSE(older.state(std::span<double const>{state.data(), state.size() - 2}));
 }

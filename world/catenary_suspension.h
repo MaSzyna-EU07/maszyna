@@ -42,6 +42,24 @@ std::string write_guys( std::vector<pole_guy> const &Guys );
 inline constexpr int kFoundationVariants { 4 };
 bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int &Skin );
 std::string write_foundation( int Variant, int Skin );
+// fundament wylewany wyżej (+) albo niżej (−) względem słupa, m (Jan 2026-12-21): sam model fundamentu, słup i odciągi zostają.
+// Wpis "foundation_lift <m>" (do ±kPoleLiftMax)
+
+// numer konstrukcji wsporczej na tablicy numerowej (BN-69/9317-75, karta 23-0092; użytkownik 2026-12-17): kilometr linii i kolejny
+// numer konstrukcji na nim - ID słupa, nie hektometr. Wpis "number <km> <kolejny> [manual]"; manual - wpisany ręcznie, edytor przy
+// numerowaniu go nie zmienia. Bez wpisu (km < 0) - bez tablicy
+struct pole_number {
+    int  km { -1 };
+    int  sequence { 0 };
+    bool manual { false };
+    bool set() const { return km >= 0 && sequence > 0; }
+};
+inline constexpr int kPoleNumberKmMax { 9999 };
+inline constexpr int kPoleNumberMax { 999 };
+// wartości wpisu "number"; false - zły zapis (Number bez zmian)
+bool parse_pole_number( std::vector<std::string> const &List, pole_number &Number );
+// " number <km> <kolejny> [manual]" albo nic
+std::string write_pole_number( pole_number const &Number );
 
 // jeden wpis "node <max> <min> <nazwa> suspension ... endsuspension"
 struct suspension {
@@ -79,6 +97,7 @@ struct suspension {
     // słup stawia inny wpis w tym samym miejscu (trzeci wysięgnik przy rozstawionych, w osi słupa): ten tylko z niego korzysta
     bool   shared_pole { false };
     bool   above_pole { false };         // mocowania mogą wyjść ponad najwyższe położenie na słupie (uchwyt liny wyżej; słupy za niskie - tymczasowo)
+    bool   no_y { false };               // bez podwieszenia Y przy tym słupie, choć typ sieci je przewiduje ("no_y"; użytkownik 2026-12-13)
     // górne mocowanie (odciągu) przesunięte w pionie względem karty, ±2,5 m (Jan 2026-10-26, ±0,5 → ±2,5 m 2026-11-18, wysięgniki rurowe): solver dobiera do niego
     // krótszą albo dłuższą rurę / pręt odciągu z tej samej rodziny części; wpis "stay_shift <m>"
     double stay_shift { 0.0 };
@@ -135,7 +154,8 @@ struct suspension {
     double arrester_lead_at { 1.0 };
     // rozbiórka sieci na tym słupie (użytkownik 2026-11-23): -1 - jak łańcuch, 0 - kompletny, 1 - bez drutów, 2 - rozkradziony,
     // 3 - sam słup, 4 - w budowie (wysięgnik kompletny, odciąg pomocniczy podwiązany pod ukośnikiem, drutów jeszcze nie ma). Wpis
-    // "dismantled intact|wires|looted|poles|construction|messenger_only"; bez wpisu - jak łańcuch
+    // "dismantled intact|wires|looted|poles|construction|messenger_only|bare"; bez wpisu - jak łańcuch. 6 - goły słup albo zwis, bez
+    // mocowań ("bare", użytkownik 2026-12-17: nietypowe konstrukcje z terenu); same mocowania - "poles", z izolatorami - z "dismantled_insulators"
     int    dismantled { -1 };
     // ustawienia rozbiórki na tym słupie (użytkownik 2026-11-24): odciąg pomocniczy -1 - jak wypadnie (rozkradziona - losowo), 0 - zwisa,
     // 1 - zdjęty ("dismantled_steady hang|off"); izolatory zwisające z mocowań, gdy wysięgnik zdjęty: 0 - żadne, 1 - ukośnika, 2 - odciągu,
@@ -159,15 +179,23 @@ struct suspension {
     // nad ukośnikiem, do odciągu ukośnika (dopisek "above"; Jan 2026-12-06: katalogowego, pod ukośnikiem, w terenie prawie nie ma):
     // dół w uchwycie 4760-01 na ukośniku, góra na rurze odciągu w drugim, na pręcie odciągu płaskownik zagięty w hak
     bool   sign_above { false };
+    // drugi wskaźnik, licem w drugą stronę niż pierwszy (użytkownik 2026-12-17: wskaźniki po obu stronach wysięgnika, niezależne od
+    // siebie, każdy pod ukośnikiem albo nad nim): wpis "sign2 <wskaźnik> [<wariant>] [above]"; w tym samym miejscu co pierwszy -
+    // na jednym płaskowniku, tyłem do niego. Bez pierwszego - sam, licem w -X wysięgnika (jak pierwszy z "back")
+    std::string sign2;
+    int    sign2_skin { 1 };
+    bool   sign2_above { false };
     // słup wyżej (+) albo niżej (−) względem główki szyny, m (Jan 2026-12-01; słup na nasypie / w wykopie): model słupa i fundamentu,
     // wierzch i najwyższe mocowanie idą o tyle, wysięgnik dalej na wysokości przewodów. Wpis "pole_lift <m>" (do ±kPoleLiftMax);
     // tylko wpis, który stawia słup
     double pole_lift { 0.0 };
+    pole_number number;                 // tablica numerowa słupa (tylko wpis, który słup stawia)
     // odciągi słupa do ziemi (pole_guy); tylko wpis, który stawia słup
     std::vector<pole_guy> guys;
     // wykonanie i tekstura fundamentu wylewanego (parse_foundation); tylko wpis, który stawia słup
     int foundation_variant { 0 };
     int foundation_skin { 0 };
+    double foundation_lift { 0.0 };     // fundament wylewany wyżej / niżej względem słupa ("foundation_lift")
 };
 
 // wskaźniki We do zawieszenia na wysięgniku: nazwa we wpisie, model (względem katalogu modeli), warianty tekstury (zużycie)
@@ -202,7 +230,7 @@ inline int sign_skins( sign_kind const &Kind ) {
 
 // rozbiórka: nazwy stanów w pliku (0..3) i odczyt; -1 - nie ma takiej nazwy
 char const *dismantled_name( int State );
-int dismantled_of( std::string const &Name );
+int dismantled_of( std::string_view Name );
 // rozbiórka kotwienia (wpis "dismantled" kotwienia, 0..4): intact, cut, looted, gone, construction; -1 - nie ma takiej nazwy
 std::string anchor_wreck_name( int State );
 int anchor_wreck_of( std::string const &Name );
@@ -254,7 +282,7 @@ struct chain {
     // izolatory sekcyjne: w przęśle za podwieszeniem "after", rodzaj "resin" (żywiczny; na jeden albo dwa przewody wg typu sieci) albo
     // "ceramic"; przęsła za nim zasila "power" (puste - zasilacz łańcucha). Domyślnie w połowie przęsła, "at" - odległość od podwieszenia
     // "after" wzdłuż przęsła w metrach (Jan 2026-10-30: do przestawiania). Wpis "insulator <podwieszenie> <rodzaj> <zasilacz|-> [at <m>]"
-    // przed "suspensions"
+    // [skin <tekstura>] [name <nazwa>] przed "suspensions"
     struct section_insulator {
         std::string after;
         std::string kind { "resin" };
@@ -263,6 +291,8 @@ struct chain {
         // tekstura (Jan 2026-12-02, "skin <tekstura>" po "at", siec_trakcyjna/siec_*): pusta - wg stanu drutów łańcucha ("state":
         // nowe - siec_new, przejściowe - siec_used, zaśniedziałe - siec_old); z wpisem - np. izolator wymieniony na nowy
         std::string skin;
+        // nazwa do odróżniania na liście (użytkownik 2026-12-13, "name <nazwa>" na końcu wpisu); pusta - bez nazwy, jak dotąd
+        std::string name;
     };
     std::vector<section_insulator> insulators;
     // druga sieć wysięgnika (Jan 2026-10-30, przęsła naprężenia: 102x - druga lina i drugi przewód, 117x/118x, 0115/0116, 0135/0136,
@@ -275,8 +305,11 @@ struct chain {
     // schodzących do kotwienia na początku / końcu łańcucha, przy słupie krzyżowym. Wpis "isolated start|end [at <m>]", przed
     // "suspensions"; "at" - odległość izolatorów od słupa krzyżowego wzdłuż przęsła (użytkownik 2026-11-22: przesuwane jak izolator
     // sekcyjny), bez niego domyślna
-    bool isolated[ 2 ] { false, false };
-    double isolated_at[ 2 ] { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
+    std::array<bool, 2> isolated { false, false };
+    std::array<double, 2> isolated_at { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
+    // izolatory izolowanego przęsła naprężenia bez rysowania (użytkownik 2026-12-13: na szlaku na odejściu do kotwy nie ma się już gdzie
+    // zewrzeć): przęsło dalej izolowane, bez izolatorów i przerwy w drutach. Wpis "isolated start|end [at <m>] hidden"
+    std::array<bool, 2> isolated_hidden { false, false };
     // bieżnia wspólna ustawiona ręcznie dla jednego przęsła (Jan 2026-11-04, rozjazdy: pantograf szuka wtedy co chwilę najniższego
     // przewodu nad sobą zamiast trzymać się przewodu uciekającego do kotwienia): przęsło za podwieszeniem <nazwa> albo "start"
     // (przęsło od kotwienia początkowego), on = zawsze, off = nigdy; bez wpisu - wykrywane samo. Wpis "shared <nazwa|start> on|off",
@@ -313,7 +346,7 @@ struct chain {
 std::string const &messenger_holder( chain const &Chain, std::string const &Listed );
 
 // kotwienie ciężarowe (urządzenie naprężające z pliku traction_tensioners.txt) na słupie kotwowym, wpis
-// "node <max> <min> <nazwa> anchor device <karta> network <symbol typu> pole <słup> x y z [on <podwieszenie>] toward x y z distance <m>
+// "node <max> <min> <nazwa> anchor device <karta> network <symbol typu> pole <słup> x y z [on <podwieszenie>] [file <plik>] toward x y z distance <m>
 //  [color <kolor>] [top_color <kolor>] [elongation <m>] [missing <n>] [ground <m>] [height <m>] [rope_height <m>] [insulators <rodzaj>] [guide new|old]
 //  [dismantled intact|cut|looted|gone|construction] [dismantled_weights guide|scattered|scrapped] [dismantled_lift <m>] [skin <tekstura>] endanchor".
 // pole: oś słupa na wysokości główki szyny; toward: punkt, z którego przychodzą druty (urządzenie leży w tym kierunku od
@@ -327,10 +360,13 @@ struct anchor {
     std::string network;                    // symbol typu sieci (traction_<symbol>.txt): numer typu i liczba przewodów jezdnych
     std::string pole_type;
     double      pole[ 3 ] { 0.0, 0.0, 0.0 };
-    std::string on;                         // kotwienie na istniejącym słupie: nazwa podwieszenia (z tego pliku), którego słup to
+    std::string on;                         // kotwienie na istniejącym słupie: nazwa podwieszenia (z tego pliku albo z "file"), którego słup to
                                             // jest; słupa nie stawia, typ i punkt bierze z tamtego wpisu (pole tylko zapasowo)
     std::string gantry;                     // kotwienie na nodze bramki (wpis "gantry <bramka> <1|2>"): bramka z tego pliku i jej słup
     int         mast { 0 };                 // (0, 1); słupa nie stawia, typ i punkt z bramki (pole tylko zapasowo)
+    // słup "on" albo bramka "gantry" w innym pliku sieci (użytkownik 2026-12-16: sieć podzielona na pliki kotwi się do słupów, które
+    // już stoją w sąsiednim pliku), ścieżka jak w dyrektywie "catenary"; puste - plik kotwienia. Wpis "file <ścieżka>"
+    std::string file;
     std::array<double, 3> toward { 0.0, 0.0, 0.0 };
     double      distance { 700.0 };
     std::string color;
@@ -340,11 +376,17 @@ struct anchor {
     double      ground { -0.50 };
     double      height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy montażowej (6,70). Kotwienie stałe: przewody
     double      rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką szyny; 0 = jak przy ostatnim słupie
+    // całe mocowanie wyżej (+) albo niżej (−) o tyle metrów względem wysokości wyżej (Jan 2026-12-21: dwa kotwienia na jednym słupie
+    // od tej samej strony, jedno nad drugim), wpis "shift <m>"; 0 = jak dotąd
+    double      shift { 0.0 };
     // izolatory w łańcuchach do drutów: puste = auto (rolkowe ESN-2025 na obu przy drutach zaśniedziałych, inaczej żywiczne 7150),
     // "new" żywiczne, "old" rolkowe na obu, "messenger" rolkowy tylko na linie nośnej, "contact" rolkowe tylko na przewodach
     std::string insulators;
     // prowadnica ciężarów: false = rurowa 5070 z pierścieniem na stosie, true ("guide old") = stara 0454 (pierścienie 5060, pręty 5050)
     bool        old_guide { false };
+    // zabezpieczenie przeciwzerwaniowe 4600 obrócone ramionami do góry (Jan 2026-12-21: dwa kotwienia na słupie z odciągami po obu
+    // stronach, ramiona w dół wchodziły w odciąg); wpis "safety up"
+    bool        safety_up { false };
     // rozbiórka (Jan 2026-11-24), tylko gdy łańcuch z tym kotwieniem jest rozebrany ("dismantled" > 0): "dismantled intact|cut|looted|gone|
     // construction" - 0 całe (ciężary wiszą, druty ucięte tuż za uchwytami), 1 ucięte (stos ciężarów na ziemi, końcówki drutów),
     // 2 rozkradzione (tylko to, co przykręcone wprost do słupa), 3 nic, 4 w budowie (uchwyty, rolki i dźwignia, bez ciężarów i łańcuchów
@@ -360,9 +402,11 @@ struct anchor {
     // własny słup kotwowy (bez "on" i "gantry"): wysokość względem główki szyny i odciągi do ziemi, jak w podwieszeniu ("pole_lift",
     // "guy"). Edytor przy stawianiu kotwienia dodaje odciąg w przedłużeniu kotwienia (na istniejącym słupie - do jego podwieszenia)
     double      pole_lift { 0.0 };
+    pole_number number;                     // tablica numerowa własnego słupa kotwowego
     std::vector<pole_guy> guys;
     int         foundation_variant { 0 };   // fundament wylewany własnego słupa, jak w podwieszeniu ("foundation")
     int         foundation_skin { 0 };
+    double      foundation_lift { 0.0 };    // i jego przesunięcie w pionie względem słupa ("foundation_lift")
 };
 
 // bramka: dwa słupy i dźwigar między nimi, wpis
@@ -378,6 +422,9 @@ struct gantry {
     double      range_min { 0.0 };
     std::string beam;
     bool        high { false };             // górne mocowanie dźwigara
+    // dźwigar obrócony o 180 stopni wokół pionu przez swój środek, słupy na miejscu (Jan 2026-12-20; wpis "reversed", tylko
+    // dźwigar między dwoma słupami); bez wpisu dźwigar jak dotąd
+    bool        reversed { false };
     int         side { 1 };
     std::array<std::string, 2> masts;
     double      points[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
@@ -385,6 +432,7 @@ struct gantry {
     // odciągi prętowe nóg bramki do ziemi (Jan 2026-12-03; "guy <słup 1|2> <sześć liczb jak w podwieszeniu>", do kGuysMax na słup):
     // tylko ręcznie, na obejmie 1550 (słupy bramek nie mają w danych otworów); bez wpisu bramka jak dotąd
     std::array<std::vector<pole_guy>, 2> guys;
+    pole_number number;                     // tablica numerowa bramki: na obu nogach, od wewnątrz
 };
 
 // uszynienie grupowe (karta 0805, Jan 2026-10-25): lina uszynienia po konstrukcjach wsporczych, niezależna od sieci. Wpis
@@ -441,8 +489,10 @@ struct earthing {
     std::string name;
     double      range_max { 1000.0 };
     double      range_min { 0.0 };
-    std::string from, to;                   // sekcja: pierwszy i ostatni słup (puste - lista "poles")
-    std::string start, end;                 // rodzaje końców: anchor, plain, split albo puste
+    std::string from;                       // sekcja: pierwszy i ostatni słup (puste - lista "poles")
+    std::string to;
+    std::string start;                      // rodzaje końców: anchor, plain, split albo puste
+    std::string end;
     std::string line;                       // przewód (wpis earthing_line, "line <nazwa>"); pusty - pierwszy (AFL120 uszynienia)
     bool section() const { return false == from.empty() && false == to.empty(); }
     std::vector<std::string> poles;
@@ -452,13 +502,13 @@ struct earthing {
     // (traction_materials.txt); -1 - bez wpisu, dotychczasowy kolor zmatowiałego AFL
     int wires { -1 };
     // ustawienia uchwytu na słupie (podwieszeniu) o tej nazwie; domyślne, gdy nie ma wpisu
-    earthing_holder holder( std::string const &Pole ) const {
+    earthing_holder holder( std::string_view const Pole ) const {
         for( auto const &item : holders ) { if( item.pole == Pole ) { return item; } }
         earthing_holder plain; plain.pole = Pole; return plain;
     }
     // zapisuje ustawienia słupa (domyślne usuwają wpis)
     void set_holder( earthing_holder const &Holder ) {
-        holders.erase( std::remove_if( holders.begin(), holders.end(), [ & ]( earthing_holder const &H ) { return H.pole == Holder.pole; } ), holders.end() );
+        std::erase_if( holders, [ &Holder ]( earthing_holder const &H ) { return H.pole == Holder.pole; } );
         if( false == Holder.plain() ) { holders.push_back( Holder ); }
     }
 };
@@ -475,14 +525,24 @@ struct disconnector {
     double range_min { 0.0 };
     std::string number;                     // numer z planu sekcjonowania (np. 19, 101, 10 - zasilaczowy); pusty - bez numeru
     int state { 0 };                        // 0 - zamknięty, 1 - otwarty, 2 - uszyniony
-    std::string from_chain, from_point;
-    std::string to_chain, to_point;         // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
+    std::string from_chain;
+    std::string from_point;
+    std::string to_chain;
+    std::string to_point;                   // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
     // zespół odłącznika na słupie (karty 83-0661...0677, użytkownik 2026-11-22: na razie zaślepki zamiast modeli): karta, słup (podwieszenie,
     // na którego słupie stoi; puste - from_point), wysokość zacisków nad główką szyny (ujemna - nad szczytem słupa). Bez karty - jak dotąd
     // sam znak w edytorze. Połączenia linek wg kart 0641 (między sekcjami), 0643/0644 (po bramce), 0655 (kabel)
     std::string card;
     std::string on;
     double height { -1.0 };
+    // przyłącze linki do przewodów łańcucha "od" / "do": m od słupa punktu w planie, w przęśle za nim (przy ostatnim - przed nim);
+    // ujemne - w przęśle po drugiej stronie słupa (użytkownik 2026-12-13: przesuwane jak połączenia między sekcjami, do ±2 m).
+    // Wpisy "from_at <m>" / "to_at <m>", bez nich 1,5 m jak dotąd
+    double from_at { 1.5 };
+    double to_at { 1.5 };
+    // zespół równoległy do toru (karty parzyste) na drugim boku słupa ("other_side"; użytkownik 2026-12-13: poprzeczne stoją z tyłu
+    // słupa, równoległe z boku, z przodu praktycznie nie ma)
+    bool other_side { false };
 };
 char const *disconnector_state_name( int State );
 
@@ -518,7 +578,8 @@ struct substation {
 double constexpr kSubstationTrip { 3000.0 };
 double constexpr kCabinTrip { 2400.0 };
 inline double outlet_trip( substation const &Station, substation_outlet const &Outlet ) {
-    return Outlet.trip > 0.0 ? Outlet.trip : ( Station.cabin ? kCabinTrip : kSubstationTrip );
+    if( Outlet.trip > 0.0 ) { return Outlet.trip; }
+    return Station.cabin ? kCabinTrip : kSubstationTrip;
 }
 
 struct suspension_file {

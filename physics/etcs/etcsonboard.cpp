@@ -27,6 +27,7 @@ namespace
 double constexpr kPowerUpTime{8.0}; // [s] of the power up test
 double constexpr kRadioConnectTime{3.0}; // [s] to open a session with the radio block centre
 double constexpr kStandstill{0.1}; // [km/h] below the train stands
+double constexpr kAccelerationLag{1.0}; // [s] of each of the two lags the estimate of the acceleration goes through
 double constexpr kTripTolerance{1.0}; // [m] past the end of the authority before the train trips
 double constexpr kTestPipeDrop{3.0}; // [bar] the brake pipe falls below at an application of the brake test
 double constexpr kTestPipeCharged{4.6}; // [bar] the brake pipe is charged again above
@@ -82,28 +83,32 @@ std::string levelCode(EtcsLevel const Level)
 
 EtcsLevel levelOfRequest(int const Value)
 {
+	using enum EtcsLevel;
+
 	switch (Value)
 	{
-	case 0: return EtcsLevel::level0;
-	case 1: return EtcsLevel::level1;
-	case 2: return EtcsLevel::level2;
-	case 3: return EtcsLevel::ntc;
-	default: return EtcsLevel::unknown;
+	case 0: return level0;
+	case 1: return level1;
+	case 2: return level2;
+	case 3: return ntc;
+	default: return unknown;
 	}
 }
 
 // the modes in which the ETCS runs the train on a line
 bool running(EtcsMode const Mode)
 {
+	using enum EtcsMode;
+
 	switch (Mode)
 	{
-	case EtcsMode::staffResponsible:
-	case EtcsMode::fullSupervision:
-	case EtcsMode::onSight:
-	case EtcsMode::limitedSupervision:
-	case EtcsMode::unfitted:
-	case EtcsMode::nationalSystem:
-	case EtcsMode::postTrip: return true;
+	case staffResponsible:
+	case fullSupervision:
+	case onSight:
+	case limitedSupervision:
+	case unfitted:
+	case nationalSystem:
+	case postTrip: return true;
 	default: return false;
 	}
 }
@@ -111,12 +116,14 @@ bool running(EtcsMode const Mode)
 // the modes the unauthorised direction movement protection keeps the train going forward in (SUBSET-026 3.14.3)
 bool forwardOnly(EtcsMode const Mode)
 {
+	using enum EtcsMode;
+
 	switch (Mode)
 	{
-	case EtcsMode::staffResponsible:
-	case EtcsMode::fullSupervision:
-	case EtcsMode::onSight:
-	case EtcsMode::limitedSupervision: return true;
+	case staffResponsible:
+	case fullSupervision:
+	case onSight:
+	case limitedSupervision: return true;
 	default: return false;
 	}
 }
@@ -225,7 +232,13 @@ void EtcsOnboard::moveOn(AtpInputs const &Inputs, double const dt)
 {
 	odometer += Inputs.moved;
 	if (dt > 0.0)
-		acceleration = std::lerp(acceleration, (Inputs.velocity - speed) / 3.6 / dt, 0.2);
+	{
+		// the speed of a step swings with the train on its couplers, and its change over a step all the more: smoothed twice over
+		// the time, not over the steps, so that the compensation of the acceleration doesn't throw the limits about
+		auto const share{dt / (kAccelerationLag + dt)};
+		measuredAcceleration = std::lerp(measuredAcceleration, (Inputs.velocity - speed) / 3.6 / dt, share);
+		acceleration = std::lerp(acceleration, measuredAcceleration, share);
+	}
 	speed = Inputs.velocity;
 	if (Inputs.cab != cab)
 	{
@@ -271,8 +284,7 @@ void EtcsOnboard::protectMovement(AtpInputs const &Inputs)
 	postTripBack = mode == EtcsMode::postTrip && Inputs.moved < 0.0 && odometer < postTripFrom - etcsvalues::postTripDistance;
 	// the standstill supervision of the stand by mode, of a train a person drives working the DMI (3.14.2)
 	auto const standingBy{mode == EtcsMode::standBy && Inputs.personDriving};
-	auto const guarded{cab != 0 && (mode == EtcsMode::postTrip || forwardOnly(mode) || standingBy)};
-	if (false == guarded || runaway)
+	if (auto const guarded{cab != 0 && (mode == EtcsMode::postTrip || forwardOnly(mode) || standingBy)}; false == guarded || runaway)
 	{
 		farthest = odometer;
 		return;
@@ -303,16 +315,7 @@ void EtcsOnboard::protectMovement(AtpInputs const &Inputs)
 void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 {
 	static_cast<void>(Inputs);
-	if (radio == EtcsRadio::connecting)
-	{
-		radioTimer += dt;
-		if (radioTimer >= kRadioConnectTime)
-		{
-			radio = EtcsRadio::connected;
-			unsay("rbc_connecting");
-			say("rbc_connected", false, true, etcsvalues::messageTime);
-		}
-	}
+	connectRadio(dt);
 	superviseContact();
 	askTransitionAcknowledgement();
 	if (hasTransition && odometer >= transition.at)
@@ -321,6 +324,49 @@ void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 		changeLevel(transition.level);
 	}
 	modeProfile();
+	superviseAcknowledgements();
+	if (overrideActive)
+	{
+		overrideTimer += dt;
+		if (odometer - overrideFrom > etcsvalues::overrideDistance || overrideTimer > etcsvalues::overrideTime)
+		{
+			overrideActive = false;
+			unsay("override_active");
+		}
+	}
+	// in level 1 the train trips once its antenna is past the end, so it reads the group at the signal before (3.13.10.2.7); in
+	// level 2 once its head is (3.13.10.2.6)
+	if (auto const passing{level == EtcsLevel::level1 ? odometer - config.antenna : odometer}; supervisesAuthority() && hasAuthority && false == overrideActive && passing > authority.endOfAuthority + kTripTolerance)
+		trip("trip_end_of_authority");
+	passCrossings();
+	if (auto const pastCrossing = [this](Crossing const &Stored) { return false == Stored.passing && odometer > Stored.crossing.start + kTripTolerance; }; supervisesAuthority() && false == overrideActive && std::ranges::any_of(crossings, pastCrossing))
+		trip("trip_end_of_authority");
+	// the distance of the staff responsible mode overpassed (4.4.11.1.3 b)
+	if (auto const end{staffResponsibleEnd()}; end.has_value() && false == overrideActive && odometer > *end + kTripTolerance)
+		trip("trip_staff_responsible_distance");
+	auto const standing{speed < kStandstill};
+	if (mode == EtcsMode::trip && standing)
+		ask(EtcsAcknowledgement::trip);
+	// the emergency brake of a movement the mode doesn't allow is released at a standstill, acknowledged (3.14.1.5)
+	if (runaway && standing)
+		ask(EtcsAcknowledgement::runaway);
+}
+
+void EtcsOnboard::connectRadio(double const dt)
+{
+	if (radio != EtcsRadio::connecting)
+		return;
+	radioTimer += dt;
+	if (radioTimer >= kRadioConnectTime)
+	{
+		radio = EtcsRadio::connected;
+		unsay("rbc_connecting");
+		say("rbc_connected", false, true, etcsvalues::messageTime);
+	}
+}
+
+void EtcsOnboard::superviseAcknowledgements()
+{
 	// a transition which needs it not acknowledged within the time after the border: the service brake until it is (5.10.4.2);
 	// the same for the mode of an area of the mode profile reached (4.6.3)
 	auto const late = [this](EtcsAcknowledgement const Kind) {
@@ -336,40 +382,12 @@ void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 			textBrake = std::max(textBrake, message.confirm);
 	serviceForAcknowledgement = transitionLate || modeLate || textBrake == 2;
 	emergencyForAcknowledgement = textBrake == 3;
-	if (overrideActive)
-	{
-		overrideTimer += dt;
-		if (odometer - overrideFrom > etcsvalues::overrideDistance || overrideTimer > etcsvalues::overrideTime)
-		{
-			overrideActive = false;
-			unsay("override_active");
-		}
-	}
-	// in level 1 the train trips once its antenna is past the end, so it reads the group at the signal before (3.13.10.2.7); in
-	// level 2 once its head is (3.13.10.2.6)
-	auto const passing{level == EtcsLevel::level1 ? odometer - config.antenna : odometer};
-	if (supervisesAuthority() && hasAuthority && false == overrideActive && passing > authority.endOfAuthority + kTripTolerance)
-		trip("trip_end_of_authority");
-	passCrossings();
-	auto const pastCrossing = [this](Crossing const &Stored) { return false == Stored.passing && odometer > Stored.crossing.start + kTripTolerance; };
-	if (supervisesAuthority() && false == overrideActive && std::ranges::any_of(crossings, pastCrossing))
-		trip("trip_end_of_authority");
-	// the distance of the staff responsible mode overpassed (4.4.11.1.3 b)
-	if (auto const end{staffResponsibleEnd()}; end.has_value() && false == overrideActive && odometer > *end + kTripTolerance)
-		trip("trip_staff_responsible_distance");
-	auto const standing{speed < kStandstill};
-	if (mode == EtcsMode::trip && standing)
-		ask(EtcsAcknowledgement::trip);
-	// the emergency brake of a movement the mode doesn't allow is released at a standstill, acknowledged (3.14.1.5)
-	if (runaway && standing)
-		ask(EtcsAcknowledgement::runaway);
 }
 
 void EtcsOnboard::superviseContact()
 {
 	// the time runs while the train has a session of level 2 out of a radio hole (3.16.3.4.1)
-	auto const supervised{RadioSession() && level == EtcsLevel::level2 && running(mode) && mode != EtcsMode::postTrip};
-	if (false == supervised)
+	if (auto const supervised{RadioSession() && level == EtcsLevel::level2 && running(mode) && mode != EtcsMode::postTrip}; false == supervised)
 	{
 		lastRadio = clock;
 		return;
@@ -388,9 +406,9 @@ void EtcsOnboard::passCrossings()
 		auto const &crossing{stored.crossing};
 		if (stored.passing || odometer > crossing.start)
 			continue;
-		auto const passes{crossing.stopArea >= 0.0 ? standing && odometer >= crossing.start - crossing.stopArea
-		                                           : speed <= crossing.speed && supervision.permitted <= crossing.speed + 0.5};
-		if (false == passes)
+		if (auto const passes{crossing.stopArea >= 0.0 ? standing && odometer >= crossing.start - crossing.stopArea
+		                                               : speed <= crossing.speed && supervision.permitted <= crossing.speed + 0.5};
+		    false == passes)
 			continue;
 		stored.passing = true;
 		stored.passingFrom = odometer;
@@ -445,7 +463,7 @@ std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 		auto const end{area.mode == EtcsMode::shunting ? std::numeric_limits<double>::max() : area.start + area.length};
 		spans.emplace_back(area.start, end, area.speed);
 	}
-	std::vector<double> places{odometer};
+	std::vector places{odometer};
 	for (auto const &span : spans)
 	{
 		places.push_back(span.start);
@@ -460,24 +478,26 @@ std::vector<EtcsSpeedStep> EtcsOnboard::mostRestrictiveProfile() const
 	{
 		if (place < odometer)
 			continue;
-		auto const speed{speedOver(spans, place, train.length, ceiling)};
-		if (profile.empty() || speed != profile.back().speed)
-			profile.emplace_back(place, speed);
+		auto const limit{speedOver(spans, place, train.length, ceiling)};
+		if (profile.empty() || limit != profile.back().speed)
+			profile.emplace_back(place, limit);
 	}
 	return profile;
 }
 
 std::vector<EtcsTarget> EtcsOnboard::targetsOf(std::vector<EtcsSpeedStep> const &Profile) const
 {
+	using enum EtcsTarget::Kind;
+
 	std::vector<EtcsTarget> targets;
 	for (std::size_t i = 1; i < Profile.size(); ++i)
 		if (Profile[i].speed < Profile[i - 1].speed)
-			targets.push_back({EtcsTarget::Kind::speedDecrease, Profile[i].start, Profile[i].speed});
+			targets.emplace_back(speedDecrease, Profile[i].start, Profile[i].speed);
 	// the end of the distance of the staff responsible mode, braked to as to an end of an authority (4.4.11.1.3 b)
 	if (auto const end{staffResponsibleEnd()}; end.has_value())
 	{
-		targets.push_back({EtcsTarget::Kind::endOfAuthority, *end, 0.0});
-		targets.push_back({EtcsTarget::Kind::supervisedLocation, *end, 0.0});
+		targets.emplace_back(endOfAuthority, *end, 0.0);
+		targets.emplace_back(supervisedLocation, *end, 0.0);
 	}
 	if (false == supervisesAuthority())
 		return targets;
@@ -486,27 +506,26 @@ std::vector<EtcsTarget> EtcsOnboard::targetsOf(std::vector<EtcsSpeedStep> const 
 	{
 		if (stored.passing)
 			continue;
-		targets.push_back({EtcsTarget::Kind::endOfAuthority, stored.crossing.start, 0.0});
-		targets.push_back({EtcsTarget::Kind::supervisedLocation, stored.crossing.start, 0.0});
+		targets.emplace_back(endOfAuthority, stored.crossing.start, 0.0);
+		targets.emplace_back(supervisedLocation, stored.crossing.start, 0.0);
 	}
 	if (false == hasAuthority)
 		return targets;
 	if (authority.targetSpeed > 0.0)
 	{
 		// the limit of the authority: a lower speed there, not an end
-		targets.push_back({EtcsTarget::Kind::speedDecrease, authority.endOfAuthority, authority.targetSpeed});
+		targets.emplace_back(speedDecrease, authority.endOfAuthority, authority.targetSpeed);
 		return targets;
 	}
-	targets.push_back({EtcsTarget::Kind::endOfAuthority, authority.endOfAuthority, 0.0, true});
-	targets.push_back({EtcsTarget::Kind::supervisedLocation, authority.endOfAuthority + authority.dangerPoint, 0.0, true});
+	targets.emplace_back(endOfAuthority, authority.endOfAuthority, 0.0, true);
+	targets.emplace_back(supervisedLocation, authority.endOfAuthority + authority.dangerPoint, 0.0, true);
 	return targets;
 }
 
 void EtcsOnboard::supervise(AtpInputs const &Inputs)
 {
 	static_cast<void>(Inputs);
-	auto const supervised{running(mode) && mode != EtcsMode::nationalSystem};
-	if (false == supervised)
+	if (auto const supervised{running(mode) && mode != EtcsMode::nationalSystem}; false == supervised)
 	{
 		supervision = {};
 		brakes.supervisionService = false;
@@ -517,8 +536,8 @@ void EtcsOnboard::supervise(AtpInputs const &Inputs)
 	}
 	auto const profile{mostRestrictiveProfile()};
 	auto const targets{targetsOf(profile)};
-	auto const sameTargets{std::ranges::equal(targets, preparedTargets, [](EtcsTarget const &A, EtcsTarget const &B) { return A.kind == B.kind && A.location == B.location && A.speed == B.speed && A.release == B.release; })};
-	if (supervisorDirty || false == sameTargets)
+	if (auto const sameTargets{std::ranges::equal(targets, preparedTargets, [](EtcsTarget const &A, EtcsTarget const &B) { return A.kind == B.kind && A.location == B.location && A.speed == B.speed && A.release == B.release; })};
+	    supervisorDirty || false == sameTargets)
 	{
 		EtcsBrakeModel model;
 		model.train = train;
@@ -555,22 +574,31 @@ void EtcsOnboard::supervise(AtpInputs const &Inputs)
 
 void EtcsOnboard::followStatus(EtcsSupervision const &Previous)
 {
+	using enum EtcsMonitoring;
+
 	// the target speed monitoring lasts while its target is ahead: a train braking harder than the curve doesn't fall back to the
 	// ceiling speed monitoring as its indication moves on with the lower speed (3.13.10.4)
 	auto const sameTarget{std::abs(Previous.targetLocation - supervision.targetLocation) < 1.0 && Previous.targetSpeed == supervision.targetSpeed};
-	if (supervision.monitoring == EtcsMonitoring::ceiling && Previous.monitoring != EtcsMonitoring::ceiling && sameTarget && supervision.targetDistance > 0.0)
+	if (supervision.monitoring == ceiling && Previous.monitoring != ceiling && sameTarget && supervision.targetDistance > 0.0)
 	{
-		supervision.monitoring = EtcsMonitoring::target;
+		supervision.monitoring = target;
 		supervision.targetMonitoring = true;
 		supervision.releaseSpeed = Previous.releaseSpeed;
+		supervision.timeToIndication = -1.0;
+	}
+	// the time to indication shown in the full supervision: the information sound, once for a target (ERA_ERTMS_015560 8.2.2.5.7)
+	if (mode == EtcsMode::fullSupervision && supervision.timeToIndication >= 0.0 && std::abs(supervision.targetLocation - timeToIndicationTarget) >= 1.0)
+	{
+		timeToIndicationTarget = supervision.targetLocation;
+		++informationSound;
 	}
 	// the information sound as the train comes into the target or the release speed monitoring, and as the most restrictive
 	// target changes in it; not in limited supervision (ERA_ERTMS_015560 7.4.1.1, 7.5.1.1)
 	if (mode == EtcsMode::limitedSupervision)
 		return;
-	auto const entered{Previous.monitoring == EtcsMonitoring::ceiling && supervision.monitoring != EtcsMonitoring::ceiling};
-	auto const newTarget{Previous.monitoring == EtcsMonitoring::target && supervision.monitoring == EtcsMonitoring::target && false == sameTarget};
-	if (entered || newTarget)
+	auto const leftCeiling{Previous.monitoring == ceiling && supervision.monitoring != ceiling};
+	auto const newTarget{Previous.monitoring == target && supervision.monitoring == target && false == sameTarget};
+	if (leftCeiling || newTarget)
 		++informationSound;
 }
 
@@ -599,8 +627,7 @@ void EtcsOnboard::runBrakeTest(AtpInputs const &Inputs, double const dt)
 		return;
 	}
 	test.timer += dt;
-	auto const applying{test.phase == 1 || test.phase == 3};
-	if (applying && (Inputs.brakePipe < kTestPipeDrop || test.timer > kTestApplyTime))
+	if (auto const applying{test.phase == 1 || test.phase == 3}; applying && (Inputs.brakePipe < kTestPipeDrop || test.timer > kTestApplyTime))
 	{
 		// a valve which vented the pipe in time passed; the driver charges the pipe again with the brake valve
 		auto const vented{Inputs.brakePipe < kTestPipeDrop};
@@ -663,6 +690,8 @@ bool EtcsOnboard::brakeTestAllowed() const
 
 bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 {
+	using enum EtcsLevel;
+
 	if (Telegram.system != AtpSystem::etcs || false == Telegram.etcs.has_value())
 		return false;
 	// in shunting, with or without a mission, a balise group only trips the train by "stop if in shunting"; the rest isn't taken
@@ -680,13 +709,12 @@ bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 	auto const &message{*Telegram.etcs};
 	if (message.levelTransition.has_value())
 		announce(*message.levelTransition);
-	auto const etcsArea{level == EtcsLevel::level1 || level == EtcsLevel::level2 || transitionTo(EtcsLevel::level1) || transitionTo(EtcsLevel::level2)};
-	if (etcsArea)
+	if (auto const etcsArea{level == level1 || level == level2 || transitionTo(level1) || transitionTo(level2)}; etcsArea)
 		takeAnnouncements(message);
 	// the authority of level 1 is taken in level 1, and before its border, so the train runs on in full supervision past it
-	if (level != EtcsLevel::level1 && false == transitionTo(EtcsLevel::level1))
+	if (level != level1 && false == transitionTo(level1))
 		return true;
-	if (level == EtcsLevel::level1 && mode == EtcsMode::staffResponsible && message.stopIfInStaffResponsible && false == overrideActive)
+	if (level == level1 && mode == EtcsMode::staffResponsible && message.stopIfInStaffResponsible && false == overrideActive)
 	{
 		trip("trip_stop_in_staff_responsible");
 		return true;
@@ -694,9 +722,12 @@ bool EtcsOnboard::Read(AtpTelegram const &Telegram)
 	// the post trip takes no authority of a balise group: Start takes the train into the staff responsible mode first (4.4.14.1.6)
 	if (false == message.authority.has_value() || mode == EtcsMode::postTrip)
 		return true;
+	// the override lets the train past the signal at stop: the authority of its group, ending at the signal, isn't taken
+	if (overrideActive && message.stopIfInStaffResponsible)
+		return true;
 	accept(message);
 	// on sight and limited supervision last to the end of their area (modeProfile())
-	if (level == EtcsLevel::level1 && mode == EtcsMode::staffResponsible)
+	if (level == level1 && mode == EtcsMode::staffResponsible)
 		enterMode(EtcsMode::fullSupervision);
 	return true;
 }
@@ -711,8 +742,7 @@ bool EtcsOnboard::stopByRadio(bool const Stop)
 	if (Stop)
 	{
 		// the unconditional emergency stop trips a train the system supervises (SUBSET-026 3.10, Ir-1b 20.1)
-		auto const supervised{supervisesAuthority() || mode == EtcsMode::staffResponsible};
-		if (false == emergencyStopped && supervised)
+		if (auto const supervised{supervisesAuthority() || mode == EtcsMode::staffResponsible}; false == emergencyStopped && supervised)
 			trip("trip_emergency_stop");
 		emergencyStopped = true;
 		return true;
@@ -823,7 +853,7 @@ void EtcsOnboard::takeCrossings(std::vector<EtcsLevelCrossing> const &Given)
 		if (crossing.isProtected)
 			continue;
 		crossing.start += odometer;
-		crossings.push_back({crossing});
+		crossings.emplace_back(crossing);
 	}
 }
 
@@ -852,8 +882,7 @@ void EtcsOnboard::modeProfile()
 	auto const supervised{supervisesAuthority()};
 	for (auto const &area : modeAreas)
 	{
-		auto const inside{odometer >= area.start && (area.mode == EtcsMode::shunting || odometer < area.start + area.length)};
-		if (false == inside || false == supervised)
+		if (auto const inside{odometer >= area.start && (area.mode == EtcsMode::shunting || odometer < area.start + area.length)}; false == inside || false == supervised)
 			continue;
 		reachModeArea(area);
 	}
@@ -861,8 +890,7 @@ void EtcsOnboard::modeProfile()
 	auto const rear{odometer - train.length};
 	auto const left = [rear](EtcsModeArea const &Area) { return Area.mode != EtcsMode::shunting && rear > Area.start + Area.length; };
 	auto const within = [this](EtcsModeArea const &Area) { return odometer >= Area.start && odometer - train.length <= Area.start + Area.length; };
-	auto const inArea{mode == EtcsMode::onSight || mode == EtcsMode::limitedSupervision};
-	if (inArea && hasAuthority && std::ranges::any_of(modeAreas, left) && std::ranges::none_of(modeAreas, within))
+	if (auto const inArea{mode == EtcsMode::onSight || mode == EtcsMode::limitedSupervision}; inArea && hasAuthority && std::ranges::any_of(modeAreas, left) && std::ranges::none_of(modeAreas, within))
 		enterMode(EtcsMode::fullSupervision);
 	if (std::erase_if(modeAreas, left) > 0)
 		supervisorDirty = true;
@@ -881,26 +909,39 @@ void EtcsOnboard::reachModeArea(EtcsModeArea const &Area)
 	ask(acknowledgementOf(Area.mode));
 }
 
-void EtcsOnboard::announce(EtcsLevelTransition const &Transition)
+bool EtcsOnboard::fitted(EtcsLevel const Level) const
 {
-	if (Transition.level == level || (hasTransition && Transition.level == transition.level))
-		return;
-	auto const available{(Transition.level == EtcsLevel::level1 && config.level1) || (Transition.level == EtcsLevel::level2 && config.level2) ||
-	                     (Transition.level == EtcsLevel::ntc && config.nationalSystem) || Transition.level == EtcsLevel::level0};
-	if (false == available)
+	using enum EtcsLevel;
+
+	return (Level == level1 && config.level1) || (Level == level2 && config.level2) || (Level == ntc && config.nationalSystem) ||
+	       Level == level0;
+}
+
+void EtcsOnboard::announce(EtcsLevelTransition const &Order)
+{
+	// the level of the highest priority the train is fitted for, as the table of packet 41 orders them; none: the order is left as it is
+	auto chosen{Order};
+	if (false == fitted(chosen.level))
+	{
+		auto const lower{std::ranges::find_if(Order.alternatives, [this](EtcsLevel const Level) { return fitted(Level); })};
+		if (lower == Order.alternatives.end())
+			return;
+		chosen.level = *lower;
+	}
+	if (chosen.level == level || (hasTransition && chosen.level == transition.level))
 		return;
 	hasTransition = true;
-	transition = Transition;
+	transition = chosen;
 	transition.at += odometer;
-	say("announce_level_" + levelCode(Transition.level));
+	say("announce_level_" + levelCode(chosen.level));
 	// to level 0 and to the national system the driver acknowledges, not in the mode NL (5.10.4.1): asked for as the head passes
 	// the place the track gave in rear of the border, or as the order comes
-	transitionAckDue = acknowledgedTransition(Transition.level) && mode != EtcsMode::nonLeading;
-	transitionAckFrom = Transition.acknowledgeWindow < 0.0 ? odometer : std::max(transition.at - Transition.acknowledgeWindow, odometer);
+	transitionAckDue = acknowledgedTransition(chosen.level) && mode != EtcsMode::nonLeading;
+	transitionAckFrom = chosen.acknowledgeWindow < 0.0 ? odometer : std::max(transition.at - chosen.acknowledgeWindow, odometer);
 	askTransitionAcknowledgement();
-	if (Transition.level == EtcsLevel::level2 && radio != EtcsRadio::connected)
+	if (chosen.level == EtcsLevel::level2 && radio != EtcsRadio::connected)
 	{
-		radioBlockCentre = Transition.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(Transition.rbc.c_str());
+		radioBlockCentre = chosen.rbc.empty() ? std::max(radioBlockCentre, 1) : std::atoi(chosen.rbc.c_str());
 		radio = EtcsRadio::connecting;
 		radioTimer = 0.0;
 		say("rbc_connecting");
@@ -1011,34 +1052,8 @@ void EtcsOnboard::Request(EtcsRequest const Request, int const Value)
 		if (start == EtcsStartStep::driverId)
 			start = EtcsStartStep::level;
 		break;
-	case EtcsRequest::level:
-	{
-		auto const chosen{levelOfRequest(Value)};
-		auto const available{(chosen == EtcsLevel::level1 && config.level1) || (chosen == EtcsLevel::level2 && config.level2) || (chosen == EtcsLevel::ntc && config.nationalSystem) || chosen == EtcsLevel::level0};
-		if (false == available)
-		{
-			say("level_unavailable");
-			break;
-		}
-		if (start == EtcsStartStep::running)
-		{
-			selectLevel(chosen);
-			break;
-		}
-		storedLevel = chosen;
-		if (start != EtcsStartStep::level)
-			break;
-		start = chosen == EtcsLevel::level2 ? EtcsStartStep::radioBlockCentre : EtcsStartStep::trainData;
-		break;
-	}
-	case EtcsRequest::radioBlockCentre:
-		radioBlockCentre = Value;
-		radio = Value > 0 ? EtcsRadio::connecting : EtcsRadio::failed;
-		radioTimer = 0.0;
-		say(Value > 0 ? "rbc_connecting" : "rbc_failed");
-		if (start == EtcsStartStep::radioBlockCentre)
-			start = EtcsStartStep::trainData;
-		break;
+	case EtcsRequest::level: requestLevel(Value); break;
+	case EtcsRequest::radioBlockCentre: requestRadioBlockCentre(Value); break;
 	case EtcsRequest::trainRunningNumber:
 		trainRunningNumber = Value;
 		if (start == EtcsStartStep::trainRunningNumber)
@@ -1054,18 +1069,8 @@ void EtcsOnboard::Request(EtcsRequest const Request, int const Value)
 			setTrainData(Request, Value);
 		break;
 	case EtcsRequest::start:
-		if (false == standing)
-			break;
-		if (start == EtcsStartStep::start)
-		{
-			// the mission starts once the test of the emergency brake passed
-			if (test.result == EtcsBrakeTest::passed)
-				startMission();
-			else
-				say("brake_test_due");
-		}
-		else if (start == EtcsStartStep::running)
-			restart();
+		if (standing)
+			requestStart();
 		break;
 	case EtcsRequest::acknowledge: acknowledge(); break;
 	case EtcsRequest::overrideEndOfAuthority: requestOverride(); break;
@@ -1076,17 +1081,7 @@ void EtcsOnboard::Request(EtcsRequest const Request, int const Value)
 		else if (standing && Value == 0 && mode == EtcsMode::nonLeading)
 			enterMode(EtcsMode::standBy);
 		break;
-	case EtcsRequest::brakeTest:
-		if (false == brakeTestAllowed())
-		{
-			say("brake_test_refused");
-			break;
-		}
-		test = {};
-		test.phase = 1;
-		test.result = EtcsBrakeTest::running;
-		say("brake_test_running");
-		break;
+	case EtcsRequest::brakeTest: requestBrakeTest(); break;
 	case EtcsRequest::reboot:
 		if (standing)
 		{
@@ -1133,15 +1128,7 @@ void EtcsOnboard::setTrainData(EtcsRequest const Request, int const Value)
 		brakeRegime = entered.category == EtcsTrainCategory::freightG ? 0 : 1;
 		break;
 	default:
-		// the data confirmed: complete and consistent, the speed within the one of the regime; the supervision takes it then
-		valid = entered.Valid() && entered.maxSpeed <= (brakeRegime == 0 ? kMostSpeedG : kMostSpeedP);
-		trainDataValid = valid;
-		if (false == valid)
-			break;
-		train = entered;
-		supervisorDirty = true;
-		if (start == EtcsStartStep::trainData)
-			start = EtcsStartStep::trainRunningNumber;
+		valid = confirmTrainData();
 		break;
 	}
 	// a value entered: the data is to be confirmed again (ERA_ERTMS_015560 10.6)
@@ -1151,12 +1138,82 @@ void EtcsOnboard::setTrainData(EtcsRequest const Request, int const Value)
 		say("data_invalid");
 }
 
+bool EtcsOnboard::confirmTrainData()
+{
+	// the data confirmed: complete and consistent, the speed within the one of the regime; the supervision takes it then
+	auto const valid{entered.Valid() && entered.maxSpeed <= (brakeRegime == 0 ? kMostSpeedG : kMostSpeedP)};
+	trainDataValid = valid;
+	if (false == valid)
+		return false;
+	train = entered;
+	supervisorDirty = true;
+	if (start == EtcsStartStep::trainData)
+		start = EtcsStartStep::trainRunningNumber;
+	return true;
+}
+
+void EtcsOnboard::requestLevel(int const Value)
+{
+	using enum physics::EtcsLevel;
+	auto const chosen{levelOfRequest(Value)};
+	if (auto const available{(chosen == level1 && config.level1) || (chosen == level2 && config.level2) || (chosen == ntc && config.nationalSystem) || chosen == level0}; false == available)
+	{
+		say("level_unavailable");
+		return;
+	}
+	if (start == EtcsStartStep::running)
+	{
+		selectLevel(chosen);
+		return;
+	}
+	storedLevel = chosen;
+	if (start != EtcsStartStep::level)
+		return;
+	start = chosen == level2 ? EtcsStartStep::radioBlockCentre : EtcsStartStep::trainData;
+}
+
+void EtcsOnboard::requestRadioBlockCentre(int const Value)
+{
+	radioBlockCentre = Value;
+	radio = Value > 0 ? EtcsRadio::connecting : EtcsRadio::failed;
+	radioTimer = 0.0;
+	say(Value > 0 ? "rbc_connecting" : "rbc_failed");
+	if (start == EtcsStartStep::radioBlockCentre)
+		start = EtcsStartStep::trainData;
+}
+
+void EtcsOnboard::requestStart()
+{
+	if (start == EtcsStartStep::start)
+	{
+		// the mission starts once the test of the emergency brake passed
+		if (test.result == EtcsBrakeTest::passed)
+			startMission();
+		else
+			say("brake_test_due");
+	}
+	else if (start == EtcsStartStep::running)
+		restart();
+}
+
+void EtcsOnboard::requestBrakeTest()
+{
+	if (false == brakeTestAllowed())
+	{
+		say("brake_test_refused");
+		return;
+	}
+	test = {};
+	test.phase = 1;
+	test.result = EtcsBrakeTest::running;
+	say("brake_test_running");
+}
+
 void EtcsOnboard::setStaffResponsible(EtcsRequest const Request, int const Value)
 {
 	if (Request == EtcsRequest::staffResponsibleSpeed)
 	{
-		auto const most{std::min(etcsvalues::staffResponsibleSpeedMost, train.Valid() ? train.maxSpeed : config.maxSpeed)};
-		if (Value < kLeastStaffResponsibleSpeed || Value > most)
+		if (auto const most{std::min(etcsvalues::staffResponsibleSpeedMost, train.Valid() ? train.maxSpeed : config.maxSpeed)}; Value < kLeastStaffResponsibleSpeed || Value > most)
 		{
 			say("data_invalid");
 			return;
@@ -1173,14 +1230,16 @@ void EtcsOnboard::setStaffResponsible(EtcsRequest const Request, int const Value
 
 void EtcsOnboard::startMission()
 {
+	using enum EtcsLevel;
+
 	level = storedLevel;
 	start = EtcsStartStep::running;
 	acks.clear();
 	switch (level)
 	{
-	case EtcsLevel::level0: ask(EtcsAcknowledgement::unfitted); break;
-	case EtcsLevel::ntc: ask(EtcsAcknowledgement::nationalSystem); break;
-	case EtcsLevel::level2:
+	case level0: ask(EtcsAcknowledgement::unfitted); break;
+	case ntc: ask(EtcsAcknowledgement::nationalSystem); break;
+	case level2:
 		// the authority asked for: it takes the train into full supervision, the staff responsible mode is offered meanwhile
 		authorityRequested = true;
 		if (RadioSession() && hasAuthority)
@@ -1268,9 +1327,9 @@ void EtcsOnboard::acknowledge()
 
 void EtcsOnboard::requestOverride()
 {
-	auto const allowed{speed < kStandstill && (level == EtcsLevel::level1 || level == EtcsLevel::level2) &&
-	                   (supervisesAuthority() || mode == EtcsMode::staffResponsible || mode == EtcsMode::postTrip)};
-	if (false == allowed)
+	if (auto const allowed{speed < kStandstill && (level == EtcsLevel::level1 || level == EtcsLevel::level2) &&
+	                       (supervisesAuthority() || mode == EtcsMode::staffResponsible || mode == EtcsMode::postTrip)};
+	    false == allowed)
 	{
 		say("override_refused");
 		return;
@@ -1290,8 +1349,7 @@ void EtcsOnboard::requestShunting(bool const Enter)
 		return;
 	if (Enter)
 	{
-		auto const allowed{mode == EtcsMode::standBy || running(mode)};
-		if (false == allowed)
+		if (auto const allowed{mode == EtcsMode::standBy || running(mode)}; false == allowed)
 			return;
 		enterMode(EtcsMode::shunting);
 		if (level == EtcsLevel::level2)
@@ -1396,7 +1454,11 @@ EtcsDisplay EtcsOnboard::Display() const
 	display.acknowledgedLevel = hasTransition ? transition.level : level;
 	display.supervision = supervision;
 	display.planning = mode == EtcsMode::fullSupervision || mode == EtcsMode::onSight;
-	display.brake = brakes.emergency ? 2 : (brakes.service ? 1 : 0);
+	display.brake = brakes.service ? 1 : 0;
+	if (brakes.emergency)
+	{
+		display.brake = 2;
+	}
 	display.overrideActive = overrideActive;
 	display.radio = radio;
 	display.radioBlockCentre = radioBlockCentre;
@@ -1412,15 +1474,7 @@ EtcsDisplay EtcsOnboard::Display() const
 		display.announcedDistance = std::max(transition.at - odometer, 0.0);
 	}
 	if (supervisesAuthority())
-	{
-		for (auto const &step : mostRestrictiveProfile())
-			display.speeds.push_back({std::max(step.start - odometer, 0.0), step.speed});
-		for (auto const &step : gradients)
-			if (step.start > odometer - 1000.0)
-				display.gradients.push_back({step.start - odometer, step.gradient});
-		if (hasAuthority)
-			display.speeds.push_back({std::max(authority.endOfAuthority - odometer, 0.0), authority.targetSpeed});
-	}
+		showProfile(display);
 	// a text to be acknowledged first, the others the newest first
 	for (auto const &message : messages)
 		display.messages.push_back(message.shown);
@@ -1439,6 +1493,17 @@ EtcsDisplay EtcsOnboard::Display() const
 		return (Stored.passing || shown) && odometer < Stored.crossing.start + Stored.crossing.length;
 	});
 	return display;
+}
+
+void EtcsOnboard::showProfile(EtcsDisplay &Display) const
+{
+	for (auto const &step : mostRestrictiveProfile())
+		Display.speeds.push_back({std::max(step.start - odometer, 0.0), step.speed});
+	for (auto const &step : gradients)
+		if (step.start > odometer - 1000.0)
+			Display.gradients.push_back({step.start - odometer, step.gradient});
+	if (hasAuthority)
+		Display.speeds.push_back({std::max(authority.endOfAuthority - odometer, 0.0), authority.targetSpeed});
 }
 
 } // namespace physics

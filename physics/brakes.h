@@ -36,6 +36,8 @@ Knorr/West EP - żeby był
 #include "physics/friction.h" // Pascal unit
 #include "physics/weatherphysics.h"
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -195,13 +197,12 @@ static double const SpO = 0.5067; // przekroj przewodu 1" w l/m
 /// Brake handle position table for FV4a-family valves (range -2..6).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +2).
 /// </summary>
-static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}};
+static std::array<std::array<double, 2>, 9> const BPT = {{{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}}};
 /// <summary>
 /// Brake handle position table for the Matrosow 394 valve (range -1..5).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
-static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-//  static double const pi = 3.141592653589793; //definicja w mctools
+static std::array<std::array<double, 2>, 7> const BPT_394 = {{{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}}};
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered
@@ -330,6 +331,13 @@ class TBrakeCyl : public TReservoir
 };
 
 /// <summary>
+/// The load-weighing coefficient of a distributor: the share of MaxBP its cylinder gets at the mass given, from TareBP at the tare
+/// mass to all of it at the loaded mass and above. A loaded mass not above the tare one (a .fiz with MaxBPMass at the empty
+/// mass), or no MaxBP, weighs nothing: the whole of MaxBP, rather than NaN or minus infinity.
+/// </summary>
+double BrakeLoadCoefficient(double Mass, double TareMass, double LoadMass, double TareBP, double MaxBP);
+
+/// <summary>
 /// Base class for the complete pneumatic brake system of a single vehicle.
 /// Holds the brake cylinder, auxiliary reservoir, valve pre-chamber and the
 /// generic logic shared by every distributor type. Concrete distributor
@@ -417,7 +425,7 @@ class TBrake
 	/// <param name="Vel">Current vehicle velocity [m/s or km/h depending on FM].</param>
 	/// <param name="N">Normal force on the block [N].</param>
 	/// <returns>Friction coefficient.</returns>
-	double GetFC(double const Vel, double const N); // wspolczynnik tarcia - hamulec wie lepiej
+	double GetFC(double const Vel, double const N) const; // wspolczynnik tarcia - hamulec wie lepiej
 	/// <summary>What the blocks or the pads are made of, and the share of their friction the weather leaves (physics/weatherphysics.h).</summary>
 	weather_physics::brake_material material() const
 	{
@@ -465,6 +473,9 @@ class TBrake
 	double GetVRP() const; // cisnienie komory wstepnej rozdzielacza
 	/// <summary>Returns control reservoir (ZS) pressure [bar]; defaults to the auxiliary reservoir for valves without a dedicated ZS.</summary>
 	virtual double GetCRP(); // cisnienie zbiornika sterujacego
+	/// <summary>Whether the valve has a control reservoir (ZS) of its own, which an application leaves charged; without one
+	/// GetCRP() is the auxiliary reservoir, which feeds the cylinders and drops with every application.</summary>
+	virtual bool HasControlReservoir() const { return false; }
 	/// <summary>
 	/// The reservoirs of the valve: brake cylinder, auxiliary reservoir, pre-chamber, then the ones the kind of valve adds,
 	/// always in the same order for a kind. For a snapshot of the simulation, which keeps the air in them.
@@ -510,6 +521,8 @@ class TBrake
 	{
 		RV = RVR;
 	}; // ustalenie przelozenia rapida
+	/// <summary>Sets the speeds the rapid step comes in over and goes out under [km/h]. Default no-op; overridden where supported.</summary>
+	virtual void SetRapidSpeeds(double const /*On*/, double const /*Off*/) { /* no effect for this device type */ }
 	/// <summary>
 	/// Sets the load-weighing parameters (empty/loaded mass, empty-mass cylinder pressure).
 	/// Default no-op; overridden where load-weighing is supported.
@@ -651,6 +664,7 @@ class TESt : public TBrake
 	void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>
 	/// Updates BrakeStatus (b_on/b_hld) according to the relations between
 	/// pre-chamber, cylinder and control reservoir pressures (the main slide valve).
@@ -799,6 +813,13 @@ class TLSt : public TESt4R
 
 	// double CylFlowSpeed[2][2]; // zmienna nie używana
 
+	/// <summary>Speed the rapid step comes in over [km/h].</summary>
+	double rapidOnSpeed = 55.0;
+	/// <summary>Speed the rapid step goes out under [km/h]; the same as rapidOnSpeed, no hysteresis.</summary>
+	double rapidOffSpeed = 55.0;
+	/// <summary>The rapid step in, held between the two speeds.</summary>
+	bool rapidStage = false;
+
   protected:
 	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
@@ -818,6 +839,12 @@ class TLSt : public TESt4R
 	/// <summary>Sets the rapid step ratio (RM = 1 - RMR).</summary>
 	/// <param name="RMR">Reduction ratio (0 disables rapid, &gt; 0 enables).</param>
 	void SetRM(double const RMR) override; // ustalenie przelozenia rapida
+	/// <summary>The rapid step with a hysteresis of the speed, as the two-stage LSt1 of the ST43: in over On, out under Off [km/h].</summary>
+	void SetRapidSpeeds(double const On, double const Off) override
+	{
+		rapidOnSpeed = On;
+		rapidOffSpeed = std::min(Off, On);
+	}
 	/// <summary>One-step distributor advance for LSt (DCV + rapid + ED release).</summary>
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Computes the high-pressure inflow (replenishes the auxiliary reservoir from the main line).</summary>
@@ -850,7 +877,7 @@ class TEStED : public TLSt
 	/// <summary>Intermediate (virtual) reservoir used to refill ZP and ZS.</summary>
 	std::shared_ptr<TReservoir> Miedzypoj; // pojemnosc posrednia (urojona) do napelniania ZP i ZS
 	/// <summary>Effective cross-sections of the internal nozzles (squared diameters).</summary>
-	double Nozzles[11]; // dysze
+	std::array<double, 11> Nozzles; // dysze
 	/// <summary>Closing-valve memory latch.</summary>
 	bool Zamykajacy = false; // pamiec zaworka zamykajacego
 	/// <summary>Accelerator-block latch (prevents the accelerator from triggering twice).</summary>
@@ -866,6 +893,8 @@ class TEStED : public TLSt
 
   public:
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
+	/// <summary>The EStED switches its rapid step at RV (CylinderFlow()), so the speeds of the LSt's two stages don't apply to it.</summary>
+	void SetRapidSpeeds(double const /*On*/, double const /*Off*/) override { /* no effect for this device type */ }
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
 	/// <summary>Initialises the EStED — sets up Miedzypoj, ImplsRes and the nozzle characteristics.</summary>
@@ -981,6 +1010,7 @@ class TCV1 : public TBrake
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus based on pre-chamber/cylinder/control reservoir relations and the releaser.</summary>
 	/// <param name="BCP">Cylinder (or impulse) pressure.</param>
 	/// <param name="dV1">In/out brake pipe flow correction.</param>
@@ -1064,6 +1094,8 @@ class TKE : public TBrake
 	double RM = 0.0; // przelozenie rapida
 	/// <summary>Auxiliary (local) brake pressure feeding the DCV.</summary>
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
+	/// <summary>Disc brakes rather than cast iron blocks, which keeps the rapid step on; set in Init from the friction material.</summary>
+	bool DiscFriction = false; // tarczowki, nie zeliwo
 
 	// the parts of GetPF() and CheckState()
 	double CylinderFlowKE(double IMP, double BCP, double BVP, double Vel, double dt);
@@ -1084,6 +1116,7 @@ class TKE : public TBrake
 	double GetHPFlow(double const HP, double const dt) override; // przeplyw - 8 bar
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus from cylinder/pre-chamber/control reservoir pressures (KE-specific thresholds).</summary>
 	void CheckState(double const BCP, double &dV1);
 	/// <summary>Drives the releaser logic for KE — bleeds the control reservoir while engaged.</summary>
@@ -1137,7 +1170,7 @@ class TDriverHandle
 	/// <summary>True if the handle has an EP-time chamber.</summary>
 	bool TimeEP = false;
 	/// <summary>Per-event sound flow magnitudes (indices defined by s_fv4a_*).</summary>
-	double Sounds[5]; // wielkosci przeplywow dla dzwiekow
+	std::array<double, 5> Sounds; // wielkosci przeplywow dla dzwiekow
 
 	/// <summary>
 	/// Computes the brake pipe flow produced by the handle in one simulation step.
@@ -1195,7 +1228,7 @@ class TDriverHandle
 	/// <summary>Default constructor — clears the Sounds[] array.</summary>
 	inline TDriverHandle()
 	{
-		memset(Sounds, 0, sizeof(Sounds));
+		Sounds.fill(0.0);
 	}
 	virtual ~TDriverHandle() = default;
 };
@@ -1247,7 +1280,7 @@ class TFV4aM : public TDriverHandle
 	/// <summary>True while the release pressure wave is active.</summary>
 	bool Fala = false;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = { -2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; // = { -2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0 };
 
 	/// <summary>
 	/// Returns the brake pipe pressure target interpolated from BPT[] for the given handle position.
@@ -1305,7 +1338,7 @@ class TMHZ_EN57 : public TDriverHandle
 	/// <summary>Decay rate of the overcharge pressure.</summary>
 	double OverloadPressureDecrease = 0.045; // predkosc spadku cisnienia przy asymilacji
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns the brake pipe pressure target for the given handle position (piecewise).</summary>
 	double LPP_RP(double pos) const;
@@ -1364,7 +1397,7 @@ class TMHZ_K5P : public TDriverHandle
 	/// <summary>Filling-stroke valve opening multiplier when no wave is active.</summary>
 	double FillingStrokeFactor = 1.0; // mnożnik otwarcia zaworu przy uderzeniowym (bez fali)
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns true if pos is within ±0.5 of i_pos.</summary>
 	bool EQ(double pos, double i_pos) const;
@@ -1416,7 +1449,7 @@ class TMHZ_6P : public TDriverHandle
 	/// <summary>Filling-stroke valve opening multiplier when no wave is active.</summary>
 	double FillingStrokeFactor = 1.0; // mnożnik otwarcia zaworu przy uderzeniowym (bez fali)
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns true if pos is within ±0.5 of i_pos.</summary>
 	bool EQ(double pos, double i_pos) const;
@@ -1455,7 +1488,7 @@ class TM394 : public TDriverHandle
 	/// <summary>Reductor adjustment offset.</summary>
 	double RedAdj = 0.0; // dostosowanie reduktora cisnienia (krecenie kapturkiem)
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = { -1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; // = { -1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0 };
 
   public:
 	/// <summary>Computes brake pipe flow for the M394 handle (uses BPT_394).</summary>
@@ -1487,9 +1520,9 @@ class TH14K1 : public TDriverHandle
 
   private:
 	/// <summary>Position table for the H14K1 (range -1..4): {flow speed, target multiplier}.</summary>
-	static double const BPT_K[/*?*/ /*-1..4*/ 4 - -1 + 1][2];
+	static std::array<std::array<double, 2>, 6> const BPT_K; // index -1..4
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
+	static std::array<double, 11> const pos_table; // = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
 
   protected:
 	/// <summary>Control reservoir pressure [bar].</summary>
@@ -1529,11 +1562,11 @@ class TSt113 : public TH14K1
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Position table (override of H14K1's, with adjusted parameters).</summary>
-	static double const BPT_K[/*?*/ /*-1..4*/ 4 - -1 + 1][2];
+	static std::array<std::array<double, 2>, 6> const BPT_K; // index -1..4
 	/// <summary>EP table — EP intensity per handle position (range -1..5).</summary>
-	static double const BEP_K[/*?*/ /*-1..5*/ 5 - -1 + 1];
+	static std::array<double, 7> const BEP_K; // index -1..5
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
 
   public:
 	/// <summary>Computes brake pipe flow for the St113 handle (with EP).</summary>
@@ -1552,6 +1585,53 @@ class TSt113 : public TH14K1
 
 	/// <summary>Default constructor.</summary>
 	using TH14K1::TH14K1;};
+
+/// <summary>
+/// Knorr D2 — driver's handle of the automatic brake (the ST43). Its pressure regulator sets the equalising
+/// reservoir, and a relay valve keeps the brake pipe at that pressure and makes up its leaks.
+/// Positions: -1 filling stroke, 0 running, 1 neutral (the relay valve cut off from the pipe),
+/// 2..10 the nine service steps (4.6 bar down to 3.4 bar, 0.15 bar a step), 11 emergency.
+/// The filling stroke charges the time reservoir, whose slow discharge takes the overcharge of the pipe away.
+/// The lever of the overcharging valve (F) is the overload button (ub_Overload).
+/// </summary>
+class KnorrD2 : public TDriverHandle
+{
+  private:
+	/// <summary>Equalising reservoir pressure [bar].</summary>
+	double equalisingPressure = 0.0;
+	/// <summary>Time reservoir pressure [bar].</summary>
+	double timePressure = 0.0;
+	/// <summary>Correction of the regulator's setting [bar].</summary>
+	double regulatorAdjustment = 0.0;
+	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
+	static constexpr std::array<double, 11> positions{-1, 11, -1, 0, 1, 2, 10, 11, 0, 0, 0};
+
+	/// <summary>The pressure the regulator sets in the equalising reservoir at the given position.</summary>
+	double RegulatorTarget(int position, double HP) const;
+
+  public:
+	/// <summary>Computes the brake pipe flow of the D2 handle.</summary>
+	double GetPF(double i_bcp, double PP, double HP, double dt, double ep) override;
+	/// <summary>Initialises the equalising reservoir and enables the time chamber.</summary>
+	void Init(double Press) override;
+	std::vector<double *> pressures() override;
+	/// <summary>Sets the correction of the regulator's setting.</summary>
+	void SetReductor(double nAdj) override;
+	/// <summary>Returns Sounds[i] (or 0 if i &gt; 4).</summary>
+	double GetSound(int i) override;
+	/// <summary>Returns positions[i].</summary>
+	double GetPos(int i) override;
+	/// <summary>Returns the equalising reservoir pressure.</summary>
+	double GetCP() override;
+	/// <summary>Returns the running pressure of the pipe, overcharge included.</summary>
+	double GetRP() override;
+
+	/// <summary>Default constructor — sets the maximum handle position to 11.</summary>
+	KnorrD2() : TDriverHandle()
+	{
+		i_bcpno = 11;
+	}
+};
 
 /// <summary>
 /// Test handle — minimal implementation used during development for verifying
@@ -1636,7 +1716,7 @@ class TFVel6 : public TDriverHandle
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
 	/// <summary>Local control pressure (mirrors PP).</summary>
 	double CP = 0.0;
 
@@ -1671,7 +1751,7 @@ class TFVE408 : public TDriverHandle
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
 	/// <summary>Local control pressure (mirrors PP).</summary>
 	double CP = 0.0;
 

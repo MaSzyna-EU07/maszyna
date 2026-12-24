@@ -191,6 +191,50 @@ image bark_image(species const &Species, glm::ivec3 const &Colour, bool const Tw
 	return made;
 }
 
+image BarkNormals(species const &profile, int const size)
+{
+	// the relief of the bark: its shade taken for its height, the furrows dark and deep, the ridges light, as bark_image() paints
+	// them; tiling both ways as the bark does, the slopes taken across the edges
+	auto const look{look_of_bark(profile)};
+	auto const seed{seed_of(profile.id)};
+	std::vector<float> height(static_cast<std::size_t>(size) * static_cast<std::size_t>(size));
+	for (int y = 0; y < size; ++y)
+	{
+		for (int x = 0; x < size; ++x)
+		{
+			glm::vec2 const at{(static_cast<float>(x) + 0.5f) / static_cast<float>(size), (static_cast<float>(y) + 0.5f) / static_cast<float>(size)};
+			height[static_cast<std::size_t>(y * size + x)] = bark_shade(look, at, seed, false);
+		}
+	}
+	// how deep the relief looks: the furrows and the plates deep, the smooth barks hardly any
+	// (the shade changes by a few hundredths a texel, so the depth is large to tilt the furrows' sides by tens of degrees)
+	auto depth{12.f};
+	if (look == bark_look::smooth)
+		depth = 3.f;
+	else if (look == bark_look::birch)
+		depth = 2.5f;
+	else if (look == bark_look::plated)
+		depth = 10.f;
+	auto const at{[&height, size](int const X, int const Y) { return height[static_cast<std::size_t>(((Y + size) % size) * size + (X + size) % size)]; }};
+	auto made{blank(size)};
+	for (int y = 0; y < size; ++y)
+	{
+		for (int x = 0; x < size; ++x)
+		{
+			// the rows go from the top and v up the texture from the bottom: the slope up v is the one down the rows, turned
+			auto const acrossU{(at(x + 1, y) - at(x - 1, y)) * 0.5f};
+			auto const acrossV{(at(x, y - 1) - at(x, y + 1)) * 0.5f};
+			auto const normal{glm::normalize(glm::vec3{-acrossU * depth, -acrossV * depth, 1.f})};
+			auto const encoded{(normal * 0.5f + 0.5f) * 255.f + 0.5f};
+			auto const texel{static_cast<std::size_t>(y * size + x) * 3};
+			made.rgb[texel] = static_cast<std::uint8_t>(encoded.x);
+			made.rgb[texel + 1] = static_cast<std::uint8_t>(encoded.y);
+			made.rgb[texel + 2] = static_cast<std::uint8_t>(encoded.z);
+		}
+	}
+	return made;
+}
+
 image leaf_image(species const &Species, glm::ivec3 const &Colour, int const Size)
 {
 	auto made{blank(Size)};

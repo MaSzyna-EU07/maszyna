@@ -8,9 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreens.h"
 #include "scripting/scriptscreenprogram.h"
-#include "scripting/scriptscreenkernels.h"
 
 #include "input/command.h"
 #include "interfaces/ITexture.h"
@@ -33,9 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <limits>
 #include <mutex>
-#include <span>
 #include <stop_token>
-#include <string_view>
 #include <system_error>
 #include <thread>
 #include <unordered_map>
@@ -79,8 +77,7 @@ bool is_utf8(std::string_view const Text)
 		{
 			return false;
 		}
-		auto const sequence{Text.substr(idx + 1, length - 1)};
-		if (false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
+		if (auto const sequence{Text.substr(idx + 1, length - 1)}; false == std::ranges::all_of(sequence, [](char const Byte) { return (static_cast<std::uint8_t>(Byte) & 0xC0) == 0x80; }))
 		{
 			return false;
 		}
@@ -297,10 +294,10 @@ struct script_screen_queue::implementation
 	std::atomic<bool> post_on_gpu{false};
 
 	std::mutex screens_mutex;
-	std::unordered_map<std::string, std::weak_ptr<script_screen>> screens;
+	std::unordered_map<std::string, std::weak_ptr<script_screen>, string_hash, std::equal_to<>> screens;
 
 	std::mutex tasks_mutex;
-	std::condition_variable_any tasks_condition;
+	std::condition_variable_any tasks_condition; // NOSONAR(cpp:S8467): only this one waits with a stop_token, std::condition_variable does not
 	std::deque<task> tasks;
 	std::jthread worker;
 
@@ -321,9 +318,12 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
+			// held through taking the task, not only for the wait
 			std::unique_lock lock{tasks_mutex};
-			if (false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); });
+			if (tasks.empty())
 			{
+				// the worker is to stop
 				break;
 			}
 			next = std::move(tasks.front());
@@ -435,9 +435,7 @@ void script_screen_queue::implementation::upload(script_screen &Screen)
 	{
 		return;
 	}
-	auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr &&
-	                  post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)};
-	if (false == on_gpu)
+	if (auto const on_gpu{false == Screen.post.empty() && post_processor != nullptr && post_processor->apply(*Screen.texture, Screen.image, Screen.image_width, Screen.image_height, Screen.post)}; false == on_gpu)
 	{
 		if (false == Screen.post.empty())
 		{

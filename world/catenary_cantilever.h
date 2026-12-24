@@ -204,7 +204,7 @@ struct earthing_arm {
     std::string longer;                 // wpis wysięgnika dłuższego (6130 -> 6131), wybierany ustawieniem "long" uchwytu
     std::string body;                   // osobny model wysięgnika stawiany na mocowaniu; pusty - wysięgnik jest w modelu mocowania
     std::string back;                   // tył mocowania (płaskownik z nakrętkami)
-    double wire[ 3 ] { 0.0, 0.0, 0.0 }; // punkt liny względem zera mocowania
+    std::array<double, 3> wire { 0.0, 0.0, 0.0 }; // punkt liny względem zera mocowania
     double plate { 0.0 };               // połowa wysokości płyty mocowania (zero mocowania najwyżej tyle pod wierzchem słupa)
     double turn { 0.0 };                // obrót modelu wokół pionu, stopnie (odgromnik: gdy model ułożony inaczej niż mocowania); punkty obracane z nim
     double back_turn { 0.0 };           // obrót samego tyłu wokół pionu, stopnie (7310-00 na 1701: 180, użytkownik 2026-11-21)
@@ -212,8 +212,8 @@ struct earthing_arm {
     double wire_end[ 3 ] { 0.0, 0.0, 0.0 };
     bool has_wire_end { false };
     // odgromnik: przyłącze do uszynienia (wire_1) i kierunek wyjścia linki (wire_1_end)
-    double earth[ 3 ] { 0.0, 0.0, 0.0 };
-    double earth_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> earth { 0.0, 0.0, 0.0 };
+    std::array<double, 3> earth_end { 0.0, 0.0, 0.0 };
     bool has_earth { false };
     std::string skin;                   // nazwa pliku tekstury części wysięgnika (mapa -1): wstawiana w miejsce nazwy pliku tekstury
                                         // osprzętu, dopisek zużycia zostaje (siec_trakcyjna/siec_used -> siec_trakcyjna/uszynienia_used)
@@ -225,10 +225,10 @@ struct earthing_arm {
     // mocowanie na słup o tej głębokości (Width - szerokość słupa wzdłuż toru, dla "profile"); puste - śruby za krótkie / brak profilu
     std::string mount_for( double const Depth, double const Width = 0.0 ) const {
         if( false == profiles.empty() ) {
-            for( auto const &profile : profiles ) { if( std::abs( Width - profile.second ) < 0.005 ) { return profile.first; } }
+            for( auto const &[ profileMount, profileWidth ] : profiles ) { if( std::abs( Width - profileWidth ) < 0.005 ) { return profileMount; } }
             return {};
         }
-        for( auto const &mount : mounts ) { if( Depth <= mount.second + 1e-6 ) { return mount.first; } }
+        for( auto const &[ mountName, mountDepth ] : mounts ) { if( Depth <= mountDepth + 1e-6 ) { return mountName; } }
         return {};
     }
 };
@@ -250,23 +250,25 @@ struct earthing_line {
     bool feeder { false };
     std::string description;            // opis w edytorze (np. "AFL 95 - przewód wzmacniający")
     std::vector<std::string> arms;
-    std::string insulator, insulator_new;
-    double insulator_wire { 0.0 }, insulator_new_wire { 0.0 };
+    std::string insulator;
+    std::string insulator_new;
+    double insulator_wire { 0.0 };
+    double insulator_new_wire { 0.0 };
     double diameter { 0.0155 };         // m
     double mass { 0.494 };              // kg/m
     double tension { 200.0 };           // daN
-    std::map<std::string, std::vector<earthing_link>> chains;
+    std::map<std::string, std::vector<earthing_link>, std::less<>> chains;
     // prowadzenie liny przez część (5180-07: punkty wire_1..3 modelu, od wejścia liny w zacisk do końca zawinięcia) - x y z w układzie modelu
-    std::map<std::string, std::vector<std::array<double, 3>>> guides;
+    std::map<std::string, std::vector<std::array<double, 3>>, std::less<>> guides;
     // uchwyt na dźwigarze bramki (13-0807): część, zero na górze dźwigara = zero zwisu + top, punkt liny względem zera części
     std::string gantry_part;
     double gantry_top { 0.90 };
-    double gantry_wire[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> gantry_wire { 0.0, 0.0, 0.0 };
     // wysięgnik na dźwigarze bramki (6132, Jan 2026-11-16; "gantry_arm <model> drop <m> wire <x> <y> <z>"): zero modelu "drop" m pod
     // zerem uchwytu 6840 (górą dźwigara), ułożony jak 6840; punkt liny względem zera modelu. Położenie NA OKO - do poprawki
     std::string gantry_arm;
     double gantry_arm_drop { 0.0 };
-    double gantry_arm_wire[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> gantry_arm_wire { 0.0, 0.0, 0.0 };
     // przyłącze 13-0885 (linka od liny do konstrukcji): średnica, zacisk na linie "along" od uchwytu w stronę przęsła, łuk "rise" nad
     // zaciskiem, końcówka na wierzchu słupa ("drop" pod liną - gdy słup nie ma podanego wierzchu)
     // zamocowanie przegubu 4430 kotwienia końca sekcji na słupie: uchwyty z urządzenia kotwienia stałego sieci (traction_tensioners.txt,
@@ -275,7 +277,8 @@ struct earthing_line {
     // LPN (linia potrzeb nietrakcyjnych, użytkownik 2026-11-28): sekcje jak w uszynieniu, ale na każdym słupie model LPN (wpisy "lpn")
     // z kilkoma kablami; domyślny model przelotowy i odporowy (odporowy na końcach sekcji)
     bool lpn { false };
-    std::string lpn_through, lpn_strain;
+    std::string lpn_through;
+    std::string lpn_strain;
     double jumper_diameter { 0.0 };
     double jumper_along { 0.15 };
     double jumper_rise { 0.25 };
@@ -337,7 +340,9 @@ struct lpn_mount {
 // Układ podstawy: X wzdłuż noża (osi odłącznika), Z w górę, kołyska obraca się od +X ku +Z
 struct disconnector_unit {
     std::string name;
-    std::string base, cradle, insulator;
+    std::string base;
+    std::string cradle;
+    std::string insulator;
     std::array<double, 3> swing { 0.0, 0.0, 0.0 };
     std::array<double, 3> push { 0.0, 0.0, 0.0 };
     std::array<double, 3> push_end { 0.0, 0.0, 0.0 };
@@ -345,6 +350,7 @@ struct disconnector_unit {
     // zaciski na podstawie (2026-11-29, "wire_in / wire_out / wire_ground"): linka "od" (zasilanie), "do" (strona kołyski, uszyniana),
     // zacisk uszyniający (przewód do uszynienia); bez nich - zaciski zaślepki
     bool wires { false };
+    bool ground { false };     // zacisk uszyniający (wire_ground): tylko odłącznik ze stykiem uszyniającym (7430), 7420 go nie ma
     std::array<double, 3> wire_in { 0.0, 0.0, 0.0 };
     std::array<double, 3> wire_out { 0.0, 0.0, 0.0 };
     std::array<double, 3> wire_ground { 0.0, 0.0, 0.0 };
@@ -382,7 +388,8 @@ struct gantry_mast {
     std::string steady;
     // konsole pod kilka wysięgników po jednej stronie (jak "console" / "steady_console" słupa): belka 4690-04 rozstawionych wysięgów
     // pomocniczych (karta 33-0519 wyk. 4 - słupy kratowe 600, czyli słupy bramek)
-    std::string console, steady_console;
+    std::string console;
+    std::string steady_console;
     double below_beam { 0.15 };
     // "turn": obrót modelu słupa wokół pionu (stopnie) - półbramki z dźwigarem w modelu i słupy z mocowaniem dźwigara po -X (ESN-541)
     // półbramka (1901): słup z dźwigarem w jednym modelu ("semi <długość dźwigara od ściany słupa>", ściana = "offset" od osi); bramka typu T: dźwigary na dwie strony
@@ -390,6 +397,13 @@ struct gantry_mast {
     // (jak dźwigary); "turn" obraca model wokół pionu, gdyby szedł inaczej. Dla półbramki katalog zakłada dźwigar o jej nazwie
     // (pojedynczy element bez modelu), więc w pliku sieci to zwykły wpis "gantry beam <nazwa> mast <nazwa> x y z tip x y z"
     double semi { 0.0 };
+    // "semigantry": słup półbramki z osobnym dźwigarem (new 1901, 1905-1907): na stronie półbramek, a dźwigar to pojedynczy element
+    // (1910 albo klasyczne 30xx) przy jego ścianie; na stronie bramek go nie ma
+    bool semigantry { false };
+    // "beams 1910,30" (użytkownik 2026-12-19): początki nazw pojedynczych elementów dźwigara, które pasują do tego słupa (ESN541 - tylko
+    // ESN542, 190x - 1910 i 30xx); bez wpisu każdy pojedynczy element
+    std::string beams;
+    bool fits_beam( std::string_view Beam ) const;
     int    sides { 1 };
     double turn { 0.0 };
     std::string drop;
@@ -427,10 +441,10 @@ public:
     // odgromnik (wpis "arrester" - te same pola co "earthing_arm": mocowanie wg głębokości słupa, tył, punkt linki "wire", płyta)
     catenary::earthing_arm const *arrester( std::string const &Name ) const;
     // przewód uszyniający: podany z nazwy albo pierwszy zdefiniowany (pusta nazwa); nullptr - żaden
-    catenary::earthing_line const *earthing_line( std::string const &Name = {} ) const;
+    catenary::earthing_line const *earthing_line( std::string_view Name = {} ) const;
     std::vector<catenary::earthing_line> const &earthing_lines() const { return m_earthing_lines; }
     catenary::lpn_model const *lpn_model( std::string const &Name ) const;
-    std::map<std::string, catenary::lpn_model> const &lpn_models() const { return m_lpn_models; }
+    std::map<std::string, catenary::lpn_model, std::less<>> const &lpn_models() const { return m_lpn_models; }
     // mocowanie LPN na słup o grubości Width (wzdłuż kabli; ±5 mm) z rozstawionymi uchwytami (Spread) albo pojedyncze; nullptr - żadne
     catenary::lpn_mount const *lpn_mount_for( double Width, bool Spread ) const;
     // to samo, ale najbliższe grubości (mocowanie z boku słupa na jego głębokość, która się zbiega); nullptr - żadnego
@@ -445,7 +459,7 @@ public:
     gantry_mast const *mast( std::string const &Name ) const;
     // zwis rodziny Drop pasuje do dźwigara: "drop" dźwigara może podawać kilka rodzin po przecinku (półbramki 1901 i ESN-540 biorą
     // i 4840, i ESN-544 - Jan 2026-10-30)
-    static bool drop_fits( gantry_beam const &Beam, std::string const &Drop );
+    static bool drop_fits( gantry_beam const &Beam, std::string_view Drop );
     // dwie rodziny zwisów wymienne: ta sama albo obie pasują do któregoś dźwigara
     bool drops_interchangeable( std::string const &First, std::string const &Second ) const;
     gantry_beam const *beam( std::string const &Name ) const;
@@ -468,10 +482,10 @@ private:
     std::map<std::pair<int, int>, cantilever_scheme> m_schemes;
     std::map<std::string, cantilever_pole, std::less<>> m_poles;
     std::map<std::string, cantilever_mount, std::less<>> m_mounts;
-    std::map<std::string, catenary::earthing_arm> m_earthing_arms;
-    std::map<std::string, catenary::earthing_arm> m_arresters;
+    std::map<std::string, catenary::earthing_arm, std::less<>> m_earthing_arms;
+    std::map<std::string, catenary::earthing_arm, std::less<>> m_arresters;
     std::vector<catenary::earthing_line> m_earthing_lines;
-    std::map<std::string, catenary::lpn_model> m_lpn_models;
+    std::map<std::string, catenary::lpn_model, std::less<>> m_lpn_models;
     std::vector<catenary::lpn_mount> m_lpn_mounts;
     std::vector<catenary::disconnector_unit> m_disconnector_units;
     std::map<std::string, cantilever_assembly, std::less<>> m_assemblies;

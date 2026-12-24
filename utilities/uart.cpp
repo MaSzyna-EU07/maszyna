@@ -11,6 +11,10 @@
 #include "application/application.h"
 #include "physics/vehicle.h"
 
+#include <algorithm>
+#include <format>
+#include <span>
+
 const char* const uart_baudrates_list[] = {
     "300",
     "1200",
@@ -188,6 +192,48 @@ uart_input::~uart_input()
 
 namespace fs = std::filesystem;
 
+// takes the binding of an input pin from its line, if the line holds one, and puts it on the list
+void
+uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types ) {
+
+    if( false == Entry.getTokens( 2, true, "\n\r\t " ) ) { return; }
+
+    std::size_t bindingpin {};
+    std::string bindingtypename {};
+    Entry
+        >> bindingpin
+        >> bindingtypename;
+
+    auto const typelookup = Types.find( bindingtypename );
+    if( typelookup == Types.end() ) {
+
+        WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
+        return;
+    }
+
+    auto const bindingtype { typelookup->second };
+    std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
+    auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
+    for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
+        // grab command(s) associated with the input pin
+        auto const bindingcommandname { Entry.getToken<std::string>() };
+        if( true == bindingcommandname.empty() ) {
+            // no tokens left, may as well complain then call it a day
+            WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
+            break;
+        }
+        auto const commandlookup = Commands.find( bindingcommandname );
+        if( commandlookup == Commands.end() ) {
+            WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
+        }
+        else {
+            bindingcommands[ commandidx ] = commandlookup->second;
+        }
+    }
+    // push the binding on the list
+    m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
+}
+
 bool
 uart_input::recall_bindings() {
 
@@ -203,7 +249,7 @@ uart_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -211,7 +257,7 @@ uart_input::recall_bindings() {
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-    std::unordered_map<std::string, input_type_t> nametotypemap {
+    std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> nametotypemap {
         { "impulse", input_type_t::impulse },
         { "toggle", input_type_t::toggle },
         { "value", input_type_t::value } };
@@ -223,44 +269,7 @@ uart_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 2, true, "\n\r\t " ) ) {
-
-            std::size_t bindingpin {};
-            std::string bindingtypename {};
-            entryparser
-                >> bindingpin
-                >> bindingtypename;
-
-            auto const typelookup = nametotypemap.find( bindingtypename );
-            if( typelookup == nametotypemap.end() ) {
-
-                WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown control type, \"" + bindingtypename + "\"" );
-            }
-            else {
-
-                auto const bindingtype { typelookup->second };
-                std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
-                auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
-                for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
-                    // grab command(s) associated with the input pin
-                    auto const bindingcommandname { entryparser.getToken<std::string>() };
-                    if( true == bindingcommandname.empty() ) {
-                        // no tokens left, may as well complain then call it a day
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " didn't specify associated command(s)" );
-                        break;
-                    }
-                    auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                    if( commandlookup == nametocommandmap.end() ) {
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown command, \"" + bindingcommandname + "\"" );
-                    }
-                    else {
-                        bindingcommands[ commandidx ] = commandlookup->second;
-                    }
-                }
-                // push the binding on the list
-                m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
-            }
-        }
+        add_binding( entryparser, nametocommandmap, nametotypemap );
     }
 
     return true;
@@ -268,386 +277,377 @@ uart_input::recall_bindings() {
 
 #define SPLIT_INT16(x) (uint8_t)(x), (uint8_t)((x) >> 8)
 
+namespace {
+
+std::string hexText(std::span<std::uint8_t const> const Bytes)
+{
+	std::string text;
+	for (auto const byte : Bytes)
+	{
+		text += std::format("{:02X} ", byte);
+	}
+	return text;
+}
+
+float secondsBetween(std::chrono::high_resolution_clock::time_point const Since, std::chrono::high_resolution_clock::time_point const Now)
+{
+	return std::chrono::duration<float>(Now - Since).count();
+}
+
+// the 16 bits of a lever, in the range set for it
+double leverPosition(int const Raw, float const Min, float const Max)
+{
+	return (static_cast<float>(Raw) - Min) / (Max - Min);
+}
+
+int joined(std::uint8_t const Low, std::uint8_t const High)
+{
+	return Low | High << 8;
+}
+
+} // namespace
+
 void uart_input::poll()
 {
-    uart_status *status = &UartStatus;
-    auto now = std::chrono::high_resolution_clock::now();
+	uart_status *status = &UartStatus;
+	auto const now = std::chrono::high_resolution_clock::now();
 
-    /* handle baud change */
-    if(status->active_baud_index != status->selected_baud_index) {
-        status->baud = static_cast<int>(std::stoul(uart_baudrates_list[status->selected_baud_index]));
-        status->active_baud_index = status->selected_baud_index;
-        status->reset_stats();
-        status->is_connected = false;
-        setup_port();
-    }
+	applySelection(*status);
 
-    /* handle port change */
-    if(!status->available_ports.empty() && status->selected_port_index >= 0 && status->active_port_index != status->selected_port_index) {
-        status->port_name = status->available_ports[status->selected_port_index];
-        status->active_port_index = status->selected_port_index;
-        status->reset_stats();
-        status->is_connected = false;
-        setup_port();
-    }
+	if (secondsBetween(last_port_find, now) > (port ? 5.0 : 1.0))
+	{
+		find_ports();
+	}
 
-    if (
-        (!port && std::chrono::duration<float>(now - last_port_find).count() > 1.0)
-        || (port && std::chrono::duration<float>(now - last_port_find).count() > 5.0)
-    ) {
-        find_ports();
-    }
+	if (!status->enabled)
+	{
+		if (port)
+		{
+			sp_close(port);
+			sp_free_port(port);
+			port = nullptr;
+		}
+		status->is_connected = false;
+		return;
+	}
 
-    if(!status->enabled) {
-        if(port) {
-          sp_close(port);
-          sp_free_port(port);
-          port = nullptr;
-        }
-        status->is_connected = false;
-        return;
-    }
+	if (secondsBetween(last_update, now) < conf.updatetime)
+		return;
+	last_update = now;
 
-    if (std::chrono::duration<float>(now - last_update).count() < conf.updatetime)
-        return;
-    last_update = now;
+	if (!port)
+	{
+		/* if connection error occurred, slow down reconnection tries */
+		if (false == error_notified || secondsBetween(last_setup, now) >= 1.0)
+		{
+			setup_port();
+		}
+		return;
+	}
 
-
-    /* if connection error occured, slow down reconnection tries */
-    if (!port && error_notified && std::chrono::duration<float>(now - last_setup).count() < 1.0) {
-        return;
-    }
-
-
-    if (!port) {
-      setup_port();
-      return;
-    }
-
-    auto const *t =simulation::Train;
+	auto const *t = simulation::Train;
 	if (!t)
 		return;
 
-    sp_return ret;
-
-    if ((ret = sp_input_waiting(port)) >= 20)
-    {
-        std::array<uint8_t, 20> tmp_buffer; // TBD, TODO: replace with vector of configurable size?
-        ret = sp_blocking_read(port, (void*)tmp_buffer.data(), tmp_buffer.size(), 0);
-
-        if (ret < 0) {
-          setup_port();
-          return;
-        }
-
-		bool sync;
-		if (tmp_buffer[0] != 0xEF || tmp_buffer[1] != 0xEF || tmp_buffer[2] != 0xEF || tmp_buffer[3] != 0xEF) {
-            UartStatus.is_synced = false;
-			if (conf.debug)
-				WriteLog("uart: bad sync");
-			sync = false;
-		}
-		else {
-            UartStatus.is_synced = true;
-			if (conf.debug)
-				WriteLog("uart: sync ok");
-			sync = true;
-		}
-
-		if (!sync) {
-			int sync_cnt = 0;
-			int sync_fail = 0;
-			unsigned char sc = 0;
-			while ((ret = sp_blocking_read(port, &sc, 1, 10)) >= 0) {
-				if (conf.debug)
-					WriteLog("uart: read byte: " + std::to_string((int)sc));
-				if (sc == 0xEF)
-					sync_cnt++;
-				else {
-					sync_cnt = 0;
-					sync_fail++;
-				}
-				if (sync_cnt == 4) {
-					if (conf.debug)
-						WriteLog("uart: synced, skipping one packet..");
-					ret = sp_blocking_read(port, (void*)tmp_buffer.data(), 16, 500);
-					  if (ret < 0) {
-              setup_port();
-              return;
-          }
-					data_pending = false;
-					break;
-				}
-				if (sync_fail >= 60) {
-					if (conf.debug)
-						WriteLog("uart: tired of trying");
-					break;
-				}
-			}
-			if (ret < 0) {
-        setup_port();
-      }
-			return;
-		}
-
-		std::array<uint8_t, 16> buffer;
-		memmove(&buffer[0], &tmp_buffer[4], 16);
-        UartStatus.packets_received++;
-
-		if (conf.debug)
-		{
-			char buf[buffer.size() * 3 + 1];
-			size_t pos = 0;
-			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: rx: " + std::string(buf));
-		}
-
-		data_pending = false;
-
-        for (auto const &entry : m_inputbindings) {
-
-            auto const byte { std::get<std::size_t>( entry ) / 8 };
-            auto const bit { std::get<std::size_t>( entry ) % 8 };
-
-            bool const state { ( ( buffer[ byte ] & 1 << bit ) != 0 ) };
-            bool const changed { ( (old_packet[byte] & 1 << bit) != 0 != state ) };
-
-            if( false == changed ) { continue; }
-
-            auto const type { std::get<input_type_t>( entry ) };
-            auto const action { (
-                type != input_type_t::impulse ?
-                    GLFW_PRESS :
-                    state ? GLFW_PRESS : GLFW_RELEASE) };
-
-            auto const command { (
-                type != input_type_t::toggle ?
-                    std::get<2>( entry ) :
-                    state ? std::get<2>(entry) : std::get<3>(entry) ) };
-
-            // TODO: pass correct entity id once the missing systems are in place
-			relay.post( command, 0, 0, action, 0 );
-        }
-
-        if( true == conf.mainenable ) {
-            // master controller
-			if (false == conf.mainpercentage) {
-				//old method for direct positions
-				relay.post(
-					user_command::mastercontrollerset,
-					buffer[6],
-					0,
-					GLFW_PRESS,
-					// TODO: pass correct entity id once the missing systems are in place
-					0);
-			}
-			else {
-				auto desiredpercent{ buffer[6] * 0.01 };
-				auto desiredposition{ desiredpercent > 0.01 ? 1 + (simulation::Train->Occupied()->MainCtrlPosNo - 1) * desiredpercent : buffer[6] };
-				relay.post(
-					user_command::mastercontrollerset,
-					desiredposition,
-					0,
-					GLFW_PRESS,
-					// TODO: pass correct entity id once the missing systems are in place
-					0);
-				simulation::Train->Occupied()->SetEimicAnalog(desiredpercent);
-			}
-        }
-        if( true == conf.scndenable ) {
-            // second controller
-            relay.post(
-                user_command::secondcontrollerset,
-                static_cast<int8_t>(buffer[ 7 ]),
-                0,
-                GLFW_PRESS,
-                // TODO: pass correct entity id once the missing systems are in place
-			    0 );
-        }
-        if( true == conf.trainenable ) {
-            // train brake
-            double const position { ( ( (uint16_t)buffer[ 8 ] | (uint16_t)buffer[9] << 8 ) - conf.mainbrakemin ) / ( conf.mainbrakemax - conf.mainbrakemin ) };
-            relay.post(
-                user_command::trainbrakeset,
-                position,
-                0,
-                GLFW_PRESS,
-                // TODO: pass correct entity id once the missing systems are in place
-			    0 );
-        }
-        if( true == conf.localenable ) {
-            // independent brake
-            double const position { ( ( (uint16_t)buffer[ 10 ] | (uint16_t)buffer[11] << 8 ) - conf.localbrakemin ) / ( conf.localbrakemax - conf.localbrakemin ) };
-            relay.post(
-                user_command::independentbrakeset,
-                position,
-                0,
-                GLFW_PRESS,
-                // TODO: pass correct entity id once the missing systems are in place
-			    0 );
-        }
-        if( true == conf.radiochannelenable ) {
-            relay.post(
-                user_command::radiochannelset,
-                static_cast<int8_t>(buffer[12] & 0xF),
-                0,
-                GLFW_PRESS,
-                0
-            );
-        }
-        if( true == conf.radiovolumeenable ) {
-            auto requested_volume = static_cast<int8_t>((buffer[12] & 0xF0) >> 4);
-            relay.post(
-                user_command::radiovolumeset,
-                requested_volume == 0xF ? 1.0 : requested_volume * (1.0 / 15.0),
-                0,
-                GLFW_PRESS,
-                0
-            );
-        }
-		if (true == conf.dynamicenable)
-		{
-			// dynamic brake 8 bit
-			double const position{(buffer[13] - conf.dynamicbrakemin) / (conf.dynamicbrakemax - conf.dynamicbrakemin)};
-
-			relay.post(
-                user_command::dynamicbrakecontrollerset,
-                position,
-                0,
-                GLFW_PRESS,
-                0
-            );
-		}
-
-        old_packet = buffer;
-    }
-
-  if (ret < 0) {
-    setup_port();
-    return;
-  }
+	auto const waiting{static_cast<int>(sp_input_waiting(port))}; // a byte count or a negative sp_return
+	if (waiting < 0)
+	{
+		setup_port();
+		return;
+	}
+	if (waiting >= 20 && false == receive())
+	{
+		return;
+	}
 
 	if (!data_pending && sp_output_waiting(port) == 0)
 	{
-	    // TODO: ugly! move it into structure like input_bits
-        auto const trainstate = t->get_state();
+		sendState(*t);
+	}
+}
 
-		SYSTEMTIME time = simulation::Time.data();
-		uint16_t tacho = Global.iPause ? 0 : static_cast<uint16_t>(trainstate.velocity * conf.tachoscale);
-	    auto tank_press = (uint16_t)std::min(conf.tankuart, trainstate.reservoir_pressure * 0.1f / conf.tankmax * conf.tankuart);
-	    auto pipe_press = (uint16_t)std::min(conf.pipeuart, trainstate.pipe_pressure * 0.1f / conf.pipemax * conf.pipeuart);
-	    auto brake_press = (uint16_t)std::min(conf.brakeuart, trainstate.brake_pressure * 0.1f / conf.brakemax * conf.brakeuart);
-        auto pantograph_press = (uint16_t)std::min(conf.pantographuart, trainstate.pantograph_pressure * 0.1f / conf.pantographmax * conf.pantographuart );
-        auto hv_voltage = (uint16_t)std::min(conf.hvuart, trainstate.hv_voltage / conf.hvmax * conf.hvuart);
-	    auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
-	    auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
-	    auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
-	    uint32_t odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
-        auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
-        if( trainstate.cab > 0 ) {
-            // NOTE: moving from a cab to engine room doesn't change cab indicator
-            m_trainstatecab = trainstate.cab - 1;
-        }
+// takes over the speed and the port chosen in the settings of the game
+void uart_input::applySelection(uart_status &Status)
+{
+	/* handle baud change */
+	if (Status.active_baud_index != Status.selected_baud_index)
+	{
+		Status.baud = static_cast<int>(std::stoul(uart_baudrates_list[Status.selected_baud_index]));
+		Status.active_baud_index = Status.selected_baud_index;
+		Status.reset_stats();
+		Status.is_connected = false;
+		setup_port();
+	}
 
-	    std::array<uint8_t, 52> buffer {
-			//preamble
-			0xEF, 0xEF, 0xEF, 0xEF,
-			//byte 0-1 (counting without preamble)
-			SPLIT_INT16(tacho),
-            //byte 2
-			(uint8_t)(
-                trainstate.epbrake_enabled << 0
-              | trainstate.ventilator_overload << 1
-              | trainstate.motor_overload_threshold << 2
-			  | trainstate.emergencybrake << 3
-			  | trainstate.lockpipe << 4
-			  | trainstate.dir_forward << 5
-			  | trainstate.dir_backward << 6),
-            //byte 3
-			(uint8_t)(
-                trainstate.coupled_hv_voltage_relays << 0
-			  | trainstate.doorleftallowed << 1
-			  | trainstate.doorleftopened << 2
-			  | trainstate.doorrightallowed << 3
-			  | trainstate.doorrightopened << 4
-			  | trainstate.doorstepallowed << 5
-			  | trainstate.battery << 6
-			  | trainstate.radiomessageindicator << 7),
-            //byte 4
-			(uint8_t)(
-                trainstate.train_heating << 0
-              | trainstate.motor_resistors << 1
-              | trainstate.wheelslip << 2
-              | trainstate.alerter << 6
-              | trainstate.shp << 7),
-            //byte 5
-			(uint8_t)(
-                trainstate.motor_connectors << 0
-              | trainstate.converter_overload << 2
-              | trainstate.ground_relay << 3
-              | trainstate.motor_overload << 4
-              | trainstate.line_breaker << 5
-              | trainstate.compressor_overload << 6),
-            //byte 6
-			(uint8_t)(
-                m_trainstatecab << 2
-              | trainstate.recorder_braking << 3
-              | trainstate.recorder_power << 4
-			  | trainstate.radio_stop << 5
-			  | trainstate.springbrake_active << 6
-              | trainstate.alerter_sound << 7),
-            //byte 7-8
-	        SPLIT_INT16(brake_press),
-            //byte 9-10
-	        SPLIT_INT16(pipe_press),
-            //byte 11-12
-	        SPLIT_INT16(tank_press),
-            //byte 13-14
-	        SPLIT_INT16(hv_voltage),
-            //byte 15-16
-	        SPLIT_INT16(current1),
-            //byte 17-18
-	        SPLIT_INT16(current2),
-            //byte 19-20
-	        SPLIT_INT16(current3),
-			//byte 21-22
-			SPLIT_INT16((time.wYear - 1) * 12 + time.wMonth - 1),
-			//byte 23-24
-			SPLIT_INT16((time.wDay - 1) * 1440 + time.wHour * 60 + time.wMinute),
-			//byte 25-26
-			SPLIT_INT16(time.wSecond * 1000 + time.wMilliseconds),
-			//byte 27-30
-			SPLIT_INT16((uint16_t)odometer), SPLIT_INT16((uint16_t)(odometer >> 16)),
-			//byte 31-32
-			SPLIT_INT16(lv_voltage),
-			//byte 33
-			(uint8_t)trainstate.radio_channel,
-            //byte 34-35
-            SPLIT_INT16(pantograph_press),
-			//byte 36-47
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-	    };
+	/* handle port change */
+	if (!Status.available_ports.empty() && Status.selected_port_index >= 0 && Status.active_port_index != Status.selected_port_index)
+	{
+		Status.port_name = Status.available_ports[Status.selected_port_index];
+		Status.active_port_index = Status.selected_port_index;
+		Status.reset_stats();
+		Status.is_connected = false;
+		setup_port();
+	}
+}
 
-		if (conf.debug)
+// takes a packet waiting at the port. returns: false if there was none to take and the poll is over
+bool uart_input::receive()
+{
+	std::array<uint8_t, 20> received; // TBD, TODO: replace with vector of configurable size?
+	if (sp_blocking_read(port, received.data(), received.size(), 0) < 0)
+	{
+		setup_port();
+		return false;
+	}
+
+	UartStatus.is_synced = std::ranges::all_of(std::span{received}.first<4>(), [](std::uint8_t const Byte) { return Byte == 0xEF; });
+	if (conf.debug)
+		WriteLog(UartStatus.is_synced ? "uart: sync ok" : "uart: bad sync");
+	if (false == UartStatus.is_synced)
+	{
+		synchronize();
+		return false;
+	}
+
+	std::array<uint8_t, 16> buffer;
+	std::ranges::copy(std::span{received}.last<16>(), buffer.begin());
+	UartStatus.packets_received++;
+
+	if (conf.debug)
+	{
+		WriteLog("uart: rx: " + hexText(buffer));
+	}
+
+	data_pending = false;
+
+	postPins(buffer);
+	postLevers(buffer);
+
+	old_packet = buffer;
+	return true;
+}
+
+// looks for the preamble of the next packet, and skips that packet
+void uart_input::synchronize()
+{
+	int sync_cnt = 0;
+	int sync_fail = 0;
+	unsigned char sc = 0;
+	while (sync_fail < 60)
+	{
+		if (sp_blocking_read(port, &sc, 1, 10) < 0)
 		{
-			char buf[buffer.size() * 3 + 1];
-            buf[ buffer.size() * 3 ] = 0;
-			size_t pos = 0;
-			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: tx: " + std::string(buf));
+			setup_port();
+			return;
+		}
+		if (conf.debug)
+			WriteLog(std::format("uart: read byte: {}", (int)sc));
+		if (sc == 0xEF)
+			sync_cnt++;
+		else
+		{
+			sync_cnt = 0;
+			sync_fail++;
+		}
+		if (sync_cnt == 4)
+		{
+			if (conf.debug)
+				WriteLog("uart: synced, skipping one packet..");
+			if (std::array<uint8_t, 16> skipped; sp_blocking_read(port, skipped.data(), skipped.size(), 500) < 0)
+			{
+				setup_port();
+				return;
+			}
+			data_pending = false;
+			return;
+		}
+	}
+	if (conf.debug)
+		WriteLog("uart: tired of trying");
+}
+
+// the commands of the pins which changed since the packet before
+void uart_input::postPins(std::array<std::uint8_t, 16> const &Packet) const
+{
+	for (auto const &[pin, type, command1, command2] : m_inputbindings)
+	{
+		auto const byte{pin / 8};
+		auto const bit{pin % 8};
+
+		bool const state{(Packet[byte] & 1 << bit) != 0};
+		if (bool const before{(old_packet[byte] & 1 << bit) != 0}; before == state)
+		{
+			continue;
 		}
 
-	    ret = sp_blocking_write(port, (void*)buffer.data(), buffer.size(), 0);
-			if (ret < 0) {
-        setup_port();
-        return;
-      }
-        UartStatus.packets_sent++;
+		auto const action{type != input_type_t::impulse || state ? GLFW_PRESS : GLFW_RELEASE};
+		auto const command{type != input_type_t::toggle || state ? command1 : command2};
 
-		data_pending = true;
+		// TODO: pass correct entity id once the missing systems are in place
+		relay.post(command, 0, 0, action, 0);
 	}
+}
+
+// the commands of the levers, those enabled
+void uart_input::postLevers(std::array<std::uint8_t, 16> const &Packet) const
+{
+	// TODO: pass correct entity id once the missing systems are in place
+	auto const post{[this](user_command const Command, double const Value) { relay.post(Command, Value, 0, GLFW_PRESS, 0); }};
+	using enum user_command;
+
+	if (conf.mainenable && false == conf.mainpercentage)
+	{
+		// old method for direct positions of the master controller
+		post(mastercontrollerset, Packet[6]);
+	}
+	else if (conf.mainenable)
+	{
+		auto const desiredpercent{Packet[6] * 0.01};
+		post(mastercontrollerset, desiredpercent > 0.01 ? 1 + (simulation::Train->Occupied()->MainCtrlPosNo - 1) * desiredpercent : Packet[6]);
+		simulation::Train->Occupied()->SetEimicAnalog(desiredpercent);
+	}
+	if (conf.scndenable)
+	{
+		post(secondcontrollerset, static_cast<int8_t>(Packet[7]));
+	}
+	if (conf.trainenable)
+	{
+		post(trainbrakeset, leverPosition(joined(Packet[8], Packet[9]), conf.mainbrakemin, conf.mainbrakemax));
+	}
+	if (conf.localenable)
+	{
+		post(independentbrakeset, leverPosition(joined(Packet[10], Packet[11]), conf.localbrakemin, conf.localbrakemax));
+	}
+	if (conf.radiochannelenable)
+	{
+		post(radiochannelset, Packet[12] & 0xF);
+	}
+	if (conf.radiovolumeenable)
+	{
+		auto const requested{(Packet[12] & 0xF0) >> 4};
+		post(radiovolumeset, requested == 0xF ? 1.0 : requested * (1.0 / 15.0));
+	}
+	if (conf.dynamicenable)
+	{
+		// 8 bits only
+		post(dynamicbrakecontrollerset, leverPosition(Packet[13], conf.dynamicbrakemin, conf.dynamicbrakemax));
+	}
+}
+
+// sends the state of the train: the lamps, the meters and the clock of the cab
+void uart_input::sendState(TTrain const &Train)
+{
+	auto const trainstate = Train.get_state();
+
+	SYSTEMTIME const time = simulation::Time.data();
+	uint16_t const tacho = Global.iPause ? 0 : static_cast<uint16_t>(trainstate.velocity * conf.tachoscale);
+	auto tank_press = (uint16_t)std::min(conf.tankuart, trainstate.reservoir_pressure * 0.1f / conf.tankmax * conf.tankuart);
+	auto pipe_press = (uint16_t)std::min(conf.pipeuart, trainstate.pipe_pressure * 0.1f / conf.pipemax * conf.pipeuart);
+	auto brake_press = (uint16_t)std::min(conf.brakeuart, trainstate.brake_pressure * 0.1f / conf.brakemax * conf.brakeuart);
+	auto pantograph_press = (uint16_t)std::min(conf.pantographuart, trainstate.pantograph_pressure * 0.1f / conf.pantographmax * conf.pantographuart );
+	auto hv_voltage = (uint16_t)std::min(conf.hvuart, trainstate.hv_voltage / conf.hvmax * conf.hvuart);
+	auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
+	auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
+	auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
+	auto odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
+	auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
+	if( trainstate.cab > 0 ) {
+		// NOTE: moving from a cab to engine room doesn't change cab indicator
+		m_trainstatecab = trainstate.cab - 1;
+	}
+
+	std::array<uint8_t, 52> buffer {
+		//preamble
+		0xEF, 0xEF, 0xEF, 0xEF,
+		//byte 0-1 (counting without preamble)
+		SPLIT_INT16(tacho),
+		//byte 2
+		(uint8_t)(
+			trainstate.epbrake_enabled << 0
+		  | trainstate.ventilator_overload << 1
+		  | trainstate.motor_overload_threshold << 2
+		  | trainstate.emergencybrake << 3
+		  | trainstate.lockpipe << 4
+		  | trainstate.dir_forward << 5
+		  | trainstate.dir_backward << 6),
+		//byte 3
+		(uint8_t)(
+			trainstate.coupled_hv_voltage_relays << 0
+		  | trainstate.doorleftallowed << 1
+		  | trainstate.doorleftopened << 2
+		  | trainstate.doorrightallowed << 3
+		  | trainstate.doorrightopened << 4
+		  | trainstate.doorstepallowed << 5
+		  | trainstate.battery << 6
+		  | trainstate.radiomessageindicator << 7),
+		//byte 4
+		(uint8_t)(
+			trainstate.train_heating << 0
+		  | trainstate.motor_resistors << 1
+		  | trainstate.wheelslip << 2
+		  | trainstate.alerter << 6
+		  | trainstate.shp << 7),
+		//byte 5
+		(uint8_t)(
+			trainstate.motor_connectors << 0
+		  | trainstate.converter_overload << 2
+		  | trainstate.ground_relay << 3
+		  | trainstate.motor_overload << 4
+		  | trainstate.line_breaker << 5
+		  | trainstate.compressor_overload << 6),
+		//byte 6
+		(uint8_t)(
+			m_trainstatecab << 2
+		  | trainstate.recorder_braking << 3
+		  | trainstate.recorder_power << 4
+		  | trainstate.radio_stop << 5
+		  | trainstate.springbrake_active << 6
+		  | trainstate.alerter_sound << 7),
+		//byte 7-8
+		SPLIT_INT16(brake_press),
+		//byte 9-10
+		SPLIT_INT16(pipe_press),
+		//byte 11-12
+		SPLIT_INT16(tank_press),
+		//byte 13-14
+		SPLIT_INT16(hv_voltage),
+		//byte 15-16
+		SPLIT_INT16(current1),
+		//byte 17-18
+		SPLIT_INT16(current2),
+		//byte 19-20
+		SPLIT_INT16(current3),
+		//byte 21-22
+		SPLIT_INT16((time.wYear - 1) * 12 + time.wMonth - 1),
+		//byte 23-24
+		SPLIT_INT16((time.wDay - 1) * 1440 + time.wHour * 60 + time.wMinute),
+		//byte 25-26
+		SPLIT_INT16(time.wSecond * 1000 + time.wMilliseconds),
+		//byte 27-30
+		SPLIT_INT16((uint16_t)odometer), SPLIT_INT16((uint16_t)(odometer >> 16)),
+		//byte 31-32
+		SPLIT_INT16(lv_voltage),
+		//byte 33
+		(uint8_t)trainstate.radio_channel,
+		//byte 34-35
+		SPLIT_INT16(pantograph_press),
+		//byte 36-47
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	};
+
+	if (conf.debug)
+	{
+		WriteLog("uart: tx: " + hexText(buffer));
+	}
+
+	if (sp_blocking_write(port, buffer.data(), buffer.size(), 0) < 0)
+	{
+		setup_port();
+		return;
+	}
+	UartStatus.packets_sent++;
+
+	data_pending = true;
 }
 
 bool uart_input::is_connected() {

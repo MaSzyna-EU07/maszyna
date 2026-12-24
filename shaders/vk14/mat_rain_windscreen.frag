@@ -198,8 +198,11 @@ const vec3  DROP_LIGHT = vec3(-0.5527, 0.6532, 0.5226);   // same light as the a
 vec3 wsSurroundings(vec3 direction, float lod)
 {
     vec3 world = mat3(inv_view) * direction;
-    vec3 sky = envmap_sample_rough(normalize(vec3(world.x, max(world.y, 0.0), world.z)), clamp(lod / 8.0, 0.0, 1.0));
-    float below = smoothstep(-0.03 - 0.05 * lod, 0.25 + 0.05 * lod, -world.y);
+    // the horizon is the local one (world_frame), the map in the world space
+    vec3 up = vec3(0.0, 1.0, 0.0) * mat3(world_frame);
+    float rise = dot(world, up);
+    vec3 sky = envmap_sample_rough(normalize(world - up * min(rise, 0.0)), clamp(lod / 8.0, 0.0, 1.0));
+    float below = smoothstep(-0.03 - 0.05 * lod, 0.25 + 0.05 * lod, -rise);
     if ((below <= 0.0) || (false == ENVMAP_ENABLED))
         return sky;
     return mix(sky, reflection_ground(), below);
@@ -630,7 +633,7 @@ void main()
     float uvPerPx = max(length(duv1), length(duv2));
     vec3  Ngl     = normalize(f_normal);
 
-    vec4 tex_color = texture(diffuse, f_coord);
+    vec4 tex_color = surface_texture(diffuse, f_coord);
     float glassA   = tex_color.a * alpha_mult;
 
     float gridSize = ceil(param[2].x);
@@ -658,7 +661,7 @@ void main()
     {
     vec3  Tgl, Bgl;
     wsGlassFrame(Ngl, duv1, duv2, Tgl, Bgl);
-    vec3  wsUp   = vec3(0.0, 1.0, 0.0) * mat3(inv_view);       // world up, view space
+    vec3  wsUp   = (vec3(0.0, 1.0, 0.0) * mat3(world_frame)) * mat3(inv_view);   // the local up (world_frame), view space
     vec3  wsAir  = rain_wind.xyz * mat3(inv_view);              // the air against the vehicle, view space, m/s
     vec3  wsGrav = -wsUp - wsN * dot(-wsUp, wsN);               // the weight along the glass
     vec3  wsRise = wsUp - wsN * dot(wsUp, wsN);
@@ -674,7 +677,7 @@ void main()
     {
         // down the glass in its UV, to the nearest quarter turn (a finer turn would break the rivulets at the seams where a curved
         // glass bends); none on a glass lying flat
-        float turn = round(atan(gravG.x, -gravG.y) / 1.5707963) * 1.5707963;
+        float turn = round(atan(gravG.x, -gravG.y) / 1.57079633) * 1.57079633;
         wsGravCos = round(cos(turn));
         wsGravSin = round(sin(turn));
     }
@@ -1079,6 +1082,8 @@ void main()
             float reflectivity = param[1].z;
             float specularity = (tex_color.r + tex_color.g + tex_color.b) * 0.5;
             legacy_gloss();
+            // the snow lying on the scenery doesn't lie on the glass
+            snow_receiver = false;
             fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, reflectivity, specularity, shadow_tone);
         }
         vec4 color = vec4(fragcolor, glassA);

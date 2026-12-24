@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
+#include <memory>
 #include <string>
 
 #include "utilities/Classes.h"
@@ -17,8 +19,6 @@ http://mozilla.org/MPL/2.0/.
 
 namespace Mtable
 {
-
-static char const *const hrsd = ".";
 
 // Ra: pozycja zerowa rozkładu chyba nie ma sensu
 // Ra: numeracja przystanków jest 1..StationCount
@@ -29,7 +29,7 @@ struct TMTableLine : TMTableEntry
     sound_source name_sound{ sound_placement::engine };
 };
 
-using TMTable = TMTableLine[MaxTTableSize + 1];
+using TMTable = std::array<TMTableLine, MaxTTableSize + 1>;
 
 class TTrainParameters
 {
@@ -52,6 +52,7 @@ class TTrainParameters
     int StationStart; // numer pierwszej stacji pokazywanej na podglądzie rozkładu
     std::string NextStationName;
     double LastStationLatency;
+    std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, if its file has one
     int Direction; /*kierunek jazdy w/g kilometrazu*/
     double CheckTrainLatency() const;
     /*todo: str hh:mm to int i z powrotem*/
@@ -59,7 +60,6 @@ class TTrainParameters
     // the relation and the name of given station for the player: utf-8, with the letters the timetable has
     std::string relation_caption() const;
     std::string station_caption( std::string const &Name ) const;
-    double WatchMTable(double DistCounter) const;
     std::string NextStop() const;
     // wpis rozkladu Offset pozycji za StationIndex (Offset>=1); poza zakresem 1..StationCount
     // zwraca techniczny wpis zerowy (TimeTable[0], StationName=="nowhere", Ah==-1)
@@ -67,7 +67,6 @@ class TTrainParameters
     sound_source next_stop_sound() const;
     sound_source last_stop_sound() const;
     bool IsStop() const;
-    bool IsLastStop() const;
     bool IsMaintenance() const;
     bool IsTimeToGo(double hh, double mm) const;
     // returns: difference between specified time and scheduled departure from current stop, in seconds
@@ -98,11 +97,9 @@ class TMTableTime
 
 {
   public:
-    int dd = 0;
     int hh = 0;
     int mm = 0;
     double mr = 0.0;
-    void UpdateMTableTime(double deltaT);
     TMTableTime(int InitH, int InitM ) :
         hh( InitH ),
         mm( InitM )
@@ -112,7 +109,3 @@ class TMTableTime
 };
 
 }
-
-#if !defined(NO_IMPLICIT_NAMESPACE_USE)
-using namespace Mtable;
-#endif

@@ -103,18 +103,19 @@ anti-aliasing with it. The velocities are drawn with it whether the motion blur 
 motion blur smears the image after the TAA, and it also blurs the turning of the camera. Thin lines across the
 pixels (rails and wires far away) are locked in the history for 8 frames on the world standing still farther
 than 20..40 m, so the frames whose offset misses them don't make them flicker; on near or fast moving pixels the
-usual check of the history against the colours around the pixel applies. Further anti-aliasing modes (FSR) are meant to be added to
-the same entry.
+usual check of the history against the colours around the pixel applies. `dlss` and `fsr` below are the upscalers of the same
+entry.
 
 | Entry | Default | Meaning |
 |---|---|---|
 | `gfx.antialiasing dlss/dlaa` | | NVIDIA DLSS of the Vulkan renderer: the scene of the main window drawn at `gfx.buffer.percent` of the window with one sample, the jitter of `taa` (more offsets the smaller the image: 8 for each pixel of the window) and anti-aliased and upscaled to the window by DLSS. `dlaa` is DLSS at the full size of the window whatever `gfx.buffer.percent` says. Needs a build with `WITH_DLSS`, a GeForce RTX and its driver; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should DLSS fail later, the scene is stretched to the window without anti-aliasing (the negative bias of the mipmaps stays until the restart) |
-| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start |
+| `gfx.antialiasing fsr/fsraa` | | AMD FSR 3.1 of the Vulkan renderer, on any gpu: the same as `dlss` (the same inputs, jitter and exposure of the tonemapping), upscaled by FSR. `gfx.buffer.percent` is kept within 0.33..1.0 (the ratios of the quality modes of FSR, 1.0 to 3.0) and taken as it is; `fsraa` is FSR's native anti-aliasing at the full size of the window. Needs a build with `WITH_FSR` (Windows only) and `amd_fidelityfx_vk.dll` next to the program; otherwise, and with OpenGL, `taa` is taken at the start (the log says why). Should FSR fail later, the scene is stretched to the window without anti-aliasing. No frame generation |
+| `gfx.buffer.percent` | `1.0` | the size of the image the scene of the main window is drawn at, as a part of the size of the window (`0.5`: half its width and half its height; a value over 4 is taken as percents). With `dlss` it's kept within what the DLSS mode nearest to it takes (about 0.33..1.0) and upscaled by it, with `fsr` within 0.33..1.0; with the other modes the image is stretched to the window. Replaces `gfx.framebuffer.width` and `gfx.framebuffer.height`, which aren't read any more. Read at the start |
 | `gfx.dlss.preset default/j/k/l/m` | `default` | the preset of the DLSS model (the DLSS SDK 310 has these; `default` lets the library pick per mode) |
 | `gfx.dlss.autoexposure yes/no` | `no` | DLSS works the exposure out itself instead of being given the exposure of the tonemapping |
 | `gfx.dlss.lodbias` | `0` | added to the bias of the mipmaps of the textures of the scene with DLSS, `log2(drawn / window) - 1` (less negative against moiré, more for sharper textures) |
 | `gfx.dlss.developer yes/no` | `no` | the development library of DLSS (`ngx_dev/` next to the program): its indicator and the debug keys of the DLSS programming guide (Ctrl+Alt+F12 debug views, Ctrl+Alt+F9 jitter configurations) |
-| `gfx.framegeneration off/x2/x3/x4` | `off` | DLSS Frame Generation of the Vulkan renderer, with `dlss` or `dlaa`: one (`x2`) to three (`x4`) frames made by DLSS between two frames drawn, shown before the frame drawn and spaced over the time of a frame. Needs a GeForce RTX of the 40 series (`x2`) or the 50 series (`x3`, `x4`; a gpu which can't is given the most it can) and `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` next to the program; otherwise the frames aren't generated (the log says why). Turns on Reflex. The presents are spaced by the render thread (`gfx.vulkan.renderthread`); without it they go at once, which works with vsync. The motion blur is shortened as many times. Read at the start |
+| `gfx.framegeneration off/x2/x3/x4` | `off` | DLSS Frame Generation of the Vulkan renderer, with `dlss` or `dlaa`: one (`x2`) to three (`x4`) frames made by DLSS between two frames drawn, shown before the frame drawn and spaced over the time of a frame. Needs a GeForce RTX of the 40 series (`x2`) or the 50 series (`x3`, `x4`; a gpu which can't is given the most it can) and `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` next to the program; otherwise the frames aren't generated (the log says why). Turns on Reflex. The presents are spaced by the render thread (`gfx.vulkan.renderthread`); without it they go at once, which works with vsync. The motion blur is shortened as many times. On macOS 26 or later, on Apple silicon, with `metalfx`, the MetalFX frame interpolator makes one frame between two instead (`x3` and `x4` are taken as `x2`; `docs/macos.md`). Read at the start |
 | `gfx.reflex off/on/boost` | `off` | NVIDIA Reflex of the Vulkan renderer (`VK_NV_low_latency2`): the driver keeps the cpu from running ahead of the gpu, the main loop waits for it before the input of a frame; `boost` keeps the clocks of the gpu up too. On by itself with `gfx.framegeneration`. Read at the start |
 
 DLSS needs the NVIDIA DLSS SDK at build time, which isn't in the repository (it keeps the binaries of every platform in
@@ -126,6 +127,14 @@ with `nvngx_dlssg.dll` / `libnvidia-ngx-dlssg.so.<version>` of the frame generat
 is given are those of `taa`, the sky (which has none drawn) gets the motion of the camera; animated parts of models other
 than wheels (gauges, levers, wipers) have no velocity of their own yet. The debug window of the Vulkan renderer shows the
 mode and the sizes, and can turn the jitter offsets the other way (to check their direction) and drop the history.
+
+FSR needs the headers of the AMD FidelityFX SDK at build time: `cmake -P tools/fetch_fsr_sdk.cmake` takes the headers of its
+api and its signed library for Vulkan (SDK 1.1.4, FSR 3.1) into `ref/FidelityFX` (ignored by git), then configure with
+`-DWITH_FSR=ON` (`-DFSR_SDK_ROOT=<dir>` for another place). The build copies `amd_fidelityfx_vk.dll` next to the program,
+where the renderer loads it from at the start (only from there); the SDK is under the MIT license, so the library may go out
+with the program. The SDK has the library for Windows only, so `WITH_FSR` does nothing on Linux. FSR picks the variants of
+its passes by what the device has (half floats, subgroups of 64 on AMD), so with `fsr` the renderer turns those features of
+the device on where it has them. The debug window shows its mode and sizes as for DLSS.
 
 The frame generation is given the frame of the main window with the user interface and without it (the "hudless", so it
 tells the user interface apart), the depth and the velocities of the scene turned the way up of the window, and the
@@ -143,8 +152,9 @@ of the whole scene drawn before its colour (it turns that depth pass on, like th
 reflections) and the shading takes it into the ambient light only: the diffuse ambient light, with the light coming back
 from more bounces off surfaces of their own albedo, and the reflection of the surroundings (specular occlusion,
 Lagarde 2014). The sun, the headlights, the lamps and the reflection of the scene the screen space reflections find
-aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, the grass, the cab drawn after rain or snow,
-the edges of objects) get no occlusion. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
+aren't darkened. Surfaces the depth pass doesn't hold (translucent ones, parallax materials such as the skins of many
+vehicles, the grass, the cab drawn after rain or snow, the edges of objects) get no occlusion, not even from what lies
+right behind them. With `gfx.postfx.ao.lighting no`, or with `ssao`, the occlusion is multiplied
 into the image before the motion blur and the tonemapping, darkening all light alike, as before.
 
 Cost: with `lighting` the occlusion itself costs the same; the depth pass of the scene costs CPU in OpenGL when nothing

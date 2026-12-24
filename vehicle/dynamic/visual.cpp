@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 #include "vehicle/Train.h"
 #include "vehicle/odometer.h"
+#include <string_view>
 #include "vehicle/pulleemode.h"
 #include "vehicle/Driver.h"
 #include <algorithm>
@@ -34,7 +35,6 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <numbers>
 #include <optional>
-#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -55,7 +55,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -184,6 +183,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btCPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -203,6 +204,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btCPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
@@ -225,6 +228,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -244,6 +249,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
@@ -397,7 +404,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             for (int i = 0; i < 4; ++i)
                 if (smWahacze[i])
                     smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                            fWahaczeAmp * cos(physics->eAngle()));
+                                            static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
 
         // cooling shutters
         // NOTE: shutters display _on state when they're closed, _off otherwise
@@ -451,8 +458,9 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
+		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
 		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_upper) 
-            && !HeadlightsAoff)
+            && !HeadlightsAoff && !(HighBeamLights && m_highbeam11.Active()))
         {
             if( DimHeadlights ) {
                 m_headlamp11.TurnxOnWithOnAsFallback();
@@ -484,8 +492,9 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             }
             btnOn = true;
         }
+		// the upper headlamp stays lit with the high beams on, unless the vehicle has an upper high beam to take its place
 		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_upper) 
-            && !HeadlightsBoff)
+            && !HeadlightsBoff && !(HighBeamLights && m_highbeam21.Active()))
         {
             if( DimHeadlights ) {
                 m_headlamp21.TurnxOnWithOnAsFallback();
@@ -548,31 +557,26 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             btnOn = true;
         }
 
-        // logika dlugich
-		if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_left) 
-            && !HeadlightsAoff && HighBeamLights)
-			m_highbeam13.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam13.TurnOff();
-
-        if (TestFlag(physics->LitLights()[VehicleEnd::front], light::headlight_right) 
-            && !HeadlightsAoff && HighBeamLights)
-			m_highbeam12.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam12.TurnOff();
-
-        // i to samo od dupy strony
-		if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_left) 
-            && !HeadlightsBoff && HighBeamLights)
-			m_highbeam23.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam23.TurnOff();
-
-        if (TestFlag(physics->LitLights()[VehicleEnd::rear], light::headlight_right) 
-            && !HeadlightsBoff && HighBeamLights)
-			m_highbeam22.TurnxOnWithOnAsFallback();
-		else
-			m_highbeam22.TurnOff();
+        // logika dlugich: a high beam takes the place of the headlamp of its side, lit by the same light
+        auto const sethighbeam { [this]( AirCoupler &Lamp, VehicleEnd const End, light const Headlight ) {
+            auto const isoff { End == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff };
+            if( HighBeamLights && !isoff && TestFlag( physics->LitLights()[ End ], Headlight ) ) {
+                Lamp.TurnOnDimmed( DimHeadlights );
+                btnOn = true;
+            }
+            else {
+                Lamp.TurnOff();
+            } } };
+        sethighbeam( m_highbeam11, VehicleEnd::front, light::headlight_upper );
+        sethighbeam( m_highbeam12, VehicleEnd::front, light::headlight_right );
+        sethighbeam( m_highbeam13, VehicleEnd::front, light::headlight_left );
+        sethighbeam( m_highbeam21, VehicleEnd::rear, light::headlight_upper );
+        sethighbeam( m_highbeam22, VehicleEnd::rear, light::headlight_right );
+        sethighbeam( m_highbeam23, VehicleEnd::rear, light::headlight_left );
+    }
+    // the parts the editor holds, over what the vehicle has set
+    if( apply_held_parts() ) {
+        btnOn = true;
     }
     // interior light levels
     auto sectionlightcolor { glm::vec4( 1.f ) };
@@ -615,13 +619,17 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
     // driver cabs visibility
     for( int cabidx = 0; cabidx < LowPolyIntCabs.size(); ++cabidx ) {
         if( LowPolyIntCabs[ cabidx ] == nullptr ) { continue; }
-        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr ? true : // there's no hi-fi cab
-            bDisplayCab == false ? true : // we're in external view
-            simulation::Train == nullptr ? true : // not a player-driven vehicle, implies external view
-            simulation::Train->Dynamic() != this ? true : // not a player-driven vehicle, implies external view
-            JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
-            simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
+        LowPolyIntCabs[ cabidx ]->iVisible = mdKabina == nullptr // there's no hi-fi cab
+         || bDisplayCab == false // we're in external view
+         || simulation::Train == nullptr // not a player-driven vehicle, implies external view
+         || simulation::Train->Dynamic() != this // not a player-driven vehicle, implies external view
+         // internal view: all cabs sharing the model are hidden, otherwise hide occupied cab and show others
+         || ( false == JointCabs && simulation::Train->iCabn != cabidx );
     }
+    // a load lying on more than one wagon, bent along the row
+    updateContinuousLoad();
+    // the parts the editor shows moving, over what the vehicle has set
+    editorPoses.Apply();
 }
 
 void
@@ -665,7 +673,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
         if( HuntingShake.fadein_begin > 0.f
          && true == physics->TruckHunting() ) {
             // hunting oscillation
-            HuntingAngle = clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 );
+            HuntingAngle = static_cast<float>( clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 ) );
             auto const huntingamount =
                 std::lerp(
                     0.0, 1.0,
@@ -777,4 +785,153 @@ TDynamicObject::shake_between( double const Fraction ) const {
     return {
         between( ShakeStateBefore.velocity, ShakeState.velocity, part ),
         between( ShakeStateBefore.offset, ShakeState.offset, part ) };
+}
+
+std::array<TDynamicObject::held_part_entry, TDynamicObject::held_part_total> const &TDynamicObject::held_part_table() {
+    static std::array<held_part_entry, held_part_total> const table { {
+        { "coupler1", &TDynamicObject::btCoupler1 },
+        { "coupler2", &TDynamicObject::btCoupler2 },
+        { "cpneumatic1", &TDynamicObject::btCPneumatic1 },
+        { "cpneumatic1r", &TDynamicObject::btCPneumatic1r },
+        { "cpneumatic2", &TDynamicObject::btCPneumatic2 },
+        { "cpneumatic2r", &TDynamicObject::btCPneumatic2r },
+        { "pneumatic1", &TDynamicObject::btPneumatic1 },
+        { "pneumatic1r", &TDynamicObject::btPneumatic1r },
+        { "pneumatic2", &TDynamicObject::btPneumatic2 },
+        { "pneumatic2r", &TDynamicObject::btPneumatic2r },
+        { "headlamp11", &TDynamicObject::m_headlamp11 },
+        { "headlamp12", &TDynamicObject::m_headlamp12 },
+        { "headlamp13", &TDynamicObject::m_headlamp13 },
+        { "highbeam11", &TDynamicObject::m_highbeam11 },
+        { "highbeam12", &TDynamicObject::m_highbeam12 },
+        { "highbeam13", &TDynamicObject::m_highbeam13 },
+        { "headsignal12", &TDynamicObject::m_headsignal12 },
+        { "headsignal13", &TDynamicObject::m_headsignal13 },
+        { "headlamp21", &TDynamicObject::m_headlamp21 },
+        { "headlamp22", &TDynamicObject::m_headlamp22 },
+        { "headlamp23", &TDynamicObject::m_headlamp23 },
+        { "highbeam21", &TDynamicObject::m_highbeam21 },
+        { "highbeam22", &TDynamicObject::m_highbeam22 },
+        { "highbeam23", &TDynamicObject::m_highbeam23 },
+        { "headsignal22", &TDynamicObject::m_headsignal22 },
+        { "headsignal23", &TDynamicObject::m_headsignal23 } } };
+    return table;
+}
+
+char const *TDynamicObject::held_part_name( std::size_t const Part ) {
+    return held_part_table()[ Part ].name;
+}
+
+bool TDynamicObject::held_part_present( std::size_t const Part ) const {
+    return ( this->*( held_part_table()[ Part ].part ) ).Active();
+}
+
+void TDynamicObject::LampParts( std::vector<TSubModel const *> &Parts ) const {
+    for( auto const &entry : held_part_table() ) {
+        if( std::string_view const name { entry.name }; name.starts_with( "head" ) || name.starts_with( "high" ) ) {
+            if( auto const *part { ( this->*( entry.part ) ).PartOn() }; part != nullptr ) {
+                Parts.emplace_back( part );
+            }
+        }
+    }
+    for( auto const *signal : { &m_endsignal12, &m_endsignal13, &m_endsignal22, &m_endsignal23, &m_endsignals1, &m_endsignals2 } ) {
+        if( signal->ModelOn() != nullptr ) {
+            Parts.emplace_back( signal->ModelOn() );
+        }
+    }
+}
+
+std::size_t TDynamicObject::part_of( TSubModel const *Submodel ) const {
+    auto const &table { held_part_table() };
+    for( auto const *submodel { Submodel }; submodel != nullptr; submodel = submodel->Parent ) {
+        auto const found { std::ranges::find_if( table, [ this, submodel ]( held_part_entry const &Entry ) { return ( this->*( Entry.part ) ).is_part( submodel ); } ) };
+        if( found != table.end() ) {
+            return static_cast<std::size_t>( std::distance( table.begin(), found ) );
+        }
+    }
+    return held_part_total;
+}
+
+bool TDynamicObject::apply_held_parts() {
+    using enum part_hold;
+    auto held { false };
+    auto const &table { held_part_table() };
+    for( std::size_t idx = 0; idx < table.size(); ++idx ) {
+        auto &part { this->*( table[ idx ].part ) };
+        switch( m_heldparts[ idx ] ) {
+            case off: { part.TurnOff(); break; }
+            case on: { part.TurnOn(); break; }
+            case xon: { part.TurnxOn(); break; }
+            default: { continue; }
+        }
+        held = true;
+    }
+    return held;
+}
+
+int TDynamicObject::pantograph_count() const {
+    return std::min( iAnimType[ ANIM_PANTS ], static_cast<int>( m_heldpantographs.size() ) );
+}
+
+void TDynamicObject::hold_pantograph( int const Pantograph, pantograph_hold const Hold ) {
+    if( ( Pantograph < 0 ) || ( Pantograph >= pantograph_count() ) ) {
+        return;
+    }
+    m_heldpantographs[ Pantograph ] = Hold;
+}
+
+void TDynamicObject::step_held_pantographs( double const Timedelta ) {
+    if( pants == nullptr ) {
+        return;
+    }
+    for( int idx = 0; idx < pantograph_count(); ++idx ) {
+        if( ( m_heldpantographs[ idx ] != pantograph_hold::none ) && ( pants[ idx ].fParamPants != nullptr ) ) {
+            move_pantograph( *pants[ idx ].fParamPants, m_heldpantographs[ idx ] == pantograph_hold::up, Timedelta );
+        }
+    }
+}
+
+int TDynamicObject::pantograph_of( TSubModel const *Submodel ) const {
+    if( pants == nullptr ) {
+        return -1;
+    }
+    for( auto const *submodel { Submodel }; submodel != nullptr; submodel = submodel->Parent ) {
+        for( int idx = 0; idx < pantograph_count(); ++idx ) {
+            auto const *arms { pants[ idx ].smElement };
+            if( ( arms != nullptr ) && std::ranges::find( arms, arms + 5, submodel ) != arms + 5 ) {
+                return idx;
+            }
+        }
+    }
+    return -1;
+}
+
+void TDynamicObject::move_pantograph( TAnimPant &Pantograph, bool const Up, double const Timedelta ) {
+    // the upper arm follows the lower one, and the height follows both, as the pantograph moves in Update()
+    auto const upper = [ &Pantograph ]( double const Lower ) {
+        return std::acos( std::clamp( ( Pantograph.fLenL1 * std::cos( Lower ) + Pantograph.fHoriz ) / Pantograph.fLenU1, -1.0, 1.0 ) ); };
+    auto const height = [ &Pantograph, &upper ]( double const Lower ) {
+        return Pantograph.fLenL1 * std::sin( Lower ) + Pantograph.fLenU1 * std::sin( upper( Lower ) ) + Pantograph.fHeight; };
+    // the angle of the lower arm it goes to: down at rest, up at the wire it has, or without one 1.6 m over its rest, and no
+    // further than the arms reach
+    auto target { Pantograph.fAngleL0 };
+    if( Up ) {
+        auto const top { Pantograph.hvPowerWire != nullptr ? Pantograph.PantTraction : height( target ) + 1.6 };
+        constexpr double step { 0.002 };
+        while( ( height( target ) < top ) && ( target + step + upper( target + step ) < std::numbers::pi ) ) {
+            target += step;
+        }
+    }
+    // a few seconds from the rest to the wire, a little slower down, as the air moves it
+    auto const pace { ( Up ? 0.3 : 0.2 ) * std::max( 0.0, Timedelta ) };
+    auto lower { Pantograph.fAngleL };
+    lower = lower < target ? std::min( lower + pace, target ) : std::max( lower - pace, target );
+    Pantograph.fAngleL = lower;
+    Pantograph.fAngleU = upper( lower );
+    Pantograph.PantWys = height( lower );
+}
+
+void TDynamicObject::release_holds() {
+    m_heldparts.fill( part_hold::none );
+    m_heldpantographs.fill( pantograph_hold::none );
 }

@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/functionref.h"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -86,7 +88,11 @@ class editor_minimap
 	void clear();
 	tile *ready(key const &Key);
 	void upload();
-	void draw_tile(ImDrawList &Drawlist, key const &Where, std::function<ImVec2(double, double)> const &Screen, std::vector<key> &Wanted);
+	std::deque<result> take_finished();
+	void give_texture(tile &Entry);
+	void show_finished(result const &Item);
+	void let_go_unseen();
+	void draw_tile(ImDrawList &Drawlist, key const &Where, function_ref<ImVec2(double, double)> Screen, std::vector<key> &Wanted);
 	void ask(std::vector<key> &Wanted, double const Centre_x, double const Centre_y);
 
 	bool m_on{false};
@@ -104,5 +110,5 @@ class editor_minimap
 	std::deque<result> m_done;
 	std::atomic<std::uint32_t> m_generation{1};
 	std::atomic<bool> m_stop{false};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 };

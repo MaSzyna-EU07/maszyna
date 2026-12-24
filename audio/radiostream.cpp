@@ -184,7 +184,7 @@ std::string parse_playlist(std::string const &Playlist)
 			auto const separator{line.find('=')};
 			if (separator != std::string::npos)
 			{
-				line = trim(line.substr(separator + 1));
+				line = trim(std::string_view(line).substr(separator + 1));
 			}
 		}
 		if (starts_with_nocase(line, "http://") || starts_with_nocase(line, "https://")) // NOSONAR: internet radio streams come over plain http, which is all the player reads
@@ -232,7 +232,7 @@ bool parse_response(std::string const &Header, http_response &Response)
 		{
 			continue;
 		}
-		Response.headers[lowercase(trim(line.substr(0, separator)))] = trim(line.substr(separator + 1));
+		Response.headers[lowercase(trim(std::string_view(line).substr(0, separator)))] = trim(std::string_view(line).substr(separator + 1));
 	}
 	return true;
 }
@@ -803,7 +803,7 @@ void radio_stream::open(std::string const &Url)
 		m_state = state::connecting;
 	}
 	m_worker.finished = std::make_shared<std::atomic<bool>>(false);
-	m_worker.thread = std::jthread{[this](std::stop_token Stoptoken, std::string Address, std::uint32_t const Workergeneration, std::shared_ptr<std::atomic<bool>> Finished) { run(std::move(Stoptoken), std::move(Address), Workergeneration, std::move(Finished)); },
+	m_worker.thread = std::jthread{[this](std::stop_token Stoptoken, std::string const &Address, std::uint32_t const Workergeneration, std::shared_ptr<std::atomic<bool>> Finished) { run(std::move(Stoptoken), Address, Workergeneration, std::move(Finished)); },
 	                               Url, generation, m_worker.finished};
 }
 

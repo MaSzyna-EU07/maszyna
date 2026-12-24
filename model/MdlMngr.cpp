@@ -20,13 +20,17 @@ http://mozilla.org/MPL/2.0/.
 #include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include <format>
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
+#include "application/modelview.h"
 
 // wczytanie modelu do kontenerka
 TModel3d *
-TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic) { 
+TMdlContainer::LoadModel(std::string const &Name, bool const Dynamic, bool const Streamable) { 
 
     Model = std::make_shared<TModel3d>();
+    Model->m_streamable = Streamable;
     if( true == Model->LoadFromFile( Name, Dynamic ) ) {
         m_name = Name;
         return Model.get();
@@ -66,10 +70,11 @@ TModelsManager::memory() {
 
 // wczytanie modelu do tablicy
 TModel3d *
-TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic) {
-    
+TModelsManager::LoadModel(std::string const &Name, std::string const &virtualName, bool dynamic, bool const Streamable) {
+    // the model a crash in the loading happened on, for the crash report
+    crashdump::ActivityScope const loading{crashdump::Activity::model, Name};
     m_models.emplace_back();
-    auto model = m_models.back().LoadModel( Name, dynamic );
+    auto model = m_models.back().LoadModel( Name, dynamic, Streamable );
     if( model != nullptr ) {
 		m_modelsmap.try_emplace( virtualName, m_models.size() - 1 );
     }
@@ -81,7 +86,7 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
 }
 
 TModel3d *
-TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid )
+TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const Logerrors, int uid, bool const Streamable )
 { // model może być we wpisie "node...model" albo "node...dynamic", a także być dodatkowym w dynamic
     // (kabina, wnętrze, ładunek)
     // dla "node...dynamic" mamy podaną ścieżkę w "\dynamic\" i musi być co najmniej 1 poziom, zwkle
@@ -109,8 +114,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
      && contains(Name, '/') ) {
         // pobieranie tekstur z katalogu, w którym jest model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
-        Global.asCurrentTexturePath += Name;
-        Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        if( model_view::Opened( Name ) ) {
+            // the model opened from Explorer (eu07 -model), named whole: the textures of its own data first
+            Global.asCurrentTexturePath = model_view::TextureFolder( Global.model_view );
+        }
+        else {
+            Global.asCurrentTexturePath += Name;
+            Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        }
     }
     erase_extension( filename );
     filename = ToLower( filename );
@@ -124,20 +135,24 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
 	std::string postfix;
 	if (uid != 0)
-		postfix = "^^" + std::to_string(uid);
+		postfix = std::format("^^{}", uid);
 
 	// see if we have it in the databank
 	auto [banklookupfound, banklookupmodel]{ find_in_databank( filename + postfix ) };
     TModel3d *model { banklookupmodel };
     if( true == banklookupfound ) {
         Global.asCurrentTexturePath = buftp;
+        // a model streamed for the scenery, wanted now by something which reads its vertices (a vehicle): its geometry kept for good
+        if( ( model != nullptr ) && ( false == Streamable ) ) {
+            model->pin_geometry();
+        }
         return model;
     }
 
     // first load attempt, check if it's on disk
 
     if( std::string disklookup { find_on_disk( filename ) }; false == disklookup.empty() ) {
-		model = LoadModel( disklookup, disklookup + postfix, Dynamic ); // model nie znaleziony, to wczytać
+		model = LoadModel( disklookup, disklookup + postfix, Dynamic, Streamable ); // model nie znaleziony, to wczytać
         if( tree && ( model != nullptr ) ) {
             // the wind takes the crown beyond the bounds of the model: its instances are culled with as much to spare
             model->sway_reach( treegenx::sway_reach( *model ) );
@@ -178,13 +193,34 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    // the model opened from Explorer (eu07 -model): the very file opened
+    if( auto const opened { model_view::OpenedAs( Name ) }; false == opened.empty() ) {
+        return FileCased( Name + opened ).empty() ? std::string{} : Name;
+    }
+    return find_on_disk( Name, Global.modelformat_eu07m );
+}
+
+std::string
+TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
+
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
+    if( Ng3d ) {
+        // a model may come as an .ng3d alone
+        extensions.emplace_back( ".ng3d" );
+    }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for. a name with a leading
+    // separator is found among the models only
+    auto const named { data_path_safe( Name ) };
+    auto const inmodels { DataPathAllowed( paths::models + Name ) };
+    if( ( false == named ) && ( false == inmodels ) ) {
+        return {};
+    }
     for( auto const &extension : extensions ) {
 
-        if( false == FileCased( Name + extension ).empty() ) {
+        if( named && ( false == FileCased( Name + extension ).empty() ) ) {
             return Name;
         }
-        if( false == FileCased( paths::models + Name + extension ).empty() ) {
+        if( inmodels && ( false == FileCased( paths::models + Name + extension ).empty() ) ) {
             return paths::models + Name;
         }
     }

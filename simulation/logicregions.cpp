@@ -16,7 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadPoint.h"
 #include "world/Track.h"
+#include "world/worldimport.h"
 #include "world/worldlogiccache.h"
 #include "world/worldtiles.h"
 
@@ -34,13 +36,22 @@ namespace simulation {
 namespace {
 
 std::uint64_t region_of( glm::dvec3 const &Point ) {
-    return world_logic_cache::statement_region( Point.x, Point.z );
+    return LogicRegionOf( Point );
 }
 
 struct region_counts {
     std::size_t tracks { 0 };
     std::size_t memorycells { 0 };
 };
+
+// a neighbour of a tile with the corners: the neighbours of the neighbour along the other axis
+void insert_with_corners( std::unordered_set<std::uint64_t> &Regions, world_geometry::tile_id const &Side ) {
+
+    Regions.insert( Side.raw() );
+    for( auto const corner : Side.edge_neighbours() ) {
+        if( corner.valid() ) { Regions.insert( corner.raw() ); }
+    }
+}
 
 // the regions around the vehicles, as a set
 std::unordered_set<std::uint64_t> regions_around_vehicles_set() {
@@ -53,11 +64,7 @@ std::unordered_set<std::uint64_t> regions_around_vehicles_set() {
         result.insert( tile.raw() );
         for( auto const side : tile.edge_neighbours() ) {
             if( false == side.valid() ) { continue; }
-            result.insert( side.raw() );
-            // the corners: the neighbours of the neighbours along the other axis
-            for( auto const corner : side.edge_neighbours() ) {
-                if( corner.valid() ) { result.insert( corner.raw() ); }
-            }
+            insert_with_corners( result, side );
         }
     }
     return result;
@@ -74,9 +81,9 @@ struct event_reach {
 event_reach reach_of_events() {
 
     event_reach result;
-    for( auto const *event : Events.sequence() ) {
+    for( auto const *queuedEvent : Events.sequence() ) {
         std::set<std::uint64_t> regions;
-        for( auto const *target : event->target_nodes() ) {
+        for( auto const *target : queuedEvent->target_nodes() ) {
             if( target != nullptr ) { regions.insert( region_of( target->location() ) ); }
         }
         if( regions.empty() ) { ++result.none; }
@@ -91,7 +98,14 @@ event_reach reach_of_events() {
 
 bool keeps_regions( TDynamicObject const &Vehicle ) {
 
+    // a vehicle gone keeps its driver, and the speed it left with: it isn't updated anymore
+    if( left_for_good( Vehicle ) ) { return false; }
     return Vehicle.Mechanik != nullptr || ( Vehicle.physics != nullptr && std::abs( Vehicle.physics->Vel ) > 0.01 );
+}
+
+bool left_for_good( TDynamicObject const &Vehicle ) {
+
+    return false == Vehicle.bEnabled && Vehicle.MyTrack == nullptr && false == Roadpoints.pools( Vehicle );
 }
 
 std::vector<std::uint64_t> regions_around_vehicles() {
@@ -137,6 +151,15 @@ std::string logic_regions_report() {
         "region {}, one {}, more {} (at most {}); around the vehicles {} regions with {} of {} tracks ({:.1f}%)\n",
         regions.size(), largest, crossing.size(), events.none, events.one, events.more, events.most, around.size(), tracksaround, tracks,
         ( tracks > 0 ? 100.0 * static_cast<double>( tracksaround ) / static_cast<double>( tracks ) : 0.0 ) );
+}
+
+std::uint64_t LogicRegionOf( glm::dvec3 const &Point ) {
+
+    if( auto const *placement { world_geometry::session_scenery_placement() }; placement != nullptr ) {
+        auto const local { placement->locate( Point ) };
+        return world_logic_cache::statement_region( local.x, local.z );
+    }
+    return world_logic_cache::statement_region( Point.x, Point.z );
 }
 
 } // simulation

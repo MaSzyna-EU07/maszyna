@@ -18,7 +18,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 
 double d2A( double const d )
 {
-    return d * d * 0.7854 / 1000.0;
+    return d * d * std::numbers::pi / 4000.0;
 }
 
 // ------ RURA ------
@@ -465,10 +465,7 @@ double TNESt3::BVs(double const BCP) const // napelniacz pomocniczego
 
 void TNESt3::PLC(double const mass)
 {
-    LoadC = 1.0 +
-        ( mass < LoadM ?
-            (TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1.0 :
-            0.0 );
+    LoadC = BrakeLoadCoefficient( mass, TareM, LoadM, TareBP, MaxBP );
 }
 
 void TNESt3::ForceEmptiness()

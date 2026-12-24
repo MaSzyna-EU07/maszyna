@@ -108,18 +108,20 @@ bool renderAuthority(EtcsBaliseContent &Content, bool const BoundToSignal)
 
 int levelIndex(physics::EtcsLevel const Level)
 {
+	using enum physics::EtcsLevel;
 	switch (Level)
 	{
-	case physics::EtcsLevel::level0: return 0;
-	case physics::EtcsLevel::level2: return 2;
-	case physics::EtcsLevel::ntc: return 3;
+	case level0: return 0;
+	case level2: return 2;
+	case ntc: return 3;
 	default: return 1;
 	}
 }
 
 physics::EtcsLevel levelOfIndex(int const Index)
 {
-	std::array const levels{physics::EtcsLevel::level0, physics::EtcsLevel::level1, physics::EtcsLevel::level2, physics::EtcsLevel::ntc};
+	using enum physics::EtcsLevel;
+	std::array const levels{level0, level1, level2, ntc};
 	return levels[std::clamp(Index, 0, 3)];
 }
 
@@ -127,8 +129,47 @@ physics::EtcsLevel levelOfIndex(int const Index)
 // for it, to be unticked where another group gives the authority
 void authorityForLevel1(EtcsBaliseContent &Content, bool const Variant)
 {
-	if (false == Variant && Content.levelOrder.has_value() && Content.levelOrder->level == physics::EtcsLevel::level1)
+	if (false == Variant && Content.levelOrder.has_value() && Content.levelOrder->Orders(physics::EtcsLevel::level1))
 		Content.authority = true;
+}
+
+// the levels of lower priority of the order: a train not fitted for the level takes the first of them it is fitted for
+bool renderLowerLevels(EtcsBaliseLevelOrder &Order, std::array<char const *, 4> const &Levels)
+{
+	auto changed{false};
+	for (std::size_t i = 0; i < Order.alternatives.size(); ++i)
+	{
+		ImGui::PushID(static_cast<int>(i));
+		if (auto level{levelIndex(Order.alternatives[i])}; comboField(STR_C("Else level"), level, Levels, 160.0f))
+		{
+			Order.alternatives[i] = levelOfIndex(level);
+			changed = true;
+		}
+		item_tooltip("A train not fitted for the levels above takes this one");
+		ImGui::SameLine();
+		auto const removed{ImGui::SmallButton("x")};
+		ImGui::PopID();
+		if (removed)
+		{
+			Order.alternatives.erase(Order.alternatives.begin() + static_cast<std::ptrdiff_t>(i));
+			return true;
+		}
+	}
+	if (Order.alternatives.size() < 3 && ImGui::SmallButton(STR_C("+ Level of lower priority")))
+	{
+		Order.alternatives.push_back(physics::EtcsLevel::level0);
+		changed = true;
+	}
+	item_tooltip("The order lists the levels in their priority (packet 41): a train takes the first one it is fitted for, as level 2, else level 1, else SHP. A train fitted for none of them leaves the order");
+	// a level twice: the later one is never taken
+	std::vector seen{Order.level};
+	std::erase_if(Order.alternatives, [&seen](physics::EtcsLevel const Level) {
+		if (std::ranges::find(seen, Level) != seen.end())
+			return true;
+		seen.push_back(Level);
+		return false;
+	});
+	return changed;
 }
 
 bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick, bool const Variant)
@@ -151,24 +192,27 @@ bool renderLevelOrder(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pick,
 		return changed;
 	auto &order{*Content.levelOrder};
 	std::array const levels{STR_C("Level 0"), STR_C("Level 1"), STR_C("Level 2"), STR_C("SHP (national system)")};
-	auto level{levelIndex(order.level)};
-	if (comboField(STR_C("Level##transition"), level, levels, 160.0f))
+	if (auto level{levelIndex(order.level)}; comboField(STR_C("Level##transition"), level, levels, 160.0f))
 	{
 		order.level = levelOfIndex(level);
+		authorityForLevel1(Content, Variant);
+		changed = true;
+	}
+	if (renderLowerLevels(order, levels))
+	{
 		authorityForLevel1(Content, Variant);
 		changed = true;
 	}
 	changed = numberField(STR_C("m to the border"), order.distance, 0.0, 5000.0, "%.0f") || changed;
 	pickButton("border", Pick, {EtcsPick::List::levelBorder, 0, false});
 	// the window of the acknowledgement: the whole distance stands for "as the order comes"
-	auto window{order.acknowledge < 0.0 ? order.distance : order.acknowledge};
-	if (numberField(STR_C("m acknowledged before the border"), window, 0.0, 5000.0, "%.0f"))
+	if (auto window{order.acknowledge < 0.0 ? order.distance : order.acknowledge}; numberField(STR_C("m acknowledged before the border"), window, 0.0, 5000.0, "%.0f"))
 	{
 		order.acknowledge = window >= order.distance ? -1.0 : window;
 		changed = true;
 	}
 	item_tooltip("A transition to SHP or to level 0 is acknowledged by the driver, one to level 1 or 2 is not (SUBSET-026 5.10.4.1):the DMI shows the announcement as the order comes and asks for the acknowledgement once the train is so far before the border (L_ACKLEVELTR). The whole distance asks for it at once. Not acknowledged 5 s past the border, the service brake applies");
-	if (order.level != physics::EtcsLevel::level2)
+	if (false == order.Orders(physics::EtcsLevel::level2))
 		return changed;
 	ImGui::SetNextItemWidth(kNumberWidth);
 	ImGui::InputInt(STR_C("Radio block centre"), &order.rbc, 0, 0);
@@ -275,8 +319,7 @@ bool renderRevoked(EtcsBaliseContent &Content)
 	for (int i = 0; i < static_cast<int>(Content.revokedRestrictions.size()); ++i)
 	{
 		ImGui::PushID(1000 + i);
-		auto id{static_cast<double>(Content.revokedRestrictions[i])};
-		if (numberField(STR_C("number revoked##tsr"), id, 1.0, 254.0, "%.0f"))
+		if (auto id{static_cast<double>(Content.revokedRestrictions[i])}; numberField(STR_C("number revoked##tsr"), id, 1.0, 254.0, "%.0f"))
 		{
 			Content.revokedRestrictions[i] = static_cast<int>(id);
 			changed = true;
@@ -319,8 +362,7 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 		pickButton("start", Pick, {EtcsPick::List::restriction, i, false});
 		changed = numberField(STR_C("m long##tsr"), restriction.length, 1.0, 20000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::restriction, i, true});
-		auto id{static_cast<double>(restriction.id)};
-		if (numberField(STR_C("number##tsr"), id, 0.0, 254.0, "%.0f"))
+		if (auto id{static_cast<double>(restriction.id)}; numberField(STR_C("number##tsr"), id, 0.0, 254.0, "%.0f"))
 		{
 			restriction.id = static_cast<int>(id);
 			changed = true;
@@ -344,7 +386,8 @@ bool renderRestrictions(EtcsBaliseContent &Content, std::optional<EtcsPick> &Pic
 bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<EtcsPick> &Pick, int const Index)
 {
 	std::array const modes{STR_C("On sight (OS)"), STR_C("Shunting (SH)"), STR_C("Limited supervision (LS)")};
-	std::array const kinds{physics::EtcsMode::onSight, physics::EtcsMode::shunting, physics::EtcsMode::limitedSupervision};
+	using enum physics::EtcsMode;
+	std::array const kinds{onSight, shunting, limitedSupervision};
 	auto mode{static_cast<int>(std::ranges::find(kinds, Area.mode) - kinds.begin()) % static_cast<int>(kinds.size())};
 	auto changed{false};
 	if (comboField("##mode", mode, modes, 200.0f))
@@ -353,12 +396,12 @@ bool renderModeArea(physics::EtcsModeArea &Area, bool &Erase, std::optional<Etcs
 		changed = true;
 	}
 	ImGui::SameLine();
-	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, Area.mode == physics::EtcsMode::limitedSupervision ? 160.0 : 60.0, "%.0f") || changed;
+	changed = numberField(STR_C("km/h##mode"), Area.speed, 5.0, Area.mode == limitedSupervision ? 160.0 : 60.0, "%.0f") || changed;
 	ImGui::SameLine();
 	Erase = ImGui::SmallButton("x");
 	changed = numberField(STR_C("m from the group##mode"), Area.start, 0.0, 10000.0, "%.0f") || changed;
 	pickButton("start", Pick, {EtcsPick::List::modeArea, Index, false});
-	if (Area.mode != physics::EtcsMode::shunting)
+	if (Area.mode != shunting)
 	{
 		changed = numberField(STR_C("m long##mode"), Area.length, 1.0, 100000.0, "%.0f") || changed;
 		pickButton("end", Pick, {EtcsPick::List::modeArea, Index, true});
@@ -586,30 +629,31 @@ void pickStretch(double &Start, double &Length, bool const End, double const Dis
 
 void ApplyEtcsPick(EtcsBaliseContent &Content, EtcsPick const &Pick, double const Distance)
 {
+	using enum EtcsPick::List;
 	auto const index{static_cast<std::size_t>(std::max(Pick.index, 0))};
 	switch (Pick.list)
 	{
-	case EtcsPick::List::condition:
+	case condition:
 		if (index < Content.conditions.size())
 			pickStretch(Content.conditions[index].start, Content.conditions[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::restriction:
+	case restriction:
 		if (index < Content.restrictions.size())
 			pickStretch(Content.restrictions[index].start, Content.restrictions[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::modeArea:
+	case modeArea:
 		if (index < Content.modeAreas.size())
 			pickStretch(Content.modeAreas[index].start, Content.modeAreas[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::crossing:
+	case crossing:
 		if (index < Content.levelCrossings.size())
 			pickStretch(Content.levelCrossings[index].start, Content.levelCrossings[index].length, Pick.end, Distance);
 		break;
-	case EtcsPick::List::levelBorder:
+	case levelBorder:
 		if (Content.levelOrder.has_value())
 			Content.levelOrder->distance = Distance;
 		break;
-	case EtcsPick::List::crossingDisc:
+	case crossingDisc:
 		if (Content.crossingDisc)
 			pickStretch(Content.crossingStart, Content.crossingLength, Pick.end && Content.crossingStart >= 0.0, Distance);
 		break;
@@ -644,7 +688,10 @@ std::string EtcsBaliseSummary(TrackPointDefinition const &Point)
 	if (content.levelOrder.has_value())
 	{
 		std::array const levels{"L0", "L1", "L2", "SHP"};
-		parts.push_back(format(STR_C("%s at %.0f m"), levels[levelIndex(content.levelOrder->level)], content.levelOrder->distance));
+		std::string ordered{levels[levelIndex(content.levelOrder->level)]};
+		for (auto const level : content.levelOrder->alternatives)
+			ordered += std::string{"/"} + levels[levelIndex(level)];
+		parts.push_back(format(STR_C("%s at %.0f m"), ordered.c_str(), content.levelOrder->distance));
 	}
 	if (false == content.conditions.empty())
 		parts.push_back(format(STR_C("conditions: %zu"), content.conditions.size()));

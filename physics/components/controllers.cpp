@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -29,6 +28,50 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 #include "physics/components/drive.h"
 
+namespace
+{
+
+// the shunt controller at Position moved up by Speed: a notch, or from 2 on all the way to the Last position
+int shuntRaised(int const Position, int const Last, int const Speed)
+{
+	if (Speed == 1)
+		return Position + 1;
+	if (Speed > 1)
+		return Last; // takie chamskie, potem poprawie
+	return Position;
+}
+
+// the shunt controller at Position moved down by Speed: a notch, or from 2 on all the way to zero
+int shuntLowered(int const Position, int const Speed)
+{
+	if (Speed == 1)
+		return Position - 1;
+	if (Speed > 1)
+		return 0; // takie chamskie, potem poprawie
+	return Position;
+}
+
+// the speed control waits (Standby) with the master controller at Position below the last but two of Last, and works
+// again past the last but one
+bool speedCtrlStandby(bool const Standby, int const Position, int const Last)
+{
+	if (Position < Last - 2)
+		return true;
+	if (Position > Last - 1)
+		return false;
+	return Standby;
+}
+
+// the power the speed control without its regulator asks for: from the error of the speed, of twice the speed set from
+// 250 km/h of Vmax on
+double plainSpeedCtrlValue(double const Vmax, double const Wanted, double const Velocity)
+{
+	if (Vmax < 250)
+		return std::clamp(0.5 * (Wanted - Velocity), -1.0, 1.0);
+	return std::clamp(0.5 * (Wanted * 2 - Velocity), -1.0, 1.0);
+}
+
+} // namespace
 
 // *************************************************************************************************
 // queuedEU
@@ -160,44 +203,36 @@ bool physics::Vehicle::IncMainCtrlSeriesMotor(int const CtrlSpeed)
 // *****************************************************************************
 bool physics::Vehicle::DecMainCtrl(int CtrlSpeed)
 {
-	bool OK = false;
-	// basic fail conditions:
-	if (MainCtrlPosNo <= 0 || CabActive == 0)
-	{
-		// nie ma sterowania
-		OK = false;
-	}
-	else if (CtrlSpeed == 0)
+	// basic fail conditions: nie ma sterowania, or no move asked for
+	if (MainCtrlPosNo <= 0 || CabActive == 0 || CtrlSpeed == 0)
 	{
 		return false;
 	}
-	else
+	bool OK = false;
+	// TBD, TODO: replace with mainctrlpowerpos() check?
+	if (mainCtrlPos > 0)
 	{
-		// TBD, TODO: replace with mainctrlpowerpos() check?
-		if (mainCtrlPos > 0)
+		if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku
 		{
-			if (trainType != train_type::et22 || scndCtrlPos == 0) // Ra: ET22 blokuje nastawnik przy boczniku
+			if (CoupledCtrl && scndCtrlPos > 0)
 			{
-				if (CoupledCtrl && scndCtrlPos > 0)
-				{
-					scndCtrlPos--; // wspolny wal
-					OK = true;
-				}
-				else
-					OK = DecMainCtrlByEngine(CtrlSpeed);
+				scndCtrlPos--; // wspolny wal
+				OK = true;
 			}
+			else
+				OK = DecMainCtrlByEngine(CtrlSpeed);
 		}
-		else if (EngineType == TEngineType::WheelsDriven)
-			OK = AddPulseForce(-CtrlSpeed);
-		else
-			OK = false;
+	}
+	else if (EngineType == TEngineType::WheelsDriven)
+		OK = AddPulseForce(-CtrlSpeed);
+	else
+		OK = false;
 
-		if (OK)
-		{
-			ScndCtrlResistiveLockCheck(); // the shunt drops when the master controller leaves a resistance-free position
-			/*OK:=*/SendCtrlToNext(VehicleCommand::mainController, MainCtrlPosForCoupled(), CabActive); // hmmmm...???!!!
-			/*OK:=*/SendCtrlToNext(VehicleCommand::secondaryController, scndCtrlPos, CabActive);
-		}
+	if (OK)
+	{
+		ScndCtrlResistiveLockCheck(); // the shunt drops when the master controller leaves a resistance-free position
+		/*OK:=*/SendCtrlToNext(VehicleCommand::mainController, MainCtrlPosForCoupled(), CabActive); // hmmmm...???!!!
+		/*OK:=*/SendCtrlToNext(VehicleCommand::secondaryController, scndCtrlPos, CabActive);
 	}
 	// if OK then LastRelayTime:=0;
 	// hunter-101012: poprawka
@@ -282,12 +317,6 @@ int physics::Vehicle::MainCtrlNoPowerPos() const
 	}
 }
 
-int physics::Vehicle::MainCtrlActualPowerPos() const
-{
-
-	return MainCtrlActualPos - MainCtrlNoPowerPos();
-}
-
 int physics::Vehicle::MainCtrlPowerPos() const
 {
 
@@ -331,38 +360,24 @@ bool physics::Vehicle::IncScndCtrl(int CtrlSpeed)
 	{
 		//     if (RList[mainCtrlPos].R=0) and (mainCtrlPos>0) and (scndCtrlPos<ScndCtrlPosNo) and
 		//     (not CoupledCtrl) then
-		if (scndCtrlPos < scndCtrlPosNo && !CoupledCtrl && !IsScndCtrlLockedByMainCtrl())
+		// otherwise nie mozna zmienic
+		// TBD, TODO: refactor this validation as part of relay check routine (currently in tractionforce()
+		// TBD, TODO: diesel electric engine utilize scndctrlactualpos like the other types?
+		if (scndCtrlPos < scndCtrlPosNo && !CoupledCtrl && !IsScndCtrlLockedByMainCtrl() &&
+		    !(EngineType == TEngineType::DieselElectric &&
+		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed() ||
+		       false == fieldShuntButtonCloses())))
 		{
-			// TBD, TODO: refactor this validation as part of relay check routine (currently in tractionforce()
-			// TBD, TODO: diesel electric engine utilize scndctrlactualpos like the other types?
-			if (EngineType == TEngineType::DieselElectric &&
-			    (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed()))
-			{
-				OK = false;
-			}
-			else
-			{
-				if (CtrlSpeed == 1)
-				{
-					scndCtrlPos++;
-				}
-				else if (CtrlSpeed > 1)
-				{
-					scndCtrlPos = scndCtrlPosNo; // takie chamskie, potem poprawie
-				}
-				OK = true;
-			}
+			scndCtrlPos = shuntRaised(scndCtrlPos, scndCtrlPosNo, CtrlSpeed);
+			OK = true;
 		}
-		else // nie mozna zmienic
-			OK = false;
 		if (OK)
 		{
 			/*OK:=*/SendCtrlToNext(VehicleCommand::mainController, MainCtrlPosForCoupled(), CabActive); //???
 			/*OK:=*/SendCtrlToNext(VehicleCommand::secondaryController, scndCtrlPos, CabActive);
 		}
 	}
-	else // nie ma sterowania
-		OK = false;
+	// otherwise nie ma sterowania
 	// if OK then LastRelayTime:=0;
 	// hunter-101012: poprawka
 	if (OK && lineContactors.TimeSinceSwitch() > CtrlDelay)
@@ -405,26 +420,15 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 	{
 		if (scndCtrlPos > 0 && !CoupledCtrl && (EngineType != TEngineType::DieselElectric || !autoRelayFlag) && !IsScndCtrlLockedByMainCtrl())
 		{
-			if (CtrlSpeed == 1)
-			{
-				scndCtrlPos--;
-			}
-			else if (CtrlSpeed > 1)
-			{
-				scndCtrlPos = 0; // takie chamskie, potem poprawie
-			}
+			scndCtrlPos = shuntLowered(scndCtrlPos, CtrlSpeed);
 			OK = true;
 		}
-		else
-			OK = false;
 		if (OK)
 		{
 			/*OK:=*/SendCtrlToNext(VehicleCommand::mainController, MainCtrlPosForCoupled(), CabActive); //???
 			/*OK:=*/SendCtrlToNext(VehicleCommand::secondaryController, scndCtrlPos, CabActive);
 		}
 	}
-	else
-		OK = false;
 	// if OK then LastRelayTime:=0;
 	// hunter-101012: poprawka
 	if (OK && lineContactors.TimeSinceSwitch() > CtrlDownDelay)
@@ -451,6 +455,41 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 	}
 
 	return OK;
+}
+
+// the driver's button of the shunting closes the contactors of its stage: always, without the button of ShuntButtonFirst;
+// with it, on its positions of the master controller, the current relay released, running on all the motors
+bool physics::Vehicle::fieldShuntButtonCloses() const
+{
+	if (false == fieldShuntButton.Enabled())
+	{
+		return true;
+	}
+	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
+}
+
+physics::FieldShuntButton::Step physics::Vehicle::FieldShuntButtonStep(FieldShuntButton::Attempt const &Attempt) const
+{
+	using enum FieldShuntButton::Step;
+	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed() ||
+	    shuntRelay.IsBlocked() || MPTRelay[0].Iup <= 0.0)
+	{
+		return none;
+	}
+	// the speed he shunts from: higher once the relay has taken the field back
+	auto const shuntingSpeed{(Attempt.refused ? FieldShuntButton::speedAgain : 1.0) * MPTRelay[0].Iup};
+	if (mainCtrlPos > fieldShuntButton.config.lastPosition)
+	{
+		// back to the button only from the last position, once he can't notch further
+		return mainCtrlPos == MainCtrlPosNo && std::abs(Vel) >= shuntingSpeed ? notchBack : none;
+	}
+	if (mainCtrlPos < fieldShuntButton.config.firstPosition || std::abs(Vel) < (Attempt.begun ? FieldShuntButton::speedKept : 1.0) * shuntingSpeed)
+	{
+		return none;
+	}
+	// with the engine still at the revolutions of a higher position the generator gives more than the position's voltage,
+	// and the motors shunted then would take the current the relay picks up at
+	return 60.0 * enrot <= DElist[mainCtrlPos].RPM + DieselGenerator::raiseSpeedBand ? press : wait;
 }
 
 bool physics::Vehicle::IsScndCtrlLockedByMainCtrl() const
@@ -599,9 +638,9 @@ bool physics::Vehicle::AutoRelayMainStep(bool const ARFASI)
 	// running backwards, the motors don't get joined in more branches than allowed (the series connection
 	// alone, usually); the camshaft still goes back down from there (eu07/maszyna#393: it stayed where it
 	// was, the line contactors closed, whatever the driver did with the master controller)
-	auto const backwardslimit{DirActive < 0 && trainType != train_type::pseudodiesel && RList[MainCtrlActualPos + 1].Bn > BackwardsBranchesAllowed};
 	// main bez samoczynnego rozruchu
-	if (false == backwardslimit && MainCtrlActualPos < std::size(RList) - 1 // crude guard against running out of current fixed table
+	if (auto const backwardslimit{DirActive < 0 && trainType != train_type::pseudodiesel && RList[MainCtrlActualPos + 1].Bn > BackwardsBranchesAllowed};
+	    false == backwardslimit && MainCtrlActualPos < std::size(RList) - 1 // crude guard against running out of current fixed table
 	    && (RList[MainCtrlActualPos].Relay < mainCtrlPos || (RList[MainCtrlActualPos + 1].Relay == mainCtrlPos && MainCtrlActualPos < RlistSize) ||
 	        (trainType == train_type::et22 && delayCtrlFlag)))
 	{
@@ -863,7 +902,7 @@ bool physics::Vehicle::MotorConnectorsCheck()
 	// (on some vehicles it watches the brake pipe alone)
 	protection.UpdatePressureSwitch(brakes.cylinderPressure, brakePipe.Pressure());
 
-	if (true == protection.PressureSwitchTripped())
+	if (true == protection.PressureSwitchTripped() && false == protection.config.excitationOnly)
 	{
 		return false;
 	}
@@ -991,6 +1030,8 @@ void physics::Vehicle::CheckEIMIC(double dt)
 	case 3:
 		EIMICFromUniversalController(dt, brakeDemand);
 		break;
+	default:
+		break;
 	}
 	if (brakes.config.independentTraxx)
 	{
@@ -1003,7 +1044,18 @@ void physics::Vehicle::CheckEIMIC(double dt)
 // the controller (EIMCtrlType 0): the position of the main controller, or the analog one, or the brake asked
 void physics::Vehicle::EIMICFromController(double const brakeDemand, double const offset, double const multiplier)
 {
-	eimic = brakeDemand > 0.01 ? -brakeDemand : eimicAnalog > 0.01 ? eimicAnalog : (double)mainCtrlPos / (double)MainCtrlPosNo;
+	if (brakeDemand > 0.01)
+	{
+		eimic = -brakeDemand;
+	}
+	else if (eimicAnalog > 0.01)
+	{
+		eimic = eimicAnalog;
+	}
+	else
+	{
+		eimic = (double)mainCtrlPos / (double)MainCtrlPosNo;
+	}
 	if (EIMCtrlAdditionalZeros || eimCtrlEmergency)
 	{
 		if (eimic > 0.001)
@@ -1215,14 +1267,7 @@ void physics::Vehicle::CheckSpeedCtrl(double dt)
 	double accfactor = SpeedCtrlUnit.DesiredPower;
 	if (EIMCtrlType >= 2)
 	{
-		if (mainCtrlPos < MainCtrlPosNo - 2)
-		{
-			SpeedCtrlUnit.Standby = true;
-		}
-		if (mainCtrlPos > MainCtrlPosNo - 1)
-		{
-			SpeedCtrlUnit.Standby = false;
-		}
+		SpeedCtrlUnit.Standby = speedCtrlStandby(SpeedCtrlUnit.Standby, mainCtrlPos, MainCtrlPosNo);
 		if (!SpeedCtrlUnit.BrakeIntervention && (brakes.distributor->GetEDBCP() > 0.4 || brakePipe.Pressure() < brakes.config.pipeHighPressure - 0.2))
 			SpeedCtrlUnit.Standby = true;
 		if (EIMCtrlType >= 3 && UniCtrlList[mainCtrlPos].SpeedUp <= 0)
@@ -1249,10 +1294,7 @@ void physics::Vehicle::CheckSpeedCtrl(double dt)
 		}
 		else
 		{
-			if (vmax < 250)
-				eimicSpeedCtrlValue = std::clamp(0.5 * (SpeedCtrlValue - Vel), -1.0, 1.0);
-			else
-				eimicSpeedCtrlValue = std::clamp(0.5 * (SpeedCtrlValue * 2 - Vel), -1.0, 1.0);
+			eimicSpeedCtrlValue = plainSpeedCtrlValue(vmax, SpeedCtrlValue, Vel);
 		}
 		if ((SpeedCtrlAutoTurnOffFlag & 2) == 2 && brakes.distributor->GetEDBCP() > 0.25)
 		{

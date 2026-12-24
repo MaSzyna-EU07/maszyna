@@ -4,6 +4,7 @@
 // niczego sam nie rozstawia.
 #pragma once
 #include <map>
+#include <string_view>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,9 @@ public:
     std::vector<std::string> symbols() const;
 
 private:
+    // wiersz tablicy przesunięć liny na łuku
+    void add_messenger_outward( double Radius, double Outward );
+
     std::map<std::string, std::pair<double, double>, std::less<>> m_spans;
     double m_curvestagger { 0.40 };
     std::vector<std::pair<double, double>> m_messengeroutward { { 300.0, 0.10 }, { 600.0, 0.07 }, { 1000.0, 0.05 }, { 2000.0, 0.02 }, { 4000.0, 0.0 } };
@@ -80,11 +84,19 @@ public:
     line_span const *find( std::string const &Number, char Track, double Km ) const;
     // opis typu sieci; pusty gdy go nie ma
     std::string description( std::string const &Symbol ) const;
+    // prędkości sieci danego typu na liniach PKP PLK (użytkownik 2026-12-17: typowa prędkość typu do scenerii fikcyjnych):
+    // typical - ta, z którą typ wisi na najdłuższej łącznie długości torów, highest - największa; 0 - typu nie ma albo bez prędkości
+    struct type_speeds {
+        int typical { 0 };
+        int highest { 0 };
+        double km { 0.0 };      // łączna długość torów z tym typem i podaną prędkością
+    };
+    type_speeds speeds( std::string_view Symbol ) const;
 
 private:
     bool parse_row( std::string const &Row );
-    std::map<std::string, line_entry> m_lines;
-    std::map<std::string, std::string> m_types;
+    std::map<std::string, line_entry, std::less<>> m_lines;
+    std::map<std::string, std::string, std::less<>> m_types;
     std::string m_current;   // linia, do której idą odcinki
 };
 

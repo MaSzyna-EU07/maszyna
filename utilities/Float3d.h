@@ -159,7 +159,6 @@ inline float4 &operator*=(float4 &v1, float const d)
     return v1;
 };
 inline float4 Slerp(const float4 &q0, const float4 &q1, float t)
-// void Slerp(QUATERNION *Out, const QUATERNION &q0, const QUATERNION &q1, float t)
 { // interpolacja sweryczna
     float cosOmega = Dot(q0, q1);
     float4 new_q1(q1);
@@ -208,10 +207,10 @@ public:
 	void deserialize_float64(std::istream&);
 	void serialize_float32(std::ostream&) const;
     float4x4() = default;
-    explicit float4x4(const float f[16])
+    explicit float4x4(glm::mat4 const &m)
     {
         for (int i = 0; i < 16; ++i)
-            e[i] = f[i];
+            e[i] = m[i / 4][i % 4];
     };
     float * operator()(int i)
     {

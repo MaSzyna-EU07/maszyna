@@ -9,8 +9,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <span>
 #include <string>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 class TDynamicObject;
 
@@ -38,7 +39,8 @@ struct DaneRozkaz2 {              // struktura komunikacji z EU07.EXE
 
 void Navigate( std::string const &ClassName, UINT Msg, WPARAM wParam, LPARAM lParam );
 
-void OnCommandGet( multiplayer::DaneRozkaz const *pRozkaz );
+// Message: the bytes of a DaneRozkaz as they came, possibly fewer than the whole of it
+void OnCommandGet( std::span<char const> Message );
 
 void WyslijEvent( const std::string &e, const std::string &d );
 void WyslijString( const std::string &t, int n );

@@ -1,3 +1,7 @@
 #define VERSION_INFO "EU07 (cmake), @GIT_HASH@ (committed at @SRC_DATE@)"
 #define GIT_HASH "@GIT_HASH@"
 #define SRC_DATE "@SRC_DATE@"
+#define GIT_SHA "@GIT_SHA@"
+#define GIT_BRANCH "@GIT_BRANCH@"
+#define BUILD_RUN "@BUILD_RUN@"
+#define BUILD_CHANNEL "@BUILD_CHANNEL@"

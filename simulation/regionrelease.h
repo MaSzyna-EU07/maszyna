@@ -133,6 +133,6 @@ void settle(region_objects const &Objects, region_births const &Births);
 // loads anew
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t LogicRegion);
 // puts the kept state over the objects the region made when it loaded anew. returns: false if they don't match the state
-bool restore(region_state const &State, region_objects const &Objects);
+bool restore(region_state const &savedState, region_objects const &Objects);
 
 } // namespace simulation::region_release

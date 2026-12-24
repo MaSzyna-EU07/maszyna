@@ -23,6 +23,13 @@ in `docs/vehicle-architecture.md`):
 - **`physics.roadlod`** (off by default): road vehicles farther than 1 km from the camera, with nobody inside, take one physics step
   per frame instead of each 10 ms step. Not in a network session and not with `fullphysics` off. This depends on the camera,
   which the rule above forbids, so it is on the list to fix before streaming (below).
+- **`physics.roadsimple`** (off by default): a road vehicle the AI drives with nobody in it, going alone (nothing coupled, nothing
+  within touching distance), goes by a light model (`physics/roadmotion.h`): its speed changes by what its driver asks for, within
+  limits from its mass and top speed (the power for a kilogram and the speeding up from standing of a car and of a bus), and by the
+  slope, the resistance of the full model and the wind, in every step; its engine, brakes, couplers and circuits aren't stepped. A person
+  in it, a coupling, a vehicle close by (by the speed the two close at), a derailment, a road wreck or a rail track gives it back to its
+  forces. It doesn't depend on the camera. A first step towards the light kinematic car below: the car is still a `TDynamicObject`
+  with a mover and the train AI.
 - **Threads.** `staging` has `worker_pool` (`utilities/workerpool.h`), behind `performance.multithreading` (on by default). The force
   steps (`UpdateForce` and `FastUpdate`) run in parallel in groups of vehicles that act on each other: coupled vehicles and those seen
   ahead or behind (`vehicle_table::update_steps_parallel()`). Each group goes through all its steps in one thread; groups exchanging
@@ -87,12 +94,16 @@ that it isn't a stage of its own any more:
 - The force steps (`UpdateForce()`, `FastUpdate()`) run in groups of vehicles acting on each other
   (`vehicle_table::update_steps_parallel()`), the groups being the islands of the earlier design.
 - The air exchange through the hoses goes a cluster of trains at a time on the pool.
+- With `physics.parallelchecks` (off by default) so do the checks of every vehicle that find the few with something to do: those
+  off the track, the pairs at the switches and the crossings, the derailments to tell and the buffer stops ahead
+  (`vehicle/dynamic/parallelchecks.h`). Each check changes nothing but its own vehicle, and what they find is taken in the order
+  of the table, so the results are those of one thread.
 - Each group draws from an engine of its own, seeded from the run's engine and the group, so a run of a seed gives the same draws
   whichever thread takes the group. Where the draws mustn't depend on what else the scenery holds (a test run without the assets,
   and the logic loaded by regions, `world.regions` of #676), each vehicle and each event draw from an engine keyed by their names
   (`own_draw_seed()`, `own_draw_key()`).
 - What stays serial: the movement along the tracks in `Update()`, with its side effects (the occupancy, the events to the queue, the
-  power drawn), and the contacts off the track and at the flanks.
+  power drawn), and what the contacts off the track, at the flanks and on the roads do to the vehicles.
 
 **What's left is for a network session only**, and so it comes with the multiplayer at the end:
 
