@@ -183,18 +183,12 @@ public:
 private:
 // types
     using material_sequence = std::vector<opengl_material>;
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified material is in the material bank, asked for with these traits. returns its handle, or null_handle.
     material_handle
-        find_in_databank( std::string const &Materialname ) const;
+        find_in_databank( std::string const &Materialname, std::string_view const Traits ) const;
     // the matte and tinted copies of the materials changed with the weather or the season made again from them, under their handles
     void
         update_variants( bool const Weather );
@@ -216,7 +210,7 @@ private:
 	private:
 	  // members:
     material_sequence m_materials;
-    index_map m_materialmappings;
+    resource_index m_materialmappings;
     std::unordered_map<material_handle, material_handle> m_mattes;
     std::map<std::tuple<material_handle, float, float, float>, material_handle> m_tints;
     std::map<blend_key, material_handle> m_blends;
