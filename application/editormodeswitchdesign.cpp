@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <string_view>
+#include <utility>
 
 
 namespace
@@ -734,14 +735,16 @@ void editor_mode::render_switch_designer()
 			designer.status = problem;
 	};
 	// the button on the right goes with an own template chosen: with one deleted none is, and the last one may be gone
-	if (designer.dirty && (designer.from_catalogue || designer.selected < 0 || designer.selected >= static_cast<int>(designer.own.size())))
+	auto const chosen{designer.selected >= 0 && std::cmp_less(designer.selected, (designer.from_catalogue ? designer.catalogue : designer.own).size())};
+	if (designer.dirty && (designer.from_catalogue || false == chosen))
 	{
 		if (ImGui::Button(STR_C("Save *")))
 			save_own();
 		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
-		if (false == designer.status.empty())
-			ImGui::TextWrapped("%s", designer.status.c_str());
 	}
+	// the right side tells of the saving under a template chosen, the last thing on it
+	if (false == chosen && false == designer.status.empty())
+		ImGui::TextWrapped("%s", designer.status.c_str());
 	if (ImGui::Button(designer.picking ? STR_C("Stop clicking") : STR_C("Click off the view...")))
 	{
 		designer.picking = false == designer.picking;
@@ -1082,6 +1085,8 @@ void editor_mode::render_switch_designer()
 			designer.own.erase(designer.own.begin() + designer.selected);
 			designer.selected = -1;
 			designer.dirty = true;
+			// what it says is of the template which is gone
+			designer.status.clear();
 		}
 		item_tooltip("Removes the template; Save keeps the change");
 	}
