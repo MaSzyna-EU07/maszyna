@@ -225,7 +225,8 @@ put them in the `env` of your own `.claude/settings.local.json`, which isn't com
 the checkout (such as `build`), so each worktree builds its own sources.
 
 - The unit tests (`tests/unit`) run at the end of the build, which prints `Unit tests: N/N passed` and fails on any failed case.
-  `-DWITH_TESTS=OFF` builds the game without them.
+  `-DWITH_TESTS=OFF` builds the game without them. With `-DEU07_TESTS_IN_BUILD=OFF` only the target `eu07_check` builds and runs
+  them; run it before a push.
 - A new feature or fix goes on its own branch from `staging`, not on whatever branch is checked out, and its pull request targets
   `staging`. `staging` goes into `master` through one pull request before a release. When something is merged into `master`
   directly, it is merged back into `staging` too, so that a branch from `staging` has it. Say which branch the work lands on
