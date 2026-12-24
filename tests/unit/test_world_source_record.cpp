@@ -10,8 +10,13 @@
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -153,6 +158,36 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
 }
 
+TEST_CASE("the words cParser::parseNumber() takes for a double or a float are the same on every library") {
+	struct Case {
+		std::string_view word;
+		std::optional<double> number;
+	};
+	for (auto const &[word, number] : std::vector<Case>{
+	         {"0.5", 0.5},         {"0.50", 0.5},       {"-0.5", -0.5},           {".5", 0.5},         {"-.5", -0.5},           {"5.", 5.},
+	         {"7", 7.},            {"-0", -0.},         {"1e5", 1e5},             {"1E-3", 1e-3},      {"-7.62939e-005", -7.62939e-005},
+	         {"+1", std::nullopt}, {"+.5", std::nullopt}, {" 1", std::nullopt},  {"1 ", std::nullopt}, {"", std::nullopt},     {"-", std::nullopt},
+	         {".", std::nullopt},  {"-.", std::nullopt}, {"e5", std::nullopt},   {"inf", std::nullopt}, {"-inf", std::nullopt}, {"nan", std::nullopt},
+	         {"INF", std::nullopt}, {"0x10", std::nullopt}, {"1,5", std::nullopt}, {"1.5.2", std::nullopt}, {"1e", std::nullopt}, {"1e999", std::nullopt},
+	         {"-1e999", std::nullopt}, {"undefined", std::nullopt}}) {
+		INFO(word);
+		double value{0.};
+		CHECK(cParser::parseNumber(word, value) == number.has_value());
+		CHECK(world_source_record::PlainNumber(word, value) == number.has_value());
+		float single{0.f};
+		CHECK(cParser::parseNumber(word, single) == number.has_value());
+		if (false == number.has_value())
+			continue;
+		CHECK(cParser::parseNumber(word, value));
+		CHECK(std::bit_cast<std::uint64_t>(value) == std::bit_cast<std::uint64_t>(*number));
+		CHECK(cParser::parseNumber(word, single));
+		CHECK(std::bit_cast<std::uint32_t>(single) == std::bit_cast<std::uint32_t>(static_cast<float>(*number)));
+	}
+	// two writings of a number read to the same, so that a record is made of either
+	auto const record{made(EventType(), "event e1 updatevalues 0.50 c t 1 2 endevent")};
+	CHECK(world_source_record::Statement(record) == "event e1 updatevalues 0.5 c t 1 2 endevent");
+}
+
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {
 	world_source_record::Record record{made(EventType(), "event e1 getvalues 0 cell1 endevent")};
 	{
@@ -191,7 +226,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "camera 0 0 0 0 0 0 1 endcamera\n"
+	                       "/$n Odd\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -204,7 +239,8 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("camera") == 1);
+	// words the loader passes over, which no type of records will take
+	CHECK(census.untyped.at("a word no statement begins with") == 2);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }
@@ -319,7 +355,7 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "camera 0 0 0 0 0 0 1 endcamera\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "/$n Odd\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -327,13 +363,22 @@ TEST_CASE("a package without statements of the types of records is written as be
 	world_source_record::MakeRecords(false);
 	REQUIRE(world_source::write(folder.path("without"), package).empty());
 	static_cast<void>(world_source_record::TakeCensus());
-	for (auto const *name : {"package.eu07", "logic/package.eu07"}) {
-		std::string with;
-		std::string without;
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"with/"} + name), with));
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"without/"} + name), without));
-		CHECK(with == without);
-	}
+	std::string with;
+	std::string without;
+	REQUIRE(world_source::ReadBytes(folder.path("with/logic/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/logic/package.eu07"), without));
+	CHECK(with == without);
+	// the package file holds the text it stands for as the record of its include directive (world/worldsourcescenario.h), and gives
+	// back the same text
+	REQUIRE(world_source::ReadBytes(folder.path("with/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/package.eu07"), without));
+	world_source::PackageFile withFile;
+	world_source::PackageFile withoutFile;
+	REQUIRE(world_source::ReadPackageFile(with, withFile).empty());
+	REQUIRE(world_source::ReadPackageFile(without, withoutFile).empty());
+	CHECK(withFile.header.stands_for == withoutFile.header.stands_for);
+	CHECK(withFile.version == static_cast<int>(world_source_binary::record_version));
+	CHECK(withoutFile.version == static_cast<int>(world_source_binary::first_version));
 }
 
 TEST_CASE("a comment glued to the end word of an event or a memory cell stays after its record, with its line end") {
@@ -498,7 +543,8 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
+	// the include and the event
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
 	CHECK(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
 }
@@ -518,4 +564,34 @@ TEST_CASE("a word with quotes inside it and a comment outside them is no word a 
 	world_source_binary::FieldReader reader{fields.Bytes()};
 	world_source_record::Record read;
 	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
+}
+
+TEST_CASE("every word the loader begins a statement with is one the scan knows, as the table of the loader has them") {
+	// the table of state_serializer::deserialize_statement() and the words it reads apart, read from its source, as the simulation
+	// can't be built for a test
+	auto const source{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / "simulation" / "simulationstateserializer.cpp"};
+	std::ifstream stream{source, std::ios::binary};
+	REQUIRE(stream.good());
+	std::string const text{std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
+	std::set<std::string, std::less<>> words;
+	std::regex const key{R"re(\{\s*"([a-z_]+)",\s*&state_serializer::deserialize_)re"};
+	for (std::sregex_iterator found{text.begin(), text.end(), key}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	REQUIRE(words.size() > 25);
+	auto const begin{text.find("state_serializer::deserialize_statement(")};
+	REQUIRE(begin != std::string::npos);
+	auto const body{text.substr(begin, text.find("\n}", begin) - begin)};
+	std::regex const apart{R"re(Token == "([a-z_]+)")re"};
+	for (std::sregex_iterator found{body.begin(), body.end(), apart}, end; found != end; ++found)
+		words.insert((*found)[1].str());
+	CHECK(words.contains("heightmap_terrain"));
+	CHECK(words.contains("catenary"));
+	for (auto const &word : words) {
+		INFO(word);
+		CHECK(world_source_record::LoaderReads(word));
+	}
+	// the parser reads the include itself, and the scan a cond of the old builds
+	CHECK(world_source_record::LoaderReads("include"));
+	CHECK(world_source_record::LoaderReads("cond"));
+	CHECK_FALSE(world_source_record::LoaderReads("endevent"));
 }

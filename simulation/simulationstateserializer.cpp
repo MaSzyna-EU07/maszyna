@@ -62,6 +62,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcerecord.h"
 #include "world/RailProfileFile.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourcesignal.h"
+#include "simulation/signals.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
@@ -1280,8 +1282,9 @@ world_source_unwritten( deserializer_state const &Loading ) {
 }
 
 // writes the index of the scenario for the starters beside the packages of its maps (world/scenarioindex.h): its trainsets, those of the
-// files it includes with trainsets, whose text it keeps, and the files the packages hold. none of a scenario the launcher wrote ($ ahead
-// of its name), which no starter lists. a file the scenario includes which isn't there any more keeps its text from the index before.
+// files it includes with trainsets, and the files the packages hold. none of a scenario the launcher wrote ($ ahead of its name), which no
+// starter lists. a file the scenario includes is read from its stored file where it isn't there, and keeps its trainsets from the index
+// before where it has none.
 // Stored: the files it reads from their stored files, if they're all known
 void
 writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source::package> const &Packages, std::optional<std::vector<std::string>> Stored ) {
@@ -1297,7 +1300,7 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     auto const file { FileOnDiskToWrite( scenario_index::FileName( Global.asCurrentSceneryPath, scenario ) ) };
     scenario_index::Index earlier;
     auto const hasearlier { scenario_index::Read( file, earlier ).empty() };
-    auto const reader { []( std::string const &Name, std::string &Bytes ) { return read_scenery_file( Global.asCurrentSceneryPath + Name, Bytes ); } };
+    auto const reader { scenario_index::SceneryFiles( Global.asCurrentSceneryPath, []( std::string const &Path ) { return FileOnDisk( Path ); } ) };
     scenario_index::Index index;
     if( auto const failure { scenario_index::Make( scenario, reader, std::move( held ), hasearlier ? &earlier : nullptr, index ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the index of "{}" couldn't be made: {})", scenario, failure ) );
@@ -1308,7 +1311,7 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         ErrorLog( std::format( "Bad world source: the index of the scenario: {}", failure ) );
         return;
     }
-    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, the text of {} files)", file, index.trainsets.size(), index.texts.size() ) );
+    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets)", file, index.trainsets.size() ) );
 }
 
 // the files which go into their stored files with world.binary.standalone: those the packages and the scenario read as files (the
@@ -1499,8 +1502,6 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         Loading.cachefiles.emplace_back( folder );
     }
-    log_prefab_census();
-    log_record_census();
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
@@ -1514,6 +1515,9 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         log_record_census( "the records of the stored files" );
         writeStoredScenario( Loading, result.packages );
     }
+    // the census of the packages and the stored scenario together
+    log_prefab_census();
+    log_record_census();
 }
 
 // places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the
@@ -1998,6 +2002,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	    std::pair<
 	        std::string,
 	        deserializefunction> > functionlist = {
+	            // a key added here is added to world_source_record's loaderReads() too (test_world_source_record.cpp reads this table)
 	            { "area",        &state_serializer::deserialize_area },
 	            { "isolated",    &state_serializer::deserialize_isolated },
 	            { "assignment",  &state_serializer::deserialize_assignment },
@@ -2697,6 +2702,9 @@ state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
         replay_statement( *m_regions.state, index );
     }
     auto const reborn { restore_released( Regions ) };
+    // the models of the signals may have come with the regions. after the lights they were let go of with: a signal may show another
+    // aspect by now
+    simulation::Signals.LightMissing();
     simulation::Events.release_deferred( Regions );
     unsettle_added_tracks( firstpath );
     create_added_geometry( firstpath, firsttraction );
@@ -3087,6 +3095,12 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	}
 
 	keep_regions( state );
+	// the regions left to load may hold the models which aren't there
+	if( m_regions.waiting.empty() ) {
+		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
+			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
+		}
+	}
 	load_cache::enable(false);
 
 	if( Scratchpad.skipped_road_vehicles > 0 ) {
@@ -3135,6 +3149,7 @@ state_serializer::deserialize_area( cParser &Input, scene::scratch_data & /*Scra
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -3149,6 +3164,7 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readAtmo() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3198,6 +3214,7 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scra
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readCamera() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3233,6 +3250,7 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Sc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<config_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3245,6 +3263,7 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Sc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<description_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_description( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3284,6 +3303,7 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readLua() in world/worldsourcechecks.cpp
 void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scratchpad )
 {
        Input.getTokens(1, false);
@@ -3297,6 +3317,7 @@ void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scr
 #endif
 }
 
+// the checker of the records of its statement reads the same tokens: readFirstInit() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -3356,6 +3377,8 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
     simulation::Traction.InitTraction();
     catenary_scene_resolve();
     package_wide_catenary();
+    // ahead of the events, which tell by its cell whether a reading of it is a signal to be scanned
+    simulation::Signals.ShowAll();
     simulation::Events.InitEvents();
     simulation::Events.InitLaunchers();
     simulation::Memory.InitCells();
@@ -3393,6 +3416,7 @@ state_serializer::deserialize_endgroup( cParser & /*Input*/, scene::scratch_data
     scene::Groups.close();
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<light_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_light( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3954,6 +3978,10 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         simulation::Region->insert( memorycell );
         scene::Layers.track( memorycell, { sourcebegin, Input.TokenEnd() } );
     }
+    else if( nodedata.type == "signal" ) {
+
+        deserialize_signal( Input, Scratchpad, nodedata, inputline );
+    }
     else if( nodedata.type == "eventlauncher" ) {
 
         auto *eventlauncher { deserialize_eventlauncher( Input, Scratchpad, nodedata ) };
@@ -4233,6 +4261,7 @@ state_serializer::deserialize_rotate( cParser &Input, scene::scratch_data &Scrat
     sync_layer_context( Scratchpad );
 }
 
+// the checker of the records of its statement reads the same tokens: readSky() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_sky( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -4251,6 +4280,7 @@ state_serializer::deserialize_weather( cParser &Input, scene::scratch_data & /*S
     simulation::Environment.weather().deserialize( Input );
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<test_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_test( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -4258,6 +4288,7 @@ state_serializer::deserialize_test( cParser &Input, scene::scratch_data & /*Scra
     skip_until( Input, "endtest" );
 }
 
+// the checker of the records of its statement reads the same tokens: readTime() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4279,6 +4310,7 @@ state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratch
 	init_time();
 }
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4678,6 +4710,8 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
 
 } // namespace
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp, and
+// readTrainsetEnd() for an endtrainset alone
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4819,6 +4853,60 @@ state_serializer::deserialize_memorycell( cParser &Input, scene::scratch_data &S
     return memorycell;
 }
 
+// a signal, with the memory cell and the events the scenery knows a signal by (simulation/signals.h)
+void
+state_serializer::deserialize_signal( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, std::size_t const Line ) {
+
+    world_source_signal::PlacedSignal placed;
+    if( auto const fault { world_source_signal::ReadSignal( Input, Nodedata.name, placed ) }; false == fault.empty() ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}): {})", Nodedata.name, Input.Name(), Line, fault ) );
+        return;
+    }
+    placed.position = transform( placed.position, Scratchpad );
+    placed.heading += Scratchpad.location.rotation.y;
+    auto const name { placed.definition.name };
+    auto const position { placed.position };
+    if( placed.definition.head.arms > 0 ) {
+        WriteLog( std::format( "Signal \"{}\": the arms of its model aren't moved by it yet", name ) );
+    }
+    if( false == simulation::Signals.Add( std::move( placed ) ) ) {
+        ErrorLog( std::format( R"(Bad scenario: duplicate signal name "{}" defined in file "{}" (line {}))", name, Input.Name(), Line ) );
+        return;
+    }
+    for( auto const &aspect : simulation::Signals.UnusedAspects( name ) ) {
+        ErrorLog( std::format( R"(Bad scenario: signal "{}" defined in file "{}" (line {}) can't show the aspect "{}" its statement describes)", name, Input.Name(), Line, aspect ) );
+    }
+    if( auto const suffix { simulation::Signals.CellSuffix( name ) }; false == suffix.empty() ) {
+        auto *cell { new TMemCell( { 0, -1, std::format( "{}{}", name, suffix ), "memcell" } ) };
+        cell->location( position );
+        cell->is_exportable = false;
+        if( false == insert_named( simulation::Memory, cell ) ) {
+            ErrorLog( std::format( R"(Bad scenario: duplicate memory cell name "{}" defined in file "{}" (line {}))", cell->name(), Input.Name(), Line ) );
+        }
+        // the map of the driver finds the signals by the cells of the groups, and their models and events in the same group
+        scene::Groups.insert( scene::Groups.handle(), cell );
+        cParser reading { std::format( "{}{} getvalues 1.0 {} endevent", name, simulation::Signals.ReadingSuffix( name ), cell->name() ) };
+        auto *event { make_event( reading, Scratchpad ) };
+        event->deserialize( reading, Scratchpad );
+        event->m_exportable = false;
+        insert_signal_event( event );
+    }
+    for( auto const alias : simulation::Signals.EventsOf( name ) ) {
+        insert_signal_event( new simulation::SignalEvent( name, std::string { alias } ) );
+    }
+}
+
+void
+state_serializer::insert_signal_event( basic_event *Event ) {
+
+    if( simulation::Events.insert( Event ) ) {
+        scene::Groups.insert( scene::Groups.handle(), Event );
+    }
+    else {
+        delete Event;
+    }
+}
+
 TEventLauncher *
 state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
@@ -4931,6 +5019,7 @@ state_serializer::importTerrainModel( cParser &Input, scene::scratch_data &Scrat
     return true;
 }
 
+// the checker of the records of its statement reads the same tokens: readVehicleWords() in world/worldsourcechecks.cpp
 TDynamicObject *
 state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
@@ -5165,6 +5254,10 @@ state_serializer::export_as_text(std::string const &Scenariofile) const {
 		}
 	}
 
+	// signals, ahead of the events which name theirs
+	ctrfile << "// signals\n";
+	Signals.ExportAsText( ctrfile );
+
 	// events
 	Events.export_as_text( ctrfile );
 
@@ -5341,7 +5434,7 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "dynamic", "enddynamic" }, { "track", "endtrack" }, { "road", "endroad" }, { "junction", "endjunction" }, { "crossing", "endcrossing" }, { "spawn", "endspawn" }, { "despawn", "enddespawn" },
 	    { "crosswalk", "endcrosswalk" }, { "traction", "endtraction" }, { "tractionpowersource", "end" }, { "model", "endmodel" },
 	    { "triangles", "endtri" }, { "triangle_strip", "endtri" }, { "triangle_fan", "endtri" }, { "lines", "endline" }, { "line_strip", "endline" }, { "line_loop", "endline" },
-	    { "memcell", "endmemcell" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
+	    { "memcell", "endmemcell" }, { "signal", "endsignal" }, { "eventlauncher", "end" }, { "sound", "endsound" }, { "powerline", "endpowerline" }, { "powerpole", "endpowerpole" } };
 	static std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> const statementends {
 	    { "event", "endevent" }, { "trainset", "endtrainset" }, { "isolated", "endisolated" }, { "area", "endarea" }, { "assignment", "endassignment" },
 	    { "atmo", "endatmo" }, { "camera", "endcamera" }, { "config", "endconfig" }, { "description", "enddescription" }, { "light", "endlight" },

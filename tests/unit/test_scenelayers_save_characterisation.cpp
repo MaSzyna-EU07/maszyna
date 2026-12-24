@@ -1243,6 +1243,22 @@ void moveTraction(std::string const &name, glm::dvec3 const &by)
 
 } // namespace
 
+TEST_CASE("scenery layers save: a traction wire or a launcher with no name whose change can't be written is told of")
+{
+	Record record{"left_out_unnamed", {}};
+	Scenery scenery{record,
+	                "traction and launchers with no name",
+	                {{"root.scn", "include params.scm 7 end\ninclude params2.scm 7 end\n"}, {"params.scm", tractionText("none") + tractionText("q1")}, {"params2.scm", launcherText("none")}}};
+	CHECK(scenery.save("nothing changed").message == "No changes to save");
+	nodeNamed<TTraction>("").mark_dirty();
+	nodeNamed<TTraction>("q1").mark_dirty();
+	nodeNamed<TEventLauncher>("").mark_dirty();
+	auto const result{scenery.save("changed")};
+	CHECK(result.success);
+	CHECK(result.files.empty());
+	CHECK(result.message == leftOut("3, (no name), q1, (no name)"));
+}
+
 TEST_CASE("scenery layers save: the traction and the event launchers moved with a track")
 {
 	Record record{"traction", {}};
