@@ -1836,151 +1836,202 @@ std::vector<std::pair<junction_node *, std::size_t>> editor_road::arms_at(glm::d
 	return result;
 }
 
+namespace
+{
+
+// a road joining the end of a piece, its lanes and the width between its directions there
+struct NextRoad
+{
+	road_node *road;
+	road_node::state layout;
+	bool atend;
+	int end;
+	int arriving; // lanes of it heading for the place they meet
+	int leaving; // and the ones leading away from it
+	float gap;
+};
+
+// fits what an end of a road piece joins to the lanes of the piece
+class EndFitter
+{
+  public:
+	EndFitter(road_node const &Road, bool const Atend, editor_road::record &Record, std::string &Notes)
+	    : piece{Road}, record{Record}, notes{Notes}, layout{Road.definition()}, position{axis_end(layout, Atend)}, end{Atend ? 1 : 0}, arriving{layout.lanes_at(end, Atend)},
+	      leaving{layout.lanes_at(end, false == Atend)}, evenlanes{editor_road::lane_width(layout, Atend ? 1.0 : 0.0, lanewidth)}, gap{static_cast<float>(layout.median_width(Atend ? 1.0 : 0.0))}
+	{
+	}
+
+	void fit()
+	{
+		if (auto const junctions{editor_road::arms_at(position)}; false == junctions.empty())
+		{
+			// a junction is made for the lanes of the road at each arm
+			for (auto const &[junction, index] : junctions)
+				fitArm(*junction, index);
+			return;
+		}
+		auto const neighbours{roads_at(position, &piece)};
+		if (neighbours.size() != 1)
+			return;
+		auto const next{nextRoad(*neighbours.front())};
+		if (next.arriving == leaving && next.leaving == arriving)
+			fitWidth(next);
+		else
+			fitLanes(next);
+	}
+
+  private:
+	void fitArm(junction_node &Junction, std::size_t const Index)
+	{
+		auto state{Junction.definition()};
+		auto &arm{state.arms[Index]};
+		if (arm.incoming == arriving && arm.outgoing == leaving && std::abs(arm.width - lanewidth) < 0.001f && std::abs(arm.median - gap) < 0.001f)
+			return;
+		if (false == evenlanes)
+		{
+			notes += format(STR_C("Lanes of \"%s\" differ in width, and a junction takes roads with lanes of the same width"), piece.name().c_str()) + ". ";
+			return;
+		}
+		if (false == editor_road::can_edit(Junction, &reason))
+		{
+			notes += format(STR_C("\"%s\" wasn't fitted: %s"), Junction.name().c_str(), STR(reason).c_str()) + ". ";
+			return;
+		}
+		arm.incoming = arriving;
+		arm.outgoing = leaving;
+		arm.width = lanewidth;
+		arm.median = gap;
+		remember(record, &Junction);
+		editor_road::apply(std::vector<std::pair<junction_node *, junction_node::state>>{{&Junction, state}});
+	}
+
+	NextRoad nextRoad(road_node &Road) const
+	{
+		auto const &state{Road.definition()};
+		auto const atend{glm::distance(axis_end(state, true), position) < kSamePoint};
+		auto const there{atend ? 1 : 0};
+		return {&Road, state, atend, there, state.lanes_at(there, atend), state.lanes_at(there, false == atend), static_cast<float>(state.median_width(atend ? 1.0 : 0.0))};
+	}
+
+	// the two directions of the road led as far apart at its end as the piece has them there; Divided: it keeps them apart already
+	void takeMedian(road_node::state &State, int const End, bool const Divided) const
+	{
+		if (false == Divided)
+		{
+			State.median.type = layout.median.type;
+			State.median.material = layout.median.material;
+			State.median.width = {0.f, 0.f};
+		}
+		State.median.width[End] = gap;
+	}
+
+	// the same lanes: the neighbour is made as wide as the piece where they meet, and gets to that width along its length
+	void fitWidth(NextRoad const &Next)
+	{
+		auto const width{layout.width(end) * layout.taper[end]};
+		auto const nextwidth{Next.layout.width(Next.end)};
+		if (std::abs(width - nextwidth * Next.layout.taper[Next.end]) < 0.001 && std::abs(gap - Next.gap) < 0.001f)
+			return;
+		if (false == editor_road::can_edit(*Next.road, &reason))
+		{
+			notes += format(STR_C("\"%s\" wasn't fitted: %s"), Next.road->name().c_str(), STR(reason).c_str()) + ". ";
+			return;
+		}
+		auto state{Next.layout};
+		state.taper[Next.end] = std::clamp(static_cast<float>(width / nextwidth), 0.25f, 4.f);
+		// and it leads its two directions as far apart as the piece has them there
+		if (std::abs(gap - Next.gap) >= 0.001f)
+			takeMedian(state, Next.end, Next.layout.divided());
+		remember(record, Next.road);
+		editor_road::apply(std::vector<std::pair<road_node *, road_node::state>>{{Next.road, state}});
+	}
+
+	// other lanes: the neighbour is led from the lanes it has to the lanes of the piece. a long one gives up its end for that,
+	// which is made a piece of its own; a short one, or one which changes its lanes already, does it along its whole length
+	void fitLanes(NextRoad const &Next)
+	{
+		if (float nextlanewidth{0.f}; false == evenlanes || false == editor_road::lane_width(Next.layout, Next.atend ? 1.0 : 0.0, nextlanewidth))
+		{
+			notes += format(STR_C("Lanes of \"%s\" differ in width, and a road changes the number of its lanes only if they're all as wide"), (evenlanes ? Next.road->name() : piece.name()).c_str()) + ". ";
+			return;
+		}
+		if (false == editor_road::can_edit(*Next.road, &reason))
+		{
+			notes += format(STR_C("The lanes next to \"%s\" weren't fitted: %s"), piece.name().c_str(), STR(reason).c_str()) + ". ";
+			return;
+		}
+		if (auto *stretch{cutStretch(Next)}; stretch != nullptr)
+			leadLanes(Next, *stretch);
+	}
+
+	// the part of the neighbour its lanes change along, none when it couldn't be cut
+	road_node *cutStretch(NextRoad const &Next)
+	{
+		if (Next.layout.changing() || false == (Next.layout.length() > 1.5 * kTransitionLength))
+			return Next.road;
+		auto const lengths{stations(Next.layout)};
+		auto *rest{editor_road::split(*Next.road, parameter_at(lengths, Next.atend ? lengths.back() - kTransitionLength : kTransitionLength))};
+		if (rest == nullptr)
+		{
+			notes += format(STR_C("\"%s\" couldn't be cut for the lanes to change"), Next.road->name().c_str()) + ". ";
+			return nullptr;
+		}
+		// the neighbour goes on record the way it was before the cut
+		if (std::ranges::none_of(record.roads, [&Next](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == Next.road; }))
+			record.roads.emplace_back(Next.road, Next.layout);
+		record.roads_created.emplace_back(rest);
+		// the part past the cut is the one at the end of the neighbour
+		return Next.atend ? rest : Next.road;
+	}
+
+	void leadLanes(NextRoad const &Next, road_node &Stretch)
+	{
+		auto state{Stretch.definition()};
+		// the end the stretch shares with the piece gets the lanes of the piece, the other one keeps what it has
+		std::array<std::array<int, 2>, 2> counts{{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}}};
+		// the lanes of the piece leading away from where they meet are the ones of the stretch heading for it
+		counts[Next.end][0] = (Next.atend ? leaving : arriving);
+		counts[Next.end][1] = (Next.atend ? arriving : leaving);
+		if (false == state.lanes.empty())
+			state.lanewidth = state.lanes.front().width;
+		state.lanes_between(counts[0][0], counts[0][1], counts[1][0], counts[1][1]);
+		if (state.lanes_at(Next.end, true) != counts[Next.end][0] || state.lanes_at(Next.end, false) != counts[Next.end][1])
+		{
+			notes += format(STR_C("The lanes of \"%s\" can't be led on to the road next to it"), piece.name().c_str()) + ". ";
+			return;
+		}
+		// and it's as wide there as the piece is, with its directions as far apart
+		state.taper[Next.end] = std::clamp(lanewidth / state.lanes.front().width, 0.25f, 4.f);
+		if (std::abs(gap - Next.gap) >= 0.001f)
+			takeMedian(state, Next.end, state.divided());
+		if (&Stretch == Next.road)
+			remember(record, Next.road);
+		editor_road::apply(std::vector<std::pair<road_node *, road_node::state>>{{&Stretch, state}});
+	}
+
+	road_node const &piece;
+	editor_road::record &record;
+	std::string &notes;
+	road_node::state const &layout; // of the piece
+	glm::dvec3 position; // of the end
+	int end;
+	int arriving; // lanes heading for this end of the piece
+	int leaving; // and the ones leading away from it
+	float lanewidth{0.f};
+	bool evenlanes; // all as wide
+	float gap; // between the two directions
+	std::string reason;
+};
+
+} // namespace
+
 void editor_road::settle(road_node const &Road, record &Record, std::string &Notes)
 {
 	for (auto const atend : {false, true})
 	{
 		if (Road.m_editorremoved)
 			return;
-		auto const &layout{Road.definition()};
-		auto const position{axis_end(layout, atend)};
-		// lanes heading for this end of the piece, and the ones leading away from it
-		auto const arriving{layout.lanes_at(atend ? 1 : 0, atend)};
-		auto const leaving{layout.lanes_at(atend ? 1 : 0, false == atend)};
-		float lanewidth{0.f};
-		auto const evenlanes{lane_width(layout, atend ? 1.0 : 0.0, lanewidth)};
-		auto const gap{static_cast<float>(layout.median_width(atend ? 1.0 : 0.0))};
-		std::string reason;
-
-		if (auto const junctions{arms_at(position)}; false == junctions.empty())
-		{
-			// a junction is made for the lanes of the road at each arm
-			for (auto const &[junction, index] : junctions)
-			{
-				auto state{junction->definition()};
-				auto &arm{state.arms[index]};
-				if (arm.incoming == arriving && arm.outgoing == leaving && std::abs(arm.width - lanewidth) < 0.001f && std::abs(arm.median - gap) < 0.001f)
-					continue;
-				if (false == evenlanes)
-				{
-					Notes += format(STR_C("Lanes of \"%s\" differ in width, and a junction takes roads with lanes of the same width"), Road.name().c_str()) + ". ";
-					continue;
-				}
-				if (false == can_edit(*junction, &reason))
-				{
-					Notes += format(STR_C("\"%s\" wasn't fitted: %s"), junction->name().c_str(), STR(reason).c_str()) + ". ";
-					continue;
-				}
-				arm.incoming = arriving;
-				arm.outgoing = leaving;
-				arm.width = lanewidth;
-				arm.median = gap;
-				remember(Record, junction);
-				apply(std::vector<std::pair<junction_node *, junction_node::state>>{{junction, state}});
-			}
-			continue;
-		}
-
-		auto const neighbours{roads_at(position, &Road)};
-		if (neighbours.size() != 1)
-			continue;
-		auto *other{neighbours.front()};
-		auto const otherlayout{other->definition()};
-		auto const otheratend{glm::distance(axis_end(otherlayout, true), position) < kSamePoint};
-		// lanes of the neighbour heading for the place they meet, and the ones leading away from it
-		auto const otherarriving{otherlayout.lanes_at(otheratend ? 1 : 0, otheratend)};
-		auto const otherleaving{otherlayout.lanes_at(otheratend ? 1 : 0, false == otheratend)};
-		auto const othergap{static_cast<float>(otherlayout.median_width(otheratend ? 1.0 : 0.0))};
-		if (otherarriving == leaving && otherleaving == arriving)
-		{
-			// the same lanes: the neighbour is made as wide as the piece where they meet, and gets to that width along its length
-			auto const width{layout.width(atend ? 1 : 0) * layout.taper[atend ? 1 : 0]};
-			auto const otherwidth{otherlayout.width(otheratend ? 1 : 0)};
-			if (std::abs(width - otherwidth * otherlayout.taper[otheratend ? 1 : 0]) < 0.001 && std::abs(gap - othergap) < 0.001f)
-				continue;
-			if (false == can_edit(*other, &reason))
-			{
-				Notes += format(STR_C("\"%s\" wasn't fitted: %s"), other->name().c_str(), STR(reason).c_str()) + ". ";
-				continue;
-			}
-			auto state{otherlayout};
-			state.taper[otheratend ? 1 : 0] = std::clamp(static_cast<float>(width / otherwidth), 0.25f, 4.f);
-			// and it leads its two directions as far apart as the piece has them there
-			if (std::abs(gap - othergap) >= 0.001f)
-			{
-				if (false == otherlayout.divided())
-				{
-					state.median.type = layout.median.type;
-					state.median.material = layout.median.material;
-					state.median.width = {0.f, 0.f};
-				}
-				state.median.width[otheratend ? 1 : 0] = gap;
-			}
-			remember(Record, other);
-			apply(std::vector<std::pair<road_node *, road_node::state>>{{other, state}});
-			continue;
-		}
-
-		// other lanes: the neighbour is led from the lanes it has to the lanes of the piece. a long one gives up its end for that,
-		// which is made a piece of its own; a short one, or one which changes its lanes already, does it along its whole length
-		if (float otherlanewidth{0.f}; false == evenlanes || false == lane_width(otherlayout, otheratend ? 1.0 : 0.0, otherlanewidth))
-		{
-			Notes += format(STR_C("Lanes of \"%s\" differ in width, and a road changes the number of its lanes only if they're all as wide"), (evenlanes ? other->name() : Road.name()).c_str()) + ". ";
-			continue;
-		}
-		if (false == can_edit(*other, &reason))
-		{
-			Notes += format(STR_C("The lanes next to \"%s\" weren't fitted: %s"), Road.name().c_str(), STR(reason).c_str()) + ". ";
-			continue;
-		}
-		auto *stretch{other};
-		if (false == otherlayout.changing() && otherlayout.length() > 1.5 * kTransitionLength)
-		{
-			auto const lengths{stations(otherlayout)};
-			auto *rest{split(*other, parameter_at(lengths, otheratend ? lengths.back() - kTransitionLength : kTransitionLength))};
-			if (rest == nullptr)
-			{
-				Notes += format(STR_C("\"%s\" couldn't be cut for the lanes to change"), other->name().c_str()) + ". ";
-				continue;
-			}
-			// the neighbour goes on record the way it was before the cut
-			if (std::ranges::none_of(Record.roads, [other](std::pair<road_node *, road_node::state> const &Entry) { return Entry.first == other; }))
-				Record.roads.emplace_back(other, otherlayout);
-			Record.roads_created.emplace_back(rest);
-			// the part past the cut is the one at the end of the neighbour
-			if (otheratend)
-				stretch = rest;
-		}
-		auto state{stretch->definition()};
-		// the end the stretch shares with the piece gets the lanes of the piece, the other one keeps what it has
-		auto const end{otheratend ? 1 : 0};
-		std::array<std::array<int, 2>, 2> counts{{{state.lanes_at(0, true), state.lanes_at(0, false)}, {state.lanes_at(1, true), state.lanes_at(1, false)}}};
-		// the lanes of the piece leading away from where they meet are the ones of the stretch heading for it
-		counts[end][0] = (otheratend ? leaving : arriving);
-		counts[end][1] = (otheratend ? arriving : leaving);
-		if (false == state.lanes.empty())
-			state.lanewidth = state.lanes.front().width;
-		state.lanes_between(counts[0][0], counts[0][1], counts[1][0], counts[1][1]);
-		if (state.lanes_at(end, true) != counts[end][0] || state.lanes_at(end, false) != counts[end][1])
-		{
-			Notes += format(STR_C("The lanes of \"%s\" can't be led on to the road next to it"), Road.name().c_str()) + ". ";
-			continue;
-		}
-		// and it's as wide there as the piece is, with its directions as far apart
-		state.taper[end] = std::clamp(lanewidth / state.lanes.front().width, 0.25f, 4.f);
-		if (std::abs(gap - othergap) >= 0.001f)
-		{
-			if (false == state.divided())
-			{
-				state.median.type = layout.median.type;
-				state.median.material = layout.median.material;
-				state.median.width = {0.f, 0.f};
-			}
-			state.median.width[end] = gap;
-		}
-		if (stretch == other)
-			remember(Record, other);
-		apply(std::vector<std::pair<road_node *, road_node::state>>{{stretch, state}});
+		EndFitter{Road, atend, Record, Notes}.fit();
 	}
 }
 
