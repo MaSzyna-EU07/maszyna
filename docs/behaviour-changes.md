@@ -144,8 +144,9 @@ existing data.
   AI asked for; otherwise the handle is at release. Needs: nothing.
 - **The AI takes all the power off a diesel-mechanical vehicle when it brakes at low speed** (#599). Below
   `minVelfullengage` of the .fiz (3.8 km/h on the SM03) it left the master controller in its first position, also when it
-  braked, and could drive on at 3 km/h against the full brake, past a signal at stop. Now the controller goes to zero when
-  the AI brakes or asks for no power. Notices: such a vehicle pulling up to a signal stops there. Needs: nothing.
+  braked, and could drive on at 3 km/h against the full brake, past a signal at stop. Now the controller goes down to
+  idle when the AI brakes or asks for no power. Notices: such a vehicle pulling up to a signal stops there. Needs:
+  nothing.
 - **The AI throttles down when the emergency contactor of a diesel-electric's main circuit holds the engine idling**
   (#768). The latch of `EmergencyContactor:` (the water or the oil too hot, the brake pipe under `PipePressure`, the
   vigilance device braking, an overcurrent relay of a group) counts as an open motor overload relay: the AI puts the
