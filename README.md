@@ -106,6 +106,8 @@ MaSzyna compiles and runs natively on **Linux** and **Windows**. Other platforms
 | `-DUSE_SYSTEM_JSON=ON/OFF` | Use an installed **nlohmann_json** 3.9 or newer (e.g. `nlohmann-json3-dev`, vcpkg `nlohmann-json`) instead of the `ref/json` submodule (default `OFF`) |
 | `-DPython3_ROOT_DIR=<path>` | Root of the **Python 3.14** install on Windows (`python.exe`, `Lib`, `DLLs`) for embed/copy steps; on Linux, optional if CMake picks the wrong interpreter |
 
+What a rebuild spends its time on, and how to leave the tests out of an everyday build: [docs/build-times.md](docs/build-times.md).
+
 > **macOS note:** macOS provides OpenGL only up to 4.1, so the OpenGL 4.6 renderer does not run there.
 
 
