@@ -83,6 +83,18 @@ TEST_CASE("an instance made of the records reads as the template expanded by the
 	CHECK(world_source_prefab_records::Instantiate(body, {"cell_c", "t", "b", "7"}).find("node -1 0 cell_c memcell 7 0 0 t 1 2 none endmemcell") != std::string::npos);
 }
 
+TEST_CASE("a statement with words the game reads as others is a record in a template too, the note of them in its lead") {
+	world_source_checks::Register();
+	std::string const lamp{"origin (p2) (p3) (p4)\nrotate 0 (p5) 0\nnode -1 0 none model 0 0 0 0 lamp.t3d none lights 3.7.75 endmodel\nrotate 0 0 0\nendorigin\n"};
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(lamp))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 5);
+	// the lights as the game reads them, the words as written in a closed comment ahead of the statement, as the scan puts it
+	auto const model{std::ranges::find_if(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value() && piece.record->lead.find("/* ") != std::string::npos; })};
+	REQUIRE(model != body.pieces.end());
+	CHECK(model->record->lead.find("3.7.75") != std::string::npos);
+}
+
 TEST_CASE("a statement whose record would lose a parameter, in a flag or a choice, is kept as text as written") {
 	world_source_checks::Register();
 	// the flag of visible reads any word but true, yes and 1 as 0, the state of a disconnector only its words: no slot holds (p1) there
