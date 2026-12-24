@@ -14,6 +14,7 @@
 #include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -179,6 +180,53 @@ TEST_CASE("the fields of a record of a type or a layout this build doesn't know 
 	world_source_binary::FieldReader reader{bytes};
 	world_source_record::Record read;
 	CHECK_FALSE(world_source_record::Read(reader, read).empty());
+}
+
+TEST_CASE("the members of a group its choice takes are those its statement has, and the needed ones make a statement the game reads") {
+	using world_source_record::MemberUse;
+	auto const conditionsOf{[](world_source_record::Record &record) -> std::pair<world_source_record::Field const &, world_source_record::Value &> {
+		auto const fields{world_source_record::FormOf(record)->fields};
+		auto const found{std::ranges::find(fields, "conditions", &world_source_record::Field::name)};
+		REQUIRE(found != fields.end());
+		return {*found, record.values[static_cast<std::size_t>(found - fields.begin())]};
+	}};
+	for (auto const *const condition : {"trackoccupied", "trackfree", "probability 0.5", "propability 0.5", "memcompare text 1 *", "memcompareex all == text * > 2"}) {
+		CAPTURE(condition);
+		auto record{made(EventType(), std::format("event e1 multiple 0 none e2 condition {} endevent", condition))};
+		auto const &[field, value]{conditionsOf(record)};
+		REQUIRE(value.groups.size() == 1);
+		auto const &group{value.groups.front()};
+		for (std::size_t member = 1; member < group.size(); ++member) {
+			CAPTURE(member);
+			auto const use{world_source_record::UseOf(field, group, member)};
+			if (group[member].present)
+				CHECK(use != MemberUse::unused);
+			else
+				CHECK(use != MemberUse::needed);
+		}
+	}
+	// another test chosen: its needed members are told, before a statement can be made
+	auto record{made(EventType(), "event e1 multiple 0 none e2 condition trackfree endevent")};
+	auto const &[field, value]{conditionsOf(record)};
+	auto &group{value.groups.front()};
+	group[0] = world_source_record::WholeValue(2);
+	CHECK(world_source_record::UseOf(field, group, 1) == MemberUse::needed);
+	CHECK(world_source_record::UseOf(field, group, 3) == MemberUse::unused);
+	group[1] = world_source_record::RealValue(0.25);
+	CHECK(world_source_record::Check(record).empty());
+	// any other group: as its fields say
+	CHECK(world_source_record::UseOf(field, {}, 1) == MemberUse::optional);
+}
+
+TEST_CASE("the fault of a field is told of the field alone, as the check of its record tells it") {
+	auto record{made(EventType(), "event e1 updatevalues 0 cell1 text 1 2 endevent")};
+	auto const fields{world_source_record::FormOf(record)->fields};
+	record.values[0].items.front() = std::string{};
+	auto const fault{world_source_record::CheckField(fields[0], record.values[0])};
+	CHECK_FALSE(fault.empty());
+	CHECK(fault == world_source_record::Check(record));
+	for (std::size_t index = 1; index < fields.size(); ++index)
+		CHECK(world_source_record::CheckField(fields[index], record.values[index]).empty());
 }
 
 TEST_CASE("a record's slots of a prefab give their parameters back in its statement") {
