@@ -333,7 +333,8 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	CHECK(census.records.contains("event launcher"));
 	CHECK(census.kept.empty());
 	CHECK(census.records.contains("event"));
-	CHECK(world_source_record::Text(pieces).starts_with("// words of the statement which the game reads as others, written in its record as it reads them: endevent (read as end)\nnode -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
+	// where the line ends are kept, as RecordPieces() keeps them, the note is on the line of the statement
+	CHECK(world_source_record::Text(pieces).starts_with("/* words of the statement which the game reads as others, written in its record as it reads them: endevent (read as end) */ node -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
 	// one in place of traintriggered, or which may be a parameter, stays text
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b (p3)").empty());
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b traintriggered endevent").empty());
