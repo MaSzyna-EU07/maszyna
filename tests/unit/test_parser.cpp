@@ -241,6 +241,14 @@ TEST_CASE("parser: the line is the one the reading got to, counted from 1") {
 	CHECK(parser.LineMain() == 8);
 }
 
+TEST_CASE("parser: the text of a package, its runs placed, has no line of the scenario") {
+	cParser parser("one\ntwo", cParser::buffer_TEXT);
+	parser.PlaceRuns("package", {{1, "map/a.scm", "logic/package.eu07", 2}});
+	CHECK(parser.getToken<std::string>() == "one");
+	// a trainset of it isn't one the launcher changed on that line of the scenario
+	CHECK(parser.LineMain() == -1);
+}
+
 TEST_CASE("parser: a line ended the Windows way is counted at its line feed") {
 	cParser parser("one\r\ntwo", cParser::buffer_TEXT);
 	CHECK(parser.getToken<std::string>() == "one");
