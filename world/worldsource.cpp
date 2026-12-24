@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcepaths.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
@@ -1400,6 +1401,20 @@ std::string parsePackageFile(std::string_view const bytes, package_lines &Lines)
 	return "not a package file of a version this build reads";
 }
 
+// the first name of a file the package file gives which isn't taken: of a region file, in the text form a name as written, one which leads
+// out of the folder of the package; of the files of its map, which are only looked at, one which isn't of this machine. empty where
+// all are
+std::string outsideName(package_lines const &lines) {
+	if (auto const region{std::ranges::find_if_not(lines.regions, [](std::string const &name) { return world_source_paths::Inside(name); })}; region != lines.regions.end())
+		return *region;
+	auto const local{[](std::string const &name) { return name.empty() || world_source_paths::Local(name); }};
+	for (auto const *names : {&lines.files, &lines.layers}) {
+		if (auto const name{std::ranges::find_if_not(*names, local)}; name != names->end())
+			return *name;
+	}
+	return {};
+}
+
 bool read_package_file(std::string const &Folder, package_lines &Lines) {
 	std::string bytes;
 	if (false == read_file(std::filesystem::path{Folder} / package_file, bytes))
@@ -1408,7 +1423,13 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 	// a package of a newer version, or a broken one, is a fault: with the files of its map gone it is their only source
 	if (false == failure.empty() && world_source_binary::IsBinary(bytes))
 		ErrorLog(std::format(R"(Bad world source: the package file of "{}" can't be read: {})", Folder, failure));
-	return failure.empty();
+	if (false == failure.empty())
+		return false;
+	if (auto const name{outsideName(Lines)}; false == name.empty()) {
+		ErrorLog(std::format(R"(Bad world source: the package "{}" isn't read, it names a file it can't have: "{}")", Folder, name));
+		return false;
+	}
+	return true;
 }
 
 // the header of the package of the lines, but for the text it stands for, which is a file of its own in the text form
@@ -1796,7 +1817,7 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, *statement, {});
 			continue;
 		}
-		if (package header; kind == stored_part::package && read_header(folder + std::string{value}, header)) {
+		if (package header; kind == stored_part::package && world_source_paths::Inside(value) && read_header(folder + std::string{value}, header)) {
 			Part(kind, value, LfLineEnds(header.stands_for));
 			continue;
 		}
