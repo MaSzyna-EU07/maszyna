@@ -172,7 +172,7 @@ existing data.
   still being prepared (`Prepare_engine`) or braked by the radio-stop, slipping wheels, human drivers and trains standing
   are left as they were. Notices: sceneries which cut the voltage or open the line breaker under a moving AI train; it now
   stops at the signal, where it used to coast on. Needs: nothing.
-- **The AI saves the air of a train whose line breaker is open or whose engine has stopped** (#PRNR). Without the
+- **The AI saves the air of a train whose line breaker is open or whose engine has stopped** (#1173). Without the
   compressor each release of the brake takes air from the main reservoir that doesn't come back. An ET22 with 25 loaded
   wagons going down 5 per mille at 60 km/h without the voltage braked and let go until, after six minutes, less than
   5 bar were left; from there on the driver let the brake off at every look, the train ran up to 102 km/h and passed a
