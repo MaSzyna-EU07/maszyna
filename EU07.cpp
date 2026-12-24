@@ -29,6 +29,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "utilities/physicslog.h"
 #include "version_info.h"
 #include "world/worldsource.h"
+#include "world/scenarioindex.h"
 #include "world/worldsourceeditor.h"
 #include <cstdio>
 #include <cstdlib>
@@ -244,6 +245,29 @@ int writeScenarioText(std::string_view const sceneryFolder, std::string_view con
 	return written ? 0 : 1;
 }
 
+// the index of a scenario of the scenery folder (Scenario: relative to it) in its text form to the file Target, from the file of the index
+// of either form (scenario_index::Read()), for a starter which reads the index without the reader of the binary form
+int writeScenarioIndex(std::string_view const sceneryFolder, std::string_view const scenario, std::string_view const target)
+{
+	auto const file{scenario_index::FileName(std::format("{}/", sceneryFolder), scenario)};
+	scenario_index::Index index;
+	if (auto const failure{scenario_index::Read(file, index)}; false == failure.empty())
+	{
+		// the target is left as it was
+		std::fprintf(stderr, "%s\n", std::format("the index \"{}\" can't be read: {}", file, failure).c_str());
+		fflush(stderr);
+		return 1;
+	}
+	// the statements of the scenario and the files of its trainsets put back from the files, or from their stored files
+	auto const text{scenario_index::StarterText(index, scenario_index::SceneryFiles(std::format("{}/", sceneryFolder), [](std::string const &path) { return path; }))};
+	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
+	auto const written{output.is_open() && output.write(text.data(), static_cast<std::streamsize>(text.size())).good()};
+	if (false == written)
+		std::fprintf(stderr, "%s\n", std::format("the index \"{}\" can't be written to \"{}\"", file, target).c_str());
+	fflush(stderr);
+	return written ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -323,6 +347,11 @@ int main(int argc, char *argv[])
 	else if (argc == 5 && std::string_view{argv[1]} == "-scenario-text")
 	{
 		std::_Exit(writeScenarioText(argv[2], argv[3], argv[4]));
+	}
+	// the index of a scenario in its text form, from its file of either form: -scenario-index <scenery folder> <scenario> <target file>
+	else if (argc == 5 && std::string_view{argv[1]} == "-scenario-index")
+	{
+		std::_Exit(writeScenarioIndex(argv[2], argv[3], argv[4]));
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
 	else if (simulation::parse_test_command_line(std::span<char const *const>(argv, static_cast<std::size_t>(argc))).enabled)
