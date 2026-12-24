@@ -45,7 +45,7 @@ class NoRenderer : public gfx_renderer // NOSONAR(cpp:S1448) the operations rend
 	}
 
 	bool Init(GLFWwindow *) override { return true; }
-	bool AddViewport(global_settings::extraviewport_config const &) override { return false; }
+	bool AddViewport(extraviewport_config const &) override { return false; }
 	void Shutdown() override { /* nothing to shut down */ }
 	bool Render() override { return true; }
 	void SwapBuffers() override { /* nothing drawn */ }
