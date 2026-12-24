@@ -105,31 +105,6 @@ namespace simulation {
 
 namespace {
 
-// the origin, the scale and the turn of the scenery applied to a point of a node, as state_serializer::transform() applies them,
-// before the point goes into the world
-glm::dvec3 origin_transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
-
-    if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
-        auto const rotation = glm::radians( Scratchpad.location.rotation );
-        Location = glm::rotateY<double>( Location, rotation.y ); // Ra 2014-11: uwzględnienie rotacji
-    }
-    // Scale applies in local origin space — positions inside a `scale 2 2 2` block
-    // are pushed twice as far from the local origin along each axis, so a
-    // multi-node-model group (e.g. a building made of separate node models built
-    // around a shared origin) ends up looking uniformly scaled rather than just
-    // having one piece grow. Per-axis values stretch the assembly anisotropically.
-    if( false == Scratchpad.location.scale.empty() ) {
-        auto const &s = Scratchpad.location.scale.top();
-        Location.x *= static_cast<double>( s.x );
-        Location.y *= static_cast<double>( s.y );
-        Location.z *= static_cast<double>( s.z );
-    }
-    if( false == Scratchpad.location.offset.empty() ) {
-        Location += Scratchpad.location.offset.top();
-    }
-    return Location;
-}
-
 // the key of the place of the scenery on the planet, for the caches made of it there (world_logic_cache::load_settings::planetPlacement):
 // set with the body, empty on the plane
 std::string &planetPlacementKey() {
@@ -4154,7 +4129,7 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 ( entry.has_angles ? &entry.angles : nullptr ),
                 ( entry.has_scale ? &entry.scale : nullptr ),
                 false == entry.notransition );
-            auto const local { origin_transform( entry.location, Scratchpad ) };
+            auto const local { scene::origin_transform( entry.location, Scratchpad ) };
             place_instance( *instance, local );
 
             auto const kept { insert_model(
@@ -4956,7 +4931,7 @@ state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratc
     }
 
     if( instance->Load( &Input, false ) ) {
-        auto const local { origin_transform( location, Scratchpad ) };
+        auto const local { scene::origin_transform( location, Scratchpad ) };
         place_instance( *instance, local );
         if( Local != nullptr ) {
             *Local = local;
@@ -5214,7 +5189,7 @@ glm::dvec3
 state_serializer::transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad ) {
 
     // with world.planet the point goes onto the body
-    return world_geometry::scenery_point( origin_transform( Location, Scratchpad ) );
+    return world_geometry::scenery_point( scene::origin_transform( Location, Scratchpad ) );
 }
 
 // stores class data in specified file, in legacy (text) format

@@ -643,12 +643,8 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         >> m_input.location.x
         >> m_input.location.y
         >> m_input.location.z;
-    // przesunięcie
-    // tmp->pCenter.RotateY(aRotate.y/180.0*M_PI); //Ra 2014-11: uwzględnienie rotacji
-    // TBD, TODO: take into account rotation as well?
-    if( false == Scratchpad.location.offset.empty() ) {
-        m_input.location += Scratchpad.location.offset.top();
-    }
+    // the turn, the scale and the origin of the include, as for the nodes
+    m_input.location = scene::origin_transform( m_input.location, Scratchpad );
     // world.planet: onto the body
     m_input.location = world_geometry::scenery_point( m_input.location );
 
