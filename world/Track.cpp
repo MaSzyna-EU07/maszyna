@@ -845,21 +845,119 @@ bool TTrack::straightened( glm::dvec3 const &P1, glm::dvec3 const &Cp1, glm::dve
         || glm::length2( ( P1 + P2 + P2 ) / 3.0 - P2 + Cp1 ) < sq( 0.02 );
 }
 
-void TTrack::init_segments( bool const Initial ) {
+namespace {
 
-	glm::dvec3 p1;
-	glm::dvec3 p2;
-	glm::dvec3 cp1;
-	glm::dvec3 cp2;
-	glm::dvec3 p3;
-	glm::dvec3 p4;
-	glm::dvec3 cp3;
-	glm::dvec3 cp4; // dodatkowe punkty potrzebne do skrzyżowań
-	double r1;
-	double r2;
-	double r3;
-	double r4;
-    double segsize = 5.0; // długość odcinka segmentowania
+// a path as its segment is made of: its ends, the control vectors leading out of them and the rolls there
+struct PathShape {
+    glm::dvec3 p1;
+    glm::dvec3 cp1;
+    glm::dvec3 cp2;
+    glm::dvec3 p2;
+    double r1;
+    double r2;
+};
+
+PathShape shapeOf( segment_data const &path, bool const rail ) {
+
+    PathShape shape {
+        path.points[ segment_data::point::start ],
+        // pobranie współrzędnych punktów kontrolnych
+        path.points[ segment_data::point::control1 ],
+        path.points[ segment_data::point::control2 ],
+        // pobranie współrzędnych P2
+        path.points[ segment_data::point::end ],
+        path.rolls[ 0 ],
+        path.rolls[ 1 ] };
+    if( rail )
+    { // zero na główce szyny
+      // TODO: delay these calculations unti rail profile and thus height is known
+        auto const railheight { 0.18 };
+        raise( shape.p1, railheight );
+        raise( shape.p2, railheight );
+        // na przechyłce doliczyć jeszcze pół przechyłki
+    }
+    return shape;
+}
+
+// "prostowanie" prostych z kontrolnymi, dokładność 2cm
+void straighten( PathShape &shape ) {
+
+    if( TTrack::straightened( shape.p1, shape.cp1, shape.p2 ) ) {
+        shape.cp2 = glm::dvec3(0, 0, 0);
+        shape.cp1 = shape.cp2;
+    }
+}
+
+// HACK: crude check whether claimed straight is an actual straight piece
+bool isStraight( PathShape const &shape ) {
+
+    return shape.cp1 == glm::dvec3() && shape.cp2 == glm::dvec3();
+}
+
+// długość odcinka segmentowania. Ra: łuki segmentowane co 5m albo 314-kątem foremnym
+double segmentSize( PathShape const &shape, double const radius ) {
+
+    if( radius != 0 ) {
+        // gdy podany promień
+        return
+            std::clamp(
+                std::abs( radius ) * ( 0.02 / Global.SplineFidelity ),
+                2.0 / Global.SplineFidelity,
+                10.0 / Global.SplineFidelity );
+    }
+    if( isStraight( shape ) ) {
+        return 10.0; // for straights, 10m per segment works good enough
+    }
+    // HACK: divide roughly in 10 segments.
+    return
+        std::clamp(
+            glm::length( shape.p1 - shape.p2 ) * 0.1,
+            2.0 / Global.SplineFidelity,
+            10.0 / Global.SplineFidelity );
+}
+
+void initSegment( TSegment &segment, PathShape const &shape, double const segsize ) {
+
+    if( isStraight( shape ) ) {
+        // Ra: hm, czasem dla prostego są podane...
+        // gdy prosty, kontrolne wyliczane przy zmiennej przechyłce
+        segment.Init( shape.p1, shape.p2, segsize, shape.r1, shape.r2 );
+    }
+    else {
+        // gdy łuk (ustawia bCurve=true)
+        segment.Init( shape.p1, shape.cp1 + shape.p1, shape.cp2 + shape.p2, shape.p2, segsize, shape.r1, shape.r2 );
+    }
+}
+
+// Ra 2014-07: dla skrzyżowań będą dodatkowe segmenty
+void initCrossroadsSegments( TSwitchExtension &extension, PathShape const &first, PathShape const &second, double const segsize ) {
+
+    extension.Segments[2]->Init(first.p2, first.cp2 + first.p2, second.cp2 + second.p2, second.p2, segsize, first.r2, second.r2); // z punktu 2 do 4
+    auto p1p3 = second.p1 - first.p1;
+    if (glm::length2(p1p3) < 0.01) // gdy mniej niż 10cm, to mamy skrzyżowanie trzech dróg
+        extension.iRoads = 3;
+    else // dla 4 dróg będą dodatkowe 3 segmenty
+    {
+        extension.Segments[3]->Init(second.p2, second.p2 + second.cp2, first.p1 + first.cp1, first.p1, segsize, second.r2, first.r1); // z punktu 4 do 1
+        extension.Segments[4]->Init(first.p1, first.p1 + first.cp1, second.p1 + second.cp1, second.p1, segsize, first.r1, second.r1); // z punktu 1 do 3
+        extension.Segments[5]->Init(second.p1, second.p1 + second.cp1, first.p2 + first.cp2, first.p2, segsize, second.r1, first.r2); // z punktu 3 do 2
+    }
+}
+
+// dla drogi trzeba ustalić proporcje boków nawierzchni
+void setTextureRatios( TTrack &track ) {
+
+    if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( track.m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
+        track.fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
+    }
+    if( auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( track.m_material2 )->GetTexture(0) ) }; texture2.get_height() > 0 ) {
+        track.fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
+    }
+}
+
+} // namespace
+
+void TTrack::init_segments( bool const Initial ) {
 
     fTexHeight1 -= fTexHeightOffset;
     fTexHeightOffset = 0.f;
@@ -875,280 +973,110 @@ void TTrack::init_segments( bool const Initial ) {
     }
 
     switch (eType) {
-        // Ra: łuki segmentowane co 5m albo 314-kątem foremnym
-    case tt_Table: {
+    case tt_Table:
         // obrotnica jest prawie jak zwykły tor
         iAction |= 2; // flaga zmiany położenia typu obrotnica
-    }
-    case tt_Normal: {
-        // pobranie współrzędnych P1
-        auto const &path { m_paths[ 0 ] };
-        p1 = path.points[ segment_data::point::start ];
-        // pobranie współrzędnych punktów kontrolnych
-        cp1 = path.points[ segment_data::point::control1 ];
-        cp2 = path.points[ segment_data::point::control2 ];
-        // pobranie współrzędnych P2
-        p2 = path.points[ segment_data::point::end ];
-        r1 = path.rolls[ 0 ];
-        r2 = path.rolls[ 1 ];
-        fRadius = std::abs( path.radius ); // we wpisie może być ujemny
-
-        if (iCategoryFlag & 1)
-        { // zero na główce szyny
-          // TODO: delay these calculations unti rail profile and thus height is known
-            auto const railheight { 0.18 };
-            raise( p1, railheight );
-            raise( p2, railheight );
-            // na przechyłce doliczyć jeszcze pół przechyłki
-        }
-
-        if( straightened( p1, cp1, p2 ) ) {
-            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-			cp2 = glm::dvec3(0, 0, 0);
-			cp1 = cp2;
-        }
-
-        if( fRadius != 0 ) {
-            // gdy podany promień
-            segsize =
-                std::clamp(
-                    std::abs( fRadius ) * ( 0.02 / Global.SplineFidelity ),
-                    2.0 / Global.SplineFidelity,
-                    10.0 / Global.SplineFidelity );
-        }
-        else {
-            // HACK: crude check whether claimed straight is an actual straight piece
-			if (cp1 == glm::dvec3() && cp2 == glm::dvec3())
-			{
-                segsize = 10.0; // for straights, 10m per segment works good enough
-            }
-            else {
-                // HACK: divide roughly in 10 segments. 
-                segsize =
-                    std::clamp(
-                        glm::length( p1 - p2 ) * 0.1,
-                        2.0 / Global.SplineFidelity,
-                        10.0 / Global.SplineFidelity );
-            }
-        }
-
-        if (cp1 == glm::dvec3() && cp2 == glm::dvec3())
-		{
-            // Ra: hm, czasem dla prostego są podane...
-            // gdy prosty, kontrolne wyliczane przy zmiennej przechyłce
-            Segment->Init( p1, p2, segsize, r1, r2 );
-        }
-        else {
-            // gdy łuk (ustawia bCurve=true)
-            Segment->Init( p1, cp1 + p1, cp2 + p2, p2, segsize, r1, r2 );
-        }
-
-        if (r1 != 0 || r2 != 0)
-            iTrapezoid = 1; // są przechyłki do uwzględniania w rysowaniu
-
-        if (eType == tt_Table) // obrotnica ma doklejkę
-        { // SwitchExtension=new TSwitchExtension(this,1); //dodatkowe zmienne dla obrotnicy
-            SwitchExtension->Segments[0]->Init(p1, p2, segsize, r1, r2 ); // kopia oryginalnego toru
-        }
-        else if ((iCategoryFlag & 2) && m_material1 && fTexLength != 0.f)
-        { // dla drogi trzeba ustalić proporcje boków nawierzchni
-            if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
-                fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
-            }
-            if( auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) }; texture2.get_height() > 0 ) {
-                fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
-            }
-        }
+        initPlainSegment();
         break;
-    }
-    case tt_Cross: {
-        // skrzyżowanie dróg - 4 punkty z wektorami kontrolnymi
-//        segsize = 1.0; // specjalne segmentowanie ze względu na małe promienie
-    }
+    case tt_Normal:
+        initPlainSegment();
+        break;
+    case tt_Cross: // skrzyżowanie dróg - 4 punkty z wektorami kontrolnymi
     case tt_Tributary: // dopływ
-    case tt_Switch: { // zwrotnica
-        iAction |= 1; // flaga zmiany położenia typu zwrotnica lub skrzyżowanie dróg
-        // problemy z animacją iglic powstaje, gdzy odcinek prosty ma zmienną przechyłkę
-        // wtedy dzieli się na dodatkowe odcinki (po 0.2m, bo R=0) i animację diabli biorą
-        // Ra: na razie nie podejmuję się przerabiania iglic
-
-        // SwitchExtension=new TSwitchExtension(this,eType==tt_Cross?6:2); //zwrotnica ma doklejkę
-        auto const &path { m_paths[ 0 ] };
-        p1 = path.points[ segment_data::point::start ];
-        // pobranie współrzędnych punktów kontrolnych
-        cp1 = path.points[ segment_data::point::control1 ];
-        cp2 = path.points[ segment_data::point::control2 ];
-        // pobranie współrzędnych P2
-        p2 = path.points[ segment_data::point::end ];
-        r1 = path.rolls[ 0 ];
-        r2 = path.rolls[ 1 ];
-        fRadiusTable[0] = std::abs( path.radius ); // we wpisie może być ujemny
-
-        if (iCategoryFlag & 1)
-        { // zero na główce szyny
-          // TODO: delay these calculations unti rail profile and thus height is known
-            auto const railheight { 0.18 };
-            raise( p1, railheight );
-            raise( p2, railheight );
-            // na przechyłce doliczyć jeszcze pół przechyłki?
-        }
-
-        // dla skrzyżowań muszą być podane kontrolne
-        // length2 is better than length for comparing because it does not require sqrt function
-        if( eType != tt_Cross && straightened( p1, cp1, p2 ) ) {
-            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-            cp2 = glm::dvec3(0, 0, 0);
-            cp1 = cp2;
-        }
-
-        if( fRadiusTable[ 0 ] != 0 ) {
-            // gdy podany promień
-            segsize =
-                std::clamp(
-                    std::abs( fRadiusTable[ 0 ] ) * ( 0.02 / Global.SplineFidelity ),
-                    2.0 / Global.SplineFidelity,
-                    10.0 / Global.SplineFidelity );
-        }
-        else {
-            // HACK: crude check whether claimed straight is an actual straight piece
-			if (cp1 == glm::dvec3() && cp2 == glm::dvec3())
-			{
-                segsize = 10.0; // for straights, 10m per segment works good enough
-            }
-            else {
-                // HACK: divide roughly in 10 segments. 
-                segsize =
-                    std::clamp(
-                        glm::length( p1 - p2 ) * 0.1,
-                        2.0 / Global.SplineFidelity,
-                        10.0 / Global.SplineFidelity );
-            }
-        }
-
-        if (cp1 == glm::dvec3() && cp2 == glm::dvec3())
-		{
-            // Ra: hm, czasem dla prostego są podane...
-            // gdy prosty, kontrolne wyliczane przy zmiennej przechyłce
-            SwitchExtension->Segments[ 0 ]->Init( p1, p2, segsize, r1, r2 );
-        }
-        else {
-            // gdy łuk (ustawia bCurve=true)
-            SwitchExtension->Segments[ 0 ]->Init( p1, cp1 + p1, cp2 + p2, p2, segsize, r1, r2 );
-        }
-
-        auto const &path2 { m_paths[ 1 ] };
-        p3 = path2.points[ segment_data::point::start ];
-        // pobranie współrzędnych punktów kontrolnych
-        cp3 = path2.points[ segment_data::point::control1 ];
-        cp4 = path2.points[ segment_data::point::control2 ];
-        // pobranie współrzędnych P2
-        p4 = path2.points[ segment_data::point::end ];
-        r3 = path2.rolls[ 0 ];
-        r4 = path2.rolls[ 1 ];
-        fRadiusTable[1] = std::abs( path2.radius ); // we wpisie może być ujemny
-
-        if (iCategoryFlag & 1)
-        { // zero na główce szyny
-          // TODO: delay these calculations unti rail profile and thus height is known
-            auto const railheight{ 0.18 };
-            raise( p3, railheight );
-            raise( p4, railheight );
-            // na przechyłce doliczyć jeszcze pół przechyłki?
-        }
-
-        // dla skrzyżowań muszą być podane kontrolne
-        // length2 is better than length for comparing because it does not require sqrt function
-        if( eType != tt_Cross && straightened( p3, cp3, p4 ) ) {
-            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-            cp4 = glm::dvec3(0, 0, 0);
-            cp3 = cp4;
-        }
-
-        if( fRadiusTable[ 1 ] != 0 ) {
-            // gdy podany promień
-            segsize =
-                std::clamp(
-                    std::abs( fRadiusTable[ 1 ] ) * ( 0.02 / Global.SplineFidelity ),
-                    2.0 / Global.SplineFidelity,
-                    10.0 / Global.SplineFidelity );
-        }
-        else {
-            // HACK: crude check whether claimed straight is an actual straight piece
-			if (cp3 == glm::dvec3() && cp4 == glm::dvec3())
-			{
-                segsize = 10.0; // for straights, 10m per segment works good enough
-            }
-            else {
-                // HACK: divide roughly in 10 segments. 
-                segsize =
-                    std::clamp(
-                        glm::length( p3 - p4 ) * 0.1,
-                        2.0 / Global.SplineFidelity,
-                        10.0 / Global.SplineFidelity );
-            }
-        }
-
-        if (cp3 == glm::dvec3() && cp4 == glm::dvec3())
-		{
-            // Ra: hm, czasem dla prostego są podane...
-            // gdy prosty, kontrolne wyliczane przy zmiennej przechyłce
-            SwitchExtension->Segments[ 1 ]->Init( p3, p4, segsize, r3, r4 );
-        }
-        else {
-            if( eType != tt_Cross ) {
-                SwitchExtension->Segments[ 1 ]->Init( p3, p3 + cp3, p4 + cp4, p4, segsize, r3, r4 );
-            }
-            else {
-                // dla skrzyżowania dróg dać odwrotnie końce, żeby brzegi generować lewym
-                SwitchExtension->Segments[ 1 ]->Init( p4, p4 + cp4, p3 + cp3, p3, segsize, r4, r3 ); // odwrócony
-            }
-        }
-
-        if (eType == tt_Cross)
-        { // Ra 2014-07: dla skrzyżowań będą dodatkowe segmenty
-            SwitchExtension->Segments[2]->Init(p2, cp2 + p2, cp4 + p4, p4, segsize, r2, r4); // z punktu 2 do 4
-			auto p1p3 = p3 - p1;
-            if (glm::length2(p1p3) < 0.01) // gdy mniej niż 10cm, to mamy skrzyżowanie trzech dróg
-                SwitchExtension->iRoads = 3;
-            else // dla 4 dróg będą dodatkowe 3 segmenty
-            {
-                SwitchExtension->Segments[3]->Init(p4, p4 + cp4, p1 + cp1, p1, segsize, r4, r1); // z punktu 4 do 1
-                SwitchExtension->Segments[4]->Init(p1, p1 + cp1, p3 + cp3, p3, segsize, r1, r3); // z punktu 1 do 3
-                SwitchExtension->Segments[5]->Init(p3, p3 + cp3, p2 + cp2, p2, segsize, r3, r2); // z punktu 3 do 2
-            }
-        }
-
-        if( eType == tt_Switch ) {
-            for( std::size_t index = 0; index < 2; ++index ) {
-                chain_switch_pieces( *this, index );
-            }
-            // the profiles of the switch are made at the mean of the rolls of its paths; lofted, they're turned from it to the roll of
-            // each path along it, so a switch on a cant ramp follows the ramp to its ends
-            float mean1 { 0.f };
-            float mean2 { 0.f };
-            profile_rolls( mean1, mean2 );
-            for( std::size_t index = 0; index < 2; ++index ) {
-                SwitchExtension->Segments[ index ]->set_baked_roll( mean1 );
-            }
-        }
-
-        if( Initial ) {
-            Switch(0);
-        } // na stałe w położeniu 0 - nie ma początkowego stanu zwrotnicy we wpisie
-
-        if( eType == tt_Switch ) {
-            // on a curved body in the local axes at the start of the switch, as the plane has them in the world
-            auto const &straight { *SwitchExtension->Segments[ 0 ] };
-            auto const &diverging { *SwitchExtension->Segments[ 1 ] };
-            SwitchExtension->RightSwitch = switch_side::TurnsRight(
-                straight.FastGetPoint_0(),
-                straight.FastGetPoint_1() - straight.FastGetPoint_0(),
-                diverging.FastGetPoint_1() - diverging.FastGetPoint_0() );
-        }
+    case tt_Switch: // zwrotnica
+        initSwitchSegments( Initial );
         break;
-        }
     default:
         break;
+    }
+}
+
+void TTrack::initPlainSegment() {
+
+    auto const &path { m_paths[ 0 ] };
+    fRadius = std::abs( path.radius ); // we wpisie może być ujemny
+    auto shape { shapeOf( path, ( iCategoryFlag & 1 ) != 0 ) };
+    straighten( shape );
+    auto const segsize { segmentSize( shape, fRadius ) };
+    initSegment( *Segment, shape, segsize );
+
+    if (shape.r1 != 0 || shape.r2 != 0)
+        iTrapezoid = 1; // są przechyłki do uwzględniania w rysowaniu
+
+    if (eType == tt_Table) // obrotnica ma doklejkę
+    { // SwitchExtension=new TSwitchExtension(this,1); //dodatkowe zmienne dla obrotnicy
+        SwitchExtension->Segments[0]->Init(shape.p1, shape.p2, segsize, shape.r1, shape.r2 ); // kopia oryginalnego toru
+    }
+    else if ((iCategoryFlag & 2) && m_material1 && fTexLength != 0.f)
+    {
+        setTextureRatios( *this );
+    }
+}
+
+void TTrack::initSwitchSegments( bool const initial ) {
+
+    iAction |= 1; // flaga zmiany położenia typu zwrotnica lub skrzyżowanie dróg
+    // problemy z animacją iglic powstaje, gdzy odcinek prosty ma zmienną przechyłkę
+    // wtedy dzieli się na dodatkowe odcinki (po 0.2m, bo R=0) i animację diabli biorą
+    // Ra: na razie nie podejmuję się przerabiania iglic
+
+    // SwitchExtension=new TSwitchExtension(this,eType==tt_Cross?6:2); //zwrotnica ma doklejkę
+    auto const rail { ( iCategoryFlag & 1 ) != 0 };
+    auto const &path { m_paths[ 0 ] };
+    fRadiusTable[0] = std::abs( path.radius ); // we wpisie może być ujemny
+    auto first { shapeOf( path, rail ) };
+    // dla skrzyżowań muszą być podane kontrolne
+    if( eType != tt_Cross ) {
+        straighten( first );
+    }
+    initSegment( *SwitchExtension->Segments[ 0 ], first, segmentSize( first, fRadiusTable[ 0 ] ) );
+
+    auto const &path2 { m_paths[ 1 ] };
+    fRadiusTable[1] = std::abs( path2.radius ); // we wpisie może być ujemny
+    auto second { shapeOf( path2, rail ) };
+    if( eType != tt_Cross ) {
+        straighten( second );
+    }
+    auto const segsize { segmentSize( second, fRadiusTable[ 1 ] ) };
+    if( eType == tt_Cross && false == isStraight( second ) ) {
+        // dla skrzyżowania dróg dać odwrotnie końce, żeby brzegi generować lewym
+        SwitchExtension->Segments[ 1 ]->Init( second.p2, second.p2 + second.cp2, second.p1 + second.cp1, second.p1, segsize, second.r2, second.r1 ); // odwrócony
+    }
+    else {
+        initSegment( *SwitchExtension->Segments[ 1 ], second, segsize );
+    }
+
+    if (eType == tt_Cross)
+    {
+        initCrossroadsSegments( *SwitchExtension, first, second, segsize );
+    }
+
+    if( eType == tt_Switch ) {
+        for( std::size_t index = 0; index < 2; ++index ) {
+            chain_switch_pieces( *this, index );
+        }
+        // the profiles of the switch are made at the mean of the rolls of its paths; lofted, they're turned from it to the roll of
+        // each path along it, so a switch on a cant ramp follows the ramp to its ends
+        float mean1 { 0.f };
+        float mean2 { 0.f };
+        profile_rolls( mean1, mean2 );
+        for( std::size_t index = 0; index < 2; ++index ) {
+            SwitchExtension->Segments[ index ]->set_baked_roll( mean1 );
+        }
+    }
+
+    if( initial ) {
+        Switch(0);
+    } // na stałe w położeniu 0 - nie ma początkowego stanu zwrotnicy we wpisie
+
+    if( eType == tt_Switch ) {
+        // on a curved body in the local axes at the start of the switch, as the plane has them in the world
+        auto const &straight { *SwitchExtension->Segments[ 0 ] };
+        auto const &diverging { *SwitchExtension->Segments[ 1 ] };
+        SwitchExtension->RightSwitch = switch_side::TurnsRight(
+            straight.FastGetPoint_0(),
+            straight.FastGetPoint_1() - straight.FastGetPoint_0(),
+            diverging.FastGetPoint_1() - diverging.FastGetPoint_0() );
     }
 }
 

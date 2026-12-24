@@ -569,6 +569,9 @@ private:
     void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
+    // init_segments() for a plain track or a turntable, and for a switch or a crossroads
+    void initPlainSegment();
+    void initSwitchSegments( bool const initial );
     // the keyword the track is written with, by its type and for a plain one by what runs on it
     char const *type_keyword() const;
     // Switch() for a switch, for a turntable: State 0 locks it and joins the tracks it stands at, 1 releases it to turn
