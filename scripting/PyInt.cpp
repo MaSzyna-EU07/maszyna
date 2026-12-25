@@ -223,91 +223,200 @@ void copy_bytes(PyObject *Bytes, python_rt &Target, int const Width, int const H
 	}
 	Py_END_ALLOW_THREADS
 }
-} // namespace
 
-void render_task::run()
+// puts the value into the dictionary, which takes a reference of its own to it; one which couldn't be made is left out
+void put_value(PyObject *Dictionary, std::string const &Name, PyObject *Value)
 {
+	if (Value == nullptr)
+	{
+		PyErr_Clear();
+		return;
+	}
+	PyDict_SetItemString(Dictionary, Name.c_str(), Value);
+	Py_DECREF(Value);
+}
 
-	// convert provided input to a python dictionary
+// Nazwy scenerii/wagonow (asName, SceneryFile, asCarName, cCode...) moga
+// byc albo w UTF-8, albo w starym kodowaniu Windows-1250. PyUnicode_FromString
+// wymaga POPRAWNEGO UTF-8 - dla nie-UTF-8 zwracalo NULL, a potem
+// PyDict_SetItemString(dict, key, NULL) robilo Py_INCREF na NULL -> crash.
+//
+// Strategia: najpierw probujemy UTF-8 (strict). Jesli sie nie uda - probujemy
+// cp1250. Jesli oba zawioda - pomijamy klucz, ale nie wywracamy symulatora.
+PyObject *decode_text(std::string const &Text)
+{
+	char const *const str{Text.c_str()};
+	Py_ssize_t const len{static_cast<Py_ssize_t>(Text.size())};
+
+	auto *value{PyUnicode_DecodeUTF8(str, len, "strict")};
+	if (value == nullptr)
+	{
+		PyErr_Clear();
+		value = PyUnicode_Decode(str, len, "cp1250", "strict");
+	}
+	return value;
+}
+
+PyObject *point_list(std::vector<glm::vec2> const &Points)
+{
+	PyObject *list = PyList_New(Points.size());
+
+	for (size_t i = 0; i < Points.size(); i++)
+	{
+		auto const &vec = Points[i];
+		WriteLog("passing " + glm::to_string(vec));
+
+		PyObject *tuple = PyTuple_New(2);
+		PyTuple_SetItem(tuple, 0, PyGetFloat(vec.x)); // steals ref
+		PyTuple_SetItem(tuple, 1, PyGetFloat(vec.y)); // steals ref
+
+		PyList_SetItem(list, i, tuple); // steals ref
+	}
+	return list;
+}
+
+// the input of a screen as a python dictionary; null when there's no memory for it
+PyObject *input_dictionary(dictionary_source const &Input)
+{
 	auto *input = PyDict_New();
 	if (input == nullptr)
 	{
-		cancel();
-		return;
+		return nullptr;
 	}
-	for (auto const &[dataname, datavalue] : m_input->floats)
+	for (auto const &[dataname, datavalue] : Input.floats)
 	{
-		auto *value{PyGetFloat(datavalue)};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, PyGetFloat(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->integers)
+	for (auto const &[dataname, datavalue] : Input.integers)
 	{
-		auto *value{PyLong_FromLong(datavalue)};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, PyLong_FromLong(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->bools)
+	for (auto const &[dataname, datavalue] : Input.bools)
 	{
 		// Py_True / Py_False sa niesmiertelne, ale PyDict_SetItemString i tak
 		// pobiera wlasna referencje - nie zwalniamy
 		auto *value{PyGetBool(datavalue)};
 		PyDict_SetItemString(input, dataname.c_str(), value);
 	}
-	for (auto const &[dataname, datavalue] : m_input->strings)
+	for (auto const &[dataname, datavalue] : Input.strings)
 	{
-		// Nazwy scenerii/wagonow (asName, SceneryFile, asCarName, cCode...) moga
-		// byc albo w UTF-8, albo w starym kodowaniu Windows-1250. PyUnicode_FromString
-		// wymaga POPRAWNEGO UTF-8 - dla nie-UTF-8 zwracalo NULL, a potem
-		// PyDict_SetItemString(dict, key, NULL) robilo Py_INCREF na NULL -> crash.
-		//
-		// Strategia: najpierw probujemy UTF-8 (strict). Jesli sie nie uda - probujemy
-		// cp1250. Jesli oba zawioda - pomijamy klucz, ale nie wywracamy symulatora.
-		char const *const str{datavalue.c_str()};
-		Py_ssize_t const len{static_cast<Py_ssize_t>(datavalue.size())};
-
-		auto *value{PyUnicode_DecodeUTF8(str, len, "strict")};
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			value = PyUnicode_Decode(str, len, "cp1250", "strict");
-		}
-		if (value == nullptr)
-		{
-			PyErr_Clear();
-			continue;
-		}
-		PyDict_SetItemString(input, dataname.c_str(), value);
-		Py_DECREF(value);
+		put_value(input, dataname, decode_text(datavalue));
 	}
-	for (auto const &[dataname, datavalue] : m_input->vec2_lists)
+	for (auto const &[dataname, datavalue] : Input.vec2_lists)
 	{
-		PyObject *list = PyList_New(datavalue.size());
+		put_value(input, dataname, point_list(datavalue));
+	}
+	return input;
+}
 
-		for (size_t i = 0; i < datavalue.size(); i++)
+// the image a renderer made into the target, from its memory where it can be read so, or from its bytes
+void take_output(PyObject *Renderer, PyObject *Output, python_rt &Target, int const Width, int const Height)
+{
+	if (PyBytes_Check(Output))
+	{
+		copy_bytes(Output, Target, Width, Height);
+		return;
+	}
+	if (copy_image(Output, Target, Width, Height))
+		return;
+	if (auto *bytes{PyObject_CallMethod(Renderer, "image_bytes", "O", Output)}; bytes != nullptr)
+	{
+		copy_bytes(bytes, Target, Width, Height);
+		Py_DECREF(bytes);
+	}
+}
+
+// puts a command of a screen, "name", "name;param1" or "name;param1;param2", in the queue for the main thread
+void queue_command(std::string const &Command)
+{
+	std::string baseCmd;
+	int p1 = 0;
+	int p2 = 0;
+
+	if (size_t pos1 = Command.find(';'); pos1 == std::string::npos)
+	{
+		baseCmd = Command;
+	}
+	else
+	{
+		baseCmd = Command.substr(0, pos1);
+
+		size_t pos2 = Command.find(';', pos1 + 1);
+		if (pos2 == std::string::npos)
 		{
-			auto const &vec = datavalue[i];
-			WriteLog("passing " + glm::to_string(vec));
-
-			PyObject *tuple = PyTuple_New(2);
-			PyTuple_SetItem(tuple, 0, PyGetFloat(vec.x)); // steals ref
-			PyTuple_SetItem(tuple, 1, PyGetFloat(vec.y)); // steals ref
-
-			PyList_SetItem(list, i, tuple); // steals ref
+			p1 = command_parameter(Command, pos1 + 1);
 		}
+		else
+		{
+			p1 = command_parameter(Command, pos1 + 1, pos2 - pos1 - 1);
+			p2 = command_parameter(Command, pos2 + 1);
+		}
+	}
 
-		PyDict_SetItemString(input, dataname.c_str(), list);
-		Py_DECREF(list);
+	auto it = simulation::commandMap.find(baseCmd);
+	if (it == simulation::commandMap.end())
+	{
+		ErrorLog("Python: Command [" + baseCmd + "] not found!");
+		return;
+	}
+	command_data cd{};
+	cd.command = it->second;
+	cd.action = GLFW_PRESS;
+	cd.param1 = p1;
+	cd.param2 = p2;
+	cd.location = glm::vec3{0.0f};
+
+	std::scoped_lock lock(pendingCommandsMutex());
+	pendingCommands().emplace_back(cd, baseCmd);
+}
+
+// starts the interpreter with the modules of the folder. returns: whether it runs
+bool start_interpreter(wchar_t const *Home)
+{
+	// Py_SetPythonHome / Py_InitializeEx are deprecated since Python 3.11.
+	// Use the PyConfig init API (PEP 587) instead.
+	PyConfig config;
+	PyConfig_InitPythonConfig(&config);
+	config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
+	// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
+	// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
+	// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
+	config.site_import = 0;
+
+	PyStatus status = PyConfig_SetString(&config, &config.home, Home);
+	if (PyStatus_Exception(status))
+	{
+		PyConfig_Clear(&config);
+		ErrorLog("Python Interpreter: failed to set PYTHONHOME");
+		return false;
+	}
+
+	status = Py_InitializeFromConfig(&config);
+	if (PyStatus_Exception(status))
+	{
+		std::string msg = "Python Interpreter: Py_InitializeFromConfig failed";
+		if (status.err_msg != nullptr)
+			msg += std::string(": ") + status.err_msg;
+		if (status.func != nullptr)
+			msg += std::string(" (in ") + status.func + ")";
+		PyConfig_Clear(&config);
+		ErrorLog(msg);
+		return false;
+	}
+	PyConfig_Clear(&config);
+	return true;
+}
+} // namespace
+
+void render_task::run()
+{
+
+	// convert provided input to a python dictionary
+	auto *input = input_dictionary(*m_input);
+	if (input == nullptr)
+	{
+		cancel();
+		return;
 	}
 	m_input = nullptr;
 
@@ -326,18 +435,7 @@ void render_task::run()
 			const auto screenWidth = static_cast<int>(PyLong_AsLong(outputWidth));
 			const auto screenHeight = static_cast<int>(PyLong_AsLong(outputHeight));
 
-			if (PyBytes_Check(output))
-			{
-				copy_bytes(output, *m_target, screenWidth, screenHeight);
-			}
-			else if (false == copy_image(output, *m_target, screenWidth, screenHeight))
-			{
-				if (auto *bytes{PyObject_CallMethod(m_renderer, "image_bytes", "O", output)}; bytes != nullptr)
-				{
-					copy_bytes(bytes, *m_target, screenWidth, screenHeight);
-					Py_DECREF(bytes);
-				}
-			}
+			take_output(m_renderer, output, *m_target, screenWidth, screenHeight);
 		}
 
 		if (outputHeight != nullptr)
@@ -352,56 +450,12 @@ void render_task::run()
 	auto *commandsPO = PyObject_CallMethod(m_renderer, "getCommands", nullptr);
 	if (commandsPO != nullptr)
 	{
-		std::vector<std::string> commands = python_external_utils::PyObjectToStringArray(commandsPO);
+		std::vector<std::string> const commands = python_external_utils::PyObjectToStringArray(commandsPO);
 
 		Py_DECREF(commandsPO);
-		// we perform any actions ONLY when there are any commands in buffer
-		if (!commands.empty())
+		for (const auto &cmd : commands)
 		{
-			for (const auto &cmd : commands)
-			{
-				std::string baseCmd;
-				int p1 = 0;
-				int p2 = 0;
-
-				if (size_t pos1 = cmd.find(';'); pos1 == std::string::npos)
-				{
-					baseCmd = cmd;
-				}
-				else
-				{
-					baseCmd = cmd.substr(0, pos1);
-
-					size_t pos2 = cmd.find(';', pos1 + 1);
-					if (pos2 == std::string::npos)
-					{
-						p1 = command_parameter(cmd, pos1 + 1);
-					}
-					else
-					{
-						p1 = command_parameter(cmd, pos1 + 1, pos2 - pos1 - 1);
-						p2 = command_parameter(cmd, pos2 + 1);
-					}
-				}
-
-				auto it = simulation::commandMap.find(baseCmd);
-				if (it != simulation::commandMap.end())
-				{
-					command_data cd{};
-					cd.command = it->second;
-					cd.action = GLFW_PRESS;
-					cd.param1 = p1;
-					cd.param2 = p2;
-					cd.location = glm::vec3{0.0f};
-
-					std::scoped_lock lock(pendingCommandsMutex());
-					pendingCommands().emplace_back(cd, baseCmd);
-				}
-				else
-				{
-					ErrorLog("Python: Command [" + baseCmd + "] not found!");
-				}
-			}
+			queue_command(cmd);
 		}
 	}
 }
@@ -459,38 +513,9 @@ auto python_taskqueue::init() -> bool
 	const wchar_t *pythonhome = (sizeof(void *) == 8) ? L"macpython64" : L"macpython";
 #endif
 
+	if (false == start_interpreter(pythonhome))
 	{
-		// Py_SetPythonHome / Py_InitializeEx are deprecated since Python 3.11.
-		// Use the PyConfig init API (PEP 587) instead.
-		PyConfig config;
-		PyConfig_InitPythonConfig(&config);
-		config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
-		// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
-		// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
-		// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
-		config.site_import = 0;
-
-		PyStatus status = PyConfig_SetString(&config, &config.home, pythonhome);
-		if (PyStatus_Exception(status))
-		{
-			PyConfig_Clear(&config);
-			ErrorLog("Python Interpreter: failed to set PYTHONHOME");
-			return false;
-		}
-
-		status = Py_InitializeFromConfig(&config);
-		if (PyStatus_Exception(status))
-		{
-			std::string msg = "Python Interpreter: Py_InitializeFromConfig failed";
-			if (status.err_msg != nullptr)
-				msg += std::string(": ") + status.err_msg;
-			if (status.func != nullptr)
-				msg += std::string(" (in ") + status.func + ")";
-			PyConfig_Clear(&config);
-			ErrorLog(msg);
-			return false;
-		}
-		PyConfig_Clear(&config);
+		return false;
 	}
 
 	if (false == add_site_packages())
