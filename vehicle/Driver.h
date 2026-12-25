@@ -475,6 +475,8 @@ private:
     bool brakesAsLightEngine() const;
     double independentBrakeFillTime() const;
     bool waitsForIndependentBrake() const;
+    // whether the driver of a train without its engine keeps the brake on rather than letting it off
+    bool keepsBrake() const;
     void hold_train_coming_to_stand_uphill();
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );

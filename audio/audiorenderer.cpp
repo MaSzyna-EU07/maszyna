@@ -399,16 +399,28 @@ openal_source::clear() {
 
 openal_renderer::~openal_renderer() {
 
+    Shutdown();
+}
+
+void openal_renderer::Shutdown() {
+
+    if( ( m_context == nullptr ) && ( m_device == nullptr ) ) { return; }
+
     if( m_alcEventCallbackSOFT != nullptr ) { m_alcEventCallbackSOFT( nullptr, nullptr ); } // stop callbacks before teardown
 
     if( m_context != nullptr ) { m_fmradio.release(); } // the receiver owns implementation-side resources, which have to go before the context does
 
-    if( m_lowpassfilter != 0 ) { m_alDeleteFilters( 1, &m_lowpassfilter ); }
+    if( m_lowpassfilter != 0 ) {
+        m_alDeleteFilters( 1, &m_lowpassfilter );
+        m_lowpassfilter = 0;
+    }
 
     ::alcMakeContextCurrent( nullptr );
 
     if( m_context != nullptr ) { ::alcDestroyContext( m_context ); }
     if( m_device != nullptr )  { ::alcCloseDevice( m_device ); }
+    m_context = nullptr;
+    m_device = nullptr;
 }
 
 // invoked by OpenAL (possibly on an internal thread) on device events; only notes what happened,
@@ -633,6 +645,47 @@ openal_renderer::erase( sound_source const *Controller ) {
     }
 }
 
+namespace {
+
+// name of the error of the library, for the log
+std::string al_error_name( ALenum const Error ) {
+
+    switch( Error ) {
+        case AL_INVALID_NAME: { return "AL_INVALID_NAME"; }
+        case AL_INVALID_ENUM: { return "AL_INVALID_ENUM"; }
+        case AL_INVALID_VALUE: { return "AL_INVALID_VALUE"; }
+        case AL_INVALID_OPERATION: { return "AL_INVALID_OPERATION"; }
+        case AL_OUT_OF_MEMORY: { return "AL_OUT_OF_MEMORY"; }
+        default: { return "unknown"; }
+    }
+}
+
+} // namespace
+
+// updates the active emitters, and puts away the ones which are done
+void
+openal_renderer::update_sources( double const Deltatime ) {
+
+    auto source { std::begin( m_sources ) };
+    while( source != std::end( m_sources ) ) {
+        // update each source
+        source->update( Deltatime, m_listenervelocity );
+        // if after the update the source isn't playing, put it away on the spare stack, it's done
+        if( false == source->is_playing ) {
+            source->clear();
+            if( source->id != audio::null_resource ) {
+                // keep around functional sources, but no point in doing it with the above-the-limit ones
+                m_sourcespares.push( source->id );
+            }
+            source = m_sources.erase( source );
+        }
+        else {
+            // otherwise proceed through the list normally
+            ++source;
+        }
+    }
+}
+
 // updates state of all active emitters
 void
 openal_renderer::update( double const Deltatime ) {
@@ -650,21 +703,7 @@ openal_renderer::update( double const Deltatime ) {
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
     {
-        std::string errname;
-        if (err == AL_INVALID_NAME)
-            errname = "AL_INVALID_NAME";
-        else if (err == AL_INVALID_ENUM)
-            errname = "AL_INVALID_ENUM";
-        else if (err == AL_INVALID_VALUE)
-            errname = "AL_INVALID_VALUE";
-        else if (err == AL_INVALID_OPERATION)
-            errname = "AL_INVALID_OPERATION";
-        else if (err == AL_OUT_OF_MEMORY)
-            errname = "AL_OUT_OF_MEMORY";
-        else
-            errname = "unknown";
-
-        ErrorLog("sound: al error: " + errname);
+        ErrorLog("sound: al error: " + al_error_name(err));
     }
 
     if (Deltatime == 0.0)
@@ -726,25 +765,7 @@ openal_renderer::update( double const Deltatime ) {
         ::alListenerfv( AL_VELOCITY, reinterpret_cast<ALfloat const *>( glm::value_ptr( m_listenervelocity ) ) );
     }
 
-    // update active emitters
-    auto source { std::begin( m_sources ) };
-    while( source != std::end( m_sources ) ) {
-        // update each source
-        source->update( Deltatime, m_listenervelocity );
-        // if after the update the source isn't playing, put it away on the spare stack, it's done
-        if( false == source->is_playing ) {
-            source->clear();
-            if( source->id != audio::null_resource ) {
-                // keep around functional sources, but no point in doing it with the above-the-limit ones
-                m_sourcespares.push( source->id );
-            }
-            source = m_sources.erase( source );
-        }
-        else {
-            // otherwise proceed through the list normally
-            ++source;
-        }
-    }
+    update_sources( Deltatime );
 
     // update streamed sound
     m_fmradio.update( Deltatime, cached_camerapos );
