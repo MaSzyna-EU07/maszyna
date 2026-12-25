@@ -389,6 +389,7 @@ bool TController::CheckVehicles(DriverOrders user)
         p = frontvehicle;
         ControlledEnginesCount = p->physics->Power > 1.0 ? 1 : 0;
         auto hasheaters { false };
+        auto isheatingcoupled { false }; // the heating line of the engine gets to a vehicle with heaters
         while (p)
         {
             if( p != pVehicle ) {
@@ -401,6 +402,7 @@ bool TController::CheckVehicles(DriverOrders user)
                         p->physics->trainHeating.Allow(true);
                         p->physics->ConverterSwitch( true, range_t::local );
                         hasheaters = true;
+                        isheatingcoupled |= p->is_connected( pVehicle, Coupling::heating );
                     }
                 }
                 else {
@@ -476,11 +478,8 @@ bool TController::CheckVehicles(DriverOrders user)
             // potentially enable train heating
             {
                 auto const ispassengertrain { IsPassengerTrain && iVehicles - ControlledEnginesCount > 0 };
-                // TODO: replace connection test with connection check between last engine and first car, specifically
-                auto const isheatingcouplingactive { (
-                    ControlledEnginesCount == 1 ?
-                        frontvehicle->is_connected( pVehicles[ VehicleEnd::rear ], Coupling::heating ) :
-                        true ) };
+                // a coach without the line, at the end or further on, leaves those before it heated (eu07/maszyna#590)
+                auto const isheatingcouplingactive { ControlledEnginesCount == 1 ? isheatingcoupled : true };
                 auto const isheatingneeded {
                     is_emu() || is_dmu()
                  || ( OrderCurrentGet().HasAny(DriverOrder::obeyTrain | DriverOrder::bank)
