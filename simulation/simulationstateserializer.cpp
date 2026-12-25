@@ -5485,15 +5485,19 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
     }
     auto const inputline { Input.Line() }; // cache in case of errors
     auto const words { vehicle_words_of( Input, Scratchpad.trainset ) };
+    // no vehicle comes of the entry: what is left of it is skipped
+    auto const left_out = [this, &Input, &words]() -> TDynamicObject * {
+        if( false == words.ended ) {
+            skip_until( Input, "enddynamic" );
+        }
+        return nullptr;
+    };
 
     auto *path = Scratchpad.trainset.path != nullptr ? Scratchpad.trainset.path : simulation::Paths.find( words.pathname );
     if( path == nullptr ) {
 
         ErrorLog(std::format(R"(Bad scenario: vehicle "{}" placed on nonexistent path "{}" in file "{}" (line {}))", Nodedata.name, words.pathname, Input.Name(), inputline));
-        if( false == words.ended ) {
-            skip_until( Input, "enddynamic" );
-        }
-        return nullptr;
+        return left_out();
     }
     if( true == left_out_road_vehicle( *path, Nodedata.name ) ) {
         // a road vehicle of a test run without the assets, left out (test.roadtraffic): a road doesn't join the rails, so the
@@ -5502,10 +5506,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         if( true == Scratchpad.trainset.is_open ) {
             ++Scratchpad.trainset.skipped;
         }
-        if( false == words.ended ) {
-            skip_until( Input, "enddynamic" );
-        }
-        return nullptr;
+        return left_out();
     }
 
     auto const reversedset { Scratchpad.trainset.is_open && Scratchpad.trainset.reversed };
@@ -5538,10 +5539,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
             vehicle->MyTrack->RemoveDynamicObject( vehicle );
         }
         delete vehicle;
-        if( false == words.ended ) {
-            skip_until( Input, "enddynamic" );
-        }
-        return nullptr;
+        return left_out();
     }
     if( reversedset ) {
         if( std::abs( length - expected ) > 0.01 ) {
