@@ -9,9 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <optional>
 
 #include "world/worldcache.h"
 #include "world/worldsourcerecord.h"
@@ -48,6 +50,9 @@ inline constexpr std::uint32_t rail_profile_tag{world_cache::four_cc('R', 'P', '
 
 // the forms of a track, by its kind, in the order of TrackType().forms
 enum class TrackForm : std::uint32_t { normal, switchTrack, turn, table, road, cross, river, tributary };
+
+// what the choice of a group of these types makes of a member of it (world_source_record::UseOf()); none for another group
+std::optional<world_source_record::MemberUse> MemberUse(world_source_record::Field const &group, world_source_record::Group const &values, std::size_t member);
 
 world_source_record::Type const &TrackType();
 world_source_record::Type const &TractionType();

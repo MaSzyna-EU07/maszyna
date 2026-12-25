@@ -174,7 +174,7 @@ class sweep_node : public scene::basic_node
 	void deserialize_(std::istream &Input) override;
 	void export_as_text_(std::ostream &Output) const override;
 
-	void beside_switches(std::vector<sample> &Samples);
+	void beside_switches(std::vector<sample> &Samples) const;
 	// widens the gauge of the samples near the switch to clear what runs along the chain
 	void clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const;
 	state m_state;

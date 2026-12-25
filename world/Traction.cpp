@@ -1043,7 +1043,10 @@ traction_table::InitTraction( std::size_t const First ) {
 
  //łączenie drutów ze sobą oraz z torami i eventami
     // the pieces added from the index on; all of them for the whole scenery
-    auto const added { m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ) };
+    // (without the empty places of the pieces taken out of the table while it loaded)
+    std::vector<TTraction *> added;
+    std::ranges::copy_if( m_items | std::views::drop( static_cast<std::ptrdiff_t>( First ) ), std::back_inserter( added ),
+        []( TTraction const *Traction ) { return Traction != nullptr; } );
 
     for( auto *traction : added ) {
         connect_power_source( traction );
@@ -1051,11 +1054,13 @@ traction_table::InitTraction( std::size_t const First ) {
 
 #ifdef EU07_IGNORE_LEGACYPROCESSINGORDER
     for( auto *traction : m_items ) {
+        if( traction == nullptr ) { continue; }
 #else
     // NOTE: legacy code peformed item operations last-to-first due to way the items were added to the list
     // this had impact in situations like two possible connection candidates, where only the first one would be used
     for( auto first = std::rbegin(m_items); first != std::rend(m_items); ++first ) {
         auto *traction = *first;
+        if( traction == nullptr ) { continue; }
 #endif
         connect_end( traction, 0 );
         connect_end( traction, 1 );

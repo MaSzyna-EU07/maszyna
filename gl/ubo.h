@@ -466,7 +466,7 @@ namespace gl
     // one light source, element of light_ssbo.lights[] (GLSL: light_s)
     struct light_element
     {
-        enum type_e
+        enum class type_e : uint32_t
         {
             SPOT = 0,
             POINT,
@@ -1095,7 +1095,7 @@ namespace gl
         uint32_t pad;
     };
 
-    enum instance_cull_job_flags : uint32_t
+    enum class instance_cull_job_flags : uint32_t
     {
         // the sleepers of a track (opengl46_renderer::Render_Sleepers()): the lod goes by the plain distance from the camera of
         // the pass, without the range and size tests of the model instances (the range of the whole track is tested on the cpu)

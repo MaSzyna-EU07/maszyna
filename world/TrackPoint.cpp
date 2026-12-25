@@ -363,7 +363,7 @@ void TrackPointTable::CreateModels()
 
 void TrackPointTable::FollowCells() const
 {
-	for (auto *point : m_items)
+	for (auto const *point : m_items)
 		if (point != nullptr)
 			point->FollowCell();
 }

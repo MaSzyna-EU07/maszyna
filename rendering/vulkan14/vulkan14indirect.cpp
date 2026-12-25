@@ -715,7 +715,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	return true;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
 	auto const &scene{m_context->scene};
@@ -764,7 +764,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14:
 	return counts;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto &draw{*m_draw};
 	auto const &scene{m_context->scene};
@@ -847,7 +847,7 @@ int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_ha
 	return 2;
 }
 
-vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
+vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull const &Cull, command_set const Set)
 {
 	auto const &scene{m_context->scene};
 	indirect_counts counts;
@@ -1100,7 +1100,7 @@ void vulkan14_renderer::measure_shadow_fit(std::size_t const Viewport)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &cull{scene.cull};
-	if (auto const &vp{m_viewports[Viewport]}; (false == vp.main) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
+	if (auto const &vp{m_viewports[Viewport]}; (false == screenEffectsView(vp)) || (false == Global.gfx_shadow_sdsm) || (shadow_fit_unavailable(vp) != nullptr) || (Viewport >= scene.targets.size()) || (false == bool(scene.targets[Viewport].depth)))
 	{
 		return;
 	}

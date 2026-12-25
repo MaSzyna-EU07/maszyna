@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -87,7 +88,7 @@ struct Statement {
 };
 
 // the number of paths a track of the kind has: two of a switch, a crossing and a tributary, one of the others
-std::size_t PathCount( std::string const &Kind );
+std::size_t PathCount( std::string_view Kind );
 
 // reads a path: its start, the roll there, the control vectors, its end, the roll there and the radius
 void ReadPath( cParser &Input, Path &Output );

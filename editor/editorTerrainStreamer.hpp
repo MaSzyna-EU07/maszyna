@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -199,14 +200,14 @@ class terrain_streamer
 	// turns the textures of the palette entry Layer by Rotation degrees, on every chunk painted with it
 	void layer_rotation(std::uint16_t Layer, float Rotation);
 	// gives the palette entry Layer another material; the chunks painted with it change with it
-	void layer_material(std::uint16_t Layer, std::string const &Material);
+	void layer_material(std::uint16_t Layer, std::string_view Material);
 	void compress(bool State);
 	void default_spacing(float Spacing);
 	// bodies of water
 	std::vector<heightmap::water_body> const &water() const { return m_manifest.water; }
 	void water(std::vector<heightmap::water_body> Water);
 	// material of the bodies of water which don't name their own
-	void water_material(std::string const &Material);
+	void water_material(std::string_view Material);
 	// pieces of the ground cut out of the terrain with a material of their own (the fields), drawn with the water
 	std::vector<heightmap::surface_patch> const &patches() const { return m_manifest.patches; }
 	void patches(std::vector<heightmap::surface_patch> Patches);
@@ -219,6 +220,8 @@ class terrain_streamer
 	bool remove_modifier(std::string const &Name);
 	// many at once, as the formations of tracks gone: each chunk they reach is led anew once; returns how many
 	std::size_t remove_modifiers(std::vector<std::string> const &Names);
+	// from the old names to the new ones; the ground stays as it is
+	void rename_modifiers(std::map<std::string, std::string, std::less<>> const &Names);
 	// the ground takes the shape the modifier gives it for good, and the modifier is removed: from then on the
 	// terrain there is shaped by hand like anywhere else
 	bool bake_modifier(std::string const &Name);
@@ -283,11 +286,11 @@ class terrain_streamer
 	{
 		enum class kind
 		{
-			pack,
-			chunk,
+			load_pack,
+			load_chunk,
 			mesh
 		};
-		kind type{kind::pack};
+		kind type{kind::load_pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::shared_ptr<heightmap::pack_file const> file;
@@ -303,7 +306,7 @@ class terrain_streamer
 	};
 	struct result
 	{
-		job::kind type{job::kind::pack};
+		job::kind type{job::kind::load_pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::uint32_t generation{0};

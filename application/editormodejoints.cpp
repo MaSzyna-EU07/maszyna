@@ -73,7 +73,8 @@ glm::dvec3 into(TTrack const &Track, editor_track::point_ref const &Point)
 	bool const start{at_start(Point)};
 	auto const &point{path.points[start ? segment_data::point::start : segment_data::point::end]};
 	auto const &control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
-	glm::dvec3 const direction{control != glm::dvec3{} ? control : path.points[start ? segment_data::point::end : segment_data::point::start] - point};
+	auto const &opposite{path.points[start ? segment_data::point::end : segment_data::point::start]};
+	glm::dvec3 const direction{control != glm::dvec3{} ? control : opposite - point};
 	return glm::length(direction) > 1e-9 ? glm::normalize(direction) : glm::dvec3{0.0, 0.0, 1.0};
 }
 
@@ -100,42 +101,45 @@ std::tuple<TTrack const *, int, int> key_of(TTrack const *Track, editor_track::p
 
 char const *kind_name(kind const Kind)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Kind)
 	{
-	case kind::gap: return "gap";
-	case kind::step: return "step";
-	case kind::kink: return "kink";
-	case kind::cant: return "cant jump";
-	case kind::grade: return "grade break";
-	case kind::model: return "off the terrain model";
+	case gap: return "gap";
+	case step: return "step";
+	case kink: return "kink";
+	case cant: return "cant jump";
+	case grade: return "grade break";
+	case model: return "off the terrain model";
 	default: return "free end";
 	}
 }
 
 std::string value_text(joints_tool::joint_issue const &Issue)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Issue.type)
 	{
-	case kind::gap: return format("%.3f m", Issue.value);
-	case kind::step: return format("%.1f mm", Issue.value * 1000.0);
-	case kind::kink: return format("%.3f\xc2\xb0", Issue.value);
-	case kind::cant: return format("%.1f mm", Issue.value);
-	case kind::grade: return format("%.1f \xe2\x80\xb0", Issue.value);
-	case kind::model: return format("%+.2f m", Issue.value);
+	case gap: return format("%.3f m", Issue.value);
+	case step: return format("%.1f mm", Issue.value * 1000.0);
+	case kink: return format("%.3f\xc2\xb0", Issue.value);
+	case cant: return format("%.1f mm", Issue.value);
+	case grade: return format("%.1f \xe2\x80\xb0", Issue.value);
+	case model: return format("%+.2f m", Issue.value);
 	default: return "-";
 	}
 }
 
 ImU32 kind_colour(kind const Kind)
 {
+	using enum joints_tool::joint_issue::kind;
 	switch (Kind)
 	{
-	case kind::gap: return IM_COL32(255, 70, 60, 235);
-	case kind::step: return IM_COL32(255, 140, 50, 230);
-	case kind::kink: return IM_COL32(255, 190, 60, 225);
-	case kind::cant: return IM_COL32(200, 120, 255, 225);
-	case kind::grade: return IM_COL32(90, 200, 255, 220);
-	case kind::model: return IM_COL32(70, 200, 190, 235);
+	case gap: return IM_COL32(255, 70, 60, 235);
+	case step: return IM_COL32(255, 140, 50, 230);
+	case kink: return IM_COL32(255, 190, 60, 225);
+	case cant: return IM_COL32(200, 120, 255, 225);
+	case grade: return IM_COL32(90, 200, 255, 220);
+	case model: return IM_COL32(70, 200, 190, 235);
 	default: return IM_COL32(200, 200, 200, 200);
 	}
 }
@@ -231,7 +235,7 @@ bool on_bridge(editor_ground &terrain, nmt_place const &Place, double const shif
 			ground.push_back(terrain.terrain_model().height(sample.position.x, sample.position.z, height) ? height + terrain.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
 		}
 		auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
-		found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
+		found = routes.try_emplace(Place.track, std::move(samples), std::move(spans)).first;
 	}
 	auto const &[samples, spans]{found->second};
 	auto nearest{std::numeric_limits<double>::max()};
@@ -317,19 +321,19 @@ bool joints_tool::joints_model()
 		auto const key{std::make_pair(state.places[i].track, state.places[i].path)};
 		auto const found{worst.find(key)};
 		if (found == worst.end())
-			worst.emplace(key, i);
+			worst.try_emplace(key, i);
 		else if (std::abs(differences[i]) > std::abs(differences[found->second]))
 			found->second = i;
 	}
-	for (auto const &entry : worst)
+	for (auto const &[path, index] : worst)
 	{
-		auto const &place{state.places[entry.second]};
+		auto const &place{state.places[index]};
 		joint_issue issue;
 		issue.type = kind::model;
 		issue.track = place.track;
 		issue.point = {place.path, editor_track::point_kind::start};
 		issue.position = place.position;
-		issue.value = differences[entry.second];
+		issue.value = differences[index];
 		state.issues.push_back(issue);
 	}
 	state.places.clear();
@@ -461,6 +465,21 @@ void joints_tool::tracks_committed(std::vector<TTrack *> const &Tracks)
 			m_live.pending.insert(track);
 }
 
+namespace
+{
+
+// the tracks joined at the ends of the paths of the track put to the ones checked
+void add_joined_tracks(TTrack const &Track, std::set<TTrack *> &Checked)
+{
+	for (auto const &path : Track.m_paths)
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+			for (auto const &[neighbour, neighbourEnd] : editor_track::connected_points(Track, path.points[index]))
+				if (rail(*neighbour))
+					Checked.insert(neighbour);
+}
+
+} // namespace
+
 void joints_tool::live_update()
 {
 	auto &live{m_live};
@@ -475,11 +494,7 @@ void joints_tool::live_update()
 		if (track->m_editorremoved || false == rail(*track))
 			continue;
 		checked.insert(track);
-		for (auto const &path : track->m_paths)
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				for (auto const &connection : editor_track::connected_points(*track, path.points[index]))
-					if (rail(*connection.first))
-						checked.insert(connection.first);
+		add_joined_tracks(*track, checked);
 	}
 	live.pending.clear();
 	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
@@ -718,9 +733,9 @@ std::vector<int> joints_tool::render_filter()
 	auto &state{m_joints};
 	int filter{state.filter + 1};
 	ImGui::SetNextItemWidth(150.0f);
-	auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
-	                   STR_C("free end") + '\0' + '\0'};
-	if (ImGui::Combo("##jointfilter", &filter, filters.c_str()))
+	if (auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
+	                       STR_C("free end") + '\0' + '\0'};
+	    ImGui::Combo("##jointfilter", &filter, filters.c_str()))
 		state.filter = filter - 1;
 	item_tooltip("Lists only the faults of one kind");
 	std::vector<int> listed;
@@ -931,7 +946,11 @@ editor_selftest_result joints_tool::selftest_joints(std::istringstream &Words)
 		if (false == points.empty() && std::ranges::none_of(points, [&issue](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
 			continue;
 		++around;
-		auto const name = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name() + (Track->eType == tt_Switch ? "(switch)" : ""); };
+		auto const name = [](TTrack const *Track) {
+			if (Track == nullptr)
+				return std::string{"-"};
+			return Track->name() + (Track->eType == tt_Switch ? "(switch)" : "");
+		};
 		auto const rise{issue.other != nullptr ? editor_track::point_position(*issue.other, issue.theirs).y - issue.position.y : 0.0};
 		WriteLog(format("SELFTEST joints: %s %.3f at %.1f %.1f, %s / %s, rise %.3f", kinds[static_cast<int>(issue.type)], issue.value, issue.position.x, issue.position.z, name(issue.track).c_str(), name(issue.other).c_str(), rise));
 	}

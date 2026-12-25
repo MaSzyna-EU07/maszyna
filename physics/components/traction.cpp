@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -1374,7 +1373,7 @@ void physics::Vehicle::UpdateInverterFrequency()
 {
 	auto const tmpV{std::abs(inductionMotor.state.supplyFrequency)};
 	auto const useFFEDList = FFEDListSize > 0 && brakes.electrodynamic.on;
-	auto const list = useFFEDList ? FFEDlist : FFlist;
+	auto const &list = useFFEDList ? FFEDlist : FFlist;
 
 	if (auto const listSize = useFFEDList ? FFEDListSize : FFListSize; listSize > 0 && std::abs(inductionMotor.state.fieldCurrent) > 1.0 && tmpV > 0.0001)
 	{
@@ -1509,7 +1508,6 @@ bool physics::Vehicle::RelayReset(int const Relays, range_t const Notify)
 		    && false == converter.IsAllowed())
 	{
 		// NOTE: false means the relay is operational
-		// TODO: cleanup, flip the FuseFlag code to match other relays
 		// TODO: check whether the power is required, TBD, TODO: make it configurable?
 		reset |= converter.ResetOverloadRelay(lowvoltagepower);
 	}
@@ -1651,7 +1649,75 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 	{
 		WriteLog("ShuntCurrentBlock without ShuntCurrentRelease: the current relay of the shunting drops out only at no current");
 	}
+	completeFieldShuntButton();
+	if (dieselGenerator.HasShuntTables() && false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEGenUIShunt: without DEGenUI the generator has no characteristic, the table isn't read for anything");
+	}
+	completeDEMotor();
 	completeSelectiveDefinition();
+}
+
+// the button of the shunting checked against the rest of the definition, told in the log
+void physics::Vehicle::completeFieldShuntButton()
+{
+	if (fieldShuntButton.IsMalformed())
+	{
+		WriteLog(std::format("ShuntButtonFirst={} ShuntButtonLast={}: no positions of the master controller between them, the vehicle has no button of the shunting",
+		                     fieldShuntButton.config.firstPosition, fieldShuntButton.config.lastPosition));
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (false == fieldShuntButton.Enabled())
+	{
+		return;
+	}
+	if (fieldShuntButton.config.lastPosition > MainCtrlPosNo)
+	{
+		WriteLog(std::format("ShuntButtonLast={}: over the last position of the master controller, {}", fieldShuntButton.config.lastPosition, MainCtrlPosNo));
+	}
+	if (autoRelayType != 0)
+	{
+		// the relays set the shunting: the driver's button has no part then
+		WriteLog("ShuntButtonFirst: the button of the shunting is the driver's, with AutoRelay=No only; the relays shunt the field");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (CoupledCtrl)
+	{
+		WriteLog("ShuntButtonFirst: with CoupledCtrl=Yes the master controller sets the shunting, the vehicle has no button of the shunting");
+		fieldShuntButton.config = {};
+		return;
+	}
+	if (scndCtrlPosNo <= 0)
+	{
+		WriteLog("ShuntButtonFirst: the vehicle has no stage of shunting (SCPN), the button closes nothing");
+	}
+}
+
+// the motor of DEMotor: checked against the rest of the definition, told in the log
+void physics::Vehicle::completeDEMotor()
+{
+	auto const &config{dieselGenerator.config};
+	auto const defined{dieselGenerator.HasMotor()};
+	if (false == defined && (config.motor.config.fluxSaturation > 0.0 || config.motor.config.froelichSlope > 0.0 || config.motor.config.resistance > 0.0))
+	{
+		WriteLog("DEMotor: needs a curve (FluxSat or FroelichSlope) and a Resistance, the balance takes the motor of MotorParamTable");
+		return;
+	}
+	if (false == defined)
+	{
+		return;
+	}
+	if (false == dieselGenerator.HasTables())
+	{
+		WriteLog("DEMotor: without DEGenUI there is no balance of the generator, the motor isn't read for anything");
+	}
+	if (static_cast<int>(config.fieldShares.size()) <= scndCtrlPosNo)
+	{
+		WriteLog(std::format("DEMotor: {} shares of the field (FieldShare...) for {} stages of shunting (SCPN), the further stages keep the last one",
+		                     config.fieldShares.size() - 1, scndCtrlPosNo));
+	}
 }
 
 int physics::Vehicle::GeneratorPosition() const

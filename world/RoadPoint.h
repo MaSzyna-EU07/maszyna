@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -202,7 +203,7 @@ class roadpoint_node : public scene::basic_node
 	void take_stuck(double const Deltatime);
 	bool obstructed() const;
 	pooled_vehicle const *draw_waiting() const;
-	void update_despawn();
+	void update_despawn() const;
 	void close(bool const Closed);
 	// members
 	state m_state;
@@ -239,10 +240,10 @@ class roadpoint_table : public basic_table<roadpoint_node>
 
   public:
 	// legacy style initialization, to be performed when the lanes of the roads are tied together
-	void InitRoadpoints();
+	void InitRoadpoints() const;
 	// lets go of the lanes and the rails, ahead of a change of the roads, and ties all points anew when it's done
-	void unbind();
-	void bind();
+	void unbind() const;
+	void bind() const;
 	// puts geometry of the points in the scene
 	void create_geometry();
 	// lets go of what a region of the logic about to go away holds (simulation/regionrelease.cpp): the points tied to any of its
@@ -252,7 +253,7 @@ class roadpoint_table : public basic_table<roadpoint_node>
 	// table on come near, and the points whose memory cell came back, tie themselves anew with their next update
 	void bind_added(std::size_t const Firstpath) const;
 	// to be called with each step of the simulation
-	void update(double const Deltatime);
+	void update(double const Deltatime) const;
 	// true if specified vehicle stands in the line of vehicles held by a closed level crossing
 	bool holds(TDynamicObject const &Vehicle) const;
 	// true if specified vehicle is one a spawn point puts on the road again after it was taken off (roadpoint_node::pools())

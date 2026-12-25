@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14bindings.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <format>
 
@@ -88,6 +89,40 @@ void build_barrier(command_stream *Commands, VkPipelineStageFlags2 const Source,
 	Commands->pipeline_barrier2(&dependency);
 }
 
+// a write to the set of a frame, to be filled in with what goes there
+VkWriteDescriptorSet &add_write(std::vector<VkWriteDescriptorSet> &Writes, VkDescriptorSet const Set, std::uint32_t const Binding, VkDescriptorType const Type)
+{
+	auto &write{Writes.emplace_back()};
+	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+	write.dstSet = Set;
+	write.dstBinding = Binding;
+	write.descriptorCount = 1;
+	write.descriptorType = Type;
+	return write;
+}
+
+// the instance of a draw, its record under Index
+VkAccelerationStructureInstanceKHR instance_of(ray_draw const &Draw, std::uint32_t const Index, bool const Alpha, VkDeviceAddress const Structure)
+{
+	VkAccelerationStructureInstanceKHR instance{};
+	// the rows of the transform, which glm keeps by the columns
+	for (int row = 0; row < 3; ++row)
+	{
+		for (int column = 0; column < 4; ++column)
+		{
+			instance.transform.matrix[row][column] = Draw.transform[column][row];
+		}
+	}
+	instance.instanceCustomIndex = Index;
+	// the shaders tell the alpha tested ones by the mask (shaders/vk14/rt_reflections.glsl, RT_MASK_*)
+	instance.mask = (Alpha ? 0x02 : 0x01);
+	instance.instanceShaderBindingTableRecordOffset = 0;
+	// the models have faces of one side, seen from both in the reflections; an alpha tested texture leaves holes in its faces
+	instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | (Alpha ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR);
+	instance.accelerationStructureReference = Structure;
+	return instance;
+}
+
 } // namespace
 
 ray_tracing::~ray_tracing()
@@ -144,7 +179,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	}
 	m_frames.resize(Frames);
 	std::vector const layouts(Frames, m_layout);
-	std::vector<std::uint32_t> const counts(Frames, m_texturecount);
+	std::vector const counts(Frames, m_texturecount);
 	std::vector<VkDescriptorSet> sets(Frames, VK_NULL_HANDLE);
 	VkDescriptorSetVariableDescriptorCountAllocateInfo variable{};
 	variable.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
@@ -415,23 +450,20 @@ std::uint32_t ray_tracing::texture_index(std::uint64_t const Id, std::uint64_t c
 	return index;
 }
 
-void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Frame, std::vector<ray_draw> const &Draws, image_table const &Images)
+// a bottom level structure to be built in the frame
+struct ray_tracing::pending_build
 {
-	if ((m_device == nullptr) || (Slot >= m_frames.size()))
-	{
-		return;
-	}
-	auto const handle{m_device->handle()};
-	auto &frame{m_frames[Slot]};
+	VkAccelerationStructureGeometryKHR geometry;
+	VkAccelerationStructureBuildRangeInfoKHR range;
+	VkAccelerationStructureBuildGeometryInfoKHR info;
+	VkDeviceSize scratch;
+};
 
-	// the bottom level structures the draws need: the ones not there yet or out of date are built, as many as a frame lets
-	struct pending_build
-	{
-		VkAccelerationStructureGeometryKHR geometry;
-		VkAccelerationStructureBuildRangeInfoKHR range;
-		VkAccelerationStructureBuildGeometryInfoKHR info;
-		VkDeviceSize scratch;
-	};
+// the structures of the draws of a frame, and the builds of those not there yet
+struct ray_tracing::build_pass
+{
+	std::uint64_t value; // of the timeline, when the gpu is done with the frame
+	std::uint64_t frame;
 	std::vector<pending_build> builds;
 	std::uint64_t triangles{0};
 	std::uint32_t waiting{0};
@@ -439,9 +471,251 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	// aren't all tried in this one
 	std::uint32_t failed{0};
 	VkDeviceSize scratchsize{0};
-	auto const scratchalignment{static_cast<VkDeviceSize>(m_scratchalignment)};
 	// the structure of each draw, looked up once (null: none, the draw is left out); the map keeps its entries in place
-	std::vector<bottom const *> found(Draws.size(), nullptr);
+	std::vector<bottom const *> found;
+
+	bool full() const
+	{
+		return (builds.size() + failed >= builds_per_frame) || (triangles >= triangles_per_frame) || (failed >= failures_per_frame);
+	}
+	// the build of a structure from the triangles of the chunk, or from the indices made for its strip or fan
+	static pending_build describe(chunk_source const &Source, std::uint32_t const Primitives, std::shared_ptr<buffer> const &Generated)
+	{
+		pending_build build{};
+		build.geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+		build.geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+		auto &triangles_data{build.geometry.geometry.triangles};
+		triangles_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+		triangles_data.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
+		auto const stride{Source.compact ? compact_position_stride : vertex_stride};
+		triangles_data.vertexData.deviceAddress = Source.vertex_address + stride * Source.vertexfirst;
+		triangles_data.vertexStride = stride;
+		triangles_data.maxVertex = Source.vertexcount - 1;
+		triangles_data.indexType = (((Source.indices != VK_NULL_HANDLE) || Generated) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR);
+		auto const sourceindices{Source.indices != VK_NULL_HANDLE ? Source.index_address + sizeof(std::uint32_t) * Source.first : 0};
+		triangles_data.indexData.deviceAddress = (Generated ? Generated->address() : sourceindices);
+		build.range.primitiveCount = Primitives;
+		build.info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
+		build.info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+		build.info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+		build.info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+		build.info.geometryCount = 1;
+		return build;
+	}
+};
+
+// the textures and the records of the draws of a frame
+struct ray_tracing::shading_pass
+{
+	ray_tracing &owner;
+	image_table const &images;
+	std::uint64_t frame;
+	std::vector<std::uint32_t> usedtextures;
+	// the texture array of the layers of the terrain the chunks read: a 2d array of the image table, or the chunks shade with their
+	// colour (the binding is read only for the chunks marked as terrain)
+	std::uint64_t terrainlayers{0};
+	std::uint64_t checkedlayers{0};
+	image_table::entry const *layersentry{nullptr};
+	std::uint64_t lasttextureid{0};
+	std::uint32_t lasttexture{0};
+
+	bool layers_valid(std::uint64_t Id);
+	std::uint32_t texture_of(ray_draw const &Draw);
+	void shade_terrain(ray_draw const &Draw, record &Entry);
+	record shade(ray_draw const &Draw, bottom const &Built);
+};
+
+bool ray_tracing::shading_pass::layers_valid(std::uint64_t const Id)
+{
+	if (Id != checkedlayers)
+	{
+		checkedlayers = Id;
+		layersentry = images.find(Id);
+		if ((layersentry != nullptr) && ((false == bool(layersentry->target)) || (layersentry->target->desc().view_type != VK_IMAGE_VIEW_TYPE_2D_ARRAY) || (layersentry->sampler == VK_NULL_HANDLE)))
+		{
+			layersentry = nullptr;
+		}
+	}
+	return (layersentry != nullptr) && ((terrainlayers == 0) || (terrainlayers == Id));
+}
+
+std::uint32_t ray_tracing::shading_pass::texture_of(ray_draw const &Draw)
+{
+	// the instances of a model come one after another with the same texture: it's looked up and noted once for the run of them (a
+	// texture which got no index is asked for again, an index may have come free since)
+	if (auto const textureid{Draw.terrain_table != 0 ? Draw.terrain_weights[0] : Draw.texture}; (textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
+	{
+		lasttextureid = textureid;
+		lasttexture = owner.texture_index(textureid, frame);
+		if ((lasttexture != 0) && (usedtextures.empty() || (usedtextures.back() != lasttexture)))
+		{
+			usedtextures.push_back(lasttexture);
+		}
+	}
+	return lasttexture;
+}
+
+// the shading blends the layers as the terrain shader does, from the weights and the table (indices in the bits of the floats)
+void ray_tracing::shading_pass::shade_terrain(ray_draw const &Draw, record &Entry)
+{
+	auto const weights{owner.texture_index(Draw.terrain_weights[1], frame)};
+	auto const table{owner.texture_index(Draw.terrain_table, frame)};
+	for (auto const index : {weights, table})
+	{
+		if (index != 0)
+		{
+			usedtextures.push_back(index);
+		}
+	}
+	if ((Entry.texture != 0) && (weights != 0) && (table != 0) && (Draw.terrain_layers != 0) && layers_valid(Draw.terrain_layers))
+	{
+		Entry.flags = record_terrain;
+		Entry.cutoff = std::bit_cast<float>(weights);
+		Entry.glow = std::bit_cast<float>(table);
+		Entry.colour = Draw.placement;
+		terrainlayers = Draw.terrain_layers;
+	}
+	else
+	{
+		Entry.texture = 0;
+	}
+}
+
+record ray_tracing::shading_pass::shade(ray_draw const &Draw, bottom const &Built)
+{
+	// made here and copied whole: the buffers are write-combined memory of the upload heap, where setting the bit fields of
+	// an instance in place reads the memory back, which takes a few microseconds for each draw
+	record entry{};
+	auto const &source{Draw.source};
+	// the shading reads the normals and the texture coordinates: basic_vertex, or the attributes of the compact layout
+	entry.vertices = (source.compact ? source.attribute_address + compact_attribute_stride * source.vertexfirst : source.vertex_address + vertex_stride * source.vertexfirst);
+	auto const sourceindices{source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0};
+	entry.indices = (Built.index_address != 0 ? Built.index_address : sourceindices);
+	entry.texture = texture_of(Draw);
+	auto const terrain{Draw.terrain_table != 0};
+	auto const alpha{(false == terrain) && (entry.texture != 0) && (Draw.cutoff > 0.f)};
+	entry.flags = (alpha ? record_alpha : 0) | (source.compact ? record_compact : 0);
+	entry.cutoff = Draw.cutoff;
+	entry.glow = Draw.glow;
+	entry.colour = glm::vec4{Draw.colour, 1.f};
+	if (terrain)
+	{
+		shade_terrain(Draw, entry);
+	}
+	return entry;
+}
+
+// the structure goes once the frames which read it are done
+void ray_tracing::retire(bottom const &Structure, std::uint64_t const Value)
+{
+	m_bottombytes -= Structure.bytes;
+	m_deletions->push(Value, [handle = m_device->handle(), old = Structure.handle, oldstorage = Structure.storage, oldindices = Structure.indices]() { destroy_structure(handle, old); });
+}
+
+// the triangles of a strip or a fan as indices; none: no memory for them
+std::shared_ptr<buffer> ray_tracing::make_indices(std::uint32_t const Primitives, bool const Strip)
+{
+	auto const bytes{sizeof(std::uint32_t) * 3 * static_cast<VkDeviceSize>(Primitives)};
+	auto generated{std::make_shared<buffer>()};
+	if ((false == generated->create(*m_memory, bytes, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, memory_kind::upload, "ray tracing strip indices")) ||
+	    (generated->mapped() == nullptr))
+	{
+		return nullptr;
+	}
+	auto *indices{reinterpret_cast<std::uint32_t *>(generated->mapped())};
+	for (std::uint32_t triangle = 0; triangle < Primitives; ++triangle)
+	{
+		indices[triangle * 3 + 0] = (Strip ? triangle : 0);
+		indices[triangle * 3 + 1] = triangle + 1;
+		indices[triangle * 3 + 2] = triangle + 2;
+	}
+	generated->flush(0, bytes);
+	return generated;
+}
+
+// the structure of the draw made anew and its build added to the pass; none: it can't have one, or there is no memory for it
+ray_tracing::bottom const *ray_tracing::make_structure(ray_draw const &Draw, build_pass &Pass)
+{
+	auto const handle{m_device->handle()};
+	auto const &source{Draw.source};
+	auto const indexed{source.indices != VK_NULL_HANDLE};
+	// the strips and the fans (the tracks and the roads are strips) get triangles of their own, as indices kept with the structure
+	auto const strip{source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
+	auto const fan{source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN};
+	if ((strip || fan) && indexed)
+	{
+		return nullptr;
+	}
+	auto const stripprimitives{source.count >= 3 ? source.count - 2 : 0};
+	auto const primitives{(strip || fan) ? stripprimitives : source.count / 3};
+	if ((primitives == 0) || (source.vertex_address == 0) || (indexed && (source.index_address == 0)) || (source.vertexcount == 0))
+	{
+		return nullptr;
+	}
+	std::shared_ptr<buffer> generated;
+	if (strip || fan)
+	{
+		generated = make_indices(primitives, strip);
+		if (generated == nullptr)
+		{
+			++Pass.failed;
+			return nullptr;
+		}
+	}
+	auto build{build_pass::describe(source, primitives, generated)};
+	VkAccelerationStructureBuildSizesInfoKHR sizes{};
+	sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
+	build.info.pGeometries = &build.geometry;
+	vkGetAccelerationStructureBuildSizesKHR(handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build.info, &primitives, &sizes);
+	build.info.pGeometries = nullptr;
+	auto storage{std::make_shared<buffer>()};
+	if (false == storage->create(*m_memory, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, memory_kind::device, "ray tracing bottom level"))
+	{
+		++Pass.failed;
+		return nullptr;
+	}
+	VkAccelerationStructureCreateInfoKHR create{};
+	create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
+	create.buffer = storage->handle();
+	create.size = sizes.accelerationStructureSize;
+	create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+	VkAccelerationStructureKHR structure{VK_NULL_HANDLE};
+	if (!VK14_VERIFY(vkCreateAccelerationStructureKHR(handle, &create, nullptr, &structure)))
+	{
+		++Pass.failed;
+		return nullptr;
+	}
+	if (auto const outdated{m_bottoms.find(Draw.key)}; outdated != m_bottoms.end())
+	{
+		// the data of the chunk changed
+		retire(outdated->second, Pass.value);
+	}
+	VkAccelerationStructureDeviceAddressInfoKHR addressinfo{};
+	addressinfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
+	addressinfo.accelerationStructure = structure;
+	auto &entry{m_bottoms[Draw.key]};
+	entry.storage = std::move(storage);
+	entry.handle = structure;
+	entry.address = vkGetAccelerationStructureDeviceAddressKHR(handle, &addressinfo);
+	entry.generation = source.generation;
+	entry.used = Pass.frame;
+	entry.bytes = sizes.accelerationStructureSize + (generated ? generated->size() : 0);
+	entry.index_address = (generated ? generated->address() : 0);
+	entry.indices = std::move(generated);
+	m_bottombytes += entry.bytes;
+	auto const scratchalignment{static_cast<VkDeviceSize>(m_scratchalignment)};
+	build.info.dstAccelerationStructure = structure;
+	build.scratch = Pass.scratchsize;
+	Pass.scratchsize += (sizes.buildScratchSize + scratchalignment - 1) / scratchalignment * scratchalignment;
+	Pass.builds.push_back(build);
+	Pass.triangles += primitives;
+	return &entry;
+}
+
+// the bottom level structures the draws need: the ones not there yet or out of date are made, as many as a frame lets
+void ray_tracing::find_structures(std::vector<ray_draw> const &Draws, build_pass &Pass)
+{
+	Pass.found.assign(Draws.size(), nullptr);
 	// the instances of a model come one after another with the same chunk: its structure is looked up once for the run of them
 	bottom const *last{nullptr};
 	std::uint64_t lastkey{0};
@@ -450,328 +724,142 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto const &draw{Draws[drawindex]};
 		if ((last != nullptr) && (draw.key == lastkey) && (last->generation == draw.source.generation))
 		{
-			found[drawindex] = last;
+			Pass.found[drawindex] = last;
 			continue;
 		}
-		auto lookup{m_bottoms.find(draw.key)};
-		if ((lookup != m_bottoms.end()) && (lookup->second.generation == draw.source.generation))
+		bottom const *structure{nullptr};
+		if (auto const lookup{m_bottoms.find(draw.key)}; (lookup != m_bottoms.end()) && (lookup->second.generation == draw.source.generation))
 		{
-			lookup->second.used = Frame;
-			found[drawindex] = &lookup->second;
-			last = &lookup->second;
-			lastkey = draw.key;
-			continue;
+			lookup->second.used = Pass.frame;
+			structure = &lookup->second;
 		}
-		if ((builds.size() + failed >= builds_per_frame) || (triangles >= triangles_per_frame) || (failed >= failures_per_frame))
+		else if (Pass.full())
 		{
-			++waiting;
-			continue;
-		}
-		auto const &source{draw.source};
-		auto const indexed{source.indices != VK_NULL_HANDLE};
-		// the strips and the fans (the tracks and the roads are strips) get triangles of their own, as indices kept with the structure
-		auto const strip{source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP};
-		auto const fan{source.topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN};
-		if ((strip || fan) && indexed)
-		{
-			continue;
-		}
-		auto const primitives{(strip || fan) ? (source.count >= 3 ? source.count - 2 : 0) : source.count / 3};
-		if ((primitives == 0) || (source.vertex_address == 0) || (indexed && (source.index_address == 0)) || (source.vertexcount == 0))
-		{
-			continue;
-		}
-		std::shared_ptr<buffer> generated;
-		if (strip || fan)
-		{
-			auto const bytes{sizeof(std::uint32_t) * 3 * static_cast<VkDeviceSize>(primitives)};
-			generated = std::make_shared<buffer>();
-			if ((false == generated->create(*m_memory, bytes, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, memory_kind::upload, "ray tracing strip indices")) ||
-			    (generated->mapped() == nullptr))
-			{
-				++failed;
-				continue;
-			}
-			auto *indices{reinterpret_cast<std::uint32_t *>(generated->mapped())};
-			for (std::uint32_t triangle = 0; triangle < primitives; ++triangle)
-			{
-				indices[triangle * 3 + 0] = (strip ? triangle : 0);
-				indices[triangle * 3 + 1] = triangle + 1;
-				indices[triangle * 3 + 2] = triangle + 2;
-			}
-			generated->flush(0, bytes);
-		}
-		pending_build build{};
-		build.geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-		build.geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		auto &triangles_data{build.geometry.geometry.triangles};
-		triangles_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-		triangles_data.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		auto const stride{source.compact ? compact_position_stride : vertex_stride};
-		triangles_data.vertexData.deviceAddress = source.vertex_address + stride * source.vertexfirst;
-		triangles_data.vertexStride = stride;
-		triangles_data.maxVertex = source.vertexcount - 1;
-		triangles_data.indexType = ((indexed || generated) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR);
-		triangles_data.indexData.deviceAddress = (generated ? generated->address() : indexed ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
-		build.range.primitiveCount = primitives;
-		build.info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-		build.info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-		build.info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
-		build.info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-		build.info.geometryCount = 1;
-		VkAccelerationStructureBuildSizesInfoKHR sizes{};
-		sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-		build.info.pGeometries = &build.geometry;
-		vkGetAccelerationStructureBuildSizesKHR(handle, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &build.info, &primitives, &sizes);
-		build.info.pGeometries = nullptr;
-		auto storage{std::make_shared<buffer>()};
-		if (false == storage->create(*m_memory, sizes.accelerationStructureSize, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, memory_kind::device, "ray tracing bottom level"))
-		{
-			++failed;
-			continue;
-		}
-		VkAccelerationStructureCreateInfoKHR create{};
-		create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-		create.buffer = storage->handle();
-		create.size = sizes.accelerationStructureSize;
-		create.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-		VkAccelerationStructureKHR structure{VK_NULL_HANDLE};
-		if (!VK14_VERIFY(vkCreateAccelerationStructureKHR(handle, &create, nullptr, &structure)))
-		{
-			++failed;
-			continue;
-		}
-		if (lookup != m_bottoms.end())
-		{
-			// the data of the chunk changed: the old structure goes once the frames which read it are done
-			m_bottombytes -= lookup->second.bytes;
-			m_deletions->push(Value, [handle, old = lookup->second.handle, oldstorage = lookup->second.storage, oldindices = lookup->second.indices]() { destroy_structure(handle, old); });
-		}
-		VkAccelerationStructureDeviceAddressInfoKHR addressinfo{};
-		addressinfo.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
-		addressinfo.accelerationStructure = structure;
-		auto &entry{m_bottoms[draw.key]};
-		entry.storage = std::move(storage);
-		entry.handle = structure;
-		entry.address = vkGetAccelerationStructureDeviceAddressKHR(handle, &addressinfo);
-		entry.generation = source.generation;
-		entry.used = Frame;
-		entry.bytes = sizes.accelerationStructureSize + (generated ? generated->size() : 0);
-		entry.index_address = (generated ? generated->address() : 0);
-		entry.indices = std::move(generated);
-		m_bottombytes += entry.bytes;
-		found[drawindex] = &entry;
-		last = &entry;
-		lastkey = draw.key;
-		build.info.dstAccelerationStructure = structure;
-		build.scratch = scratchsize;
-		scratchsize += (sizes.buildScratchSize + scratchalignment - 1) / scratchalignment * scratchalignment;
-		builds.push_back(build);
-		triangles += primitives;
-	}
-
-	// the vertices and the indices copied to the banks in this frame (the uploads go to the queue before the frame) are read by the builds
-	if (false == builds.empty())
-	{
-		build_barrier(Commands, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
-		if (false == ensure(frame.scratch, scratchsize + scratchalignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, memory_kind::device, "ray tracing scratch", Value))
-		{
-			// no memory for the builds: the structures made for them go, they're tried again
-			for (auto const &build : builds)
-			{
-				for (auto it = m_bottoms.begin(); it != m_bottoms.end(); ++it)
-				{
-					if (it->second.handle == build.info.dstAccelerationStructure)
-					{
-						m_bottombytes -= it->second.bytes;
-						m_deletions->push(Value, [handle, old = it->second.handle, oldstorage = it->second.storage, oldindices = it->second.indices]() { destroy_structure(handle, old); });
-						std::ranges::replace(found, static_cast<bottom const *>(&it->second), static_cast<bottom const *>(nullptr));
-						m_bottoms.erase(it);
-						break;
-					}
-				}
-			}
-			builds.clear();
+			++Pass.waiting;
 		}
 		else
 		{
-			auto const scratchbase{aligned_scratch(frame)};
-			std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
-			std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> ranges;
-			infos.reserve(builds.size());
-			ranges.reserve(builds.size());
-			for (auto &build : builds)
-			{
-				build.info.pGeometries = &build.geometry;
-				build.info.scratchData.deviceAddress = scratchbase + build.scratch;
-				infos.push_back(build.info);
-				ranges.push_back(&build.range);
-			}
-			Commands->build_acceleration_structures(static_cast<std::uint32_t>(infos.size()), infos.data(), ranges.data());
-			// the top level structure reads them, and its build uses the scratch memory again
-			build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-			              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+			structure = make_structure(draw, Pass);
+		}
+		if (structure != nullptr)
+		{
+			Pass.found[drawindex] = structure;
+			last = structure;
+			lastkey = draw.key;
 		}
 	}
+}
 
-	// the records and the instances of the draws with their structures
-	auto instancecount{static_cast<std::size_t>(std::ranges::count_if(found, [](bottom const *Built) { return Built != nullptr; }))};
-	instancecount = std::min<std::size_t>(instancecount, max_instances);
-	if ((false == ensure(frame.records, sizeof(record) * std::max<std::size_t>(instancecount, 1), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, memory_kind::upload, "ray tracing records", Value)) ||
-	    (false == ensure(frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * std::max<std::size_t>(instancecount, 1),
+// no memory for the builds: the structures made for them go, they're tried again
+void ray_tracing::give_up_builds(build_pass &Pass)
+{
+	for (auto const &build : Pass.builds)
+	{
+		auto const made{std::ranges::find_if(m_bottoms, [&build](auto const &Item) { return Item.second.handle == build.info.dstAccelerationStructure; })};
+		if (made == m_bottoms.end())
+		{
+			continue;
+		}
+		retire(made->second, Pass.value);
+		std::ranges::replace(Pass.found, static_cast<bottom const *>(&made->second), static_cast<bottom const *>(nullptr));
+		m_bottoms.erase(made);
+	}
+	Pass.builds.clear();
+}
+
+void ray_tracing::record_builds(command_stream *Commands, frame_data &Frame, build_pass &Pass)
+{
+	if (Pass.builds.empty())
+	{
+		return;
+	}
+	// the vertices and the indices copied to the banks in this frame (the uploads go to the queue before the frame) are read by the builds
+	build_barrier(Commands, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
+	if (false == ensure(Frame.scratch, Pass.scratchsize + static_cast<VkDeviceSize>(m_scratchalignment), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, memory_kind::device, "ray tracing scratch", Pass.value))
+	{
+		give_up_builds(Pass);
+		return;
+	}
+	auto const scratchbase{aligned_scratch(Frame)};
+	std::vector<VkAccelerationStructureBuildGeometryInfoKHR> infos;
+	std::vector<VkAccelerationStructureBuildRangeInfoKHR const *> ranges;
+	infos.reserve(Pass.builds.size());
+	ranges.reserve(Pass.builds.size());
+	for (auto &build : Pass.builds)
+	{
+		build.info.pGeometries = &build.geometry;
+		build.info.scratchData.deviceAddress = scratchbase + build.scratch;
+		infos.push_back(build.info);
+		ranges.push_back(&build.range);
+	}
+	Commands->build_acceleration_structures(static_cast<std::uint32_t>(infos.size()), infos.data(), ranges.data());
+	// the top level structure reads them, and its build uses the scratch memory again
+	build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+	              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+}
+
+// the buffers of the records and the instances of the frame, for Count of them; returns for how many there is memory
+std::size_t ray_tracing::make_room(frame_data &Frame, std::size_t const Count, std::uint64_t const Value)
+{
+	if ((false == ensure(Frame.records, sizeof(record) * std::max<std::size_t>(Count, 1), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, memory_kind::upload, "ray tracing records", Value)) ||
+	    (false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * std::max<std::size_t>(Count, 1),
 	                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR, memory_kind::upload, "ray tracing instances", Value)))
 	{
-		instancecount = 0;
+		return 0;
 	}
-	auto *records{reinterpret_cast<record *>(frame.records ? frame.records->mapped() : nullptr)};
-	auto *instances{reinterpret_cast<VkAccelerationStructureInstanceKHR *>(frame.instances ? frame.instances->mapped() : nullptr)};
-	std::vector<std::uint32_t> usedtextures;
-	// the texture array of the layers of the terrain the chunks read: a 2d array of the image table, or the chunks shade with their
-	// colour (the binding is read only for the chunks marked as terrain)
-	std::uint64_t terrainlayers{0};
-	std::uint64_t checkedlayers{0};
-	image_table::entry const *layersentry{nullptr};
-	auto const layers_valid = [&](std::uint64_t const Id) {
-		if (Id != checkedlayers)
-		{
-			checkedlayers = Id;
-			layersentry = Images.find(Id);
-			if ((layersentry != nullptr) && ((false == bool(layersentry->target)) || (layersentry->target->desc().view_type != VK_IMAGE_VIEW_TYPE_2D_ARRAY) || (layersentry->sampler == VK_NULL_HANDLE)))
-			{
-				layersentry = nullptr;
-			}
-		}
-		return (layersentry != nullptr) && ((terrainlayers == 0) || (terrainlayers == Id));
-	};
+	return (Frame.records->mapped() != nullptr) && (Frame.instances->mapped() != nullptr) ? Count : 0;
+}
+
+// the records and the instances of the draws with their structures; returns how many
+std::uint32_t ray_tracing::write_instances(frame_data &Frame, std::vector<ray_draw> const &Draws, build_pass const &Pass, shading_pass &Shading)
+{
+	auto const wanted{static_cast<std::size_t>(std::ranges::count_if(Pass.found, [](bottom const *Built) { return Built != nullptr; }))};
+	auto const instancecount{make_room(Frame, std::min<std::size_t>(wanted, max_instances), Pass.value)};
+	auto *records{reinterpret_cast<record *>(Frame.records ? Frame.records->mapped() : nullptr)};
+	auto *instances{reinterpret_cast<VkAccelerationStructureInstanceKHR *>(Frame.instances ? Frame.instances->mapped() : nullptr)};
 	std::uint32_t written{0};
-	std::uint64_t lasttextureid{0};
-	std::uint32_t lasttexture{0};
-	if ((records == nullptr) || (instances == nullptr))
-	{
-		instancecount = 0;
-	}
 	for (std::size_t drawindex = 0; (drawindex < Draws.size()) && (written < instancecount); ++drawindex)
 	{
-		auto const *built{found[drawindex]};
+		auto const *built{Pass.found[drawindex]};
 		if (built == nullptr)
 		{
 			continue;
 		}
 		auto const &draw{Draws[drawindex]};
-		auto const &source{draw.source};
-		auto const terrain{draw.terrain_table != 0};
-		// the instances of a model come one after another with the same texture: it's looked up and noted once for the run of them (a
-		// texture which got no index is asked for again, an index may have come free since)
-		if (auto const textureid{terrain ? draw.terrain_weights[0] : draw.texture}; (textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
-		{
-			lasttextureid = textureid;
-			lasttexture = texture_index(textureid, Frame);
-			if ((lasttexture != 0) && (usedtextures.empty() || (usedtextures.back() != lasttexture)))
-			{
-				usedtextures.push_back(lasttexture);
-			}
-		}
-		auto const texture{lasttexture};
-		// made here and copied whole: the buffers are write-combined memory of the upload heap, where setting the bit fields of
-		// an instance in place reads the memory back, which takes a few microseconds for each draw
-		record entry{};
-		// the shading reads the normals and the texture coordinates: basic_vertex, or the attributes of the compact layout
-		entry.vertices = (source.compact ? source.attribute_address + compact_attribute_stride * source.vertexfirst : source.vertex_address + vertex_stride * source.vertexfirst);
-		entry.indices = (built->index_address != 0 ? built->index_address : source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
-		entry.texture = texture;
-		auto const alpha{(false == terrain) && (texture != 0) && (draw.cutoff > 0.f)};
-		entry.flags = (alpha ? record_alpha : 0) | (source.compact ? record_compact : 0);
-		entry.cutoff = draw.cutoff;
-		entry.glow = draw.glow;
-		entry.colour = glm::vec4{draw.colour, 1.f};
-		if (terrain)
-		{
-			// the shading blends the layers as the terrain shader does, from the weights and the table (indices in the bits of the floats)
-			auto const weights{texture_index(draw.terrain_weights[1], Frame)};
-			auto const table{texture_index(draw.terrain_table, Frame)};
-			for (auto const index : {weights, table})
-			{
-				if (index != 0)
-				{
-					usedtextures.push_back(index);
-				}
-			}
-			if ((texture != 0) && (weights != 0) && (table != 0) && (draw.terrain_layers != 0) && layers_valid(draw.terrain_layers))
-			{
-				entry.flags = record_terrain;
-				std::memcpy(&entry.cutoff, &weights, sizeof(weights));
-				std::memcpy(&entry.glow, &table, sizeof(table));
-				entry.colour = draw.placement;
-				terrainlayers = draw.terrain_layers;
-			}
-			else
-			{
-				entry.texture = 0;
-			}
-		}
-		VkAccelerationStructureInstanceKHR instance{};
-		// the rows of the transform, which glm keeps by the columns
-		for (int row = 0; row < 3; ++row)
-		{
-			for (int column = 0; column < 4; ++column)
-			{
-				instance.transform.matrix[row][column] = draw.transform[column][row];
-			}
-		}
-		instance.instanceCustomIndex = written;
-		// the shaders tell the alpha tested ones by the mask (shaders/vk14/rt_reflections.glsl, RT_MASK_*)
-		instance.mask = (alpha ? 0x02 : 0x01);
-		instance.instanceShaderBindingTableRecordOffset = 0;
-		// the models have faces of one side, seen from both in the reflections; an alpha tested texture leaves holes in its faces
-		instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR | (alpha ? VK_GEOMETRY_INSTANCE_FORCE_NO_OPAQUE_BIT_KHR : VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR);
-		instance.accelerationStructureReference = built->address;
+		auto const entry{Shading.shade(draw, *built)};
 		records[written] = entry;
-		instances[written] = instance;
+		instances[written] = instance_of(draw, written, (entry.flags & record_alpha) != 0, built->address);
 		++written;
 	}
 	if (written > 0)
 	{
-		frame.records->flush(0, sizeof(record) * written);
-		frame.instances->flush(0, sizeof(VkAccelerationStructureInstanceKHR) * written);
+		Frame.records->flush(0, sizeof(record) * written);
+		Frame.instances->flush(0, sizeof(VkAccelerationStructureInstanceKHR) * written);
 	}
-	if (build_top(Commands, frame, written, Value))
-	{
-		build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-		              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
-	}
+	return written;
+}
 
-	// the set of the frame: what changed in it
+// the set of the frame: what changed in it
+void ray_tracing::write_set(frame_data &Frame, shading_pass &Shading)
+{
 	std::vector<VkWriteDescriptorSet> writes;
 	std::vector<VkDescriptorImageInfo> images;
+	auto &usedtextures{Shading.usedtextures};
 	images.reserve(usedtextures.size());
 	VkWriteDescriptorSetAccelerationStructureKHR structure{};
 	structure.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
 	structure.accelerationStructureCount = 1;
-	structure.pAccelerationStructures = &frame.top;
-	VkDescriptorBufferInfo const recordsinfo{frame.records ? frame.records->handle() : VK_NULL_HANDLE, 0, VK_WHOLE_SIZE};
-	if ((frame.top != VK_NULL_HANDLE) && (frame.top != frame.written_top))
+	structure.pAccelerationStructures = &Frame.top;
+	VkDescriptorBufferInfo const recordsinfo{Frame.records ? Frame.records->handle() : VK_NULL_HANDLE, 0, VK_WHOLE_SIZE};
+	if ((Frame.top != VK_NULL_HANDLE) && (Frame.top != Frame.written_top))
 	{
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.pNext = &structure;
-		write.dstSet = frame.set;
-		write.dstBinding = vk14::bindings::RT_SCENE;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-		writes.push_back(write);
-		frame.written_top = frame.top;
+		add_write(writes, Frame.set, vk14::bindings::RT_SCENE, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).pNext = &structure;
+		Frame.written_top = Frame.top;
 	}
-	if (frame.records && (frame.records->handle() != frame.written_records))
+	if (Frame.records && (Frame.records->handle() != Frame.written_records))
 	{
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = frame.set;
-		write.dstBinding = vk14::bindings::RT_RECORDS;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-		write.pBufferInfo = &recordsinfo;
-		writes.push_back(write);
-		frame.written_records = frame.records->handle();
+		add_write(writes, Frame.set, vk14::bindings::RT_RECORDS, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo = &recordsinfo;
+		Frame.written_records = Frame.records->handle();
 	}
 	std::ranges::sort(usedtextures);
 	usedtextures.erase(std::ranges::unique(usedtextures).begin(), usedtextures.end());
@@ -781,82 +869,85 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto view{m_white};
 		auto sampler{m_whitesampler};
 		std::shared_ptr<image> source;
-		if (auto const *entry{Images.find(m_textureowners[index])})
+		if (auto const *entry{Shading.images.find(m_textureowners[index])}; (entry != nullptr) && entry->target && (entry->target->desc().view_type == VK_IMAGE_VIEW_TYPE_2D) && (entry->sampler != VK_NULL_HANDLE))
 		{
-			if (entry->target && (entry->target->desc().view_type == VK_IMAGE_VIEW_TYPE_2D) && (entry->sampler != VK_NULL_HANDLE))
-			{
-				view = entry->target->view();
-				sampler = entry->sampler;
-				source = entry->target;
-			}
+			view = entry->target->view();
+			sampler = entry->sampler;
+			source = entry->target;
 		}
-		auto &cached{frame.written_textures[index]};
+		auto &cached{Frame.written_textures[index]};
 		if ((cached.view == view) && (cached.sampler == sampler) && (cached.source.lock() == source))
 		{
 			continue;
 		}
 		cached = {view, sampler, source};
 		images.emplace_back(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = frame.set;
-		write.dstBinding = vk14::bindings::RT_TEXTURES;
+		auto &write{add_write(writes, Frame.set, vk14::bindings::RT_TEXTURES, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)};
 		write.dstArrayElement = index;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 		write.pImageInfo = &images.back();
-		writes.push_back(write);
 	}
 	VkDescriptorImageInfo terraininfo{};
-	if ((terrainlayers != 0) && layers_valid(terrainlayers))
+	if ((Shading.terrainlayers != 0) && Shading.layers_valid(Shading.terrainlayers))
 	{
-		auto const &target{layersentry->target};
-		auto &cached{frame.written_terrain};
-		if ((cached.view != target->view()) || (cached.sampler != layersentry->sampler) || (cached.source.lock() != target))
+		auto const &target{Shading.layersentry->target};
+		auto &cached{Frame.written_terrain};
+		if ((cached.view != target->view()) || (cached.sampler != Shading.layersentry->sampler) || (cached.source.lock() != target))
 		{
-			cached = {target->view(), layersentry->sampler, target};
-			terraininfo = {layersentry->sampler, target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-			VkWriteDescriptorSet write{};
-			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			write.dstSet = frame.set;
-			write.dstBinding = vk14::bindings::RT_TERRAIN;
-			write.descriptorCount = 1;
-			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-			write.pImageInfo = &terraininfo;
-			writes.push_back(write);
+			cached = {target->view(), Shading.layersentry->sampler, target};
+			terraininfo = {Shading.layersentry->sampler, target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+			add_write(writes, Frame.set, vk14::bindings::RT_TERRAIN, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).pImageInfo = &terraininfo;
 		}
 	}
 	if (false == writes.empty())
 	{
-		vkUpdateDescriptorSets(handle, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+		vkUpdateDescriptorSets(m_device->handle(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+	}
+}
+
+void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Frame, std::vector<ray_draw> const &Draws, image_table const &Images)
+{
+	if ((m_device == nullptr) || (Slot >= m_frames.size()))
+	{
+		return;
+	}
+	auto &frame{m_frames[Slot]};
+
+	build_pass pass{.value = Value, .frame = Frame};
+	find_structures(Draws, pass);
+	record_builds(Commands, frame, pass);
+
+	shading_pass shading{.owner = *this, .images = Images, .frame = Frame};
+	auto const written{write_instances(frame, Draws, pass, shading)};
+	if (build_top(Commands, frame, written, Value))
+	{
+		build_barrier(Commands, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+		              VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 	}
 
+	write_set(frame, shading);
+
 	// the structures not met for a while go
-	for (auto it = m_bottoms.begin(); it != m_bottoms.end();)
-	{
-		if (it->second.used + bottom_lifetime < Frame)
+	std::erase_if(m_bottoms, [this, Frame, Value](auto const &Item) {
+		auto const &structure{Item.second};
+		if (structure.used + bottom_lifetime >= Frame)
 		{
-			m_bottombytes -= it->second.bytes;
-			m_deletions->push(Value, [handle, old = it->second.handle, oldstorage = it->second.storage, oldindices = it->second.indices]() { destroy_structure(handle, old); });
-			it = m_bottoms.erase(it);
+			return false;
 		}
-		else
-		{
-			++it;
-		}
-	}
+		retire(structure, Value);
+		return true;
+	});
 
 	m_lastinstances = written;
 	m_lastrecords = written;
-	m_lastbuilt = static_cast<std::uint32_t>(builds.size());
-	m_lastwaiting = waiting;
-	m_lasttextures = static_cast<std::uint32_t>(usedtextures.size());
+	m_lastbuilt = static_cast<std::uint32_t>(pass.builds.size());
+	m_lastwaiting = pass.waiting;
+	m_lasttextures = static_cast<std::uint32_t>(shading.usedtextures.size());
 }
 
 std::string ray_tracing::info() const
 {
-	return "ray traced reflections: " + std::to_string(m_lastinstances) + " instances, " + std::to_string(m_bottoms.size()) + " chunks (" + memory_size_string(m_bottombytes) + "), built " + std::to_string(m_lastbuilt) +
-	       ", waiting " + std::to_string(m_lastwaiting) + ", textures " + std::to_string(m_lasttextures);
+	return std::format("ray traced reflections: {} instances, {} chunks ({}), built {}, waiting {}, textures {}", m_lastinstances, m_bottoms.size(), memory_size_string(m_bottombytes), m_lastbuilt, m_lastwaiting,
+	                   m_lasttextures);
 }
 
 } // namespace vk14

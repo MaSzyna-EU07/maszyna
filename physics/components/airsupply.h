@@ -103,6 +103,8 @@ class AirCompressor
 
 	// a compressor of no output doesn't count
 	bool IsFitted() const { return config.speed != 0.0; }
+	// it runs on the low voltage a converter gives, its own or that of another unit, not on the main circuit or off the engine
+	bool NeedsConverter() const { return config.supply != CompressorSupply::mainCircuit && config.supply != CompressorSupply::engine; }
 	bool IsRunning() const { return running; }
 	void Stop() { running = false; }
 
@@ -171,13 +173,13 @@ class AirCompressor
 	{
 		CompressorStep step;
 		// assorted operational logic
-		auto const maxpressure{config.list[cl_MaxFactor][listPosition] * config.maxPressure};
-		auto const minpressure{config.list[cl_MinFactor][listPosition] * config.minPressure};
-		auto const speed{config.list[cl_SpeedFactor][listPosition] * config.speed};
+		auto const maxpressure{listFactor(TCompressorList::cl_MaxFactor) * config.maxPressure};
+		auto const minpressure{listFactor(TCompressorList::cl_MinFactor) * config.minPressure};
+		auto const speed{listFactor(TCompressorList::cl_SpeedFactor) * config.speed};
 		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
-		auto const power{config.supply == CompressorSupply::mainCircuit || config.supply == CompressorSupply::engine ? Inputs.mainCircuitPowered : Inputs.lowVoltage110v};
+		auto const power{NeedsConverter() ? Inputs.lowVoltage110v : Inputs.mainCircuitPowered};
 		powerTime = power ? powerTime + dt : 0.0;
 		auto const ready{power && powerTime >= config.startDelay};
 		// TBD: split CompressorAllow into separate enable/disable flags, inherit compressor from basic_device
@@ -192,7 +194,7 @@ class AirCompressor
 		               && (pressuretoohigh || governorLock); // lock if pressure goes above maximum threshold
 		// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 		// NOTE: this is crude implementation, limited only to adjacent vehicles
-		// TODO: re-implement when a more elegant/flexible system is in place
+		// GE#596: re-implement when a more elegant/flexible system is in place
 		auto const locked{governorLock || Inputs.coupledGovernorLock};
 
 		auto const wasrunning{running};
@@ -241,10 +243,12 @@ class AirCompressor
 	}
 
   private:
+	// the factor of the programmer at the position of its switch
+	double listFactor(TCompressorList const row) const { return config.list[static_cast<std::size_t>(row)][listPosition]; }
 	// checking the impact on the compressor allowance
 	void updateAllowance(CompressorInputs const &inputs)
 	{
-		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
+		if (auto const allowfactor{listFactor(TCompressorList::cl_Allow)}; allowfactor > 0.5)
 		{
 			allow = allowfactor > 1.5;
 		}

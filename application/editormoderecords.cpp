@@ -76,23 +76,23 @@ bool covers_record(int const Record, std::vector<TTrack *> const &Moving)
 
 bool carried_rigidly(int const Record, std::vector<TTrack *> const &Tracks, std::vector<TTrack *> const &Moving, std::vector<path_ends> const &Before, record_drift &Drift)
 {
-	auto const &first{ends_before(Moving, Before, Tracks.front())};
+	auto const &[oldStart, oldEnd]{ends_before(Moving, Before, Tracks.front())};
 	auto const &path{Tracks.front()->m_paths.front()};
 	auto const &start{path.points[segment_data::point::start]};
-	auto const from{chord_direction(first.first, first.second)};
+	auto const from{chord_direction(oldStart, oldEnd)};
 	auto const to{chord_direction(start, path.points[segment_data::point::end])};
 	auto const angle{signed_angle(from, to)};
-	auto const carried = [&](glm::dvec3 const &Old, glm::dvec3 const &Current) { return glm::distance(plan_of(start) + turned(plan_of(Old) - plan_of(first.first), angle), plan_of(Current)) <= 0.01; };
+	auto const carried = [&](glm::dvec3 const &Old, glm::dvec3 const &Current) { return glm::distance(plan_of(start) + turned(plan_of(Old) - plan_of(oldStart), angle), plan_of(Current)) <= 0.01; };
 	for (auto const *track : Tracks)
 	{
-		auto const &was{ends_before(Moving, Before, track)};
+		auto const &[wasStart, wasEnd]{ends_before(Moving, Before, track)};
 		auto const &now{track->m_paths.front()};
-		if (false == carried(was.first, now.points[segment_data::point::start]) || false == carried(was.second, now.points[segment_data::point::end]))
+		if (false == carried(wasStart, now.points[segment_data::point::start]) || false == carried(wasEnd, now.points[segment_data::point::end]))
 			return false;
 	}
-	if (glm::distance(first.first, start) > 1e-4 || std::abs(angle) > 1e-7)
+	if (glm::distance(oldStart, start) > 1e-4 || std::abs(angle) > 1e-7)
 	{
-		alignment_store::transform(Record, first.first, from, start, to);
+		alignment_store::transform(Record, oldStart, from, start, to);
 		++Drift.followed;
 	}
 	return true;
@@ -229,9 +229,9 @@ void editor_mode::records_watch_begin()
 	watch.active = true;
 	watch.moving = m_track_drag;
 	for (auto const &link : m_track_gizmo_drag.switches)
-		for (auto const &member : link.cluster)
-			if (std::ranges::find(watch.moving, member.first) == watch.moving.end())
-				watch.moving.push_back(member.first);
+		for (auto const &[member, paths] : link.cluster)
+			if (std::ranges::find(watch.moving, member) == watch.moving.end())
+				watch.moving.push_back(member);
 	for (auto *track : watch.moving)
 	{
 		auto const &path{track->m_paths.front()};
@@ -292,7 +292,7 @@ void editor_mode::records_to_history()
 
 // the switch is kept in the scenery with its type: of the catalogue template, of the switch of the scenery it was copied
 // from, or measured; on a curve it is an arc switch, one-sided when it diverges to the side the curve turns to
-void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape) const
+void editor_mode::record_switch(TTrack const &Track, editor_track::switch_template const &Shape) const
 {
 	if (Track.eType != tt_Switch || Track.m_paths.size() < 2 || Track.name().empty() || scene::Layers.empty())
 		return;
@@ -306,7 +306,7 @@ void editor_mode::record_switch(TTrack &Track, editor_track::switch_template con
 }
 
 // a double switch is kept as one record of its two switches, with the type, the size and the side of the first one
-void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const
+void editor_mode::record_double(TTrack const &First, TTrack const &Second, editor_track::switch_template const &Shape) const
 {
 	if (First.eType != tt_Switch || Second.eType != tt_Switch || First.m_paths.size() < 2 || First.name().empty() || Second.name().empty() || scene::Layers.empty())
 		return;
@@ -393,10 +393,15 @@ void add_joined_inside(std::vector<TTrack *> &Parts, TTrack const &Part, glm::dv
 std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::dvec2 const &Crossing, double const Inside)
 {
 	auto parts{Switches};
-	for (std::size_t i = 0; i < parts.size(); ++i)
+	// the parts grow while they are gone through: those joined to the ones added are looked at too
+	std::size_t i{0};
+	while (i < parts.size())
+	{
 		for (auto const &path : parts[i]->m_paths)
 			for (auto const index : {segment_data::point::start, segment_data::point::end})
 				add_joined_inside(parts, *parts[i], path.points[index], Crossing, Inside);
+		++i;
+	}
 	return parts;
 }
 
@@ -408,7 +413,8 @@ bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const
 	    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
 		return true;
 	auto const &control{Path.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1]};
-	auto const into{plan_of(control != glm::dvec3{} ? control : Path.points[AtEnd ? segment_data::point::start : segment_data::point::end] - position)};
+	auto const &other{Path.points[AtEnd ? segment_data::point::start : segment_data::point::end]};
+	auto const into{plan_of(control != glm::dvec3{} ? control : other - position)};
 	if (glm::length(into) < 1e-9)
 		return false;
 	Ends.emplace_back(position, glm::normalize(into));
@@ -416,7 +422,7 @@ bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const
 }
 
 // the ends of the slip, each with the way into the slip there; false when one of them has no direction
-bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+bool slip_ends_of(std::span<TTrack *const> const Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
 {
 	for (auto const *part : Parts)
 		for (auto const &path : part->m_paths)
@@ -562,7 +568,7 @@ std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }
 
-void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle) const
+void editor_mode::record_slip(std::span<TTrack *const> const Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle) const
 {
 	if (Parts.empty() || scene::Layers.empty())
 		return;

@@ -44,7 +44,7 @@ cMoon::~cMoon() = default;
 void
 cMoon::init() {
 
-    m_observer.timezone = -1.0 * simulation::Time.zone_bias();
+    m_observer.timeZone = -1.0 * simulation::Time.zone_bias();
     move();
     phase();
 }
@@ -162,10 +162,10 @@ void cMoon::move() {
         + 275 * localtime.wMonth / 9
         + localtime.wDay
         - 730530
-        + ( localut - m_observer.timezone ) / 24.0; // the orbital elements count days of universal time
+        + ( localut - m_observer.timeZone ) / 24.0; // the orbital elements count days of universal time
 
     // Universal Coordinated (Greenwich standard) time
-    m_observer.utime = localut - m_observer.timezone;
+    m_observer.utime = localut - m_observer.timeZone;
 
     // obliquity of the ecliptic
     m_body.oblecl = clamp_circular( 23.4393 - 3.563e-7 * daynumber );

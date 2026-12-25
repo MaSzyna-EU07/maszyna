@@ -108,10 +108,17 @@ bool automatic(std::string_view Role);
 // either a default value or a role filled in by the editor for each of specified number of parameters.
 // optionally tells what is missing
 bool complete(include_info const &Info, int Parameters, std::string *Issue = nullptr);
+// what a placed template receives besides its placement
+struct include_extras
+{
+	std::string track{}; // for the parameter with the role of the track
+	glm::dvec2 tilt{0.0}; // about x and z
+	std::map<std::string, std::string, std::less<>> values{}; // by the number of the parameter (#n) or by its role, ahead of all else
+};
 // builds include directive which places specified template. Location and Yaw are the placement to pass through
 // the parameters with matching roles, in the coordinates of the place the directive goes to; without Yaw the
 // rotation parameters receive their default values
-std::string directive(std::string const &File, include_info const &Info, int Parameters, glm::dvec3 const &Location, std::optional<float> Yaw, std::string const &Track = {}, glm::dvec2 const &Tilt = glm::dvec2{0.0}, std::map<std::string, std::string> const &Values = {});
+std::string directive(std::string const &File, include_info const &Info, int Parameters, glm::dvec3 const &Location, std::optional<float> Yaw, include_extras const &Extras = {});
 std::string substitute(std::string const &Text, std::vector<std::string> const &Values);
 
 // splits include directive into the name of the included file and the values of the parameters, both as they're

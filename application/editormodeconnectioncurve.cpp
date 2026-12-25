@@ -39,33 +39,41 @@ double constexpr kRampShare{0.9};
 double constexpr kOtherReach{10.0}; // m, from the release to the other track
 double constexpr kStraightReach{track_mode::kCrossoverStraights};
 
+// the first curved track the straight leads to past one end of the track, nearer than Nearest, which becomes its distance; none is
+// null
+TTrack *curve_past(TTrack const &Track, bool const Throughend, editor_track::straight_tolerance const &Tolerance, double &Nearest)
+{
+	TTrack const *previous{&Track};
+	TTrack *current{Throughend ? Track.trNext : Track.trPrev};
+	double distance{0.0};
+	int count{0};
+	while (current != nullptr && count < 1000 && distance < Nearest)
+	{
+		if (current->eType != tt_Normal || current->m_editorremoved || current->m_paths.empty())
+			return nullptr;
+		if (false == editor_track::is_straight(*current, Tolerance))
+		{
+			Nearest = distance;
+			return current;
+		}
+		auto const &path{current->m_paths.front()};
+		distance += plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
+		auto *next{current->trPrev == previous ? current->trNext : current->trPrev};
+		previous = current;
+		current = next;
+		++count;
+	}
+	return nullptr;
+}
+
 // the first curved track a straight track leads to along its straight, either way, within the reach
-TTrack *curve_ahead(TTrack &Track, editor_track::straight_tolerance const &Tolerance, double const Reach)
+TTrack *curve_ahead(TTrack const &Track, editor_track::straight_tolerance const &Tolerance, double const Reach)
 {
 	TTrack *found{nullptr};
 	auto nearest{Reach};
 	for (auto const throughend : {true, false})
-	{
-		TTrack const *previous{&Track};
-		TTrack *current{throughend ? Track.trNext : Track.trPrev};
-		double distance{0.0};
-		for (int count = 0; current != nullptr && count < 1000 && distance < nearest; ++count)
-		{
-			if (current->eType != tt_Normal || current->m_editorremoved || current->m_paths.empty())
-				break;
-			if (false == editor_track::is_straight(*current, Tolerance))
-			{
-				found = current;
-				nearest = distance;
-				break;
-			}
-			auto const &path{current->m_paths.front()};
-			distance += plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
-			auto *next{current->trPrev == previous ? current->trNext : current->trPrev};
-			previous = current;
-			current = next;
-		}
-	}
+		if (auto *curve{curve_past(Track, throughend, Tolerance, nearest)}; curve != nullptr)
+			found = curve;
 	return found;
 }
 
@@ -120,7 +128,7 @@ void cutAtPoint(glm::dvec3 const &point, std::vector<TTrack *> &Candidates, std:
 			continue;
 		if (t > 0.002 && t < 0.998)
 		{
-			if (std::find(Created.begin(), Created.end(), candidate) == Created.end() && std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == candidate; }))
+			if (std::ranges::find(Created, candidate) == Created.end() && std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == candidate; }))
 				States.emplace_back(candidate, editor_track::capture(*candidate));
 			if (auto *second{editor_track::split_path(*candidate, t)})
 			{
@@ -170,7 +178,7 @@ bool joinedAtBothEnds(TTrack *part)
 	for (auto const which : {segment_data::point::start, segment_data::point::end})
 	{
 		auto const joined{editor_track::connected_points(*part, part->m_paths.front().points[which])};
-		if (std::none_of(joined.begin(), joined.end(), [&](auto const &Entry) { return Entry.first != part && Entry.first != nullptr && false == Entry.first->m_editorremoved; }))
+		if (std::ranges::none_of(joined, [&](auto const &Entry) { return Entry.first != part && Entry.first != nullptr && false == Entry.first->m_editorremoved; }))
 			return false;
 	}
 	return true;
@@ -340,7 +348,7 @@ void editor_mode::cut_curve(std::vector<TTrack *> &Candidates, std::vector<curve
 			editor_track::retire(*candidate);
 			// a piece split off in this step goes as if it had never been made: kept among the ones made and the ones taken out
 			// too, an undo would retire it and then bring it back
-			if (auto const made{std::find(Created.begin(), Created.end(), candidate)}; made != Created.end())
+			if (auto const made{std::ranges::find(Created, candidate)}; made != Created.end())
 				Created.erase(made);
 			else
 				Removed.push_back(candidate);
@@ -385,7 +393,7 @@ void editor_mode::insert_curved_connection()
 	auto best{kOtherReach};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || std::find(pressedtracks.begin(), pressedtracks.end(), track) != pressedtracks.end())
+		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || std::ranges::find(pressedtracks, track) != pressedtracks.end())
 			continue;
 		auto const distance{plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, tool.mouse)), tool.mouse)};
 		if (distance < best)
@@ -877,7 +885,7 @@ bool editor_mode::take_out_crossover(curved_crossover const &Crossover, std::vec
 
 // the crossover along a curve moved along it by the distance, from its first switch towards the second: taken out and laid again,
 // of the template Shape when it's given
-bool editor_mode::slide_curved_connection(TTrack &Switch, double const Distance, int const Shape)
+bool editor_mode::slide_curved_connection(TTrack const &Switch, double const Distance, int const Shape)
 {
 	auto const crossover{crossover_of(Switch)};
 	if (false == crossover.has_value())
@@ -1032,7 +1040,7 @@ double crossover_change_along(std::vector<editor_track::route_sample> const &Sam
 // the track is one of the spans of the route
 bool route_has_track(editor_track::route const &Route, TTrack const *const Track)
 {
-	return std::any_of(Route.spans.begin(), Route.spans.end(), [&](auto const &Span) { return Span.track == Track; });
+	return std::ranges::any_of(Route.spans, [&](auto const &Span) { return Span.track == Track; });
 }
 
 // the design of the other line changed by as much, with a point at each break
@@ -1084,7 +1092,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		// on the same grade line it goes with the route anyway, grade_line_follow sees to it; what a fit to the terrain leaves as it is stays
 		if ((m_profile.whole_grade_line && false == m_profile.fitting && on_route_grade_line(*other)) || (m_profile.fitting && m_nmt_state.stayed.contains(other)))
 			continue;
-		if (route_has_track(changedroute, other) || std::find(done.begin(), done.end(), other) != done.end())
+		if (route_has_track(changedroute, other) || std::ranges::find(done, other) != done.end())
 			continue;
 		done.push_back(other);
 		auto route{editor_track::run_route(*other, 3000.0)};
@@ -1113,8 +1121,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		join_last_steps();
 		// its design changed by as much
 		profile_take(route, route.spans.front().track, route.spans.back().track);
-		auto line{crossover_design(designed, breaks, change)};
-		if (line.size() >= 2)
+		if (auto line{crossover_design(designed, breaks, change)}; line.size() >= 2)
 		{
 			m_profile.line = designed;
 			m_profile.line.points = std::move(line);
@@ -1158,7 +1165,8 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 	{
 		std::vector<std::string> &names;
 		~forget_names() { names.clear(); }
-	} const forget{tool.keep_names};
+	};
+	forget_names const forget{tool.keep_names};
 	// the plain path the press falls on
 	auto *closest{closestPath(Press, Reach)};
 	if (closest == nullptr || Shape < 0)
@@ -1187,7 +1195,7 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 		return false;
 	// both switches joined to their tracks at the start and at the end of the main track, else the line under them moved
 	// and it's taken back
-	auto *track{m_node != nullptr ? dynamic_cast<TTrack *>(m_node) : nullptr};
+	auto const *track{m_node != nullptr ? dynamic_cast<TTrack *>(m_node) : nullptr};
 	auto const crossover{track != nullptr ? crossover_of(*track) : std::nullopt};
 	if (false == crossover.has_value())
 		return true;

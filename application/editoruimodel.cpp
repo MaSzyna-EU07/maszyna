@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruimodel.h"
+#include "application/modelview.h"
 
 #include "application/editorprojection.h"
 
@@ -827,13 +828,15 @@ std::optional<std::string> whole_file(std::string const &Path)
 
 // a file is replaced whole or not at all: the text goes into a file beside it (write_beside), which then takes its place
 // (put_in_place)
-std::string temporary_of(std::string const &Path)
+std::filesystem::path temporary_of(std::filesystem::path const &Path)
 {
-	return Path + ".tmp";
+	auto temporary{Path};
+	temporary += ".tmp";
+	return temporary;
 }
 
 // the text written beside the file, which can be replaced: not one marked read-only (a lock of the SVN, a folder of Steam)
-bool write_beside(std::string const &Path, std::string const &Text)
+bool write_beside(std::filesystem::path const &Path, std::string_view const Text)
 {
 	std::error_code error;
 	if (auto const status{std::filesystem::status(Path, error)};
@@ -856,7 +859,7 @@ bool write_beside(std::string const &Path, std::string const &Text)
 }
 
 // the text written beside the file takes its place; failing, the file stays as it was
-bool put_in_place(std::string const &Path)
+bool put_in_place(std::filesystem::path const &Path)
 {
 	auto const temporary{temporary_of(Path)};
 	std::error_code error;
@@ -1091,9 +1094,9 @@ void tidy(std::vector<t3d_edit::Edit> &Edits)
 			return (&Other != &edit) && Other.text.empty() && (Other.where.begin < Other.where.end) && (Other.where.begin <= edit.where.begin) && (edit.where.end <= Other.where.end) &&
 			       (edit.where.begin < Other.where.end) && ((Other.where.begin != edit.where.begin) || (Other.where.end != edit.where.end));
 		};
-		auto const later{std::any_of(Edits.begin() + static_cast<std::ptrdiff_t>(idx) + 1, Edits.end(),
-		                             [&edit](t3d_edit::Edit const &Other) { return (Other.where.begin == edit.where.begin) && (Other.where.end == edit.where.end); })};
-		if (later || std::ranges::any_of(Edits, within))
+		if (auto const later{std::any_of(Edits.begin() + static_cast<std::ptrdiff_t>(idx) + 1, Edits.end(),
+		                                 [&edit](t3d_edit::Edit const &Other) { return (Other.where.begin == edit.where.begin) && (Other.where.end == edit.where.end); })};
+		    later || std::ranges::any_of(Edits, within))
 		{
 			continue;
 		}
@@ -1114,8 +1117,7 @@ void scanModelFiles(std::vector<std::string> &files)
 	for (std::filesystem::recursive_directory_iterator entry{"models", std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error))
 	{
 		std::error_code status;
-		auto const extension{ToLower(entry->path().extension().string())};
-		if ((false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
+		if (auto const extension{ToLower(entry->path().extension().string())}; (false == entry->is_regular_file(status)) || ((extension != ".e3d") && (extension != ".t3d")))
 		{
 			continue;
 		}
@@ -1472,10 +1474,10 @@ void eu07m_model_panel::linkText(bool const Keep)
 {
 	// the submodels of the files by their parent and their name; a pair written twice can't be told apart. a submodel whose parent none
 	// of the files has hangs at the top, as the game puts it (TModel3d::AddTo())
-	std::set<std::string, std::less<>> names;
-	collectNames(t3dFiles, names);
+	std::set<std::string, std::less<>> submodelNames;
+	collectNames(t3dFiles, submodelNames);
 	std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::size_t, std::size_t>>> records;
-	collectRecords(t3dFiles, names, records);
+	collectRecords(t3dFiles, submodelNames, records);
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
 	collectNodeKeys(m_model, keys, counts);
@@ -1508,8 +1510,7 @@ void eu07m_model_panel::linkText(bool const Keep)
 		link.local = eu07m::local_transform(m_model, idx);
 		auto const parent{m_model.nodes[idx].parent};
 		link.parent = parent >= 0 ? m_submodels[static_cast<std::size_t>(parent)] : nullptr;
-		auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}};
-		if (link.record.has_value() && above.has_value())
+		if (auto const above{parent >= 0 ? written[static_cast<std::size_t>(parent)] : std::optional{glm::mat4{1.f}}}; link.record.has_value() && above.has_value())
 		{
 			written[idx] = *above * t3dFiles[link.file].text.submodels[*link.record].matrix;
 		}
@@ -1768,6 +1769,24 @@ bool eu07m_model_panel::open_cab()
 	return true;
 }
 
+namespace
+{
+
+// the rows of the list of the files which are seen; place is given the one clicked
+void modelFileRows(ImGuiListClipper const &clipper, std::vector<std::string> const &files, std::vector<std::size_t> const &found, std::function<void(std::string const &)> const &place)
+{
+	for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
+	{
+		auto const &file{files[found[static_cast<std::size_t>(idx)]]};
+		if (ImGui::Selectable(std::format("{}##file{}", file, idx).c_str()))
+		{
+			place(file);
+		}
+	}
+}
+
+} // namespace
+
 void eu07m_model_panel::render_insert()
 {
 	if (place_model == nullptr)
@@ -1802,14 +1821,7 @@ void eu07m_model_panel::render_insert()
 		clipper.Begin(static_cast<int>(m_found.size()));
 		while (clipper.Step())
 		{
-			for (auto idx = clipper.DisplayStart; idx < clipper.DisplayEnd; ++idx)
-			{
-				auto const &file{m_files[m_found[static_cast<std::size_t>(idx)]]};
-				if (ImGui::Selectable((file + "##file" + std::to_string(idx)).c_str()))
-				{
-					place_model(file);
-				}
-			}
+			modelFileRows(clipper, m_files, m_found, place_model);
 		}
 	}
 	ImGui::EndChild();
@@ -1934,8 +1946,7 @@ void eu07m_model_panel::renderLightEntry(std::uint32_t const idx, std::vector<st
 	ImGui::ColorButton("##colour", ImVec4(light.color[0], light.color[1], light.color[2], 1.f), ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoPicker);
 	ImGui::SameLine();
 	auto const kind{light.kind == payload::light_kind::spot ? STR_C("spot") : STR_C("bulb")};
-	auto const label{std::format("{}  ({})", part_name(record.target), kind)};
-	if (ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
+	if (auto const label{std::format("{}  ({})", part_name(record.target), kind)}; ImGui::Selectable(label.c_str(), picked(record.target), ImGuiSelectableFlags_AllowDoubleClick))
 	{
 		if (ImGui::GetIO().KeyShift)
 		{
@@ -1955,7 +1966,7 @@ void eu07m_model_panel::renderLightEntry(std::uint32_t const idx, std::vector<st
 
 void eu07m_model_panel::renderLightPlacing()
 {
-if (m_placing)
+if (m_placing.has_value())
 {
 	ImGui::TextColored(ImVec4(1.f, 0.85f, 0.3f, 1.f), "%s", STR_C("Click the model where the light is to be. Esc gives it up."));
 	if (ImGui::Button(STR_C("Cancel")))
@@ -2006,8 +2017,8 @@ void eu07m_model_panel::render_lights_page()
 	std::optional<std::uint32_t> range;
 	for (std::uint32_t idx = 0; idx < m_model.components.size(); ++idx)
 	{
-		auto const &record{m_model.components[idx]};
-		if ((record.type != eu07m::component::light) || (record.kind != eu07m::target_kind::node) || (record.target >= m_model.nodes.size()) ||
+		if (auto const &record{m_model.components[idx]};
+		    (record.type != eu07m::component::light) || (record.kind != eu07m::target_kind::node) || (record.target >= m_model.nodes.size()) ||
 		    (std::size_t{record.data_offset} + sizeof(payload::light) > m_model.component_data.size()))
 		{
 			continue;
@@ -4081,10 +4092,10 @@ bool eu07m_model_panel::writeTexts(std::vector<std::pair<std::size_t, std::strin
 		{
 			continue;
 		}
-		for (auto const &done : std::span{Written}.first(idx))
+		for (auto const &[file, text] : std::span{Written}.first(idx))
 		{
 			std::error_code error;
-			std::filesystem::remove(temporary_of(t3dFiles[done.first].path), error);
+			std::filesystem::remove(temporary_of(t3dFiles[file].path), error);
 		}
 		auto const name{std::filesystem::path{t3dFiles[Written[idx].first].path}.filename().string()};
 		m_message = std::vformat(STR("Not saved: {} can't be written"), std::make_format_args(name));
@@ -4473,13 +4484,13 @@ std::string eu07m_model_panel::savedMessage(std::vector<std::pair<std::size_t, s
 	auto const own{std::ranges::any_of(Written, [](std::pair<std::size_t, std::string> const &File) { return File.first == 0; })};
 	std::string message{own ? STR("Saved into the .t3d. The game shows the change when it loads the model again, the next time the scenery is opened.")
 	                        : STR("Saved. The game shows the change when it loads the model again, the next time the scenery is opened.")};
-	for (auto const &written : Written)
+	for (auto const &[file, text] : Written)
 	{
-		if (written.first == 0)
+		if (file == 0)
 		{
 			continue;
 		}
-		auto const &name{t3dFiles[written.first].name};
+		auto const &name{t3dFiles[file].name};
 		message += ' ';
 		if (includeIndex.Ready())
 		{
@@ -4523,9 +4534,9 @@ bool eu07m_model_panel::canHoldLight(std::uint32_t const Node) const
 	}
 	// the light names its parent; the game takes the first part of the name it finds, so the name is to be the only one
 	auto const name{lowered(nameOf(Node))};
-	auto const same{std::ranges::count_if(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())),
-	                                      [this, &name](std::uint32_t const Other) { return lowered(nameOf(Other)) == name; })};
-	if (name.empty() || (same != 1))
+	if (auto const same{std::ranges::count_if(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())),
+	                                          [this, &name](std::uint32_t const Other) { return lowered(nameOf(Other)) == name; })};
+	    name.empty() || (same != 1))
 	{
 		return false;
 	}
@@ -4572,9 +4583,11 @@ std::string eu07m_model_panel::freeName(std::string const &Base) const
 		return std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &wanted](std::uint32_t const Node) { return lowered(nameOf(Node)) == wanted; });
 	};
 	auto name{Base};
-	for (int number = 2; taken(name); ++number)
+	int number{2};
+	while (taken(name))
 	{
 		name = std::format("{}_{}", Base, number);
+		++number;
 	}
 	return name;
 }
@@ -4603,14 +4616,16 @@ std::string eu07m_model_panel::setBinaryAside() const
 	{
 		return {};
 	}
-	auto const binary{FileCased(m_source->NameGet() + ".e3d")};
+	std::filesystem::path const binary{FileCased(m_source->NameGet() + ".e3d")};
 	if (binary.empty())
 	{
 		return {};
 	}
-	auto const name{std::filesystem::path{binary}.filename().string()};
+	auto const name{binary.filename().string()};
+	auto backup{binary};
+	backup += ".bak";
 	std::error_code error;
-	std::filesystem::rename(binary, binary + ".bak", error);
+	std::filesystem::rename(binary, backup, error);
 	if (error)
 	{
 		return std::vformat(STR("The game still loads the old {} in its place: delete it, or rename it, to see the change."), std::make_format_args(name));
@@ -4832,6 +4847,22 @@ constexpr float degrees_per_pixel{0.5f};
 constexpr float metres_per_pixel{0.005f};
 constexpr ImU32 hint_colour{IM_COL32(255, 220, 90, 255)};
 
+// whether the primitive is drawn with the camera right at the model: of the most detailed level, with no node above it shown only from
+// some distance on
+bool closeUp(eu07m::model const &Model, eu07m::primitive_record const &Primitive)
+{
+	if ((Primitive.flags & eu07m::primitive_flags::lod_mask) != 0)
+		return false;
+	auto node{static_cast<std::int64_t>(Primitive.node)};
+	while ((node >= 0) && (node < static_cast<std::int64_t>(Model.nodes.size())))
+	{
+		if (Model.nodes[static_cast<std::size_t>(node)].range_min_sq > 0.f)
+			return false;
+		node = Model.nodes[static_cast<std::size_t>(node)].parent;
+	}
+	return true;
+}
+
 // a hint beside the cursor, with a dark edge so that it reads on the sky as well as on the ground
 void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 {
@@ -4840,6 +4871,69 @@ void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 	List.AddText(at, hint_colour, Text);
 }
 } // namespace
+
+namespace
+{
+using model_facts = eu07m_model_panel::facts;
+
+// the box of a part, in its Space, taken into the box of the model
+void addBox(std::optional<model_facts> &Facts, glm::dmat4 const &Space, box const &Box)
+{
+	auto const &[low, high]{Box};
+	for (int corner = 0; corner < 8; ++corner)
+	{
+		auto const point{point_of(Space, glm::dvec3{(corner & 1) != 0 ? high.x : low.x, (corner & 2) != 0 ? high.y : low.y, (corner & 4) != 0 ? high.z : low.z})};
+		if (false == Facts.has_value())
+			Facts = model_facts{point, point, 0};
+		Facts->low = glm::min(Facts->low, point);
+		Facts->high = glm::max(Facts->high, point);
+	}
+}
+
+std::size_t closeUpTriangles(eu07m::model const &Model)
+{
+	std::size_t result{0};
+	for (auto const &primitive : Model.primitives)
+	{
+		if (closeUp(Model, primitive))
+			result += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+	}
+	return result;
+}
+} // namespace
+
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::FactsOf(TModel3d &Model)
+{
+	// the vertices of a streamed model are read when it's drawn; they're wanted here
+	Model.pin_geometry();
+	std::vector<std::string> faults;
+	auto const converted{eu07m::convert(Model, faults)};
+	std::vector<TSubModel *> submodels;
+	collect_submodels(Model.GetSMRoot(), submodels);
+	std::optional<facts> result;
+	for (std::uint32_t node = 0; node < converted.nodes.size() && node < submodels.size(); ++node)
+	{
+		if (auto const bounds{node_box(converted, node)}; bounds.has_value())
+			addBox(result, model_space(*submodels[node]), *bounds);
+	}
+	if (result.has_value())
+		result->triangles = closeUpTriangles(converted);
+	return result;
+}
+
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
+{
+	std::optional<facts> result;
+	for (std::size_t node = 0; node < m_boxes.size() && node < m_submodels.size(); ++node)
+	{
+		if (false == m_boxes[node].has_value() || m_submodels[node] == nullptr)
+			continue;
+		addBox(result, posedSpace(*m_submodels[node]), *m_boxes[node]);
+	}
+	if (result.has_value())
+		result->triangles = closeUpTriangles(m_model);
+	return result;
+}
 
 part_poses *eu07m_model_panel::poseHolder() const
 {
@@ -5015,9 +5109,8 @@ bool eu07m_model_panel::canPivot(std::uint32_t const Node) const
 		return false;
 	}
 	auto const &link{found->second};
-	auto const &record{t3dFiles[link.file].text.submodels[*link.record]};
 	// a transform the game put into the vertices when it loaded the model (convertmodels) leaves no space of the part to move them in
-	if ((false == record.geometry) || ((false == record.identity) && (false == different(link.local, glm::mat4{1.f}))))
+	if (auto const &record{t3dFiles[link.file].text.submodels[*link.record]}; (false == record.geometry) || ((false == record.identity) && (false == different(link.local, glm::mat4{1.f}))))
 	{
 		return false;
 	}
@@ -5270,8 +5363,7 @@ bool eu07m_model_panel::renameNode(std::uint32_t const Node, std::string const &
 	{
 		return false;
 	}
-	auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })};
-	if (taken || (false == t3d_edit::Writable(Name)))
+	if (auto const taken{std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &Name, Node](std::uint32_t const Other) { return (Other != Node) && (nameOf(Other) == Name); })}; taken || (false == t3d_edit::Writable(Name)))
 	{
 		m_message = STR("A name is one word with no spaces, and no other part of the model has it");
 		return false;
@@ -5365,7 +5457,7 @@ void eu07m_model_panel::showLook(TSubModel &Part, t3d_edit::Look const &Look, t3
 			{
 				name.erase(0, std::string_view{paths::models}.size());
 			}
-			Global.asCurrentTexturePath = std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
+			Global.asCurrentTexturePath = model_view::Opened(name) ? model_view::TextureFolder(Global.model_view) : std::string{paths::textures} + name.substr(0, name.rfind('/') + 1);
 		}
 	}
 	m_source->SetEditorLook(Part, Look, newmap);

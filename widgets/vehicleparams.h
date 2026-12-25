@@ -14,7 +14,8 @@ class vehicleparams_panel : public ui_panel
 	texture_handle vehicle_mini;
 
 	void draw_infobutton(const char *str, ImVec2 pos = ImVec2(-1.0f, -1.0f), const ImVec4 color = ImVec4(1.0f, 1.0f, 0.0f, 1.0f)) const;
-	void draw_mini(const physics::Vehicle &physics);
+	void draw_mini(const physics::Vehicle &physics) const;
+	void drawCommands(TDynamicObject const &Vehicle) const;
   public:
 	explicit vehicleparams_panel(const std::string &vehicle);
 

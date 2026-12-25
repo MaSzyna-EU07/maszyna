@@ -64,7 +64,7 @@ unsigned int const color_streams { stream::position | stream::color | stream::te
 
 struct stream_units {
 
-    std::vector<GLint> texture { GL_TEXTURE0 }; // unit associated with main texture data stream. TODO: allow multiple units per stream
+    std::vector<GLint> texture { GL_TEXTURE0 }; // unit associated with main texture data stream
 };
 
 using basic_index = std::uint32_t;

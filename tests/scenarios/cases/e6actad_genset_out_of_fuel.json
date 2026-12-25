@@ -1,5 +1,6 @@
 {
   "description": "GE#536 stage 2: the E6ACTad of e6actad_genset_td_timetable with a genset tank of 1 l (GensetFuelCapacity=1) and the sounds of a genset (genset:, gensetinc:, gensetignition:, gensetshutdown: added to the sounds: section of its .mmd, with samples of the BR285's MTU engines). Switched to its genset by the scenery before it leaves, it starts on it and the genset runs dry some 25 s after the start, about 200 m out, at full power: the log says out of fuel, the genset stops, the line breaker opens on the falling voltage and the train takes no traction force from there on. The test mode has no sound, so of the sounds only their loading is checked. The AI knows nothing of the genset (stage 3): the case checks only what the vehicle does, not where the coasting train ends. Makes its own E6ACTad for the run (vehicle_variants g6, as e6actad_genset_td_timetable, with the tank; as its .mmd the e6acta.mmd.inc which e6actad.mmd includes, with the sounds).",
+  "needs_models": "it checks that the sounds of the genset are loaded, and a run without the assets loads no sound",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_timetable_genset.scn",

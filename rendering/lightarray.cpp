@@ -40,12 +40,12 @@ void place_light( light_array::light_record &Light ) {
     if( EndOf( Light.index ) == VehicleEnd::front ) {
         // front light set
         Light.position = Light.owner->GetPosition() + ( Light.owner->VectorFront() * ( std::max( 0.0, Light.owner->GetLength() * 0.5 - 2.0 ) ) );
-        Light.direction = glm::make_vec3( glm::value_ptr(Light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
+        Light.direction = glm::vec3( Light.owner->VectorFront() );
     }
     else {
         // rear light set
         Light.position = Light.owner->GetPosition() - ( Light.owner->VectorFront() * ( std::max( 0.0, Light.owner->GetLength() * 0.5 - 2.0 ) ) );
-        Light.direction = glm::make_vec3( glm::value_ptr(Light.owner->VectorFront()) ); // TODO: It is needed to get value_ptr and then make_vec3?
+        Light.direction = glm::vec3( Light.owner->VectorFront() );
         Light.direction.x = -Light.direction.x;
         Light.direction.z = -Light.direction.z;
     }

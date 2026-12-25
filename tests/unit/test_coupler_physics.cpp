@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 // the physical model of the couplings (physics/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
 // draw gear with friction hysteresis, pressed in series, the play of the coupling, its yield and its breaking
@@ -21,7 +22,7 @@ namespace {
 // the given setting of a global flag for the test, restored after it
 class flag_setting {
 public:
-	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{Flag} { m_flag = Enabled; }
+	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{std::exchange(Flag, Enabled)} {}
 	~flag_setting() { m_flag = m_previous; }
 	flag_setting(flag_setting const &) = delete;
 	flag_setting &operator=(flag_setting const &) = delete;
@@ -354,7 +355,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// the first step, the ends at one place
 	std::optional<double> start;
 	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
-	pair.neighbours_found = [&start, &running, &lying]() {
+	pair.on_neighbours_found([&start, &running, &lying]() {
 		if (false == start.has_value()) {
 			start = running->Loc().X - lying->Loc().X;
 		}
@@ -369,7 +370,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 		fromlying.off_track = true;
 		fromlying.own_share = -1.0;
 		fromlying.other_share = 1.0;
-	};
+	});
 
 	SUBCASE("with crash damage, the jerk breaks it") {
 		flag_setting const crashdamage{Global.crash_damage, true};

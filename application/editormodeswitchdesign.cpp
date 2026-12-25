@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string_view>
+#include <utility>
 
 
 namespace
@@ -112,7 +114,7 @@ bool add_parts(std::vector<switch_design::part> &Parts)
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("+ Transition curve")))
 	{
-		Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
+		Parts.emplace_back(10.0, 0.0, radius > 0.0 ? radius : 300.0);
 		changed = true;
 	}
 	item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
@@ -410,7 +412,7 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 		across = std::max(across, std::abs(path.points[segment_data::point::end].x));
 	}
 	canvas.scale = (width - schematic_canvas::kMargin * 2.0f - 50.0f) / static_cast<float>(std::max(1.0, reach));
-	canvas.base = origin.y + height - rows * kRow - 22.0f;
+	canvas.base = origin.y + height - static_cast<float>(rows) * kRow - 22.0f;
 	auto const base{canvas.base};
 	canvas.stretch = Stretched ? std::clamp((base - origin.y - 28.0f) / std::max(0.01f, static_cast<float>(across) * canvas.scale), 1.0f, 12.0f) : 1.0f;
 	auto const diverging{draw_tracks(canvas, Shape)};
@@ -465,7 +467,7 @@ void editor_mode::switch_templates_refresh(std::string const &Arm)
 	for (auto const &entry : tool.templates)
 		if (entry.source != nullptr)
 			scenery.push_back(entry);
-	auto const armed{[&]() -> std::string {
+	auto const armed{[&Arm, &tool]() {
 		if (false == Arm.empty())
 			return Arm;
 		return tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{};
@@ -523,13 +525,10 @@ void editor_mode::switch_designer_measure()
 			designer.measured_text = format(STR_C("Along the points clicked: %s, R %.0f m, off them %.2f m at most"), shapes[static_cast<int>(fitted.kind)], fitted.radius, fitted.worst);
 		}
 	}
-	if (entry.parts.empty())
+	if (entry.parts.empty() && false == switch_design::fit_tangents(entry, found.radius > 0.0 ? found.radius : designer.quick_radius, found.ratio, found.a, found.b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
 	{
-		if (false == switch_design::fit_tangents(entry, found.radius > 0.0 ? found.radius : designer.quick_radius, found.ratio, found.a, found.b, static_cast<switch_design::tangent_fit>(designer.fit_kind), problem, designer.quick_first))
-		{
-			designer.measured_text = format(STR_C("Measured a %.2f m, b %.2f m, 1:%.2f: %s"), found.a, found.b, found.ratio, STR(problem).c_str());
-			return;
-		}
+		designer.measured_text = format(STR_C("Measured a %.2f m, b %.2f m, 1:%.2f: %s"), found.a, found.b, found.ratio, STR(problem).c_str());
+		return;
 	}
 	entry.a = found.a;
 	entry.b = found.main - found.a;
@@ -691,7 +690,7 @@ void editor_mode::render_switch_designer()
 	item_tooltip("The catalogue switches start tangentially at the joint before the blades: without the pre-blade stretch and the angle of the blade, which a copy can be given");
 	for (int i = 0; i < static_cast<int>(designer.catalogue.size()); ++i)
 	{
-		if (ImGui::Selectable((switch_name_translated(designer.catalogue[i].name) + "##catalogue" + std::to_string(i)).c_str(), designer.from_catalogue && designer.selected == i))
+		if (ImGui::Selectable(std::format("{}##catalogue{}", switch_name_translated(designer.catalogue[i].name), i).c_str(), designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = true;
 			designer.selected = i;
@@ -702,7 +701,7 @@ void editor_mode::render_switch_designer()
 	ImGui::TextDisabled("%s", STR_C("Own templates"));
 	for (int i = 0; i < static_cast<int>(designer.own.size()); ++i)
 	{
-		if (ImGui::Selectable((designer.own[i].name + "##own" + std::to_string(i)).c_str(), false == designer.from_catalogue && designer.selected == i))
+		if (ImGui::Selectable(std::format("{}##own{}", designer.own[i].name, i).c_str(), false == designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = false;
 			designer.selected = i;
@@ -724,6 +723,28 @@ void editor_mode::render_switch_designer()
 		designer.dirty = true;
 	}
 	item_tooltip("A new own template, an Rz 1:9 R190 to start from");
+	auto const save_own = [&designer, this] {
+		std::string problem;
+		if (switch_design::save_own(designer.own, problem))
+		{
+			designer.dirty = false;
+			designer.status = STR("Saved, the templates are on the list of the switch tool");
+			switch_templates_refresh();
+		}
+		else
+			designer.status = problem;
+	};
+	// the button on the right goes with an own template chosen: with one deleted none is, and the last one may be gone
+	auto const chosen{designer.selected >= 0 && std::cmp_less(designer.selected, (designer.from_catalogue ? designer.catalogue : designer.own).size())};
+	if (designer.dirty && (designer.from_catalogue || false == chosen))
+	{
+		if (ImGui::Button(STR_C("Save *")))
+			save_own();
+		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
+	}
+	// the right side tells of the saving under a template chosen, the last thing on it
+	if (false == chosen && false == designer.status.empty())
+		ImGui::TextWrapped("%s", designer.status.c_str());
 	if (ImGui::Button(designer.picking ? STR_C("Stop clicking") : STR_C("Click off the view...")))
 	{
 		designer.picking = false == designer.picking;
@@ -776,8 +797,7 @@ void editor_mode::render_switch_designer()
 	ImGui::EndChild();
 	ImGui::SameLine();
 	ImGui::BeginChild("##designedit", ImVec2(0.0f, 0.0f), false);
-	auto const &list{designer.from_catalogue ? designer.catalogue : designer.own};
-	if (designer.selected < 0 || designer.selected >= static_cast<int>(list.size()))
+	if (auto const &list{designer.from_catalogue ? designer.catalogue : designer.own}; designer.selected < 0 || designer.selected >= static_cast<int>(list.size()))
 	{
 		ImGui::TextWrapped("%s", STR_C("Choose a template on the left; copy a catalogue one to own templates to change it"));
 		item_tooltip("A template is a straight main track and the diverging track from the start of the switch as a chain of straights, arcs and transition curves; a double switch is two switches, the second one starting on the main track of the first");
@@ -829,7 +849,9 @@ void editor_mode::render_switch_designer()
 		item_tooltip("The name of the template, as the switch tool lists it");
 		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
-		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
+		int type{0};
+		if (auto const code{std::ranges::find(codes, std::string_view{entry.type})}; code != codes.end())
+			type = static_cast<int>(code - codes.begin());
 		field_row("Type##designtype");
 		if (ImGui::Combo("##designtype", &type, types.data(), 4))
 		{
@@ -924,22 +946,19 @@ void editor_mode::render_switch_designer()
 		{
 			if (begin_fields("##design2fields", 0.5f))
 			{
-				auto lead2{entry.lead2 >= 0.0 ? entry.lead2 : entry.lead};
-				if (input("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
+				if (auto lead2{entry.lead2 >= 0.0 ? entry.lead2 : entry.lead}; input("Pre-blade stretch, m##designlead2", "##designlead2", lead2, "%.3f"))
 				{
 					entry.lead2 = std::max(0.0, lead2);
 					changed = true;
 				}
 				item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
-				auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry};
-				if (input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
+				if (auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry}; input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
 				{
 					entry.entry2 = std::max(0.0, entry2);
 					changed = true;
 				}
 				item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
-				auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip};
-				if (input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
+				if (auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip}; input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
 				{
 					entry.tip2 = std::max(0.0, tip2);
 					changed = true;
@@ -971,7 +990,7 @@ void editor_mode::render_switch_designer()
 		if (begin_fields("##designmorefields", 0.5f))
 		{
 			std::array<char, 32> rail;
-			std::snprintf(rail.data(), sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
+			*std::format_to_n(rail.data(), sizeof(rail) - 1, "{}", entry.rail == "-" ? "" : entry.rail.c_str()).out = '\0';
 			field_row("Rail##designrail");
 			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
 			{
@@ -1058,17 +1077,7 @@ void editor_mode::render_switch_designer()
 	if (editable)
 	{
 		if (ImGui::Button(designer.dirty ? STR_C("Save *") : STR_C("Save")))
-		{
-			std::string problem;
-			if (switch_design::save_own(designer.own, problem))
-			{
-				designer.dirty = false;
-				designer.status = STR("Saved, the templates are on the list of the switch tool");
-				switch_templates_refresh();
-			}
-			else
-				designer.status = problem;
-		}
+			save_own();
 		item_tooltip("Keeps the own templates in eu07_switch_templates.txt in the configuration directory of the simulator and puts them on the list of the switch tool");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Delete")))
@@ -1076,6 +1085,8 @@ void editor_mode::render_switch_designer()
 			designer.own.erase(designer.own.begin() + designer.selected);
 			designer.selected = -1;
 			designer.dirty = true;
+			// what it says is of the template which is gone
+			designer.status.clear();
 		}
 		item_tooltip("Removes the template; Save keeps the change");
 	}

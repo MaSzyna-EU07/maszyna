@@ -1151,3 +1151,44 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 		CHECK(entries["beta"] == "Two");
 	}
 }
+
+namespace {
+
+// what the reader of the stored files below gave, and how often it was asked
+int &storedReads() {
+	static int reads{0};
+	return reads;
+}
+
+bool readTemplate(std::string const &Name, std::string &Bytes) {
+	++storedReads();
+	if (Name != "scenery/template.inc")
+		return false;
+	Bytes = "node -1 0 none dynamic\n";
+	return true;
+}
+
+bool templateThere(std::string const &Name) {
+	return Name == "scenery/template.inc";
+}
+
+} // namespace
+
+TEST_CASE("whether the parser can read a stored file is answered by the check given with its reader, else by the reader") {
+	storedReads() = 0;
+	cParser::ReadStoredFiles(&readTemplate);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	// the check alone, without the bytes of the reader
+	cParser::ReadStoredFiles(&readTemplate, &templateThere);
+	CHECK(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::StoredThere("scenery/other.inc"));
+	CHECK(storedReads() == 2);
+	std::string bytes;
+	CHECK(cParser::ReadStored("scenery/template.inc", bytes));
+	CHECK(bytes == "node -1 0 none dynamic\n");
+	cParser::ReadStoredFiles(nullptr);
+	CHECK_FALSE(cParser::StoredThere("scenery/template.inc"));
+	CHECK_FALSE(cParser::ReadStored("scenery/template.inc", bytes));
+}

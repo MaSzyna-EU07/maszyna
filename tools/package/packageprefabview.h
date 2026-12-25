@@ -14,10 +14,11 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
-#include "tools/package/packageeventview.h"
+#include "tools/package/packageui.h"
 
 // the view of the prefabs of eu07-package's window, of the instances or of the definitions. the instances of the templates of the
 // package on the left, filtered by the template or a value; the instance selected on the right as a form of the parameters of its
@@ -31,7 +32,7 @@ namespace package_tool {
 
 class PrefabView {
 public:
-	std::optional<ViewStatus> Draw(Document &document, float bottom);
+	std::optional<ViewStatus> Draw(Document &document, Area const &area);
 	void Reset();
 	void SetFilter(std::string_view filter) { m_filter = filter; }
 	// selects the first instance whose template holds the text
@@ -41,9 +42,15 @@ public:
 	// selects the record of the preview (its place among the records the template makes)
 	void SelectPreview(std::size_t record) { m_previewRecord = record; }
 	bool Pending() const;
+	// the instance selected (its place among Document::Prefabs().Instances())
+	std::optional<std::size_t> Selected() const { return m_selected; }
+	// whether the template shown is edited and not saved as a new one
+	bool TemplateEdited() const { return m_body.has_value() && *m_body != m_originalBody; }
+	// the values of the instance and the template edited, not applied nor saved, empty for none
+	std::string Unsaved(Document const &document) const;
 	std::optional<ViewStatus> Apply(Document &document);
 
-	// the definitions in place of the instances, and the template whose definition is shown (the first whose name holds the text)
+	// the definitions in place of the instances, and the template whose definition is shown (the one of the name, else the first whose name holds the text)
 	void ShowDefinitions(bool show) { m_definitions = show; }
 	void SelectTemplate(Document const &document, std::string_view file);
 	// the body of the definition shown, as edited, and the record of it selected
@@ -56,16 +63,25 @@ public:
 	std::optional<ViewStatus> Repoint(Document &document);
 
 private:
-	void drawList(Document const &document, float bottom);
-	std::optional<ViewStatus> drawInstance(Document &document, float bottom);
-	void drawParameters(TemplateInfo const &info);
-	void drawPreview(TemplateInfo const &info, float bottom);
+	std::optional<ViewStatus> drawInstances(Document &document, Area const &area);
+	std::optional<ViewStatus> drawDefinitions(Document &document, Area const &area);
+	void drawMode();
+	void drawList(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawInstance(Document &document, Area const &area);
+	void drawParameters(Document const &document, TemplateInfo const &info);
+	void drawParameter(Document const &document, TemplateInfo const &info, std::size_t row);
+	void drawPreview(Area const &area);
+	void drawPreviewText(Area const &area);
 	void selectInstance(Document const &document, std::size_t instance);
-	void drawSelectQuestion(Document const &document);
+	void resetInstance();
+	std::optional<ViewStatus> answerLeave(Document &document);
 	void preview(TemplateInfo const &info);
 
 	std::string m_filter;
 	std::vector<std::size_t> m_shown;
+	// what the list is of, made anew when it changes: the instances and the filter
+	std::pair<std::uint64_t, std::string> m_shownOf;
+	LeaveQuestion m_leave;
 	std::optional<std::size_t> m_selected;
 	std::vector<std::string> m_original;
 	std::vector<std::string> m_values;
@@ -79,19 +95,30 @@ private:
 	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
-	// another instance clicked while the form isn't applied: the question whether to drop it
-	std::optional<std::size_t> m_askedInstance;
 
-	void drawTemplates(Document const &document, float bottom);
-	std::optional<ViewStatus> drawDefinition(Document &document, float bottom);
+	// the definition of the very template of the name shown, of the document; none for an empty name
+	void openTemplate(std::string file, Document const *document);
+	void drawTemplates(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawDefinition(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawDefinitionButtons(Document const &document);
 	void drawDeclarations();
-	void drawBody(float height);
-	std::optional<ViewStatus> drawUses(Document &document);
+	void drawBody(Area const &area);
+	std::optional<ViewStatus> drawUses(Document &document, Area const &area);
+	std::optional<ViewStatus> drawUsesButtons(Document &document);
+	void drawPackageUses(Document const &document);
+	// the parts of the view: of the width the lists have, of the height the parameters and the templates have, and of the width of the
+	// records their list
+	float m_listShare{.28f};
+	float m_parametersShare{.42f};
+	float m_templatesShare{.5f};
+	float m_recordsShare{.38f};
 
 	bool m_definitions{false};
 	std::string m_template;
 	std::optional<world_source_prefab_records::Body> m_body;
 	world_source_prefab_records::Body m_originalBody;
+	// whether the template is of Windows-1250, its texts in the body in UTF-8 as the window shows them
+	bool m_cp1250{false};
 	std::size_t m_bodyRecord{0};
 	std::optional<std::uint64_t> m_saved;
 	std::optional<std::vector<UseEntry>> m_uses;

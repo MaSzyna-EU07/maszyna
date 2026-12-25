@@ -213,7 +213,7 @@ std::vector<span> ViaRun::led(std::size_t const At) const
 	auto const part = [this](std::size_t const From, std::size_t const To) { return cut(run, From, To); };
 	auto const head = [this](std::size_t const To) { return cut(route, 0, To); };
 	auto const tail = [this](std::size_t const From) { return cut(route, From, route.size()); };
-	if (low && high)
+	if (low.has_value() && high.has_value())
 	{
 		auto const from{on(*low)};
 		auto const to{on(*high)};
@@ -271,6 +271,48 @@ struct pairing
 	std::vector<double> across; // to the sample beside, along the normal of the sample
 };
 
+// the squares of the plan with the samples in them
+using SampleGrid = std::map<std::pair<long, long>, std::vector<std::size_t>>;
+
+std::pair<long, long> cellOf(glm::dvec3 const &Point)
+{
+	return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell)));
+}
+
+// the sample of the track beside found for a sample of the line, -1 for none
+struct BesideSample
+{
+	int index{-1};
+	double across{0.0};
+	double along{std::numeric_limits<double>::max()};
+};
+
+// takes the one of the samples of a square which is the nearest along the line, if nearer than the one found so far
+void searchCell(std::vector<std::size_t> const &Cell, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample, BesideSample &Best)
+{
+	glm::dvec2 const normal{-Sample.direction.y, Sample.direction.x};
+	for (auto const j : Cell)
+	{
+		auto const offset{plan_of(Partner[j].position) - plan_of(Sample.position)};
+		auto const across{glm::dot(offset, normal)};
+		auto const along{glm::dot(offset, Sample.direction)};
+		if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(Sample.direction, Partner[j].direction)) <= 0.97 || std::abs(along) >= Best.along)
+			continue;
+		Best = {static_cast<int>(j), across, std::abs(along)};
+	}
+}
+
+BesideSample sampleBeside(SampleGrid const &Grid, std::vector<editor_track::route_sample> const &Partner, editor_track::route_sample const &Sample)
+{
+	BesideSample best;
+	auto const [cx, cz]{cellOf(Sample.position)};
+	for (auto x = cx - 1; x <= cx + 1; ++x)
+		for (auto z = cz - 1; z <= cz + 1; ++z)
+			if (auto const found{Grid.find({x, z})}; found != Grid.end())
+				searchCell(found->second, Partner, Sample, best);
+	return best;
+}
+
 pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack &Beside, std::vector<std::size_t> const &Vias)
 {
 	pairing result;
@@ -280,34 +322,14 @@ pairing pair_with(std::vector<editor_track::route_sample> const &Samples, TTrack
 	through(result.route, Vias);
 	result.partner = editor_track::sample_route(result.route, kStep);
 	auto const &partner{result.partner};
-	auto const cell = [](glm::dvec3 const &Point) { return std::make_pair(static_cast<long>(std::floor(Point.x / kCell)), static_cast<long>(std::floor(Point.z / kCell))); };
-	std::map<std::pair<long, long>, std::vector<std::size_t>> grid;
+	SampleGrid grid;
 	for (std::size_t j = 0; j < partner.size(); ++j)
-		grid[cell(partner[j].position)].push_back(j);
+		grid[cellOf(partner[j].position)].push_back(j);
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
-		auto const &sample{Samples[i]};
-		glm::dvec2 const normal{-sample.direction.y, sample.direction.x};
-		auto const [cx, cz]{cell(sample.position)};
-		auto best{std::numeric_limits<double>::max()};
-		for (auto x = cx - 1; x <= cx + 1; ++x)
-			for (auto z = cz - 1; z <= cz + 1; ++z)
-			{
-				auto const found{grid.find({x, z})};
-				if (found == grid.end())
-					continue;
-				for (auto const j : found->second)
-				{
-					auto const offset{plan_of(partner[j].position) - plan_of(sample.position)};
-					auto const across{glm::dot(offset, normal)};
-					auto const along{glm::dot(offset, sample.direction)};
-					if (std::abs(across) < kBetweenLow || std::abs(across) > kBetweenHigh || std::abs(along) >= kStep * 1.5 || std::abs(glm::dot(sample.direction, partner[j].direction)) <= 0.97 || std::abs(along) >= best)
-						continue;
-					best = std::abs(along);
-					result.match[i] = static_cast<int>(j);
-					result.across[i] = across;
-				}
-			}
+		auto const beside{sampleBeside(grid, partner, Samples[i])};
+		result.match[i] = beside.index;
+		result.across[i] = beside.across;
 	}
 	return result;
 }
@@ -358,7 +380,10 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 		own.insert(entry.track);
 	std::unordered_set<TTrack const *> tried;
 	auto const step{static_cast<std::size_t>(500.0 / kStep)};
-	for (std::size_t k = 0; k * step < Samples.size() && tried.size() < 4; ++k)
+	for (std::size_t k = 0; k * step < Samples.size(); ++k)
+	{
+		if (tried.size() >= 4)
+			break;
 		for (auto const way : {1, -1})
 		{
 			if (k == 0 && way < 0)
@@ -369,6 +394,7 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 			if (auto result{pairAt(Samples[static_cast<std::size_t>(index)], Samples, own, tried, Vias)})
 				return std::move(*result);
 		}
+	}
 	pairing none;
 	none.match.assign(Samples.size(), -1);
 	none.across.assign(Samples.size(), 0.0);
@@ -852,7 +878,7 @@ state current()
 void put(mark Entry)
 {
 	load();
-	auto *track{track_near(Entry.point, kNear)};
+	auto const *track{track_near(Entry.point, kNear)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -885,7 +911,7 @@ void put(via Entry)
 {
 	load();
 	int path{0};
-	auto *track{track_near(Entry.point, kNear, path)};
+	auto const *track{track_near(Entry.point, kNear, path)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -981,7 +1007,7 @@ double km_on(axis const &Axis, double const Chainage)
 		return lower(anchors.front()) - growth * (anchors.front().chainage - Chainage) / 1000.0;
 	if (Chainage >= anchors.back().chainage)
 		return higher(anchors.back()) + growth * (Chainage - anchors.back().chainage) / 1000.0;
-	auto const next{std::upper_bound(anchors.begin(), anchors.end(), Chainage, [](double const Value, axis::anchor const &Anchor) { return Value < Anchor.chainage; })};
+	auto const next{std::ranges::upper_bound(anchors, Chainage, {}, &axis::anchor::chainage)};
 	auto const &to{*next};
 	auto const &from{*std::prev(next)};
 	auto const span{to.chainage - from.chainage};

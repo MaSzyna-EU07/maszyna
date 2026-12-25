@@ -437,7 +437,7 @@ std::size_t editor_mode::place_templates(std::vector<template_item> const &Items
 			include_info info;
 			if (false == editor_includes::load(item.file, info, Error))
 				continue;
-			directive = editor_includes::directive(item.file, info, editor_includes::parameter_count(item.file), local, static_cast<float>(item.yaw), item.track, item.tilt, item.values);
+			directive = editor_includes::directive(item.file, info, editor_includes::parameter_count(item.file), local, static_cast<float>(item.yaw), {.track = item.track, .tilt = item.tilt, .values = item.values});
 		}
 		else
 		{
@@ -785,7 +785,7 @@ void hekto_tool::hekto_remove()
 	}
 	std::vector<hectometre_posts::Place> places;
 	for (auto const &post : tool.posts)
-		places.emplace_back(hectometre_posts::Place{post.hectometres, plan_of(post.position)});
+		places.emplace_back(post.hectometres, plan_of(post.position));
 	std::vector<scene::instance_handle> chosen;
 	for (auto const index : hectometre_posts::PostsOfLine(standing, places))
 		chosen.push_back(instances[index]);

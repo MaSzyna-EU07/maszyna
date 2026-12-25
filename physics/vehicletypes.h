@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "utilities/enumset.h"
 
@@ -352,7 +353,7 @@ enum light
 	redmarker_left = 1 << 1,
 	/// <summary>Headlight, upper centre.</summary>
 	headlight_upper = 1 << 2,
-	// TBD, TODO: redmarker_upper support?
+	// TBD, GE#651: redmarker_upper support?
 	/// <summary>Headlight, right.</summary>
 	headlight_right = 1 << 4,
 	/// <summary>Red marker, right.</summary>
@@ -539,19 +540,8 @@ static int const bom_EP = 4;
 /// <summary>Brake-of-mode flag: MED (mixed pneumatic+ED).</summary>
 static int const bom_MED = 8;
 
-/// <summary>Bit flags reporting vehicle problems that prevent driving.</summary>
-enum TProblem // lista problemów taboru, które uniemożliwiają jazdę
-{ // flagi bitowe
-  /// <summary>The vehicle has the brake applied or seized axles.</summary>
-	pr_Hamuje = 1, // pojazd ma załączony hamulec lub zatarte osie
-	               /// <summary>The vehicle requires pantographs to be inflated/raised.</summary>
-	pr_Pantografy = 2, // pojazd wymaga napompowania pantografów
-	                   /// <summary>Reserved sentinel — last bit flag.</summary>
-	pr_Ostatni = 0x80000000 // ostatnia flaga bitowa
-};
-
 /// <summary>Compressor parameter list — indices into the compressor programmer table.</summary>
-enum TCompressorList // lista parametrów w programatorze sprężarek
+enum class TCompressorList // lista parametrów w programatorze sprężarek
 { // pozycje kolejne
   /// <summary>Compressor enable permission (0/1).</summary>
 	cl_Allow = 0, // zezwolenie na pracę sprężarek
@@ -817,6 +807,8 @@ enum class TEngineType
 	DieselElectric,
 	Main
 };
+/// <summary>The word of the .fiz for the given kind of drive, "None" for a vehicle without one.</summary>
+std::string_view EngineTypeName(TEngineType type);
 /// <summary>Form of energy supplied by the power source.</summary>
 enum class TPowerType
 {
@@ -839,7 +831,7 @@ struct neighbour_data
 {
 	TDynamicObject *vehicle{nullptr}; // detected obstacle
 	int vehicle_end{-1}; // facing end of the obstacle
-	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, TODO: use standard -1 instead?
+	float distance{10000.f}; // distance to the obstacle // NOTE: legacy value. TBD, GE#696: use standard -1 instead?
 	// physics.derailment new, either vehicle off the track: the distance is between the ends where they are, and it
 	// changes with the moves of the vehicles (along their own axes, as V() and MoveLength() go) by these shares of them,
 	// rather than as along a track. see physics::Vehicle::coupler_gap_change()
