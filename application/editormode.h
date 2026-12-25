@@ -433,7 +433,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
-	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// the card of the one selected element, opened by a click of the right mouse button while View > Interface > Context card on right click is
 	// on (application/editormodecontext.cpp)
 	struct ContextCard
 	{
@@ -1530,7 +1530,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
-	// View > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
+	// View > Camera > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
 	// settings of the editor and handed to the camera
 	void render_camera_settings();
 	void apply_camera_settings();

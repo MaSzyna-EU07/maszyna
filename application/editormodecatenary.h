@@ -1051,7 +1051,7 @@ struct catenary_editor
 	int catenary_anchor_hit(bool OwnPoles = false, int Except = -1) const;
 	// the anchor being moved onto the own pole of the anchor With (Jan 2026-12-22)
 	void catenary_anchor_move_beside(std::size_t With);
-	// the mark of a section insulator under the cursor (Widok > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
+	// the mark of a section insulator under the cursor (Widok > Pokaż > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
 	int catenary_insulator_hit(int &Span) const;
 	// the mark of a disconnector under the cursor
 	int catenary_disconnector_hit() const;

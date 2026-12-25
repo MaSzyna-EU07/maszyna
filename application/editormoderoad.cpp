@@ -3395,23 +3395,14 @@ void editor_mode::render_road_context()
 	item_tooltip("Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks");
 	if (ImGui::MenuItem(STR_C("Paste the properties"), nullptr, false, editable && m_road_style.has_value()))
 	{
-		auto style{*m_road_style};
-		style.axis = layout.axis;
-		style.taper = layout.taper;
-		style.roundabout = layout.roundabout; // its part in the traffic, not its layout
-		// shaped to the course and the ground where each piece lies
-		style.median.width = layout.median.width;
-		style.median.round = layout.median.round;
-		style.banks = layout.banks;
-		style.missing = layout.missing;
-		tool.settings = style;
+		tool.settings = road_layout::pasted(*m_road_style, layout);
 		road_apply();
 		tool.varied = tool.settings.changing();
 	}
-	item_tooltip("Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road");
+	item_tooltip("Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece");
 	ImGui::Separator();
 	// the sections of the layout, each on its own and as the road window has it
-	auto const section = [&](char const *Name, char const *Description, auto const &Draw) {
+	auto const section = [this, &tool](char const *Name, char const *Description, auto const &Draw) {
 		auto const open{ImGui::BeginMenu(Name)};
 		ui::rest_description(Description);
 		if (false == open)

@@ -1883,7 +1883,7 @@ void editor_mode::render_track_context()
 	std::size_t events{0};
 	for (int list = 0; list < 6; ++list)
 		events += editor_track::events(*track, list).size();
-	if (ImGui::BeginMenu(format("%s (%zu)###trackcontextevents", STR_C("Events"), events).c_str()))
+	if (ImGui::BeginMenu(format("%s (%zu)###trackcontextevents", STR_C("Events"), events).c_str(), editor_track::is_supported(*track)))
 	{
 		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields of the list need
 		render_path_events(*track, true);

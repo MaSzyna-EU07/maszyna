@@ -27213,8 +27213,8 @@ msgstr "Buduj stąd"
 msgid "Remembers the lanes, the surface, the kerbs and the rest of the layout of this piece, not its course nor its banks"
 msgstr "Zapamiętuje pasy, nawierzchnię, krawężniki i resztę układu tego kawałka, bez jego przebiegu i skarp"
 
-msgid "Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road"
-msgstr "Nadaje klikniętemu kawałkowi zapamiętany układ, a razem z nim kawałkom jego drogi, gdy zmiany idą do całej drogi"
+msgid "Gives the piece clicked the remembered layout; when the changes go to the whole road, the rest of it gets what this changed in the piece"
+msgstr "Nadaje klikniętemu kawałkowi zapamiętany układ; gdy zmiany idą do całej drogi, reszta drogi dostaje to, co się przez to w nim zmieniło"
 
 msgid "The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside"
 msgstr "Teren dopasowany do drogi: płaski pod jezdnią i poboczami, ze skarpami do gruntu obok"
@@ -27225,11 +27225,17 @@ msgstr "Bierze narzędzie budowy i zaczyna drogę w tym miejscu, od końca drogi
 msgid "The new name of the event; Enter keeps it, Esc leaves the old one"
 msgstr "Nowa nazwa eventu; Enter ją zatwierdza, Esc zostawia starą"
 
-msgid "Changes the name of this event; not while vehicles stand on the path"
-msgstr "Zmienia nazwę tego eventu; nie, gdy na torze stoją pojazdy"
+msgid "Changes the name of the event the path calls, not the event itself; not while vehicles stand on the path"
+msgstr "Zmienia nazwę eventu, który tor wywołuje, a nie sam event; nie, gdy na torze stoją pojazdy"
 
-msgid "How the camera flies and what it looks at: the top view, its speed, the keys which move it, and whether the cursor is held in the window while it flies."
-msgstr "Jak lata kamera i na co patrzy: widok z góry, jej prędkość, klawisze, które ją ruszają, i czy kursor jest trzymany w oknie podczas lotu."
+msgid "The name is too long to be changed here"
+msgstr "Nazwa jest za długa, by ją tu zmienić"
+
+msgid "Weather and renderer"
+msgstr "Pogoda i renderer"
+
+msgid "How the camera flies and what it looks at: the top view, its speed and the keys which move it, and whether the cursor is drawn into the picture for a stream."
+msgstr "Jak lata kamera i na co patrzy: widok z góry, jej prędkość i klawisze, które ją ruszają, oraz czy kursor jest rysowany w obrazie dla streama."
 
 msgid "What is drawn over the scenery: the names and colours of the tracks, the lanes of the roads, the clearance gauge, the wireframe, the plain names, the transform gizmo and the catenary."
 msgstr "Co jest rysowane nad scenerią: nazwy i kolory torów, pasy dróg, skrajnia, siatka, nazwy ASCII, gizmo transformacji i sieć trakcyjna."
@@ -33866,11 +33872,5 @@ msgstr "warunek starych wersji"
 msgctxt "eu07-package"
 msgid "the condition, which the old builds read; this one passes over it"
 msgstr "warunek, który czytały stare wersje; ta go pomija"
-
-msgid "The name is too long to be changed here"
-msgstr "Nazwa jest za długa, by ją tu zmienić"
-
-msgid "Weather and renderer"
-msgstr "Pogoda i renderer"
 
 # eu07-package: end

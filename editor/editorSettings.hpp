@@ -143,7 +143,7 @@ public:
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
-	// a click of the right mouse button opens the card of the selected element (View > Context card on right click)
+	// a click of the right mouse button opens the card of the selected element (View > Interface > Context card on right click)
 	bool context_card() const { return m_context_card; }
 	void context_card(bool const Open) { m_context_card = Open; }
 	std::uint32_t top_rails() const { return m_top_rails; }
@@ -158,7 +158,7 @@ public:
 	};
 	lay_heights heights() const { return m_heights; }
 	void heights(lay_heights Heights) { m_heights = Heights; }
-	// View > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
+	// View > Show > Catenary: the switched views as name=0/1;… (empty: the defaults of the tool); the tool reads and writes it itself,
 	// so that a new view needs no change here
 	std::string const &catenary_view() const { return m_catenary_view; }
 	void catenary_view(std::string_view const Views) { m_catenary_view = Views; }

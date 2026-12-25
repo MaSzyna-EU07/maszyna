@@ -248,9 +248,11 @@ int editor_ui::island_flags()
 
 namespace
 {
-// whether the strip from Min to Max reaches into the island
+// whether the strip from Min to Max reaches into the island; a closed one has no room of its own
 bool reaches_into(ImVec2 const Min, ImVec2 const Max, editor_islands::rect const &Island)
 {
+	if (Island.max.x <= Island.min.x || Island.max.y <= Island.min.y)
+		return false;
 	return Min.x < Island.max.x && Max.x > Island.min.x && Min.y < Island.max.y && Max.y > Island.min.y;
 }
 

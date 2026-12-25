@@ -1825,7 +1825,7 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 			std::snprintf(m_track_event_edit.data(), m_track_event_edit.size(), "%s", eventName.c_str());
 		}
 	}
-	item_tooltip("Changes the name of this event; not while vehicles stand on the path");
+	item_tooltip("Changes the name of the event the path calls, not the event itself; not while vehicles stand on the path");
 	ImGui::SameLine();
 	if (event == nullptr)
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
