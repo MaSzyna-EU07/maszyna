@@ -27195,6 +27195,54 @@ msgstr "Teren do drogi"
 msgid "Build from here"
 msgstr "Buduj stąd"
 
+msgid "Remembers the lanes, the surface, the kerbs, the banks and the rest of the layout of this piece, not its course"
+msgstr "Zapamiętuje pasy, nawierzchnię, krawężniki, skarpy i resztę układu tego kawałka, bez jego przebiegu"
+
+msgid "Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road"
+msgstr "Nadaje klikniętemu kawałkowi zapamiętany układ, a razem z nim kawałkom jego drogi, gdy zmiany idą do całej drogi"
+
+msgid "The terrain shaped to the road: flat under the roadway and its shoulders, with slopes to the ground beside"
+msgstr "Teren dopasowany do drogi: płaski pod jezdnią i poboczami, ze skarpami do gruntu obok"
+
+msgid "Takes the build tool and starts a road at this spot, from the end of the road if it is the end that was clicked"
+msgstr "Bierze narzędzie budowy i zaczyna drogę w tym miejscu, od końca drogi, jeśli kliknięto jej koniec"
+
+msgid "The new name of the event; Enter keeps it, Esc leaves the old one"
+msgstr "Nowa nazwa eventu; Enter ją zatwierdza, Esc zostawia starą"
+
+msgid "Changes the name of this event; not while vehicles stand on the path"
+msgstr "Zmienia nazwę tego eventu; nie, gdy na torze stoją pojazdy"
+
+msgid "How the camera flies and what it looks at: the top view, its speed, the keys which move it, and whether the cursor is held in the window while it flies."
+msgstr "Jak lata kamera i na co patrzy: widok z góry, jej prędkość, klawisze, które ją ruszają, i czy kursor jest trzymany w oknie podczas lotu."
+
+msgid "What is drawn over the scenery: the names and colours of the tracks, the lanes of the roads, the clearance gauge, the wireframe, the plain names, the transform gizmo and the catenary."
+msgstr "Co jest rysowane nad scenerią: nazwy i kolory torów, pasy dróg, skrajnia, siatka, nazwy ASCII, gizmo transformacji i sieć trakcyjna."
+
+msgid "The weather and the time of day of the editor, and the windows of the settings of the renderer."
+msgstr "Pogoda i pora dnia w edytorze oraz okna ustawień renderera."
+
+msgid "How the editor looks and where its parts are: its colours, the card of the right click, and every window, each of which can be shown or hidden."
+msgstr "Jak wygląda edytor i gdzie są jego części: kolory, karta prawego przycisku i każde okno, które można pokazać albo schować."
+
+msgid "Every window of the editor, shown or hidden from here: the log, the history, the settings, the tool options, the selection, the scene, the node bank and the rest."
+msgstr "Każde okno edytora, pokazywane i chowane stąd: log, historia, ustawienia, opcje narzędzia, zaznaczenie, scena, bank węzłów i reszta."
+
+msgid "The map of the whole scenery, going to a place by name, and the aerial imagery laid under the scenery."
+msgstr "Mapa całej scenerii, przejście do miejsca po nazwie i zdjęcia lotnicze pod scenerią."
+
+msgid "The material of the surface of the piece, its type, the texture and the markings."
+msgstr "Materiał nawierzchni kawałka, jej rodzaj, tekstura i oznakowanie."
+
+msgid "How many lanes the piece has in each direction, and the rules of the traffic on them."
+msgstr "Ile pasów ma kawałek w każdą stronę i zasady ruchu na nich."
+
+msgid "What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."
+msgstr "Co leży obok nawierzchni: pobocza, krawężniki i skarpy prowadzone do gruntu."
+
+msgid "The safety barriers which stand along the piece."
+msgstr "Bariery ochronne stojące wzdłuż kawałka."
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages

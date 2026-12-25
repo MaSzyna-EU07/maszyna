@@ -5156,9 +5156,22 @@ void editor_mode::read_georeference(std::vector<std::string> &Files, std::size_t
     }
 }
 
+namespace
+{
+// a submenu which tells how it works once the cursor has rested on it, as the entries of the main menu do
+// Title is the msgid of the label; the self-tests find a menu by it (ui::note_menu_title)
+bool described_menu(char const *Title, char const *Description)
+{
+    auto const open{ImGui::BeginMenu(STR_C(Title))};
+    ui::note_menu_title(Title);
+    ui::rest_description(Description);
+    return open;
+}
+} // namespace
+
 void editor_mode::render_map_menu()
 {
-    if (false == ImGui::BeginMenu(STR_C("Map and underlay")))
+    if (false == described_menu("Map and underlay", STR_C("The map of the whole scenery, going to a place by name, and the aerial imagery laid under the scenery.")))
         return;
     using enum editor_commands::command;
     command_menu_item(minimap);
@@ -5532,7 +5545,7 @@ void editor_mode::render_view_menu()
     using enum editor_commands::command;
     // everything that decides what is seen and how, in one menu: the camera, what's drawn over the scene, the map under it, the
     // environment and the interface with its windows
-    if (ImGui::BeginMenu(STR_C("Camera")))
+    if (described_menu("Camera", STR_C("How the camera flies and what it looks at: the top view, its speed, the keys which move it, and whether the cursor is held in the window while it flies.")))
     {
         command_menu_item(top_view);
         if (ImGui::BeginMenu((ui::menu_label(STR_C("Camera speed")) + "###cameraspeed").c_str()))
@@ -5560,7 +5573,7 @@ void editor_mode::render_view_menu()
         command_menu_item(cursor_capture);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu(STR_C("Show")))
+    if (described_menu("Show", STR_C("What is drawn over the scenery: the names and colours of the tracks, the lanes of the roads, the clearance gauge, the wireframe, the plain names, the transform gizmo and the catenary.")))
     {
         command_menu_item(track_labels);
         if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
@@ -5586,7 +5599,7 @@ void editor_mode::render_view_menu()
         ImGui::EndMenu();
     }
     render_map_menu();
-    if (ImGui::BeginMenu(STR_C("Environment")))
+    if (described_menu("Environment", STR_C("The weather and the time of day of the editor, and the windows of the settings of the renderer.")))
     {
         command_menu_item(weather_time);
         // the windows of the renderer settings (headlights, light clusters, sun shadows, weather, particles, sky and exposure, instance
@@ -5600,7 +5613,7 @@ void editor_mode::render_view_menu()
             ImGui::SetTooltip("%s", STR_C("The windows of the renderer settings that used to open together with the headlight configuration, each on its own"));
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu(STR_C("Interface")))
+    if (described_menu("Interface", STR_C("How the editor looks and where its parts are: its colours, the card of the right click, and every window, each of which can be shown or hidden.")))
     {
         if (ImGui::BeginMenu(STR_C("Colours of the editor")))
         {
@@ -5615,7 +5628,7 @@ void editor_mode::render_view_menu()
             ImGui::EndMenu();
         }
         command_menu_item(context_card);
-        if (ImGui::BeginMenu(STR_C("Windows")))
+        if (described_menu("Windows", STR_C("Every window of the editor, shown or hidden from here: the log, the history, the settings, the tool options, the selection, the scene, the node bank and the rest.")))
         {
             ui()->render_windows_entries();
             ImGui::EndMenu();

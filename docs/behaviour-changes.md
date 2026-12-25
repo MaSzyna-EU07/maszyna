@@ -879,6 +879,21 @@ existing data.
 
 ## Editor
 
+- **The menus of the editor are put in order: what is about the looks is in the View menu, and the windows of the right column
+  can be closed.** The View menu has five submenus: Camera (the top view, its speed, the keys which move it, the cursor held in
+  the window), Show (what is drawn over the scenery: the names and the colours of the tracks, the lanes, the gauge, the
+  wireframe, the plain names, the gizmo, the catenary), Map and underlay (the minimap, going to a place, the orthophoto),
+  Environment (the weather and the time, the settings of the renderer) and Interface (the colours of the editor, the card of
+  the right click and all the windows). The Map and the Windows menus of the bar are gone, their entries are in these; the
+  plain names went from the Tools menu to Show, and the camera movement and the gizmo are in the menu as well as in the
+  settings window. This leaves the bar to the big blocks of functions which come next (each gets its place in the menu
+  where it belongs, not a menu of its own). The tool options and the selection of the right column have a button to close them
+  and come back from View > Interface > Windows; closed, the one left takes the column, and with both closed the view takes
+  it. Every new submenu tells how it works after the cursor has rested on it. The menu of a road (a short click of the right
+  button on a piece of a road, with the road window open and the select tool) takes and pastes the layout of a piece and has
+  its surface, lanes, sides and barriers as sections of the road window, and the menu of a track has its events, which can be
+  added, renamed and taken off; a name of an event is letters, digits and _ - : + . ( ) and not a number alone. Notices:
+  everyone who uses the editor (the entries moved). Needs: nothing.
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
   The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
   editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo

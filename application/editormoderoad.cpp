@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
+#include "application/uidescription.h"
 #include "application/editormodeshared.h"
 #include "application/editorgestures.h"
 #include "editor/editorContextClick.hpp"
@@ -3394,20 +3395,22 @@ void editor_mode::render_road_context()
 	item_tooltip("Gives the piece clicked the remembered layout, and the pieces of its road with it when the changes go to the whole road");
 	ImGui::Separator();
 	// the sections of the layout, each on its own and as the road window has it
-	auto const section = [&](char const *Name, auto const &Draw) {
-		if (false == ImGui::BeginMenu(Name))
+	auto const section = [&](char const *Name, char const *Description, auto const &Draw) {
+		auto const open{ImGui::BeginMenu(Name)};
+		ui::rest_description(Description);
+		if (false == open)
 			return;
 		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields need
 		if (Draw(tool.settings))
 			road_apply();
 		ImGui::EndMenu();
 	};
-	section(STR_C("Surface"), [this](road_node::state &State) { return render_road_surface(State); });
-	section(STR_C("Lanes"), [this](road_node::state &State) {
+	section(STR_C("Surface"), STR_C("The material of the surface of the piece, its type, the texture and the markings."), [this](road_node::state &State) { return render_road_surface(State); });
+	section(STR_C("Lanes"), STR_C("How many lanes the piece has in each direction, and the rules of the traffic on them."), [this](road_node::state &State) {
 		auto changed{render_road_lane_counts(State)};
 		return road_traffic_layout(State) || changed;
 	});
-	section(STR_C("Sides, kerbs and banks"), [this](road_node::state &State) {
+	section(STR_C("Sides, kerbs and banks"), STR_C("What lies beside the surface: the shoulders, the kerbs and the banks led to the ground."), [this](road_node::state &State) {
 		bool changed{false};
 		std::array const sidenames{STR_C("Left side"), STR_C("Right side")};
 		for (int side = 0; side < 2; ++side)
@@ -3421,7 +3424,9 @@ void editor_mode::render_road_context()
 		// a bank led to the ground by its button is made on its own
 		return render_road_banks(State, changed) ? false : changed;
 	});
-	if (ImGui::BeginMenu(STR_C("Barriers")))
+	auto const barriers{ImGui::BeginMenu(STR_C("Barriers"))};
+	ui::rest_description(STR_C("The safety barriers which stand along the piece."));
+	if (barriers)
 	{
 		ImGui::Dummy(ImVec2(360.0f, 0.0f));
 		render_road_barriers();
