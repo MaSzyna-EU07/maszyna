@@ -213,6 +213,7 @@ add_executable(${UNIT_TESTS_NAME}
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
+	"${CMAKE_SOURCE_DIR}/input/editorkeyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
 	${UNIT_TEST_CASES})
 
