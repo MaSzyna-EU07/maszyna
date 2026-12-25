@@ -330,10 +330,6 @@ struct gfx_backend_desc
 class gfx_renderer_factory
 {
 public:
-    using create_method = gfx_backend_desc::create_method;
-
-    // a backend with no window of its own to care about (e.g. "null")
-    bool register_backend(const std::string &backend, create_method func);
     bool register_backend(const std::string &backend, gfx_backend_desc const &desc);
     // the description of the backend registered by the name, null if there's none (e.g. not built in)
     gfx_backend_desc const *backend(const std::string &name) const;

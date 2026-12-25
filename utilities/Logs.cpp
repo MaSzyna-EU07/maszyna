@@ -209,22 +209,26 @@ void LogService()
 namespace
 {
 // set on a thread which reads again what was logged once already (SetLogMuted())
-thread_local bool logMuted{false};
+bool &log_muted()
+{
+	thread_local bool muted{false};
+	return muted;
+}
 } // namespace
 
 void SetLogMuted(bool const Muted)
 {
-	logMuted = Muted;
+	log_muted() = Muted;
 }
 
 bool LogMuted()
 {
-	return logMuted;
+	return log_muted();
 }
 
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return logMuted || str.empty() ||
+	return log_muted() || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 
