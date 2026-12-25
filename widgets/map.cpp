@@ -461,6 +461,7 @@ void ui::map_panel::render_labels(glm::mat4 const &transform, ImVec2 origin, glm
 		std::string label = vehicle->Mechanik->TrainName();
 		if (label.empty() || label == "none")
 			label = ToUpper(vehicle->name());
+		label = data_name_to_utf8(label);
 
 		glm::vec4 ndc_pos = transform * glm::vec4(glm::vec3(world_geometry::plan_point(vehicle->GetPosition())), 1.0f);
 		if (glm::abs(ndc_pos.x) > 1.0f || glm::abs(ndc_pos.z) > 1.0f)
@@ -686,6 +687,34 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	}
 }
 
+namespace
+{
+
+// the lamps of a signal which are lit, as buttons in their colours
+void drawLampButtons(TAnimModel *Model)
+{
+	for (int i = 0; i < iMaxNumLights; i++)
+	{
+		update_lamps(Model);
+		auto state = Model->LightGet(i);
+		if (!state)
+			continue;
+
+		glm::vec3 current_color = std::get<2>(*state).value_or(glm::vec3(0.5f)) * std::get<1>(*state);
+		if (std::get<0>(*state) < 0.0f)
+			continue;
+
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
+
+		std::string res = std::format("  ##{}", i);
+		ImGui::Button(res.c_str());
+
+		ImGui::PopStyleColor();
+	}
+}
+
+} // namespace
+
 void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 {
 	ImGui::BeginTooltip();
@@ -695,33 +724,16 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> const &obj)
 		for (auto &model : sem->models)
 		{
 			ImGui::PushID(model);
-			ImGui::TextUnformatted(model->name().c_str());
+			ImGui::TextUnformatted(data_name_to_utf8(model->name()).c_str());
 
-			for (int i = 0; i < iMaxNumLights; i++)
-			{
-				update_lamps(model);
-				auto state = model->LightGet(i);
-				if (!state)
-					continue;
-
-				glm::vec3 current_color = std::get<2>(*state).value_or(glm::vec3(0.5f)) * std::get<1>(*state);
-				if (std::get<0>(*state) < 0.0f)
-					continue;
-
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
-
-				std::string res = std::format("  ##{}", i);
-				ImGui::Button(res.c_str());
-
-				ImGui::PopStyleColor();
-			}
+			drawLampButtons(model);
 
 			ImGui::PopID();
 		}
 	}
 	else if (auto sw = std::dynamic_pointer_cast<map::map_object>(obj))
 	{
-		ImGui::TextUnformatted(sw->name.c_str());
+		ImGui::TextUnformatted(data_name_to_utf8(sw->name).c_str());
 	}
 
 	ImGui::EndTooltip();
@@ -733,7 +745,7 @@ void ui::disambiguation_popup::render_content()
 {
 	for (auto const &[distance, object] : m_list)
 	{
-		if (ImGui::Button(object->name.c_str()))
+		if (ImGui::Button(data_name_to_utf8(object->name).c_str()))
 		{
 			ImGui::CloseCurrentPopup();
 
@@ -749,7 +761,7 @@ void ui::semaphore_window::render_content()
 	for (auto &model : m_sem->models)
 	{
 		ImGui::PushID(model);
-		ImGui::TextUnformatted(model->name().c_str());
+		ImGui::TextUnformatted(data_name_to_utf8(model->name()).c_str());
 
 		for (int i = 0; i < iMaxNumLights; i++)
 		{
@@ -798,7 +810,7 @@ void ui::semaphore_window::render_content()
 
 		displayname[1] = static_cast<char>(std::toupper(displayname[1]));
 
-		if (ImGui::Button(displayname.c_str()))
+		if (ImGui::Button(data_name_to_utf8(displayname).c_str()))
 		{
 			m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &item->name());
 		}
@@ -809,7 +821,7 @@ ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launc
 
 void ui::launcher_window::render_content()
 {
-	ImGui::TextUnformatted(m_switch->name.c_str());
+	ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
 	const std::string &open_label =
 	        m_switch->type == map::launcher::type_e::track_switch
@@ -846,7 +858,7 @@ void ui::track_switch_window::render_content()
 {
     auto &highlight = dynamic_cast<map_panel&>(m_parent).highlighted_switches;
 
-    ImGui::TextUnformatted(m_switch->name.c_str());
+    ImGui::TextUnformatted(data_name_to_utf8(m_switch->name).c_str());
 
     highlight.clear();
 
@@ -948,6 +960,28 @@ void ui::obstacle_remove_window::render_content()
 ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> obstacle)
     : popup(panel), m_vehicle(std::move(obstacle)) { }
 
+namespace
+{
+
+// the list of the commands to choose from, the one chosen goes into the buffer
+void drawCommandCombo(std::array<char, 128> &Buffer)
+{
+	static std::vector<std::string> possible_commands =
+	    {"CabSignal","Overhead","Emergency_brake","Timetable:","SetVelocity","SetProximityVelocity","ShuntVelocity",
+	    "Wait_for_orders","Prepare_engine","Change_direction","Obey_train","Bank","Shunt","Loose_shunt",
+	    "Jump_to_first_order","Jump_to_order","Warning_signal","Radio_channel","SetLights","SetSignal"};
+
+	if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
+	{
+		for (auto const &command : possible_commands)
+			if (ImGui::Selectable(command.c_str(), false))
+				memcpy(Buffer.data(), command.c_str(), command.size() + 1);
+		ImGui::EndCombo();
+	}
+}
+
+} // namespace
+
 void ui::vehicle_click_window::render_content()
 {
 	ImGui::TextUnformatted(STR_C("Light signal:"));
@@ -976,19 +1010,8 @@ void ui::vehicle_click_window::render_content()
 		ImGui::TextUnformatted(STR_C("Send command:"));
 		ImGui::InputText(STR_C("Command"), command_buf.data(), command_buf.size());
 
-		static std::vector<std::string> possible_commands =
-		    {"CabSignal","Overhead","Emergency_brake","Timetable:","SetVelocity","SetProximityVelocity","ShuntVelocity",
-		    "Wait_for_orders","Prepare_engine","Change_direction","Obey_train","Bank","Shunt","Loose_shunt",
-		    "Jump_to_first_order","Jump_to_order","Warning_signal","Radio_channel","SetLights","SetSignal"};
-
 		ImGui::SameLine();
-		if (ImGui::BeginCombo("##cmd_select", nullptr, ImGuiComboFlags_NoPreview | ImGuiComboFlags_HeightLarge))
-		{
-			for (auto const &command : possible_commands)
-				if (ImGui::Selectable(command.c_str(), false))
-					memcpy(command_buf.data(), command.c_str(), command.size() + 1);
-			ImGui::EndCombo();
-		}
+		drawCommandCombo(command_buf);
 
 		ImGui::InputInt(STR_C("Param 1"), &command_param1);
 		ImGui::InputInt(STR_C("Param 2"), &command_param2);
