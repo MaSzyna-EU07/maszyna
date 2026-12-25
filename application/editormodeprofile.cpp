@@ -2201,9 +2201,7 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	auto const &modifiers{m_streamer.modifiers()};
 	auto const has = [&modifiers](std::string const &Name) { return std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == Name; }); };
 	auto const shaped{has(route) || (false == state.earthworks.modifier.empty() && has(state.earthworks.modifier))};
-	auto const own{std::ranges::any_of(tracks, [&](TTrack const *Track) {
-		return false == Track->name().empty() && std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return Modifier.name == "nmt " + Track->name() || Modifier.name.starts_with("nmt " + Track->name() + " "); });
-	})};
+	auto const own{std::ranges::any_of(tracks, [this](TTrack const *Track) { return nmt_has_formation(*Track); })};
 	auto status{state.status};
 	std::size_t laid{0};
 	if (false == shaped || own)

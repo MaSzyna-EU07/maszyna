@@ -7,9 +7,10 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// The old catenary of a scenery (node ... traction spans and the tr/ tra/ pole includes) turned into the entries of the new one
-// (suspension, chain, gantry, anchor, substation), as build/siec-konw/convert_catenary.py did it. It reads the text of the scenery
-// files, not the loaded scene: the loaded spans lose values the entries carry over (the resistivity as written, the height and the
+// The old catenary of a scenery (node ... traction spans and the pole includes of tr/, tra/ and siec_trakcyjna_ph/) turned into the entries
+// of the new one (suspension, chain, gantry, anchor, substation), with the parts of the catalogue that look most like the old ones. Where
+// the old wires hang in the air (tunnels, sidings without poles) supports are put, so that no old span is left. It reads the text of the
+// scenery files, not the loaded scene: the loaded spans lose values the entries carry over (the resistivity as written, the height and the
 // length of the hangers). Nothing is changed here: the result says what to write and which definitions to take out.
 
 #pragma once
@@ -54,6 +55,7 @@ struct Catalogue {
 	std::vector<Scheme> schemes; // in the order the cards are looked through
 	std::map<std::string, PoleSize, std::less<>> poles;
 	std::map<std::string, double, std::less<>> beams; // beam -> spacing of the masts
+	std::map<std::string, double, std::less<>> singles; // an element of a beam that goes on one mast -> its length
 	std::map<std::string, MastSize, std::less<>> masts;
 };
 Catalogue CatalogueOf(cantilever_catalog const &Source);
@@ -104,7 +106,7 @@ struct Item {
 	ItemKind kind{ItemKind::kept};
 	std::string name; // of the entry; empty for an include left
 	std::string include; // the template of the old include; empty for a chain or a substation
-	Source source; // the old definition it comes from: the include, the first span of a chain
+	Source source; // the old definition it comes from: the include, the first span of a chain; "made at <x> <z>" for a support put where there was none
 	std::array<double, 3> at{}; // where to look: the wire at a suspension, the middle of a gantry, an anchor, an include left
 	std::vector<std::string> doubts; // the problems (as Result::problems names them) which concern it
 	std::optional<std::size_t> line; // its entry in Result::lines
@@ -117,6 +119,7 @@ struct Item {
 	int cardExecution{0};
 	std::string pole;
 	bool drop{false}; // the cantilever hangs on a drop of a gantry: its pole is the drop picked by the length
+	std::vector<int> cards; // the cards of its look, side and bend, to choose from
 };
 
 struct Result {
@@ -135,9 +138,9 @@ struct Result {
 // the prefix of the names as the script made it: the name of the scenery file without "$" and the extension, letters and digits only,
 // at most 8, and "_"
 std::string PrefixOf(std::string const &Root);
-// the first card of the family of the tube swing cantilevers (traction_catalog.txt, group t_tube_swing) for the bend and the side; the
-// family is the ten cards from it
-int FamilyStart(bool Curve, bool Toward);
+// the cards for a cantilever: the silver tube ones or the old ones of tee sections (Tube), for one contact wire, for a wire led off to an
+// anchor (Lead: no arms), on a curve, with the arms towards the pole; a rope low over the wire (Rope, m) has cards of its own
+std::vector<int> CardsOf(bool Tube, bool Single, bool Lead, bool Curve, bool Toward, double Rope);
 Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const &Reader, Settings const &Options);
 // the report of the script (report.txt) without its first lines: "problems:" and the counts
 std::vector<std::string> ProblemLines(Result const &Outcome);

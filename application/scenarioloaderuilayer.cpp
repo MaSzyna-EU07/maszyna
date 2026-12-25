@@ -185,15 +185,15 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 void scenarioloader_ui::render_()
 {
-	// For some reason, ImGui windows have some padding. Offset it.
-	// TODO: Find out a way to exactly adjust the position.
-	constexpr int padding = 12;
 	ImVec2 screen_size(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y));
-	ImGui::SetNextWindowPos(ImVec2(-padding, -padding));
-	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x + padding * 2), static_cast<float>(Global.window_size.y + padding * 2)));
-	// it reaches past the edges of the main window, which would make it a window of its own with the panels able to leave the main one
+	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+	ImGui::SetNextWindowSize(screen_size);
+	// kept in the main window, with the panels able to leave it as well
 	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+	// with a border the picture would be clipped short of the edges of the screen
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
+	ImGui::PopStyleVar();
 	ImDrawList* draw_list = ImGui::GetWindowDrawList();
 	ImGui::PushFont(font_loading);
 	ImGui::SetWindowFontScale(1);

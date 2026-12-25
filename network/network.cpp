@@ -10,7 +10,8 @@
 #include <cmath>
 #include <format>
 
-std::uint32_t const EU07_NETWORK_VERSION = 2;
+// raised when the numbers of the commands (input/command.h) or the layout of a message change
+std::uint32_t const EU07_NETWORK_VERSION = 3;
 
 namespace network {
 
@@ -47,7 +48,7 @@ void network::connection::disconnect() {
 	state = DEAD;
 }
 
-void network::connection::set_handler(std::function<void (const message &)> handler) {
+void network::connection::set_handler(std::function<void (const message &)> const &handler) {
 	message_handler = handler;
 }
 
@@ -60,6 +61,7 @@ void network::connection::connected()
 	WriteLog("net: socket connected", logtype::net);
 
 	if (is_client) {
+		reached = true;
 		client_hello msg;
 		msg.version = EU07_NETWORK_VERSION;
 		msg.start_packet = static_cast<uint32_t>(packet_counter);
@@ -203,9 +205,25 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 
 // ------------
 
+// a server which isn't there refuses nobody, and one which answered and was lost later didn't refuse
+void network::client::count_refusals(connection const &Dropped)
+{
+	if (false == Dropped.reached || Dropped.answered) {
+		refusals = 0;
+		return;
+	}
+	if (is_refused())
+		return;
+	++refusals;
+	if (is_refused())
+		// once, not at each try
+		WriteLog("net: the server keeps refusing the connection: the games may have different versions, its log tells the reason. trying on", logtype::net);
+}
+
 void network::client::update()
 {
 	if (conn && conn->state == connection::DEAD) {
+		count_refusals(*conn);
 		// the handler holds the connection: let go of, the connection dropped is freed
 		conn->message_handler = nullptr;
 		conn.reset();
@@ -298,6 +316,8 @@ void network::client::handle_message(std::shared_ptr<connection> Connection, con
 	if (msg.type == message::SERVER_HELLO) {
 		const auto& cmd = dynamic_cast<const server_hello&>(msg);
 		Connection->state = connection::ACTIVE;
+		Connection->answered = true;
+		refusals = 0;
 
 		if (!Global.ready_to_load) {
 			Global.random_seed = cmd.seed;

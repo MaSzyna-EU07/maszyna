@@ -189,6 +189,8 @@ class swapchain
 	std::optional<acquire_result> rebuildForAcquire();
 	// the images of the generated frames of the frame, acquired after the one drawn
 	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
+	// one of them; false: there's none, the ones after it aren't asked for
+	bool acquireGeneratedImage(std::uint32_t Frame, std::uint32_t Index);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};
