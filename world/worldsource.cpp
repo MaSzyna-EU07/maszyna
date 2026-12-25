@@ -1972,16 +1972,20 @@ struct scenario_parts {
 	std::string_view file;
 	bool records{false};
 	bool instances{false};
+	// a save in the newest version (StoredRecords::newest): without a maker, the directives of the templates the records read name
+	// (world_source_prefab::Noted()) stay instance records, so that a save of the editor keeps the only record of their definitions
+	bool newest{false};
 
 	void Add(stored_part const kind, std::string_view const value) {
 		fields.U8(static_cast<std::uint8_t>(kind));
 		fields.Text(value);
 		++count;
 	}
-	// where the definitions of the prefabs are made (world_source_prefab::Maker()), the include directives of templates whose
-	// definitions give them back byte for byte as instance records, the texts between them as AddStatements() has them
+	// where the definitions of the prefabs are made (world_source_prefab::Maker()), or in the newest version, the include directives of
+	// templates whose definitions (world_source_prefab::Made()) give them back byte for byte as instance records, the texts between them
+	// as AddStatements() has them
 	void AddText(std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start) {
-		if (world_source_prefab::Maker() == nullptr) {
+		if (world_source_prefab::Maker() == nullptr && false == newest) {
 			AddStatements(text, end, start);
 			return;
 		}
@@ -2034,6 +2038,7 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 		texts.push_back(LfLineEnds(run.standsFor));
 	scenario_parts parts;
 	parts.making = records != StoredRecords::none;
+	parts.newest = records == StoredRecords::newest;
 	parts.file = name;
 	std::size_t from{0};
 	auto const startOf{[&from]() { return from == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part; }};

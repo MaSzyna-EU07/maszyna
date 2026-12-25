@@ -192,7 +192,7 @@ class AirCompressor
 		               && (pressuretoohigh || governorLock); // lock if pressure goes above maximum threshold
 		// for these multi-unit engines compressors turn off whenever any of them was affected by the governor
 		// NOTE: this is crude implementation, limited only to adjacent vehicles
-		// TODO: re-implement when a more elegant/flexible system is in place
+		// GE#596: re-implement when a more elegant/flexible system is in place
 		auto const locked{governorLock || Inputs.coupledGovernorLock};
 
 		auto const wasrunning{running};

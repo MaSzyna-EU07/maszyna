@@ -142,10 +142,7 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 	}
 	auto line{std::format("{} [{}]", Keyword, std::string{Input.headerText(3)})};
 	std::vector<std::string> tokens;
-	while (true) {
-		auto const token{Input.getToken<std::string>()};
-		if (token.empty())
-			break;
+	for (auto token{Input.getToken<std::string>()}; false == token.empty(); token = Input.getToken<std::string>()) {
 		line += " " + token;
 		tokens.push_back(token);
 		if (token.starts_with("end"))
@@ -1166,10 +1163,10 @@ TEST_CASE("the editor's marks of the files of a map go with their files into the
 	auto const &map{result.packages.front()};
 	CHECK(map.catenaries == std::vector<std::string>{"net/a.ctn"});
 	// the runs of each file hold its marks, in their order, and no mark of another file
-	auto const marks{[](std::string const &Text) {
+	auto const marks{[](std::string_view const Text) {
 		std::vector<std::string> found;
-		for (auto at{Text.find("//$")}; at != std::string::npos; at = Text.find("//$", at + 1))
-			found.push_back(Text.substr(at, Text.find('\n', at) - at));
+		for (auto at{Text.find("//$")}; at != std::string_view::npos; at = Text.find("//$", at + 1))
+			found.emplace_back(Text.substr(at, Text.find('\n', at) - at));
 		return found;
 	}};
 	for (auto const *name : {"map/a.scm", "map/marks.scm", "map/b.scm"}) {
@@ -1583,9 +1580,9 @@ TEST_CASE("a file included at two places of a scenario gets a package for each, 
 namespace {
 
 // the files of the folder and its folders, by their paths in it, with their bytes
-std::map<std::string, std::string, std::less<>> files_of(std::string const &Folder) {
+std::map<std::string, std::string, std::less<>> files_of(std::filesystem::path const &Folder) {
 	std::map<std::string, std::string, std::less<>> result;
-	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder}}) {
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (entry.is_regular_file())
 			REQUIRE(read_file(entry.path().string(), result[std::filesystem::relative(entry.path(), Folder).generic_string()]));
 	}
@@ -1803,7 +1800,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	std::string text;
 	CHECK_FALSE(world_source::read(packagefolder, text).empty());
 
-	folder.write("source/map/a.eu07/package.eu07", bytes.substr(0, bytes.size() - 1));
+	folder.write("source/map/a.eu07/package.eu07", std::string_view{bytes}.substr(0, bytes.size() - 1));
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 
 	// a region file of another region than its name says
@@ -1836,7 +1833,7 @@ bool read_stored(std::string const &Name, std::string &Bytes) {
 // the stored files read by the parsers while it lives
 class stored_files_read {
 public:
-	explicit stored_files_read(std::string const &Folder) {
+	explicit stored_files_read(std::string_view const Folder) {
 		stored_folder() = Folder;
 		cParser::ReadStoredFiles(&read_stored);
 	}
@@ -1925,7 +1922,7 @@ bool read_noted(std::string const &Name, std::string &Bytes) {
 // the packages written while it lives keep the directives of the templates as instance records, as with world.binary.standalone
 class prefabs_made {
 public:
-	explicit prefabs_made(std::string const &Folder) {
+	explicit prefabs_made(std::string_view const Folder) {
 		stored_folder() = Folder;
 		world_source_prefab::MakeDefinitions(&make_stored_definition);
 	}

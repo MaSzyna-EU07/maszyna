@@ -586,7 +586,7 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	Scratch scratch{"failed"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto const before{filesOf(folder)};
-	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
@@ -625,6 +625,73 @@ TEST_CASE("a terrain file stored with records is edited and saved as records aga
 	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes, &records) == "");
 	CHECK(records == world_source::StoredRecords::made);
 	CHECK(bytes.find("triangles sand") != std::string::npos);
+	static_cast<void>(world_source_record::TakeCensus());
+}
+
+namespace {
+
+// the definitions of the templates the stored files of version 8 of the tests below include: a pole, and a template including it
+std::optional<std::uint64_t> makeTemplate(std::string const &file) {
+	std::string bytes;
+	if (file == "tpl/pole.inc")
+		bytes = "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 endmodel\n";
+	else if (file == "tpl/poles.inc")
+		bytes = "include tpl/pole.inc (p1)_a 1 end\nnode -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\n";
+	else
+		return std::nullopt;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(bytes, &makeTemplate, definition).empty())
+		return std::nullopt;
+	return world_source_prefab::Name(definition);
+}
+
+} // namespace
+
+TEST_CASE("a stored file of version 8 is edited and saved with its instance records") {
+	Scratch scratch{"stored_instances"};
+	auto const stored{scratch.path / "files" / "a.scm.eu07"};
+	std::string const text{"include tpl/pole.inc P1 5 end\nnode -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"};
+	world_source::write_counts counts;
+	world_source_checks::Register();
+	world_source_prefab::Forget();
+	world_source_prefab::MakeDefinitions(&makeTemplate);
+	REQUIRE(world_source::StoreFile(stored.string(), "a.scm", text, counts, world_source::StoredRecords::made).empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	world_source_prefab::Forget();
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	REQUIRE(version == world_source_binary::prefab_record_version);
+	package_tool::Document document;
+	REQUIRE(document.Open(stored) == "");
+	CHECK(document.ReadOnly().empty());
+	auto edited{document.NodeText(document.Nodes()[1])};
+	edited.replace(edited.find(" t 1 2"), 6, " u 1 2");
+	REQUIRE(document.Edit(document.Nodes()[1], edited) == "");
+	REQUIRE(document.Save() == "");
+	REQUIRE(world_source_binary::Unpack(bytesOf(stored), world_source_binary::file_type, fields, &version).empty());
+	CHECK(version == world_source_binary::prefab_record_version);
+	// the directive is still an instance record, not its words
+	CHECK(fields.find("P1") != std::string::npos);
+	CHECK(fields.find("include") == std::string::npos);
+	std::string name;
+	std::string bytes;
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes) == "");
+	CHECK(bytes == "include tpl/pole.inc P1 5 end\nnode -1 0 c1 memcell 0 0 0 u 1 2 none endmemcell\n");
+
+	// a template of version 8 including another one, which no record read names: read only, saying why
+	auto const nested{scratch.path / "files" / "tpl" / "poles.inc.eu07"};
+	world_source_prefab::MakeDefinitions(&makeTemplate);
+	REQUIRE(world_source::StoreFile(nested.string(), "tpl/poles.inc", "include tpl/pole.inc (p1)_a 1 end\nnode -1 0 (p1) memcell 0 0 0 t 1 2 none endmemcell\n", counts,
+	                                world_source::StoredRecords::made)
+	            .empty());
+	world_source_prefab::MakeDefinitions(nullptr);
+	world_source_prefab::Forget();
+	package_tool::Document poles;
+	REQUIRE(poles.Open(nested) == "");
+	CHECK(poles.ReadOnly().find("the templates it includes") != std::string::npos);
+	world_source_prefab::Forget();
+	static_cast<void>(world_source_prefab::TakeCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 }
 
@@ -820,19 +887,23 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(scan.unreadable.empty());
 	CHECK(scan.kinds.size() == 2);
 
-	// a statement after a comment holding // (blanked in one pass with /* */), and one of an end word the scan of the statements knows
+	// a statement after a comment holding // (blanked in one pass with /* */), one of an end word the scan of the statements knows,
+	// and one with // inside a quoted word, which is no comment
 	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
 	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);
+	store("maps/e.scm", "node -1 0 x model 0 0 0 0 \"http://x\" none endmodel\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
-	REQUIRE(scan.found.size() == 2);
+	REQUIRE(scan.found.size() == 3);
 	CHECK(scan.found[0].word == "endevent");
 	CHECK(scan.found[1].word == "endcatenary");
-	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 2\n"));
+	CHECK(scan.found[2].word == "endmodel");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 3\n"));
 	CHECK(run({"scan", path}) == 1);
 	CHECK(scan.includes.empty());
 	// an include directive left as text, which ends with end: listed apart, not failing the scan
 	std::filesystem::remove(scratch.path / "files/maps/c.ctr.eu07");
 	std::filesystem::remove(scratch.path / "files/maps/d.scm.eu07");
+	std::filesystem::remove(scratch.path / "files/maps/e.scm.eu07");
 	store("maps/d.ctr", "// include x.inc end\nInclude tpl/a.inc 1 end\n", world_source::StoredRecords::none);
 	scan = package_tool::FindStatementText(scratch.path);
 	CHECK(scan.found.empty());

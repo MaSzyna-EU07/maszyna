@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -522,6 +523,9 @@ bool ToRecords(world_source_prefab::Definition &definition) {
 		for (auto const &[kind, count] : own.untyped)
 			records.untyped[kind] += count;
 		records.moved += own.moved;
+		std::ranges::copy(own.notes, std::back_inserter(records.notes));
+		records.dropped += own.dropped;
+		records.replaced += own.replaced;
 		if (complete)
 			++definitions.records;
 		else

@@ -14,6 +14,7 @@ add_executable(${ENGINE_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/application/uitranscripts.cpp"
 	"${CMAKE_SOURCE_DIR}/input/gamepadinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/commanddescriptions.cpp"
+	"${CMAKE_SOURCE_DIR}/input/drivermouseinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/model/AnimModel.cpp"
 	"${CMAKE_SOURCE_DIR}/model/partposes.cpp"

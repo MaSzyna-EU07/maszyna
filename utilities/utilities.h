@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <cstddef>
+#include <iterator>
 #include <system_error>
 #include <optional>
 
@@ -478,7 +479,7 @@ template <typename VecType_> bool degenerate(VecType_ const &Vertex1, VecType_ c
 }
 
 // calculates bounding box for provided set of points
-template <class Iterator_, class VecType_> void bounding_box(VecType_ &Mincorner, VecType_ &Maxcorner, Iterator_ First, Iterator_ Last)
+template <std::input_iterator Iterator_, class VecType_> void bounding_box(VecType_ &Mincorner, VecType_ &Maxcorner, Iterator_ First, Iterator_ Last)
 {
 
 	Mincorner = VecType_(std::numeric_limits<typename VecType_::value_type>::max());

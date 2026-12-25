@@ -61,6 +61,13 @@ struct blending {
 // how the rails or the ballast of the track blend into those of the tracks joined to it, nothing for the tracks which don't
 blending setup( TTrack const &Track, kind const Kind );
 
+struct joined_ballast {
+    TTrack *track { nullptr };
+    int end { -1 }; // of that track: 0 p1, 1 p2, 2 p4 of a switch
+};
+// the track whose ballast meets the one of the track at its end, whether the two blend or not; none where either has no ballast
+joined_ballast ballast_at( TTrack const &Track, int const End );
+
 // while one is alive, the chunks of geometry inserted with track_rails::insert_chunk() get the weights of the blending
 class weighing {
 public:

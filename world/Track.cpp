@@ -1649,6 +1649,9 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 gfx::vertex_array vertices;
                 Segment->RenderLoft(vertices, m_origin, bpts1, iTrapezoid > 0, texturelength);
                 if( Bank != 0 && true == Geometry2.empty() ) {
+                    auto const limit { 0.5 * Segment->GetLength() };
+                    track_bed::LayRamp( vertices, ballast_ramp( 0, limit ), false );
+                    track_bed::LayRamp( vertices, ballast_ramp( 1, limit ), true );
                     track_blend::weighing const weighing { &ballastblend };
                     Geometry2.emplace_back(track_rails::insert_chunk(vertices, empty_userdata, Bank, GL_TRIANGLE_STRIP));
                 }
@@ -3478,7 +3481,7 @@ TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array 
 
 // creates trackbed profile data for current track
 void
-TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next ) {
+TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next, bool const Level ) {
     // geometry parameters
     TTrack const *profilesource { this };
     if( eType == tt_Switch ) {
@@ -3543,7 +3546,9 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
     float roll1{ 0.f };
     float roll2{ 0.f };
 
-    profile_rolls( roll1, roll2 );
+    if( false == Level ) {
+        profile_rolls( roll1, roll2 );
+    }
 
     float const sin1 { std::sin( roll1 ) };
     float const cos1 { std::cos( roll1 ) };
@@ -3708,7 +3713,8 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
                 {0.5f + map12, 0.f} }; // prawy skos
         }
     }
-    if( m_sleepers3d.active && false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) ) {
+    // asked anew: the profile is also taken by a track joined to this one, before this one is laid itself
+    if( false == ( m_sleeper_enabled && false == m_sleeper_model_name.empty() ) && track_sleepers::lays( *this ) ) {
         // the ballast lowered under the sleepers laid on it, so they stick out of it; the ballast under the sleepers of
         // the model of the track itself is moved by its own trackbed shift, as without the 3D sleepers
         for( auto &point : Output ) {
@@ -3943,7 +3949,7 @@ TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &L
 }
 
 void
-TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
+TTrack::settle_switch_trackbed_material() {
     // try to get trackbed material from a regular track connected to the primary path
     if( SwitchExtension->m_material3 == null_handle && trPrev != nullptr
      && trPrev->eType == tt_Normal ) {
@@ -3953,6 +3959,45 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
      && trNext->eType == tt_Normal ) {
         SwitchExtension->m_material3 = trNext->m_material2;
     }
+}
+
+track_bed::Section
+TTrack::ballast_section( int const End ) {
+
+    gfx::vertex_array profile;
+    auto shift { 0.f };
+    if( eType == tt_Switch ) {
+        settle_switch_trackbed_material();
+        auto const path { End == 2 ? 1 : 0 };
+        create_track_bed_profile( profile, SwitchExtension->pPrevs[ path ], SwitchExtension->pNexts[ path ], true );
+    }
+    else {
+        create_track_bed_profile( profile, trPrev, trNext, true );
+        shift = ( m_sleeper_enabled ? m_sleeper_ballast_z : 0.f );
+    }
+    // the section of the further end follows the one of the nearer end, where they differ
+    auto const first { End != 0 && profile.size() > track_bed::ringSize ? track_bed::ringSize : 0 };
+    track_bed::Section section;
+    for( std::size_t point = 0; point < section.size(); ++point ) {
+        auto const &position { profile[ first + point ].position };
+        section[ point ] = { position.x, position.y + shift };
+    }
+    return section;
+}
+
+track_bed::Ramp
+TTrack::ballast_ramp( int const End, double const Limit ) {
+
+    auto const joined { track_blend::ballast_at( *this, End ) };
+    if( joined.track == nullptr ) {
+        return {};
+    }
+    return track_bed::MeetHalfway( ballast_section( End ), joined.track->ballast_section( joined.end ), ( End == 0 ) == ( joined.end == 0 ), Limit );
+}
+
+void
+TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
+    settle_switch_trackbed_material();
     // without material don't bother, nor when the ballast isn't laid under the 3D sleepers
     if( SwitchExtension->m_material3 == null_handle || ( m_sleepers3d.active && false == Global.Sleepers3DBed ) ) { return; }
     // generate trackbed for each path of the switch...
@@ -3977,6 +4022,18 @@ TTrack::create_switch_trackbed( gfx::vertex_array &Output ) {
         create_track_bed_profile( trackbedprofile, SwitchExtension->pPrevs[ 1 ], SwitchExtension->pNexts[ 1 ] );
         SwitchExtension->Segments[ 1 ]->RenderLoftSteps( trackbedvertices2, m_origin, trackbedprofile, texturelength, steps );
     }
+    // led into the ballast of the tracks joined to the switch. the ramps at the ends of the two paths are of one length, as both
+    // paths have to keep the same number of pieces
+    auto const limit { 0.5 * std::min( SwitchExtension->Segments[ 0 ]->GetLength(), SwitchExtension->Segments[ 1 ]->GetLength() ) };
+    auto const startramp { ballast_ramp( 0, limit ) };
+    auto endramp1 { ballast_ramp( 1, limit ) };
+    auto endramp2 { ballast_ramp( 2, limit ) };
+    endramp1.length = std::max( endramp1.length, endramp2.length );
+    endramp2.length = endramp1.length;
+    track_bed::LayRamp( trackbedvertices1, startramp, false );
+    track_bed::LayRamp( trackbedvertices2, startramp, false );
+    track_bed::LayRamp( trackbedvertices1, endramp1, true );
+    track_bed::LayRamp( trackbedvertices2, endramp2, true );
     // ...then combine them into a single geometry sequence
     auto const segmentsize { 10 };
     auto const segmentcount { std::min( trackbedvertices1.size(), trackbedvertices2.size() ) / segmentsize };
