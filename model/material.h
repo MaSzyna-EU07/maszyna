@@ -111,6 +111,31 @@ private:
     // fills the alternative texture sets from provided pools, one set per entry of the longest pool
     void
         build_texture_variants( std::vector<variant_binding> const &Bindings, bool const Loadnow );
+    // steps of finalize(): the textures and the shader named in the file, the parameters given in it, the defaults of the shader
+    // for the parameters and the textures left out
+    void
+        bind_textures( bool const Loadnow );
+    void
+        assume_shader();
+    void
+        assign_param( std::string const &Binding, glm::vec4 const &Value );
+    void
+        default_param( std::string const &Name, gfx::shader_param_entry const &Entry );
+    void
+        check_texture( std::string const &Name, gfx::shader_texture_entry const &Entry );
+    void
+        check_legacy_textures();
+    // steps of deserialize_mapping(): the rest of a block, a value with the block it may open, and the attributes
+    void
+        deserialize_block( cParser &Input, int const Priority, bool const Loadnow );
+    void
+        discard_value( cParser &Input, bool const Loadnow );
+    void
+        deserialize_attribute( cParser &Input, std::string const &Key, int const Priority, bool const Loadnow );
+    void
+        deserialize_param( cParser &Input, std::string const &Key, int const Priority );
+    void
+        deserialize_shader( cParser &Input, int const Priority );
         void log_error(const std::string &str) const;
 
 // members
