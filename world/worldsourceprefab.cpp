@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefabrecords.h"
+#include "world/worldsourcerecord.h"
 
 namespace world_source_prefab {
 
@@ -32,7 +34,8 @@ namespace {
 
 // the statements of the scenery made of more than one token, with the tokens ending them, as the loader reads them
 // (state_serializer::preview_include() has the same)
-std::string_view node_end(std::string_view const type) {
+// the end words of the nodes by their types, and of the other statements by their keywords
+std::unordered_map<std::string_view, std::string_view> const &node_ends() {
 	static std::unordered_map<std::string_view, std::string_view> const ends{
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"}, {"model", "endmodel"},
@@ -40,18 +43,26 @@ std::string_view node_end(std::string_view const type) {
 	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"},
 	    {"suspension", "endsuspension"}, {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"earthing", "endearthing"},
 	    {"disconnector", "enddisconnector"}, {"substation", "endsubstation"}};
-	auto const found{ends.find(type)};
-	return found == ends.end() ? std::string_view{} : found->second;
+	return ends;
 }
 
-std::string_view statement_end(std::string_view const keyword) {
+std::unordered_map<std::string_view, std::string_view> const &statement_ends() {
 	static std::unordered_map<std::string_view, std::string_view> const ends{
 	    {"event", "endevent"}, {"trainset", "endtrainset"}, {"isolated", "endisolated"}, {"area", "endarea"}, {"assignment", "endassignment"}, {"atmo", "endatmo"},
 	    {"camera", "endcamera"}, {"config", "endconfig"}, {"description", "enddescription"}, {"light", "endlight"}, {"sky", "endsky"}, {"weather", "endweather"},
 	    {"test", "endtest"}, {"time", "endtime"}, {"terrain", "endterrain"}, {"heightmap_terrain", "endheightmap_terrain"}, {"editorterrain", "endeditorterrain"},
 	    {"catenary", "endcatenary"}};
-	auto const found{ends.find(keyword)};
-	return found == ends.end() ? std::string_view{} : found->second;
+	return ends;
+}
+
+std::string_view node_end(std::string_view const type) {
+	auto const found{node_ends().find(type)};
+	return found == node_ends().end() ? std::string_view{} : found->second;
+}
+
+std::string_view statement_end(std::string_view const keyword) {
+	auto const found{statement_ends().find(keyword)};
+	return found == statement_ends().end() ? std::string_view{} : found->second;
 }
 
 bool geometry_type(std::string_view const type) {
@@ -124,6 +135,8 @@ struct directive_read {
 	std::optional<Instance> instance;
 	std::string refusal;
 	std::size_t end{0};
+	// the template it names, where a refused one names one file (TextUseName())
+	std::string file;
 };
 
 directive_read read_directive(Tokens &tokens, std::string_view const text, std::size_t const begin) {
@@ -144,6 +157,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	Instance instance;
 	instance.file = values.front();
 	instance.parameters.assign(values.begin() + 1, values.end());
+	result.file = instance.file;
 	if (text.substr(begin, words.front().second - begin) != "include") {
 		result.refusal = "a directive of another form";
 		return result;
@@ -163,10 +177,12 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 		instance.separators.clear();
 	if (instance.file.starts_with('[')) {
 		result.refusal = "a random set";
+		result.file.clear();
 		return result;
 	}
 	if (instance.file.starts_with('$') || instance.file.find("(p") != std::string::npos) {
 		result.refusal = "a file named by a parameter or with $";
+		result.file.clear();
 		return result;
 	}
 	auto file{instance.file};
@@ -207,6 +223,23 @@ bool read_transformation(Tokens &tokens, std::string_view const keyword, scan_st
 	return read;
 }
 
+// a node statement read up to its end, as skip_statement()
+bool skip_node(Tokens &tokens, std::vector<Statement> *statements) {
+	std::array<std::string, 4> header;
+	for (auto &word : header) {
+		if (false == tokens.Next())
+			return false;
+		word = tokens.Token();
+	}
+	auto const type{lower(header[3])};
+	auto const end{node_end(type)};
+	if (end.empty())
+		return false;
+	if (statements != nullptr)
+		statements->push_back({geometry_type(type) ? StatementKind::geometry : StatementKind::logic, type, header[2]});
+	return tokens.SkipUntil(end);
+}
+
 // the statement of the keyword read, up to its end; false where the text holds something the scan doesn't know, the rest of it then text
 bool skip_statement(Tokens &tokens, std::string const &keyword, scan_state &state, std::vector<Statement> *statements) {
 	if (keyword == "origin" || keyword == "rotate" || keyword == "scale") {
@@ -222,19 +255,7 @@ bool skip_statement(Tokens &tokens, std::string const &keyword, scan_state &stat
 	if (keyword == "lua")
 		return tokens.Next();
 	if (keyword == "node") {
-		std::array<std::string, 4> header;
-		for (auto &word : header) {
-			if (false == tokens.Next())
-				return false;
-			word = tokens.Token();
-		}
-		auto const type{lower(header[3])};
-		auto const end{node_end(type)};
-		if (end.empty())
-			return false;
-		if (statements != nullptr)
-			statements->push_back({geometry_type(type) ? StatementKind::geometry : StatementKind::logic, type, header[2]});
-		return tokens.SkipUntil(end);
+		return skip_node(tokens, statements);
 	}
 	auto const end{statement_end(keyword)};
 	if (end.empty())
@@ -258,9 +279,13 @@ Census &census() {
 	static Census counted;
 	return counted;
 }
-void count_kept(std::string const &reason) {
+void count_kept(std::string const &reason, std::string_view const file) {
 	std::scoped_lock const lock{census_lock()};
 	++census().kept[reason];
+	if (file.empty())
+		census().unnamedTextUse = true;
+	else
+		census().textUses.insert(TextUseName(file));
 }
 void count_instance(Instance const &instance) {
 	auto hash{Hash(instance.file)};
@@ -270,6 +295,41 @@ void count_instance(Instance const &instance) {
 	++census().instances;
 	++census().uses[instance.definition];
 	census().parameterSets[instance.definition].insert(hash);
+}
+
+// the kinds of the values of the parameters of a typed instance record
+constexpr std::uint8_t text_value{0};
+constexpr std::uint8_t real_value{1};
+constexpr std::uint8_t whole_value{2};
+
+// the value as a number where its shortest form gives its spelling back: false where it is written as a text
+bool writeNumber(world_source_binary::FieldWriter &fields, std::string const &value) {
+	std::int64_t whole{0};
+	if (auto const [end, error]{std::from_chars(value.data(), value.data() + value.size(), whole)}; error == std::errc{} && end == value.data() + value.size()
+	                                                                                                && world_source_record::Word(whole) == value) {
+		fields.U8(whole_value);
+		fields.U64(static_cast<std::uint64_t>(whole));
+		return true;
+	}
+	if (double real{0.0}; world_source_record::PlainNumber(value, real) && world_source_record::Word(real) == value) {
+		fields.U8(real_value);
+		fields.F64(real);
+		return true;
+	}
+	return false;
+}
+
+std::optional<std::string> readValue(world_source_binary::FieldReader &fields) {
+	switch (fields.U8()) {
+	case text_value:
+		return std::string{fields.Text()};
+	case real_value:
+		return world_source_record::Word(fields.F64());
+	case whole_value:
+		return world_source_record::Word(static_cast<std::int64_t>(fields.U64()));
+	default:
+		return std::nullopt;
+	}
 }
 
 std::atomic<DefinitionMaker> &maker() {
@@ -363,7 +423,7 @@ std::uint64_t Hash(std::string_view const bytes) {
 }
 
 std::uint64_t Name(Definition const &definition) {
-	auto name{Hash(definition.bytes)};
+	auto name{definition.bytes.empty() && false == definition.body.empty() ? definition.source : Hash(definition.bytes)};
 	for (auto const &nested : definition.nested) {
 		std::array<char, sizeof(std::uint64_t)> bytes{};
 		for (std::size_t index = 0; index < bytes.size(); ++index)
@@ -388,12 +448,26 @@ std::string Directive(Instance const &instance) {
 	return text;
 }
 
-void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
+void Write(world_source_binary::FieldWriter &fields, Instance const &instance, bool const typed) {
 	fields.U64(instance.definition);
 	fields.Text(instance.file);
 	fields.U32(static_cast<std::uint32_t>(instance.parameters.size()));
-	for (auto const &parameter : instance.parameters)
-		fields.Text(parameter);
+	std::size_t numbers{0};
+	for (auto const &parameter : instance.parameters) {
+		if (typed && writeNumber(fields, parameter))
+			++numbers;
+		else if (typed) {
+			fields.U8(text_value);
+			fields.Text(parameter);
+		}
+		else
+			fields.Text(parameter);
+	}
+	if (typed) {
+		std::scoped_lock const lock{census_lock()};
+		census().numbers += numbers;
+		census().texts += instance.parameters.size() - numbers;
+	}
 	fields.Text(instance.marks);
 	// what separates the words, only where it isn't one space each; and the traction
 	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0)));
@@ -401,11 +475,19 @@ void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
 		fields.Text(separator);
 }
 
-bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
+bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool const typed) {
 	instance.definition = fields.U64();
 	instance.file = fields.Text();
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
-		instance.parameters.emplace_back(fields.Text());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		if (false == typed) {
+			instance.parameters.emplace_back(fields.Text());
+			continue;
+		}
+		auto value{readValue(fields)};
+		if (false == value.has_value())
+			return false;
+		instance.parameters.push_back(std::move(*value));
+	}
 	instance.marks = fields.Text();
 	std::uint32_t const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
@@ -534,6 +616,13 @@ std::string Pack(Definition const &definition) {
 		fields.U64(hash);
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
+	if (false == definition.body.empty()) {
+		// of records: the hash of the text in place of the text, the body, the declared parameters (none: a count of 0)
+		fields.U64(definition.source);
+		fields.U64(definition.body.size());
+		auto const declared{declarationFields(definition.declared)};
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.body, declared}, world_source_binary::prefab_record_version);
+	}
 	fields.U64(definition.bytes.size());
 	if (definition.declared.empty())
 		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
@@ -567,7 +656,14 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		read.nested.emplace_back(std::move(file), fields.U64());
 	}
 	read.leavesRotation = fields.U8() != 0;
-	read.bytes = fields.Text();
+	if (version >= world_source_binary::prefab_record_version) {
+		read.source = fields.U64();
+		read.body = fields.Text();
+		if (read.body.empty())
+			return "its fields are broken";
+	}
+	else
+		read.bytes = fields.Text();
 	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
 		return "its fields are broken";
 	if (false == fields.Done())
@@ -576,6 +672,38 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		return "its bytes aren't those of its name";
 	result = std::move(read);
 	return {};
+}
+
+std::string TextUseName(std::string_view const file) {
+	std::string name{file};
+	std::ranges::replace(name, '\\', '/');
+	std::ranges::transform(name, name.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+	return name;
+}
+
+void CountTextUses(std::string_view const text, Census &counted) {
+	// a word "include" is rare outside the directives: the text of a terrain file isn't parsed for nothing
+	if (std::ranges::search(text, std::string_view{"nclude"}, [](char const left, char const right) { return std::tolower(static_cast<unsigned char>(left)) == right; }).empty())
+		return;
+	Tokens tokens{text};
+	while (tokens.Next()) {
+		if (tokens.Lower() != "include")
+			continue;
+		auto const directive{read_directive(tokens, text, tokens.Begin())};
+		auto const &file{directive.instance.has_value() ? directive.instance->file : directive.file};
+		if (file.empty())
+			counted.unnamedTextUse = true;
+		else
+			counted.textUses.insert(TextUseName(file));
+	}
+}
+
+void CountTextUses(std::string_view const text) {
+	Census counted;
+	CountTextUses(text, counted);
+	std::scoped_lock const lock{census_lock()};
+	census().textUses.merge(counted.textUses);
+	census().unnamedTextUse = census().unnamedTextUse || counted.unnamedTextUse;
 }
 
 Census TakeCensus() {
@@ -591,27 +719,31 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	std::size_t from{0};
 	while (tokens.Next()) {
 		if (auto const keyword{tokens.Lower()}; keyword != "include") {
-			if (false == skip_statement(tokens, keyword, state, nullptr))
+			auto const statement{tokens.Begin()};
+			if (false == skip_statement(tokens, keyword, state, nullptr)) {
+				// the rest stays text: the templates its directives name are read from their files
+				CountTextUses(text.substr(statement));
 				break;
+			}
 			continue;
 		}
 		auto const begin{tokens.Begin()};
 		auto directive{read_directive(tokens, text, begin)};
 		if (false == directive.instance.has_value()) {
-			count_kept(directive.refusal);
+			count_kept(directive.refusal, directive.file);
 			continue;
 		}
 		auto &instance{*directive.instance};
 		auto const known{Made(instance.file)};
 		if (false == known.has_value()) {
-			count_kept("a template with no definition (not there, or including one by a parameter)");
+			count_kept("a template with no definition (not there, or including one by a parameter)", instance.file);
 			continue;
 		}
 		instance.definition = *known;
 		auto const marked{marks_begin(text, from, begin)};
 		instance.marks = text.substr(marked, begin - marked);
 		if (Directive(instance) != text.substr(marked, directive.end - marked)) {
-			count_kept("a directive of another form");
+			count_kept("a directive of another form", instance.file);
 			continue;
 		}
 		if (marked > from)
@@ -669,6 +801,15 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 		ErrorLog(std::format(R"(Bad world source: the definition of the prefab "{}" can't be read: {})", file, failure));
 		return false;
 	}
+	// a definition of records holds no text: the text of its records, for every caller (the parser, Export to .scn). one whose records
+	// can't be read (a newer layout) gives none, so that the stored file of the template is tried
+	if (false == read.body.empty()) {
+		if (std::vector<world_source_record::Piece> pieces; false == world_source_prefab_records::UnpackBody(read.body, pieces).empty()) {
+			ErrorLog(std::format(R"(Bad world source: the records of the definition of the prefab "{}" can't be read)", file));
+			return false;
+		}
+		read.bytes = world_source_prefab_records::TextOf(read);
+	}
 	for (auto const &[nestedfile, nesteddefinition] : read.nested)
 		Note(nestedfile, nesteddefinition);
 	bytes = std::move(read.bytes);
@@ -677,6 +818,12 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 		*definitionRead = std::move(read);
 	}
 	return true;
+}
+
+bool IsEndWord(std::string_view const word) {
+	// "end" alone ends a directive and a few nodes: a word too common to tell a statement by
+	auto const ends{[word](auto const &listed) { return std::ranges::any_of(listed, [word](auto const &entry) { return entry.second == word; }); }};
+	return word != "end" && (ends(node_ends()) || ends(statement_ends()));
 }
 
 std::string NotedName(std::string_view const file) {

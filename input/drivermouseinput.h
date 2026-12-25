@@ -16,6 +16,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/universaldrag.h"
 #include "utilities/transparenthash.h"
 
+class TSubModel;
+
 // virtual slider; value determined by position of the mouse
 class mouse_slider {
 
@@ -121,6 +123,22 @@ private:
     // toggles universal control Index, as a click on it does
     void
         toggle_universal( int const Index ) const;
+    // the parts of button(): a button in the freefly mode; in the cab a button let go, and a control found under the cursor for one
+    // pressed. Mousecommand: the command of the button
+    void
+        pressFreeFly( int const Button, int const Action );
+    void
+        releaseControl( int const Button, int const Action, user_command &Mousecommand );
+    void
+        pickControl( int const Button, int const Action, user_command &Mousecommand, TSubModel const *Control, glm::vec2 const Position );
+    // the controls the left button drags rather than holds, Pickwaiting: the button is still pressed; false if Mousecommand is none of
+    // them, or doesn't drag
+    bool
+        dragUniversal( user_command &Mousecommand, bool const Pickwaiting );
+    bool
+        dragWiperHandle( user_command &Mousecommand, bool const Pickwaiting );
+    bool
+        dragWiperReducer( user_command &Mousecommand, bool const Pickwaiting );
 
 // members
     [[no_unique_address]] command_relay m_relay;

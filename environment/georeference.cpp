@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -52,7 +53,7 @@ std::filesystem::path scenery_file(std::filesystem::path const &Name)
 			if (lowered(entry->path().filename().string()) == wanted)
 				return entry->path();
 		}
-		catch (std::exception const &)
+		catch (std::system_error const &)
 		{
 			// the name can't be put in the characters of the system, so it isn't the one looked for: on to the next entry
 		}

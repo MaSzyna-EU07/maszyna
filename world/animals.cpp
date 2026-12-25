@@ -30,6 +30,27 @@ namespace
 constexpr double Night{-4.0};
 constexpr double Heavyrain{1.5};
 
+// the material of the model and its textures made now, kept when far away
+void makeTextures(std::string const &name)
+{
+	if (GfxRenderer == nullptr)
+	{
+		return;
+	}
+	auto const material{GfxRenderer->Fetch_Material(name, true)};
+	if (material == null_handle)
+	{
+		return;
+	}
+	for (auto const texture : GfxRenderer->Material(material)->GetAllTextures())
+	{
+		if (texture != null_handle)
+		{
+			GfxRenderer->Texture(texture).create(true);
+		}
+	}
+}
+
 } // namespace
 
 bool animals::Pool::Fill(Clip const &Animation, int const Index, std::size_t const Count)
@@ -40,20 +61,7 @@ bool animals::Pool::Fill(Clip const &Animation, int const Index, std::size_t con
 	{
 		return false;
 	}
-	if (GfxRenderer != nullptr)
-	{
-		// the material of the model and its textures made now, kept when far away
-		if (auto const material{GfxRenderer->Fetch_Material(name, true)}; material != null_handle)
-		{
-			for (auto const texture : GfxRenderer->Material(material)->GetAllTextures())
-			{
-				if (texture != null_handle)
-				{
-					GfxRenderer->Texture(texture).create(true);
-				}
-			}
-		}
-	}
+	makeTextures(name);
 	// the models made now, out of the scenery till a flock takes them
 	auto const now{Timer::GetTime()};
 	glm::dvec3 const place{Global.pCamera.Pos};
