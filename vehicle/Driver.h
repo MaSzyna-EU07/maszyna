@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "application/driverhints.h"
 #include "vehicle/uphillstart.h"
+#include "vehicle/signalscope.h"
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
@@ -140,6 +141,7 @@ enum class SpeedPointFlag : unsigned
     pointSpeed = 0x80000, // ograniczenie dla czoła w punkcie fPointDist za wpisem (PointVelocity)
     roadSpeedHeld = 0x100000, // a road speed sign passed by the head, handled, kept until the rear is past it
     signalAreaEnd = 0x200000, // end of the interlocking area of the signal passed last
+    switchBeforeSignal = 0x400000, // a switch which lies before the signal passed last, so that signal doesn't protect it
 };
 template <> struct IsEnumSetKind<SpeedPointFlag> : std::true_type
 {
@@ -161,6 +163,7 @@ class TSpeedPos
     // physics.derailment new: the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its
     // own (TController::curveSpeedLimit()), negative for none
     double curveLimit{ -1.0 };
+    signal_scope::SpeedEnd speedEnd{ signal_scope::SpeedEnd::unknown }; // of a signal: where the speed it gives ends
     glm::dvec3 vPos; // współrzędne XYZ do liczenia odległości
     struct
     {
@@ -597,6 +600,8 @@ private:
     double VelSignal = 0.0; // ograniczenie prędkości z kompilacji znaków i sygnałów // normalnie na początku ma stać, no chyba że jedzie
     double VelLimit = -1.0; // predkość zadawana przez event jednokierunkowego ograniczenia prędkości // -1: brak ograniczenia prędkości
     double VelSignalLast = -1.0; // prędkość zadana na ostatnim semaforze // ostatni semafor też bez ograniczenia
+    signal_scope::SpeedEnd signalSpeedEnd { signal_scope::SpeedEnd::unknown }; // where the speed of the last signal ends
+    signal_scope::SwitchArea signalSwitches; // the switches the last signal protects
     double VelSignalNext = 0.0; // prędkość zadana na następnym semaforze
     double VelLimitLast = -1.0; // prędkość zadana przez ograniczenie // ostatnie ograniczenie bez ograniczenia
     double VelRoad = -1.0; // aktualna prędkość drogowa (ze znaku W27) (PutValues albo komendą) // prędkość drogowa bez ograniczenia
@@ -805,6 +810,7 @@ private:
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
     bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );
+    void updateSignalSwitches();
     void tableUpdateSignalAhead( double &velocity, TSpeedPos const &point, double &signalDistance );
     void tableUpdateSectionSpeedLength( TSpeedPos &point );
     void tableUpdateSectionSpeed( TSpeedPos &point );

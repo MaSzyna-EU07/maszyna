@@ -255,7 +255,6 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
         physics->brakes.SetHandlePosition(static_cast<int>( std::floor(physics->brakes.driverValve->GetPos(bh_NP)) ));
 
     // poprawienie hamulca po ewentualnym przestawieniu przez Pascal
-    // TODO: check if needed, we're not in Pascal anymore, Toto
     physics->BrakeLevelSet(physics->brakes.HandlePosition());
 
     // dodatkowe parametry yB
@@ -450,7 +449,6 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                 ActPar.erase( 0, 1 );
             }
             if( true == setambient ) {
-                // TODO: pull ambient temperature from environment data
                 physics->dizel_HeatSet( Global.AirTemperature );
             }
         } // temperature
