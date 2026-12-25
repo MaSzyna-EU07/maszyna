@@ -22,7 +22,7 @@ TEST_CASE("heating of a multiple unit: off while the pantographs' pressure switc
 	REQUIRE(test::start_up(test::driving(elf), wire));
 	auto &cab{elf[0].physics()};
 	cab.HeatingSwitch(true);
-	elf.run(1.0, wire);
+	elf.run(10.0, wire); // till the main reservoir is over the 4.6 bar which prime the switch
 	REQUIRE(cab.trainHeating.IsOn());
 	REQUIRE(cab.pantographAir.IsPressureSwitchPrimed());
 
