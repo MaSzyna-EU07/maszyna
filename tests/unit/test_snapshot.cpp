@@ -26,7 +26,7 @@ namespace snapshot = simulation::snapshot;
 snapshot::document sample()
 {
 	snapshot::document document;
-	document.add("snapshot", "1").set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
+	document.add("snapshot", std::to_string(snapshot::format_version)).set("scenery", "td.scn").set("seed", 1234567890U).set("tracks", 812);
 	document.add("time", "now").set("year", 2026).set("month", 11).set("day", 18).set("hour", 10).set("minute", 32).set("second", 15.125);
 	document.add("memcell", "sem_a").set("text", "SetVelocity").set("value1", 40.0).set("value2", -1.0);
 	document.add("memcell", "status").set("text", "").set("value1", 0.1).set("value2", 1e-300);
