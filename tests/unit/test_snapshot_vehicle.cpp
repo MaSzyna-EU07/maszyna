@@ -508,6 +508,32 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
 
+TEST_CASE("snapshot: the threshold of the motor overload relay comes back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	REQUIRE(first->ImaxHi() > first->ImaxLo());
+	auto const low{state_of(first.physics())};
+	CHECK(low.text("overloadrelayhigh") == "0");
+	run_locomotive(first, 5, 2.0);
+	REQUIRE(first->CurrentSwitch(true));
+	drive_on(first, 1.0);
+	REQUIRE(first->IsMotorOverloadRelayHighThresholdOn());
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("overloadrelayhigh") == "3");
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->IsMotorOverloadRelayHighThresholdOn());
+	CHECK(second->MotorOverloadRelayHighThreshold());
+	CHECK(second->Imin() == first->Imin());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// and back to the low one, over a vehicle switched to the high one
+	snapshot::apply_mover(second.physics(), low);
+	CHECK_FALSE(second->MotorOverloadRelayHighThreshold());
+	CHECK_FALSE(second->IsMotorOverloadRelayHighThresholdOn());
+}
+
 TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back")
 {
 	auto const pneumaticwipers{definition::fiz("4e_v1/4e")
