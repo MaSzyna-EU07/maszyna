@@ -1457,6 +1457,10 @@ public:
     // the steps of the physics of update() on up to Threads threads, see the definition. false: they can't be split, nothing done
     bool
         update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads );
+    void
+        share_groups();
+    void
+        update_group( std::vector<std::uint32_t> const &Members, double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::uint32_t const Seed );
     // the update of the vehicles in its stages, the movement of the physics on the threads (physics.parallelupdate), see the definition
     void
         update_staged( double const Deltatime, double const Totaltime, std::vector<std::uint8_t> const &Coarse, bool const Timed );
@@ -1688,6 +1692,10 @@ private:
     // one pair of them in the update; not Acting (physics.collisions monitor) the log tells of it only
     void
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
+    static void
+        pushOnRails( TDynamicObject const &Vehicle, derail_motion::contact_body const &Body, TDynamicObject &Other, derail_motion::contact_body const &Otherbody, glm::dvec3 const &Impulse, derail_motion::contact const &Hit, double const Deltatime );
+    void
+        log_overlaps( double const Deltatime, double const deepest, std::string const &deepestpair, bool const resting );
     static void
         pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, double> const &change, bool const struck, glm::dvec3 const &shift, bool const shifted );
     // a contact of update_off_track_contacts() of a vehicle off the track with a road vehicle on its lane

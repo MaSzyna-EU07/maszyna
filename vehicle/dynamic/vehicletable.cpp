@@ -1406,6 +1406,53 @@ vehicle_table::pushOffTrack( TDynamicObject &vehicle, std::pair<glm::dvec3, doub
     }
 }
 
+// a vehicle on the rails (Other) hit by one off the track: along the rails into its speed, across them on its wheels. the bodies are as
+// they were before the hit
+void
+vehicle_table::pushOnRails( TDynamicObject const &Vehicle, derail_motion::contact_body const &Body, TDynamicObject &Other, derail_motion::contact_body const &Otherbody, glm::dvec3 const &Impulse, derail_motion::contact const &Hit, double const Deltatime ) {
+
+    // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
+    auto &otherPhysics { *Other.physics };
+    otherPhysics.SetV( otherPhysics.V() + glm::dot( Impulse, Otherbody.guide ) / std::max( otherPhysics.TotalMass(), 1.0 ) );
+    if( otherPhysics.DamageFlag.HasAll(VehicleDamage::derailed) ) {
+        return;
+    }
+    glm::dvec3 const otherleft { Otherbody.guide.z, 0.0, -Otherbody.guide.x };
+    auto const across { glm::dot( Impulse, otherleft ) / Deltatime };
+    auto const mass { otherPhysics.TotalMass() - otherPhysics.Mred() };
+    auto const ratio { derail_motion::pull_ratio( std::abs( across ), 0.5 * std::numbers::pi, mass, otherPhysics.NAxles() ) };
+    // held over the window of the climbing as the bodies slide along each other, or a hit three times as hard
+    // at once: the wheels jump the rail
+    auto const sliding { glm::length( derail_motion::velocity_at( Body, Hit.point ) - Otherbody.velocity ) * Deltatime };
+    if( Other.m_struck.update( ratio >= derailment::climbing_limit, sliding ) || ratio >= 3.0 * derailment::climbing_limit ) {
+        otherPhysics.pull_off(
+            across >= 0.0 ? 1 : -1,
+            mass > 0.0 ? std::abs( across ) / mass : 0.0,
+            std::format( "Y/Q {:.2f} from {} running into it, {:.0f} kN across", ratio, Vehicle.physics->Name, std::abs( across ) / 1000.0 ) );
+        Other.m_struck.reset();
+    }
+}
+
+// every second the most the bodies overlapped by, once more when all of them are at rest
+void
+vehicle_table::log_overlaps( double const Deltatime, double const deepest, std::string const &deepestpair, bool const resting ) {
+
+    if( deepest > m_overlapmost ) {
+        m_overlapmost = deepest;
+        m_overlappair = deepestpair;
+    }
+    m_overlapdue -= Deltatime;
+    if( ( m_overlapdue <= 0.0 && false == resting ) || ( resting && false == m_overlaplogged ) ) {
+        WriteLog( std::format(
+            "derailment: the bodies overlap by up to {:.2f} m{} over the last second, {:.2f} m now{}",
+            m_overlapmost, m_overlapmost > 0.0 ? " (" + m_overlappair + ")" : std::string {}, deepest, resting ? ", all at rest" : "" ) );
+        m_overlapmost = 0.0;
+        m_overlappair.clear();
+        m_overlapdue = 1.0;
+        m_overlaplogged = resting;
+    }
+}
+
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {
 
@@ -1475,43 +1522,10 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 pushOffTrack( *other, derail_motion::impulse_change( otherbody, impulse, hit->point ), struck, hit->normal * ( share * correction ), shifted );
                 continue;
             }
-            // one on the rails: along them into its speed, across them on its wheels, as a coupling pulls them off
-            auto &otherPhysics { *other->physics };
-            otherPhysics.SetV( otherPhysics.V() + glm::dot( impulse, otherbody.guide ) / std::max( otherPhysics.TotalMass(), 1.0 ) );
-            if( otherPhysics.DamageFlag.HasAll(VehicleDamage::derailed) ) {
-                continue;
-            }
-            glm::dvec3 const otherleft { otherbody.guide.z, 0.0, -otherbody.guide.x };
-            auto const across { glm::dot( impulse, otherleft ) / Deltatime };
-            auto const mass { otherPhysics.TotalMass() - otherPhysics.Mred() };
-            auto const ratio { derail_motion::pull_ratio( std::abs( across ), 0.5 * std::numbers::pi, mass, otherPhysics.NAxles() ) };
-            // held over the window of the climbing as the bodies slide along each other, or a hit three times as hard
-            // at once: the wheels jump the rail
-            auto const sliding { glm::length( derail_motion::velocity_at( body, hit->point ) - otherbody.velocity ) * Deltatime };
-            if( other->m_struck.update( ratio >= derailment::climbing_limit, sliding ) || ratio >= 3.0 * derailment::climbing_limit ) {
-                otherPhysics.pull_off(
-                    across >= 0.0 ? 1 : -1,
-                    mass > 0.0 ? std::abs( across ) / mass : 0.0,
-                    std::format( "Y/Q {:.2f} from {} running into it, {:.0f} kN across", ratio, vehicle->physics->Name, std::abs( across ) / 1000.0 ) );
-                other->m_struck.reset();
-            }
+            pushOnRails( *vehicle, body, *other, otherbody, impulse, *hit, Deltatime );
         }
     }
-    // the log: every second the most the bodies overlapped by, once more when all of them are at rest
-    if( deepest > m_overlapmost ) {
-        m_overlapmost = deepest;
-        m_overlappair = deepestpair;
-    }
-    m_overlapdue -= Deltatime;
-    if( ( m_overlapdue <= 0.0 && false == resting ) || ( resting && false == m_overlaplogged ) ) {
-        WriteLog( std::format(
-            "derailment: the bodies overlap by up to {:.2f} m{} over the last second, {:.2f} m now{}",
-            m_overlapmost, m_overlapmost > 0.0 ? " (" + m_overlappair + ")" : std::string {}, deepest, resting ? ", all at rest" : "" ) );
-        m_overlapmost = 0.0;
-        m_overlappair.clear();
-        m_overlapdue = 1.0;
-        m_overlaplogged = resting;
-    }
+    log_overlaps( Deltatime, deepest, deepestpair, resting );
     if( false == resting ) {
         m_overlaplogged = false;
     }
@@ -1957,19 +1971,10 @@ vehicle_table::save_odometers() {
     odometer::save();
 }
 
-// the steps of the physics of vehicle_table::update() (UpdateForce() and FastUpdate() of each vehicle, Iterationcount times) on up
-// to Threads threads of worker_pool. a step acts on the vehicle itself, on the ones coupled with it, and on the ones seen ahead or
-// behind it (CollisionDetect() changes the speed of the other one); the movement along the tracks, the events and the sounds wait
-// for Update(). so the vehicles are put in groups which act on nothing outside them, and each group goes through all its steps in
-// one thread, its vehicles in their order, the groups at once: what doing them one by one gives. the groups of vehicles exchanging
-// their load, which can load the models of it, are done in the main thread. Coarse: as in update(). returns false, having done
-// nothing, when a vehicle is coupled with one it doesn't see next to it, which the groups don't account for
-bool
-vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
+// the groups done in the main thread, and the others for the threads
+void
+vehicle_table::share_groups() {
 
-    if( false == make_groups( Coarse ) ) {
-        return false;
-    }
     auto const groupcount { m_groupcount };
     // the groups done in the main thread, and the others largest first, for the threads to end close to one another
     m_threadgroups.clear();
@@ -1991,50 +1996,71 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
     counts.groups = static_cast<unsigned int>( groupcount );
     counts.largestgroup = static_cast<unsigned int>( largest );
     counts.maingroups = static_cast<unsigned int>( m_maingroups.size() );
+}
 
-    // all the steps of a group, in the order update() makes them
+// all the steps of a group, in the order update() makes them. Seed: of the draws of Random() in the groups
+void
+vehicle_table::update_group( std::vector<std::uint32_t> const &Members, double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::uint32_t const Seed ) {
+
     auto const totaltime { Deltatime * Iterationcount };
     auto const coarse = [ & ]( std::uint32_t const Index ) {
         return ( Index < Coarse.size() ) && ( Coarse[ Index ] != 0 ); };
+    // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
+    lazy_random_engine engine;
+    engine.seed[ 0 ] = Seed;
+    engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ Members.front() ] ) : Members.front();
+    auto *const threadengine { thread_lazy_random_engine() };
+    set_thread_lazy_random_engine( &engine );
+    // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
+    // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
+    std::vector<physics::Vehicle *> pipes;
+    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+    for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
+        for( auto const index : Members ) {
+            if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
+        }
+        for( auto const index : Members ) {
+            if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
+        }
+        pipes.clear();
+        for( auto const index : Members ) {
+            auto *physics { m_items[ index ]->physics };
+            if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
+                pipes.push_back( physics );
+            }
+        }
+        physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
+    }
+    for( auto const index : Members ) {
+        // the vehicles going by one step take it with the time of all of them
+        if( false == kinematic( Coarse, index ) ) {
+            m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
+        }
+    }
+    set_thread_lazy_random_engine( threadengine );
+}
+
+// the steps of the physics of vehicle_table::update() (UpdateForce() and FastUpdate() of each vehicle, Iterationcount times) on up
+// to Threads threads of worker_pool. a step acts on the vehicle itself, on the ones coupled with it, and on the ones seen ahead or
+// behind it (CollisionDetect() changes the speed of the other one); the movement along the tracks, the events and the sounds wait
+// for Update(). so the vehicles are put in groups which act on nothing outside them, and each group goes through all its steps in
+// one thread, its vehicles in their order, the groups at once: what doing them one by one gives. the groups of vehicles exchanging
+// their load, which can load the models of it, are done in the main thread. Coarse: as in update(). returns false, having done
+// nothing, when a vehicle is coupled with one it doesn't see next to it, which the groups don't account for
+bool
+vehicle_table::update_steps_parallel( double const Deltatime, int const Iterationcount, std::vector<std::uint8_t> const &Coarse, std::size_t const Threads ) {
+
+    if( false == make_groups( Coarse ) ) {
+        return false;
+    }
+    share_groups();
+
     // the draws of Random() a group makes come from an engine of its own, seeded from the run's engine and the group: the same in
     // every run of a seed, whichever thread takes the group (the engines of the threads are seeded at random)
     // (a test run without the assets: seeded from the frame, and by the name of the first vehicle of the group, see m_owndraws)
     auto const seed { m_owndraws ? frame_draw_seed( m_drawframe, 0 ) : static_cast<std::uint32_t>( Global.random_engine() ) };
     auto const steps = [ & ]( std::uint32_t const Group ) {
-        auto const &members { m_groups[ Group ] };
-        // seeded at the first draw, if the group makes one: the seeding took longer than the steps of most groups
-        lazy_random_engine engine;
-        engine.seed[ 0 ] = seed;
-        engine.seed[ 1 ] = m_owndraws ? vehicle_draw_key( *m_items[ members.front() ] ) : members.front();
-        auto *const threadengine { thread_lazy_random_engine() };
-        set_thread_lazy_random_engine( &engine );
-        // the hoses join only vehicles coupled with each other, which are in one group: the air they carry is exchanged
-        // within the group after each step, as update_brake_pipes() does for all the vehicles in one thread
-        std::vector<physics::Vehicle *> pipes;
-        // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-        for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-            for( auto const index : members ) {
-                if( false == coarse( index ) ) { m_items[ index ]->UpdateForce( Deltatime ); }
-            }
-            for( auto const index : members ) {
-                if( false == coarse( index ) ) { m_items[ index ]->FastUpdate( Deltatime ); }
-            }
-            pipes.clear();
-            for( auto const index : members ) {
-                auto *physics { m_items[ index ]->physics };
-                if( physics->brakePipe.CouplersPending() || physics->mainPipe.CouplersPending() ) {
-                    pipes.push_back( physics );
-                }
-            }
-            physics::Vehicle::UpdatePipeCouplers( pipes, Deltatime );
-        }
-        for( auto const index : members ) {
-            // the vehicles going by one step take it with the time of all of them
-            if( false == kinematic( Coarse, index ) ) {
-                m_items[ index ]->UpdateForce( coarse( index ) ? totaltime : Deltatime );
-            }
-        }
-        set_thread_lazy_random_engine( threadengine ); };
+        update_group( m_groups[ Group ], Deltatime, Iterationcount, Coarse, seed ); };
 
     Workers().run(
         m_threadgroups.size(), Threads,
