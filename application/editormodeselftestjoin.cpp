@@ -124,8 +124,8 @@ struct fit_check
 				auto const first{curve.first(T)};
 				return Sign * first.y / std::max(1e-6, std::hypot(first.x, first.z));
 			};
-			ends.emplace_back(joint_end{track, index, curve.point(0.0), grade_at(0.0, 1.0)});
-			ends.emplace_back(joint_end{track, index, curve.point(1.0), grade_at(1.0, -1.0)});
+			ends.emplace_back(track, index, curve.point(0.0), grade_at(0.0, 1.0));
+			ends.emplace_back(track, index, curve.point(1.0), grade_at(1.0, -1.0));
 			for (int tenth = 0; tenth < 10; ++tenth)
 				clearance(curve.point(0.05 + 0.1 * tenth), isswitch ? switch_low : track_low, isswitch ? switch_high : track_high);
 		}
@@ -263,8 +263,8 @@ void log_cants(std::string const &label, double const gauge)
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 			continue;
 		auto const &path{track->m_paths.front()};
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::start], path.rolls[0]});
-		ends.emplace_back(joint_end{track, path.points[segment_data::point::end], -path.rolls[1]});
+		ends.emplace_back(track, path.points[segment_data::point::start], path.rolls[0]);
+		ends.emplace_back(track, path.points[segment_data::point::end], -path.rolls[1]);
 		auto const length{std::max(0.01, geometry::chord_length(path))};
 		if (auto const ramp{std::abs(mm(path.rolls[1]) - mm(path.rolls[0])) / length}; ramp > steepest)
 		{
@@ -783,13 +783,13 @@ void log_gizmo_joints(TTrack *track)
 			geometry::bezier const own{track->m_paths[i]};
 			bool const start{kind == editor_track::point_kind::start};
 			auto const out{start ? -own.first(0.0) : own.first(1.0)};
-			for (auto const &partner : editor_track::partners(*track, {i, kind}))
+			for (auto const &[other, joined] : editor_track::partners(*track, {i, kind}))
 			{
-				geometry::bezier const theirs{partner.first->m_paths[partner.second.path]};
-				auto const in{partner.second.kind == editor_track::point_kind::start ? theirs.first(0.0) : -theirs.first(1.0)};
+				geometry::bezier const theirs{other->m_paths[joined.path]};
+				auto const in{joined.kind == editor_track::point_kind::start ? theirs.first(0.0) : -theirs.first(1.0)};
 				auto const angle{glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(out), glm::normalize(in)), -1.0, 1.0)))};
-				auto const gap{glm::distance(editor_track::point_position(*track, {i, kind}), editor_track::point_position(*partner.first, partner.second))};
-				WriteLog(format("SELFTEST gizmo joint %s[%d].%s - %s[%d]: kink %.4f deg, gap %.4f m", track->name().c_str(), i, start ? "start" : "end", partner.first->name().c_str(), partner.second.path, angle, gap));
+				auto const gap{glm::distance(editor_track::point_position(*track, {i, kind}), editor_track::point_position(*other, joined))};
+				WriteLog(format("SELFTEST gizmo joint %s[%d].%s - %s[%d]: kink %.4f deg, gap %.4f m", track->name().c_str(), i, start ? "start" : "end", other->name().c_str(), joined.path, angle, gap));
 			}
 		}
 }
@@ -800,6 +800,22 @@ std::string line_end_name(TTrack const *track)
 	if (track == nullptr)
 		return "-";
 	return track->name() + (track->eType == tt_Switch ? " (switch)" : "");
+}
+
+// the height of the ground where it was found, else of the last point laid
+double height_or_last(bool const Found, double const Ground, std::vector<glm::dvec3> const &Points)
+{
+	if (Found)
+		return Ground;
+	return Points.empty() ? 0.0 : Points.back().y;
+}
+
+editorSettings::lay_heights lay_heights_of(std::string_view const Word)
+{
+	using enum editorSettings::lay_heights;
+	if (Word == "points")
+		return points;
+	return Word == "level" ? level : fitted;
 }
 } // namespace
 
@@ -958,7 +974,10 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string_view co
 		words >> radius >> variant >> transitions;
 		// of the ends, for sceneries far above zero
 		if (words >> height)
-			a.y = b.y = height;
+		{
+			b.y = height;
+			a.y = height;
+		}
 	}
 	auto const from{editor_track::find_free_end(nullptr, 1, a, 3.0, {})};
 	extend_tool tool;
@@ -1107,7 +1126,7 @@ editor_mode::selftest_result editor_mode::selftest_join_curves(std::string_view 
 	{
 		std::string which;
 		words >> which;
-		EditorSettings.heights(which == "points" ? editorSettings::lay_heights::points : which == "level" ? editorSettings::lay_heights::level : editorSettings::lay_heights::fitted);
+		EditorSettings.heights(lay_heights_of(which));
 		WriteLog("SELFTEST layheights: " + which);
 		return selftest_result::handled;
 	}
@@ -1126,7 +1145,7 @@ void editor_mode::selftest_lay_point(glm::dvec3 Point)
 	Point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({Point}, true, &found)};
-	Point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	Point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, Point, 3.0, {});
 	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? Point : lay_bed(Point);
 	lay_click();
@@ -1646,7 +1665,7 @@ void editor_mode::selftest_lay_clicked(glm::dvec3 point)
 	point.y = 5000.0;
 	std::vector<char> found;
 	auto const ground{ground_heights({point}, true, &found)};
-	point.y = found[0] != 0 ? ground[0] : m_lay.points.empty() ? 0.0 : m_lay.points.back().y;
+	point.y = height_or_last(found[0] != 0, ground[0], m_lay.points);
 	m_lay.mouse_snap = editor_track::find_free_end(nullptr, 1, point, 3.0, {});
 	m_lay.mouse = m_lay.mouse_snap.track != nullptr ? point : lay_bed(point);
 	WriteLog(format("SELFTEST layclicks ground %.3f, track %.3f", point.y, m_lay.mouse.y));
@@ -1672,7 +1691,7 @@ std::vector<TTrack const *> editor_mode::selftest_laid_since(std::size_t const b
 	std::vector<TTrack const *> laid;
 	for (auto step{before}; step < m_history.size(); ++step)
 		for (auto const *track : m_history[step].created)
-			if (track != nullptr && false == track->m_editorremoved && std::find(laid.begin(), laid.end(), track) == laid.end())
+			if (track != nullptr && false == track->m_editorremoved && std::ranges::find(laid, track) == laid.end())
 				laid.push_back(track);
 	if (false == laid.empty())
 	{
@@ -1786,7 +1805,12 @@ void editor_mode::selftest_gizmo_begin(TTrack *track, std::istringstream &words)
 	auto const chosen{track_gizmo_operation(*track, m_track_point.valid())};
 	m_gizmo_op = previous;
 	track_gizmo_begin(*track, m_track_point.valid(), chosen);
-	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen == gizmo_operation::rotate ? "rotate" : chosen == gizmo_operation::scale ? "scale" : "translate", m_track_drag.size(), m_track_joints.size(),
+	auto const *chosen_name{"translate"};
+	if (chosen == gizmo_operation::rotate)
+		chosen_name = "rotate";
+	else if (chosen == gizmo_operation::scale)
+		chosen_name = "scale";
+	WriteLog(format("SELFTEST gizmo begin %s: %s, %zu tracks dragged, %zu joints, %zu partners%s", operation.c_str(), chosen_name, m_track_drag.size(), m_track_joints.size(),
 	                m_track_gizmo_drag.partners.size(), m_track_gizmo_drag.fixed != glm::dvec3{} ? ", fixed direction" : ""));
 }
 
@@ -1796,7 +1820,11 @@ void editor_mode::selftest_gizmo_turn(TTrack *track, std::istringstream &words)
 	double degrees{0.0};
 	std::string axis{"y"};
 	words >> degrees >> axis;
-	m_track_gizmo_drag.ring = axis == "x" ? 0 : axis == "z" ? 2 : 1;
+	m_track_gizmo_drag.ring = 1;
+	if (axis == "x")
+		m_track_gizmo_drag.ring = 0;
+	else if (axis == "z")
+		m_track_gizmo_drag.ring = 2;
 	track_gizmo_turn(*track, m_track_gizmo_drag.ring, glm::radians(degrees));
 	track_gizmo_switches(*track);
 	WriteLog(format("SELFTEST gizmo turn %s: %s", axis.c_str(), track_readout().c_str()));

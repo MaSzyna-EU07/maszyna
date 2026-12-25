@@ -17,16 +17,14 @@
 namespace cpu_features
 {
 
-enum feature : unsigned int
-{
-	avx2 = 1 << 0,
-	fma3 = 1 << 1,
-	bmi1 = 1 << 2,
-	bmi2 = 1 << 3,
-	lzcnt = 1 << 4,
-	// the processor has AVX, but the system does not save its registers, so it is turned off (old systems, some virtual machines)
-	os_avx = 1 << 5,
-};
+// the features, combined as bits
+constexpr unsigned int avx2{1u << 0};
+constexpr unsigned int fma3{1u << 1};
+constexpr unsigned int bmi1{1u << 2};
+constexpr unsigned int bmi2{1u << 3};
+constexpr unsigned int lzcnt{1u << 4};
+// the processor has AVX, but the system does not save its registers, so it is turned off (old systems, some virtual machines)
+constexpr unsigned int os_avx{1u << 5};
 
 // the exit code of the simulator stopped by the check of the processor, after it told the user (eu07_starter stays silent then)
 constexpr unsigned int exit_unsupported{0xE0450010};

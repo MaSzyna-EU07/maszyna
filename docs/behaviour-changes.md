@@ -103,6 +103,14 @@ existing data.
 
 ## AI
 
+- **The AI holds a passive vigilance device and presses the SM42's button of the shunting** (#1157). With
+  `AwareSystem=Passive` it keeps the device pressed all the time it drives, and lets it go when a person takes over. With
+  `ShuntButtonFirst`, on the last position at the speed of `Iup` of the first row of `MotorParamTable`, it takes the
+  controller back to the button's last position, waits until the engine is down to the revolutions of that position,
+  presses the button and notches up again; once the controller is back, it goes on with the button down to 0.9 of that
+  speed. After the current relay of `ShuntCurrentBlock` has taken back the field it shunted, it begins again only from
+  1.1 of that speed, until a press holds or the line contactors open. Only vehicles with the new keys; none in the
+  present data.
 - **AI on a diesel with a shunting gear drives in the shunting mode** (#275). For a `DieselEngine` with
   `ShuntModeAllow` (the SM03's 2Ls150 gear) the AI sets the shunting mode when its order is Shunt/Loose_shunt or the
   consist is over 224 t. Before, `CurrentSwitch()` took the call for the motor overload relay threshold and the mode
@@ -144,6 +152,14 @@ existing data.
   or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
   signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
+- **A banking AI driver stops before a signal at stop or a vehicle in the way** (eu07/maszyna#589, #1178). The order `Bank`
+  had no distances of its own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three
+  coaches stopped 1 m past a signal at stop and ran into standing wagons at 9 km/h. Now it keeps the distances and the
+  speed margins of `Obey_train`, but not its last approach: within 50 m of the place to stop at it only brakes to a stand,
+  so it stops some 30-45 m short, where a train aims at 8-15 m before a signal, and doesn't draw up closer. A locomotive
+  banking without being coupled, as after `Loose_shunt -1 0`, takes the train it pushes for a vehicle in the way: behind a
+  standing one it no longer sets off, it waits until that train leaves. Notices: sceneries which give `Bank` or
+  `Loose_shunt -3`. Needs: nothing.
 - **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
   looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
   game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
@@ -162,6 +178,10 @@ existing data.
   a depot by its timetable. Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
+- **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
+  cab signal came on as the first vehicle got to the magnet, by the place of the magnet in that vehicle: with three
+  coaches ahead, 75 m too early. Now it comes on as the occupied vehicle gets there. Notices: trains pushed or driven from
+  a vehicle other than the first, for the player as well as the AI. Needs: nothing.
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
@@ -871,9 +891,27 @@ existing data.
   (`.png` and the like) or is missing. A file named `.png`, `.jpg` or `.bmp` must hold one of these three: a Photoshop file
   (psd), a Radiance one (hdr) or a pnm renamed to it is reported as a bad texture. Notices: authors of add-ons outside the
   game's data, which has none of these. Needs: textures saved as `.ktx2`, `.dds` or a real `.png`.
+- **Fixed: a hole where the ballast of two joined tracks lies at different heights** (feat/ballast-joints): another shift
+  of the ballast in `sleepermodel`, a switch (whose ballast takes no shift) next to a track with one, another rail profile,
+  or tracks of other measures joined end to end. The ballast of each goes half of the way over a ramp of 30 degrees, so the
+  two meet at the joint; a step of 8 cm takes 7 cm on each side. Ballast which met before is as it was. Notices: everyone,
+  at such joints, e.g. at the ends of the switches of `td.scn`. Needs: nothing.
+- **The ballast of the `pbr_parallax` materials can be blended** (feat/ballast-joints) by `blendballast` and `blend` of the
+  track, which left it sharp before. Where a track is joined to one other `pbr_parallax` material, all of its textures are
+  blended in; to several, or to a ballast of the older shaders, their colours alone, over the relief of the track. The
+  textures blended in are laid at the `size` of the track they are drawn on, so between materials of different sizes, or
+  between an older ballast and a pbr one, the joint still shows. A ballast with an emissive texture isn't blended. Notices: scenery authors who set the blending lengths. Needs: the lengths in the
+  scenery, at both sides of the joint; nothing blends without them, as before.
 
 ## Editor
 
+- **The editor: the orthophoto is on ~ again, the power lines are on F8, F10 and F11 are free, and the window has its own
+  buttons.** ~ turns the orthophoto on and off (Ctrl+Shift+~, downloading first, is unchanged), the field of work of the power
+  lines is F8 where it was Ctrl+Shift+F7, and the keys of "Quit" (F10) and "Leave the editor" (F11) are gone: the two
+  commands stay in the menus. At the right end of the menu bar are the buttons of a window: minimise, the whole screen
+  of the monitor (and back to the window it was), and close, which asks about the changes that aren't saved first and
+  closes at once without them. Shift+F11 (drive the nearest vehicle) is unchanged, so is F10 outside the editor. Notices:
+  everyone who uses the editor (the keys moved). Needs: nothing.
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
   The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
   editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo
@@ -962,6 +1000,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` `RheostaticBrake:` `Resistance`, `FieldCurrent`, `CurrentLimit`, `SwitchDelay`, `FanVoltage` | The rheostatic brake of the SP32's main circuit (`Alternator:`), see Physics and scenery and `docs/sp32-physics.md`. Without it the lever brake of `EDBrake=Lever` as before. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #1038 |
 | `.fiz` Engine `GovernorDroop`, `GovernorDeadBand`, `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare`; `DieselFillSteps:` ... `END-DFS`, `DieselPartLoad: Fill1=...` ... `END-DPL` | With `DieselTorqueModel=Yes`: a centrifugal governor with a droop in place of the PI one, for each position the revolutions it holds with no load and the stop of its rack; the moment and the fuel of the engine at its part fills; the fans, gears and compressor the engine drives. | The SM41. | #773 |
 | `.fiz` `Exciter:`, `ExciterMagnetisation:` ... `END-EXM`, `PileRegulator:`, `TachoGenerator:` ... `END-TG`, `ExcitationSteps:` ... `END-EXS`, `FieldShunting:`, `GeneratorMagnetisation:` ... `END-GM`, `GeneratorIronLoss:` ... `END-GIL`; `MainGenerator:` `ArmatureReactionSq`, `WindingsFollowArmature`, `ShuntWindingRes`, `ShuntOpenRes`, `SeriesWindingRes`, `HeatRes`; `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise`; `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | The main circuit of a diesel-electric excited by an exciter with a carbon-pile regulator, see Physics and scenery and `docs/sm41-physics.md`. | `dynamic/pkp/sm41_v1/sm41-111.fiz`, `sm41-126.fiz`, `sm41-164.fiz` take `docs/sm41_v1/sm41.fiz`; their `.mmd` take its `hvcurrent:`. | #773 |
+| `.fiz` `DEMotor:` (the keys of `TractionMotor:`, `FieldShare1`..`4`), `DEGenUIShunt:` ... `END-DGUS`; Engine `ShuntButtonFirst`, `ShuntButtonLast`, `SecurityEngineIdle=Yes`; Security `AwareSystem=Passive` | With `DEGenUI:` the generator's balance takes the traction motor by its magnetisation curve instead of `MotorParamTable`, and the generator its characteristic with the field shunted; the driver's button of the shunting works on its positions only, the current relay of `ShuntCurrentBlock` taking the field back; a vigilance device held pressed, braking `AwareDelay` after it is let go out of neutral; the engine idling while the security system brakes. See `docs/sm42-physics.md`. | `dynamic/pkp/sm42_v1` takes `docs/sm42_v1/sm42.fiz` (keeping its `BuffCoupl.` line and the mass of `6da.fiz`), after a build with it is out; the `.mmd` need no change. | #1157 |
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
 | model submodels `highbeam11_*`, `highbeam21_*` (`_on`, `_off`, `_xon`) | The upper high beam, front and rear. With a high beam position of the `DimmerList` it is lit when the upper headlamp is switched on, and `headlamp11` / `headlamp21` goes dark then, as the lower headlamps do; a vehicle without it keeps the upper headlamp lit. The model needs the upper headlamp too. | EMUs with an upper high beam (Impuls). | #1099 |
 | model submodels `highbeamXX_xon` | The high beam dimmed (`yes yes no` in the `DimmerList`), shown instead of `highbeamXX_on`, which stays when there is no `_xon`. Before, a model with both showed `_xon` with the high beams at full light as well; no vehicle in the SVN has one. | Vehicles with dimmed high beams. | #1099 |

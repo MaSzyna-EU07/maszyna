@@ -12,10 +12,15 @@
 #include "input/command.h"
 #include "interfaces/ITexture.h"
 #include "utilities/dictionary.h"
+#ifdef WITH_LUA
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -100,7 +105,7 @@ class script_folder {
 	script_folder &operator=(script_folder const &) = delete;
 
 	// writes the file, returns its path as the game names scripts
-	std::string write(std::string const &Name, std::span<std::uint8_t const> const Bytes) const {
+	std::string write(std::filesystem::path const &Name, std::span<std::uint8_t const> const Bytes) const {
 		auto const path{m_folder / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream file{path, std::ios::binary};
@@ -465,7 +470,7 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 	do {
 		auto const low{static_cast<std::uint8_t>(size & 0x7f)};
 		size >>= 7;
-		bytes.push_back(size != 0 ? static_cast<std::uint8_t>(low | 0x80) : low);
+		bytes.push_back(size != 0 ? std::to_integer<std::uint8_t>(std::byte{low} | std::byte{0x80}) : low);
 	} while (size != 0);
 	bytes.push_back(0x01);
 	bytes.push_back('x');
@@ -488,9 +493,6 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 #endif
 
 #ifdef WITH_LUA
-
-#include "stb/stb_image.h"
-#include "stb/stb_image_write.h"
 
 namespace {
 

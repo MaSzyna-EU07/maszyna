@@ -12,7 +12,9 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -78,7 +80,7 @@ void readNode(cParser &input, world_logic_cache::context const &context, world_l
 		made = {world_source::surroundings_part::geometry, world_source::surroundings_tile(context.offset_x, context.offset_z)};
 }
 
-void readTransformation(cParser &input, std::string const &keyword, Transformations &location) {
+void readTransformation(cParser &input, std::string_view const keyword, Transformations &location) {
 	if (keyword == "origin") {
 		glm::dvec3 offset;
 		input.getTokens(3);
@@ -103,7 +105,8 @@ Recorded record(test::scratch_folder const &folder) {
 		Transformations location;
 		auto start{tape.position()};
 		auto startstate{tape.last_state()};
-		for (auto keyword{input.getToken<std::string>()}; false == keyword.empty(); keyword = input.getToken<std::string>()) {
+		auto keyword{input.getToken<std::string>()};
+		while (false == keyword.empty()) {
 			world_logic_cache::statement item;
 			item.offset = start;
 			item.start = startstate;
@@ -117,6 +120,7 @@ Recorded record(test::scratch_folder const &folder) {
 			result.surroundings.push_back(made);
 			start = tape.position();
 			startstate = tape.last_state();
+			keyword = input.getToken<std::string>();
 		}
 	}
 	result.files = tape.files();
@@ -152,16 +156,16 @@ std::vector<world_source::package> build(test::scratch_folder const &folder) {
 }
 
 // the bytes of each file of the package written into the folder, by its name in the folder
-std::map<std::string, std::string> written(std::string const &folder, world_source::package const &package) {
+std::map<std::string, std::string, std::less<>> written(std::string const &folder, world_source::package const &package) {
 	std::filesystem::remove_all(folder);
 	REQUIRE(world_source::write(folder, package).empty());
-	std::map<std::string, std::string> result;
+	std::map<std::string, std::string, std::less<>> result;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{folder}) {
 		if (false == entry.is_regular_file())
 			continue;
 		std::string bytes;
 		REQUIRE(readFile(entry.path().string(), bytes));
-		result.emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
+		result.try_emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
 	}
 	return result;
 }
@@ -228,7 +232,7 @@ struct EditMaker {
 		ReplaceNth(name, find, onlyOne, text, placement);
 	}
 	// as Replace(), the text found as many times ahead as Nth; onlyOne: found once in the file
-	void ReplaceNth(std::string const &name, std::string const &find, std::size_t const nth, std::string const &text, std::optional<glm::dvec2> const placement) {
+	void ReplaceNth(std::string const &name, std::string_view const find, std::size_t const nth, std::string const &text, std::optional<glm::dvec2> const placement) {
 		auto const path{folder.path() + name};
 		auto *file{Find(path)};
 		if (file == nullptr) {
@@ -239,8 +243,11 @@ struct EditMaker {
 		std::string current;
 		REQUIRE(readFile(path, current));
 		auto at{find.empty() ? current.size() : current.find(find)};
-		for (std::size_t skipped = 0; nth != onlyOne && skipped < nth && at != std::string::npos; ++skipped)
+		std::size_t skipped{0};
+		while (nth != onlyOne && skipped < nth && at != std::string::npos) {
 			at = current.find(find, at + 1);
+			++skipped;
+		}
 		REQUIRE(at != std::string::npos);
 		REQUIRE((find.empty() || nth != onlyOne || current.find(find, at + 1) == std::string::npos));
 		// the place in the text before the edits of the file: the edits ahead moved it
@@ -252,7 +259,7 @@ struct EditMaker {
 		folder.write(name, current);
 		file->stamp = world_logic_cache::stamp_files({path}).front();
 	}
-	world_source_patch::EditedFile *Find(std::string const &path) {
+	world_source_patch::EditedFile *Find(std::string_view const path) {
 		for (auto &file : files) {
 			if (file.file == path)
 				return &file;
@@ -265,7 +272,7 @@ struct EditMaker {
 std::vector<world_source::package> readBack(test::scratch_folder const &folder, std::vector<world_source::package> const &packages) {
 	std::vector<world_source::package> result;
 	for (auto const &package : packages) {
-		auto const name{folder.path("earlier/" + std::to_string(result.size()))};
+		auto const name{folder.path(std::format("earlier/{}", result.size()))};
 		std::filesystem::remove_all(name);
 		REQUIRE(world_source::write(name, package).empty());
 		auto &read{result.emplace_back()};
@@ -310,8 +317,8 @@ void checkSame(test::scratch_folder const &folder, std::vector<world_source::pac
 		CHECK(world_source::LfLineEnds(patched[index].stands_for) == world_source::LfLineEnds(full[index].stands_for));
 		CHECK(patched[index].stamps == full[index].stamps);
 		CHECK(patched[index].source == full[index].source);
-		auto const left{written(folder.path("patched/" + std::to_string(index)), patched[index])};
-		auto const right{written(folder.path("full/" + std::to_string(index)), full[index])};
+		auto const left{written(folder.path(std::format("patched/{}", index)), patched[index])};
+		auto const right{written(folder.path(std::format("full/{}", index)), full[index])};
 		CHECK(left == right);
 	}
 }
@@ -658,7 +665,7 @@ TEST_CASE("a package of the binary form is patched after an edit in its form, in
 	auto const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
 	REQUIRE(world_source::write(packagefolder, earlier.front()).empty());
 	// the times of the files put back, so a file written again is seen by its time whatever the resolution of the clock
-	std::map<std::string, std::filesystem::file_time_type> times;
+	std::map<std::string, std::filesystem::file_time_type, std::less<>> times;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
 		if (false == entry.is_regular_file())
 			continue;
