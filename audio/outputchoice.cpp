@@ -48,11 +48,11 @@ std::vector<output_choice> output_choices( std::vector<std::string> const &Devic
     std::vector<output_choice> choices;
     for( auto const &device : Devices ) {
         if( std::ranges::find( choices, device, &output_choice::name ) == std::end( choices ) ) {
-            choices.push_back( { device, device == selected, true } );
+            choices.emplace_back( device, device == selected, true );
         }
     }
     if( false == Preferred.empty() && false == selected.has_value() ) {
-        choices.push_back( { win1250_reading( Preferred ).value_or( Preferred ), true, false } );
+        choices.emplace_back( win1250_reading( Preferred ).value_or( Preferred ), true, false );
     }
     return choices;
 }

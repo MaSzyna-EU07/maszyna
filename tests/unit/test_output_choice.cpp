@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "audio/outputchoice.h"
 #include "utilities/inifile.h"
@@ -95,7 +96,8 @@ TEST_CASE("eu07.ini: odd texts")
 
 TEST_CASE("eu07.ini: the file is written in the encoding it has")
 {
-	auto const file{std::filesystem::temp_directory_path() / "eu07_test_output_choice.ini"};
+	test::scratch_folder const scratch{"output_choice"};
+	auto const file{scratch.root() / "eu07.ini"};
 	auto const saved{[&file](std::string const &Text) {
 		std::ofstream{file, std::ios::binary} << Text;
 		REQUIRE(ini_file::save_setting(file, key, speakers));
@@ -109,5 +111,4 @@ TEST_CASE("eu07.ini: the file is written in the encoding it has")
 	REQUIRE(ini_file::save_setting(file, key, std::nullopt));
 	CHECK(content(file) == "vsync no\n");
 	CHECK_FALSE(std::filesystem::exists(std::filesystem::path{file} += ".new"));
-	std::filesystem::remove(file);
 }

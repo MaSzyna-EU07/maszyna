@@ -47,7 +47,8 @@ bool is_separator(char const Character)
 // the first place past the quoted text which begins at Begin, its content added to Content
 std::size_t read_quoted(std::string_view const Text, std::size_t const Begin, std::string &Content, bool &Open)
 {
-	for (auto at{Begin + 1}; at < Text.size(); ++at)
+	auto at{Begin + 1};
+	while (at < Text.size())
 	{
 		if (Text[at] == '"')
 		{
@@ -58,6 +59,7 @@ std::size_t read_quoted(std::string_view const Text, std::size_t const Begin, st
 			++at;
 		}
 		Content += Text[at];
+		++at;
 	}
 	Open = true;
 	return Text.size();
@@ -117,13 +119,15 @@ word_list read_words(std::string_view const Text)
 std::vector<std::size_t> find_setting(std::vector<word> const &Words, std::string_view const Key)
 {
 	std::vector<std::size_t> found;
-	for (std::size_t idx{0}; idx < Words.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Words.size())
 	{
 		if (ToLower(Words[idx].text) == Key)
 		{
 			found.emplace_back(idx);
 			++idx; // its value, which could read the same
 		}
+		++idx;
 	}
 	return found;
 }
@@ -191,8 +195,7 @@ std::string setting_changed(std::string Text, std::vector<word> const &Words, st
 // the value in the encoding of the file
 std::string encoded(std::string const &Value, std::string const &Text)
 {
-	auto const isascii{std::ranges::all_of(Text, [](char const Character) { return static_cast<unsigned char>(Character) < 0x80; })};
-	if (false == isascii && data_text_to_utf8(Text) == Text)
+	if (auto const isascii{std::ranges::all_of(Text, [](char const Character) { return static_cast<unsigned char>(Character) < 0x80; })}; false == isascii && data_text_to_utf8(Text) == Text)
 	{
 		return Value;
 	}
