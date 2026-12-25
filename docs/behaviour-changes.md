@@ -100,6 +100,11 @@ existing data.
   on the disk each time. Notices: a file of the assets added or removed while a scenery is loading is seen only by
   the next load; the editor keeps the cache off. `file.loadcache no` reads and looks for every file on the disk each
   time, as before. Needs: nothing.
+- **Classic trees placed as models as trees of TreeGenX, `treegenx.classicmodels`** (off by default). `treegenx.classic` turns
+  only the trees of `tree.inc`, `treesmall.inc` and `treebig.inc`; with this key the nodes of `tree.t3d` and `tree_small.t3d`
+  with the texture of a tree are drawn as TreeGenX trees too, as tall as they were. Grass and other plants on these models
+  stay as they are, and so does everything in a scenery opened for editing. Notices: whoever turns it on; a scenery with
+  hundreds of thousands of such trees takes more memory and GPU time. Needs: `treegenx.classicmodels yes` in eu07.ini.
 
 ## AI
 
@@ -147,7 +152,10 @@ existing data.
 - **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
   `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
   is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
-  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
+  sooner by the distance run while it fills: 4 s for the ET21 (11 m at 10 km/h), longer the lower the pressure the cylinder
+  gets, 5.4 s for the EU04 and EP01. Only where the driver brakes with the independent brake (#1222): a train with wagons,
+  or two EU04 coupled by control, is braked with the train brake as before. Notices: these locomotives stop before the
+  signal in shunting.
   Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **A banking AI driver stops before a signal at stop or a vehicle in the way** (eu07/maszyna#589, #1178). The order `Bank`
   had no distances of its own and kept those of the order before it, after coupling -1 m and 0 m: an EU07 pushing three
@@ -348,6 +356,11 @@ existing data.
   the key of `tempomattoggle` works both ways as before. Notices: players in the 36WEa, the only vehicles with that button.
   In a network game every machine needs a build with the command: an older server disconnects the player who presses the
   button, and an older client loses its connection when the command reaches it. Needs: nothing.
+- **A screen of the cab can send every command which has a name**. `aidriverenable`, `modernlightdimmerdecrease`,
+  `modernlightdimmerincrease` and `trainsetmove` were missing among the names the screens (Python, Lua, WebAssembly) and
+  the diagnostic channel know, and only the error log told of it. `none` isn't among them any more, because it is no
+  command. Notices: authors of screens.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -484,6 +497,8 @@ existing data.
 - **The cab shake is taken at the frame's moment** (#403, #414) and no longer moves in steps.
 - **Station names keep their Polish letters** in the interface and timetables, a W4 finds its station by one key
   (#418). A station of departure written in capitals is still a stop (#343).
+- **The map, the vehicle list and the vehicle panel show the letters of the names** (of tracks, signals, vehicles and
+  trains); each such letter was a question mark or another sign there. Needs: nothing.
 - **Timetable service flags** (#398): the header row `[ Flagi AI | ... ]` and station entries such as
   `kierownik=nie` change how the AI serves the train; a timetable without them drives as before. Old builds skip the
   header row.

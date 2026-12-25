@@ -300,36 +300,45 @@ path diverging(std::vector<part> const &Parts, double const Lead, double const E
 	return result;
 }
 
+namespace
+{
+
+// how far along the switch its blades come to stand the gap apart from the stock rails; Lead where they never do
+double gapReach(std::vector<part> const &Parts, double const Lead, bool const Symmetric, double const Gap)
+{
+	glm::dvec2 at{0.0, Lead};
+	auto heading{0.0};
+	auto apart{0.0};
+	for (auto const &part : Parts)
+	{
+		auto const k1{curvature_of(part.radius1)};
+		auto const k2{curvature_of(part.radius2)};
+		auto const steps{std::max(1, static_cast<int>(std::ceil(part.length / kTipStep)))};
+		auto const step{part.length / steps};
+		for (int i = 0; i < steps; ++i)
+		{
+			auto const k{k1 + (k2 - k1) * (i + 0.5) / steps};
+			auto const next{at + heading_of(heading + 0.5 * k * step) * step};
+			heading += k * step;
+			auto const nextapart{(Symmetric ? 2.0 : 1.0) * (next.x + kHalfGauge * (1.0 - std::cos(heading)))};
+			if (nextapart >= Gap)
+				return glm::mix(at.y, next.y, std::clamp((Gap - apart) / std::max(nextapart - apart, 1e-12), 0.0, 1.0));
+			at = next;
+			apart = nextapart;
+		}
+	}
+	return Lead;
+}
+
+} // namespace
+
 double blade_tip(std::vector<part> const &Parts, double const Lead, double const Entry, double const Tip, bool const Symmetric)
 {
 	if (Entry > 0.0)
 		return Lead;
 	if (Tip > Lead)
 		return Tip;
-	auto const reach = [&](double const Gap) {
-		glm::dvec2 at{0.0, Lead};
-		auto heading{0.0};
-		auto apart{0.0};
-		for (auto const &part : Parts)
-		{
-			auto const k1{curvature_of(part.radius1)};
-			auto const k2{curvature_of(part.radius2)};
-			auto const steps{std::max(1, static_cast<int>(std::ceil(part.length / kTipStep)))};
-			auto const step{part.length / steps};
-			for (int i = 0; i < steps; ++i)
-			{
-				auto const k{k1 + (k2 - k1) * (i + 0.5) / steps};
-				auto const next{at + heading_of(heading + 0.5 * k * step) * step};
-				heading += k * step;
-				auto const nextapart{(Symmetric ? 2.0 : 1.0) * (next.x + kHalfGauge * (1.0 - std::cos(heading)))};
-				if (nextapart >= Gap)
-					return glm::mix(at.y, next.y, std::clamp((Gap - apart) / std::max(nextapart - apart, 1e-12), 0.0, 1.0));
-				at = next;
-				apart = nextapart;
-			}
-		}
-		return Lead; };
-	return std::max({Lead, reach(track_rails::blade_point), reach(track_rails::blade_nose) - track_rails::blade_planed});
+	return std::max({Lead, gapReach(Parts, Lead, Symmetric, track_rails::blade_point), gapReach(Parts, Lead, Symmetric, track_rails::blade_nose) - track_rails::blade_planed});
 }
 
 double cut_tip(std::string_view const Rail, double const Radius)

@@ -620,7 +620,7 @@ TDynamicObject::toggle_lights() {
         SectionLightsActive = false;
     }
     else {
-        // set lights with probability depending on the compartment type. TODO: expose this in .mmd file
+        // set lights with probability depending on the compartment type. GE#630: expose this in .mmd file
         for( auto &section : Sections ) {
 
             auto const sectionname { section.compartment->pName };
