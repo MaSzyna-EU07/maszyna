@@ -802,9 +802,515 @@ glm::vec4 screen_white_balance()
 	return glm::vec4{gfx::exposure_settings::white_balance(), 0.f};
 }
 
+// the semaphores of the images of the windows, those of the frames generated included
+void add_window_semaphores(std::vector<vk14::swapchain *> const &windows, std::uint32_t const slot, std::vector<VkSemaphoreSubmitInfo> &waits, std::vector<VkSemaphoreSubmitInfo> &signals)
+{
+	for (auto const *window : windows)
+	{
+		VkSemaphoreSubmitInfo wait{};
+		wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		wait.semaphore = window->acquire_semaphore(slot);
+		wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+		waits.push_back(wait);
+
+		VkSemaphoreSubmitInfo signal{};
+		signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+		signal.semaphore = window->present_semaphore();
+		signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+		signals.push_back(signal);
+		// the images of the frames generated, shown before it
+		for (std::uint32_t i = 0; i < window->generated_count(); ++i)
+		{
+			wait.semaphore = window->generated_acquire_semaphore(slot, i);
+			waits.push_back(wait);
+			signal.semaphore = window->generated_present_semaphore(i);
+			signals.push_back(signal);
+		}
+	}
+}
+
 } // namespace
 
 // the frame
+
+// what the replay left to dlss, metalfx and fsr: a failure goes to the log, and the scene is stretched to the window without them
+void vulkan14_renderer::sync_upscalers()
+{
+	auto &ctx{*m_context};
+	// what the replay left to dlss; failed: off from now on, the scene of the main window stretched to it without anti-aliasing (the
+	// frame generation alone: the frames it was to make are the frame drawn, then it's off)
+	if (auto const error{ctx.dlss.sync()}; false == error.empty())
+	{
+		vk14::log_error(error + (ctx.dlss.failed() ? "; dlss is off, the scene is stretched to the window without anti-aliasing" : "; the frame generation is off"));
+	}
+#ifdef __APPLE__
+	if (auto const error{ctx.metalfx.Sync()}; false == error.empty())
+	{
+		vk14::log_error(ctx.metalfx.Failed() ? std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error) : std::format("{}; the frame generation is off", error));
+	}
+#endif
+	if (auto const error{ctx.fsr.Sync()}; false == error.empty())
+	{
+		vk14::log_error(std::format("{}; fsr is off, the scene is stretched to the window without anti-aliasing", error));
+	}
+
+}
+
+// the frame which used the slot before is done: its command pools are empty again. false: the device is lost
+bool vulkan14_renderer::reuse_frame(std::uint32_t const slot)
+{
+	auto &ctx{*m_context};
+	auto &frame{ctx.frames[slot]};
+	auto const device{ctx.device.handle()};
+	// the gpu has to be done with the frame which used the slot before
+	if (frame.done > 0)
+	{
+		if (false == ctx.wait(frame.done))
+		{
+			report_device_lost("waiting for a frame");
+			return false;
+		}
+		ctx.passes.collect(slot);
+	}
+	// what the frames done used last goes
+	ctx.deletions.collect(std::max(ctx.completed(), frame.done));
+	VK14_VERIFY(vkResetCommandPool(device, frame.pool, 0));
+	if (frame.compute_pool != VK_NULL_HANDLE)
+	{
+		VK14_VERIFY(vkResetCommandPool(device, frame.compute_pool, 0));
+	}
+	for (auto &worker : frame.workers)
+	{
+		VK14_VERIFY(vkResetCommandPool(device, worker.pool, 0));
+		worker.used = 0;
+	}
+	return true;
+}
+
+// the results of the occlusion queries of the lamps the slot made the last time
+void vulkan14_renderer::collect_lamp_queries(std::uint32_t const slot)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto const device{ctx.device.handle()};
+	scene.glare_frame = m_framestamp;
+	if (auto &submodels{scene.occlusion_submodels[slot]}; false == submodels.empty())
+	{
+		if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
+		{
+			read_glare_results(submodels, results);
+		}
+		vkResetQueryPool(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()));
+		submodels.clear();
+	}
+	settle_glares();
+}
+
+// the content other threads gave the textures (python), and the textures the background threads made: in the table before the
+// walks of the frame, their copies with the uploads of the frame
+void vulkan14_renderer::take_ready_textures()
+{
+	auto &ctx{*m_context};
+	std::vector<vk14::vulkan14_texture *> pending;
+	std::vector<vk14::vulkan14_texture *> made;
+	{
+		std::scoped_lock lock(ctx.pending.mutex);
+		pending.swap(ctx.pending.textures);
+		made.swap(ctx.pending.made);
+	}
+	for (auto *texture : pending)
+	{
+		texture->apply_pending();
+	}
+	// the copies of the textures made are spread over the frames when many come at once: those the frame has no budget left for
+	// wait for the next one, before the ones made meanwhile
+	ctx.pending.upload_budget = vk14::pending_textures::upload_budget_frame;
+	std::vector<vk14::vulkan14_texture *> waiting;
+	for (auto *texture : made)
+	{
+		texture->publish();
+		if (texture->made_waiting())
+		{
+			waiting.push_back(texture);
+		}
+	}
+	if (false == waiting.empty())
+	{
+		std::scoped_lock const lock{ctx.pending.mutex};
+		ctx.pending.made.insert(ctx.pending.made.begin(), waiting.begin(), waiting.end());
+	}
+}
+
+// the images of the windows the frame goes to, and of the frames generated between it and the last one. false: the device is lost
+bool vulkan14_renderer::acquire_windows(std::uint32_t const slot, bool const generating)
+{
+	auto &ctx{*m_context};
+	ctx.acquired.clear();
+	for (auto const &window : ctx.windows)
+	{
+		switch (window->acquire(slot, ((window == ctx.windows.front()) && generating) ? m_generated : 0))
+		{
+		case vk14::swapchain::acquire_result::ready:
+			ctx.acquired.push_back(window.get());
+			break;
+		case vk14::swapchain::acquire_result::skipped:
+			break;
+		default:
+			if (window != ctx.windows.front())
+			{
+				// a window of an extra viewport which can't be shown doesn't stop the others
+				break;
+			}
+			ctx.acquired.clear();
+			report_device_lost("acquiring an image");
+			return false;
+		}
+	}
+	m_generatedframe = 0;
+	if (generating && (false == ctx.acquired.empty()) && (ctx.acquired.front() == ctx.windows.front().get()) && (ctx.windows.front()->generated_count() > 0) && prepare_generation(0))
+	{
+		m_generatedframe = ctx.windows.front()->generated_count();
+	}
+	return true;
+}
+
+// the stand-ins put in place the first time: the empty maps cleared
+void vulkan14_renderer::clear_standins()
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if (scene.images_ready)
+	{
+		return;
+	}
+	scene.images_ready = true;
+	std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
+	                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
+	                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get(),  scene.snowCellsEmpty.get()};
+	std::vector<vk14::image_use> clears;
+	for (auto *image : standins)
+	{
+		clears.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT));
+	}
+	ctx.passes.begin_pass("frame setup", clears);
+	// the empty shadow maps hold the farthest depth, the empty images black, the empty cells of the snow a cell of nothing
+	// (no surface of the snow, no ceiling: snow.glsl)
+	VkClearDepthStencilValue const farthest{0.f, 0};
+	VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+	VkClearColorValue const nocell{{-1.0e4f, 0.f, 1.0e4f, 0.f}};
+	std::vector<vk14::image_use> uses;
+	for (auto *image : standins)
+	{
+		VkImageSubresourceRange const subresourceRange{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
+		if (image->aspect() == VK_IMAGE_ASPECT_DEPTH_BIT)
+		{
+			m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &subresourceRange);
+		}
+		else
+		{
+			m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (image == scene.snowCellsEmpty.get()) ? &nocell : &black, 1, &subresourceRange);
+		}
+		uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
+	}
+	// the maps which aren't drawn yet are read before they are (the pass sets hold them)
+	if (scene.shadow_map)
+	{
+		uses.push_back(vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
+	}
+	if (scene.env_map)
+	{
+		uses.push_back(vk14::use_of(*scene.env_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
+	}
+	vk14::barriers(m_commands, uses);
+	// no light is assigned to any cluster until the culling pass runs
+	m_commands->fill_buffer(scene.clusters.ranges.handle(), 0, VK_WHOLE_SIZE, 0);
+	// nor does the cab light itself until its probe is drawn
+	m_commands->fill_buffer(scene.cabprobe_bounce.handle(), 0, VK_WHOLE_SIZE, 0);
+	VkMemoryBarrier2 barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &barrier;
+	m_commands->pipeline_barrier2(&dependency);
+	// the light of the sky and the exposure from their first state
+	clear_sky_images();
+	ctx.passes.end_pass();
+}
+
+// the sun, the sky, the weather and the lamps of the simulation, for the passes of the frame
+void vulkan14_renderer::take_simulation(std::uint32_t const slot)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	static_cast<basic_light &>(m_sunlight) = Global.DayLight;
+	// quantize sun angle to reduce shadow crawl
+	auto const quantizationstep{0.004f};
+	m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
+	m_fogcolor = Global.FogColor;
+	// the light of the sky for the render: colours of the sun, ambient light and fog from the atmosphere where it is used, the
+	// directional part of the ambient light. the volumetric clouds of the previous frame tell the sky whether to look overcast
+	// and dim the sun itself
+	m_skylight.set_clouds(m_weatherstate.clouds_drawn(), m_weatherstate.cloud_shadows());
+	if (m_asyncframe)
+	{
+		m_commands = &ctx.frames[slot].compute_stream;
+		ctx.passes.begin_async(m_commands);
+	}
+	update_sky();
+	// fog, clouds and stars of the weather, in the light of the sky worked out above
+	if (false == Global.gfx_skiprendering)
+	{
+		// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
+		// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
+		// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
+		// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
+		// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
+		auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
+		auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), vrBackend != nullptr)};
+		simulation::Particles.snow_sight(wakeview.sight.range);
+		scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
+		m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
+		update_weather();
+	}
+	if (m_asyncframe)
+	{
+		ctx.passes.end_async();
+		m_commands = ctx.commands;
+	}
+	// the sky and the weather above take the sun in the local axes of the body at the camera
+	m_sunlight.direction = sunlight_in_world(m_sunlight.direction, Global.pCamera.Pos);
+	// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
+	if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
+	{
+		m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
+	}
+	// the occlusion of the sky by the scenery around the camera: the tiles which came in, what the background worked out
+	if (false == Global.gfx_skiprendering)
+	{
+		scene.skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
+	}
+}
+
+// a scenery is being loaded
+void vulkan14_renderer::forget_scenery()
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
+	m_locallights.reset();
+	// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
+	insectPlaces.Reset();
+	butterflyAtlasTried = false;
+	scene.skyocclusion.clear();
+	scene.snowwake.Clear();
+	m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
+	scene.lamps.reset_lamps();
+	scene.lamps.reset_headlights();
+	// and so may the tracks the sleeper records were made for, and the models drawn on their own
+	Clear_Indirect_Records();
+	scene.glare_visible.clear();
+	scene.glare_unasked.clear();
+	// and the geometry the structures of the ray tracing were built from
+	if (scene.raytracing)
+	{
+		scene.raytracing->clear(ctx.uploads.current_value());
+	}
+}
+
+// what the pointer is over, the controls of the cab and the scenery, where it was asked for
+void vulkan14_renderer::pick_scene()
+{
+	auto &ctx{*m_context};
+	// nothing is picked in a main window which is minimized: its scene wasn't drawn. the controls are, along the pointer of a headset
+	auto const picking{(false == ctx.windows.empty()) && (false == ctx.windows.front()->minimized())};
+	if ((picking || headsetRuns()) && m_pickcontrolswanted && simulation::Train)
+	{
+		render_picking(rendermode::pickcontrols);
+	}
+	if (picking && m_picknodewanted)
+	{
+		render_picking(rendermode::pickscenery);
+	}
+}
+
+// the viewport shown in the window, or their number when there is none
+std::size_t vulkan14_renderer::viewport_of(vk14::swapchain const &Window) const
+{
+	auto const &windows{m_context->windows};
+	// the right eye of a vr headset has no window
+	auto const viewport{std::ranges::find_if(m_viewports, [&](viewport_config const &Viewport) { return (Viewport.window < windows.size()) && (windows[Viewport.window].get() == &Window); })};
+	return static_cast<std::size_t>(viewport - m_viewports.begin());
+}
+
+// the image of the window: its viewport, or the texture it shows, with the user interface over the main one
+void vulkan14_renderer::draw_window(vk14::swapchain &Window, std::size_t const viewport, bool const drawscene, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto const ismain{&Window == ctx.windows.front().get()};
+	ctx.passes.begin_pass(ismain ? "ui" : "other viewports", {Window.use(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
+	VkClearValue clear{};
+	clear.color = {{0.f, 0.f, 0.f, 1.f}};
+	auto attachment{attachment_info(Window.view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, Window.extent()};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &attachment;
+	m_commands->begin_rendering(&rendering);
+	if (drawscene && (viewport < scene.targets.size()) && scene.targets[viewport].output)
+	{
+		present_viewport(viewport);
+	}
+	if (auto const textureWindow{std::ranges::find(textureWindows, &Window, &TextureWindow::swapchain)}; textureWindow != textureWindows.end())
+	{
+		presentTextureWindow(*textureWindow);
+	}
+	if (ismain)
+	{
+		ctx.imgui.record(m_commands, Window.extent(), Window.format(), Window.srgb());
+	}
+	m_commands->end_rendering();
+	ctx.passes.end_pass();
+#ifdef __APPLE__
+	if (ismain && drawscene && (viewport < m_viewports.size()))
+	{
+		// a frame without a generated one (no image for it) still keeps its output for the frame interpolation of the next one
+		keepMetalfxOutput(viewport);
+	}
+#endif
+	// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
+	// doesn't allow it) the output of the main viewport below stands in
+	if (ismain && scene.screenshot_wanted && scene.screenshotInterface && Window.Readable() && (false == scene.screenshot_pending))
+	{
+		scene.screenshot_wanted = false;
+		vk14::barriers(m_commands, {Window.use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+		scene.screenshotOfWindow = true;
+		scene.screenshotBgra = (Window.format() == VK_FORMAT_B8G8R8A8_UNORM) || (Window.format() == VK_FORMAT_B8G8R8A8_SRGB);
+		copyScreenshot(m_commands, ctx.memory, scene, Window.image(), Window.extent(), value);
+	}
+	vk14::barriers(m_commands, {Window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)});
+}
+
+// the screenshot asked for: the output of the main viewport, read back once the gpu is done with the frame
+void vulkan14_renderer::copy_viewport_screenshot(std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if ((false == scene.screenshot_wanted) || scene.targets.empty() || (nullptr == scene.targets.front().output) || scene.screenshot_pending)
+	{
+		return;
+	}
+	scene.screenshot_wanted = false;
+	auto &output{*scene.targets.front().output};
+	vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
+	scene.screenshotOfWindow = false;
+	scene.screenshotBgra = false;
+	copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
+}
+
+// the images of the windows acquired, and the user interface of the frame
+void vulkan14_renderer::draw_windows(bool const drawscene, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	bool uidrawn{false};
+	for (auto *window : ctx.acquired)
+	{
+		auto const viewport{viewport_of(*window)};
+		auto const ismain{window == ctx.windows.front().get()};
+		if (ismain && (window->generated_count() > 0) && (viewport < m_viewports.size()))
+		{
+			// with the frames generated by dlss (or the frame drawn again in their images, where they can't be made)
+			render_generation(viewport);
+			uidrawn = true;
+			continue;
+		}
+		draw_window(*window, viewport, drawscene, value);
+		uidrawn = uidrawn || ismain;
+	}
+	if (false == uidrawn)
+	{
+		// the main window is minimized: the frame of imgui has nowhere to go
+		ctx.imgui.skip();
+	}
+}
+
+// the frame recorded goes to the render thread, or to the queue at once. false: the device is lost
+bool vulkan14_renderer::submit_frame(std::uint32_t const slot, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &frame{ctx.frames[slot]};
+	vulkan14_renderer::context::render_job job;
+	job.target = &frame;
+	job.uploaded = ctx.uploads.end_frame();
+	job.value = value;
+	job.async = m_asyncframe;
+#ifdef __APPLE__
+	job.metal = std::exchange(metalfxFrame, false);
+	job.metalfx = metalfxInputs;
+	job.interpolate = std::exchange(metalfxInterpolationFrame, false);
+	job.interpolation = metalfxInterpolation;
+#endif
+	// the stream of the frame is the render thread's now: nothing records into it any more
+	ctx.commands = nullptr;
+	m_commands = nullptr;
+	m_draw->commands = nullptr;
+	scene.lamps.end_frame();
+	if (scene.terrain)
+	{
+		scene.terrain->end_frame();
+	}
+	ctx.ring.flush();
+	scene.draws.ring.flush();
+	scene.instances.ring.flush();
+
+	add_window_semaphores(ctx.acquired, slot, job.waits, job.signals);
+	job.present_id = ctx.framecount + 1;
+	VkSemaphoreSubmitInfo timelinesignal{};
+	timelinesignal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
+	timelinesignal.semaphore = ctx.timeline;
+	timelinesignal.value = value;
+	timelinesignal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+	job.signals.push_back(timelinesignal);
+
+	if (ctx.render_threaded())
+	{
+		// the render thread records, submits and presents the frame while the simulation goes on; the value of the frame is
+		// known now, the gpu reaches it once the thread submitted it
+		job.windows.swap(ctx.acquired);
+		ctx.timelinevalue = value;
+		frame.done = value;
+		ctx.hand_over(std::move(job));
+	}
+	else
+	{
+		if (char const *failure{nullptr}; false == ctx.execute(job, failure))
+		{
+			report_device_lost(failure);
+			return false;
+		}
+		if (job.skipped)
+		{
+			// the frame was left out: its images aren't presented (SwapBuffers())
+			for (auto *window : ctx.acquired)
+			{
+				window->drop_images();
+			}
+			ctx.acquired.clear();
+		}
+		ctx.timelinevalue = value;
+		frame.done = value;
+	}
+
+	return true;
+}
 
 bool vulkan14_renderer::Render()
 {
@@ -814,7 +1320,6 @@ bool vulkan14_renderer::Render()
 	}
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto const device{ctx.device.handle()};
 	auto const slot{static_cast<std::uint32_t>(ctx.framecount % ctx.frames.size())};
 	auto &frame{ctx.frames[slot]};
 	// the walkers of a frame which didn't get to its end
@@ -840,44 +1345,11 @@ bool vulkan14_renderer::Render()
 	{
 		ctx.windows.front()->latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_END_NV);
 	}
-	// what the replay left to dlss; failed: off from now on, the scene of the main window stretched to it without anti-aliasing (the
-	// frame generation alone: the frames it was to make are the frame drawn, then it's off)
-	if (auto const error{ctx.dlss.sync()}; false == error.empty())
-	{
-		vk14::log_error(error + (ctx.dlss.failed() ? "; dlss is off, the scene is stretched to the window without anti-aliasing" : "; the frame generation is off"));
-	}
-#ifdef __APPLE__
-	if (auto const error{ctx.metalfx.Sync()}; false == error.empty())
-	{
-		vk14::log_error(ctx.metalfx.Failed() ? std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error) : std::format("{}; the frame generation is off", error));
-	}
-#endif
-	if (auto const error{ctx.fsr.Sync()}; false == error.empty())
-	{
-		vk14::log_error(std::format("{}; fsr is off, the scene is stretched to the window without anti-aliasing", error));
-	}
+	sync_upscalers();
 
-	// the gpu has to be done with the frame which used the slot before
-	if (frame.done > 0)
+	if (false == reuse_frame(slot))
 	{
-		if (false == ctx.wait(frame.done))
-		{
-			report_device_lost("waiting for a frame");
-			return false;
-		}
-		ctx.passes.collect(slot);
-	}
-	// what the frames done used last goes
-	ctx.deletions.collect(std::max(ctx.completed(), frame.done));
-	VK14_VERIFY(vkResetCommandPool(device, frame.pool, 0));
-	if (frame.compute_pool != VK_NULL_HANDLE)
-	{
-		VK14_VERIFY(vkResetCommandPool(device, frame.compute_pool, 0));
-	}
-	for (auto &worker : frame.workers)
-	{
-		VK14_VERIFY(vkResetCommandPool(device, worker.pool, 0));
-		worker.used = 0;
+		return false;
 	}
 	ctx.ring.begin_frame(slot);
 	scene.draws.ring.begin_frame(slot);
@@ -890,20 +1362,7 @@ bool vulkan14_renderer::Render()
 	m_draw->instances_lost = false;
 	// the draws which aren't instanced read the identity at the start of the window from the first draw of the frame on
 	open_instance_window();
-	// the occlusion queries of the lamps the slot made the last time
-	{
-		scene.glare_frame = m_framestamp;
-		if (auto &submodels{scene.occlusion_submodels[slot]}; false == submodels.empty())
-		{
-			if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
-			{
-				read_glare_results(submodels, results);
-			}
-			vkResetQueryPool(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()));
-			submodels.clear();
-		}
-		settle_glares();
-	}
+	collect_lamp_queries(slot);
 
 	// the calls of the frame are kept, recorded into the command buffers once the frame is done
 	frame.upload_stream.clear();
@@ -932,38 +1391,7 @@ bool vulkan14_renderer::Render()
 	}
 	// the copies of the light buffer were in the part of the ring of another frame
 	m_lightheaders.clear();
-	// the content other threads gave the textures (python), and the textures the background threads made: in the table before the
-	// walks of the frame, their copies with the uploads of the frame
-	{
-		std::vector<vk14::vulkan14_texture *> pending;
-		std::vector<vk14::vulkan14_texture *> made;
-		{
-			std::scoped_lock lock(ctx.pending.mutex);
-			pending.swap(ctx.pending.textures);
-			made.swap(ctx.pending.made);
-		}
-		for (auto *texture : pending)
-		{
-			texture->apply_pending();
-		}
-		// the copies of the textures made are spread over the frames when many come at once: those the frame has no budget left for
-		// wait for the next one, before the ones made meanwhile
-		ctx.pending.upload_budget = vk14::pending_textures::upload_budget_frame;
-		std::vector<vk14::vulkan14_texture *> waiting;
-		for (auto *texture : made)
-		{
-			texture->publish();
-			if (texture->made_waiting())
-			{
-				waiting.push_back(texture);
-			}
-		}
-		if (false == waiting.empty())
-		{
-			std::scoped_lock const lock{ctx.pending.mutex};
-			ctx.pending.made.insert(ctx.pending.made.begin(), waiting.begin(), waiting.end());
-		}
-	}
+	take_ready_textures();
 
 	// the frame generation of dlss: the images of the main window for the frames it makes, where the scene is drawn with dlss. the
 	// frames it can make are known once the windows are acquired; till then the frame is made for all of them
@@ -971,38 +1399,9 @@ bool vulkan14_renderer::Render()
 	                      (m_viewports.front().window == 0) && (m_viewports.front().output_width > 0) && (ctx.scene.generation.unusable == VK_FORMAT_UNDEFINED)};
 	m_generatedframe = (generating ? std::min(m_generated, ctx.windows.front()->generated_room()) : 0);
 	m_generationinputs = false;
-	auto const acquire_windows = [&]() {
-		ctx.acquired.clear();
-		for (auto const &window : ctx.windows)
-		{
-			switch (window->acquire(slot, ((window == ctx.windows.front()) && generating) ? m_generated : 0))
-			{
-			case vk14::swapchain::acquire_result::ready:
-				ctx.acquired.push_back(window.get());
-				break;
-			case vk14::swapchain::acquire_result::skipped:
-				break;
-			default:
-				if (window != ctx.windows.front())
-				{
-					// a window of an extra viewport which can't be shown doesn't stop the others
-					break;
-				}
-				ctx.acquired.clear();
-				report_device_lost("acquiring an image");
-				return false;
-			}
-		}
-		m_generatedframe = 0;
-		if (generating && (false == ctx.acquired.empty()) && (ctx.acquired.front() == ctx.windows.front().get()) && (ctx.windows.front()->generated_count() > 0) && prepare_generation(0))
-		{
-			m_generatedframe = ctx.windows.front()->generated_count();
-		}
-		return true;
-	};
 	// with the frame generation the render thread may still be presenting the frame before, spaced over the time of a frame: the
 	// windows are acquired once the scene is recorded, after it's done
-	if ((false == latepresent) && (false == acquire_windows()))
+	if ((false == latepresent) && (false == acquire_windows(slot, generating)))
 	{
 		return false;
 	}
@@ -1018,67 +1417,7 @@ bool vulkan14_renderer::Render()
 #endif
 	m_asyncframe = ctx.async_compute && scene.images_ready && scene.weather.noise_made && simulation::is_ready && (false == Global.gfx_skiprendering);
 
-	// the stand-ins put in place the first time: the empty maps cleared
-	if (false == scene.images_ready)
-	{
-		scene.images_ready = true;
-		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
-		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get(),  scene.snowCellsEmpty.get()};
-		std::vector<vk14::image_use> clears;
-		for (auto *image : standins)
-		{
-			clears.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT));
-		}
-		ctx.passes.begin_pass("frame setup", clears);
-		// the empty shadow maps hold the farthest depth, the empty images black, the empty cells of the snow a cell of nothing
-		// (no surface of the snow, no ceiling: snow.glsl)
-		VkClearDepthStencilValue const farthest{0.f, 0};
-		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-		VkClearColorValue const nocell{{-1.0e4f, 0.f, 1.0e4f, 0.f}};
-		std::vector<vk14::image_use> uses;
-		for (auto *image : standins)
-		{
-			VkImageSubresourceRange const subresourceRange{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
-			if (image->aspect() == VK_IMAGE_ASPECT_DEPTH_BIT)
-			{
-				m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &subresourceRange);
-			}
-			else
-			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (image == scene.snowCellsEmpty.get()) ? &nocell : &black, 1, &subresourceRange);
-			}
-			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
-		}
-		// the maps which aren't drawn yet are read before they are (the pass sets hold them)
-		if (scene.shadow_map)
-		{
-			uses.push_back(vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
-		}
-		if (scene.env_map)
-		{
-			uses.push_back(vk14::use_of(*scene.env_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
-		}
-		vk14::barriers(m_commands, uses);
-		// no light is assigned to any cluster until the culling pass runs
-		m_commands->fill_buffer(scene.clusters.ranges.handle(), 0, VK_WHOLE_SIZE, 0);
-		// nor does the cab light itself until its probe is drawn
-		m_commands->fill_buffer(scene.cabprobe_bounce.handle(), 0, VK_WHOLE_SIZE, 0);
-		VkMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.memoryBarrierCount = 1;
-		dependency.pMemoryBarriers = &barrier;
-		m_commands->pipeline_barrier2(&dependency);
-		// the light of the sky and the exposure from their first state
-		clear_sky_images();
-		ctx.passes.end_pass();
-	}
+	clear_standins();
 	// the set of the ray tracing of the frame has a structure to read from its first frame on
 	if (scene.raytracing)
 	{
@@ -1094,75 +1433,11 @@ bool vulkan14_renderer::Render()
 	// fetch simulation data
 	if (simulation::is_ready)
 	{
-		static_cast<basic_light &>(m_sunlight) = Global.DayLight;
-		// quantize sun angle to reduce shadow crawl
-		auto const quantizationstep{0.004f};
-		m_sunlight.direction = glm::normalize(quantizationstep * glm::roundEven(m_sunlight.direction * (1.f / quantizationstep)));
-		m_fogcolor = Global.FogColor;
-		// the light of the sky for the render: colours of the sun, ambient light and fog from the atmosphere where it is used, the
-		// directional part of the ambient light. the volumetric clouds of the previous frame tell the sky whether to look overcast
-		// and dim the sun itself
-		m_skylight.set_clouds(m_weatherstate.clouds_drawn(), m_weatherstate.cloud_shadows());
-		if (m_asyncframe)
-		{
-			m_commands = &frame.compute_stream;
-			ctx.passes.begin_async(m_commands);
-		}
-		update_sky();
-		// fog, clouds and stars of the weather, in the light of the sky worked out above
-		if (false == Global.gfx_skiprendering)
-		{
-			// the haze of the snow the vehicles throw up around the camera, for the fog volume of the frame (the fog along the ray
-			// alone, gfx.fog 0, has no volume to take it). laid out before the weather block goes up, as the block says where its
-			// map lies: the fog volume reads this frame's map from this frame's place. the copy to the map is recorded below
-			// only what the main view can show of it: within the sight the fog leaves, over the ground the view takes in, and not
-			// inside the vehicle the camera is in. the vehicles stir the haze by the same sight
-			auto const wakelevel{Global.gfx_fog == 1 ? SnowWakeLevel() : 0};
-			auto const wakeview{gfx::SnowWakeViewOf(wakelevel, m_weatherstate.fog_range(), vrBackend != nullptr)};
-			simulation::Particles.snow_sight(wakeview.sight.range);
-			scene.snowwake.Update(simulation::Particles.snow_haze(), Global.pCamera.Pos, wakelevel, wakeview.sight);
-			m_weatherstate.snow_wake(scene.snowwake.Origin(Global.pCamera.Pos), scene.snowwake.Params(), wakeview.clearBox);
-			update_weather();
-		}
-		if (m_asyncframe)
-		{
-			ctx.passes.end_async();
-			m_commands = ctx.commands;
-		}
-		// the sky and the weather above take the sun in the local axes of the body at the camera
-		m_sunlight.direction = sunlight_in_world(m_sunlight.direction, Global.pCamera.Pos);
-		// lamps of models and vehicles around the camera and the cab lamp, for the views of the frame to take into their light buffers
-		if ((false == Global.gfx_skiprendering) && (simulation::Region != nullptr))
-		{
-			m_locallights.gather(Global.pCamera.Pos, *simulation::Region, m_geometry, m_framestamp);
-		}
-		// the occlusion of the sky by the scenery around the camera: the tiles which came in, what the background worked out
-		if (false == Global.gfx_skiprendering)
-		{
-			scene.skyocclusion.update(simulation::Region, Global.pCamera.Pos, -m_sunlight.direction);
-		}
+		take_simulation(slot);
 	}
 	else
 	{
-		// a scenery is being loaded: the cells, instances and models the lights were taken from may be gone
-		m_locallights.reset();
-		// what the insects knew of the materials, the models and the shapes, and the atlas looked up again
-		insectPlaces.Reset();
-		butterflyAtlasTried = false;
-		scene.skyocclusion.clear();
-		scene.snowwake.Clear();
-		m_weatherstate.snow_wake(glm::vec4{0.f}, glm::vec4{0.f}, glm::mat4{0.f});
-		scene.lamps.reset_lamps();
-		scene.lamps.reset_headlights();
-		// and so may the tracks the sleeper records were made for, and the models drawn on their own
-		Clear_Indirect_Records();
-		scene.glare_visible.clear();
-		scene.glare_unasked.clear();
-		// and the geometry the structures of the ray tracing were built from
-		if (scene.raytracing)
-		{
-			scene.raytracing->clear(ctx.uploads.current_value());
-		}
+		forget_scenery();
 	}
 	if (EditorModeFlag || (m_nodestateversion != scene::node_state_version))
 	{
@@ -1204,16 +1479,7 @@ bool vulkan14_renderer::Render()
 	if (drawscene)
 	{
 		render_scene();
-		// nothing is picked in a main window which is minimized: its scene wasn't drawn. the controls are, along the pointer of a headset
-		auto const picking{(false == ctx.windows.empty()) && (false == ctx.windows.front()->minimized())};
-		if ((picking || headsetRuns()) && m_pickcontrolswanted && simulation::Train)
-		{
-			render_picking(rendermode::pickcontrols);
-		}
-		if (picking && m_picknodewanted)
-		{
-			render_picking(rendermode::pickscenery);
-		}
+		pick_scene();
 	}
 	m_pickcontrolswanted = false;
 	m_picknodewanted = false;
@@ -1232,7 +1498,7 @@ bool vulkan14_renderer::Render()
 			report_device_lost(failure);
 			return false;
 		}
-		if (false == acquire_windows())
+		if (false == acquire_windows(slot, generating))
 		{
 			return false;
 		}
@@ -1241,175 +1507,18 @@ bool vulkan14_renderer::Render()
 	// the windows: the image of their viewport, the user interface over the main one. what's left of the frame waits for the compute
 	// queue, where the scene wasn't drawn
 	split_frame();
-	bool uidrawn{false};
-	for (auto *window : ctx.acquired)
-	{
-		std::size_t viewport{m_viewports.size()};
-		for (std::size_t i = 0; i < m_viewports.size(); ++i)
-		{
-			// the right eye of a vr headset has no window
-			if ((m_viewports[i].window < ctx.windows.size()) && (ctx.windows[m_viewports[i].window].get() == window))
-			{
-				viewport = i;
-				break;
-			}
-		}
-		auto const ismain{window == ctx.windows.front().get()};
-		if (ismain && (window->generated_count() > 0) && (viewport < m_viewports.size()))
-		{
-			// with the frames generated by dlss (or the frame drawn again in their images, where they can't be made)
-			render_generation(viewport);
-			uidrawn = true;
-			continue;
-		}
-		ctx.passes.begin_pass(ismain ? "ui" : "other viewports", {window->use(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
-		VkClearValue clear{};
-		clear.color = {{0.f, 0.f, 0.f, 1.f}};
-		auto attachment{attachment_info(window->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
-		VkRenderingInfo rendering{};
-		rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-		rendering.renderArea = {{0, 0}, window->extent()};
-		rendering.layerCount = 1;
-		rendering.colorAttachmentCount = 1;
-		rendering.pColorAttachments = &attachment;
-		m_commands->begin_rendering(&rendering);
-		if (drawscene && (viewport < scene.targets.size()) && scene.targets[viewport].output)
-		{
-			present_viewport(viewport);
-		}
-		if (auto const textureWindow{std::ranges::find(textureWindows, window, &TextureWindow::swapchain)}; textureWindow != textureWindows.end())
-		{
-			presentTextureWindow(*textureWindow);
-		}
-		if (ismain)
-		{
-			ctx.imgui.record(m_commands, window->extent(), window->format(), window->srgb());
-			uidrawn = true;
-		}
-		m_commands->end_rendering();
-		ctx.passes.end_pass();
-#ifdef __APPLE__
-		if (ismain && drawscene && (viewport < m_viewports.size()))
-		{
-			// a frame without a generated one (no image for it) still keeps its output for the frame interpolation of the next one
-			keepMetalfxOutput(viewport);
-		}
-#endif
-		// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
-		// doesn't allow it) the output of the main viewport below stands in
-		if (ismain && scene.screenshot_wanted && scene.screenshotInterface && window->Readable() && (false == scene.screenshot_pending))
-		{
-			scene.screenshot_wanted = false;
-			vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
-			scene.screenshotOfWindow = true;
-			scene.screenshotBgra = (window->format() == VK_FORMAT_B8G8R8A8_UNORM) || (window->format() == VK_FORMAT_B8G8R8A8_SRGB);
-			copyScreenshot(m_commands, ctx.memory, scene, window->image(), window->extent(), value);
-		}
-		vk14::barriers(m_commands, {window->use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)});
-	}
-	if (false == uidrawn)
-	{
-		// the main window is minimized: the frame of imgui has nowhere to go
-		ctx.imgui.skip();
-	}
-	// the screenshot asked for: the output of the main viewport, read back once the gpu is done with the frame
-	if (scene.screenshot_wanted && drawscene && (false == scene.targets.empty()) && scene.targets.front().output && (false == scene.screenshot_pending))
-	{
-		scene.screenshot_wanted = false;
-		auto &output{*scene.targets.front().output};
-		vk14::barriers(m_commands, {vk14::use_of(output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
-		scene.screenshotOfWindow = false;
-		scene.screenshotBgra = false;
-		copyScreenshot(m_commands, ctx.memory, scene, output.handle(), {output.desc().extent.width, output.desc().extent.height}, value);
-	}
+	draw_windows(drawscene, value);
 	if (drawscene)
 	{
+		copy_viewport_screenshot(value);
 		copyVrImages();
 	}
 	// nothing is left to the walkers when the frame is handed over
 	join_walks();
 	ctx.passes.end_frame();
-	vulkan14_renderer::context::render_job job;
-	job.target = &frame;
-	job.uploaded = ctx.uploads.end_frame();
-	job.value = value;
-	job.async = m_asyncframe;
-#ifdef __APPLE__
-	job.metal = std::exchange(metalfxFrame, false);
-	job.metalfx = metalfxInputs;
-	job.interpolate = std::exchange(metalfxInterpolationFrame, false);
-	job.interpolation = metalfxInterpolation;
-#endif
-	// the stream of the frame is the render thread's now: nothing records into it any more
-	ctx.commands = nullptr;
-	m_commands = nullptr;
-	m_draw->commands = nullptr;
-	scene.lamps.end_frame();
-	if (scene.terrain)
+	if (false == submit_frame(slot, value))
 	{
-		scene.terrain->end_frame();
-	}
-	ctx.ring.flush();
-	scene.draws.ring.flush();
-	scene.instances.ring.flush();
-
-	for (auto const *window : ctx.acquired)
-	{
-		VkSemaphoreSubmitInfo wait{};
-		wait.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-		wait.semaphore = window->acquire_semaphore(slot);
-		wait.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-		job.waits.push_back(wait);
-
-		VkSemaphoreSubmitInfo signal{};
-		signal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-		signal.semaphore = window->present_semaphore();
-		signal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		job.signals.push_back(signal);
-		// the images of the frames generated, shown before it
-		for (std::uint32_t i = 0; i < window->generated_count(); ++i)
-		{
-			wait.semaphore = window->generated_acquire_semaphore(slot, i);
-			job.waits.push_back(wait);
-			signal.semaphore = window->generated_present_semaphore(i);
-			job.signals.push_back(signal);
-		}
-	}
-	job.present_id = ctx.framecount + 1;
-	VkSemaphoreSubmitInfo timelinesignal{};
-	timelinesignal.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-	timelinesignal.semaphore = ctx.timeline;
-	timelinesignal.value = value;
-	timelinesignal.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-	job.signals.push_back(timelinesignal);
-
-	if (ctx.render_threaded())
-	{
-		// the render thread records, submits and presents the frame while the simulation goes on; the value of the frame is
-		// known now, the gpu reaches it once the thread submitted it
-		job.windows.swap(ctx.acquired);
-		ctx.timelinevalue = value;
-		frame.done = value;
-		ctx.hand_over(std::move(job));
-	}
-	else
-	{
-		if (char const *failure{nullptr}; false == ctx.execute(job, failure))
-		{
-			report_device_lost(failure);
-			return false;
-		}
-		if (job.skipped)
-		{
-			// the frame was left out: its images aren't presented (SwapBuffers())
-			for (auto *window : ctx.acquired)
-			{
-				window->drop_images();
-			}
-			ctx.acquired.clear();
-		}
-		ctx.timelinevalue = value;
-		frame.done = value;
+		return false;
 	}
 
 	m_laststats = m_colorpass.draw_stats;
@@ -1895,50 +2004,23 @@ void vulkan14_renderer::split_frame()
 	}
 }
 
-void vulkan14_renderer::render_viewport(std::size_t const Index)
+// the projection of the frame moved by a part of a pixel, for the temporal anti-aliasing or dlss
+void vulkan14_renderer::begin_temporal(viewport_config const &vp, bool const dlss)
 {
-	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
-	auto &vp{m_viewports[Index]};
-	auto const &targets{scene.targets[Index]};
-	auto const commands{m_commands};
-	m_current_viewport = &vp;
-	if (false == vp.main)
-	{
-		// the views other than the main one have no sun shadows to draw before what reads the sky and the weather
-		split_frame();
-	}
+	// the frame generation takes the camera without the offset of the frame
+	m_generationcamera.projection = m_renderpass.pass_camera.projection();
+	m_generationcamera.view = glm::mat3{glm::dmat3{m_renderpass.pass_camera.modelview()}};
+	m_generationcamera.position = glm::vec3{m_renderpass.pass_camera.position()};
+	m_taa.set_phases(dlss ? upscalerJitterPhases() : 8);
+	auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
+	m_renderpass.pass_camera.projection() = m_taa.begin_frame(
+	    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
+	m_cabfuture = m_taa.cab_future();
+}
 
-	setup_pass(vp, m_renderpass, rendermode::color);
-	// the temporal anti-aliasing or dlss: the projection of the frame moved by a part of a pixel, the velocities pointed to the last
-	// frame. dlss goes through more offsets the smaller the scene is drawn
-	auto const dlss{vp.main && targets.dlss && targets.dlss_output && upscalerActive()};
-	auto const taa{(vp.main && targets.taa && Global.gfx_taa()) || dlss};
-	m_motionhistory = taa;
-	m_cabfuture = glm::mat4{1.f};
-	if (taa)
-	{
-		// the frame generation takes the camera without the offset of the frame
-		m_generationcamera.projection = m_renderpass.pass_camera.projection();
-		m_generationcamera.view = glm::mat3{glm::dmat3{m_renderpass.pass_camera.modelview()}};
-		m_generationcamera.position = glm::vec3{m_renderpass.pass_camera.position()};
-		m_taa.set_phases(dlss ? upscalerJitterPhases() : 8);
-		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
-		m_renderpass.pass_camera.projection() = m_taa.begin_frame(
-		    m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height});
-		m_cabfuture = m_taa.cab_future();
-	}
-	// the screen space reflections: where the points the rays hit were in the image of the history. the ray traced ones fill in what
-	// they don't find, or go on their own without them
-	m_ssrframe = (ssr_wanted(vp) || raytracing_wanted(vp)) && targets.ssr_history;
-	if (m_ssrframe)
-	{
-		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
-		m_ssr.begin_frame(m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height},
-		                  static_cast<int>(targets.ssr_history->desc().mips));
-	}
-	m_colorpass = m_renderpass;
-
+// the time and the wind the trees and the plants of the scenery sway with, now and in the last frame
+void vulkan14_renderer::set_scene_wind(viewport_config const &vp, bool const taa)
+{
 	scene_ubs.time = static_cast<float>(Timer::GetTime());
 	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
 	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
@@ -1956,89 +2038,87 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		m_treewindlast = scene_ubs.tree_wind;
 		windGustLast = scene_ubs.wind_gust;
 	}
-	{
-		auto percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
-		scene_ubs.rain_params.x = percipitation_intensity;
-		scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
-		scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
-		scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
-		{
-			// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
-			// vehicle (V is along the front of the vehicle)
-			glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
-			if (TDynamicObject const *owner = Global.pCamera.m_owner)
-				air -= owner->VectorFront() * owner->Speed();
-			scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
-		}
-		// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
-		// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
-		// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle. the views from outside
-		// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
-		// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
-		TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
-		if ((owner == nullptr) || (owner->ActiveCab() == 0))
-			owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
-		if (owner != m_wipervehicle)
-		{
-			m_wipervehicle = owner;
-			m_glassinsects.Forget(scene_ubs);
-		}
-		// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
-		// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
-		// gets them anew from none, and what the blades left of them before is forgotten
-		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
-		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
-		m_glasssteptime = scene_ubs.time;
-		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-		m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
-		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
-		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
-		// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
-		{
-			constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
-			constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
-			auto const dt{glassstep};
-			auto const speed{(owner != nullptr) ? std::min(std::abs(owner->Speed()) * 3.6 / 100.0, 1.0) : 0.0};
-			auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
-			m_wiperrain += dt * meet;
-			if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
-				m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
-			else
-				m_glasswet = 0.0;
-			// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
-			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
-		}
-		// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
-		// driver (worked out again when the driver moves in the cab)
-		if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
-		{
-			// the water of the glasses bakes the masks the materials read now
-			scene.water.masks_changed();
-		}
-		if (owner != nullptr)
-		{
-			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-			// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
-			auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
-			m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
-		}
-		else
-		{
-			scene_ubs.wiper_pos = glm::vec4{0.};
-		}
-	}
-	// the stages after D: no contact shadows, no cascades fitted to the depth, no shadow maps of headlights
-	scene_ubs.contact_shadow_params = glm::vec4{0.f};
-	scene_ubs.contact_shadow_lamps = glm::vec4{0.f};
-	scene_ubs.shadow_fit = glm::vec4{0.f};
-	// the reflections: the ground below the horizon of the environment map, and the screen space ones set up for the colour pass of
-	// the main view only. and how the water of the scenery is drawn (gfx.water.realistic, water_surface.glsl)
-	scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, (m_rtfoliage ? 0.f : 1.f), Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
-	// what the tonemapping makes of the image, which the script screens drawn as displays undo
-	scene_ubs.screen_display = gfx::exposure_settings::screen_display();
-	scene_ubs.screen_white_balance = screen_white_balance();
-	gfx::screen_reflections::clear(scene_ubs);
+}
 
+// the rain, the snow and the insects on the glasses of the vehicle, and what its wipers left of them
+void vulkan14_renderer::set_glass_weather()
+{
+	auto &scene{m_context->scene};
+	auto percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
+	scene_ubs.rain_params.x = percipitation_intensity;
+	scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
+	scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
+	scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
+	{
+		// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
+		// vehicle (V is along the front of the vehicle)
+		glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
+		if (TDynamicObject const *owner = Global.pCamera.m_owner)
+			air -= owner->VectorFront() * owner->Speed();
+		scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
+	}
+	// the wipers of the vehicle the camera is in, or of the train driven when the camera is outside it: the moments the blades
+	// were at the ends of their sweep (the drops on the glass come back from then) are kept while the camera is away, so the glass
+	// looks as the blades left it when it's back in the cab. they're forgotten only for another vehicle. the views from outside
+	// (freefly, the views of the consist) put the camera at any vehicle of the train, one with an active cab of its own too: they
+	// follow the train driven, so going round them doesn't wipe the insects and the memory of the blades
+	TDynamicObject const *owner = FreeFlyModeFlag ? nullptr : Global.pCamera.m_owner;
+	if ((owner == nullptr) || (owner->ActiveCab() == 0))
+		owner = (simulation::Train != nullptr) ? simulation::Train->Dynamic() : nullptr;
+	if (owner != m_wipervehicle)
+	{
+		m_wipervehicle = owner;
+		m_glassinsects.Forget(scene_ubs);
+	}
+	// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
+	// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
+	// gets them anew from none, and what the blades left of them before is forgotten
+	// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
+	auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
+	m_glasssteptime = scene_ubs.time;
+	auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
+	m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
+	// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
+	// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
+	// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
+	{
+		constexpr double fill_rate{0.3};      // per second of the heaviest rain: 95% full in 10 s (20 s at cloud cover 1.5)
+		constexpr double fill_speed{1.5};     // at 100 km/h and more the glass meets x (1 + fill_speed) as much rain
+		auto const dt{glassstep};
+		auto const speed{(owner != nullptr) ? std::min(std::abs(owner->Speed()) * 3.6 / 100.0, 1.0) : 0.0};
+		auto const meet{static_cast<double>(percipitation_intensity) * (1.0 + fill_speed * speed)};
+		m_wiperrain += dt * meet;
+		if ((percipitation_intensity > 0.f) && (Global.Weather == "rain:"))
+			m_glasswet += (1.0 - m_glasswet) * (1.0 - std::exp(-fill_rate * dt * meet));
+		else
+			m_glasswet = 0.0;
+		// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
+		scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
+	}
+	// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
+	// driver (worked out again when the driver moves in the cab)
+	if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
+	{
+		// the water of the glasses bakes the masks the materials read now
+		scene.water.masks_changed();
+	}
+	if (owner != nullptr)
+	{
+		// the blades for the glasses: the rain where they went, their places, the moments they left their ends
+		// the blades seen from the cab the crew is in, or the activated one when nobody is in the vehicle (as the insects take it)
+		auto const maskcab{gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab())};
+		m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, maskcab, owner->WiperMaskChannels(maskcab != 0 ? maskcab : 1), static_cast<float>(m_wiperrain));
+	}
+	else
+	{
+		scene_ubs.wiper_pos = glm::vec4{0.};
+	}
+}
+
+// the maps the colour pass of the view reads: the shadows of the sun and of the lamps, the reflections and the probe of the cab
+void vulkan14_renderer::render_view_maps(viewport_config &vp)
+{
+	auto &scene{m_context->scene};
 	if (vp.main)
 	{
 		// the shadow maps of the lamps made since the last frame, before the passes read them
@@ -2082,6 +2162,223 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// the probe of the cab, which reads the map of the cab lamp
 		render_cab_probe();
 	}
+}
+
+// where the world is in the last frame, or by the movement of the camera, for the velocities of what is drawn
+glm::mat4 vulkan14_renderer::world_future(bool const taa, glm::vec3 const &freecameramovement) const
+{
+	if (taa)
+	{
+		return m_taa.world_future();
+	}
+	if (auto const *vehicle{Global.pCamera.m_owner}; vehicle != nullptr)
+	{
+		glm::mat4 const mv{OpenGLMatrices.data(GL_MODELVIEW)};
+		return glm::translate(mv, -glm::vec3(vehicle->get_future_movement())) * glm::inverse(mv);
+	}
+	if (freecameramovement != glm::vec3{0.f})
+	{
+		// with the temporal anti-aliasing the velocities to the last frame hold the movement of the camera already
+		glm::mat4 const mv{OpenGLMatrices.data(GL_MODELVIEW)};
+		return glm::translate(mv, -freecameramovement) * glm::inverse(mv);
+	}
+	return {};
+}
+
+// the clouds of the view and the fog volume, which take the lights of the clusters and the shadow map of the pass
+void vulkan14_renderer::render_view_weather(viewport_config const &vp, bool const clustered)
+{
+	auto &scene{m_context->scene};
+	auto const fogtarget{glm::ivec2{vp.width, vp.height}};
+	// the occlusion of the sky by the scenery, seen from the camera of the view
+	scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
+	// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
+	catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
+	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
+	setup_shadow_matrices();
+	upload_scene_block();
+	if (clustered)
+	{
+		m_draw->cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);
+	}
+	if (screenEffectsView(vp))
+	{
+		render_weather_view(OpenGLMatrices.data(GL_PROJECTION), glm::mat4{m_colorpass.pass_camera.modelview()}, m_colorpass.pass_camera.position(), fogtarget, (m_cablamplit && clustered) ? m_cablamps : 0);
+	}
+	m_weatherstate.setup_pass(screenEffectsView(vp), fogtarget);
+	upload_weather_block();
+}
+
+// the depth of the opaque scene before its colour, and what is made of it. true: the colour pass keeps it
+bool vulkan14_renderer::prepare_scene_depth(std::size_t const Index, glm::mat4 const &future, bool const taa, bool const raytracing)
+{
+	auto &vp{m_viewports[Index]};
+	// the depth of the whole opaque scene before its colour, which the contact shadows need
+	m_indirectcolourpending = false;
+	sceneRecorded = false;
+	m_aolighting = false;
+	auto const contactshadows{contact_shadows_wanted(vp)};
+	auto const reflections{m_ssrframe && (false == Global.bWireFrame)};
+	// and the ambient occlusion in the light of the surfaces
+	auto const aolighting{ao_lighting_wanted(vp)};
+	auto const scenedepth{(Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame)};
+	if (scenedepth)
+	{
+		render_scene_depth(Index, future);
+		if (contactshadows)
+		{
+			setup_contact_shadows(Index);
+		}
+		if (reflections)
+		{
+			setup_screen_reflections(Index, taa, raytracing);
+		}
+		if (m_aolighting)
+		{
+			setup_ao_lighting();
+		}
+	}
+	return scenedepth && m_keepprepassdepth && (false == m_prepassincomplete);
+}
+
+// the opaque parts of the cab, drawn before the scenery
+void vulkan14_renderer::render_early_cab()
+{
+	model_ubs.future = m_cabfuture;
+	auto const *vehicle{simulation::Train->Dynamic()};
+	// the lamp lighting the shadows of the sun, unless it is a light of its own
+	if ((vehicle->InteriorLightLevel > 0.f) && (false == m_cablamplit))
+	{
+		setup_shadow_color(glm::min(colors::white, m_shadowcolor + glm::vec4(vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f)));
+	}
+	Render_cab(vehicle, vehicle->InteriorLightLevel, false);
+}
+
+// the cab over the scenery and the weather
+void vulkan14_renderer::render_cab_last(bool const taa)
+{
+	model_ubs.future = m_cabfuture;
+	auto *vehicle{simulation::Train->Dynamic()};
+	if ((vehicle->InteriorLightLevel > 0.f) && (false == m_cablamplit))
+	{
+		setup_shadow_color(glm::min(colors::white, m_shadowcolor + glm::vec4(vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f)));
+	}
+	if (Global.Overcast > 1.0f)
+	{
+		// with active precipitation draw the opaque cab parts here to mask rain/snow placed 'inside' the cab
+		walk_blending(false);
+		Render_cab(vehicle, vehicle->InteriorLightLevel, false);
+		Render_interior(false);
+		walk_blending(true);
+		Render_interior(true);
+	}
+	Render_cab(vehicle, vehicle->InteriorLightLevel, true);
+	setup_shadow_color(m_shadowcolor);
+	if (Global.Overcast > 1.0f)
+	{
+		// with the cab in place we can (finally) safely draw translucent part of the occupied vehicle
+		if (taa)
+		{
+			// the vehicle adds its own motion to the view of the world (the cab future has it already)
+			model_ubs.future = m_taa.world_future();
+		}
+		Render_Alpha(vehicle);
+	}
+}
+
+// what stands and flies over the ground drawn, and the controllers of the headset
+void vulkan14_renderer::render_ground_cover(viewport_config const &vp, glm::mat4 const &future)
+{
+	auto &ctx{*m_context};
+	// the grass of the terrain, opaque, over the ground drawn
+	if (sceneView(vp) && (false == Global.bWireFrame))
+	{
+		ctx.passes.begin_pass("grass");
+		render_grass(future);
+		ctx.passes.begin_pass("snow");
+		renderSnow(future);
+		renderInsectPlaces(future);
+	}
+	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
+	renderMoths(future);
+	// the controllers of the vr headset
+	if (vrBackend)
+	{
+		Render_vr_models(vrBackend->get_render_models());
+	}
+
+}
+
+// the depth the shading read is of the view drawn only
+void vulkan14_renderer::forget_view_depth()
+{
+	if (m_contactshadows || m_ssractive || m_aolighting || m_cabprobelit)
+	{
+		// the depth they read is of this view only, and so is the probe of the cab
+		m_contactshadows = false;
+		m_ssractive = false;
+		m_cabprobelit = false;
+		scene_ubs.contact_shadow_params = glm::vec4{0.f};
+		scene_ubs.contact_shadow_lamps = glm::vec4{0.f};
+		scene_ubs.ao_params = glm::vec4{0.f};
+		gfx::screen_reflections::clear(scene_ubs);
+		gfx::cab_probe::clear_scene(scene_ubs);
+	}
+}
+
+void vulkan14_renderer::render_viewport(std::size_t const Index)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &vp{m_viewports[Index]};
+	auto const &targets{scene.targets[Index]};
+	auto const commands{m_commands};
+	m_current_viewport = &vp;
+	if (false == vp.main)
+	{
+		// the views other than the main one have no sun shadows to draw before what reads the sky and the weather
+		split_frame();
+	}
+
+	setup_pass(vp, m_renderpass, rendermode::color);
+	// the temporal anti-aliasing or dlss: the projection of the frame moved by a part of a pixel, the velocities pointed to the last
+	// frame. dlss goes through more offsets the smaller the scene is drawn
+	auto const dlss{vp.main && targets.dlss && targets.dlss_output && upscalerActive()};
+	auto const taa{(vp.main && targets.taa && Global.gfx_taa()) || dlss};
+	m_motionhistory = taa;
+	m_cabfuture = glm::mat4{1.f};
+	if (taa)
+	{
+		begin_temporal(vp, dlss);
+	}
+	// the screen space reflections: where the points the rays hit were in the image of the history. the ray traced ones fill in what
+	// they don't find, or go on their own without them
+	m_ssrframe = (ssr_wanted(vp) || raytracing_wanted(vp)) && targets.ssr_history;
+	if (m_ssrframe)
+	{
+		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
+		m_ssr.begin_frame(m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height},
+		                  static_cast<int>(targets.ssr_history->desc().mips));
+	}
+	m_colorpass = m_renderpass;
+
+	set_scene_wind(vp, taa);
+	set_glass_weather();
+	// the stages after D: no contact shadows, no cascades fitted to the depth, no shadow maps of headlights
+	scene_ubs.contact_shadow_params = glm::vec4{0.f};
+	scene_ubs.contact_shadow_lamps = glm::vec4{0.f};
+	scene_ubs.shadow_fit = glm::vec4{0.f};
+	// the reflections: the ground below the horizon of the environment map, and the screen space ones set up for the colour pass of
+	// the main view only. and how the water of the scenery is drawn (gfx.water.realistic, water_surface.glsl)
+	scene_ubs.env_params = glm::vec4{Global.gfx_ambient_groundalbedo, (m_rtfoliage ? 0.f : 1.f), Global.gfx_interior_bounce, (Global.gfx_water_realistic ? 1.f : 0.f)};
+	// what the tonemapping makes of the image, which the script screens drawn as displays undo
+	scene_ubs.screen_display = gfx::exposure_settings::screen_display();
+	scene_ubs.screen_white_balance = screen_white_balance();
+	gfx::screen_reflections::clear(scene_ubs);
+
+	render_view_maps(vp);
 	// the scenery around the camera the reflections are traced through, before the passes which trace them. whether they are is
 	// told once: the structures may be built by a walker from here on
 	auto const raytracing{raytracing_wanted(vp)};
@@ -2104,23 +2401,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	setup_matrices();
 	m_renderpass.draw_stats = {};
 	model_ubs.future = glm::mat4();
-	glm::mat4 future;
-	if (taa)
-	{
-		future = m_taa.world_future();
-	}
-	else if (Global.pCamera.m_owner != nullptr)
-	{
-		auto const *vehicle = Global.pCamera.m_owner;
-		glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
-		future = glm::translate(mv, -glm::vec3(vehicle->get_future_movement())) * glm::inverse(mv);
-	}
-	else if (freecameramovement != glm::vec3{0.f})
-	{
-		// with the temporal anti-aliasing the velocities to the last frame hold the movement of the camera already
-		glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
-		future = glm::translate(mv, -freecameramovement) * glm::inverse(mv);
-	}
+	auto const future{world_future(taa, freecameramovement)};
 
 	// the light clusters of the viewport (the buffers of the grid are taken by each viewport in turn), and the lights of the pass
 	auto const clusters{Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap};
@@ -2139,29 +2420,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	ctx.passes.end_pass();
 
-	// the clouds of the view and the fog volume, which take the lights of the clusters and the shadow map of the pass
-	{
-		auto const fogtarget{glm::ivec2{vp.width, vp.height}};
-		// the occlusion of the sky by the scenery, seen from the camera of the view
-		scene.skyocclusion.setup_scene(scene_ubs, m_colorpass.pass_camera.position());
-		// the dust on the poles and the fittings of the catenary, its noise placed by the camera of the view
-		catenary_dust::setup_scene(scene_ubs, m_colorpass.pass_camera.position());
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
-		gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
-		setup_shadow_matrices();
-		upload_scene_block();
-		if (clustered)
-		{
-			m_draw->cluster_offset = static_cast<std::uint32_t>(scene.clusters.params_offset);
-		}
-		if (screenEffectsView(vp))
-		{
-			render_weather_view(OpenGLMatrices.data(GL_PROJECTION), glm::mat4{m_colorpass.pass_camera.modelview()}, m_colorpass.pass_camera.position(), fogtarget, (m_cablamplit && clustered) ? m_cablamps : 0);
-		}
-		m_weatherstate.setup_pass(screenEffectsView(vp), fogtarget);
-		upload_weather_block();
-	}
+	render_view_weather(vp, clustered);
 
 	// the ambient occlusion the shading may read (SCENE_AO_TEX) is in the layout it's read in from the first frame on
 	if (targets.ssao_blur && (targets.ssao_blur->state.layout == VK_IMAGE_LAYOUT_UNDEFINED))
@@ -2212,35 +2471,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 	}
 
-	// the depth of the whole opaque scene before its colour, which the contact shadows need
-	m_indirectcolourpending = false;
-	sceneRecorded = false;
-	m_aolighting = false;
-	auto const contactshadows{contact_shadows_wanted(vp)};
-	auto const reflections{m_ssrframe && (false == Global.bWireFrame)};
-	// and the ambient occlusion in the light of the surfaces
-	auto const aolighting{ao_lighting_wanted(vp)};
-	auto const scenedepth{(Global.gfx_depthprepass_scene || contactshadows || reflections || aolighting) && vp.main && (false == Global.bWireFrame)};
-	if (scenedepth)
-	{
-		render_scene_depth(Index, future);
-		if (contactshadows)
-		{
-			setup_contact_shadows(Index);
-		}
-		if (reflections)
-		{
-			setup_screen_reflections(Index, taa, raytracing);
-		}
-		if (m_aolighting)
-		{
-			setup_ao_lighting();
-		}
-	}
+	auto const keepPrepassDepth{prepare_scene_depth(Index, future, taa, raytracing)};
 
 	// opaque parts... what the prepass drew with the alpha test keeps its depth (draw_state::keepdepth)
 	ctx.passes.begin_pass("colour, opaque");
-	auto const keepPrepassDepth{scenedepth && m_keepprepassdepth && (false == m_prepassincomplete)};
 	walk_blending(false);
 	// without rain/snow we can render the cab early to limit the overdraw. the cab writes all of its depth, as in the rain and in the
 	// opengl renderer: drawn first with the depth of the prepass kept, its alpha tested parts (the screens, the stickers, the lamps of
@@ -2248,14 +2482,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_draw->keepdepth = false;
 	if (!FreeFlyModeFlag && Global.Overcast <= 1.0f && Global.render_cab && simulation::Train)
 	{
-		model_ubs.future = m_cabfuture;
-		auto const *vehicle{simulation::Train->Dynamic()};
-		// the lamp lighting the shadows of the sun, unless it is a light of its own
-		if ((vehicle->InteriorLightLevel > 0.f) && (false == m_cablamplit))
-		{
-			setup_shadow_color(glm::min(colors::white, m_shadowcolor + glm::vec4(vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f)));
-		}
-		Render_cab(vehicle, vehicle->InteriorLightLevel, false);
+		render_early_cab();
 	}
 	setup_shadow_color(m_shadowcolor);
 	model_ubs.future = future;
@@ -2273,22 +2500,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	m_draw->keepdepth = false;
 	m_draw->prepassed = false;
 
-	// the grass of the terrain, opaque, over the ground drawn
-	if (sceneView(vp) && (false == Global.bWireFrame))
-	{
-		ctx.passes.begin_pass("grass");
-		render_grass(future);
-		ctx.passes.begin_pass("snow");
-		renderSnow(future);
-		renderInsectPlaces(future);
-	}
-	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
-	renderMoths(future);
-	// the controllers of the vr headset
-	if (vrBackend)
-	{
-		Render_vr_models(vrBackend->get_render_models());
-	}
+	render_ground_cover(vp, future);
 
 	// ...translucent parts
 	ctx.passes.begin_pass("colour, translucent and cab");
@@ -2305,49 +2517,12 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// cab render
 	if ((false == FreeFlyModeFlag) && Global.render_cab && simulation::Train)
 	{
-		model_ubs.future = m_cabfuture;
-		auto *vehicle{simulation::Train->Dynamic()};
-		if ((vehicle->InteriorLightLevel > 0.f) && (false == m_cablamplit))
-		{
-			setup_shadow_color(glm::min(colors::white, m_shadowcolor + glm::vec4(vehicle->InteriorLight * vehicle->InteriorLightLevel, 1.f)));
-		}
-		if (Global.Overcast > 1.0f)
-		{
-			// with active precipitation draw the opaque cab parts here to mask rain/snow placed 'inside' the cab
-			walk_blending(false);
-			Render_cab(vehicle, vehicle->InteriorLightLevel, false);
-			Render_interior(false);
-			walk_blending(true);
-			Render_interior(true);
-		}
-		Render_cab(vehicle, vehicle->InteriorLightLevel, true);
-		setup_shadow_color(m_shadowcolor);
-		if (Global.Overcast > 1.0f)
-		{
-			// with the cab in place we can (finally) safely draw translucent part of the occupied vehicle
-			if (taa)
-			{
-				// the vehicle adds its own motion to the view of the world (the cab future has it already)
-				model_ubs.future = m_taa.world_future();
-			}
-			Render_Alpha(vehicle);
-		}
+		render_cab_last(taa);
 	}
 	commands->end_rendering();
 	end_draws();
 	resolve_colour(Index);
-	if (m_contactshadows || m_ssractive || m_aolighting || m_cabprobelit)
-	{
-		// the depth they read is of this view only, and so is the probe of the cab
-		m_contactshadows = false;
-		m_ssractive = false;
-		m_cabprobelit = false;
-		scene_ubs.contact_shadow_params = glm::vec4{0.f};
-		scene_ubs.contact_shadow_lamps = glm::vec4{0.f};
-		scene_ubs.ao_params = glm::vec4{0.f};
-		gfx::screen_reflections::clear(scene_ubs);
-		gfx::cab_probe::clear_scene(scene_ubs);
-	}
+	forget_view_depth();
 	// the images resolved and drawn are read by the post-processing
 	m_colorpass.draw_stats = m_renderpass.draw_stats;
 	// the depth of the finished view, which the cascades of the sun shadows of the next frames are fitted to (gfx.shadow.sdsm)
@@ -5256,73 +5431,42 @@ void *vulkan14_renderer::post_pipeline(char const *Fragment, int const Format, i
 	return reinterpret_cast<void *>(ctx.pipelines.get(desc));
 }
 
-// the lights of the pass (opengl46_renderer::Update_Lights())
-void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights, bool const Clustered)
+// the lamps of the occupied cab, with their shadow maps
+void vulkan14_renderer::add_cab_lamps(std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv)
 {
-	// arrange the light array from closest to farthest from current position of the camera
-	auto const camera = m_colorpass.pass_camera.position();
-	if (Headlights)
+	auto const *vehicle{m_locallights.cab_lamp_vehicle()};
+	auto const &lamps{m_context->scene.lamps};
+	for (auto const &cablight : m_locallights.cab_lights())
 	{
-		std::ranges::sort(Lights.data, [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
-			if (Left.intensity == 0.f)
-			{
-				return false;
-			}
-			if (Right.intensity == 0.f)
-			{
-				return true;
-			}
-			return (glm::length2(camera - Left.position) / Left.intensity) < (glm::length2(camera - Right.position) / Right.intensity);
-		});
+		if (light_i >= gl::MAX_LIGHTS)
+		{
+			break;
+		}
+		auto &light{light_data.lights[light_i++]};
+		write_local_light(light, cablight.source, camera, mv);
+		++m_cablamps;
+		if (auto const slot{lamps.cab_slot_of(vehicle, cablight)}; slot >= 0)
+		{
+			// view space to the space of the map: the space of the cab model, with the light at the origin. the vehicle is where it
+			// is now, the map stays right as it moves
+			auto const toworld{glm::dmat4{glm::transpose(glm::mat3{mv})}};
+			auto const tomap{glm::translate(glm::dmat4{1.0}, -glm::dvec3{lamps.cab(static_cast<std::size_t>(slot)).lamp}) * glm::inverse(vehicle->mMatrix) *
+			                 glm::translate(glm::dmat4{1.0}, camera - vehicle->GetPosition()) * toworld};
+			light.headlight_projection = glm::mat4{tomap};
+			light.headlight_weights = lamps.weights(static_cast<std::size_t>(slot));
+		}
 	}
-	glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
-	// the headlights as the debug window sets them (opengl46_renderer::headlight_config)
-	auto const in_cutoff{m_headlightconfig.in_cutoff};
-	auto const out_cutoff{m_headlightconfig.out_cutoff};
-	auto const falloff_linear{m_headlightconfig.falloff_linear};
-	auto const falloff_quadratic{m_headlightconfig.falloff_quadratic};
-	auto const intensity{m_headlightconfig.intensity};
-	auto const ambient{m_headlightconfig.ambient};
+	m_cablamplit = (m_cablamps > 0);
+}
 
+// the headlights of the vehicles, from the closest one
+void vulkan14_renderer::add_headlights(light_array const &Lights, std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv)
+{
 	sun_light renderlight;
 	renderlight.is_directional = false;
-	std::size_t light_i = 1;
-	m_lights_dropped = 0;
-
-	// the lights other than the headlights are only taken from the lists of the clusters. the lights of the occupied cab go first
-	auto const locallights{Headlights && Clustered};
-	m_cablamplit = false;
-	m_cablamps = 0;
-	if (locallights)
-	{
-		auto const *vehicle{m_locallights.cab_lamp_vehicle()};
-		auto const &lamps{m_context->scene.lamps};
-		for (auto const &cablight : m_locallights.cab_lights())
-		{
-			if (light_i >= gl::MAX_LIGHTS)
-			{
-				break;
-			}
-			auto &light{light_data.lights[light_i++]};
-			write_local_light(light, cablight.source, camera, mv);
-			++m_cablamps;
-			if (auto const slot{lamps.cab_slot_of(vehicle, cablight)}; slot >= 0)
-			{
-				// view space to the space of the map: the space of the cab model, with the light at the origin. the vehicle is where it
-				// is now, the map stays right as it moves
-				auto const toworld{glm::dmat4{glm::transpose(glm::mat3{mv})}};
-				auto const tomap{glm::translate(glm::dmat4{1.0}, -glm::dvec3{lamps.cab(static_cast<std::size_t>(slot)).lamp}) * glm::inverse(vehicle->mMatrix) *
-				                 glm::translate(glm::dmat4{1.0}, camera - vehicle->GetPosition()) * toworld};
-				light.headlight_projection = glm::mat4{tomap};
-				light.headlight_weights = lamps.weights(static_cast<std::size_t>(slot));
-			}
-		}
-		m_cablamplit = (m_cablamps > 0);
-	}
-	auto const headlightsstart{light_i};
 	for (auto const &scenelight : Lights.data)
 	{
-		if (!Headlights || !Global.gfx_lights_headlights || scenelight.intensity == 0.f)
+		if (scenelight.intensity == 0.f)
 		{
 			break;
 		}
@@ -5343,17 +5487,18 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		renderlight.ambient = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color * glm::vec3{scenelight.intensity} - glm::vec3{luminance}), renderlight.ambient[3]};
 		renderlight.factor = static_cast<float>((scenelight.count * 0.5) * (scenelight.owner->DimHeadlights ? 0.5 : 1.0));
 
+		// as the debug window sets them (opengl46_renderer::headlight_config)
 		gl::light_element *light = &light_data.lights[light_i];
 		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
 		light->dir = mv * glm::vec4(renderlight.direction, 0.0f);
 		light->type = gl::light_element::type_e::HEADLIGHTS;
-		light->in_cutoff = in_cutoff;
-		light->out_cutoff = out_cutoff;
+		light->in_cutoff = m_headlightconfig.in_cutoff;
+		light->out_cutoff = m_headlightconfig.out_cutoff;
 		light->color = renderlight.diffuse * renderlight.factor;
-		light->linear = falloff_linear / 10.0f;
-		light->quadratic = falloff_quadratic / 100.0f;
-		light->ambient = ambient;
-		light->intensity = intensity;
+		light->linear = m_headlightconfig.falloff_linear / 10.0f;
+		light->quadratic = m_headlightconfig.falloff_quadratic / 100.0f;
+		light->ambient = m_headlightconfig.ambient;
+		light->intensity = m_headlightconfig.intensity;
 		auto const worldcam{glm::mat3{m_renderpass.pass_camera.modelview()}};
 		{
 			glm::dvec3 projector;
@@ -5377,39 +5522,129 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		}
 		++light_i;
 	}
+}
+
+// the lamps of models and vehicles, the most important first, with their shadow maps
+void vulkan14_renderer::add_local_lights(std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv)
+{
+	auto const toworld{glm::dmat4{glm::transpose(glm::mat3{mv})}};
+	auto const &lamps{m_context->scene.lamps};
+	uint32_t placed{0};
+	uint32_t dropped{0};
+	for (auto const &local : m_locallights.lights())
+	{
+		if (false == m_renderpass.pass_camera.visible(scene::bounding_area{local.position, local.range}))
+		{
+			continue;
+		}
+		if (light_i >= gl::MAX_LIGHTS)
+		{
+			++dropped;
+			continue;
+		}
+		auto &light{light_data.lights[light_i++]};
+		write_local_light(light, local, camera, mv);
+		std::size_t slot;
+		if (auto const *lamp{lamps.lamp(local, slot)})
+		{
+			// view space to the space of the map: world axes with the lamp at the origin
+			light.headlight_projection = glm::mat4{glm::translate(glm::dmat4{1.0}, camera - lamp->position) * toworld};
+			light.headlight_weights = lamps.lamp_weights(slot);
+			// the map is in the array of the scenery lamps
+			light.linear = 1.0f;
+		}
+		++placed;
+	}
+	m_locallights.placed(placed, dropped);
+}
+
+// the lights of the pass put into the lists of the clusters they reach
+void vulkan14_renderer::cull_lights()
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto &clusters{scene.clusters};
+	auto const commands{m_commands};
+	auto const lightsize{offsetof(gl::light_data, lights) + sizeof(gl::light_element) * m_lightcount};
+	auto const lights{ctx.ring.allocate(sizeof(gl::light_data), ctx.device.caps().limits.minStorageBufferOffsetAlignment)};
+	if (false == bool(lights))
+	{
+		return;
+	}
+	std::memcpy(lights.data, &light_data, lightsize);
+	m_draw->light_offset = static_cast<std::uint32_t>(lights.offset);
+	commands->fill_buffer(clusters.counters.handle(), 0, VK_WHOLE_SIZE, 0);
+	VkMemoryBarrier2 barrier{};
+	barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &barrier;
+	commands->pipeline_barrier2(&dependency);
+	std::array<VkDescriptorBufferInfo, 6> buffers{{{ctx.ring.handle(), clusters.params_offset, sizeof(gl::cluster_ubs)},
+	                                               {clusters.aabbs.handle(), 0, VK_WHOLE_SIZE},
+	                                               {clusters.ranges.handle(), 0, VK_WHOLE_SIZE},
+	                                               {clusters.indices.handle(), 0, VK_WHOLE_SIZE},
+	                                               {clusters.counters.handle(), 0, VK_WHOLE_SIZE},
+	                                               {lights.buffer, lights.offset, sizeof(gl::light_data)}}};
+	commands->bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, scene.cluster_cull);
+	scene.cluster_set.push(commands, scene.cluster_layout, buffers.data());
+	commands->dispatch((gl::CLUSTER_COUNT + gl::CLUSTER_CULL_GROUP_SIZE - 1) / gl::CLUSTER_CULL_GROUP_SIZE, 1, 1);
+	barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
+	barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	commands->pipeline_barrier2(&dependency);
+	clusters.lights_total = light_data.lights_total;
+	// the counters of the culling for the debug panel, read once the gpu is done with the frame
+	clusters.counters_readback.push(commands, ctx.slot, ctx.timelinevalue + 1, clusters.counters.handle(), 0, sizeof(gl::cluster_counters));
+}
+
+// the lights of the pass (opengl46_renderer::Update_Lights())
+void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights, bool const Clustered)
+{
+	// arrange the light array from closest to farthest from current position of the camera
+	auto const camera = m_colorpass.pass_camera.position();
+	if (Headlights)
+	{
+		std::ranges::sort(Lights.data, [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
+			if (Left.intensity == 0.f)
+			{
+				return false;
+			}
+			if (Right.intensity == 0.f)
+			{
+				return true;
+			}
+			return (glm::length2(camera - Left.position) / Left.intensity) < (glm::length2(camera - Right.position) / Right.intensity);
+		});
+	}
+	glm::mat4 mv = OpenGLMatrices.data(GL_MODELVIEW);
+	std::size_t light_i = 1;
+	m_lights_dropped = 0;
+
+	// the lights other than the headlights are only taken from the lists of the clusters. the lights of the occupied cab go first
+	auto const locallights{Headlights && Clustered};
+	m_cablamplit = false;
+	m_cablamps = 0;
+	if (locallights)
+	{
+		add_cab_lamps(light_i, camera, mv);
+	}
+	auto const headlightsstart{light_i};
+	if (Headlights && Global.gfx_lights_headlights)
+	{
+		add_headlights(Lights, light_i, camera, mv);
+	}
 	m_lights_lit = static_cast<uint32_t>(light_i - headlightsstart);
 	// lamps of models and vehicles, the most important first, those which may be seen lighting something in this view
 	if (locallights)
 	{
-		auto const toworld{glm::dmat4{glm::transpose(glm::mat3{mv})}};
-		auto const &lamps{m_context->scene.lamps};
-		uint32_t placed{0};
-		uint32_t dropped{0};
-		for (auto const &local : m_locallights.lights())
-		{
-			if (false == m_renderpass.pass_camera.visible(scene::bounding_area{local.position, local.range}))
-			{
-				continue;
-			}
-			if (light_i >= gl::MAX_LIGHTS)
-			{
-				++dropped;
-				continue;
-			}
-			auto &light{light_data.lights[light_i++]};
-			write_local_light(light, local, camera, mv);
-			std::size_t slot;
-			if (auto const *lamp{lamps.lamp(local, slot)})
-			{
-				// view space to the space of the map: world axes with the lamp at the origin
-				light.headlight_projection = glm::mat4{glm::translate(glm::dmat4{1.0}, camera - lamp->position) * toworld};
-				light.headlight_weights = lamps.lamp_weights(slot);
-				// the map is in the array of the scenery lamps
-				light.linear = 1.0f;
-			}
-			++placed;
-		}
-		m_locallights.placed(placed, dropped);
+		add_local_lights(light_i, camera, mv);
 	}
 	light_data.lights_total = static_cast<uint32_t>(light_i);
 	light_data.lights_count = 1 + std::min<uint32_t>(m_lights_lit, static_cast<uint32_t>(std::max(Global.DynamicLightCount, 0)));
@@ -5445,47 +5680,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	// the lights of the clusters: the culling into the lists, for the colour pass which follows
 	if (Clustered)
 	{
-		auto &ctx{*m_context};
-		auto &scene{ctx.scene};
-		auto &clusters{scene.clusters};
-		auto const commands{m_commands};
-		auto const lightsize{offsetof(gl::light_data, lights) + sizeof(gl::light_element) * m_lightcount};
-		auto const lights{ctx.ring.allocate(sizeof(gl::light_data), ctx.device.caps().limits.minStorageBufferOffsetAlignment)};
-		if (false == bool(lights))
-		{
-			return;
-		}
-		std::memcpy(lights.data, &light_data, lightsize);
-		m_draw->light_offset = static_cast<std::uint32_t>(lights.offset);
-		commands->fill_buffer(clusters.counters.handle(), 0, VK_WHOLE_SIZE, 0);
-		VkMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.memoryBarrierCount = 1;
-		dependency.pMemoryBarriers = &barrier;
-		commands->pipeline_barrier2(&dependency);
-		std::array<VkDescriptorBufferInfo, 6> buffers{{{ctx.ring.handle(), clusters.params_offset, sizeof(gl::cluster_ubs)},
-		                                               {clusters.aabbs.handle(), 0, VK_WHOLE_SIZE},
-		                                               {clusters.ranges.handle(), 0, VK_WHOLE_SIZE},
-		                                               {clusters.indices.handle(), 0, VK_WHOLE_SIZE},
-		                                               {clusters.counters.handle(), 0, VK_WHOLE_SIZE},
-		                                               {lights.buffer, lights.offset, sizeof(gl::light_data)}}};
-		commands->bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, scene.cluster_cull);
-		scene.cluster_set.push(commands, scene.cluster_layout, buffers.data());
-		commands->dispatch((gl::CLUSTER_COUNT + gl::CLUSTER_CULL_GROUP_SIZE - 1) / gl::CLUSTER_CULL_GROUP_SIZE, 1, 1);
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
-		commands->pipeline_barrier2(&dependency);
-		clusters.lights_total = light_data.lights_total;
-		// the counters of the culling for the debug panel, read once the gpu is done with the frame
-		clusters.counters_readback.push(commands, ctx.slot, ctx.timelinevalue + 1, clusters.counters.handle(), 0, sizeof(gl::cluster_counters));
+		cull_lights();
 	}
 }
 

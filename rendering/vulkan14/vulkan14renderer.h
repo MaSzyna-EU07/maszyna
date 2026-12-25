@@ -1093,6 +1093,36 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	headlight_config m_headlightconfig;
 	// the device was lost: what was on the gpu goes to the log
 	void report_device_lost(char const *Where);
+	// the parts of a frame (Render()), of a view of it (render_viewport()) and of the lights of a pass (update_lights())
+	void sync_upscalers();
+	bool reuse_frame(std::uint32_t slot);
+	void collect_lamp_queries(std::uint32_t slot);
+	void take_ready_textures();
+	bool acquire_windows(std::uint32_t slot, bool generating);
+	void clear_standins();
+	void take_simulation(std::uint32_t slot);
+	void forget_scenery();
+	void pick_scene();
+	std::size_t viewport_of(vk14::swapchain const &Window) const;
+	void draw_window(vk14::swapchain &Window, std::size_t viewport, bool drawscene, std::uint64_t value);
+	void draw_windows(bool drawscene, std::uint64_t value);
+	void copy_viewport_screenshot(std::uint64_t value);
+	bool submit_frame(std::uint32_t slot, std::uint64_t value);
+	void begin_temporal(viewport_config const &vp, bool dlss);
+	void set_scene_wind(viewport_config const &vp, bool taa);
+	void set_glass_weather();
+	void render_view_maps(viewport_config &vp);
+	glm::mat4 world_future(bool taa, glm::vec3 const &freecameramovement) const;
+	void render_view_weather(viewport_config const &vp, bool clustered);
+	bool prepare_scene_depth(std::size_t Index, glm::mat4 const &future, bool taa, bool raytracing);
+	void render_early_cab();
+	void render_cab_last(bool taa);
+	void render_ground_cover(viewport_config const &vp, glm::mat4 const &future);
+	void forget_view_depth();
+	void add_cab_lamps(std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv);
+	void add_headlights(light_array const &Lights, std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv);
+	void add_local_lights(std::size_t &light_i, glm::dvec3 const &camera, glm::mat4 const &mv);
+	void cull_lights();
 
 	static bool renderer_register;
 };
