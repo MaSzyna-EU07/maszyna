@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <format>
+#include <limits>
 #include <memory>
 #include <random>
 #include <string>
@@ -372,6 +373,30 @@ TEST_CASE("uart: a device which takes nothing doesn't hold the game up, and what
 	uart.poll("turned on");
 	uart.poll("at work");
 	CHECK(UartStatus.packets_sent == 1);
+}
+
+TEST_CASE("uart: a device busy for a while gets the state of the train again")
+{
+	auto configuration{someConfiguration()};
+	configuration.stallwait = 0.f; // tried at once
+	Uart uart{configuration};
+	test::serial().deaf = true;
+	uart.poll("opened");
+	auto const again{uart.poll("still busy")};
+	CHECK(contains(again, "nothing taken"));
+	CHECK_FALSE(contains(again, "doesn't take the state of the train")); // told once
+	CHECK(UartStatus.packets_sent == 0);
+	test::serial().deaf = false;
+	CHECK(contains(uart.poll("ready"), "takes the state of the train again"));
+	CHECK(UartStatus.packets_sent == 1);
+}
+
+TEST_CASE("uart: a speed which is no number shows as none")
+{
+	auto configuration{someConfiguration()};
+	configuration.tachoscale = std::numeric_limits<float>::quiet_NaN();
+	Uart uart{configuration};
+	CHECK(contains(uart.poll("opened"), "sent ef ef ef ef 00 00 "));
 }
 
 TEST_CASE("uart: a silence in the middle of a preamble isn't taken for more of it")

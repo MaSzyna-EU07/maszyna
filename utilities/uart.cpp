@@ -110,7 +110,7 @@ bool uart_input::setup_port()
     if (sp_get_port_by_name(status->port_name.c_str(), &port) != SP_OK) {
         if(!error_notified) {
             status->is_connected = false;
-            ErrorLog("uart: cannot find specified port '"+conf.port+"'");
+            ErrorLog("uart: cannot find specified port '"+status->port_name+"'");
             find_ports();
         }
         error_notified = true;
@@ -164,6 +164,7 @@ bool uart_input::setup_port()
     }
 
     output_stalled = false;
+    output_wait = conf.stallwait;
 
     if(error_notified || ! status->is_connected) {
         error_notified = false;
@@ -340,15 +341,19 @@ double leverPosition(int const Raw, float const Min, float const Max)
 }
 
 // the reading of a meter which shows Units at the Max: from none to all of them, and no more than the 16 bits sent
-std::uint16_t meterReading(float const Value, float const Max, float const Units)
+std::uint16_t withinScale(float const Reading, float const End)
 {
-	auto const reading{Value / Max * Units};
-	if (false == (reading > 0.f))
+	if (false == (Reading > 0.f))
 	{
 		// below the scale, or no number at all, with none set for it (uarttune)
 		return 0;
 	}
-	return static_cast<std::uint16_t>(std::clamp(reading, 0.f, std::clamp(Units, 0.f, 65535.f)));
+	return static_cast<std::uint16_t>(std::clamp(Reading, 0.f, std::clamp(End, 0.f, 65535.f)));
+}
+
+std::uint16_t meterReading(float const Value, float const Max, float const Units)
+{
+	return withinScale(Value / Max * Units, Units);
 }
 
 int joined(std::uint8_t const Low, std::uint8_t const High)
@@ -406,7 +411,8 @@ void uart_input::poll()
 		return;
 	}
 
-	if (!data_pending && !output_stalled && sp_output_waiting(port) == 0)
+	bool const held{output_stalled && secondsBetween(last_stall, now) < output_wait};
+	if (!data_pending && !held && sp_output_waiting(port) == 0)
 	{
 		sendState(*t);
 	}
@@ -599,7 +605,7 @@ void uart_input::sendState(TTrain const &Train)
 	auto const trainstate = Train.get_state();
 
 	SYSTEMTIME const time = simulation::Time.data();
-	uint16_t const tacho = Global.iPause ? 0 : static_cast<uint16_t>(std::clamp(trainstate.velocity * conf.tachoscale, 0.f, 65535.f));
+	uint16_t const tacho = Global.iPause ? 0 : withinScale(trainstate.velocity * conf.tachoscale, 65535.f);
 	auto tank_press = meterReading(trainstate.reservoir_pressure * 0.1f, conf.tankmax, conf.tankuart);
 	auto pipe_press = meterReading(trainstate.pipe_pressure * 0.1f, conf.pipemax, conf.pipeuart);
 	auto brake_press = meterReading(trainstate.brake_pressure * 0.1f, conf.brakemax, conf.brakeuart);
@@ -707,11 +713,25 @@ void uart_input::sendState(TTrain const &Train)
 	}
 	if (sent < static_cast<int>(buffer.size()))
 	{
-		// what it does is still taken, but each state sent would hold the game up again
-		ErrorLog("uart: '" + UartStatus.port_name + "' doesn't take the state of the train, none is sent until it's connected again");
+		// what it does is still taken, but each state sent would hold the game up again: it's tried less and less often
+		if (output_stalled)
+		{
+			output_wait *= 2.f;
+		}
+		else
+		{
+			ErrorLog("uart: '" + UartStatus.port_name + "' doesn't take the state of the train, it's tried again from time to time");
+		}
 		output_stalled = true;
+		last_stall = std::chrono::high_resolution_clock::now();
 		sp_flush(port, SP_BUF_OUTPUT);
 		return;
+	}
+	if (output_stalled)
+	{
+		WriteLog("uart: '" + UartStatus.port_name + "' takes the state of the train again");
+		output_stalled = false;
+		output_wait = conf.stallwait;
 	}
 	UartStatus.packets_sent++;
 

@@ -87,7 +87,9 @@ private:
     conf_t conf;
 	bool data_pending = false;
     bool error_notified = false;
-    bool output_stalled = false; // the device didn't take what was sent to it: nothing more is sent until the port is set up again
+    bool output_stalled = false; // the device didn't take what was sent to it: it's tried again after output_wait
+    float output_wait { 0.f }; // seconds, doubled with each try in vain, as a try holds the game up
+    std::chrono::time_point<std::chrono::high_resolution_clock> last_stall;
     std::uint8_t m_trainstatecab { 0 }; // helper, keeps track of last active cab. 0: front cab, 1: rear cab
 };
 
