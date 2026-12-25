@@ -61,12 +61,12 @@ opengl46_particles::update( opengl_camera const &Camera ) {
                 + 0.35f * glm::vec3{ Global.DayLight.diffuse } ) * simulation::Environment.light_intensity(),
 			    glm::vec3{ 0.f }, glm::vec3{ 1.f } ) };
 		auto const &particles { sourcedata.sequence() };
-		// TODO: put sanity cap on the overall amount of particles that can be drawn
+		// GE#623: put sanity cap on the overall amount of particles that can be drawn
 		auto const sizestep { 256.0 * billboard_vertices.size() };
 		m_particlevertices.reserve(
 		    static_cast<std::size_t>( sizestep * std::ceil( static_cast<double>(m_particlevertices.size()) + ( static_cast<double>(particles.size() * billboard_vertices.size()) ) / sizestep ) ) );
 		for( auto const &particle : particles ) {
-			// TODO: particle color support
+			// GE#623: particle color support
 			vertex.color[ 0 ] = particlecolor.r;
 			vertex.color[ 1 ] = particlecolor.g;
 			vertex.color[ 2 ] = particlecolor.b;

@@ -58,12 +58,7 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone && iAnim >= 0)
-    { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
-        TAnimModel::acAnimList.push_back(shared_from_this());
-        iAnim |= 0x80000000; // dodany do listy
-    }
+    moveUndrawn();
 }
 
 void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed)
@@ -75,6 +70,11 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
+    moveUndrawn();
+}
+
+void TAnimContainer::moveUndrawn()
+{
     if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
         // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
@@ -255,6 +255,25 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 	}
 }
 
+part_motion TAnimContainer::Motion() const
+{
+	return {PoseKinds(), vRotateAngles, vDesiredAngles, fRotateSpeed, vTranslation, vTranslateTo, fTranslateSpeed};
+}
+
+void TAnimContainer::Motion(part_motion const &Motion)
+{
+	// the submodel gets them the next time the instance is drawn (PrepareModel())
+	iAnim = (iAnim & ~3) | (Motion.kinds & 3);
+	vRotateAngles = Motion.angles;
+	vDesiredAngles = Motion.angles_to;
+	fRotateSpeed = Motion.turn_speed;
+	vTranslation = Motion.shift;
+	vTranslateTo = Motion.shift_to;
+	fTranslateSpeed = Motion.shift_speed;
+	if (InMovement())
+		moveUndrawn();
+}
+
 bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
@@ -308,6 +327,29 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     return pModel != nullptr;
 }
 
+namespace {
+
+// tells of a model which couldn't be read, unless it wasn't meant to be; the name of a terrain model is changed to the binary one
+void report_unread_model( std::string &Name, bool const Terrain ) {
+
+    if( Name == "notload" ) { return; }
+    // gdy brak modelu
+    if( false == Terrain ) {
+        ErrorLog("Missed file: " + Name);
+        return;
+    }
+    // jeśli teren
+    if( Name.ends_with(".t3d") ) {
+        Name[ Name.length() - 3 ] = 'e';
+    }
+#ifdef EU07_USE_OLD_TERRAINCODE
+    Global.asTerrainModel = Name;
+    WriteLog("Terrain model \"" + Name + "\" will be created.");
+#endif
+}
+
+} // namespace
+
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
@@ -319,6 +361,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     sm_summer_variant = nullptr;
     sm_autumn_variant = nullptr;
     iNumLights = 0;
+    m_skinschanged = {};
     if( true == Global.test.skip_assets() && false == ter ) {
         // a test run without the assets (test.noassets) reads no model of the scenery, nor looks for its skin: of the model
         // the simulation needs only the parts which events animate (a turntable, the events done when an animation ends),
@@ -330,21 +373,7 @@ void TAnimModel::assign_model( std::string &name, std::string const &texture, bo
     }
     if (!Init( name, texture ))
     {
-        if (name != "notload")
-        { // gdy brak modelu
-            if (ter) // jeśli teren
-            {
-				if( name.ends_with(".t3d") ) {
-					name[ name.length() - 3 ] = 'e';
-				}
-#ifdef EU07_USE_OLD_TERRAINCODE
-                Global.asTerrainModel = name;
-                WriteLog("Terrain model \"" + name + "\" will be created.");
-#endif
-            }
-            else
-                ErrorLog("Missed file: " + name);
-        }
+        report_unread_model( name, ter );
     }
     else
     { // wiązanie świateł, o ile model wczytany
@@ -774,15 +803,9 @@ void TAnimModel::prepareLight( int const Light ) const {
             auto const simulationhour { simulation::Time.data().wHour };
             state = darkEnough( lsLights[ Light ], ls_Home ) && ( simulationhour < 1 || simulationhour >= 5 );
         }
-        // crude as hell but for test will do :x
-        if( lit != nullptr ) {
-            lit->iVisible = state;
-            // TODO: set visibility for the entire submodel's children as well
-            lit->fVisible = m_lightopacities[ Light ];
-        }
-        if( dark != nullptr ) {
-            dark->iVisible = !state;
-        }
+        // whole, with the parts of the light: the submodels are shared, and another instance may have left them faded. the opacity
+        // isn't used, as these modes don't move it and it stays where the mode before left it, at none after a light switched off
+        showFaded( lit, dark, state ? 1.f : 0.f );
     }
     // potentially modify freespot colors
     if( lit != nullptr ) {
@@ -914,6 +937,29 @@ bool TAnimModel::set_channel( std::string_view const Name, float const Value ) {
     return true;
 }
 
+namespace {
+
+// sets the submodel of the joint for the value of its binding; one the model doesn't have is left out
+void apply_joint( TSubModel *Root, int const Count, animation::joint_binding const &Joint, float const Target ) {
+
+    if( ( Joint.node >= 0 ) && ( Joint.node < Count ) ) {
+        Root[ Joint.node ].SetClipTransform( animation::joint_transform( Joint, Target ) );
+    }
+}
+
+// sets the submodels of the clip as they are at the share of its duration
+void apply_clip_share( TSubModel *Root, int const Count, animation::clip const &Clip, float const Share ) {
+
+    auto const time { std::clamp( Share, 0.f, 1.f ) * Clip.duration };
+    for( auto const &node : Clip.nodes ) {
+        if( ( node.node >= 0 ) && ( node.node < Count ) ) {
+            Root[ node.node ].SetClipTransform( animation::local_transform( Clip, node, time ) );
+        }
+    }
+}
+
+} // namespace
+
 void TAnimModel::apply_channels() {
 
     auto const &channels { pModel->channels() };
@@ -926,19 +972,10 @@ void TAnimModel::apply_channels() {
         for( auto const &binding : channel.bindings ) {
             auto const target { value * binding.scale + binding.offset };
             if( binding.target == animation::binding_target::joint ) {
-                if( ( binding.joint.node >= 0 ) && ( binding.joint.node < count ) ) {
-                    root[ binding.joint.node ].SetClipTransform( animation::joint_transform( binding.joint, target ) );
-                }
-                continue;
+                apply_joint( root, count, binding.joint, target );
             }
-            if( binding.clip >= clips.size() ) { continue; }
-            // the share of the duration of the clip
-            auto const &clip { clips[ binding.clip ] };
-            auto const time { std::clamp( target, 0.f, 1.f ) * clip.duration };
-            for( auto const &node : clip.nodes ) {
-                if( ( node.node >= 0 ) && ( node.node < count ) ) {
-                    root[ node.node ].SetClipTransform( animation::local_transform( clip, node, time ) );
-                }
+            else if( binding.clip < clips.size() ) {
+                apply_clip_share( root, count, clips[ binding.clip ], target );
             }
         }
     }
@@ -1073,7 +1110,9 @@ std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::L
 
 void TAnimModel::SkinSet( int const Index, material_handle const Material ) {
 
-    m_materialdata.replacable_skins[ std::clamp( Index, 1, 4 ) ] = Material;
+    auto const skin { std::clamp( Index, 1, 4 ) };
+    m_materialdata.replacable_skins[ skin ] = Material;
+    m_skinschanged[ skin - 1 ] = true;
     // the instance stays in the bucket of its old skin set, where it would get the textures of the batch
     if( m_instanceable ) { ++s_instanceable_revoked; }
     m_instanceable = false;

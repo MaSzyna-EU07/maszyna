@@ -221,6 +221,7 @@ set(SOURCES
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
 "world/catenary_conversion.cpp"
+"world/catenary_conversion_include.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
@@ -258,6 +259,7 @@ set(SOURCES
 "model/partposes.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
+"vehicle/ai/banking.cpp"
 "vehicle/ai/consist.cpp"
 "vehicle/ai/controls.cpp"
 "vehicle/ai/doors.cpp"
@@ -1073,6 +1075,7 @@ set(CORE_SOURCES
 "utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
+"world/TrackBedJoint.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
 "physics/friction.cpp"
@@ -1177,6 +1180,7 @@ set(CORE_SOURCES
 # which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
 "simulation/includedsbt.cpp"
 "simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotmodel.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
 "vehicle/carfollowing.cpp"
@@ -1190,6 +1194,7 @@ set(CORE_SOURCES
 "vehicle/fieldshunting.cpp"
 "vehicle/gaugewrap.cpp"
 "vehicle/drivingaid.cpp"
+"vehicle/banking.cpp"
 "vehicle/brakingcurve.cpp"
 "vehicle/signalpassing.cpp"
 "vehicle/brakereleaser.cpp"
@@ -1276,6 +1281,8 @@ set(CORE_SOURCES
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 "utilities/wholefile.cpp"
+# the files the last load of a scenario opened, opened ahead of its next load (file.openahead)
+"utilities/filesopenedahead.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
 "model/eu07m/eu07m_build.cpp"

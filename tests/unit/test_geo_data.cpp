@@ -131,7 +131,7 @@ std::string zipOf(std::vector<ZipFile> const &Files)
 	return zip;
 }
 
-std::span<std::uint8_t const> bytesOf(std::string const &Text)
+std::span<std::uint8_t const> bytesOf(std::string_view const Text)
 {
 	return {reinterpret_cast<std::uint8_t const *>(Text.data()), Text.size()};
 }

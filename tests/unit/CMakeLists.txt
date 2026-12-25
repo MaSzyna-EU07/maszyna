@@ -189,6 +189,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_numbers.cpp"
 	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion_include.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)

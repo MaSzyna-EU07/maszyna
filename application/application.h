@@ -101,11 +101,17 @@ public:
 	// a quit the active mode holds back (hold_quit) doesn't happen: the mode asks the user and quits again once they confirm
 	void
         queue_quit(bool direct);
+	// the buttons of the window of the editor: minimised, the whole screen of its monitor or back to the window it was
+	void minimize_window();
+	void toggle_window_fullscreen();
+	bool window_fullscreen() const;
 	// the active mode keeps the application from closing, see application_mode::hold_quit
 	bool
         hold_quit();
     bool
         is_client() const;
+	// whether the server of the network game keeps refusing this client
+	bool is_refused() const;
 
 private:
 // types
@@ -145,6 +151,7 @@ private:
     python_taskqueue m_taskqueue;
     script_screen_queue m_screenqueue;
     std::vector<GLFWwindow *> m_windows;
+    std::array<int, 4> m_windowed_rect{100, 100, 1280, 720}; // x, y, width, height of the window before it took the whole screen
     gfx_backend_desc const *m_gfxbackend { nullptr }; // owned by gfx_renderer_factory
 
 	std::optional<network::manager> m_network;

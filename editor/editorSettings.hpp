@@ -137,6 +137,9 @@ public:
 	void terrain_model_offset(std::string const &Scenery, double Offset, bool Fitted);
 	bool track_tools_more() const { return m_track_tools_more; }
 	void track_tools_more(bool Show) { m_track_tools_more = Show; }
+	// the step the gizmo turns by while Ctrl is held, in degrees; 0 turns it freely
+	float turn_step() const { return m_turn_step; }
+	void turn_step(float Degrees);
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
@@ -196,6 +199,7 @@ private:
 	bool m_terrain_offer{true};
 	bool m_terrain_buried_ask{true};
 	bool m_track_tools_more{false};
+	float m_turn_step{5.0f};
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
 	std::map<std::string, std::pair<double, bool>, std::less<>> m_terrain_model_offsets;

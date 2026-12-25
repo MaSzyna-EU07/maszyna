@@ -34,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string_view>
 
-void global_settings::LoadIniFile(std::string asFileName)
+void global_settings::LoadIniFile(std::string const &asFileName)
 {
 	// initialize season data in case the main config file doesn't
 	std::tm const tm = local_tm(std::time(nullptr));
@@ -108,6 +108,187 @@ std::string antialiasingName(global_settings::antialiasing_mode const mode, bool
 	}
 	return std::format("msaax{}", 1 << multisampling);
 }
+
+// the level of a setting of no/low/medium/high, given by its name or its number: 0 for no and for anything unknown
+int qualityLevel(std::string_view const level)
+{
+	if (level == "low" || level == "1")
+		return 1;
+	if (level == "medium" || level == "yes" || level == "true" || level == "2")
+		return 2;
+	if (level == "high" || level == "3")
+		return 3;
+	return 0;
+}
+
+char const *qualityName(int const level)
+{
+	switch (level)
+	{
+	case 1:
+		return "low";
+	case 2:
+		return "medium";
+	case 3:
+		return "high";
+	default:
+		return "no";
+	}
+}
+
+// gfx.clouds: as the other levels, and ultra
+int cloudsLevel(std::string_view const level)
+{
+	return level == "ultra" || level == "4" ? 4 : qualityLevel(level);
+}
+
+char const *cloudsName(int const level)
+{
+	return level == 4 ? "ultra" : qualityName(level);
+}
+
+// gfx.fog.quality: medium for anything unknown
+int fogQualityLevel(std::string_view const level)
+{
+	if (level == "low" || level == "1")
+		return 1;
+	if (level == "high" || level == "3")
+		return 3;
+	if (level == "ultra" || level == "4")
+		return 4;
+	return 2;
+}
+
+char const *fogQualityName(int const level)
+{
+	switch (level)
+	{
+	case 1:
+		return "low";
+	case 3:
+		return "high";
+	case 4:
+		return "ultra";
+	default:
+		return "medium";
+	}
+}
+
+// gfx.gpucull: 1 culled and drawn from the gpu, 2 culled on both, 0 cpu
+int gpuCullMode(std::string_view const mode)
+{
+	if (mode == "yes" || mode == "true" || mode == "1")
+		return 1;
+	return mode == "compare" || mode == "2" ? 2 : 0;
+}
+
+char const *gpuCullName(int const mode)
+{
+	if (mode == 1)
+		return "yes";
+	return mode == 2 ? "compare" : "no";
+}
+
+// gfx.vulkan.validation: 2 also gpu-assisted
+int vulkanValidationLevel(std::string_view const value)
+{
+	if (value == "2")
+		return 2;
+	return value == "yes" || value == "true" || value == "1" ? 1 : 0;
+}
+
+// gfx.postfx.ao: 2 ground truth ambient occlusion, 1 the older one, 0 off
+int ambientOcclusionMode(std::string_view const mode)
+{
+	if (mode == "yes" || mode == "true" || mode == "1" || mode == "gtao")
+		return 2;
+	return mode == "ssao" ? 1 : 0;
+}
+
+char const *ambientOcclusionName(int const mode)
+{
+	if (mode == 2)
+		return "gtao";
+	return mode == 1 ? "ssao" : "no";
+}
+
+// the multisampling of an msaa mode, as the power of two of its samples
+int msaaPower(std::string_view const mode)
+{
+	if (mode == "msaax2")
+		return 1;
+	if (mode == "msaax4")
+		return 2;
+	return mode == "msaax8" ? 3 : 4;
+}
+
+// the number of the preset in the dlss sdk, 0 for the default one and for anything unknown
+int dlssPreset(std::string_view const preset)
+{
+	if (preset == "j")
+		return 10;
+	if (preset == "k")
+		return 11;
+	if (preset == "l")
+		return 12;
+	return preset == "m" ? 13 : 0;
+}
+
+char const *dlssPresetName(int const preset)
+{
+	switch (preset)
+	{
+	case 10:
+		return "j";
+	case 11:
+		return "k";
+	case 12:
+		return "l";
+	case 13:
+		return "m";
+	default:
+		return "default";
+	}
+}
+
+// gfx.framegeneration: how many frames are shown for one drawn, 1 for off and for anything unknown
+int frameGenerationFactor(std::string_view const mode)
+{
+	if (mode == "x2" || mode == "on" || mode == "yes" || mode == "2")
+		return 2;
+	if (mode == "x3" || mode == "3")
+		return 3;
+	return mode == "x4" || mode == "4" ? 4 : 1;
+}
+
+// gfx.reflex: 1 on, 2 boost, 0 for off and for anything unknown
+int reflexMode(std::string_view const mode)
+{
+	if (mode == "on" || mode == "yes" || mode == "1")
+		return 1;
+	return mode == "boost" || mode == "2" ? 2 : 0;
+}
+
+char const *reflexName(int const mode)
+{
+	if (mode == 2)
+		return "boost";
+	return mode == 1 ? "on" : "off";
+}
+
+char const *trackBucklingName(global_settings::track_buckling_mode const mode)
+{
+	if (mode == global_settings::track_buckling_mode::off)
+		return "off";
+	return mode == global_settings::track_buckling_mode::automatic ? "auto" : "scenery";
+}
+
+char const *terrainChecksumName(int const mode)
+{
+	if (mode == 0)
+		return "off";
+	return mode == 1 ? "simple" : "full";
+}
 } // namespace
 
 template <typename T>
@@ -164,7 +345,7 @@ glm::ivec2 global_settings::gfx_buffer_size(float const Scale) const
     return glm::max(glm::ivec2(glm::round(glm::vec2(fb_size) * scale)), glm::ivec2(1));
 }
 
-bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseGeneral(cParser& Parser, std::string_view const token)
 {
     if (token == "sceneryfile")
     {
@@ -248,7 +429,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
     return false;
 }
 
-bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseAudio(cParser& Parser, std::string_view const token)
 {
     if (token == "soundenabled")
     {
@@ -341,7 +522,7 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
     return ConfigParseAudioDevice(Parser, token);
 }
 
-bool global_settings::ConfigParseAudioDevice(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseAudioDevice(cParser& Parser, std::string_view const token)
 {
     if (token == "sound.outputmode")
     {
@@ -400,7 +581,7 @@ bool global_settings::ConfigParseAudioDevice(cParser& Parser, const std::string&
     return false;
 }
 
-bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseGraphics(cParser& Parser, std::string_view const token)
 {
     if (token == "fieldofview")
     {
@@ -515,7 +696,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
         if ((GfxRenderer != "default") && (GfxRenderer != "vulkan") && (GfxRenderer != "null"))
         {
             // the legacy OpenGL 2.1 renderer ("legacy", "simple" and other values) and the NVRHI renderer ("experimental") were removed
-            WriteLog("eu07.ini: gfxrenderer \"" + GfxRenderer + "\" is no longer supported, using \"default\"");
+            WriteLog(std::format(R"(eu07.ini: gfxrenderer "{}" is no longer supported, using "default")", GfxRenderer));
             GfxRenderer = "default";
         }
         return true;
@@ -536,7 +717,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
 
         shadowtune.map_size = clamp_power_of_two<unsigned int>(shadowtune.map_size, 512, 8192);
         shadowtune.range =
-            std::max(shadowtune.map_size <= 2048 ? 75.f : 75.f * shadowtune.map_size / 2048,
+            std::max(shadowtune.map_size <= 2048 ? 75.f : 75.f * static_cast<float>(shadowtune.map_size) / 2048,
                      shadowtune.range);
         return true;
     }
@@ -608,7 +789,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
     return false;
 }
 
-bool global_settings::ConfigParseInput(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseInput(cParser& Parser, std::string_view const token)
 {
     if (token == "freefly")
     {
@@ -748,7 +929,7 @@ bool global_settings::ConfigParseTest(cParser& Parser, std::string_view const To
     return false;
 }
 
-bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view const token)
 {
     // never matched, as the keys come lowercase (cParser::getTokens()), and left so on purpose: the value is in the eu07.ini of
     // players, and train_table::updateAsync() it would switch on isn't safe (the trains share the list of the sounds and the
@@ -945,15 +1126,16 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     {
         std::string mode;
         ParseOne(Parser, mode, 1, false);
-        WeatherMode = weather_mode::scenery;
+        using enum weather_mode;
+        WeatherMode = scenery;
         if (mode == "manual")
-            WeatherMode = weather_mode::manual;
+            WeatherMode = manual;
         else if (mode == "auto")
-            WeatherMode = weather_mode::automatic;
+            WeatherMode = automatic;
         else if (mode == "preset")
-            WeatherMode = weather_mode::preset;
+            WeatherMode = preset;
         else if (mode == "live")
-            WeatherMode = weather_mode::live;
+            WeatherMode = live;
         return true;
     }
 
@@ -1180,6 +1362,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "file.openahead")
+    {
+        ParseOne(Parser, file_open_ahead, 1, false);
+        return true;
+    }
+
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
@@ -1279,7 +1467,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         // off, simple or full; anything else leaves the setting as it was
         std::string mode;
         ParseOne(Parser, mode, 1, true);
-        file_binary_terrain_checksum = (mode == "off" ? 0 : mode == "simple" ? 1 : mode == "full" ? 2 : file_binary_terrain_checksum);
+        if (mode == "off")
+            file_binary_terrain_checksum = 0;
+        else if (mode == "simple")
+            file_binary_terrain_checksum = 1;
+        else if (mode == "full")
+            file_binary_terrain_checksum = 2;
         return true;
     }
 
@@ -1414,7 +1607,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         std::string text;
         ParseOne(Parser, text);
         // nothing after the key gives no seed; anything else does, 0 too
-        if (auto const seed{seed_given(text)})
+        if (auto const seed{seed_given(text)}; seed.has_value())
         {
             Global.random_seed = *seed;
             Global.random_seed_given = true;
@@ -1445,12 +1638,13 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         // off, scenery: the buckles of the scenery and its events, auto: also by the temperature of the rails
         std::string mode;
         ParseOne(Parser, mode, 1);
+        using enum track_buckling_mode;
         if (mode == "off" || mode == "no")
-            track_buckling = track_buckling_mode::off;
+            track_buckling = off;
         else if (mode == "auto")
-            track_buckling = track_buckling_mode::automatic;
+            track_buckling = automatic;
         else
-            track_buckling = track_buckling_mode::scenery;
+            track_buckling = scenery;
         return true;
     }
 
@@ -1551,7 +1745,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     return false;
 }
 
-bool global_settings::ConfigParseUI(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseUI(cParser& Parser, std::string_view const token)
 {
     if (token == "uitextcolor")
     {
@@ -1665,7 +1859,7 @@ bool global_settings::ConfigParseScriptScreens(cParser& Parser, std::string_view
     return false;
 }
 
-bool global_settings::ConfigParsePython(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParsePython(cParser& Parser, std::string_view const token)
 {
     if (token == "python.enabled")
     {
@@ -1742,7 +1936,7 @@ bool global_settings::ConfigParsePython(cParser& Parser, const std::string& toke
     return false;
 }
 
-bool global_settings::ConfigParseNetwork(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseNetwork(cParser& Parser, std::string_view const token)
 {
     if (token == "network.server")
     {
@@ -1768,7 +1962,7 @@ bool global_settings::ConfigParseNetwork(cParser& Parser, const std::string& tok
     return false;
 }
 
-bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view const token)
 {
     if (token == "feedbackmode")
     {
@@ -1863,13 +2057,12 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
     if (token == "uartfeature")
     {
         Parser.getTokens(1);
-        std::string firstToken = Parser.peek();
 
-        if (firstToken.find('|') != std::string::npos || firstToken == "none" || uartfeatures_map.count(firstToken))
+        if (std::string const firstToken = Parser.peek(); firstToken.find('|') != std::string::npos || firstToken == "none" || uartfeatures_map.contains(firstToken))
         {
-            for (auto const& x : uartfeatures_map)
+            for (auto const &[name, enabled] : uartfeatures_map)
             {
-                *x.second = false;
+                *enabled = false;
             }
 
             std::string key;
@@ -1879,7 +2072,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
             {
                 std::getline(firstTokenStream, key, '|');
 
-                if (uartfeatures_map.count(key))
+                if (uartfeatures_map.contains(key))
                 {
                     *uartfeatures_map[key] = true;
                 }
@@ -1942,7 +2135,7 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
     return false;
 }
 
-bool global_settings::ConfigParseDebug(cParser& Parser, const std::string& token)
+bool global_settings::ConfigParseDebug(cParser& Parser, std::string_view const token)
 {
     if (token == "debugmode")
     {
@@ -2353,7 +2546,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         std::string mode;
         Parser >> mode;
-        gfx_gpucull = (mode == "yes" || mode == "true" || mode == "1") ? 1 : (mode == "compare" || mode == "2") ? 2 : 0;
+        gfx_gpucull = gpuCullMode(mode);
     }
     else if (Token == "gfx.gpucull.occlusion")
     {
@@ -2443,6 +2636,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> treegenx_classic;
+    }
+    else if (Token == "treegenx.classicmodels")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxClassicModels;
     }
     else if (Token == "treegenx.shadowlod")
     {
@@ -2776,7 +2974,7 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         std::string value;
         Parser.getTokens(1);
         Parser >> value;
-        gfx_vulkan_validation = (value == "2" ? 2 : (value == "yes" || value == "true" || value == "1") ? 1 : 0);
+        gfx_vulkan_validation = vulkanValidationLevel(value);
     }
     else if (Token == "gfx.vulkan.framesinflight")
     {
@@ -2877,7 +3075,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        gfx_postfx_ao = ( mode == "yes" || mode == "true" || mode == "1" || mode == "gtao" ) ? 2 : ( mode == "ssao" ) ? 1 : 0; }
+        gfx_postfx_ao = ambientOcclusionMode( mode ); }
     else if( Token == "gfx.postfx.ao.radius" ) { readvalue( gfx_postfx_ao_radius, 0.1f, 10.f ); }
     else if( Token == "gfx.postfx.ao.strength" ) { readvalue( gfx_postfx_ao_strength, 0.f, 4.f ); }
     else if( Token == "gfx.postfx.ao.bounce" ) { readvalue( gfx_postfx_ao_bounce, 0.f, 1.f ); }
@@ -2903,11 +3101,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_cabprobe =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            0; }
+        gfx_cabprobe = qualityLevel( level ); }
     else if( Token == "gfx.cabprobe.interval" ) {
         Parser.getTokens( 1 );
         Parser >> gfx_cabprobe_interval;
@@ -2923,11 +3117,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_skyvisibility =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            0; }
+        gfx_skyvisibility = qualityLevel( level ); }
     else if( Token == "gfx.skyvisibility.sun" ) { readswitch( gfx_skyvisibility_sun ); }
     else if( Token == "gfx.snow" ) {
         // no/surfaces/drifts, or the number of the level
@@ -2970,11 +3160,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_lights_shadows =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            0; }
+        gfx_lights_shadows = qualityLevel( level ); }
     else if( Token == "gfx.lights.shadows.cab" ) {
         Parser.getTokens( 1 );
         Parser >> gfx_lights_shadows_cab;
@@ -2999,11 +3185,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_contactshadows =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            0; }
+        gfx_contactshadows = qualityLevel( level ); }
     else if( Token == "gfx.contactshadows.length" ) { readvalue( gfx_contactshadows_length, 0.05f, 5.f ); }
     else if( Token == "gfx.contactshadows.range" ) { readvalue( gfx_contactshadows_range, 1.f, 1000.f ); }
     else if( Token == "gfx.ssr" ) {
@@ -3011,11 +3193,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_ssr =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            0; }
+        gfx_ssr = qualityLevel( level ); }
     else if( Token == "gfx.ssr.range" ) { readvalue( gfx_ssr_range, 10.f, 2000.f ); }
     else if( Token == "gfx.ssr.roughness" ) { readvalue( gfx_ssr_roughness, 0.f, 1.f ); }
     else if( Token == "gfx.raytracing" ) { readswitch( gfx_raytracing ); }
@@ -3030,7 +3208,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_fog_quality = ( level == "low" || level == "1" ) ? 1 : ( level == "high" || level == "3" ) ? 3 : ( level == "ultra" || level == "4" ) ? 4 : 2; }
+        gfx_fog_quality = fogQualityLevel( level ); }
     else if( Token == "gfx.antialiasing" ) {
         // off, msaax2, msaax4, msaax8, taa, dlss, dlaa, metalfx, fsr or fsraa; it sets the multisampling too, the key which used to say it
         Parser.getTokens( 1 );
@@ -3060,7 +3238,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
             iMultisampling = 0; }
         else if( mode == "msaax2" || mode == "msaax4" || mode == "msaax8" || mode == "msaax16" ) {
             gfx_antialiasing = antialiasing_mode::msaa;
-            iMultisampling = ( mode == "msaax2" ) ? 1 : ( mode == "msaax4" ) ? 2 : ( mode == "msaax8" ) ? 3 : 4; }
+            iMultisampling = msaaPower( mode ); }
         else if( mode == "off" || mode == "no" || mode == "none" || mode == "0" ) {
             gfx_antialiasing = antialiasing_mode::off;
             iMultisampling = 0; }
@@ -3072,7 +3250,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         std::string preset;
         Parser >> preset;
         std::ranges::transform( preset, preset.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
-        gfx_dlss_preset = ( preset == "j" ) ? 10 : ( preset == "k" ) ? 11 : ( preset == "l" ) ? 12 : ( preset == "m" ) ? 13 : 0;
+        gfx_dlss_preset = dlssPreset( preset );
         if( ( gfx_dlss_preset == 0 ) && ( preset != "default" ) ) {
             ErrorLog( "Bad config: unknown gfx.dlss.preset \"" + preset + "\", expected default, j, k, l or m" ); } }
     else if( Token == "gfx.dlss.autoexposure" ) { readswitch( gfx_dlss_autoexposure ); }
@@ -3083,7 +3261,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         std::string mode;
         Parser >> mode;
         std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
-        gfx_framegeneration = ( mode == "x2" || mode == "on" || mode == "yes" || mode == "2" ) ? 2 : ( mode == "x3" || mode == "3" ) ? 3 : ( mode == "x4" || mode == "4" ) ? 4 : 1;
+        gfx_framegeneration = frameGenerationFactor( mode );
         if( ( gfx_framegeneration == 1 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "1" ) ) {
             ErrorLog( "Bad config: unknown gfx.framegeneration \"" + mode + "\", expected off, x2, x3 or x4" ); } }
     else if( Token == "gfx.reflex" ) {
@@ -3091,7 +3269,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         std::string mode;
         Parser >> mode;
         std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
-        gfx_reflex = ( mode == "on" || mode == "yes" || mode == "1" ) ? 1 : ( mode == "boost" || mode == "2" ) ? 2 : 0;
+        gfx_reflex = reflexMode( mode );
         if( ( gfx_reflex == 0 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "0" ) ) {
             ErrorLog( "Bad config: unknown gfx.reflex \"" + mode + "\", expected off, on or boost" ); } }
     else if( Token == "gfx.fog.range" ) { readvalue( gfx_fog_range, 100.f, 10000.f ); }
@@ -3106,12 +3284,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string level;
         Parser >> level;
-        gfx_clouds =
-            ( level == "low" || level == "1" ) ? 1 :
-            ( level == "medium" || level == "yes" || level == "true" || level == "2" ) ? 2 :
-            ( level == "high" || level == "3" ) ? 3 :
-            ( level == "ultra" || level == "4" ) ? 4 :
-            0; }
+        gfx_clouds = cloudsLevel( level ); }
     else if( Token == "gfx.clouds.distance" ) { readvalue( gfx_clouds_distance, 5000.f, 200000.f ); }
     else if( Token == "gfx.clouds.shadows" ) { readswitch( gfx_clouds_shadows ); }
     else if( Token == "gfx.clouds.shadows.size" ) {
@@ -3297,7 +3470,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physicslog", WriteLogFlag );
     export_as_text( Output, "physicslog.trains", WriteTrainLogFlag );
     export_as_text( Output, "odometer.expiry", odometer_expiry );
-    if( BlackBox ) {
+    if( BlackBox.has_value() ) {
         export_as_text( Output, "blackbox", *BlackBox );
     }
     export_as_text( Output, "fullphysics", FullPhysics );
@@ -3396,10 +3569,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "scenario.time.offset", ScenarioTimeOffset );
     export_as_text( Output, "scenario.time.current", ScenarioTimeCurrent );
     export_as_text( Output, "scenario.weather.temperature", AirTemperature );
-    export_as_text( Output, "physics.trackbuckling", std::string{
-        track_buckling == track_buckling_mode::off ? "off" :
-        track_buckling == track_buckling_mode::automatic ? "auto" :
-        "scenery" } );
+    export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
@@ -3453,18 +3623,19 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "multisampling", iMultisampling );
     export_as_text( Output, "gfx.antialiasing", antialiasingName( gfx_antialiasing, gfx_dlss_native, gfxFsrNative, iMultisampling ) );
     export_as_text( Output, "gfx.buffer.percent", gfx_buffer_scale );
-    export_as_text( Output, "gfx.dlss.preset", std::string{ gfx_dlss_preset == 10 ? "j" : gfx_dlss_preset == 11 ? "k" : gfx_dlss_preset == 12 ? "l" : gfx_dlss_preset == 13 ? "m" : "default" } );
+    export_as_text( Output, "gfx.dlss.preset", std::string{ dlssPresetName( gfx_dlss_preset ) } );
     export_as_text( Output, "gfx.dlss.autoexposure", gfx_dlss_autoexposure );
     export_as_text( Output, "gfx.dlss.lodbias", gfx_dlss_lodbias );
     export_as_text( Output, "gfx.dlss.developer", gfx_dlss_developer );
-    export_as_text( Output, "gfx.framegeneration", std::string{ gfx_framegeneration > 1 ? "x" + std::to_string( gfx_framegeneration ) : "off" } );
-    export_as_text( Output, "gfx.reflex", std::string{ gfx_reflex == 2 ? "boost" : gfx_reflex == 1 ? "on" : "off" } );
+    export_as_text( Output, "gfx.framegeneration", std::string{ gfx_framegeneration > 1 ? std::format( "x{}", gfx_framegeneration ) : "off" } );
+    export_as_text( Output, "gfx.reflex", std::string{ reflexName( gfx_reflex ) } );
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
     export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "file.loadcache", file_loadcache );
+    export_as_text( Output, "file.openahead", file_open_ahead );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );
@@ -3482,7 +3653,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.planet", world_planet );
     export_as_text( Output, "world.planet.radius", world_planet_radius );
     export_as_text( Output, "world.planet.ecef", world_planet_ecef );
-    export_as_text( Output, "file.binary.terrain.checksum", std::string( file_binary_terrain_checksum == 0 ? "off" : file_binary_terrain_checksum == 1 ? "simple" : "full" ) );
+    export_as_text( Output, "file.binary.terrain.checksum", std::string{ terrainChecksumName( file_binary_terrain_checksum ) } );
     export_as_text( Output, "inactivepause", bInactivePause );
     export_as_text( Output, "rollfix", bRollFix );
     export_as_text( Output, "fpsaverage", fFpsAverage );
@@ -3595,9 +3766,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "uarttachoscale", uart_conf.tachoscale );
 
     std::vector<std::string> enabled_uartfeatures;
-    for(auto const &x : uartfeatures_map) {
-        if(*x.second) {
-            enabled_uartfeatures.push_back(x.first);
+    for(auto const &[name, enabled] : uartfeatures_map) {
+        if(*enabled) {
+            enabled_uartfeatures.push_back(name);
         }
     }
     Output << "uartfeature ";
@@ -3650,7 +3821,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.envmap.enabled", gfx_envmap_enabled );
     export_as_text( Output, "gfx.lights.clustered", gfx_lights_clustered );
     export_as_text( Output, "gfx.lights.clusterheatmap", gfx_lights_clusterheatmap );
-    export_as_text( Output, "gfx.gpucull", std::string{ gfx_gpucull == 1 ? "yes" : gfx_gpucull == 2 ? "compare" : "no" } );
+    export_as_text( Output, "gfx.gpucull", std::string{ gpuCullName( gfx_gpucull ) } );
     export_as_text( Output, "gfx.gpucull.occlusion", gfx_gpucull_occlusion );
     export_as_text( Output, "gfx.gpucull.occlusion.instances", gfx_gpucull_occlusion_instances );
     export_as_text( Output, "gfx.depthprepass", gfx_depthprepass );
@@ -3668,6 +3839,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
+    export_as_text( Output, "treegenx.classicmodels", treegenxClassicModels );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
     export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
@@ -3757,7 +3929,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.postfx.whitebalance", gfx_postfx_whitebalance );
     export_as_text( Output, "gfx.postfx.whitebalance.temperature", gfx_postfx_whitebalance_temperature );
     export_as_text( Output, "gfx.postfx.whitebalance.tint", gfx_postfx_whitebalance_tint );
-    export_as_text( Output, "gfx.postfx.ao", std::string{ gfx_postfx_ao == 2 ? "gtao" : gfx_postfx_ao == 1 ? "ssao" : "no" } );
+    export_as_text( Output, "gfx.postfx.ao", std::string{ ambientOcclusionName( gfx_postfx_ao ) } );
     export_as_text( Output, "gfx.postfx.ao.radius", gfx_postfx_ao_radius );
     export_as_text( Output, "gfx.postfx.ao.strength", gfx_postfx_ao_strength );
     export_as_text( Output, "gfx.postfx.ao.bounce", gfx_postfx_ao_bounce );
@@ -3779,7 +3951,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.lights.lamps.gain", gfx_lights_lamps_gain );
     export_as_text( Output, "gfx.lights.lamps.range", gfx_lights_lamps_range );
     export_as_text( Output, "gfx.lights.hideglow", gfx_lights_hideglow.empty() ? std::string{ "no" } : gfx_lights_hideglow );
-    export_as_text( Output, "gfx.cabprobe", std::string{ gfx_cabprobe == 3 ? "high" : gfx_cabprobe == 2 ? "medium" : gfx_cabprobe == 1 ? "low" : "no" } );
+    export_as_text( Output, "gfx.cabprobe", std::string{ qualityName( gfx_cabprobe ) } );
     export_as_text( Output, "gfx.cabprobe.interval", gfx_cabprobe_interval );
     export_as_text( Output, "gfx.cabprobe.bounce", gfx_cabprobe_bounce );
     export_as_text( Output, "gfx.cabprobe.reflections", gfx_cabprobe_reflections );
@@ -3787,7 +3959,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.interior.bounce", gfx_interior_bounce );
     export_as_text( Output, "gfx.water.realistic", gfx_water_realistic );
     export_as_text( Output, "gfx.water.fog", gfx_water_fog );
-    export_as_text( Output, "gfx.skyvisibility", std::string{ gfx_skyvisibility == 3 ? "high" : gfx_skyvisibility == 2 ? "medium" : gfx_skyvisibility == 1 ? "low" : "no" } );
+    export_as_text( Output, "gfx.skyvisibility", std::string{ qualityName( gfx_skyvisibility ) } );
     export_as_text( Output, "gfx.skyvisibility.sun", gfx_skyvisibility_sun );
     {
         std::array<char const *, 3> const snowlevels { "no", "surfaces", "drifts" };
@@ -3825,7 +3997,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
     export_as_text( Output, "ravens.flocksize", ravens_flocksize );
     export_as_text( Output, "ravens.interval", ravens_interval );
-    export_as_text( Output, "gfx.lights.shadows", std::string{ gfx_lights_shadows == 3 ? "high" : gfx_lights_shadows == 2 ? "medium" : gfx_lights_shadows == 1 ? "low" : "no" } );
+    export_as_text( Output, "gfx.lights.shadows", std::string{ qualityName( gfx_lights_shadows ) } );
     export_as_text( Output, "gfx.lights.shadows.cab", gfx_lights_shadows_cab );
     export_as_text( Output, "gfx.lights.shadows.lamps", gfx_lights_shadows_lamps );
     export_as_text( Output, "gfx.lights.shadows.lamps.size", gfx_lights_shadows_lamps_size );
@@ -3833,16 +4005,16 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.lights.shadows.vehicles.range", gfx_lights_shadows_vehicles_range );
     export_as_text( Output, "gfx.lights.shadows.headlights", gfx_lights_shadows_headlights );
     export_as_text( Output, "gfx.lights.shadows.headlights.range", gfx_lights_shadows_headlights_range );
-    export_as_text( Output, "gfx.contactshadows", std::string{ gfx_contactshadows == 3 ? "high" : gfx_contactshadows == 2 ? "medium" : gfx_contactshadows == 1 ? "low" : "no" } );
+    export_as_text( Output, "gfx.contactshadows", std::string{ qualityName( gfx_contactshadows ) } );
     export_as_text( Output, "gfx.contactshadows.length", gfx_contactshadows_length );
     export_as_text( Output, "gfx.contactshadows.range", gfx_contactshadows_range );
-    export_as_text( Output, "gfx.ssr", std::string{ gfx_ssr == 3 ? "high" : gfx_ssr == 2 ? "medium" : gfx_ssr == 1 ? "low" : "no" } );
+    export_as_text( Output, "gfx.ssr", std::string{ qualityName( gfx_ssr ) } );
     export_as_text( Output, "gfx.ssr.range", gfx_ssr_range );
     export_as_text( Output, "gfx.ssr.roughness", gfx_ssr_roughness );
     export_as_text( Output, "gfx.raytracing", gfx_raytracing );
     export_as_text( Output, "gfx.raytracing.range", gfx_raytracing_range );
     export_as_text( Output, "gfx.fog", std::string{ gfx_fog == 1 ? "volumetric" : "analytic" } );
-    export_as_text( Output, "gfx.fog.quality", std::string{ gfx_fog_quality == 1 ? "low" : gfx_fog_quality == 3 ? "high" : gfx_fog_quality == 4 ? "ultra" : "medium" } );
+    export_as_text( Output, "gfx.fog.quality", std::string{ fogQualityName( gfx_fog_quality ) } );
     export_as_text( Output, "gfx.fog.range", gfx_fog_range );
     export_as_text( Output, "gfx.fog.lights", gfx_fog_lights );
     export_as_text( Output, "gfx.fog.shadows", gfx_fog_shadows );
@@ -3850,7 +4022,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.fog.temporal.share", gfx_fog_temporal_share );
     export_as_text( Output, "gfx.weather.occlusion", gfx_weather_occlusion );
     export_as_text( Output, "gfx.clouds.interleave", gfx_clouds_interleave );
-    export_as_text( Output, "gfx.clouds", std::string{ gfx_clouds == 1 ? "low" : gfx_clouds == 2 ? "medium" : gfx_clouds == 3 ? "high" : gfx_clouds == 4 ? "ultra" : "no" } );
+    export_as_text( Output, "gfx.clouds", std::string{ cloudsName( gfx_clouds ) } );
     export_as_text( Output, "gfx.clouds.distance", gfx_clouds_distance );
     export_as_text( Output, "gfx.clouds.shadows", gfx_clouds_shadows );
     export_as_text( Output, "gfx.clouds.shadows.size", gfx_clouds_shadows_size );
@@ -3885,10 +4057,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "screens.gpupost", screens_gpupost );
     export_as_text( Output, "screens.display", screensDisplay );
     export_as_text( Output, "async.trainThreads", trainThreads );
-    for( auto const &server : network_servers ) {
+    for( auto const &[backend, address] : network_servers ) {
         Output
             << "network.server "
-            << server.first << " " << server.second << "\n";
+            << backend << " " << address << "\n";
     }
     if( network_client ) {
         Output
@@ -3902,7 +4074,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
 
 template <>
 void
-global_settings::export_as_text( std::ostream &Output, std::string const Key, std::string const &Value ) const {
+global_settings::export_as_text( std::ostream &Output, std::string_view const Key, std::string const &Value ) const {
 
     if( Value.empty() ) { return; }
 
@@ -3914,7 +4086,7 @@ global_settings::export_as_text( std::ostream &Output, std::string const Key, st
     }
 }
 
-template <> void global_settings::export_as_text(std::ostream &Output, std::string const Key, bool const &Value) const
+template <> void global_settings::export_as_text(std::ostream &Output, std::string_view const Key, bool const &Value) const
 {
 
 	Output << Key << " " << (Value ? "yes" : "no") << "\n";

@@ -822,7 +822,7 @@ std::span<double const> physics::Vehicle::circuitForceShares() const
 void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 {
 	auto &circuit{*dieselMainCircuit.Get()};
-	std::array<double, std::extent_v<TDESchemeTable>> positionRevolutions{};
+	std::array<double, std::tuple_size_v<TDESchemeTable>> positionRevolutions{};
 	auto const positions{static_cast<std::size_t>(std::clamp(MainCtrlPosNo, 0, static_cast<int>(positionRevolutions.size()) - 1)) + 1};
 	std::ranges::transform(std::span{DElist}.first(positions), positionRevolutions.begin(), &TDEScheme::RPM);
 	DieselElectricMainCircuit::Inputs inputs{
