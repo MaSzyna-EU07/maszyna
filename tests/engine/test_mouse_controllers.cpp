@@ -61,6 +61,7 @@ class MouseInCab
 	void press() { m_input.button(GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS); }
 	void release() { m_input.button(GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE); }
 	void move(double const X, double const Y) { m_input.move(X, Y); }
+	void scroll(double const Notches) { m_input.scroll(0.0, Notches); }
 	user_command command() const { return m_input.command(); }
 
   private:
@@ -155,12 +156,12 @@ TEST_CASE("mouse in the cab: a notch of the wheel is a press no release follows,
 	auto const shift{Global.shiftState};
 	Global.ctrlState = false;
 	Global.shiftState = false;
-	mouse.input.scroll(0.0, 1.0);
+	mouse.scroll(1.0);
 	CHECK(test::takeJournal() == "  mastercontrollerincrease 0 1 action 1 to 0\n");
-	mouse.input.scroll(0.0, -1.0);
+	mouse.scroll(-1.0);
 	CHECK(test::takeJournal() == "  mastercontrollerdecrease 0 1 action 1 to 0\n");
 	Global.shiftState = true;
-	mouse.input.scroll(0.0, 1.0);
+	mouse.scroll(1.0);
 	CHECK(test::takeJournal() == "  mastercontrollerincreasefast 0 1 action 1 to 0\n");
 	Global.ctrlState = ctrl;
 	Global.shiftState = shift;
