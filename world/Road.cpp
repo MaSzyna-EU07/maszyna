@@ -1718,6 +1718,112 @@ static void lead_to_fork(std::vector<TTrack *> const &Lanes, TTrack *Fork)
 	}
 }
 
+// the lanes a lane of a direction leads to on the other end of a piece which gains or loses lanes, by their numbers from where the
+// directions meet: Arriving and Leaving of them at the ends
+static std::vector<int> lane_targets(int const Number, int const Arriving, int const Leaving)
+{
+	// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
+	// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
+	std::vector targets{std::min(Number, Leaving)};
+	auto extra{Arriving + 1};
+	while (Number == Arriving && extra <= Leaving && targets.size() < 3)
+	{
+		targets.emplace_back(extra);
+		++extra;
+	}
+	return targets;
+}
+
+// definition of the crossroads the ways of a lane fork at, two or three of them
+static std::string fork_definition(road_node::state const &State, std::size_t const Lane, std::vector<segment_data> const &Ways)
+{
+	auto const &lane{State.lanes[Lane]};
+	std::ostringstream text;
+	text.precision(std::numeric_limits<double>::digits10);
+	auto const write_point = [&text](glm::dvec3 const &Point) { text << Point.x << ' ' << Point.y << ' ' << Point.z << ' '; };
+	// a fork is a crossroads, which is what the drivers know how to pick a way through. the ways leave the lane
+	// the way it goes, and each joins its lane the way that one goes
+	// NOTE: a crossroads isn't set up the way a rolled path is, so its points are given as they are and it's level across
+	auto const raise = [](glm::dvec3 Point, float const Roll) {
+		if (Global.bRollFix)
+		{
+			world_geometry::raise(Point, std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75);
+		}
+		return Point;
+	};
+	auto const start{raise(Ways[0].points[segment_data::point::start], Ways[0].rolls[0])};
+	auto const startcontrol{Ways[0].points[segment_data::point::control1]};
+	std::vector<glm::dvec3> ends;
+	std::vector<glm::dvec3> endcontrols;
+	for (auto const &way : Ways)
+	{
+		ends.emplace_back(raise(way.points[segment_data::point::end], way.rolls[1]));
+		endcontrols.emplace_back(way.points[segment_data::point::control2]);
+	}
+	text << "cross " << glm::distance(start, ends[0]) << ' ' << lane.width << ' ' << State.friction << ' ' << State.sounddistance << ' ' << State.quality << " 0 " << State.environment
+	     << " unvis ";
+	// first path: from the lane to itself
+	write_point(start);
+	text << "0 ";
+	write_point(startcontrol);
+	write_point(endcontrols[0]);
+	write_point(ends[0]);
+	text << "0 0 ";
+	if (Ways.size() == 2)
+	{
+		// second path of a crossroads of three roads starts where the first one does
+		write_point(start);
+		text << "0 ";
+		write_point(startcontrol);
+		write_point(endcontrols[1]);
+		write_point(ends[1]);
+		text << "0 0 ";
+	}
+	else
+	{
+		// second path of a crossroads of four roads runs between its third and fourth point
+		write_point(ends[1]);
+		text << "0 ";
+		write_point(endcontrols[1]);
+		write_point(endcontrols[2]);
+		write_point(ends[2]);
+		text << "0 0 ";
+	}
+	if (lane.velocity > 0.f)
+	{
+		text << "velocity " << lane.velocity << ' ';
+	}
+	text << "endtrack";
+	return text.str();
+}
+
+// makes the crossroads the ways of a lane fork at, tied to the lane and to the ones the ways lead to
+TTrack *road_node::create_fork(std::string const &Name, std::size_t const Lane, std::vector<segment_data> const &Ways, TTrack *Head, std::vector<TTrack *> const &Tails)
+{
+	auto *link{create_track(Name, fork_definition(m_state, Lane, Ways))};
+	if (link->SwitchExtension != nullptr)
+	{
+		auto &extension{*link->SwitchExtension};
+		// the points of the crossroads are stored as: first, second, fourth, third
+		extension.pPrevs[0] = Head;
+		extension.iPrevDirection[0] = 1;
+		extension.pNexts[0] = Tails[0];
+		extension.iNextDirection[0] = 0;
+		extension.pPrevs[1] = (Tails.size() == 3 ? Tails[2] : Tails[1]);
+		extension.iPrevDirection[1] = 0;
+		extension.pNexts[1] = (Tails.size() == 3 ? Tails[1] : nullptr);
+		extension.iNextDirection[1] = 0;
+		link->Switch(0);
+		Head->trNext = link;
+		Head->iNextDirection = 0;
+		// the drivers take each of the lanes as readily as any other
+		link->m_routeweights = {100.f, 100.f, Tails.size() == 3 ? 100.f : 0.f};
+		// the lanes get to know the path leading to them, for whatever goes backwards and for those who look who's coming
+		lead_to_fork(Tails, link);
+	}
+	return link;
+}
+
 // makes the paths which lead the lanes the piece has at one end to the lanes it has at the other, where these differ
 void road_node::create_links()
 {
@@ -1726,143 +1832,63 @@ void road_node::create_links()
 		return;
 	}
 	auto const range{m_state.change_range()};
-	std::ostringstream text;
-	text.precision(std::numeric_limits<double>::digits10);
-	auto const write_point = [&text](glm::dvec3 const &Point) { text << Point.x << ' ' << Point.y << ' ' << Point.z << ' '; };
 	for (int direction = 0; direction < 2; ++direction)
 	{
-		if (m_state.missing[0][direction] == 0 && m_state.missing[1][direction] == 0)
+		if (m_state.missing[0][direction] != 0 || m_state.missing[1][direction] != 0)
+		{
+			create_links(direction, range);
+		}
+	}
+}
+
+// makes the paths of one direction: 0 for the lanes going along the axis, 1 for the ones against it. Range: where the lanes change
+void road_node::create_links(int const Direction, std::array<double, 2> const &Range)
+{
+	auto const along{Direction == 0};
+	// ends of the axis the traffic of the direction gets on the piece and leaves it by
+	auto const entry{along ? 0 : 1};
+	auto const exit{1 - entry};
+	auto const arriving{m_state.lanes_at(entry, along)};
+	auto const leaving{m_state.lanes_at(exit, along)};
+	// place of a lane of the direction, counted from where the directions meet, in the left to right order
+	auto const index = [&](int const Number) { return static_cast<std::size_t>(along ? m_state.backward + Number - 1 : m_state.backward - Number); };
+	for (int number = 1; number <= arriving && leaving > 0; ++number)
+	{
+		auto const lane{index(number)};
+		auto *head{m_lanetracks[entry][lane]};
+		if (head == nullptr)
 		{
 			continue;
 		}
-		auto const along{direction == 0};
-		// ends of the axis the traffic of the direction gets on the piece and leaves it by
-		auto const entry{along ? 0 : 1};
-		auto const exit{1 - entry};
-		auto const arriving{m_state.lanes_at(entry, along)};
-		auto const leaving{m_state.lanes_at(exit, along)};
-		// place of a lane of the direction, counted from where the directions meet, in the left to right order
-		auto const index = [&](int const Number) { return static_cast<std::size_t>(along ? m_state.backward + Number - 1 : m_state.backward - Number); };
-		for (int number = 1; number <= arriving && leaving > 0; ++number)
+		std::vector<TTrack *> tails;
+		std::vector<segment_data> ways;
+		for (auto const target : lane_targets(number, arriving, leaving))
 		{
-			auto const lane{index(number)};
-			auto *head{m_lanetracks[entry][lane]};
-			if (head == nullptr)
+			if (auto *tail{m_lanetracks[exit][index(target)]}; tail != nullptr)
 			{
-				continue;
+				tails.emplace_back(tail);
+				ways.emplace_back(m_state.lane_path(lane, index(target), Range[0], Range[1]));
 			}
-			// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
-			// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
-			std::vector targets{index(std::min(number, leaving))};
-			auto extra{arriving + 1};
-			while (number == arriving && extra <= leaving && targets.size() < 3)
-			{
-				targets.emplace_back(index(extra));
-				++extra;
-			}
-			std::erase_if(targets, [&](std::size_t const Target) { return m_lanetracks[exit][Target] == nullptr; });
-			std::vector<TTrack *> tails;
-			std::vector<segment_data> ways;
-			for (auto const target : targets)
-			{
-				tails.emplace_back(m_lanetracks[exit][target]);
-				ways.emplace_back(m_state.lane_path(lane, target, range[0], range[1]));
-			}
-			if (tails.empty())
-			{
-				continue;
-			}
-			m_ways.insert(m_ways.end(), ways.begin(), ways.end());
-			auto const name{m_name.empty() ? std::string{} : m_name + ":" + m_state.lane_id(lane) + ":way"};
-			auto const &data{m_state.lanes[lane]};
-			if (tails.size() == 1)
-			{
-				auto *link{create_track(name, ways[0], data.width, data.velocity)};
-				// tied by hand: lanes the road loses end where the one they lead to carries on, which is more than joining path ends can express
-				head->ConnectNextPrev(link, 0);
-				link->trNext = tails[0];
-				link->iNextDirection = 0;
-				lead_to(*tails[0], link, 1);
-				m_links.emplace_back(link);
-				continue;
-			}
-			// a fork is a crossroads, which is what the drivers know how to pick a way through. the ways leave the lane
-			// the way it goes, and each joins its lane the way that one goes
-			// NOTE: a crossroads isn't set up the way a rolled path is, so its points are given as they are and it's level across
-			auto const raise = [](glm::dvec3 Point, float const Roll) {
-				if (Global.bRollFix)
-				{
-					world_geometry::raise(Point, std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75);
-				}
-				return Point;
-			};
-			auto const start{raise(ways[0].points[segment_data::point::start], ways[0].rolls[0])};
-			auto const startcontrol{ways[0].points[segment_data::point::control1]};
-			std::vector<glm::dvec3> ends;
-			std::vector<glm::dvec3> endcontrols;
-			for (auto const &way : ways)
-			{
-				ends.emplace_back(raise(way.points[segment_data::point::end], way.rolls[1]));
-				endcontrols.emplace_back(way.points[segment_data::point::control2]);
-			}
-			text.str("");
-			text << "cross " << glm::distance(start, ends[0]) << ' ' << data.width << ' ' << m_state.friction << ' ' << m_state.sounddistance << ' ' << m_state.quality << " 0 " << m_state.environment
-			     << " unvis ";
-			// first path: from the lane to itself
-			write_point(start);
-			text << "0 ";
-			write_point(startcontrol);
-			write_point(endcontrols[0]);
-			write_point(ends[0]);
-			text << "0 0 ";
-			if (ways.size() == 2)
-			{
-				// second path of a crossroads of three roads starts where the first one does
-				write_point(start);
-				text << "0 ";
-				write_point(startcontrol);
-				write_point(endcontrols[1]);
-				write_point(ends[1]);
-				text << "0 0 ";
-			}
-			else
-			{
-				// second path of a crossroads of four roads runs between its third and fourth point
-				write_point(ends[1]);
-				text << "0 ";
-				write_point(endcontrols[1]);
-				write_point(endcontrols[2]);
-				write_point(ends[2]);
-				text << "0 0 ";
-			}
-			if (data.velocity > 0.f)
-			{
-				text << "velocity " << data.velocity << ' ';
-			}
-			text << "endtrack";
-			auto *link{create_track(name, text.str())};
-			if (link->SwitchExtension != nullptr)
-			{
-				auto &extension{*link->SwitchExtension};
-				// the points of the crossroads are stored as: first, second, fourth, third
-				extension.pPrevs[0] = head;
-				extension.iPrevDirection[0] = 1;
-				extension.pNexts[0] = tails[0];
-				extension.iNextDirection[0] = 0;
-				extension.pPrevs[1] = (tails.size() == 3 ? tails[2] : tails[1]);
-				extension.iPrevDirection[1] = 0;
-				extension.pNexts[1] = (tails.size() == 3 ? tails[1] : nullptr);
-				extension.iNextDirection[1] = 0;
-				link->Switch(0);
-				head->trNext = link;
-				head->iNextDirection = 0;
-				// the drivers take each of the lanes as readily as any other
-				link->m_routeweights = {100.f, 100.f, tails.size() == 3 ? 100.f : 0.f};
-				// the lanes get to know the path leading to them, for whatever goes backwards and for those who look who's coming
-				lead_to_fork(tails, link);
-			}
-			m_links.emplace_back(link);
 		}
+		if (tails.empty())
+		{
+			continue;
+		}
+		m_ways.insert(m_ways.end(), ways.begin(), ways.end());
+		auto const name{m_name.empty() ? std::string{} : m_name + ":" + m_state.lane_id(lane) + ":way"};
+		auto const &data{m_state.lanes[lane]};
+		if (tails.size() == 1)
+		{
+			auto *link{create_track(name, ways[0], data.width, data.velocity)};
+			// tied by hand: lanes the road loses end where the one they lead to carries on, which is more than joining path ends can express
+			head->ConnectNextPrev(link, 0);
+			link->trNext = tails[0];
+			link->iNextDirection = 0;
+			lead_to(*tails[0], link, 1);
+			m_links.emplace_back(link);
+			continue;
+		}
+		m_links.emplace_back(create_fork(name, lane, ways, head, tails));
 	}
 }
 
