@@ -1577,6 +1577,7 @@ void editor_mode::track_captured(TTrack const &Track)
 	sweeps_captured(Track);
 	switch_drive_captured(Track);
 	grade_line_captured(Track);
+	nmt_track_captured(Track);
 	if (m_infra_suspended || false == m_infra.follow)
 		return;
 	infra_load();

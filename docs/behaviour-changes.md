@@ -1047,6 +1047,13 @@ existing data.
   stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
   the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
   Needs: nothing; pieces cut before keep their width until the track bed is cut again.
+- **The formation of a track with no name follows it** in the editor. The formations drawn to the terrain model are
+  found by the names of the tracks, and of a track with no name (`none`) by where it lies, so when it was moved,
+  removed or given another grade line the embankment or the cutting stayed where it was, and a second one could be made
+  beside it. It goes along or goes away now, as with a named track. The pieces a track is split into and a switch put into
+  it take over its formation, also of a named track, where only the first piece kept it. Notices: scenery authors with
+  "the terrain follows the tracks" on. Needs: nothing; what was left behind before goes when the terrain is shaped to all
+  the tracks.
 - **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
   was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
   arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
