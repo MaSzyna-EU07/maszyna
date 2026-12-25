@@ -239,7 +239,9 @@ bool TController::IncBrake()
 					occupied->brakes.operatingMode >>= 1;
 				}
 			}
-            if( auto const standalone { brakesAsLightEngine() }; standalone && false == ForcePNBrake ) {
+            if( light_engine_brake::TakesIndependentBrake(
+                    brakesAsLightEngine(), ForcePNBrake, mvControlling->EIMCtrlType > 0,
+                    light_engine_brake::IndependentBrakeActs( occupied->brakes.config.localKind, occupied->brakes.config.independentValveType ) ) ) {
                 if( mvControlling->EIMCtrlType > 0 ) {
                     OK = IncBrakeEIM();
                 }

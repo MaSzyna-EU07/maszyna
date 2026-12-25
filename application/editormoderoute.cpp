@@ -814,11 +814,9 @@ bool editor_mode::route_from_line(TTrack &Track)
 				vertex.cant = 0.0;
 			}
 			else
-			{
 				vertex = route_vertex_of(entry.shape);
-				if (entry.shape.designed.has_value())
-					++route.designed;
-			}
+			if (false == entry.kink && entry.shape.designed.has_value())
+				++route.designed;
 			vertex.position = entry.position;
 			design.vertices.push_back(vertex);
 		}

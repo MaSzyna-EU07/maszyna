@@ -312,7 +312,11 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) {
+        // pasywny nic nie robi, chyba że popycha
+        if( banks ) { update_banking( Timedelta ); }
+        return;
+    }
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );

@@ -583,6 +583,9 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
     // TBD: support file: for file resources?
     auto const isgenerated { filename.find( "make:" ) == 0 || filename.find( "internal_src:" ) == 0 };
 
+    // of a texture named in place of a material (name:traits). the material wrapped around it is found again by its name and these
+    std::string traits;
+
     // process supplied resource name
     if( isgenerated ) {
         // generated resource
@@ -595,14 +598,18 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
     }
     else {
         // regular file resource
-        // (filepath/)filename.extension
+        // (filepath/)filename.extension(:traits)
 
+        traits = resource_index::traits( filename );
         erase_extension( filename );
         replace_slashes( filename );
         erase_leading_slashes( filename );
     }
 
-    if(auto const databanklookup { find_in_databank( filename ) }; databanklookup != null_handle ) {
+    // the name with no traits in it, where the extension didn't take them along
+    auto const name { false == traits.empty() && filename.ends_with( ':' + traits ) ? filename.substr( 0, filename.size() - traits.size() - 1 ) : filename };
+
+    if(auto const databanklookup { find_in_databank( name, traits ) }; databanklookup != null_handle ) {
         return databanklookup;
     }
 
@@ -661,17 +668,17 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
 			material.finalize(Loadnow);
 			materialhandle = static_cast<material_handle>( m_materials.size() );
 			m_materials.emplace_back( std::move(material) );
-			m_materialmappings.try_emplace( m_materials.back().name, materialhandle );
+			m_materialmappings.add( m_materials.back().name, traits, materialhandle );
 		} catch (gfx::shader_exception const &e) {
 			ErrorLog("invalid shader: " + std::string(e.what()));
 			// record the failure so subsequent Fetch_Material(filename) calls
 			// short-circuit without re-running the failing compile.
-			m_materialmappings.try_emplace( material.name, null_handle );
+			m_materialmappings.add( material.name, traits, null_handle );
 		}
     }
     else {
         // otherwise record our failure to process the resource, to speed up subsequent attempts
-        m_materialmappings.try_emplace( filename, materialhandle );
+        m_materialmappings.add( name, traits, materialhandle );
     }
 
     return materialhandle;
@@ -1149,7 +1156,7 @@ material_manager::on_season_change() {
 
 // checks whether specified material is in the material bank. returns handle to the material, or a null handle
 material_handle
-material_manager::find_in_databank( std::string const &Materialname ) const {
+material_manager::find_in_databank( std::string const &Materialname, std::string_view const Traits ) const {
 
     std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Materialname,
@@ -1160,9 +1167,8 @@ material_manager::find_in_databank( std::string const &Materialname ) const {
     filenames.insert( filenames.begin(), own.begin(), own.end() );
 
     for( auto const &filename : filenames ) {
-        auto const lookup { m_materialmappings.find( filename ) };
-        if( lookup != m_materialmappings.end() ) {
-            return static_cast<material_handle>( lookup->second );
+        if( auto const lookup { m_materialmappings.find( filename, Traits ) }; lookup.has_value() ) {
+            return static_cast<material_handle>( *lookup );
         }
     }
     // all lookups failed

@@ -853,7 +853,7 @@ double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool con
 		auto const offset{Step * step};
 		auto const probe{Probe(offset)};
 		if (false == probe.has_value())
-			break;
+			return kept;
 		auto const band{slopeBandOf(Modifier, offset, *probe)};
 		auto const drop{Fill ? Formation - probe->ground : probe->ground - Formation};
 		// the soft foot widens the bend of the slope into the ground (slopedHeight()) by this many metres of height, and the ground

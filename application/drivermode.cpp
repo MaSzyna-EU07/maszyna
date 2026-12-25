@@ -482,8 +482,8 @@ void driver_mode::enter()
 	}
 	else if (Global.local_start_vehicle != "ghostview")
 	{
-		Global.local_start_vehicle = "ghostview";
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
+		Global.local_start_vehicle = "ghostview";
 	}
 
 	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika
@@ -947,6 +947,7 @@ void driver_mode::update_camera(double const Deltatime)
 			// keep the camera within cab boundaries
 			Camera.m_owneroffset = simulation::Train->clamp_inside(Camera.m_owneroffset);
 		}
+		Camera.m_owneroffset = clamp_outside(Camera.m_owneroffset);
 
 		if (simulation::Train != nullptr && false == FreeFlyModeFlag && false == Global.CabWindowOpen)
 		{
@@ -1027,7 +1028,7 @@ void driver_mode::update_camera(double const Deltatime)
 			auto const shake{Camera.m_owner->shake_between(shake_fraction())};
 			auto shakencamerapos{Camera.m_owneroffset + shakescale * glm::vec3(1.5 * shake.offset.x, 2.0 * shake.offset.y, 1.5 * shake.offset.z)};
 
-			Camera.Pos = Camera.m_owner->GetWorldPosition(FreeFlyModeFlag ? glm::dvec3(shakencamerapos) : // TODO: vehicle collision box for the external vehicle camera
+			Camera.Pos = Camera.m_owner->GetWorldPosition(FreeFlyModeFlag ? glm::dvec3(clamp_outside(shakencamerapos)) :
 			                                                                simulation::Train->clamp_inside(shakencamerapos));
 
 			if (!Global.iPause)
@@ -1341,6 +1342,16 @@ void driver_mode::OnKeyDown(int cKey)
 bool driver_mode::consist_view_active() const
 {
 	return FreeFlyModeFlag && m_externalview && m_externalviewmode >= view::orbit && Camera.m_owner != nullptr && false == DebugCameraFlag;
+}
+
+glm::vec3 driver_mode::clamp_outside(glm::vec3 const &Offset) const
+{
+	if (false == FreeFlyModeFlag || Camera.m_owner == nullptr || DebugModeFlag || consist_view_active())
+	{
+		return Offset;
+	}
+	auto const &size{Camera.m_owner->physics->Dim};
+	return cameraviews::outside_body(Offset, size.W, size.H, size.L);
 }
 
 void driver_mode::update_consist_view(double const Deltatime)
