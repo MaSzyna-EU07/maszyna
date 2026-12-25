@@ -99,8 +99,8 @@ gauge::section within(gauge::kind const Kind, double const Radius)
 	std::vector<double> chainage;
 	for (int i = 0; i <= 100; ++i)
 		chainage.push_back(i * 2.0);
-	std::vector<double> const curvature(chainage.size(), 1.0 / Radius);
-	std::vector<double> const cant(chainage.size(), 0.0);
+	std::vector const curvature(chainage.size(), 1.0 / Radius);
+	std::vector const cant(chainage.size(), 0.0);
 	return gauge::sections(Kind, chainage, curvature, cant)[50];
 }
 
@@ -108,12 +108,13 @@ gauge::section within(gauge::kind const Kind, double const Radius)
 
 TEST_CASE("gauge sections: a curve sharper than 50 m widens the gauge as one of 50 m")
 {
-	// of 50 m, on the inner side (the left one) and on the outer one
-	auto const inner{50.0 / 50.0 - 0.185};
-	auto const outer{60.0 / 50.0 - 0.225};
+	// of the sharpest curve it widens for, on the inner side (the left one) and on the outer one
+	auto const sharpest{50.0};
+	auto const inner{50.0 / sharpest - 0.185};
+	auto const outer{60.0 / sharpest - 0.225};
 	for (auto const kind : {gauge::kind::unified, gauge::kind::installation})
 	{
-		for (auto const radius : {50.0, 49.0, 20.0, 3.8})
+		for (auto const radius : {sharpest, 49.0, 20.0, 3.8})
 		{
 			CAPTURE(radius);
 			auto const section{within(kind, radius)};
