@@ -259,7 +259,7 @@ void PhonePanel::renderAddress()
 				chosen = index;
 		ImGui::EndCombo();
 	}
-	auto const address{std::format("http://{}:{}/{}", addresses[chosen].ip, server->Port(), showScreen ? "ekran" : "rozklad")};
+	auto const address{std::format("http://{}:{}/{}", addresses[chosen].ip, server->Port(), showScreen ? "ekran" : "rozklad")}; // NOSONAR(cpp:S5332): no certificate is trusted for an address of the local network, the data, the images and the touches are encrypted
 	// the token and the key are only in the code and in what is copied: written out they would be long, and of no use to anybody
 	// typing. the code holds them, so whoever sees it, on a stream of the game too, gets in. after the '#' goes what the browser
 	// keeps to itself
