@@ -101,7 +101,6 @@ void physics::Vehicle::UpdateBatteryVoltage(double dt)
 	{
 
 		// HACK: allow to draw power also from adjacent converter, applicable for EMUs
-		// TODO: expand power cables system to include low voltage power transfers
 		// HACK: emulate low voltage generator powered directly by the diesel engine
 		auto const converteractive{lowVoltage.Is110vAvailable() || (EngineType == DieselElectric && true == lineBreaker.IsClosed()) || (EngineType == DieselEngine && true == lineBreaker.IsClosed())};
 
@@ -1000,7 +999,6 @@ bool physics::Vehicle::MainSwitchCheck() const
 	using enum TEngineType;
 
 	// prevent the switch from working if there's no power
-	// TODO: consider whether it makes sense for diesel engines and such
 	bool powerisavailable{Drive().MainsPowerAvailable(*this)};
 	if (GensetSelected())
 	{

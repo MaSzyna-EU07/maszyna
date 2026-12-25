@@ -2497,7 +2497,6 @@ basic_region::serialize( std::string const &Scenariofile ) const {
         sn_utils::ls_uint32( output, EU07_FILEHEADER );
         sn_utils::ls_uint32( output, EU07_FILEVERSION_REGION );
         // sections
-        // TBD, TODO: build table of sections and file offsets, if we postpone section loading until they're within range
         auto const sectioncount { static_cast<std::uint32_t>( m_sections.size() ) };
         // section count, followed by section data
         sn_utils::ls_uint32( output, sectioncount );

@@ -371,7 +371,6 @@ public:
     inline int GetSwitchState() const {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
     // returns number of different routes possible to take from given point
-    // TODO: specify entry point, number of routes for switches can vary
     inline
     int
         RouteCount() const {

@@ -548,7 +548,6 @@ void uart_input::postPins(std::array<std::uint8_t, 16> const &Packet) const
 			continue;
 		}
 
-		// TODO: pass correct entity id once the missing systems are in place
 		relay.post(command, 0, 0, action, 0);
 	}
 }
@@ -556,7 +555,6 @@ void uart_input::postPins(std::array<std::uint8_t, 16> const &Packet) const
 // the commands of the levers, those enabled
 void uart_input::postLevers(std::array<std::uint8_t, 16> const &Packet) const
 {
-	// TODO: pass correct entity id once the missing systems are in place
 	auto const post{[this](user_command const Command, double const Value) { relay.post(Command, Value, 0, GLFW_PRESS, 0); }};
 	using enum user_command;
 

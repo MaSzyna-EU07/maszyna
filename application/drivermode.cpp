@@ -1523,7 +1523,6 @@ void driver_mode::ExternalView()
 void driver_mode::CabView()
 {
 
-	// TODO: configure owner and camera placement depending on the view mode
 	if (true == FreeFlyModeFlag)
 	{
 		return;

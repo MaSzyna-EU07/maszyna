@@ -371,7 +371,6 @@ keyboard_input::key( int const Key, int const Action ) {
 
     // NOTE: basic keyboard controls don't have any parameters
     // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-    // TODO: pass correct entity id once the missing systems are in place
 	m_relay.post( lookup->second, 0, 0, Action, 0 );
     m_command = Action == GLFW_RELEASE ? user_command::none : lookup->second;
 
