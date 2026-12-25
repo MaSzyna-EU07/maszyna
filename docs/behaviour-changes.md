@@ -206,7 +206,8 @@ existing data.
   the middle at the pressure it asks for, and releases only when it asks for no braking. Before, it moved the handle a
   step at a time from release, so the brake came on seconds late. Notices: such locomotives running alone, mostly
   shunting, brake sooner and stop further before the signal or the point they stop at; an ET21 no longer passes a
-  signal at stop it shunts up to. A player who takes over from the AI finds the handle at lap while the AI asked for a
+  signal at stop it shunts up to. Running some hundreds of metres up to it, an EP01 or EU04 can come to a stand
+  on the way and start again. A player who takes over from the AI finds the handle at lap while the AI asked for a
   pressure and the cylinder holds one, so the brake stays at the pressure reached by then, which can be less than the
   AI asked for; otherwise the handle is at release. Needs: nothing.
 - **The AI takes all the power off a diesel-mechanical vehicle when it brakes at low speed** (#599). Below
