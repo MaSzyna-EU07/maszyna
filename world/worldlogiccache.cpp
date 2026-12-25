@@ -991,7 +991,7 @@ std::string write(std::string const &Filename, std::string const &Tape, std::vec
 	// a failure throws, so the temporary file is removed rather than put in place
 	return scene::region_file::write_through_temporary(Filename, [&contents](std::ostream &Output) {
 		if (auto const failure{world_cache::write(Output, contents)}; !failure.empty())
-			throw std::runtime_error{failure};
+			throw world_cache::write_failure{failure};
 	});
 }
 
@@ -1207,7 +1207,7 @@ std::string write_contents(std::string const &Filename, world_cache::file_conten
 	// a failure throws, so the temporary file is removed rather than put in place
 	return scene::region_file::write_through_temporary(Filename, [&Contents](std::ostream &Output) {
 		if (auto const failure{world_cache::write(Output, Contents)}; !failure.empty())
-			throw std::runtime_error{failure};
+			throw world_cache::write_failure{failure};
 	});
 }
 

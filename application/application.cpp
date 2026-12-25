@@ -985,18 +985,12 @@ int eu07_application::run()
 				}
 			}
 
-			if (!loop_remaining)
+			if (is_client())
 			{
-				// loop break forced by counter
-				auto received = static_cast<float>(m_network->client->get_frame_counter());
-				auto awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
-
-				// TODO: don't meddle with mode progresbar
-				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
-			}
-			else
-			{
-				m_modes[m_modestack.top()]->set_progress(0.0f, 0.0f);
+				auto const received{static_cast<std::size_t>(m_network->client->get_frame_counter())};
+				auto const waiting{static_cast<std::size_t>(m_network->client->get_awaiting_frames())};
+				// the loop broken by its counter, with the frames of the server still coming one after another
+				m_catchup.update(received - waiting, waiting, loop_remaining == 0);
 			}
 		}
 		else
@@ -1665,11 +1659,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	// starts after a save (--player-settings) reads them as the game does, as they are in the hash of the caches
 	if (fs::path const iniPath = user_config_path("eu07.ini"); (false == Global.test.enabled || testcommandline.player_settings) && !iniPath.empty() && fs::exists(iniPath))
 	{
-		Global.LoadIniFile(iniPath.string());
+		Global.ini_main = iniPath.string();
+		Global.LoadIniFile(Global.ini_main);
 	}
 	else
 	{
-		Global.LoadIniFile("eu07.ini");
+		Global.LoadIniFile(Global.ini_main);
 	}
 	if (Global.debug_memorystats)
 	{
@@ -2336,10 +2331,10 @@ bool eu07_application::init_network()
 	else
 	{
 		// we're simulation master
-		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
 		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
-		// clock, which around midnight isn't the one of UTC
+		// clock, which around midnight isn't the one of UTC. a client of a network game gets this reading and takes it as it
+		// is, whatever its own time zone, as the clock of the scenery has to be the same on every machine (eu07/maszyna#713)
 		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}

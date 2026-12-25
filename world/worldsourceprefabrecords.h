@@ -38,6 +38,30 @@ struct Body {
 // statement of the record with any value as it reads the template (a parameter in a number reads as one); the rest text. its
 // parameters: those declared, or else (p1) to (pN) with no name, their types from the fields their slots are in
 Body MakeBody(world_source_prefab::Definition const &definition);
+// the body packed as the definition of version 8 holds it (world_source_prefab::Definition::body): its pieces, each a text or a record
+// with its line ends, and back (the reason why it can't be read, empty on success)
+std::string PackBody(Body const &body);
+std::string UnpackBody(std::string_view packed, std::vector<world_source_record::Piece> &pieces);
+// whether no statement of the body is text: its text is white space and comments, as the parser reads it
+bool Complete(Body const &body);
+// the definition of a text made one of records (version 8), without the text, where its body is complete: true where it is. its name
+// stays the one of its text
+bool ToRecords(world_source_prefab::Definition &definition);
+// what ToRecords() made since the census was taken last: the records of the templates, the statements which stay text, and how many
+// definitions are of records and how many keep their text
+struct TemplateCensus {
+	struct Definitions {
+		std::size_t records{0};
+		std::size_t text{0};
+	};
+	world_source_record::Census records;
+	Definitions definitions;
+};
+TemplateCensus TakeTemplateCensus();
+// the body of a definition: read from its records, or made of its text (MakeBody())
+Body BodyOf(world_source_prefab::Definition const &definition);
+// the text of the template of a definition: its bytes, or the text of its records
+std::string TextOf(world_source_prefab::Definition const &definition);
 // the type of a parameter by the fields of the records it is a slot of: a number, a text, the kind of object a name names; any where
 // the fields don't agree, or it is in the text only
 world_source_prefab::ParameterType InferredType(Body const &body, std::uint32_t number);

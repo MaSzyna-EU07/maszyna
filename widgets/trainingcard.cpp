@@ -2,9 +2,7 @@
 #include "widgets/trainingcard.h"
 #include "simulation/simulation.h"
 #include "utilities/utilities.h"
-#include "physics/vehicle.h"
-#include "vehicle/DynObj.h"
-#include "vehicle/Train.h"
+#include "widgets/trainingdistance.h"
 
 #ifdef __linux__
 #include <unistd.h>
@@ -135,6 +133,21 @@ void trainingcard_panel::render_contents()
 		ImGui::TextUnformatted(rep.c_str());
 	}
 
+	renderFields();
+
+	if (!start_time_wall.has_value())
+	{
+		if (ImGui::Button("Rozpocznij szkolenie"))
+			beginTraining();
+	}
+	else if (ImGui::Button("Zakończ szkolenie"))
+	{
+		endTraining();
+	}
+}
+
+void trainingcard_panel::renderFields()
+{
 	ImGui::TextUnformatted("Miejsce:");
 	ImGui::SameLine();
 	ImGui::InputText("##place", &place[0], place.size());
@@ -161,37 +174,31 @@ void trainingcard_panel::render_contents()
 
 	ImGui::TextUnformatted("Uwagi");
 	ImGui::InputTextMultiline("##remarks", &remarks[0], remarks.size(), ImVec2(-1.0f, 200.0f));
+}
 
-	if (!start_time_wall.has_value())
+void trainingcard_panel::beginTraining()
+{
+	start_time_wall = std::time(nullptr);
+	std::tm const tm = local_tm(*start_time_wall);
+	recording_timestamp = std::format("{}{}{}{}{}_{}_{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, trainee_name.c_str(), instructor_name.c_str());
+
+	int ret = StartRecording();
+	if (ret != 1)
 	{
-		if (ImGui::Button("Rozpocznij szkolenie"))
-		{
-			start_time_wall = std::time(nullptr);
-			std::tm const tm = local_tm(*start_time_wall);
-			recording_timestamp = std::format("{}{}{}{}{}_{}_{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, trainee_name.c_str(), instructor_name.c_str());
-
-			int ret = StartRecording();
-			if (ret != 1)
-			{
-				state.store(ret);
-				ImGui::OpenPopup("Zapisywanie danych");
-			}
-		}
+		state.store(ret);
+		ImGui::OpenPopup("Zapisywanie danych");
 	}
-	else
-	{
-		if (ImGui::Button("Zakończ szkolenie"))
-		{
-			state.store(2);
-			if (simulation::Trains.sequence().size() > 0)
-				distance = static_cast<float>(simulation::Trains.sequence()[0]->Dynamic()->physics->DistCounter());
+}
 
-			if (save_thread.joinable())
-				save_thread.join();
-			save_thread = std::jthread(&trainingcard_panel::save_thread_func, this);
-			ImGui::OpenPopup("Zapisywanie danych");
-		}
-	}
+void trainingcard_panel::endTraining()
+{
+	state.store(2);
+	distance = training_distance(simulation::Train);
+
+	if (save_thread.joinable())
+		save_thread.join();
+	save_thread = std::jthread(&trainingcard_panel::save_thread_func, this);
+	ImGui::OpenPopup("Zapisywanie danych");
 }
 
 const std::string *trainingcard_panel::is_recording() const

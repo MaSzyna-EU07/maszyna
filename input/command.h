@@ -507,6 +507,17 @@ enum class user_command
 	oilshutterstoggle, // the shutters of the oil radiator by hand
 	radiatorfantoggle, // the fan of the radiators by hand
 	tempomatdisable, // the cruise control off, never on: its own off button (tempomatoff_sw:)
+	// the events keyctrl00..keyctrl09 of the scenery, by a key. local to the player as the flashlight, see input/eventkeys.h
+	eventkey0,
+	eventkey1,
+	eventkey2,
+	eventkey3,
+	eventkey4,
+	eventkey5,
+	eventkey6,
+	eventkey7,
+	eventkey8,
+	eventkey9,
 	none = -1
 };
 

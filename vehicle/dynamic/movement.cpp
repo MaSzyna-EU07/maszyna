@@ -515,6 +515,26 @@ std::string switch_name( TTrack const *Switch ) {
     return ( Switch != nullptr ? Switch->name() : std::string{ "(none)" } );
 }
 
+// the bogies of the vehicle took different ways of the switch, the leading one the way ahead
+void log_forked_bogies( TTrack const *track, physics::Vehicle const &vehicle, bool const forwards, int const way, int const ahead ) {
+
+    WriteLog(
+        std::format(
+            "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
+            switch_name( track ), track->run_through() ? ", run through before," : " thrown", vehicle.Name,
+            forwards ? "rear" : "front", way, forwards ? "front" : "rear", ahead ) );
+}
+
+// the vehicle took another way of the switch than the one coupled at its end, which took the way ahead
+void log_forked_couplings( TTrack const *track, physics::Vehicle const &vehicle, VehicleEnd const end, int const way, int const ahead ) {
+
+    WriteLog(
+        std::format(
+            "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
+            switch_name( track ), track->run_through() ? ", run through before," : " thrown", vehicle.Name,
+            way, vehicle.Neighbours[ end ].vehicle->physics->Name, end == VehicleEnd::front ? "front" : "rear", ahead ) );
+}
+
 } // namespace
 
 bool vehicle_dynamic::same_way( TTrackFollower const &One, TTrackFollower const &Other ) {
@@ -544,11 +564,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         auto const ahead { path_ahead( leading, trailingentry ) };
         if( switch_fork::forked( trailing.GetPath(), ahead ) ) {
             m_forkbogies = { trailingentry, false };
-            WriteLog(
-                std::format(
-                    "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
-                    switch_name( trailingentry ), trailingentry->run_through() ? ", run through before," : " thrown", physics->Name,
-                    forwards ? "rear" : "front", trailing.GetPath(), forwards ? "front" : "rear", *ahead ) );
+            log_forked_bogies( trailingentry, *physics, forwards, trailing.GetPath(), *ahead );
         }
     }
     if( leadingentry != nullptr ) {
@@ -558,11 +574,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
             auto const ahead { path_ahead( *other, leadingentry ) };
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
                 m_forkends[ end ] = { leadingentry, false };
-                WriteLog(
-                    std::format(
-                        "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
-                        switch_name( leadingentry ), leadingentry->run_through() ? ", run through before," : " thrown", physics->Name,
-                        leading.GetPath(), physics->Neighbours[ end ].vehicle->physics->Name, end == front ? "front" : "rear", *ahead ) );
+                log_forked_couplings( leadingentry, *physics, end, leading.GetPath(), *ahead );
             }
         }
     }

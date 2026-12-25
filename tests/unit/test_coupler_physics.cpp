@@ -355,7 +355,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 	// the first step, the ends at one place
 	std::optional<double> start;
 	auto const gap = [&]() { return (running->Loc().X - lying->Loc().X) - start.value_or(running->Loc().X - lying->Loc().X); };
-	pair.neighbours_found = [&start, &running, &lying]() {
+	pair.on_neighbours_found([&start, &running, &lying]() {
 		if (false == start.has_value()) {
 			start = running->Loc().X - lying->Loc().X;
 		}
@@ -370,7 +370,7 @@ TEST_CASE("coupler physics: off the track, ends gone past each other pull the co
 		fromlying.off_track = true;
 		fromlying.own_share = -1.0;
 		fromlying.other_share = 1.0;
-	};
+	});
 
 	SUBCASE("with crash damage, the jerk breaks it") {
 		flag_setting const crashdamage{Global.crash_damage, true};

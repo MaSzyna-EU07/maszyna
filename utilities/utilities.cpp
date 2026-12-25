@@ -440,17 +440,38 @@ std::string ToUpper(std::string const &text)
 	return uppercase;
 }
 
+namespace
+{
+// Ra: tymczasowe rozwiązanie kwestii zagranicznych (czeskich) napisów
+// NOTE: the entry of 0xB1 (the plus-minus sign of windows-1250, left as it is) is written as its byte. written as the
+// character it took two bytes in the builds which keep the texts of the sources in utf-8 (GCC, Clang, MSVC with /utf-8),
+// and every entry after it was off by one
+constexpr std::string_view charsetconversiontable{"E?,?\"_++?%S<STZZ?`'\"\".--??s>stzz"
+                                                  " ^^L$A|S^CS<--RZo\xB1,l'uP.,as>L\"lz"
+                                                  "RAAAALCCCEEEEIIDDNNOOOOxRUUUUYTB"
+                                                  "raaaalccceeeeiiddnnoooo-ruuuuyt?"};
+
+// one plain character for each of the upper half of the code page, whatever the compiler makes of the literals
+static_assert(charsetconversiontable.size() == 0x80);
+
+// the polish letters of windows-1250
+constexpr std::string_view win1250_polishletters{"\xA5\xC6\xCA\xA3\xD1\xD3\x8C\x8F\xAF\xB9\xE6\xEA\xB3\xF1\xF3\x9C\x9F\xBF"};
+
+// the plain character for a byte of windows-1250; those of ascii stay
+constexpr char plain_character(char const Character)
+{
+	auto const byte{static_cast<unsigned char>(Character)};
+	return byte < 0x80 ? Character : charsetconversiontable[byte - 0x80];
+}
+} // namespace
+
 // replaces polish letters with basic ascii
 void win1250_to_ascii(std::string &Input)
 {
-
-	static std::unordered_map<char, char> const charmap{{165, 'A'}, {198, 'C'}, {202, 'E'}, {163, 'L'}, {209, 'N'}, {211, 'O'}, {140, 'S'}, {143, 'Z'}, {175, 'Z'},
-	                                             {185, 'a'}, {230, 'c'}, {234, 'e'}, {179, 'l'}, {241, 'n'}, {243, 'o'}, {156, 's'}, {159, 'z'}, {191, 'z'}};
-	std::unordered_map<char, char>::const_iterator lookup;
 	for (auto &input : Input)
 	{
-		if ((lookup = charmap.find(input)) != charmap.end())
-			input = lookup->second;
+		if (win1250_polishletters.find(input) != std::string_view::npos)
+			input = plain_character(input);
 	}
 }
 
@@ -698,40 +719,15 @@ std::string utf8_fit(std::string_view const Text, std::size_t const Width)
 	return output;
 }
 
-// Ra: tymczasowe rozwiązanie kwestii zagranicznych (czeskich) napisów
-// NOTE: the entry of 0xB1 (the plus-minus sign of windows-1250, left as it is) is written as its byte. written as the
-// character it took two bytes in the builds which keep the texts of the sources in utf-8 (GCC, Clang, MSVC with /utf-8),
-// and every entry after it was off by one
-char const charsetconversiontable[] = "E?,?\"_++?%S<STZZ?`'\"\".--??s>stzz"
-                                " ^^L$A|S^CS<--RZo\xB1,l'uP.,as>L\"lz"
-                                "RAAAALCCCEEEEIIDDNNOOOOxRUUUUYTB"
-                                "raaaalccceeeeiiddnnoooo-ruuuuyt?";
-
-// one plain character for each of the upper half of the code page, whatever the compiler makes of the literals
-static_assert(sizeof(charsetconversiontable) == 0x80 + 1);
-
 // wycięcie liter z ogonkami
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces)
 {
-
-	char const extendedcharsetbit{static_cast<char>(0x80)};
-	char const space{' '};
-	char const underscore{'_'};
-
 	for (auto &input : Input)
 	{
-		if (input & extendedcharsetbit)
-		{
-			input = charsetconversiontable[input ^ extendedcharsetbit];
-		}
-		else if (input < space)
-		{
-			input = space;
-		}
-		else if (Underscorestospaces && input == underscore)
-		{
-			input = space;
-		}
+		if (static_cast<unsigned char>(input) < 0x20 || (Underscorestospaces && input == '_'))
+			input = ' ';
+		else
+			input = plain_character(input);
 	}
 
 	return Input;

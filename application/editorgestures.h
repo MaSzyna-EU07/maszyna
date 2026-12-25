@@ -99,28 +99,50 @@ struct gesture_word
 	std::string text;
 };
 
+// the part of the mouse the word names, empty for none
+inline std::string gesture_mouse_part(std::string const &Word)
+{
+	if (Word == "LMB" || Word == "click" || Word == "Click" || Word == "Press")
+		return "LMB";
+	if (Word == "RMB" || Word == "MMB" || Word == "wheel")
+		return Word;
+	if (Word == "Wheel")
+		return "wheel";
+	if (Word == "Drag" || Word == "drag" || Word == "move")
+		return "move";
+	return {};
+}
+
+// whether the word names a key
+inline bool gesture_is_key(std::string const &Word)
+{
+	static std::array const keys{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
+	if (Word.size() == 1 && (std::isupper(static_cast<unsigned char>(Word[0])) || std::isdigit(static_cast<unsigned char>(Word[0]))))
+		return true;
+	if (Word.size() >= 2 && Word[0] == 'F' && std::isdigit(static_cast<unsigned char>(Word[1])))
+		return true;
+	return std::ranges::find_if(keys, [&](char const *Key) { return Word == Key; }) != std::end(keys);
+}
+
+// the words joined by "+"
+inline std::vector<std::string> gesture_parts(std::string const &Word)
+{
+	std::vector<std::string> parts;
+	std::size_t from{0};
+	auto plus{Word.find('+', from)};
+	while (plus != std::string::npos && plus > from)
+	{
+		parts.push_back(Word.substr(from, plus - from));
+		from = plus + 1;
+		plus = Word.find('+', from);
+	}
+	parts.push_back(Word.substr(from));
+	return parts;
+}
+
 // "Ctrl+wheel", "Shift+click x4", "Drag a point", "Q W E": the keys and the parts of the mouse it names, the rest as text
 inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 {
-	static std::array const keys{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
-	auto const mouse = [](std::string const &Word) -> std::string {
-		if (Word == "LMB" || Word == "click" || Word == "Click" || Word == "Press")
-			return "LMB";
-		if (Word == "RMB" || Word == "MMB" || Word == "wheel")
-			return Word;
-		if (Word == "Wheel")
-			return "wheel";
-		if (Word == "Drag" || Word == "drag" || Word == "move")
-			return "move";
-		return {};
-	};
-	auto const key = [&](std::string const &Word) {
-		if (Word.size() == 1 && (std::isupper(static_cast<unsigned char>(Word[0])) || std::isdigit(static_cast<unsigned char>(Word[0]))))
-			return true;
-		if (Word.size() >= 2 && Word[0] == 'F' && std::isdigit(static_cast<unsigned char>(Word[1])))
-			return true;
-		return std::ranges::find_if(keys, [&](char const *Key) { return Word == Key; }) != std::end(keys);
-	};
 	std::vector<gesture_word> words;
 	std::string text;
 	auto const flush = [&]() {
@@ -131,17 +153,8 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	std::istringstream stream{Keys};
 	for (std::string word; stream >> word;)
 	{
-		std::vector<std::string> parts;
-		std::size_t from{0};
-		auto plus{word.find('+', from)};
-		while (plus != std::string::npos && plus > from)
-		{
-			parts.push_back(word.substr(from, plus - from));
-			from = plus + 1;
-			plus = word.find('+', from);
-		}
-		parts.push_back(word.substr(from));
-		if (bool const all{std::ranges::all_of(parts, [&mouse, &key](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == key(parts[0]) && mouse(parts[0]).empty()))
+		auto const parts{gesture_parts(word)};
+		if (bool const all{std::ranges::all_of(parts, [](std::string const &Part) { return false == gesture_mouse_part(Part).empty() || gesture_is_key(Part); })}; false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == gesture_is_key(parts[0]) && gesture_mouse_part(parts[0]).empty()))
 		{
 			text += (text.empty() ? "" : " ") + word;
 			continue;
@@ -151,7 +164,7 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 		{
 			if (index > 0)
 				words.emplace_back(gesture_word::kind::plus, "+");
-			if (auto const part{mouse(parts[index])}; false == part.empty())
+			if (auto const part{gesture_mouse_part(parts[index])}; false == part.empty())
 				words.emplace_back(gesture_word::kind::mouse, part);
 			else
 				words.emplace_back(gesture_word::kind::key, parts[index]);

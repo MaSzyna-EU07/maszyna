@@ -486,19 +486,6 @@ void driver_mode::enter()
 		Global.local_start_vehicle = "ghostview";
 	}
 
-	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika
-		KeyEvents[0] = simulation::Events.FindEvent("keyctrl00");
-		KeyEvents[1] = simulation::Events.FindEvent("keyctrl01");
-		KeyEvents[2] = simulation::Events.FindEvent("keyctrl02");
-		KeyEvents[3] = simulation::Events.FindEvent("keyctrl03");
-		KeyEvents[4] = simulation::Events.FindEvent("keyctrl04");
-		KeyEvents[5] = simulation::Events.FindEvent("keyctrl05");
-		KeyEvents[6] = simulation::Events.FindEvent("keyctrl06");
-		KeyEvents[7] = simulation::Events.FindEvent("keyctrl07");
-		KeyEvents[8] = simulation::Events.FindEvent("keyctrl08");
-		KeyEvents[9] = simulation::Events.FindEvent("keyctrl09");
-	}
-
 	Timer::ResetTimers();
 
 	// the scenery is loaded and nothing runs yet: the state saved in a snapshot goes over it (--load-snapshot)
@@ -874,41 +861,7 @@ void driver_mode::update_camera(double const Deltatime)
 
 		if (m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS)
 		{
-			Camera.Reset(); // likwidacja obrotów - patrzy horyzontalnie na południe
-			if (Camera.m_owner == nullptr)
-			{
-				if (controlled && glm::length2(controlled->GetPosition() - Camera.Pos) < sq(1500)) // length2 is better than length for comparing because it does not require sqrt function
-				{
-					// gdy bliżej niż 1.5km
-					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->physics->Dim.H;
-				}
-				else
-				{
-					TDynamicObject *d = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 300, false, false));
-					if (!d)
-						d = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 1000, false, false)); // dalej szukanie, jesli bliżej nie ma
-
-					// jeśli jakiś jest znaleziony wcześniej
-					if (d && pDynamicNearest && sq(10.0) * glm::length2(d->GetPosition() - Camera.Pos) > glm::length2(pDynamicNearest->GetPosition() - Camera.Pos)) // length2 is better than length for comparing because it does not require sqrt function
-					{
-						d = pDynamicNearest; // jeśli najbliższy nie jest 10 razy bliżej niż
-					}
-					// poprzedni najbliższy, zostaje poprzedni
-					if (d)
-						pDynamicNearest = d; // zmiana na nowy, jeśli coś znaleziony niepusty
-					if (pDynamicNearest)
-						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->physics->Dim.H;
-				}
-				Camera.RaLook(); // jednorazowe przestawienie kamery
-			}
-			else
-			{
-				if (false == FreeFlyModeFlag && simulation::Train)
-				{
-					// reset cached view angle in the cab
-					simulation::Train->pMechViewAngle = {Camera.Angle.x, Camera.Angle.y};
-				}
-			}
+			resetCamera(controlled);
 		}
 		else if (m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS)
 		{
@@ -932,38 +885,7 @@ void driver_mode::update_camera(double const Deltatime)
 	if (false == DebugCameraFlag)
 	{
 		// regular camera
-		if (simulation::Train != nullptr && false == FreeFlyModeFlag && false == Global.CabWindowOpen)
-		{
-			// if in cab potentially alter camera placement based on changes in train object
-			Camera.m_owneroffset = simulation::Train->pMechOffset;
-			Camera.Angle.x = simulation::Train->pMechViewAngle.x;
-			Camera.Angle.y = simulation::Train->pMechViewAngle.y;
-		}
-
-		Camera.Update();
-
-		if (simulation::Train != nullptr && false == FreeFlyModeFlag)
-		{
-			// keep the camera within cab boundaries
-			Camera.m_owneroffset = simulation::Train->clamp_inside(Camera.m_owneroffset);
-		}
-		Camera.m_owneroffset = clamp_outside(Camera.m_owneroffset);
-
-		if (simulation::Train != nullptr && false == FreeFlyModeFlag && false == Global.CabWindowOpen)
-		{
-			// cache cab camera in case of view type switch
-			simulation::Train->pMechViewAngle = {Camera.Angle.x, Camera.Angle.y};
-			simulation::Train->pMechOffset = Camera.m_owneroffset;
-		}
-
-		if (true == FreeFlyModeFlag && Camera.m_owner != nullptr)
-		{
-			// cache external view config
-			auto &externalviewconfig{m_externalviewconfigs[m_externalviewmode]};
-			externalviewconfig.owner = Camera.m_owner;
-			externalviewconfig.offset = Camera.m_owneroffset;
-			externalviewconfig.angle = Camera.Angle;
-		}
+		moveCamera();
 	}
 	else
 	{
@@ -985,74 +907,157 @@ void driver_mode::update_camera(double const Deltatime)
 		if (false == FreeFlyModeFlag && true == Global.ctrlState && (m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE || m_input.keyboard.key(GLFW_KEY_RIGHT) != GLFW_RELEASE))
 		{
 			// jeśli lusterko lewe albo prawe (bez rzucania na razie)
-			Global.CabWindowOpen = true;
-
-			auto const lr{m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE};
-			// Camera.Yaw powinno być wyzerowane, aby po powrocie patrzeć do przodu
-			Camera.Pos = controlled->GetPosition() + simulation::Train->MirrorPosition(lr); // pozycja lusterka // NOSONAR
-			Camera.Angle.y = 0; // odchylenie na bok od Camera.LookAt
-			if (simulation::Train->Occupied()->CabOccupied() == 0)
-			{
-				// gdy w korytarzu
-				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection();
-			}
-			else if (Global.shiftState)
-			{
-				// patrzenie w bok przez szybę
-				Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * controlled->VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied();
-			}
-			else
-			{ // patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny - jakby z lusterka,
-				// ale bez odbicia
-				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
-			}
-			auto const *dynamic{simulation::Train->Dynamic()};
-			auto const [shakeroll, shakepitch]{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
-			Camera.Angle.x = static_cast<float>(0.5 * shakepitch); // hustanie kamery przod tyl
-			Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
-			Camera.vUp = controlled->VectorUp();
+			placeMirrorView(*controlled);
 		}
 		else
 		{
 			// patrzenie standardowe
-			if (false == FreeFlyModeFlag)
-			{
-				// potentially restore view angle after returning from external view
-				// TODO: mirror view toggle as separate method
-				Camera.Angle.x = simulation::Train->pMechViewAngle.x;
-				Camera.Angle.y = simulation::Train->pMechViewAngle.y;
-			}
-
-			float const shakescale{FreeFlyModeFlag ? 5.0f : 1.0f};
-			// the shake steps at a fixed rate, the frames come at their own: taken at the frame's moment between the steps, it moves as smoothly as the vehicle
-			auto const shake{Camera.m_owner->shake_between(shake_fraction())};
-			auto shakencamerapos{Camera.m_owneroffset + shakescale * glm::vec3(1.5 * shake.offset.x, 2.0 * shake.offset.y, 1.5 * shake.offset.z)};
-
-			Camera.Pos = Camera.m_owner->GetWorldPosition(FreeFlyModeFlag ? glm::dvec3(clamp_outside(shakencamerapos)) :
-			                                                                simulation::Train->clamp_inside(shakencamerapos));
-
-			if (!Global.iPause)
-			{
-				// podczas pauzy nie przeliczać kątów przypadkowymi wartościami
-				auto const [shakeroll, shakepitch]{Camera.m_owner->shake_angles(shake)};
-				Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
-				Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
-			}
-			if (simulation::Train->Occupied()->CabOccupied() == 0)
-			{
-				// gdy w korytarzu
-				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
-			}
-			else
-			{
-				// patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny
-				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
-			}
-			Camera.vUp = simulation::Train->GetUp();
+			placeOwnerView();
 		}
 	}
 	// all done, update camera position to the new value
 	Global.pCamera = Camera;
+}
+
+void driver_mode::resetCamera(TDynamicObject const *Controlled)
+{
+	Camera.Reset(); // likwidacja obrotów - patrzy horyzontalnie na południe
+	if (Camera.m_owner != nullptr)
+	{
+		if (false == FreeFlyModeFlag && simulation::Train)
+		{
+			// reset cached view angle in the cab
+			simulation::Train->pMechViewAngle = {Camera.Angle.x, Camera.Angle.y};
+		}
+		return;
+	}
+	if (Controlled && glm::length2(Controlled->GetPosition() - Camera.Pos) < sq(1500)) // length2 is better than length for comparing because it does not require sqrt function
+	{
+		// gdy bliżej niż 1.5km
+		Camera.LookAt = Controlled->GetPosition() + 0.4 * Controlled->VectorUp() * Controlled->physics->Dim.H;
+	}
+	else
+	{
+		TDynamicObject *d = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 300, false, false));
+		if (!d)
+			d = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 1000, false, false)); // dalej szukanie, jesli bliżej nie ma
+
+		// jeśli jakiś jest znaleziony wcześniej
+		if (d && pDynamicNearest && sq(10.0) * glm::length2(d->GetPosition() - Camera.Pos) > glm::length2(pDynamicNearest->GetPosition() - Camera.Pos)) // length2 is better than length for comparing because it does not require sqrt function
+		{
+			d = pDynamicNearest; // jeśli najbliższy nie jest 10 razy bliżej niż
+		}
+		// poprzedni najbliższy, zostaje poprzedni
+		if (d)
+			pDynamicNearest = d; // zmiana na nowy, jeśli coś znaleziony niepusty
+		if (pDynamicNearest)
+			Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->physics->Dim.H;
+	}
+	Camera.RaLook(); // jednorazowe przestawienie kamery
+}
+
+void driver_mode::moveCamera()
+{
+	if (simulation::Train != nullptr && false == FreeFlyModeFlag && false == Global.CabWindowOpen)
+	{
+		// if in cab potentially alter camera placement based on changes in train object
+		Camera.m_owneroffset = simulation::Train->pMechOffset;
+		Camera.Angle.x = simulation::Train->pMechViewAngle.x;
+		Camera.Angle.y = simulation::Train->pMechViewAngle.y;
+	}
+
+	Camera.Update();
+
+	if (simulation::Train != nullptr && false == FreeFlyModeFlag)
+	{
+		// keep the camera within cab boundaries
+		Camera.m_owneroffset = simulation::Train->clamp_inside(Camera.m_owneroffset);
+	}
+	Camera.m_owneroffset = clamp_outside(Camera.m_owneroffset);
+
+	if (simulation::Train != nullptr && false == FreeFlyModeFlag && false == Global.CabWindowOpen)
+	{
+		// cache cab camera in case of view type switch
+		simulation::Train->pMechViewAngle = {Camera.Angle.x, Camera.Angle.y};
+		simulation::Train->pMechOffset = Camera.m_owneroffset;
+	}
+
+	if (true == FreeFlyModeFlag && Camera.m_owner != nullptr)
+	{
+		// cache external view config
+		auto &externalviewconfig{m_externalviewconfigs[m_externalviewmode]};
+		externalviewconfig.owner = Camera.m_owner;
+		externalviewconfig.offset = Camera.m_owneroffset;
+		externalviewconfig.angle = Camera.Angle;
+	}
+}
+
+void driver_mode::placeMirrorView(TDynamicObject const &Controlled)
+{
+	Global.CabWindowOpen = true;
+
+	auto const lr{m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE};
+	// Camera.Yaw powinno być wyzerowane, aby po powrocie patrzeć do przodu
+	Camera.Pos = Controlled.GetPosition() + simulation::Train->MirrorPosition(lr); // pozycja lusterka // NOSONAR
+	Camera.Angle.y = 0; // odchylenie na bok od Camera.LookAt
+	if (simulation::Train->Occupied()->CabOccupied() == 0)
+	{
+		// gdy w korytarzu
+		Camera.LookAt = Camera.Pos - simulation::Train->GetDirection();
+	}
+	else if (Global.shiftState)
+	{
+		// patrzenie w bok przez szybę
+		Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * Controlled.VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied();
+	}
+	else
+	{ // patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny - jakby z lusterka,
+		// ale bez odbicia
+		Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
+	}
+	auto const *dynamic{simulation::Train->Dynamic()};
+	auto const [shakeroll, shakepitch]{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
+	Camera.Angle.x = static_cast<float>(0.5 * shakepitch); // hustanie kamery przod tyl
+	Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
+	Camera.vUp = Controlled.VectorUp();
+}
+
+void driver_mode::placeOwnerView()
+{
+	if (false == FreeFlyModeFlag)
+	{
+		// potentially restore view angle after returning from external view
+		// TODO: mirror view toggle as separate method
+		Camera.Angle.x = simulation::Train->pMechViewAngle.x;
+		Camera.Angle.y = simulation::Train->pMechViewAngle.y;
+	}
+
+	float const shakescale{FreeFlyModeFlag ? 5.0f : 1.0f};
+	// the shake steps at a fixed rate, the frames come at their own: taken at the frame's moment between the steps, it moves as smoothly as the vehicle
+	auto const shake{Camera.m_owner->shake_between(shake_fraction())};
+	auto shakencamerapos{Camera.m_owneroffset + shakescale * glm::vec3(1.5 * shake.offset.x, 2.0 * shake.offset.y, 1.5 * shake.offset.z)};
+
+	Camera.Pos = Camera.m_owner->GetWorldPosition(FreeFlyModeFlag ? glm::dvec3(clamp_outside(shakencamerapos)) :
+	                                                                simulation::Train->clamp_inside(shakencamerapos));
+
+	if (!Global.iPause)
+	{
+		// podczas pauzy nie przeliczać kątów przypadkowymi wartościami
+		auto const [shakeroll, shakepitch]{Camera.m_owner->shake_angles(shake)};
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
+	}
+	if (simulation::Train->Occupied()->CabOccupied() == 0)
+	{
+		// gdy w korytarzu
+		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
+	}
+	else
+	{
+		// patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny
+		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
+	}
+	Camera.vUp = simulation::Train->GetUp();
 }
 
 void driver_mode::OnKeyDown(int cKey)
@@ -1195,16 +1200,8 @@ void driver_mode::OnKeyDown(int cKey)
 	{
 		// klawisze cyfrowe
 		int i = cKey - GLFW_KEY_0; // numer klawisza
-		if (Global.shiftState)
-		{
-			// z [Shift] uruchomienie eventu
-			if (Global.iPause == 0 // podczas pauzy klawisze nie działają
-			    && KeyEvents[i] != nullptr)
-			{
-				m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &KeyEvents[i]->name());
-			}
-		}
-		else if (Global.ctrlState && FreeFlyModeFlag)
+		// with [Shift] they run the events of the scenery, by default: the commands eventkey0..eventkey9 (input/eventkeys.h)
+		if (Global.ctrlState && false == Global.shiftState && FreeFlyModeFlag)
 		{
 			// zapamiętywanie kamery może działać podczas pauzy
 			// w trybie latania można przeskakiwać do ustawionych kamer
@@ -1394,6 +1391,18 @@ void driver_mode::DistantView(bool const Near)
 	Camera.RaLook(); // jednorazowe przestawienie kamery
 }
 
+namespace
+{
+
+// 1 when the vehicle is driven towards its front, -1 when towards its rear
+int offsetFlip(TDynamicObject const &Vehicle)
+{
+	return (Vehicle.physics->CabOccupied() == 0 ? 1 : Vehicle.physics->CabOccupied()) *
+	       (Vehicle.physics->DirActive == 0 ? 1 : Vehicle.physics->DirActive);
+}
+
+} // namespace
+
 void driver_mode::ExternalView()
 {
 
@@ -1426,85 +1435,23 @@ void driver_mode::ExternalView()
 	{
 		// bind camera with the vehicle
 		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
-
-		Camera.m_owner = owner;
-
-		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
-		{
-			// restore view config for previous owner
-			Camera.m_owneroffset = viewconfig.offset;
-			Camera.Angle = viewconfig.angle;
-		}
-		else
-		{
-			// default view setup
-			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
-			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
-
-			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip};
-
-			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0));
-		}
-		auto const [shakeroll, shakepitch]{owner->shake_angles()};
-		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
-		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
-
+		auto const offsetflip{offsetFlip(*vehicle)};
+		bindCamera(owner, {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip}, vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		break;
 	}
 	case view::consistrear:
 	{
 		// bind camera with the vehicle
 		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::rear)};
-
-		Camera.m_owner = owner;
-
-		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
-		{
-			// restore view config for previous owner
-			Camera.m_owneroffset = viewconfig.offset;
-			Camera.Angle = viewconfig.angle;
-		}
-		else
-		{
-			// default view setup
-			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
-			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive) * -1};
-
-			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip};
-
-			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0));
-		}
-		auto const [shakeroll, shakepitch]{owner->shake_angles()};
-		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
-		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
+		auto const offsetflip{offsetFlip(*vehicle) * -1};
+		bindCamera(owner, {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip}, vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
 		break;
 	}
 	case view::bogie:
 	{
 		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
-
-		Camera.m_owner = owner;
-
-		if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; owner == viewconfig.owner)
-		{
-			// restore view config for previous owner
-			Camera.m_owneroffset = viewconfig.offset;
-			Camera.Angle = viewconfig.angle;
-		}
-		else
-		{
-			// default view setup
-			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
-			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
-
-			Camera.m_owneroffset = {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip};
-
-			Camera.Angle.y = static_cast<float>(glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0));
-		}
-		auto const [shakeroll, shakepitch]{owner->shake_angles()};
-		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
-		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
-
+		auto const offsetflip{offsetFlip(*vehicle)};
+		bindCamera(owner, {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip}, vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		break;
 	}
 	case view::driveby:
@@ -1530,11 +1477,31 @@ void driver_mode::ExternalView()
 	}
 }
 
+void driver_mode::bindCamera(TDynamicObject *Owner, glm::vec3 const &Offset, double const Yaw)
+{
+	Camera.m_owner = Owner;
+
+	if (auto const &viewconfig{m_externalviewconfigs[m_externalviewmode]}; Owner == viewconfig.owner)
+	{
+		// restore view config for previous owner
+		Camera.m_owneroffset = viewconfig.offset;
+		Camera.Angle = viewconfig.angle;
+	}
+	else
+	{
+		// default view setup
+		Camera.m_owneroffset = Offset;
+		Camera.Angle.y = static_cast<float>(glm::radians(Yaw));
+	}
+	auto const [shakeroll, shakepitch]{Owner->shake_angles()};
+	Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+	Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
+}
+
 // ustawienie śledzenia pojazdu
 void driver_mode::CabView()
 {
 
-	// TODO: configure owner and camera placement depending on the view mode
 	if (true == FreeFlyModeFlag)
 	{
 		return;

@@ -408,12 +408,15 @@ It is written from outside the classes, not an image of the simulator's memory. 
 the time, the cells, the switches, the event queue, the places, speeds and couplings of the vehicles, their
 loads, the positions of their controls, the air in their pipes and reservoirs with the latches of their
 brake valves, the state of their couplers, the orders and timetable positions of their drivers with what
-they see ahead, the wind, the traction power sources, the random numbers still to be drawn, the lights of
+they see ahead, the wind, the traction power sources, the weather, the snow, the rails and the ice on the
+water where they changed since the start (a change of the weather goes on from where it was), the random numbers still to be drawn, the lights of
 the signals, how many axles each isolated section counts, a derailment (what derailed a vehicle, the
 derailment the scenery was told of, and with `physics.derailment new` its motion off the track), a switch
 thrown under a train (the way of the switch each axle ran onto and the ways it remembers of the switches
 behind it, and a vehicle or a coupling running forked on the two ways). In the test mode that is enough for a loaded run to go on bit for bit on the sceneries of the
-snapshot cases below. What isn't kept: sounds, the turntables with their models, the animation clips and channels of
+snapshot cases below. What isn't kept: sounds, the view of the camera and
+the distance counter of the cab, the water and the ice
+on the brakes (`physics.weather`), the fog over the water, the turntables with their models, the animation clips and channels of
 models (EU07M), Lua and Python state, vehicles which came into being during the run (road traffic made by scripts), the cars
 of the road traffic of the spawn points (a car on the road in the snapshot isn't put back, the log counts them;
 the spawn points send cars anew), the timers of the spawn points; of a derailment in the making, the
@@ -853,6 +856,17 @@ set off by event launchers, at an hour or with a delay; `vars.trainsets` are the
 A vehicle with a user in it is left alone by the command, which the test mode can't show: nobody
 sits in a vehicle there.
 
+`golf_td_signal_beyond_crossroads` (fragment `td_road_signal_beyond_crossroads.scn`, eu07/maszyna#588): a Golf runs to a signal
+at stop 38 m past crossroads, read by an event of the road before them. It has to stop at the signal; it used to stop before
+the crossroads, 50 m short. In `golf_td_signal_before_crossroads` the signal stands at the corner before them, 9 m to the side
+of the road, and the car has to stop before the crossroads. In `golf_td_signal_behind_crossroads` (fragment
+`td_road_signal_behind_crossroads.scn`) the car runs away from the crossroads and the signal is on the road before them, behind
+the car: it has to keep its speed.
+
+`golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
+road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
+by the way the last vehicle over them took, so the car stopped 11 m past the signal.
+
 `eu07_td_hauls_dead_vectron` is the timetable run with a dead locomotive in the train: behind the EU07 a
 Vectron with nobody in it, coupled with the hook and the brake hose alone (the EU07's coupling `3`) and
 prepared for hauling, the parameter `H` after its own coupling (`0.H`: the pullee mode of
@@ -1121,7 +1135,8 @@ the row instead, logged by builds from this branch on.
 
 - `starts` `min_speed`, `within` (`after`): reaches `min_speed` within `within` seconds (and not before `after` seconds,
   when given).
-- `max_speed` `limit`, `tolerance`: never goes faster than `limit + tolerance`.
+- `max_speed` `limit`, `tolerance`, `from_distance`, `until_distance`: never goes faster than `limit + tolerance`, in the
+  whole run or between the two distances (metres travelled).
 - `brakes` `min_pressure`: after moving off, brake cylinder pressure reaches `min_pressure` bar
   (physicslog pressures are in bar whatever its header says; the brake pipe runs at 5.0).
 - `train_brake_alone` optional `min_applications` (1), `moving_speed` (2): the train brake is applied at least

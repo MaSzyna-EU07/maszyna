@@ -81,10 +81,7 @@ TDynamicObject const *observed_vehicle( TDynamicObject const *const Controlled, 
 // the time of the ride to the stop in given row of the timetable, blank for the first one
 std::string travel_time( Mtable::TTrainParameters const &Table, int const Row ) {
     if( Row < 2 ) { return "   "; }
-    auto const &line { Table.TimeTable[ Row ] };
-    auto const &previous { Table.TimeTable[ Row - 1 ] };
-    if( line.Ah >= 0 ) { return to_minutes_str( static_cast<float>( CompareTime( previous.Dh, previous.Dm, line.Ah, line.Am ) ), false, 3 ); }
-    return to_minutes_str( static_cast<float>( std::max( 0.0, CompareTime( previous.Dh, previous.Dm, line.Dh, line.Dm ) - 0.5 ) ), false, 3 );
+    return to_minutes_str( static_cast<float>( Table.RideMinutes( Row ) ), false, 3 );
 }
 
 // the position of the slider of the time acceleration for the speed of the clock, and the other way round
@@ -110,6 +107,13 @@ char state_mark( std::initializer_list<std::pair<bool, char>> const States ) {
         if( holds ) { return mark; }
     }
     return '.';
+}
+
+// the driver the autopilot can be switched on for: nobody without a driver in the vehicle, or with the realistic controls outside the debug mode
+TController const *autopilot_driver() {
+    if( Global.RealisticControlMode && false == DebugModeFlag ) { return nullptr; }
+    auto const *vehicle { simulation::Train != nullptr ? simulation::Train->Dynamic() : nullptr };
+    return vehicle != nullptr ? vehicle->Mechanik : nullptr;
 }
 
 // the assignment of the driver, folded under its header
@@ -295,12 +299,42 @@ drivingaid_panel::update() {
 }
 
 void
+drivingaid_panel::render() {
+    // a window nobody has resized is only as large as its check box, and would cut the button of the repair off
+    if( is_open && m_brokenvehicle != nullptr ) {
+        ImGui::SetNextWindowSizeConstraints( repair_size(), { FLT_MAX, FLT_MAX } );
+    }
+    ui_panel::render();
+}
+
+// the size of the window the button of the repair fits in: under the autopilot's check box, or next to the one which expands the panel
+ImVec2
+drivingaid_panel::repair_size() const {
+    auto const &style { ImGui::GetStyle() };
+    auto const row { ImGui::GetFrameHeight() }; // of the title too
+    ImVec2 size {
+        2.f * ( style.WindowPadding.x + style.FramePadding.x ) + ImGui::CalcTextSize( STR_C( "Repair coupler" ) ).x,
+        2.f * ( style.WindowPadding.y + row ) };
+    if( autopilot_driver() != nullptr ) {
+        size.y += style.ItemSpacing.y + row;
+    }
+    else {
+        size.x += row + style.ItemInnerSpacing.x + ImGui::CalcTextSize( STR_C( "expand" ) ).x + style.ItemSpacing.x;
+    }
+    if( false == text_lines.empty() ) {
+        // the lines below don't have to fit, and bring the scroll bar
+        size.x += style.ScrollbarSize;
+    }
+    return { std::ceil( size.x ), std::ceil( size.y ) };
+}
+
+void
 drivingaid_panel::render_contents() {
     ImGui::Checkbox(STR_C("expand"), &is_expanded);
 
     ImGui::SameLine();
 
-    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = autopilot_driver(); driver != nullptr) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
@@ -1785,7 +1819,7 @@ debug_panel::update_section_coupler( std::vector<text_line> &Output ) {
         std::format( "Stretch: {:.1f} mm, stop: {}, overloaded for {:.1f} s", state.elongation * 1000.0, coupler_stop_name( state.stop ), coupler.stretch_duration ),
         Global.UITextColor );
     if( coupler.broken ) {
-        Output.emplace_back( "Coupler broken (repair it in the driving aid, F1)", glm::vec4( 1.f, 0.25f, 0.25f, 1.f ) );
+        Output.emplace_back( STR( "Coupler broken (repair it in the driving aid, F1)" ), glm::vec4( 1.f, 0.25f, 0.25f, 1.f ) );
     }
 }
 

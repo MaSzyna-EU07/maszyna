@@ -4548,6 +4548,12 @@ TTrack::TightestRadius() const {
     return Segment != nullptr ? tightest_radius( *Segment ) : 0.0;
 }
 
+road_turn::Way
+TTrack::CrossingWay( int const Route ) const {
+
+    return SwitchExtension != nullptr ? road_turn::Through( SwitchExtension->Segments, Route ) : road_turn::Way {};
+}
+
 void
 path_table::CheckTracks() const {
 

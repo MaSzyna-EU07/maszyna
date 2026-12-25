@@ -147,7 +147,7 @@ void opengl46_cab_probe::gpu_begin()
 	// the framebuffer is bound past the cache of gl::framebuffer, which the end of the drawing resets
 	gl::framebuffer::unbind();
 	glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
-	glViewport(0, 0, m_size, m_size);
+	glViewport(0, 0, size(), size());
 	std::array<float, 4> const nothing{0.f, 0.f, 0.f, 0.f};
 	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 0, nothing.data());
 	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 1, nothing.data());

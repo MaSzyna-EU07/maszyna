@@ -100,19 +100,22 @@ std::vector<std::string> unit_tests_logged_lines() {
 
 namespace {
 // set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
-thread_local bool logMuted{false};
+bool &logMuted() {
+	thread_local bool muted{false};
+	return muted;
+}
 } // namespace
 
 void SetLogMuted(bool const Muted) {
-	logMuted = Muted;
+	logMuted() = Muted;
 }
 
 bool LogMuted() {
-	return logMuted;
+	return logMuted();
 }
 
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (logMuted)
+	if (logMuted())
 		return;
 	if (str != nullptr) {
 		// what eu07-package's check of an event statement reads of the parser (tools/package/packageevents.h)

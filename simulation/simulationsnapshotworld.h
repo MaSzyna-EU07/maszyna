@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class TDynamicObject;
+class TTrain;
 class TTrack;
 class basic_event;
 namespace bufferstop {
@@ -68,6 +69,9 @@ bool requested_whole_logic();
 std::vector<std::vector<std::uint64_t>> requested_region_groups();
 // called when the simulation is about to start: loads the snapshot asked for
 void start();
+// called when the cab of a vehicle the player enters was made: the first one of the vehicle they were in when the snapshot loaded was
+// taken gets its lights and its radio as they were. they enter it in the first frame, after the snapshot is put over the scenery
+void cab_made(TTrain &Cab);
 // called at the end of each frame of the simulation: writes the snapshots due
 void update();
 // with physics.fixedstep: while held, update() writes nothing, for the frames of the simulation of a drawn frame but its end

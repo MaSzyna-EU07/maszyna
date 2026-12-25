@@ -353,8 +353,8 @@ void pair::find_neighbours() {
 		neighbour.other_length = otherPhysics.Dim.L;
 		physics.Neighbours[Opposite(self.end)] = neighbour_data();
 	}
-	if (neighbours_found) {
-		neighbours_found();
+	if (m_neighbours_found) {
+		m_neighbours_found();
 	}
 }
 

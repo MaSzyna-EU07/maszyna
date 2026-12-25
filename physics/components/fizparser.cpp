@@ -1302,6 +1302,13 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		return true;
 	}
 
+	return LoadFIZ_ControlSection(inputline, fizlines);
+}
+
+// the sections of LoadFIZ_Section() of the controls, the electric devices and the engines
+bool physics::Vehicle::LoadFIZ_ControlSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines)
+{
+	auto &reading{fizTables()};
 	if (issection("TurboPos:", inputline))
 	{
 
