@@ -448,7 +448,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 	{
 		route_take_stored(index);
 	}
-	else if (auto const km{alignment_store::chainage_at(chain.start)})
+	else if (auto const km{alignment_store::chainage_at(chain.start)}; km.has_value())
 	{
 		auto const ahead{chain.start + glm::dvec3{route.design.start_direction.x, 0.0, route.design.start_direction.y}};
 		auto const further{alignment_store::chainage_at(ahead)};
@@ -773,7 +773,7 @@ bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *
 		return false;
 	auto const &records{alignment_store::records()};
 	std::set<int> covered;
-	for (auto *track : Chain.tracks)
+	for (auto const *track : Chain.tracks)
 		if (auto const found{alignment_store::on_track(*track)})
 			covered.insert(found->record);
 	double origin{0.0};
@@ -906,6 +906,14 @@ TTrack *trackEndingAt(glm::dvec3 const &Point)
 	return nullptr;
 }
 
+// of a point the new line passes that far from
+ImU32 departure_colour(double const Departure)
+{
+	if (Departure <= 0.1)
+		return IM_COL32(90, 220, 110, 255);
+	return Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255);
+}
+
 } // namespace
 
 // a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
@@ -925,10 +933,10 @@ std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::span<TT
 {
 	std::vector<route_again> crossovers;
 	std::vector<TTrack const *> seen;
-	for (auto *switchtrack : switches)
+	for (auto const *switchtrack : switches)
 	{
 		auto const crossover{crossover_of(*switchtrack)};
-		if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
+		if (false == crossover.has_value() || std::ranges::find(seen, crossover->first) != seen.end())
 			continue;
 		seen.push_back(crossover->first);
 		// the press on this line, the release on the other one
@@ -948,7 +956,7 @@ void editor_mode::route_take_out_crossovers(std::span<TTrack *const> const switc
 	profile_library_load();
 	auto library{m_profiles};
 	bool lifted{false};
-	for (auto *switchtrack : switches)
+	for (auto const *switchtrack : switches)
 		if (auto const crossover{crossover_of(*switchtrack)})
 		{
 			TTrack *first{nullptr};
@@ -1007,7 +1015,7 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 {
 	auto &route{m_route};
 	for (auto const &end : {chain.start, chain.end})
-		for (auto *track : chain.tracks)
+		for (auto const *track : chain.tracks)
 			if (route_ends_on_crossover(*track, end))
 				return true;
 	std::vector<TTrack *> switches;
@@ -1289,8 +1297,7 @@ bool placeSwitches(editor_track::chain const &Chain, alignment::result const &re
 		auto const angle{signed_angle(direction, plan(first.direction))};
 		// where the other end of the main track goes, set against the line
 		auto const moved{plan_of(first.position) + turned(plan_of(exit - entry), angle)};
-		auto const departure{glm::distance(moved, plan_of(last.position))};
-		if (departure > 0.02)
+		if (auto const departure{glm::distance(moved, plan_of(last.position))}; departure > 0.02)
 		{
 			error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
 			                     "Move the vertices so that the switch falls on a straight"),
@@ -1330,8 +1337,7 @@ LineIntervals cutLine(editor_track::chain const &Chain, alignment::result const 
 	for (std::size_t k = 0; k <= Chain.switches.size(); ++k)
 	{
 		auto const first{k == 0 ? std::size_t{0} : Chain.switches[k - 1].before};
-		auto const last{k == Chain.switches.size() ? Chain.tracks.size() : Chain.switches[k].before};
-		if (last > first && part < parts.size())
+		if (auto const last{k == Chain.switches.size() ? Chain.tracks.size() : Chain.switches[k].before}; last > first && part < parts.size())
 		{
 			auto const inner{alignment::breaks_at(result, editor_track::chain_joints(parts[part]), k == 0 ? 0.0 : ends[2 * k - 1], k == Chain.switches.size() ? result.length : ends[2 * k])};
 			cut.addPart(inner, part, first, last);
@@ -1386,7 +1392,7 @@ void moveSwitch(SwitchPlacement const &place, editor_track::chain const &Chain, 
 	for (auto const &joint : joints)
 	{
 		rememberState(joint.other, States);
-		if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
+		if (std::ranges::find(changed, joint.other) == changed.end())
 			changed.push_back(joint.other);
 	}
 	// the heights stay, the paths between the switches keep theirs too
@@ -1824,8 +1830,7 @@ void editor_mode::route_pen::draw_ends(glm::dvec3 const &start, glm::dvec3 const
 	{
 		auto const &point{atend ? end : start};
 		auto const direction{atend ? design.end_direction : design.start_direction};
-		ImVec2 screen;
-		if (projection.project(point, screen))
+		if (ImVec2 screen; projection.project(point, screen))
 			drawlist->AddRectFilled(ImVec2(screen.x - 5.0f, screen.y - 5.0f), ImVec2(screen.x + 5.0f, screen.y + 5.0f), IM_COL32(70, 140, 255, 255));
 		auto const arrow{glm::dvec3{direction.x, 0.0, direction.y} * (atend ? 15.0 : -15.0)};
 		projection.line(drawlist, point, point + arrow, IM_COL32(70, 140, 255, 255), 2.0f);
@@ -1877,7 +1882,7 @@ void editor_mode::route_pen::draw_kept_points() const
 		if (state.corner || std::abs(state.offset) > 3.0 || false == projection.project(kept[i], screen))
 			continue;
 		auto const departure{std::abs(state.offset)};
-		auto const colour{departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
+		auto const colour{departure_colour(departure)};
 		drawlist->AddCircleFilled(screen, 4.5f, IM_COL32(0, 0, 0, 200), 12);
 		drawlist->AddCircleFilled(screen, 3.0f, colour, 12);
 		if (clicked && state.vertex == route.focus.vertex)
@@ -1900,7 +1905,7 @@ void editor_mode::route_pen::draw_trace() const
 		if (false == projection.project(route.trace.points[i], screen))
 			continue;
 		auto const departure{i < projections.size() ? std::abs(projections[i].offset) : 0.0};
-		auto const colour{departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
+		auto const colour{departure_colour(departure)};
 		drawlist->AddCircle(screen, 5.0f, IM_COL32(0, 0, 0, 200), 12, 3.5f);
 		drawlist->AddCircle(screen, 5.0f, colour, 12, 2.0f);
 		if (static_cast<int>(i) == hit)
@@ -1954,10 +1959,9 @@ void editor_mode::render_route_trace()
 	}
 	else
 	{
-		auto const colour = [](double const Departure) { return Departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255); };
 		metric_tiles({{format("%zu", trace.points.size()), STR_C("points"), ImGui::GetColorU32(ImGuiCol_Text)},
-		              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), colour(trace.rms)},
-		              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), colour(trace.worst)}});
+		              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), departure_colour(trace.rms)},
+		              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), departure_colour(trace.worst)}});
 	}
 	if (main_button(STR_C("Apply   Enter"), ImVec2(-1.0f, 0.0f)))
 		route_trace_end(true);
@@ -2440,7 +2444,7 @@ bool editor_mode::route_band_view::drag() const
 	if (band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()) && active)
 	{
 		auto &value{value_of(band.vertex, band.part, band.arc)};
-		double wanted{value};
+		double wanted;
 		if (band.part == 1)
 		{
 			int const turn{dragged_turn()};
@@ -2477,7 +2481,10 @@ bool editor_mode::route_band_view::wheel() const
 		if (auto const wheel{ImGui::GetIO().MouseWheel}; wheel != 0.0f)
 		{
 			auto &value{value_of(result.elements[under].vertex, part, arc)};
-			value = part == 1 ? rounded_radius(value * (wheel > 0.0f ? 0.95 : 1.0 / 0.95)) : std::max(0.0, std::round(value / 5.0) * 5.0 + (wheel > 0.0f ? 5.0 : -5.0));
+			if (part == 1)
+				value = rounded_radius(value * (wheel > 0.0f ? 0.95 : 1.0 / 0.95));
+			else
+				value = std::max(0.0, std::round(value / 5.0) * 5.0 + (wheel > 0.0f ? 5.0 : -5.0));
 			changed = true;
 		}
 	}
@@ -2487,7 +2494,11 @@ bool editor_mode::route_band_view::wheel() const
 void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
 {
 	list->AddLine(ImVec2(inner_left, axis), ImVec2(inner_left + inner_width, axis), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
-	auto const hot_vertex{dragging ? band.vertex : under >= 0 ? result.elements[under].vertex : -1};
+	auto hot_vertex{-1};
+	if (dragging)
+		hot_vertex = band.vertex;
+	else if (under >= 0)
+		hot_vertex = result.elements[under].vertex;
 	for (int i = 0; i < count; ++i)
 	{
 		auto const &element{result.elements[i]};
@@ -2506,8 +2517,8 @@ void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
 
 bool editor_mode::route_band_view::place(float const Left, float const Right)
 {
-	for (auto const &range : taken)
-		if (Left < range.second + 4.0f && Right > range.first - 4.0f)
+	for (auto const &[from, to] : taken)
+		if (Left < to + 4.0f && Right > from - 4.0f)
 			return false;
 	taken.emplace_back(Left, Right);
 	return true;
@@ -2614,8 +2625,10 @@ void editor_mode::route_band_view::tooltip() const
 			ImGui::Text(STR_C("Curve %d: R %.0f m, cant %.0f mm"), index + 1, value, vertex.cant);
 		else if (part == 4)
 			ImGui::Text(STR_C("Curve %d, transition between R%d and R%d: %.0f m"), index + 1, arc, arc + 1, value);
+		else if (part == 2)
+			ImGui::Text(STR_C("Transition into curve %d: %.0f m"), index + 1, value);
 		else
-			ImGui::Text(part == 2 ? STR_C("Transition into curve %d: %.0f m") : STR_C("Transition out of curve %d: %.0f m"), index + 1, value);
+			ImGui::Text(STR_C("Transition out of curve %d: %.0f m"), index + 1, value);
 		gesture_rows({{"Drag", part == 1 ? "up or down: the radius" : "sideways: the length"}, {"Wheel", part == 1 ? "the radius by 5%" : "the length by 5 m"}});
 		ImGui::EndTooltip();
 	}
@@ -2676,7 +2689,7 @@ bool editor_mode::render_route_parameters()
 	item_tooltip("Common design speeds in km/h, picked with a click");
 	design.speed = std::max(1.0, design.speed);
 	ImGui::TextDisabled("%s", STR_C("Transition curve"));
-	if (int shape = static_cast<int>(design.shape); segmented("transitionshape", shape,
+	if (auto shape{static_cast<int>(design.shape)}; segmented("transitionshape", shape,
 	              {{static_cast<int>(alignment::transition_shape::cubic_parabola), STR_C("Cubic parabola"), "The usual one on the Polish lines"},
 	               {static_cast<int>(alignment::transition_shape::clothoid), STR_C("Clothoid"), "Curvature growing linearly with the length"}}))
 	{
