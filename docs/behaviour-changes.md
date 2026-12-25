@@ -246,6 +246,13 @@ existing data.
   tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
+- **A trainset with a driver in more than one vehicle is driven from the end that goes ahead** (#1192). The timetable and
+  the orders went to the last driver of the trainset, so with two locomotives coupled by control and a driver in each the one
+  behind drove. From its front cab the commands go only to the vehicles behind it, the line breaker of the locomotive ahead
+  stayed open, and the train placed cold never started. Now the driver farthest ahead who looks the way the train goes drives it,
+  a standing trainset taken to go the way its first vehicle is at, and the others stay passive from the start. Notices:
+  sceneries with two or more drivers in one trainset, none of the 4441 trainsets of the game data of 2026-12-24; a player who
+  takes a locomotive with a driver other than the leading one finds the timetable with the leading one. Needs: nothing.
 - **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
   (#1068). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
   the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
