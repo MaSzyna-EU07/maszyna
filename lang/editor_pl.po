@@ -31886,10 +31886,6 @@ msgid "exit"
 msgstr "wyjazdowy"
 
 msgctxt "eu07-package"
-msgid "exittoblock"
-msgstr "wyjazdowy na blokadę samoczynną"
-
-msgctxt "eu07-package"
 msgid "fouraspects"
 msgstr "blokada czterostawna"
 
@@ -31950,6 +31946,10 @@ msgid "part"
 msgstr "część"
 
 msgctxt "eu07-package"
+msgid "place"
+msgstr "miejsce"
+
+msgctxt "eu07-package"
 msgid "refers to"
 msgstr "odnosi się do"
 
@@ -31992,6 +31992,10 @@ msgstr "pasy świetlne"
 msgctxt "eu07-package"
 msgid "system"
 msgstr "system"
+
+msgctxt "eu07-package"
+msgid "tells"
+msgstr "przekazuje do"
 
 msgctxt "eu07-package"
 msgid "the arms of a semaphore, or of a disc one less than its positions: 0 to 2"
@@ -32054,6 +32058,10 @@ msgid "the speeds the speed indicator can show"
 msgstr "prędkości, które może pokazać wskaźnik"
 
 msgctxt "eu07-package"
+msgid "the warning discs and the repeaters the signal tells what it shows"
+msgstr "tarcze ostrzegawcze i powtarzacze, którym semafor przekazuje, co pokazuje"
+
+msgctxt "eu07-package"
 msgid "the way the signal faces"
 msgstr "kierunek, w który zwrócony jest sygnalizator"
 
@@ -32076,6 +32084,10 @@ msgstr "rodzaj sygnalizatora"
 msgctxt "eu07-package"
 msgid "what the signal writes and lights in its own way for an aspect"
 msgstr "co przy danym wskazaniu sygnalizator zapisuje i świeci inaczej niż zwykle"
+
+msgctxt "eu07-package"
+msgid "where a main signal stands: entry (a route signal too), exit, or none where it isn't told"
+msgstr "gdzie stoi semafor: entry (wjazdowy, także drogowskazowy), exit (wyjazdowy) albo none, gdy nie podano"
 
 msgctxt "eu07-package"
 msgid "where the signal stands"

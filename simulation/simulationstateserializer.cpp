@@ -3107,6 +3107,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
 			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
 		}
+		for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+			ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
+		}
 	}
 	load_cache::enable(false);
 

@@ -235,9 +235,9 @@ gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<st
         std::string key {};
         Entry >> key;
         // check for potential mode indicator
-        if( auto const splitkey { split_string_and_number( key ) }; splitkey.first == "mode" ) {
+        if( auto const [ prefix, index ] { split_string_and_number( key ) }; prefix == "mode" ) {
             // indicate we'll be processing specified mode
-            controlmode = splitkey.second;
+            controlmode = index;
             continue;
         }
         // if we're still here handle the original key as binding type
