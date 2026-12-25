@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "network/manager.h"
 #include "application/diagnosticchannel.h"
 #include "utilities/headtrack.h"
+#include <chrono>
 #ifdef WITH_UART
 #include "utilities/uart.h"
 #endif
@@ -59,6 +60,10 @@ public:
         render_ui();
 	void
 	    begin_ui_frame();
+    // called between the long steps of the loading of a scenery, on the main thread: the window answers the system and the loading
+    // screen is drawn anew where it has no thread of its own, ten times a second at most. does nothing outside of the loading
+    void
+        KeepLoadingScreen();
     // the mode the application is in
     mode
         CurrentMode() const {
@@ -139,8 +144,11 @@ private:
     int  init_modes();
 	bool init_network();
     int run_crashgui();
+    // the mode whose interface is drawn: the active one, or the loading screen while the simulation isn't ready to be shown
+    application_mode const &shownMode() const;
 // members
 
+    std::chrono::steady_clock::time_point m_loadingframe; // when the loading screen was drawn last
     bool m_screenshot_queued = false;
     bool screenshotInterface = false;
     // the ui of the crash gui, drawn in the frames of the renderer instead of the ui of the modes while it's there

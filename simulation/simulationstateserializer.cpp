@@ -1834,6 +1834,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     Region = new scene::basic_region();
     // the instances made from the tiles of the old scenery were in the old region, which is gone
     clear_chunks();
+    Application.KeepLoadingScreen();
 
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
@@ -1856,6 +1857,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // world.source, which reads none), nor on a planet its sections can't go onto whole, nor in a test run without the assets, which has
     // no shapes. the binary terrain files are neither read nor written then
     auto const worldsource { world_source_load( Scenariofile ) };
+    Application.KeepLoadingScreen();
     if( true == world_source_write_asked() && false == Global.editor_session && true == stored_scenario_only( Scenariofile ) ) {
         // the load reads the packages it would write: they're written from the text
         WriteLog( std::format( "World source: \"{}\" is stored only, its scenario file isn't there, so its packages aren't written anew: "
@@ -1897,7 +1899,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	if( Global.modelsAsyncLoad ) {
 		text_models_ahead::Start( Scenariofile );
 	}
+	Application.KeepLoadingScreen();
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain, worldsource ) };
+	Application.KeepLoadingScreen();
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
         // without world.terrain, rather than the scenery read from its text on every start: with the binary terrain files, and with the
@@ -2885,6 +2889,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
     // what is made from here on is made from what was placed already
     world_geometry::clear_scenery_placement();
+    Application.KeepLoadingScreen();
 
 	if( true == Global.file_binary_terrain
      && false == Global.treegenx_classic
@@ -3047,6 +3052,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
     }
     // the segments taken over, mapped from their temporary files, go
     state->reused.reset();
+    Application.KeepLoadingScreen();
 
 	scene::Groups.update_map();
 	// the geometry of the tracks for the map is made when the map is first drawn (ui::map_panel)
@@ -3062,12 +3068,14 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
+	Application.KeepLoadingScreen();
 	// world.planet: the sections of the plane of the scenery the cache didn't put onto the body go there now, with what they hold
 	Region->PlaceFlatSections();
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
     finish_chunks( FileOnDiskToWrite( scene::surroundings_file_name( Global.asCurrentSceneryPath, state->scenariofile ) ) );
+	Application.KeepLoadingScreen();
 
 	// geometry of the roads is generated on each load instead of being kept in the binary terrain file,
 	// so it's inserted in the region only after that file had its chance to be written
@@ -3076,7 +3084,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	simulation::Roadpoints.create_geometry();
 	simulation::TrackPoints.CreateModels();
 	simulation::PowerLines.CreateGeometry();
+	Application.KeepLoadingScreen();
 	simulation::Sweeps.create_geometry( Scratchpad );
+	Application.KeepLoadingScreen();
 
 	// the shapes of the sections from the blocks of their cache (gfx.geometry.compact.cache), made now when it isn't current: with the
 	// logic cache, once all the shapes are in place

@@ -13,12 +13,75 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"
+#include "application/loadingconsist.h"
+#include <algorithm>
+#include <cmath>
 #include <format>
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
+#include "world/scenarioindex.h"
+#include "world/worldsource.h"
 #include <sstream>
 
 using json = nlohmann::json;
+
+namespace
+{
+
+// how long the loading screen takes to fade, in seconds
+constexpr float fadeTime{0.6f};
+// the first frames of the simulation take long, up to minutes together: the textures are made with them, compressed on the way where
+// they aren't in their files. the train leaves after so many quick ones in a row, or once it has waited long for them
+constexpr int quickFramesBeforeDeparture{8};
+constexpr float quickFrame{0.15f};
+constexpr int slowFramesBeforeDeparture{200};
+// the bit of Global.iPause for the loading
+constexpr int loadingPause{1 << 4};
+
+std::string readFile(std::string const &name)
+{
+	std::ifstream file(FileOnDisk(name), std::ios::binary);
+	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+ImVec2 screenSize()
+{
+	return {static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)};
+}
+
+// the picture of the vehicle itself, of its kind, or the one of an unknown vehicle, as the launcher shows
+LoadingPicture miniaturePicture(std::string const &own, std::string const &kind)
+{
+	for (std::string const &name : {own, kind, std::string{"other"}})
+	{
+		if (auto const file{"textures/mini/" + name + ".bmp"}; false == name.empty() && FileExists(file))
+			return ReadLoadingPicture(file);
+	}
+	return {};
+}
+
+LoadingPicture backgroundPicture(std::string const &name)
+{
+	for (auto const *extension : {".png", ".jpg"})
+	{
+		if (auto const file{name + extension}; FileExists(file))
+			return ReadLoadingPicture(file);
+	}
+	return {};
+}
+
+} // namespace
+
+scenarioloader_ui::scenarioloader_ui()
+{
+	m_suppress_menu = true;
+	load_wheel_frames();
+
+	m_trivia = get_random_trivia();
+}
+
+scenarioloader_ui::~scenarioloader_ui() = default;
 
 // Helper function to count UTF-8 characters (not bytes)
 size_t utf8_char_count(const std::string& str)
@@ -55,16 +118,6 @@ size_t utf8_char_count(const std::string& str)
 	}
 	return count;
 }
-
-scenarioloader_ui::scenarioloader_ui()
-{
-	m_suppress_menu = true;
-	generate_gradient_tex();
-	load_wheel_frames();
-
-	m_trivia = get_random_trivia();
-}
-
 
 namespace {
 
@@ -181,10 +234,10 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 	// divide trivia into multiple lines - UTF-8 safe implementation
 	// Different languages need different character limits due to character width differences
-	int max_line_length = 100;  // Default for Latin languages
+	int max_line_length = 80;  // Default for Latin languages, clear of the text of the progress on the left
 	if (ui_fonts::language_uses_cjk(Global.asLang))
 	{
-		max_line_length = 60;  // Reduced for Chinese
+		max_line_length = 40;  // Reduced for Chinese
 	}
 
 	trivia = wrap_text(triviaStr, static_cast<size_t>(max_line_length));
@@ -192,7 +245,8 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	// now override background if trivia is set
 	if (!trivia.empty())
 	{
-		set_background("textures/ui/backgrounds/" + background);
+		m_backgroundname = "textures/ui/backgrounds/" + background;
+		set_background(m_backgroundname);
 	}
 
 	return trivia;
@@ -200,159 +254,143 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 void scenarioloader_ui::render_()
 {
-	ImVec2 screen_size(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y));
-	ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-	ImGui::SetNextWindowSize(screen_size);
-	// kept in the main window, with the panels able to leave it as well
-	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
-	// with a border the picture would be clipped short of the edges of the screen
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
-	ImGui::PopStyleVar();
-	ImDrawList* draw_list = ImGui::GetWindowDrawList();
-	ImGui::PushFont(font_loading);
-	ImGui::SetWindowFontScale(1);
-	const float scale = static_cast<float>(Global.window_size.x) / 1920.f;
-	const float font_scale_mult = 48 / ImGui::GetFontSize() * scale;
-	
-	// Gradient at the lower half of the screen
-	auto const tex = (ImTextureID)(intptr_t)m_gradient_overlay_tex; // See https://github.com/ocornut/imgui/wiki/Image-Loading-and-Displaying-Examples#example-for-opengl-users
-	draw_list->AddImage(tex, ImVec2(0, static_cast<float>(Global.window_size.y / 2)), ImVec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)), ImVec2(0, 0), ImVec2(1, 1));
-	
-	// [O] Loading...
-	const float margin_left_icon = 35.0f * scale;
-	const float margin_bottom_loading = 80.0f * scale;
-	const float spacing = 10.0f * scale; // odstęp między ikoną a tekstem
-
-	// Loading icon
-	deferred_image *img = &m_loading_wheel_frames[38];
-	img->get(); // loads the texture on first use, its size is known from then on
-	const auto loading_size = glm::vec2(img->size()) * glm::vec2(scale);
-
-	ImVec2 icon_pos(margin_left_icon, screen_size.y - margin_bottom_loading - loading_size.y);
-
-	// Loading text
-	ImGui::SetWindowFontScale(font_scale_mult * 0.8f);
-	ImVec2 text_size = ImGui::CalcTextSize(m_progresstext.c_str());
-
-	// Vertical centering of text relative to icon
-	float icon_center_y = icon_pos.y + loading_size.y * 0.5f;
-	ImVec2 text_pos(icon_pos.x + loading_size.x + spacing, // tuż obok ikony
-	                icon_center_y - text_size.y * 0.5f);
-
-	// Draw
-	draw_list->AddText(text_pos, IM_COL32_WHITE, m_progresstext.c_str());
-
-	// Trivia 
-	// draw only if we have any trivia loaded
-	if (!m_trivia.empty())
+	// one bar for all the stages of the loading: it never goes back
+	m_status.progress = std::max(m_status.progress, std::lerp(m_stagestart, m_stageend, std::clamp(m_progress, 0.f, 1.f)));
+	m_status.text = m_progresstext;
+	if (m_thread != nullptr)
 	{
-		const float margin_right = 80.0f * scale;
-		const float margin_bottom = 80.0f * scale;
-		const float line_spacing = 25.0f * scale;
-		const float header_gap = 10.0f * scale;
-
-		// Measure width of trivia lines
-		ImGui::SetWindowFontScale(font_scale_mult * 0.6f);
-		float max_width = 0.0f;
-		for (const std::string &line : m_trivia)
-		{
-			ImVec2 size = ImGui::CalcTextSize(line.c_str());
-			if (size.x > max_width)
-				max_width = size.x;
-		}
-
-		// Measure header width
-		ImGui::SetWindowFontScale(font_scale_mult * 1.0f);
-		ImVec2 header_size = ImGui::CalcTextSize(STR_C("Did you know?"));
-		if (header_size.x > max_width)
-			max_width = header_size.x; // blok musi też pomieścić nagłówek
-
-		// Calculate block position
-		float content_height = (float)m_trivia.size() * line_spacing;
-		float total_height = header_size.y + header_gap + content_height;
-
-		float block_left = screen_size.x - margin_right - max_width;
-		float block_top = screen_size.y - margin_bottom - total_height;
-
-		// Draw header
-		ImVec2 header_pos(block_left + (max_width - header_size.x) * 0.5f, block_top);
-		draw_list->AddText(header_pos, IM_COL32_WHITE, STR_C("Did you know?"));
-
-		// Draw trivia lines
-		ImGui::SetWindowFontScale(font_scale_mult * 0.6f);
-		for (int i = 0; i < m_trivia.size(); i++)
-		{
-			const std::string &line = m_trivia[i];
-			ImVec2 lineSize = ImGui::CalcTextSize(line.c_str());
-			ImVec2 line_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
-			draw_list->AddText(line_pos, IM_COL32_WHITE, line.c_str());
-		}
+		m_thread->Show(m_status);
+		return;
 	}
+	draw(nullptr);
+}
 
-	// Scenery name
-	// Draw only if defined
-	if (!sceneryName.empty())
-	{
-		ImVec2 nameSize = ImGui::CalcTextSize(sceneryName.c_str());
-		auto name_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
-		draw_list->AddText(name_pos, IM_COL32_WHITE, sceneryName.c_str());
-	}
-
-	render_notice(draw_list, scale, font_scale_mult);
-
-	// Progress bar at the bottom of the screen
-	const auto p1 = ImVec2(0, static_cast<float>(Global.window_size.y - 2));
-	const auto p2 = ImVec2(static_cast<float>(Global.window_size.x) * m_progress, static_cast<float>(Global.window_size.y));
-	draw_list->AddRectFilled(p1, p2, ImColor(40, 210, 60, 255));
-	ImGui::PopFont();
+void scenarioloader_ui::draw( ImDrawList *const List )
+{
+	LoadingScene::OpenWindow(screenSize());
+	m_scene.Draw(List != nullptr ? *List : *ImGui::GetWindowDrawList(), screenSize(), font_loading, m_status);
 	ImGui::End();
 }
 
-// the notice centred at the top of the screen on a dark plate, so it reads on any background. the bottom of the screen
-// is taken by the trivia and by the texts some backgrounds carry
-void scenarioloader_ui::render_notice( ImDrawList *Drawlist, float const Scale, float const Fontscale ) const
+void scenarioloader_ui::set_stage( float const Start, float const End )
 {
-	if (m_notice.empty())
-		return;
-
-	ImGui::SetWindowFontScale(Fontscale * 0.6f);
-	auto const text_size{ImGui::CalcTextSize(m_notice.c_str())};
-	auto const padding{16.f * Scale};
-	auto const top{48.f * Scale};
-	ImVec2 const text_pos{(static_cast<float>(Global.window_size.x) - text_size.x) * 0.5f, top + padding};
-	Drawlist->AddRectFilled(
-		ImVec2{text_pos.x - padding, top},
-		ImVec2{text_pos.x + text_size.x + padding, text_pos.y + text_size.y + padding},
-		IM_COL32(0, 0, 0, 170), 8.f * Scale);
-	Drawlist->AddText(text_pos, IM_COL32_WHITE, m_notice.c_str());
+	m_stagestart = Start;
+	m_stageend = End;
+	m_progress = 0.f;
 }
 
-void scenarioloader_ui::generate_gradient_tex()
+void scenarioloader_ui::begin()
 {
-	constexpr int image_width = 1;
-	constexpr int image_height = 1024;
-	std::vector<char> image_data(image_width * image_height * 4);
-	for (int x = 0; x < image_width; x++)
-		for (int y = 0; y < image_height; y++)
-		{
-			image_data[(y * image_width + x) * 4] = 0;
-			image_data[(y * image_width + x) * 4 + 1] = 0;
-			image_data[(y * image_width + x) * 4 + 2] = 0;
-			image_data[(y * image_width + x) * 4 + 3] = static_cast<char>(std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255));
-		}
+	m_status = {};
+	m_simulationframes = 0;
+	m_quickframes = 0;
+	m_fade = Global.test.enabled ? 0.f : 1.f;
+	if (Global.test.enabled)
+		return;
+	auto &icon{m_loading_wheel_frames[38]};
+	icon.get(); // loads the texture on first use, its size is known from then on
+	m_scene = LoadingScene{{STR("Did you know?"), m_trivia, sceneryName, player_train(), static_cast<float>(icon.size().y)}};
+	m_thread = LoadingThread::Start(m_scene, backgroundPicture(m_backgroundname));
+	if (auto *const renderer{GfxRenderer->GetImguiRenderer()}; renderer != nullptr)
+	{
+		for (auto const image : m_images)
+			renderer->Release_Image(image);
+		m_images.clear();
+		m_scene.MakeImages([this, renderer](LoadingPicture const &picture, bool const srgb) {
+			imgui_renderer::image_options options;
+			options.srgb = srgb;
+			options.nearest = false == srgb;
+			return m_images.emplace_back(renderer->Create_Image(picture.rgba.data(), picture.width, picture.height, options));
+		});
+	}
+}
 
-	// an image of the user interface: the values as they are (not srgb), the nearest texel
-	imgui_renderer::image_options options;
-	options.srgb = false;
-	options.nearest = true;
-	std::uint64_t image_texture{0};
-	if (auto *renderer{GfxRenderer->GetImguiRenderer()})
-		image_texture = renderer->Create_Image(reinterpret_cast<std::uint8_t const *>(image_data.data()), image_width, image_height, options);
+void scenarioloader_ui::close()
+{
+	Global.iPause &= ~loadingPause;
+	m_thread.reset();
+}
 
-	m_gradient_overlay_width = image_width;
-	m_gradient_overlay_height = image_height;
-	m_gradient_overlay_tex = image_texture;
+void scenarioloader_ui::keep()
+{
+	if (m_thread != nullptr)
+		m_thread->Show(m_status);
+}
+
+bool scenarioloader_ui::depart()
+{
+	// with a thread of its own it leaves once the frames of the simulation come quickly (fade_out())
+	if (m_thread != nullptr)
+	{
+		// its first frame takes long as well
+		m_status.preparing = true;
+		m_thread->Show(m_status);
+		return true;
+	}
+	m_status.departing = true;
+	return m_scene.HasDeparted();
+}
+
+void scenarioloader_ui::hold_simulation() const
+{
+	if (m_fade > 0.f)
+		Global.iPause |= loadingPause;
+}
+
+void scenarioloader_ui::fade_out()
+{
+	if (m_fade <= 0.f)
+		return;
+	if (m_thread != nullptr)
+	{
+		++m_simulationframes;
+		m_quickframes = ImGui::GetIO().DeltaTime < quickFrame ? m_quickframes + 1 : 0;
+		m_status.departing = m_status.departing || m_quickframes >= quickFramesBeforeDeparture || m_simulationframes >= slowFramesBeforeDeparture;
+		m_status.preparing = m_status.preparing && false == m_status.departing;
+		if (m_status.departing)
+			m_status.progress = 1.f; // the editor starts before the last steps
+		m_thread->Show(m_status);
+		if (false == m_thread->HasDeparted())
+			return;
+		// the renderer has its window back, and shows the same picture first
+		m_scene.ContinueFrom(m_thread->Stop());
+		m_thread.reset();
+	}
+	auto *const list{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
+	auto const first{list->VtxBuffer.Size};
+	draw_background(*list);
+	draw(list);
+	for (int vertex{first}; vertex < list->VtxBuffer.Size; ++vertex)
+	{
+		auto &colour{list->VtxBuffer[vertex].col};
+		auto const alpha{static_cast<float>(colour >> IM_COL32_A_SHIFT) * m_fade};
+		colour = (colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(alpha) << IM_COL32_A_SHIFT);
+	}
+	m_fade -= std::min(ImGui::GetIO().DeltaTime, 0.05f) / fadeTime;
+	if (m_fade <= 0.f)
+		Global.iPause &= ~loadingPause;
+}
+
+std::vector<LoadingScene::Vehicle> scenarioloader_ui::player_train()
+{
+	std::vector<LoadingScene::Vehicle> result;
+	std::string bytes;
+	if (false == world_source::ScenarioText(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &file) { return FileOnDisk(file); }, bytes))
+		return result;
+	auto const textures{[](std::string const &folder) {
+		auto path{"dynamic/" + folder + "/textures.txt"};
+		replace_slashes(path);
+		return readFile(path);
+	}};
+	for (auto const &[own, kind, drive] : MiniaturesOf(scenario_index::ReadText(bytes, Global.SceneryFile), Global.local_start_vehicle, textures))
+	{
+		auto picture{miniaturePicture(own, kind)};
+		if (picture.rgba.empty())
+			continue;
+		CutOutMiniature(picture.rgba, picture.width);
+		result.push_back({std::move(picture), drive});
+	}
+	return result;
 }
 
 void scenarioloader_ui::load_wheel_frames()

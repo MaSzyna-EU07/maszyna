@@ -1328,6 +1328,8 @@ static void             UpdateViewportPlatformMonitor(ImGuiViewportP* viewport);
 // - DLL users: read comments above.
 #ifndef GImGui
 ImGuiContext*   GImGui = NULL;
+#else
+thread_local ImGuiContext* GImGui = NULL; // MaSzyna: see imconfig.h
 #endif
 
 // Memory Allocator functions. Use SetAllocatorFunctions() to change them.

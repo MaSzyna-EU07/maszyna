@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "rendering/common/loadingcanvas.h"
 #include "rendering/common/stringmap.h"
 #include "rendering/geometrybank.h"
 #include "simulation/memoryreport.h"
@@ -105,6 +106,11 @@ public:
     // what the renderer keeps in memory, for the memory report (simulation/memoryreport.h): nothing where it doesn't count it
     virtual memory_report Memory_Report() const { return {}; }
     virtual void SwapBuffers() = 0;
+    // the main window lent to a thread which draws the loading screen in it (gfx::loading_canvas), until the canvas goes: the
+    // frames of the renderer aren't shown meanwhile. main thread, between two frames. returns: nothing where it can't be
+    virtual auto Lend_Window() -> std::unique_ptr<gfx::loading_canvas> { return nullptr; }
+    // glfwMakeContextCurrent(), for a window of the renderer which may be lent
+    virtual void Make_Current( GLFWwindow * /*Window*/ ) { /* no contexts by default */ }
     virtual auto Framerate() -> float = 0;
     // geometry methods
     // NOTE: hands-on geometry management is exposed as a temporary measure; ultimately all visualization data should be generated/handled automatically by the renderer itself

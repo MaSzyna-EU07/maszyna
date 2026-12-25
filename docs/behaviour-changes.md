@@ -914,6 +914,26 @@ existing data.
 
 ## Rendering
 
+- **The loading screen moves all the time and stays from the start to the first picture of the simulation.** The
+  window is black rather than white until the renderer is ready, and the loading screen is there before the scenario
+  is opened. It's drawn by a thread of its own, which the renderer (OpenGL or Vulkan, on Windows and on Linux) lends the
+  window to: it goes on while the main thread links the shaders or includes a large file. On macOS, with a headset, and
+  where the window can't be lent, the main thread draws it between the long steps of the loading, as well as it can. The system no longer lays its pale picture of a program not responding over
+  the game, from the first loading to the end of the program. At the end the loading screen stays until the simulation
+  is drawn from the cab, where the screen went black before, and fades into it. That includes the first frames of the
+  simulation, slow while the textures are made (long with the `.tga` ones compressed on the way): it goes once eight
+  frames in a row take under 0.15 s, or after 200 of them. The time of the simulation stands still until it's gone,
+  except in the client of a network game, so the vigilance device no longer brakes the train before the cab is seen. One bar covers the whole loading, with its
+  percentage; it used to start anew for the graphics and for the surroundings of the start. The bar is a track the
+  train of the player runs along, made of the miniatures of its vehicles (`textures/mini`, found through the
+  `textures.txt` of their folders; `other.bmp` for a vehicle without one, the first train with a driver for the free
+  camera and the editor, a train drawn by the game where the scenario has none), and leaves the screen once all is
+  loaded, which takes 1.5 s. The arc at the pantograph, or the smoke, the first ammeter and the pace of the lights of
+  the level crossing follow the load of the processor, the second ammeter what is read from the disk. The W 11a boards
+  and a distant signal announce the signal at the end, which goes from S1 through S13, S12, S11, S10, S4 and S3 to S2
+  as the loading goes on, and shows Sz, with the train slowed down, while the graphics are prepared. The train
+  passes it once all is loaded, and it goes back to S1. The log has a line with the number of the frames of the
+  loading screen and the longest of them. Notices: every player. Needs: nothing.
 - **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
   (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
   needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the

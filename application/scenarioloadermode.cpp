@@ -83,10 +83,20 @@ std::optional<simulation::test_verdict> runSourcePass()
 	return simulation::test_verdict{simulation::test_result::error, std::format("the caches weren't built: the pass writing the packages of the source ended with {}, its log is in logs/", code)};
 }
 
+// the parts of the bar of the loading screen: the scenery, up to loadedPart, then the programs of the materials, up to
+// preparedPart, and the geometry and the textures around the start
+constexpr float loadedPart{0.8f};
+constexpr float preparedPart{0.9f};
+
 } // namespace
 
 scenarioloader_mode::scenarioloader_mode() {
     m_userinterface = std::make_shared<scenarioloader_ui>();
+}
+
+// the interface of this mode is always the loader's, made in the constructor
+scenarioloader_ui &scenarioloader_mode::loadingScreen() const {
+	return static_cast<scenarioloader_ui &>(*m_userinterface);
 }
 
 // initializes internal data structures of the mode. returns: true on success, false otherwise
@@ -97,7 +107,7 @@ bool scenarioloader_mode::init() {
 
 // tells the player of a network game that the server keeps refusing it, which otherwise looks like waiting for the server
 void scenarioloader_mode::show_refusal() const {
-	auto &screen{static_cast<scenarioloader_ui &>(*m_userinterface)};
+	auto &screen{loadingScreen()};
 	if (Application.is_refused())
 		screen.set_notice(STR("The server refuses the connection. Check that both games are of the same version."));
 	else
@@ -113,25 +123,44 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (m_closing > 0) {
-		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
-		// window answering meanwhile; then on to the simulation
-		auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
-		if( done < total ) {
-			m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
-			return true;
+		if( false == m_prepared ) {
+			// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
+			// window answering meanwhile; then on to the simulation
+			auto const [done, total] { GfxRenderer->Prewarm_Shaders( 50.0 ) };
+			if( done < total ) {
+				m_userinterface->set_progress( static_cast<float>( done ) * 100.f / static_cast<float>( total ), 0.f );
+				return true;
+			}
+			loadingScreen().set_preparing( false );
+			if( false == geometry_ready() ) {
+				return true;
+			}
+			m_prepared = true;
 		}
-		if( false == geometry_ready() ) {
+		// shown until the simulation is ready to be drawn, once the train has left
+		m_userinterface->set_progress( 100.f, 0.f );
+		if( false == Global.test.enabled && false == loadingScreen().depart() ) {
 			return true;
 		}
 		m_closing = 0;
+		// not the client of a network game, which goes by the time of the server
+		if( false == Application.is_client() ) {
+			loadingScreen().hold_simulation();
+		}
 		Application.pop_mode();
 		Application.push_mode( eu07_application::mode::driver );
 		return true;
 	}
 
+	if (false == m_shown) {
+		// the loading screen first: opening the scenario takes seconds, with nothing of the game on the screen until then
+		m_shown = true;
+		return true;
+	}
+
 	if (!state) {
 		// the server has answered
-		static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
+		loadingScreen().set_notice({});
 		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
         WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
@@ -167,6 +196,7 @@ bool scenarioloader_mode::update() {
 				return true;
 			}
 			Global.SceneryFile.clear();
+			loadingScreen().close();
 			Application.pop_mode();
 			Application.push_mode(eu07_application::mode::launcher);
 			return true;
@@ -189,6 +219,7 @@ bool scenarioloader_mode::update() {
 			return true;
 		}
 		Global.SceneryFile.clear();
+		loadingScreen().close();
 		Application.pop_mode();
 		Application.push_mode(eu07_application::mode::launcher);
 		return true;
@@ -226,10 +257,11 @@ bool scenarioloader_mode::update() {
 	// GE#706: implement and use next mode cue
 
 	// the loading screen stays, saying the graphics are being prepared, until the programs are ready (above).
-	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry. the interface
-	// of this mode is always the loader's, made in the constructor
+	// at the top of the screen: the bottom is taken by the trivia and by the texts some backgrounds carry
 	m_userinterface->set_progress(std::string_view{});
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
+	loadingScreen().set_stage(loadedPart, preparedPart);
+	loadingScreen().set_preparing(true);
+	loadingScreen().set_notice(STR("Preparing the graphics (takes longer at the first start of a new version)"));
 	m_closing = 1;
 
     return true;
@@ -248,6 +280,7 @@ bool scenarioloader_mode::geometry_ready() {
 	auto const start { vehicle != nullptr ? vehicle->GetPosition() : glm::dvec3 { Global.FreeCameraInit[ 0 ] } };
 	auto const first { false == m_geometryasked };
 	if( first ) {
+		loadingScreen().set_stage( preparedPart, 1.f );
 		m_geometryasked = true;
 		m_geometrystart = std::chrono::steady_clock::now();
 		GfxRenderer->Collect_Start_Textures( true );
@@ -286,6 +319,15 @@ bool scenarioloader_mode::geometry_ready() {
 	return false;
 }
 
+bool scenarioloader_mode::keep_screen() const {
+	loadingScreen().keep();
+	return loadingScreen().draws_itself();
+}
+
+void scenarioloader_mode::fade_out() const {
+	loadingScreen().fade_out();
+}
+
 bool scenarioloader_mode::is_command_processor() const {
 	return false;
 }
@@ -296,6 +338,7 @@ void scenarioloader_mode::enter() {
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 
     simulation::is_ready = false;
+	m_shown = false;
     // a file the last load missed may have been put in since; the lookups are made again for this load
     audio::renderer.clear_file_lookups();
     ClearTextureTests();
@@ -303,8 +346,11 @@ void scenarioloader_mode::enter() {
 
     Application.set_title( Global.AppName + " (" + Global.SceneryFile + ")" );
 	m_userinterface->set_progress(STR("Loading scenery"));
+	m_prepared = false;
+	loadingScreen().begin();
+	loadingScreen().set_stage(0.f, loadedPart);
 	// the notice of a load before is gone
-	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
+	loadingScreen().set_notice({});
 }
 
 // maintenance method, called when the mode is deactivated

@@ -107,6 +107,18 @@ void default_texture_streaming()
 }
 
 #ifdef _WIN32
+// a window nothing was drawn in yet shows white, and the first frame comes only once the renderer, the sound and the data are ready
+void paintWindowBlack(HWND const window)
+{
+	auto *const context{::GetDC(window)};
+	if (context == nullptr)
+		return;
+	RECT area{};
+	::GetClientRect(window, &area);
+	::FillRect(context, &area, static_cast<HBRUSH>(::GetStockObject(BLACK_BRUSH)));
+	::ReleaseDC(window, context);
+}
+
 // windows wakes a sleeping thread of a process which didn't ask for a finer timer in steps of up to ~15.6 ms.
 // the wait of fpslimit sleeps, so a 10 ms frame slot of fpslimit 100 ended ~15.6 ms later, the pacer made it up
 // with no wait in the next frame, and the frames came in turns long and short: with vsync on, shown for one or
@@ -1220,7 +1232,10 @@ void eu07_application::render_ui()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->render_ui();
+	auto const &shown{shownMode()};
+	if (auto const &loader{m_modes[mode::scenarioloader]}; loader != nullptr && &shown != loader.get() && simulation::is_ready)
+		static_cast<scenarioloader_mode const &>(*loader).fade_out();
+	shown.render_ui();
 }
 
 void eu07_application::begin_ui_frame()
@@ -1233,7 +1248,40 @@ void eu07_application::begin_ui_frame()
 		return;
 	}
 
-	m_modes[m_modestack.top()]->begin_ui_frame();
+	shownMode().begin_ui_frame();
+}
+
+application_mode const &eu07_application::shownMode() const
+{
+	// the first frames of the driver mode bring the player into the vehicle and its cab, and the renderer draws nothing but black
+	// until that's done: the loading screen stays over them
+	auto const &loader{m_modes[mode::scenarioloader]};
+	auto const active{m_modestack.top()};
+	if ((active == mode::driver || active == mode::editor) && false == simulation::is_ready && loader != nullptr)
+		return *loader;
+	return *m_modes[active];
+}
+
+void eu07_application::KeepLoadingScreen()
+{
+	if (Global.test.enabled || m_modestack.empty() || m_modestack.top() != mode::scenarioloader)
+		return;
+	if (std::chrono::steady_clock::now() - m_loadingframe < std::chrono::milliseconds{100})
+		return;
+	if (static_cast<scenarioloader_mode const &>(*m_modes[mode::scenarioloader]).keep_screen())
+	{
+		glfwPollEvents();
+		m_loadingframe = std::chrono::steady_clock::now();
+		return;
+	}
+	// the rest of the frame of the main loop the loading runs in, then the start of the next one, which the main loop goes on with
+	if (false == GfxRenderer->Render())
+		return;
+	GfxRenderer->SwapBuffers();
+	GfxRenderer->Frame_Start();
+	glfwPollEvents();
+	begin_ui_frame();
+	m_loadingframe = std::chrono::steady_clock::now();
 }
 
 bool eu07_application::pop_mode()
@@ -2163,6 +2211,7 @@ int eu07_application::create_main_window()
 #ifdef _WIN32
 	// setup wrapper for base glfw window proc, to handle copydata messages
 	Hwnd = glfwGetWin32Window(mainwindow);
+	paintWindowBlack(Hwnd);
 	// commands sent by other programs are input from outside, which a test doesn't take
 	if (false == Global.test.enabled)
 		BaseWindowProc = (WNDPROC)::SetWindowLongPtr(Hwnd, GWLP_WNDPROC, (LONG_PTR)WndProc);
