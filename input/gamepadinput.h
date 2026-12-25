@@ -53,6 +53,7 @@ private:
         float state; // last polled state
         float accumulator; // multipurpose helper variable
         std::unordered_map< int, axis_binding > bindings; // associated commands for respective modes
+        bool missing { false }; // the gamepad plugged in now, if any, has no such axis
     };
 
     using inputbutton_sequence = std::vector<input_button>;
