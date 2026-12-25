@@ -344,6 +344,12 @@ existing data.
   another driver are passed over now; the wagons nobody is in charge of, as those uncoupled, stay in reach. The coupling
   commands are as before. Notices: players who worked the brakes of a train driven by the AI or by another player this way.
   Needs: nothing.
+- **The outside camera that goes with a vehicle stays out of its body** (#1270). In the first three views of Shift+F4 (the front
+  of the train, its rear, the bogie) the camera moved with the keys could go through the walls. It now stops 0.2 m from the
+  box of the vehicle (its width, height and length of the .fiz) and slides along it, so it can't be taken inside a coach or
+  under the vehicle in these views. The free camera (F4, and the fourth view of Shift+F4) has no such bounds and still goes
+  under a vehicle or into it, but it stays where it is when the train moves off. In the debug mode there are no bounds in the
+  three views either. Notices: players who looked into or under a moving train this way. Needs: nothing.
 - **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
   brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
   term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already
@@ -354,6 +360,11 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **A Python screen whose script fails before its first image stays the grey of a screen without one**
+  (fix/python-screen-without-image). An empty image was uploaded for it: with OpenGL the screen went black, with Vulkan the
+  log got an error with every try of the script. The log also names the error of the script alone now, without a
+  `SystemError` about `getCommands` after it, and what is touched on the screen meanwhile waits for the script to work again.
+  Notices: authors of screens. Needs: nothing.
 - **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
   SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
   lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
@@ -921,6 +932,10 @@ existing data.
   headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
   night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
+- **Lights which blink go by the clock, not by the frames their model was drawn in** (eu07/maszyna#616). The lights of a level
+  crossing are switched on together and stay together; before, those out of sight stood still and came back out of step.
+  Lights blinking since the scenery was loaded, as the green of the automatic block signals, start each at another moment of
+  the period instead of all at once. Notices: players, by the look only. Needs: nothing.
 - **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
   flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
   `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead

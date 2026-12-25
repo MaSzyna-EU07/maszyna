@@ -120,6 +120,8 @@ private:
     void DistantView( bool const Near = false );
     // whether the camera shows one of the views of consist_views now
     bool consist_view_active() const;
+    // the offset of the camera of the views fixed to a vehicle, kept out of its body; as it is in the other views and in the debug mode
+    glm::vec3 clamp_outside( glm::vec3 const &Offset ) const;
     // places the camera of the view of consist_views for the frame
     void update_consist_view( double const Deltatime );
 	void set_picking( bool const Picking );
