@@ -129,6 +129,14 @@ class map_panel : public ui_panel
 	// the map drawn with imgui into the window's draw list, the top left corner of the surface at origin
 	void render_map_lines(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size);
 	void render_labels(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size) const;
+	// the parts of render_contents(): the scale by the buttons, the map turned and moved to what it follows, the map as an item of the window
+	void render_zoom_buttons();
+	glm::mat4 follow(glm::mat4 transform);
+	void render_surface(glm::mat4 const &transform, ImVec2 screen_origin, glm::vec2 surface_size);
+	// the mouse over the map: the wheel, the camera, the map dragged, and what's on the map at the point
+	void handle_mouse(glm::mat4 const &transform, glm::mat4 const &aspect_transform, ImVec2 screen_origin, glm::vec2 surface_size);
+	void zoom_with_wheel(glm::mat4 const &aspect_transform, glm::vec2 ndc_pos, glm::vec2 surface_screen_center);
+	void point_at_objects(glm::vec3 const &world_pos);
 
 	bool init_done = false;
 	// the renderer can't draw the map into an image (not the opengl renderer): the map is drawn as lines of imgui
