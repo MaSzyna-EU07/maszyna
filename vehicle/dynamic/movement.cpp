@@ -46,7 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -57,11 +57,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 #include "world/TrackPoint.h"
 #include "vehicle/etcstrackside.h"
-#include "utilities/Timer.h"
 
 
 void TDynamicObject::FastMove(double fDistance)
@@ -89,37 +87,36 @@ void TDynamicObject::Move(double fDistance)
     }
 }
 
+void TDynamicObject::pickEventAxle()
+{
+    // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
+    // drgań
+    if (Axle0.GetTrack() == Axle1.GetTrack() // przed przesunięciem
+     && physics->Vel > 2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
+    { // powiązanie pojazdu z osią można zmienić tylko wtedy, gdy skrajne osie są
+        // na tym samym torze
+        iAxleFirst = physics->V() >= 0.0 ?
+                         1 :
+                         0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
+        // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
+        // za szybko
+    }
+}
+
 void TDynamicObject::move_axles(double fDistance)
 { // przesuwanie pojazdu po
     // trajektorii polega na
     // przesuwaniu poszczególnych osi
-    // Ra: wartość prędkości 2km/h ma ograniczyć aktywację eventów w przypadku
-    // drgań
-    if (Axle0.GetTrack() == Axle1.GetTrack()) // przed przesunięciem
-    { // powiązanie pojazdu z osią można zmienić tylko wtedy, gdy skrajne osie są
-        // na tym samym torze
-        if (physics->Vel >
-            2) //|[km/h]| nie ma sensu zmiana osi, jesli pojazd drga na postoju
-            iAxleFirst = physics->V() >= 0.0 ?
-                             1 :
-                             0; //[m/s] ?1:0 - aktywna druga oś w kierunku jazdy
-        // aktualnie eventy aktywuje druga oś, żeby AI nie wyłączało sobie semafora
-        // za szybko
-    }
+    pickEventAxle();
     if (fDistance > 0.0)
     { // gdy ruch w stronę sprzęgu 0, doliczyć korektę do osi 1
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
         bEnabled &= Axle1.Move(fDistance /*-fAdjustment*/, iAxleFirst != 0); // oś z tyłu pojazdu
     }
-    else if (fDistance < 0.0)
+    else // gf: bez wywolania Move na postoju nie ma event0
     { // gdy ruch w stronę sprzęgu 1, doliczyć korektę do osi 0
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance /*-fAdjustment*/, iAxleFirst == 0); // oś z przodu pojazdu
-    }
-    else // gf: bez wywolania Move na postoju nie ma event0
-    {
-        bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
-        bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
     moveAtpAntennas(fDistance);
 }
@@ -284,6 +281,71 @@ void TDynamicObject::updateEtcsRadio()
     physics->AtpRadio(etcstrackside::RouteAhead(request));
 }
 
+TDynamicObject::TrackMove TDynamicObject::trackMoveAhead( UpdateStage const Stage ) const
+{
+    using enum TrackMove;
+    if( Stage == UpdateStage::settling
+     || physics->OffTrack.active()
+     || physics->leaves_track() ) {
+        // Move( 0.0 ) of finishUpdate() off the track, or Move() of moveByPhysics() off it or leaving it: move_off_track() meets
+        // the vehicles next to it and pulls them off the rails
+        return derailing;
+    }
+    if( Stage != UpdateStage::moving ) {
+        return still;
+    }
+    // what Move() of moveByPhysics() goes by, from the vehicle itself only
+    if( m_forkends[ VehicleEnd::front ].Switch != nullptr
+     || m_forkends[ VehicleEnd::rear ].Switch != nullptr ) {
+        // watching the coupled vehicle for forked running (update_forks())
+        return neighbours;
+    }
+    auto const distance { stagedMove };
+    if( Axle0.LeavesPath( distance ) || Axle1.LeavesPath( distance ) ) {
+        // an axle runs onto the next track, maybe onto a switch from its points (watch_fork_entries())
+        return neighbours;
+    }
+    if( false == bEnabled
+     || m_offtrackplaced
+     || false == Axle0.StaysOnPath( distance )
+     || false == Axle1.StaysOnPath( distance )
+     || ( simulation::TrackPoints.Active() && physics->atp.Equipped() ) ) {
+        // the antennas of the train protection moved with the axles read the points of the tracks and run their events
+        // (moveAtpAntennas())
+        return own;
+    }
+    return alone;
+}
+
+// on the thread of the group of the vehicle (vehicle_table::move_ahead()): it writes nothing outside the vehicle only because the
+// values of the tracks it reads which are settled lazily are settled already. ComputatePosition() -> RaPositionGet() on an uneven
+// path reads uneven_at(), which can settle the stray of a switch group (settle_switch_stray()) or a rail run (settle_rail_run()).
+// today these are settled before the movement: the stage before it of the vehicle itself reads the same values (UnevenBend()),
+// or takes the shape read ahead (TakeTrackShapeAhead()) only when that found all of them settled already, and nothing in that
+// stage changes the layout (s_layoutstamp: the instant events only add to memory cells or run Lua, which has no call for the
+// tracks). should that change, two groups could settle the same switch group or rail run at once
+void TDynamicObject::moveAhead()
+{
+    // Move() of moveByPhysics(), on the track, for axles staying on their paths: move_axles() and place_by_axles(); what follows
+    // them (the switches run onto, forked running) is left to moveByPhysics(), it may look at the vehicles next to this one
+#ifndef NDEBUG
+    // the check of the above: a lazy value of the tracks found unsettled here would have been settled on this thread
+    TTrack::read_only_scope const readonly;
+#endif
+    aheadFrom = vPosition;
+    auto const distance { stagedMove };
+    pickEventAxle();
+    Axle0.MoveOnPath( distance );
+    Axle1.MoveOnPath( distance );
+    // as move_axles(): with nothing to read, or nothing to read it with (trackMoveAhead()), it only marks the antennas not placed
+    moveAtpAntennas( distance );
+    if( distance != 0.0 ) {
+        place_by_axles();
+    }
+    assert( false == readonly.unsettled() );
+    movedAhead = true;
+}
+
 void TDynamicObject::place_by_axles()
 { // liczenie pozycji pojazdu tutaj, bo jest używane w wielu miejscach
         vPosition = 0.5 * (Axle1.pPosition + Axle0.pPosition); //środek między skrajnymi osiami
@@ -304,16 +366,14 @@ void TDynamicObject::place_by_axles()
 		vLeft = glm::normalize(glm::cross(body.up(vPosition), vFront)); // wektor poziomy w lewo,
         // normalizacja potrzebna z powodu pochylenia (vFront)
         vUp = glm::cross(vFront, vLeft); // wektor w górę, będzie jednostkowy
-        modelRot.z = atan2(-vFront.x, vFront.z); // kąt obrotu pojazdu [rad]; z ABuBogies()
-        auto const roll { Roll() }; // suma przechyłek
-        if (roll != 0.0)
+        // the heading in the plan of the scenery, as the tracks give theirs: x and z of the world only on the plane
+        auto const planfront { world_geometry::plan_vector( vFront ) };
+        modelRot.z = static_cast<float>(atan2(-planfront.x, planfront.z)); // kąt obrotu pojazdu [rad]; z ABuBogies()
+        if (auto const roll { Roll() }; roll != 0.0) // suma przechyłek
         { // wyznaczanie przechylenia tylko jeśli jest przechyłka
             // można by pobrać wektory normalne z toru...
 			mMatrix = glm::rotate(glm::dmat4(1.0), roll * 0.5, vFront); // ta macierz jest potrzebna głównie do wyświetlania // obrót wzdłuż osi o przechyłkę
 			vUp = glm::dvec3(mMatrix * glm::dvec4(vUp, 0.0)); // wektor w górę pojazdu (przekręcenie na przechyłce)
-            // vLeft=mMatrix*DynamicObject->vLeft;
-            // vUp=CrossProduct(vFront,vLeft); //wektor w górę
-            // vLeft=Normalize(CrossProduct(vWorldUp,vFront)); //wektor w lewo
             vLeft = glm::normalize(glm::cross(vUp, vFront)); // wektor w lewo
             // vUp=CrossProduct(vFront,vLeft); //wektor w górę
         }
@@ -341,8 +401,8 @@ void TDynamicObject::place_by_axles()
         // bCameraNear=
         // if (bCameraNear) //jeśli istotne są szczegóły (blisko kamery)
         { // przeliczenie cienia
-            TTrack *t0 = Axle0.GetTrack(); // już po przesunięciu
-            TTrack *t1 = Axle1.GetTrack();
+            TTrack const *t0 = Axle0.GetTrack(); // już po przesunięciu
+            TTrack const *t1 = Axle1.GetTrack();
             if (t0->eEnvironment == e_flat && t1->eEnvironment == e_flat) // może być e_bridge...
                 fShade = 0.0; // standardowe oświetlenie
             else
@@ -358,6 +418,8 @@ void TDynamicObject::place_by_axles()
                     case e_tunnel:
                         fShade = 0.20f;
                         break; // zacienienie w tunelu
+                    default:
+                        break;
                     }
                 }
                 else // dwa różne
@@ -367,7 +429,8 @@ void TDynamicObject::place_by_axles()
                         d = t0->Length() - d; // od drugiej strony liczona długość
                     d /= fAxleDist; // rozsataw osi procentowe znajdowanie się na torze
 
-                    float shadefrom = 1.0f, shadeto = 1.0f;
+                    float shadefrom = 1.0f;
+                    float shadeto = 1.0f;
                     // NOTE, TODO: calculating brightness level is used enough times to warrant encapsulation into a function
                     switch( t0->eEnvironment ) {
                         case e_canyon: { shadeto = 0.65f; break; }
@@ -380,28 +443,6 @@ void TDynamicObject::place_by_axles()
                         default: {break; }
                     }
                     fShade = std::lerp( shadefrom, shadeto, static_cast<float>( d ) );
-/*
-                    switch (t0->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // drugi tor ma e_flat
-                    case e_canyon:
-                        fShade = (d * 0.65) + (1.0 - d);
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = (d * 0.20) + (1.0 - d);
-                        break; // zacienienie w tunelu
-                    }
-                    switch (t1->eEnvironment)
-                    { // typ zmiany oświetlenia - zakładam, że
-                    // pierwszy tor ma e_flat
-                    case e_canyon:
-                        fShade = d + (1.0 - d) * 0.65;
-                        break; // zacienienie w kanionie
-                    case e_tunnel:
-                        fShade = d + (1.0 - d) * 0.20;
-                        break; // zacienienie w tunelu
-                    }
-*/
                 }
             }
         }
@@ -463,20 +504,7 @@ bool TDynamicObject::FastUpdate(double dt)
         0.0,
         0.0,
         modelRot.z };
-    // McZapkie: parametry powinny byc pobierane z toru
-    // ts.R=MyTrack->fRadius;
-    // ts.Len= std::max(physics->BDist(),physics->ADist());
-    // ts.dHtrack=Axle1.pPosition.y-Axle0.pPosition.y;
-    // ts.dHrail=((Axle1.GetRoll())+(Axle0.GetRoll()))*0.5f;
-    // tp.Width=MyTrack->fTrackWidth;
-    // McZapkie-250202
-    // tp.friction= MyTrack->fFriction;
-    // tp.CategoryFlag= MyTrack->iCategoryFlag&15;
-    // tp.DamageFlag=MyTrack->iDamageFlag;
-    // tp.QualityFlag=MyTrack->iQualityFlag;
-    dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
-    // Move(dDOMoveLen);
-    // ResetdMoveLen();
+    dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r);
     FastMove(dDOMoveLen);
 
     if( physics->LoadStatus() ) {
@@ -485,14 +513,6 @@ bool TDynamicObject::FastUpdate(double dt)
     update_exchange( dt );
 
     return true; // Ra: chyba tak?
-}
-
-// calculates distance between event-starting axle and front of the vehicle
-double
-TDynamicObject::tracing_offset() const {
-
-    auto const axletoend{ ( GetLength() - fAxleDist ) * 0.5 };
-    return iAxleFirst ? axletoend : axletoend + iDirection * fAxleDist;
 }
 
 // TODO: compute and cache radius during vehicle initialization
@@ -552,7 +572,7 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
     auto const &leading { forwards ? Axle0 : Axle1 };
     auto const &trailing { forwards ? Axle1 : Axle0 };
     auto *const leadingentry { forwards ? frontentry : rearentry };
-    auto *const trailingentry { forwards ? rearentry : frontentry };
+    auto const *const trailingentry { forwards ? rearentry : frontentry };
     if( leadingentry != nullptr
      && leadingentry->run_through() ) {
         split_at( *leadingentry );
@@ -562,22 +582,24 @@ void TDynamicObject::watch_fork_entries( double const Distance ) {
         if( switch_fork::forked( trailing.GetPath(), ahead ) ) {
             m_forkbogies = { trailingentry, false };
             WriteLog(
-                "Switch \"" + switch_name( trailingentry ) + ( trailingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                + ": running forked, its " + ( forwards ? "rear" : "front" ) + " bogie took way " + std::to_string( trailing.GetPath() )
-                + ", the " + ( forwards ? "front" : "rear" ) + " one way " + std::to_string( *ahead ) );
+                std::format(
+                    "Switch \"{}\"{} under {}: running forked, its {} bogie took way {}, the {} one way {}",
+                    switch_name( trailingentry ), trailingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                    forwards ? "rear" : "front", trailing.GetPath(), forwards ? "front" : "rear", *ahead ) );
         }
     }
     if( leadingentry != nullptr ) {
-        auto const end { forwards ? VehicleEnd::front : VehicleEnd::rear };
+        using enum VehicleEnd;
+        auto const end { forwards ? front : rear };
         if( auto const *other { coupled_axle( end ) }; other != nullptr ) {
             auto const ahead { path_ahead( *other, leadingentry ) };
             if( switch_fork::forked( leading.GetPath(), ahead ) ) {
                 m_forkends[ end ] = { leadingentry, false };
                 WriteLog(
-                    "Switch \"" + switch_name( leadingentry ) + ( leadingentry->run_through() ? "\", run through before, under " : "\" thrown under " ) + physics->Name
-                    + ": running forked, it took way " + std::to_string( leading.GetPath() )
-                    + ", " + physics->Neighbours[ end ].vehicle->physics->Name + " coupled at its " + ( end == VehicleEnd::front ? "front" : "rear" )
-                    + " way " + std::to_string( *ahead ) );
+                    std::format(
+                        "Switch \"{}\"{} under {}: running forked, it took way {}, {} coupled at its {} way {}",
+                        switch_name( leadingentry ), leadingentry->run_through() ? ", run through before," : " thrown", physics->Name,
+                        leading.GetPath(), physics->Neighbours[ end ].vehicle->physics->Name, end == front ? "front" : "rear", *ahead ) );
             }
         }
     }
@@ -607,7 +629,8 @@ void TDynamicObject::update_forks() {
                 // the side the bogie turned farther heads to, along the way of the vehicle
                 auto const frontfarther { std::abs( front ) >= std::abs( rear ) };
                 auto const heading { frontfarther ? Axle0.vAngles.z : Axle1.vAngles.z };
-                glm::dvec3 track { -std::sin( heading ), 0.0, std::cos( heading ) };
+                // the heading is in the plan of the scenery, the vectors of the vehicle in the world
+                auto track { world_geometry::plan_world_vector( glm::dvec3 { -std::sin( heading ), 0.0, std::cos( heading ) } ) };
                 if( glm::dot( track, vFront ) < 0.0 ) {
                     track = -track;
                 }
@@ -629,8 +652,8 @@ void TDynamicObject::update_forks() {
             continue;
         }
         auto const *otheraxle { coupled_axle( end ) };
-        auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
-        if( otheraxle == nullptr
+        if( auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
+            otheraxle == nullptr
          || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
             watch = {};
             continue;
@@ -642,7 +665,10 @@ void TDynamicObject::update_forks() {
         auto const otherend { physics->Couplers[ end ].ConnectedEnd() };
         auto const &own { vCoulpler[ end ] };
         auto const &theirs { other->vCoulpler[ otherend ] };
-        auto const state { switch_fork::coupling( switch_fork::end_offset( own.x, own.z, modelRot.z, theirs.x, theirs.z, other->modelRot.z ) ) };
+        // in the plan of the scenery, as the headings are
+        auto const ownplan { world_geometry::plan_point( own ) };
+        auto const theirplan { world_geometry::plan_point( theirs ) };
+        auto const state { switch_fork::coupling( switch_fork::end_offset( ownplan.x, ownplan.z, modelRot.z, theirplan.x, theirplan.z, other->modelRot.z ) ) };
         if( state.past() ) {
             fork_past(
                 watch, sideof( own - theirs ),
@@ -668,19 +694,14 @@ void TDynamicObject::split_at( TTrack &Switch ) {
      && false == Switch.SwitchExtension->m_splittold ) {
         // once for a switch, not for each vehicle of each train running onto it
         Switch.SwitchExtension->m_splittold = true;
-        WriteLog(
-            "derailment monitor: " + physics->Name + " ran onto switch \"" + switch_name( &Switch ) + "\" from its points, run through before:"
-            " physics.derailment new pushes its loose blades over to way " + std::to_string( switch_fork::pushed_over( set ) )
-            + " under it, its axles after the first one run forked" );
+        WriteLog( std::format( "derailment monitor: {} ran onto switch \"{}\" from its points, run through before: physics.derailment new pushes its loose blades over to way {} under it, its axles after the first one run forked", physics->Name, switch_name( &Switch ), switch_fork::pushed_over( set ) ) );
     }
     if( false == rules.splits ) {
         return;
     }
     // the flange of its leading wheel pushes the loose blades over: the axles after it take the other way, as at a switch
     // thrown under the vehicle, and running forked derails it (update_forks())
-    WriteLog(
-        "Switch \"" + switch_name( &Switch ) + "\", run through before, gave way under " + physics->Name
-        + " running onto it from its points: its blades pushed over to way " + std::to_string( switch_fork::pushed_over( set ) ) );
+    WriteLog( std::format( "Switch \"{}\", run through before, gave way under {} running onto it from its points: its blades pushed over to way {}", switch_name( &Switch ), physics->Name, switch_fork::pushed_over( set ) ) );
     Switch.Switch( switch_fork::pushed_over( set ) );
 }
 

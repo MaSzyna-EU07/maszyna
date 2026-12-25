@@ -52,7 +52,8 @@ train_setting choose_train_setting(std::vector<vehicle> const &Consist);
 // a passenger train or a light engine, as opposed to a freight train. the inspector of the earlier
 // releases tells them apart the same way
 constexpr bool passenger(train_setting const Setting) {
-	return Setting == train_setting::light_engine || Setting == train_setting::passenger_r || Setting == train_setting::passenger_p;
+	using enum train_setting;
+	return Setting == light_engine || Setting == passenger_r || Setting == passenger_p;
 }
 
 // the brake setting (bdelay_*) for every vehicle of Consist, in the same order, by Cw-1. a vehicle

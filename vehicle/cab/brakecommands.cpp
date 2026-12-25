@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -70,6 +70,33 @@ void switchEpFuse(TTrain *train)
 
 } // namespace
 
+void TTrain::moveIndependentBrake(float steps, bool increase, bool pressed)
+{
+	auto &brakes{occupied->brakes};
+	if (brakes.config.independentValveType != TBrakeHandle::Knorr)
+	{
+		if (increase)
+		{
+			occupied->IncLocalBrakeLevel(steps);
+		}
+		else
+		{
+			occupied->DecLocalBrakeLevel(steps);
+		}
+		return;
+	}
+
+	auto const current{brakes.IndependentPosition()};
+	auto const delta{steps / LocalBrakePosNo};
+	auto const requested{std::clamp(current + (increase ? delta : -delta), 0.0, 1.0)};
+	auto const position{knorrBrakeKeyDetent.Move(current, requested, pressed)};
+	if (position != current)
+	{
+		brakes.SetIndependentPosition(position);
+		occupied->wake_for_brake();
+	}
+}
+
 void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data const &Command)
 {
 
@@ -84,13 +111,14 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 	auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 	{
-		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->controlled->MainCtrlPowerPos() > 0)
 		{
 			OnCommand_mastercontrollerdecrease(Train, Command);
 		}
 		else
 		{
-			Train->occupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			Train->moveIndependentBrake(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo),
+			                            true, Command.action == GLFW_PRESS);
 			if (useStepped)
 			{
 				Train->m_mastercontrollerinuse = true;
@@ -111,7 +139,7 @@ void TTrain::OnCommand_independentbrakeincreasefast(TTrain *Train, command_data 
 	auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake)
 	{
-		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->MainCtrlPos() > 0)
+		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->controlled->MainCtrlPowerPos() > 0)
 		{
 			OnCommand_mastercontrollerdecreasefast(Train, Command);
 		}
@@ -147,7 +175,8 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 		}
 		else
 		{
-			Train->occupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			Train->moveIndependentBrake(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo),
+			                            false, Command.action == GLFW_PRESS);
 			if (useStepped)
 			{
 				Train->m_mastercontrollerinuse = true;

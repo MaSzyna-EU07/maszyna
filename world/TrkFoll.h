@@ -7,12 +7,12 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef TrkFollH
-#define TrkFollH
+#pragma once
 
 #include "utilities/Classes.h"
 #include "world/Segment.h"
 #include "world/switchfork.h"
+#include "world/pathmove.h"
 
 #include <vector>
 
@@ -34,10 +34,20 @@ public:
 // methods
     TTrack * SetCurrentTrack(TTrack *pTrack, int end);
     bool Move(double fDistance, bool bPrimary);
+    // Move() by the Distance keeps the axle on the path it is on, over a track with no events, with no switch it ran onto from
+    // the points to look at: it changes nothing but the axle then (its place on the path and in the world), whoever moves it
+    bool StaysOnPath( double const Distance ) const;
+    // Move() by the Distance of an axle that StaysOnPath() for it, the same thing done
+    void MoveOnPath( double const Distance );
+    // Move() by the Distance takes the axle off the path it is on, onto the next track, or there is a switch it ran onto from the
+    // points for its vehicle to look at (TakeFacingEntry())
+    bool LeavesPath( double const Distance ) const;
+    // what of the axle and its track the move looks at (world/pathmove.h), the events of the track only with Events
+    path_move::Axle PathState( bool const Events ) const;
     inline TTrack * GetTrack() const {
         return pCurrentTrack; };
     // przechyłka policzona przy ustalaniu pozycji
-    inline double GetRoll() {
+    inline double GetRoll() const {
         return vAngles.x; };
     //{return pCurrentSegment->GetRoll(fCurrentDistance)*fDirection;}; //zamiast liczyć można pobrać
     // zwrot na torze
@@ -46,9 +56,6 @@ public:
     // ABu-030403
     inline double GetTranslation() const {
         return fCurrentDistance; };
-    // inline double GetLength(vector3 p1, vector3 cp1, vector3 cp2, vector3 p2)
-    //{ return pCurrentSegment->ComputeLength(p1,cp1,cp2,p2); };
-    // inline double GetRadius(double L, double d);  //McZapkie-150503
     inline glm::dvec3 UnevenBend() const {
         return pCurrentSegment ? pCurrentSegment->uneven_bend( fCurrentDistance ) : glm::dvec3 { 0.0 }; };
     // TTrack::rail_phase of the point Offset ahead of the axle along the vehicle
@@ -68,6 +75,9 @@ public:
     // ahead of it, the way the axle goes forwards; none without a path
     glm::dvec3 PathDirection( double const Reach = 1.0 ) const;
     bool Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir);
+    // takes the axle off the tracks for good: it's on no track and remembers none, its count stays in the sections of the track it
+    // was on. for a vehicle gone from the simulation whose tracks are let go of (world.regions); Init() puts it on a track again
+    void Detach();
     // makes the follower a probe of the vehicle, which only goes along the tracks: it sets off no events, counts on no track,
     // throws no switch it trails and makes no track to derail on, where its tracks end it stops. with each move Passages, if
     // given, gets the stretches of the tracks it ran along (the antennas of the train protection, TDynamicObject). it's put on
@@ -99,7 +109,25 @@ public:
 	glm::dvec3 pPosition; // współrzędne XYZ w układzie scenerii
 	glm::vec3 vAngles; // x:przechyłka, y:pochylenie, z:kierunek w planie (w radianach)
   private:
+// types
+    // how the axle got onto a switch
+    struct SwitchEntry {
+        bool facing { false }; // onto a switch from its points
+        int trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
+    };
 // methods
+    // the steps of SetCurrentTrack(): onto a Switch or a crossroads (Cross) by the End of the current path, the way thrown for the
+    // axle where it needs it, and the way of the track it's on now
+    SwitchEntry EnterSwitch( TTrack &Switch, int const End );
+    void EnterCross( TTrack &Cross, int const End );
+    void KeepWay( SwitchEntry const &Entry );
+    // the steps of Move()
+    bool CarriesDriver() const;
+    int EventFilter( double const Distance, bool const Primary ) const;
+    void QueuePassingEvents( int const Kind );
+    void QueueTrackEvents( double const Distance, bool const Moving, bool const Primary );
+    bool StayOnTrack( double const Distance, bool const Primary );
+    bool ChangeTrack( double &Distance, int const End, bool const Primary );
     bool ComputatePosition(); // przeliczenie pozycji na torze
     // the code of the end of the next track joined to the End of the current one: on a switch thrown since the axle ran
     // onto it, of the end of the way the axle is on
@@ -107,6 +135,7 @@ public:
     // the way to leave the current switch by, -1 as it is set (switch_fork::leaving_path())
     int LeavingPath() const;
     int CrossEntry( TTrack const &Cross, int const Wish, int const End ) const;
+    int CrossingWay( TTrack const &Cross, glm::dvec3 const &Joint ) const;
 // members
     TTrack *pCurrentTrack = nullptr; // na którym torze siê znajduje
 	std::shared_ptr<TSegment> pCurrentSegment; // zwrotnice mog¹ mieæ dwa segmenty
@@ -123,4 +152,3 @@ public:
     std::vector<Passage> *passages = nullptr;
 };
 //---------------------------------------------------------------------------
-#endif

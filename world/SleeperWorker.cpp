@@ -95,9 +95,9 @@ std::vector<beam> beams_of( cluster_beams const &Cluster, TTrack const &Track ) 
 // the paths of a switch. the editor, which changes them, stops the thread as it's entered. two things can change while driving:
 // - a switch thrown sets the curve and the ends it's set to anew (Switch()): those aren't read, a switch is taken by both its paths
 //   and the tracks joined to them;
-// - a turntable turned parts from the tracks joined to it and joins them again, and makes its curve anew: it's never laid on, so
-//   its curve isn't read, and the links of the tracks next to it are, by where a line of tracks ends; the line ends at the
-//   turntable whether they're joined at the time or not, so only the link itself is read meanwhile
+// - a turntable turned parts from the tracks joined to it and joins them again, makes its curve anew, and leaves the directories of
+//   the cells its ends were in for the ones they come to: the thread iterates those directories, so Switch() lets it finish first
+//   (settle_background()). as it turns on only its curve changes, and it's never laid on, so that isn't read
 class background_worker {
 
 public:

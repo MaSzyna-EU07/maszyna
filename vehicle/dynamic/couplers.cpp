@@ -38,12 +38,11 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_set>
 #include <utility>
 #include <vector>
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +53,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 

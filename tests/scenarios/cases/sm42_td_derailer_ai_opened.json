@@ -1,0 +1,41 @@
+{
+  "description": "An SM42 shunting under its AI driver (no timetable) from 25 km/h, 100 m before the derailer of td_derailer.scn, 4 m long and closed, with no signal of its own; the derailer opens 60 s after the start. The AI stops before it, then shunts on over it up to the end of the track beyond. It stood there for good: standing, the end of the track (some 200 m on) didn't count as its stop, the last track did, at its beginning 8 m ahead and with no speed, and within fMaxProximityDist (11 m) of that the AI takes no power. A derailer of 8 m or more, the beginning of the last track out of that range, didn't show it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_derailer.scn",
+  "vars": {
+    "track": "autotest_wk_a",
+    "offset": "100",
+    "velocity": "25",
+    "wk_length": "4.0",
+    "wk_end": "704.0",
+    "close_delay": "0",
+    "open_delay": "60",
+    "start_events": "autotest_wk_stop autotest_wk_v20",
+    "wk_a_events": "",
+    "signal": "",
+    "standing": "",
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\sm42_v1 6D-468 6D 0 headdriver 0 0 enddynamic"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new",
+    "couplerphysics all"
+  ],
+  "duration": 200,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "distance",
+      "min": 300
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailed"
+    }
+  ]
+}

@@ -94,7 +94,7 @@ class AirCompressor
 		bool tankValve{false}; // CompressorTankValve: the pressure over the top is let out of its tank at once
 		start_t start{start_t::manual}; // CompressorStart: whether it is started by hand, or another way
 		// the programmer of the compressors of a unit (the CompressorList section), indexed by the cl_* rows
-		std::array<std::array<int, 9>, 4> list{};
+		std::array<std::array<double, 9>, 4> list{}; // factors, fractions as given
 		int listPositions{0}; // Size: the positions of its switch
 		int listDefaultPosition{1}; // Default
 		bool listWraps{false}; // Wrap
@@ -171,9 +171,9 @@ class AirCompressor
 	{
 		CompressorStep step;
 		// assorted operational logic
-		auto const maxpressure{config.list[cl_MaxFactor][listPosition] * config.maxPressure};
-		auto const minpressure{config.list[cl_MinFactor][listPosition] * config.minPressure};
-		auto const speed{config.list[cl_SpeedFactor][listPosition] * config.speed};
+		auto const maxpressure{listFactor(TCompressorList::cl_MaxFactor) * config.maxPressure};
+		auto const minpressure{listFactor(TCompressorList::cl_MinFactor) * config.minPressure};
+		auto const speed{listFactor(TCompressorList::cl_SpeedFactor) * config.speed};
 		updateAllowance(Inputs);
 
 		// the main circuit, also for a compressor driven by the engine, otherwise the low voltage
@@ -241,10 +241,12 @@ class AirCompressor
 	}
 
   private:
+	// the factor of the programmer at the position of its switch
+	double listFactor(TCompressorList const row) const { return config.list[static_cast<std::size_t>(row)][listPosition]; }
 	// checking the impact on the compressor allowance
 	void updateAllowance(CompressorInputs const &inputs)
 	{
-		if (auto const allowfactor{config.list[cl_Allow][listPosition]}; allowfactor > 0.5)
+		if (auto const allowfactor{listFactor(TCompressorList::cl_Allow)}; allowfactor > 0.5)
 		{
 			allow = allowfactor > 1.5;
 		}

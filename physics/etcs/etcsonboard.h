@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -248,6 +249,10 @@ class EtcsOnboard final : public AtpUnit
 	// the protections against a movement the mode doesn't allow: backwards, or beyond the distance of the post trip (3.14)
 	void protectMovement(AtpInputs const &Inputs);
 	void transitions(AtpInputs const &Inputs, double const dt);
+	// the radio block centre connected once the time of connecting is over
+	void connectRadio(double const dt);
+	// the brakes for what is not acknowledged in time: a level transition, the mode of an area, a text of the track
+	void superviseAcknowledgements();
 	void supervise(AtpInputs const &Inputs);
 	// the monitoring and the status as they follow the last ones, with the information sound of a new target
 	void followStatus(EtcsSupervision const &Previous);
@@ -276,7 +281,9 @@ class EtcsOnboard final : public AtpUnit
 	void takeText(EtcsTrackText const &Text);
 	void modeProfile();
 	void reachModeArea(EtcsModeArea const &Area);
-	void announce(EtcsLevelTransition const &Transition);
+	void announce(EtcsLevelTransition const &Order);
+	// the train is fitted for the level: level 0 always
+	bool fitted(EtcsLevel const Level) const;
 	// the acknowledgement of the transition announced asked for, once the head is in its window
 	void askTransitionAcknowledgement();
 	// a transition to the level is announced
@@ -294,6 +301,15 @@ class EtcsOnboard final : public AtpUnit
 	// a level the driver selects at a standstill in a started mission
 	void selectLevel(EtcsLevel const Level);
 	void setTrainData(EtcsRequest const Request, int const Value);
+	// the train data entered confirmed. returns: true where it's complete and consistent, taken by the supervision then
+	bool confirmTrainData();
+	// the requests of the driver at the desk
+	void requestLevel(int const Value);
+	void requestRadioBlockCentre(int const Value);
+	void requestStart();
+	void requestBrakeTest();
+	// the speeds, the gradients and the end of the authority ahead shown on the planning area
+	void showProfile(EtcsDisplay &Display) const;
 	void setStaffResponsible(EtcsRequest const Request, int const Value);
 	void dropAuthority();
 	// the acknowledgements asked for: a new one at the end, with the information sound (ERA_ERTMS_015560 5.4.1.5)
@@ -332,7 +348,8 @@ class EtcsOnboard final : public AtpUnit
 	// what the track gave, on the odometer
 	double odometer{0.0};
 	double speed{0.0}; // [km/h]
-	double acceleration{0.0};
+	double measuredAcceleration{0.0}; // [m/s2] of the change of the speed, smoothed once
+	double acceleration{0.0}; // [m/s2] smoothed again, for the supervision
 	int cab{0}; // driven from, as the last update had it
 	bool hasAuthority{false};
 	EtcsMovementAuthority authority;
@@ -372,6 +389,7 @@ class EtcsOnboard final : public AtpUnit
 	std::vector<StoredMessage> messages;
 	int messageCounter{0};
 	int informationSound{0};
+	double timeToIndicationTarget{std::numeric_limits<double>::max()}; // [m] on the odometer, of the target whose time to indication sounded
 };
 
 } // namespace physics

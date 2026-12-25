@@ -1,0 +1,57 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed.
+// two straight tracks of their own, 1 km in all, 400 m off the line of td.scn, under an overhead wire made of the entries
+// of the catenary (suspension and chain nodes) rather than of traction nodes; with no power source of that name the chain
+// is at its nominal voltage. An electric locomotive with an AI driver stands on the first track, shunting; a shunting
+// signal (ShuntVelocity 20) by the second lets it go. The driver raises the pantographs, finds the wire, takes power and
+// drives off.
+node -1 0 autotest_catenary_a track normal 100.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-400.0 0.2 0.0  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+-400.0 0.2 100.0  0.0  //point 2
+0
+endtrack
+node -1 0 autotest_catenary_b track normal 900.0 1.435 0.15 25.0 20 0 flat vis
+ rail_screw_used1 6 1435mm/tpbps-new2 0.2 0.5 1.1
+-400.0 0.2 100.0  0.0  //point 1
+0.0 0.0 0.0  //control vector 1
+0.0 0.0 0.0  //control vector 2
+-400.0 0.2 1000.0  0.0  //point 2
+0
+event1 autotest_catenary_signal
+event2 autotest_catenary_signal
+endtrack
+
+node -1 0 autotest_catenary_signal_mem memcell -400.0 0.2 100.0 ShuntVelocity 20 0 none endmemcell
+event autotest_catenary_signal getvalues 0 autotest_catenary_signal_mem endevent
+
+node -1 0 autotest_catenary_s00 suspension scheme 1110 1 at -399.8 5.8 0.0 rope -399.8 7.5 0.0 attach -398.4 7.5 0.0 endsuspension
+node -1 0 autotest_catenary_s01 suspension scheme 1110 1 at -400.2 5.8 50.0 rope -400.2 7.5 50.0 attach -398.4 7.5 50.0 endsuspension
+node -1 0 autotest_catenary_s02 suspension scheme 1110 1 at -399.8 5.8 100.0 rope -399.8 7.5 100.0 attach -398.4 7.5 100.0 endsuspension
+node -1 0 autotest_catenary_s03 suspension scheme 1110 1 at -400.2 5.8 150.0 rope -400.2 7.5 150.0 attach -398.4 7.5 150.0 endsuspension
+node -1 0 autotest_catenary_s04 suspension scheme 1110 1 at -399.8 5.8 200.0 rope -399.8 7.5 200.0 attach -398.4 7.5 200.0 endsuspension
+node -1 0 autotest_catenary_s05 suspension scheme 1110 1 at -400.2 5.8 250.0 rope -400.2 7.5 250.0 attach -398.4 7.5 250.0 endsuspension
+node -1 0 autotest_catenary_s06 suspension scheme 1110 1 at -399.8 5.8 300.0 rope -399.8 7.5 300.0 attach -398.4 7.5 300.0 endsuspension
+node -1 0 autotest_catenary_s07 suspension scheme 1110 1 at -400.2 5.8 350.0 rope -400.2 7.5 350.0 attach -398.4 7.5 350.0 endsuspension
+node -1 0 autotest_catenary_s08 suspension scheme 1110 1 at -399.8 5.8 400.0 rope -399.8 7.5 400.0 attach -398.4 7.5 400.0 endsuspension
+node -1 0 autotest_catenary_s09 suspension scheme 1110 1 at -400.2 5.8 450.0 rope -400.2 7.5 450.0 attach -398.4 7.5 450.0 endsuspension
+node -1 0 autotest_catenary_s10 suspension scheme 1110 1 at -399.8 5.8 500.0 rope -399.8 7.5 500.0 attach -398.4 7.5 500.0 endsuspension
+node -1 0 autotest_catenary_s11 suspension scheme 1110 1 at -400.2 5.8 550.0 rope -400.2 7.5 550.0 attach -398.4 7.5 550.0 endsuspension
+node -1 0 autotest_catenary_s12 suspension scheme 1110 1 at -399.8 5.8 600.0 rope -399.8 7.5 600.0 attach -398.4 7.5 600.0 endsuspension
+node -1 0 autotest_catenary_s13 suspension scheme 1110 1 at -400.2 5.8 650.0 rope -400.2 7.5 650.0 attach -398.4 7.5 650.0 endsuspension
+node -1 0 autotest_catenary_s14 suspension scheme 1110 1 at -399.8 5.8 700.0 rope -399.8 7.5 700.0 attach -398.4 7.5 700.0 endsuspension
+node -1 0 autotest_catenary_s15 suspension scheme 1110 1 at -400.2 5.8 750.0 rope -400.2 7.5 750.0 attach -398.4 7.5 750.0 endsuspension
+node -1 0 autotest_catenary_s16 suspension scheme 1110 1 at -399.8 5.8 800.0 rope -399.8 7.5 800.0 attach -398.4 7.5 800.0 endsuspension
+node -1 0 autotest_catenary_s17 suspension scheme 1110 1 at -400.2 5.8 850.0 rope -400.2 7.5 850.0 attach -398.4 7.5 850.0 endsuspension
+node -1 0 autotest_catenary_s18 suspension scheme 1110 1 at -399.8 5.8 900.0 rope -399.8 7.5 900.0 attach -398.4 7.5 900.0 endsuspension
+node -1 0 autotest_catenary_s19 suspension scheme 1110 1 at -400.2 5.8 950.0 rope -400.2 7.5 950.0 attach -398.4 7.5 950.0 endsuspension
+node -1 0 autotest_catenary_s20 suspension scheme 1110 1 at -399.8 5.8 1000.0 rope -399.8 7.5 1000.0 attach -398.4 7.5 1000.0 endsuspension
+
+node -1 0 autotest_catenary_chain chain power autotest_catenary_power voltage 3000 current 2000 resistivity 0.01 material cu thickness 3.0 type C120-2C
+  suspensions autotest_catenary_s00 autotest_catenary_s01 autotest_catenary_s02 autotest_catenary_s03 autotest_catenary_s04 autotest_catenary_s05 autotest_catenary_s06 autotest_catenary_s07 autotest_catenary_s08 autotest_catenary_s09 autotest_catenary_s10 autotest_catenary_s11 autotest_catenary_s12 autotest_catenary_s13 autotest_catenary_s14 autotest_catenary_s15 autotest_catenary_s16 autotest_catenary_s17 autotest_catenary_s18 autotest_catenary_s19 autotest_catenary_s20 endchain
+
+// no timetable: the driver goes shunting; 0.01 km/h has it prepare the vehicle and wait for a signal (at 0 it sleeps)
+trainset none autotest_catenary_a 50.0 0.01
+{{consist}}
+endtrainset

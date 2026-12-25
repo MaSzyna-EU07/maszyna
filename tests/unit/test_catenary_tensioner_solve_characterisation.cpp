@@ -299,7 +299,7 @@ std::string dumpScenarios(std::span<Scenario const> const scenarios) {
 		text += std::format("error {}\n", error);
 	}
 	for (auto const &scenario : scenarios) {
-		auto const *listed{catalog.device(std::string{scenario.device})};
+		auto const *listed{catalog.device(scenario.device)};
 		text += std::format("== {} ({})\n", scenario.name, scenario.device);
 		if (listed == nullptr) {
 			text += "no device\n";
@@ -639,7 +639,7 @@ rope 132 from (0.6 0 7.184) to (0.484 0.02 4.95) digest 5ca858325381dcf5
 == the lever turned over, the rod and the clamp of the type (0461)
 solved=true b=1.75 s=1.75 stack_height=0.25 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
 weights=5 tension=392.4 nominal=392.4 shortening=0 messenger=261.6 contact=130.8 messengers=(261.6 0) cascade=false fixed=false grounded=false guide=true
-messenger_end=(3.15 0 6.8) messenger2_end=(0 0 0) contact_ends=(3.23 -0.045 6.5)(3.23 0.045 6.5) guide_mount=(0.04 0 0.8) guide_end=(0.04 0 5.3)
+messenger_end=(3.11 0 6.8) messenger2_end=(0 0 0) contact_ends=(3.23 -0.045 6.5)(3.23 0.045 6.5) guide_mount=(0.04 0 0.8) guide_end=(0.04 0 5.3)
 part bracket_top 5040 (0 0 6.82) (-1 0 0 0 -1 0 0 0 1)
 part bracket_top.back 5041 (-0.15272 0 6.82) (1 0 0 0 1 0 0 0 1)
 part bracket_bottom 5040 (0 0 6.42) (-1 0 0 0 1 0 0 0 -1)
@@ -655,10 +655,10 @@ part safety_a.fixed 4601 (0.64 -0.06 6.7) (-0.555 0 0.83185 0 -1 0 0.83185 0 0.5
 part safety_a.moving 4602 (1.75 -0.06 6.7) (0.555 0 0.83185 0 -1 0 0.83185 0 -0.555)
 part safety_b.fixed 4601 (0.64 0.06 6.7) (-0.555 0 0.83185 0 -1 0 0.83185 0 0.555)
 part safety_b.moving 4602 (1.75 0.06 6.7) (0.555 0 0.83185 0 -1 0 0.83185 0 -0.555)
-part lever 6406 (2.25 0 6.8) (1 0 0 0 -1 0 0 0 -1)
-part messenger.1 7150 (2.25 0 6.8) (-1 0 0 0 -1 0 0 0 1)
-part messenger.2 4420 (2.75 0 6.8) (-1 0 0 0 0 1 0 1 0)
-part messenger_clamp 5101 (2.85 0 6.8) (-1 0 0 0 -1 0 0 0 1)
+part lever 6406 (2.21 0 6.8) (-1 0 0 0 1 0 0 0 -1)
+part messenger.1 7150 (2.21 0 6.8) (-1 0 0 0 -1 0 0 0 1)
+part messenger.2 4420 (2.71 0 6.8) (-1 0 0 0 0 1 0 1 0)
+part messenger_clamp 5101 (2.81 0 6.8) (-1 0 0 0 -1 0 0 0 1)
 part contact.1 7150 (2.23 0 6.5) (-1 0 0 0 -1 0 0 0 1)
 part contact.2 4420 (2.73 0 6.5) (-1 0 0 0 -1 0 0 0 1)
 part equalizer 4410 (2.83 0 6.5) (-1 0 0 0 -1 0 0 0 1)
@@ -713,13 +713,13 @@ rope 132 from (0.6 0 6.584) to (0.484 0.02 7.07) digest 3d9b1e88c4a2a60c
 warning the weights would hang above the pulley: rod or hangers too long for the table
 warning the stack is higher than the rod
 == the ring on the top of the stack, the guide too high and behind the face (0461)
-solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
-weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=true
-messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(-0.2 0 3.5) guide_end=(-0.2 0 8)
-parts 44 digest 33ffd530f15d6ac2
-rope 132 from (0.4 0 6.584) to (0.03383 -0.135 4.35) digest 204a933d52547199
+solved=true b=1.8765 s=2.756 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=2.18103/4.36207/1.09052/3.27155
+weights=12 tension=0 nominal=1294.92 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=false grounded=true guide=true
+messenger_end=(3.2565 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.3365 -0.045 6.6)(3.3365 0.045 6.6) guide_mount=(-0.2 0 3.5) guide_end=(-0.2 0 8)
+parts 44 digest d574ac6a6707f7ea
+rope 132 from (0.4 0 6.584) to (0.03383 -0.135 4.856) digest 1754b40fba25b7a0
+warning the weights rest on the bottom of the guide: the network has no tension from the device
 warning the guide mounts are behind the face of the structure
-warning the guide ring is off the guide
 == no ring, so no guide (0461)
 solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
 weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
@@ -1002,8 +1002,8 @@ warning the weights would hang above the pulley: rod or hangers too long for the
 == two levers: the second one turned over, the last suspension too close (0480)
 solved=true b=1.75 s=2.25 stack_height=0.672 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
 weights=12 tension=1177.2 nominal=1177.2 shortening=0 messenger=784.8 contact=392.4 messengers=(392.4 392.4) cascade=true fixed=false grounded=false guide=false
-messenger_end=(3.03 0 6.9) messenger2_end=(3.3 0 6.75) contact_ends=(3.7 -0.04 6.45)(3.7 0.04 6.45) guide_mount=(0 0 0) guide_end=(0 0 0)
-parts 32 digest 46c06be1330f0e45
+messenger_end=(3.03 0 6.9) messenger2_end=(3.32 0 6.75) contact_ends=(3.72 -0.04 6.45)(3.72 0.04 6.45) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 32 digest 65baceaf4462531f
 rope 132 from (0.6 0 6.585) to (0.485 0.02 4.35) digest 43fcc405e122a131
 warning the last suspension is behind or too close to the anchor, the wires are pulled level
 == two levers: roller insulators stay out (0480)
@@ -1297,7 +1297,7 @@ part contact_clamp.2 5120 (1.1 0.045 5.6) (-1 0 0 0 -1 0 0 0 1)
 == fixed: on a pole, two messenger wires, aimed (0453)
 solved=true b=0.24 s=5.55 stack_height=0 height=5.55 rope_height=7.3 lever_tilt=0 turns=0/0/0/0
 weights=0 tension=0 nominal=0 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=true grounded=false guide=false
-messenger_end=(1.43994 0.01246 7.34449) messenger2_end=(1.43994 0.01246 7.25506) contact_ends=(1.39035 -0.03299 5.55)(1.38955 0.05701 5.55) guide_mount=(0 0 0) guide_end=(0 0 0)
+messenger_end=(1.43994 0.01246 7.33955) messenger2_end=(1.43994 0.01246 7.26) contact_ends=(1.39035 -0.03299 5.55)(1.38955 0.05701 5.55) guide_mount=(0 0 0) guide_end=(0 0 0)
 part bracket_messenger_top 5040 (0 0 7.45) (-1 0 0 0 -1 0 0 0 1)
 part bracket_messenger_top.back 5041 (-0.1502 0 7.45) (1 0 0 0 1 0 0 0 1)
 part bracket_messenger_bottom 5040 (0 0 7.05) (-1 0 0 0 1 0 0 0 -1)
@@ -1305,10 +1305,10 @@ part bracket_messenger_bottom.back 5041 (-0.1518 0 7.05) (1 0 0 0 -1 0 0 0 -1)
 part messenger.1 4430 (0.04 0 7.3) (-0.99996 0.0089 0 -0.0089 -0.99996 0 0 0 1)
 part messenger.2 7150 (0.23999 0.00178 7.3) (-0.99996 0.0089 0 -0.0089 -0.99996 0 0 0 1)
 part messenger_equalizer 4410 (0.73997 0.00623 7.3) (-0.99996 0 -0.0089 -0.0089 0 0.99996 0 1 0)
-part messenger_each.1.1 4425 (0.93996 0.00801 7.255) (-0.99996 0.0089 -0.00011 -0.0089 -0.99996 0 -0.00011 0 1)
-part messenger_clamp.1 5100 (1.13996 0.00979 7.25502) (-0.99996 0.0089 -0.00011 -0.0089 -0.99996 0 -0.00011 0 1)
-part messenger_each.2.1 4425 (0.93996 0.00801 7.345) (-0.99996 0.0089 0.00102 -0.0089 -0.99996 0 0.00102 -1e-05 1)
-part messenger_clamp.2 5100 (1.13996 0.00979 7.3448) (-0.99996 0.0089 0.00102 -0.0089 -0.99996 0 0.00102 -1e-05 1)
+part messenger_each.1.1 4425 (0.93996 0.00801 7.26) (-0.99996 0.0089 0 -0.0089 -0.99996 0 0 0 1)
+part messenger_clamp.1 5100 (1.13996 0.00979 7.26) (-0.99996 0.0089 0 -0.0089 -0.99996 0 0 0 1)
+part messenger_each.2.1 4425 (0.93996 0.00801 7.34) (-0.99996 0.0089 0.00091 -0.0089 -0.99996 0 0.00091 -1e-05 1)
+part messenger_clamp.2 5100 (1.13996 0.00979 7.33982) (-0.99996 0.0089 0.00091 -0.0089 -0.99996 0 0.00091 -1e-05 1)
 part bracket_contact_top 5040 (0 0 5.7) (-1 0 0 0 -1 0 0 0 1)
 part bracket_contact_top.back 5041 (-0.1572 0 5.7) (1 0 0 0 1 0 0 0 1)
 part bracket_contact_bottom 5040 (0 0 5.3) (-1 0 0 0 1 0 0 0 -1)
@@ -1323,7 +1323,7 @@ part contact_clamp.2 5120 (1.13956 0.05478 5.55) (-0.99996 0.0089 0 -0.0089 -0.9
 == fixed: the structure turned and deeper than the bolts, the heights given (0453)
 solved=true b=0.24 s=5.8 stack_height=0 height=5.8 rope_height=7.6 lever_tilt=0 turns=0/0/0/0
 weights=0 tension=0 nominal=0 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=true grounded=false guide=false
-messenger_end=(1.43876 0.0099 7.645) messenger2_end=(1.43876 0.0099 7.555) contact_ends=(1.38876 -0.0351 5.8)(1.38876 0.0549 5.8) guide_mount=(0 0 0) guide_end=(0 0 0)
+messenger_end=(1.43876 0.0099 7.64) messenger2_end=(1.43876 0.0099 7.56) contact_ends=(1.38876 -0.0351 5.8)(1.38876 0.0549 5.8) guide_mount=(0 0 0) guide_end=(0 0 0)
 part bracket_messenger_top 5040 (0 0 7.75) (-0.96891 0.2474 0 -0.2474 -0.96891 0 0 0 1)
 part bracket_messenger_top.back 5041 (-0.26064 -0.06655 7.75) (0.96891 -0.2474 0 0.2474 0.96891 0 0 0 1)
 part bracket_messenger_bottom 5040 (0 0 7.35) (-0.96891 -0.2474 0 -0.2474 0.96891 0 0 0 -1)
@@ -1331,10 +1331,10 @@ part bracket_messenger_bottom.back 5041 (-0.26219 -0.06695 7.35) (0.96891 0.2474
 part messenger.1 4430 (0.03876 0.0099 7.6) (-1 0 0 0 -1 0 0 0 1)
 part messenger.2 7150 (0.23876 0.0099 7.6) (-1 0 0 0 -1 0 0 0 1)
 part messenger_equalizer 4410 (0.73876 0.0099 7.6) (-1 0 0 0 0 1 0 1 0)
-part messenger_each.1.1 4425 (0.93876 0.0099 7.555) (-1 0 0 0 -1 0 0 0 1)
-part messenger_clamp.1 5100 (1.13876 0.0099 7.555) (-1 0 0 0 -1 0 0 0 1)
-part messenger_each.2.1 4425 (0.93876 0.0099 7.645) (-1 0 0 0 -1 0 0 0 1)
-part messenger_clamp.2 5100 (1.13876 0.0099 7.645) (-1 0 0 0 -1 0 0 0 1)
+part messenger_each.1.1 4425 (0.93876 0.0099 7.56) (-1 0 0 0 -1 0 0 0 1)
+part messenger_clamp.1 5100 (1.13876 0.0099 7.56) (-1 0 0 0 -1 0 0 0 1)
+part messenger_each.2.1 4425 (0.93876 0.0099 7.64) (-1 0 0 0 -1 0 0 0 1)
+part messenger_clamp.2 5100 (1.13876 0.0099 7.64) (-1 0 0 0 -1 0 0 0 1)
 part bracket_contact_top 5040 (0 0 5.95) (-0.96891 0.2474 0 -0.2474 -0.96891 0 0 0 1)
 part bracket_contact_top.back 5041 (-0.26761 -0.06833 5.95) (0.96891 -0.2474 0 0.2474 0.96891 0 0 0 1)
 part bracket_contact_bottom 5040 (0 0 5.55) (-0.96891 -0.2474 0 -0.2474 0.96891 0 0 0 -1)
@@ -1350,8 +1350,8 @@ warning the bracket bolts are shorter than the structure is deep
 == fixed: the last suspension too close (0453)
 solved=true b=0.2 s=5.6 stack_height=0 height=5.6 rope_height=7 lever_tilt=0 turns=0/0/0/0
 weights=0 tension=0 nominal=0 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=true grounded=false guide=false
-messenger_end=(1.4 0 7.045) messenger2_end=(1.4 0 6.955) contact_ends=(1.35 -0.045 5.6)(1.35 0.045 5.6) guide_mount=(0 0 0) guide_end=(0 0 0)
-parts 14 digest a6c491c66abaad47
+messenger_end=(1.4 0 7.04) messenger2_end=(1.4 0 6.96) contact_ends=(1.35 -0.045 5.6)(1.35 0.045 5.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 14 digest 0de92a60d0f42fe5
 warning the last suspension is behind or too close to the anchor, the wires are pulled level
 == fixed: the contact wires alone (0453)
 solved=true b=0.2 s=5.6 stack_height=0 height=5.6 rope_height=7.3 lever_tilt=0 turns=0/0/0/0
@@ -1487,7 +1487,345 @@ messenger_end=(0 0 0) messenger2_end=(0 0 0) contact_ends= guide_mount=(0 0 0) g
 warning no table ghost
 )"};
 
+// the old guide of rings and rods on the structure (0454)
+void giveOldGuide(Input &input, Device &device) {
+	input.old_guide = true;
+	device.old_ring = "5060";
+	device.old_rod = "5050";
+	device.old_rings = {3.2, 1.1, 5.3};
+	catenary::tensioner_device::ring_bracket_set brackets;
+	brackets.poles = {"1611"};
+	brackets.hole_out = 0.05;
+	brackets.hole_drop = 0.03;
+	brackets.high_front = "4550-2";
+	brackets.high_back = "4550-2b";
+	brackets.low_front = "4550-3";
+	brackets.low_back = "4550-3b";
+	device.ring_brackets = {brackets};
+}
+
+// what came to the devices later: no pull of the wires, the messenger wire alone, the old guide and the anchor under a beam
+constexpr std::array laterScenarios{
+	Scenario{"no pull: the safety arms hang straight", "0461", false, [](Input &input, Device &) { input.slack = true; }},
+	Scenario{"no pull: no safety arms", "0461", false,
+		[](Input &input, Device &device) {
+			input.slack = true;
+			device.safety_fixed.clear();
+		}},
+	Scenario{"no pull: pulleys in a row", "0421", false, [](Input &input, Device &) { input.slack = true; }},
+	Scenario{"pulleys in a row: the holder the other way round", "0421", true, [](Input &, Device &device) { device.fixed_holder = "~4440"; }},
+	Scenario{"the messenger wire alone", "0461", true,
+		[](Input &input, Device &) {
+			input.messenger_only = true;
+			aimAt(input, 50.0, 0.4, 7.3, 5.5);
+		}},
+	Scenario{"the messenger wire alone, the lever turned over", "0461", false,
+		[](Input &input, Device &) {
+			input.messenger_only = true;
+			input.type = 4;
+		}},
+	Scenario{"the old guide", "0461", true,
+		[](Input &input, Device &device) {
+			standOn(input, 0.18);
+			giveOldGuide(input, device);
+		}},
+	Scenario{"the old guide on a turned pole, one ring and no rods", "0461", false,
+		[](Input &input, Device &device) {
+			standOn(input, 0.18);
+			input.structure_angle = 0.2;
+			giveOldGuide(input, device);
+			device.old_rings = {2.5};
+			device.old_rod.clear();
+		}},
+	Scenario{"the old guide asked of a device without it", "0461", false,
+		[](Input &input, Device &) {
+			standOn(input, 0.18);
+			input.old_guide = true;
+		}},
+	Scenario{"the old guide on a structure without its brackets", "0461", false,
+		[](Input &input, Device &device) {
+			standOn(input, 0.18);
+			giveOldGuide(input, device);
+			device.ring_brackets.clear();
+		}},
+	Scenario{"fixed: under a beam", "0453", true,
+		[](Input &input, Device &) {
+			standOn(input, 0.18);
+			input.beam = true;
+			aimAt(input, 50.0, 0.4, 1.3, -0.5);
+		}},
+	Scenario{"fixed: under a beam, the eye of the model", "0453", false,
+		[](Input &input, Device &) {
+			input.beam = true;
+			input.beam_reach = 0.42;
+		}},
+};
+
+constexpr std::string_view laterExpected{R"(== no pull: the safety arms hang straight (0461)
+solved=true b=2.5998 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=14.65172/29.30345/7.32586/21.97759
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.9798 0 6.9) messenger2_end=(0 0 0) contact_ends=(4.0598 -0.045 6.6)(4.0598 0.045 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 34 digest ae4b2564c550e1b6
+rope 132 from (0.6 0 6.584) to (0.484 0.02 4.35) digest 7da511a0684ee42c
+== no pull: no safety arms (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 30 digest c15671c9b77100d4
+rope 132 from (0.6 0 6.584) to (0.484 0.02 4.35) digest 11fc0028be1413d2
+== no pull: pulleys in a row (0421)
+solved=true b=3.49191 s=2.25 stack_height=0.448 height=6.7 rope_height=0 lever_tilt=0 turns=53.59717/66.3584/26.79858/49.7688
+weights=8 tension=784.8 nominal=784.8 shortening=0 messenger=261.6 contact=523.2 messengers=(261.6 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(4.35591 0 6.9) messenger2_end=(0 0 0) contact_ends=(4.28591 0 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 29 digest b31d3eb4144bbb4c
+rope 132 from (1.303 0 6.7) to (0.495 0 4.35) digest 8da8be923f72a2a5
+== pulleys in a row: the holder the other way round (0421)
+solved=true b=1.75 s=2.25 stack_height=0.448 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=8 tension=784.8 nominal=784.8 shortening=0 messenger=261.6 contact=523.2 messengers=(261.6 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(2.614 0 6.9) messenger2_end=(0 0 0) contact_ends=(2.544 0 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+part mount.1 4450 (0 0 6.7) (-1 0 0 0 -1 0 0 0 1)
+part mount.2 4440 (0.12 0 6.7) (-1 0 0 0 -1 0 0 0 1)
+part pulley_fixed 4460-3 (0.6 0 6.7) (1 0 0 0 1 0 0 0 1)
+part pulley_fixed_small 4470 (0.936 0 6.7) (1 0 0 0 1 0 0 0 1)
+part pulley_moving 4470 (1.414 0 6.7) (1 0 0 0 1 0 0 0 1)
+part pulley_moving_big 4460-3 (1.75 0 6.7) (1 0 0 0 1 0 0 0 1)
+part holder_fixed 4440 (1.303 0 6.7) (1 0 0 0 -1 0 0 0 -1)
+part holder.1 4440-5 (1.414 0 6.7) (-1 0 0 0 1 0 0 0 -1)
+part safety_a.fixed 4611 (0.936 -0.07 6.7) (0.89348 0 0.44911 0 -1 0 0.44911 0 -0.89348)
+part safety_a.moving 4612 (1.414 -0.07 6.7) (-0.89348 0 0.44911 0 -1 0 0.44911 0 0.89348)
+part safety_a.bar 4613 (0.525 -0.07 6.49341) (-1 0 0 0 -1 0 0 0 1)
+part safety_b.fixed 4611 (0.936 0.07 6.7) (0.89348 0 0.44911 0 -1 0 0.44911 0 -0.89348)
+part safety_b.moving 4612 (1.414 0.07 6.7) (-0.89348 0 0.44911 0 -1 0 0.44911 0 0.89348)
+part safety_b.bar 4613 (0.525 0.07 6.49341) (-1 0 0 0 -1 0 0 0 1)
+part lever 6406 (1.794 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part messenger.1 7150 (1.814 0 6.9) (-1 0 0 0 -1 0 0 0 1)
+part messenger_clamp 5100 (2.314 0 6.9) (-1 0 0 0 -1 0 0 0 1)
+part contact.1 7150 (1.794 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part contact_clamp.1 5120 (2.294 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part hanger.1 4420 (0.495 0 4.35) (0 0 1 0 -1 0 1 0 0)
+part rod 6401 (0.495 0 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.1 6321-02 (0.495 0 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.2 6321-02 (0.495 0 2.306) (0 -1 0 1 0 0 0 0 1)
+part weight.3 6321-02 (0.495 0 2.362) (-1 0 0 0 -1 0 0 0 1)
+part weight.4 6321-02 (0.495 0 2.418) (0 1 0 -1 0 0 0 0 1)
+part weight.5 6321-02 (0.495 0 2.474) (1 0 0 0 1 0 0 0 1)
+part weight.6 6321-02 (0.495 0 2.53) (0 -1 0 1 0 0 0 0 1)
+part weight.7 6321-02 (0.495 0 2.586) (-1 0 0 0 -1 0 0 0 1)
+part weight.8 6321-02 (0.495 0 2.642) (0 1 0 -1 0 0 0 0 1)
+rope 132 from (1.303 0 6.7) to (0.495 0 4.35) digest 0800085e916cdc9b
+== the messenger wire alone (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0.01243 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.27306 0.00756 6.8425) messenger2_end=(0 0 0) contact_ends=(3.14447 -0.03664 6.61474)(3.14372 0.05335 6.61474) guide_mount=(0 0 0) guide_end=(0 0 0)
+part mount.1 4450 (0 0 6.67) (-1 0 0 0 -1 0 0 0 1)
+part mount.2 4440 (0.12 0 6.67) (-1 0 0 0 -1 0 0 0 1)
+part pulley_fixed 4460-1 (0.6 0 6.7) (1 0 0 0 1 0 0 0 1)
+part pulley_moving 4460-1 (1.75 0 6.7) (1 0 0 0 1 0 0 0 1)
+part sheave_fixed 4460-11 (0.6 0 6.7) (1 0 0 0 1 0 0 0 1)
+part sheave_moving 4460-11 (1.75 0 6.7) (1 0 0 0 1 0 0 0 1)
+part holder.1 4440 (2.22996 0 6.69403) (0.99992 -0.01243 0 0 0 1 -0.01243 -0.99992 0)
+part safety_a.fixed 4601 (0.6 -0.06 6.7) (-0.575 0 0.81815 0 -1 0 0.81815 0 0.575)
+part safety_a.moving 4602 (1.75 -0.06 6.7) (0.575 0 0.81815 0 -1 0 0.81815 0 -0.575)
+part safety_b.fixed 4601 (0.6 0.06 6.7) (-0.575 0 0.81815 0 -1 0 0.81815 0 0.575)
+part safety_b.moving 4602 (1.75 0.06 6.7) (0.575 0 0.81815 0 -1 0 0.81815 0 -0.575)
+part lever 6406 (2.14441 0 6.63852) (-0.69826 0 0.71584 0 -1 0 0.71584 0 0.69826)
+part messenger.1 7150 (2.37313 0 6.83369) (-0.99992 0.0084 -0.00979 -0.0084 -0.99996 0 -0.00979 8e-05 0.99995)
+part messenger.2 4420 (2.87309 0.0042 6.83858) (-0.99992 -0.00979 -0.0084 -0.0084 0 0.99996 -0.00979 0.99995 -8e-05)
+part messenger_clamp 5100 (2.97308 0.00504 6.83956) (-0.99992 0.0084 -0.00979 -0.0084 -0.99996 0 -0.00979 8e-05 0.99995)
+part hanger.1 4420 (0.484 0.02 4.35) (0 0 1 0 -1 0 1 0 0)
+part rod 6401 (0.484 0.02 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.1 6321-02 (0.484 0.02 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.2 6321-02 (0.484 0.02 2.306) (0 -1 0 1 0 0 0 0 1)
+part weight.3 6321-02 (0.484 0.02 2.362) (-1 0 0 0 -1 0 0 0 1)
+part weight.4 6321-02 (0.484 0.02 2.418) (0 1 0 -1 0 0 0 0 1)
+part weight.5 6321-02 (0.484 0.02 2.474) (1 0 0 0 1 0 0 0 1)
+part weight.6 6321-02 (0.484 0.02 2.53) (0 -1 0 1 0 0 0 0 1)
+part weight.7 6321-02 (0.484 0.02 2.586) (-1 0 0 0 -1 0 0 0 1)
+part weight.8 6321-02 (0.484 0.02 2.642) (0 1 0 -1 0 0 0 0 1)
+part weight.9 6321-02 (0.484 0.02 2.698) (1 0 0 0 1 0 0 0 1)
+part weight.10 6321-02 (0.484 0.02 2.754) (0 -1 0 1 0 0 0 0 1)
+part weight.11 6322-06 (0.484 0.02 2.81) (0 -1 0 1 0 0 0 0 1)
+part weight.12 6322-06 (0.484 0.02 2.902) (-0.70711 -0.70711 0 0.70711 -0.70711 0 0 0 1)
+rope 132 from (0.6 0 6.584) to (0.484 0.02 4.35) digest 11fc0028be1413d2
+== the messenger wire alone, the lever turned over (0461)
+solved=true b=1.75 s=1.75 stack_height=0.25 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=5 tension=392.4 nominal=392.4 shortening=0 messenger=261.6 contact=130.8 messengers=(261.6 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.18657 0 6.78485) messenger2_end=(0 0 0) contact_ends=(3.08858 -0.045 6.55858)(3.08858 0.045 6.55858) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 22 digest d1d698734f6ecda2
+rope 132 from (0.6 0 6.584) to (0.484 0.02 4.35) digest 11fc0028be1413d2
+== the old guide (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+part bracket_top 5040 (0 0 6.82) (-1 0 0 0 -1 0 0 0 1)
+part bracket_top.back 5041 (-0.15272 0 6.82) (1 0 0 0 1 0 0 0 1)
+part bracket_bottom 5040 (0 0 6.42) (-1 0 0 0 1 0 0 0 -1)
+part bracket_bottom.back 5041 (-0.15432 0 6.42) (1 0 0 0 -1 0 0 0 -1)
+part mount.1 4450 (0.04 0 6.67) (-1 0 0 0 -1 0 0 0 1)
+part mount.2 4440 (0.16 0 6.67) (-1 0 0 0 -1 0 0 0 1)
+part pulley_fixed 4460-1 (0.64 0 6.7) (1 0 0 0 1 0 0 0 1)
+part pulley_moving 4460-1 (1.75 0 6.7) (1 0 0 0 1 0 0 0 1)
+part sheave_fixed 4460-11 (0.64 0 6.7) (1 0 0 0 1 0 0 0 1)
+part sheave_moving 4460-11 (1.75 0 6.7) (1 0 0 0 1 0 0 0 1)
+part holder.1 4440 (2.23 0 6.7) (1 0 0 0 0 1 0 -1 0)
+part safety_a.fixed 4601 (0.64 -0.06 6.7) (-0.555 0 0.83185 0 -1 0 0.83185 0 0.555)
+part safety_a.moving 4602 (1.75 -0.06 6.7) (0.555 0 0.83185 0 -1 0 0.83185 0 -0.555)
+part safety_b.fixed 4601 (0.64 0.06 6.7) (-0.555 0 0.83185 0 -1 0 0.83185 0 0.555)
+part safety_b.moving 4602 (1.75 0.06 6.7) (0.555 0 0.83185 0 -1 0 0.83185 0 -0.555)
+part lever 6406 (2.21 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part messenger.1 7150 (2.23 0 6.9) (-1 0 0 0 -1 0 0 0 1)
+part messenger.2 4420 (2.73 0 6.9) (-1 0 0 0 0 1 0 1 0)
+part messenger_clamp 5100 (2.83 0 6.9) (-1 0 0 0 -1 0 0 0 1)
+part contact.1 7150 (2.21 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part contact.2 4420 (2.71 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part equalizer 4410 (2.81 0 6.6) (-1 0 0 0 -1 0 0 0 1)
+part contact_clamp.1 5120 (2.96 -0.045 6.6) (-1 0 0 0 -1 0 0 0 1)
+part contact_clamp.2 5120 (2.96 0.045 6.6) (-1 0 0 0 -1 0 0 0 1)
+part hanger.1 4420 (0.22599 -0.10161 4.35) (0 0 1 0 -1 0 1 0 0)
+part rod 6401 (0.22599 -0.10161 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.1 6321-02 (0.22599 -0.10161 2.25) (1 0 0 0 1 0 0 0 1)
+part weight.2 6321-02 (0.22599 -0.10161 2.306) (0 -1 0 1 0 0 0 0 1)
+part weight.3 6321-02 (0.22599 -0.10161 2.362) (-1 0 0 0 -1 0 0 0 1)
+part weight.4 6321-02 (0.22599 -0.10161 2.418) (0 1 0 -1 0 0 0 0 1)
+part weight.5 6321-02 (0.22599 -0.10161 2.474) (1 0 0 0 1 0 0 0 1)
+part weight.6 6321-02 (0.22599 -0.10161 2.53) (0 -1 0 1 0 0 0 0 1)
+part weight.7 6321-02 (0.22599 -0.10161 2.586) (-1 0 0 0 -1 0 0 0 1)
+part weight.8 6321-02 (0.22599 -0.10161 2.642) (0 1 0 -1 0 0 0 0 1)
+part weight.9 6321-02 (0.22599 -0.10161 2.698) (1 0 0 0 1 0 0 0 1)
+part weight.10 6321-02 (0.22599 -0.10161 2.754) (0 -1 0 1 0 0 0 0 1)
+part weight.11 6322-06 (0.22599 -0.10161 2.81) (0 -1 0 1 0 0 0 0 1)
+part weight.12 6322-06 (0.22599 -0.10161 2.902) (-0.70711 -0.70711 0 0.70711 -0.70711 0 0 0 1)
+part old_ring.1 5060 (0.22599 -0.10161 3.2) (0.86603 0.5 0 -0.5 0.86603 0 0 0 1)
+part old_rod.1.1 5050 (0.05454 -0.14755 3.23) (0.96593 -0.25882 0 0.25882 0.96593 0 0 0 1)
+part old_rod.1.2 5050 (0.27193 -0.27306 3.23) (-0.25882 -0.96593 0 0.96593 -0.25882 0 0 0 1)
+part old_rod.1.3 5050 (0.39745 -0.05567 3.23) (-0.96593 0.25882 0 -0.25882 -0.96593 0 0 0 1)
+part old_rod.1.4 5050 (0.18005 0.06984 3.23) (0.25882 0.96593 0 -0.96593 0.25882 0 0 0 1)
+part old_ring_bracket.1 4550-2 (0 0 3.23) (-1 0 0 0 -1 0 0 0 1)
+part old_ring_bracket.1.back 4550-2b (-0.16708 0 3.23) (1 0 0 0 1 0 0 0 1)
+part old_ring.2 5060 (0.22599 -0.10161 1.1) (0.86603 0.5 0 -0.5 0.86603 0 0 0 1)
+part old_rod.2.1 5050 (0.05454 -0.14755 1.13) (0.96593 -0.25882 0 0.25882 0.96593 0 0 0 1)
+part old_rod.2.2 5050 (0.27193 -0.27306 1.13) (-0.25882 -0.96593 0 0.96593 -0.25882 0 0 0 1)
+part old_rod.2.3 5050 (0.39745 -0.05567 1.13) (-0.96593 0.25882 0 -0.25882 -0.96593 0 0 0 1)
+part old_rod.2.4 5050 (0.18005 0.06984 1.13) (0.25882 0.96593 0 -0.96593 0.25882 0 0 0 1)
+part old_ring_bracket.2 4550-3 (0 0 1.13) (-1 0 0 0 -1 0 0 0 1)
+part old_ring_bracket.2.back 4550-3b (-0.17548 0 1.13) (1 0 0 0 1 0 0 0 1)
+part old_ring.3 5060 (0.22599 -0.10161 5.3) (0.86603 0.5 0 -0.5 0.86603 0 0 0 1)
+part old_rod.3.1 5050 (0.05454 -0.14755 5.33) (0.96593 -0.25882 0 0.25882 0.96593 0 0 0 1)
+part old_rod.3.2 5050 (0.27193 -0.27306 5.33) (-0.25882 -0.96593 0 0.96593 -0.25882 0 0 0 1)
+part old_rod.3.3 5050 (0.39745 -0.05567 5.33) (-0.96593 0.25882 0 -0.25882 -0.96593 0 0 0 1)
+part old_rod.3.4 5050 (0.18005 0.06984 5.33) (0.25882 0.96593 0 -0.96593 0.25882 0 0 0 1)
+part old_ring_bracket.3 4550-2 (0 0 5.33) (-1 0 0 0 -1 0 0 0 1)
+part old_ring_bracket.3.back 4550-2b (-0.15868 0 5.33) (1 0 0 0 1 0 0 0 1)
+rope 132 from (0.64 0 6.584) to (0.22599 -0.10161 4.35) digest f56dd6c420c2cf71
+warning the Ø400 weights don't fit through the old guide rings
+== the old guide on a turned pole, one ring and no rods (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=false
+messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 41 digest ab1f589ee7b801de
+rope 132 from (0.6392 0 6.584) to (0.24168 -0.05469 4.35) digest d96cf5911b5e4df4
+warning the Ø400 weights don't fit through the old guide rings
+== the old guide asked of a device without it (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=true
+messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(0.04 0 0.8) guide_end=(0.04 0 5.3)
+parts 44 digest 8e351dc3b4bf78c3
+rope 132 from (0.64 0 6.584) to (0.27383 -0.135 4.35) digest e0640d51c487eaf7
+warning the device has no old guide (0454); the tube guide is used
+== the old guide on a structure without its brackets (0461)
+solved=true b=1.75 s=2.25 stack_height=0.744 height=6.7 rope_height=0 lever_tilt=0 turns=0/0/0/0
+weights=12 tension=1294.92 nominal=1294.92 shortening=0 messenger=431.64 contact=863.28 messengers=(431.64 0) cascade=false fixed=false grounded=false guide=true
+messenger_end=(3.13 0 6.9) messenger2_end=(0 0 0) contact_ends=(3.21 -0.045 6.6)(3.21 0.045 6.6) guide_mount=(0.04 0 0.8) guide_end=(0.04 0 5.3)
+parts 44 digest 8e351dc3b4bf78c3
+rope 132 from (0.64 0 6.584) to (0.27383 -0.135 4.35) digest e0640d51c487eaf7
+warning the structure has no brackets for the old guide (0454); the tube guide is used
+== fixed: under a beam (0453)
+solved=true b=0.2 s=-0.5 stack_height=0 height=-0.5 rope_height=1.3 lever_tilt=0 turns=0/0/0/0
+weights=0 tension=0 nominal=0 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=true grounded=false guide=false
+messenger_end=(1.48459 0.00886 0.02881) messenger2_end=(0 0 0) contact_ends=(1.63526 -0.03492 -0.0126)(1.63453 0.05508 -0.0126) guide_mount=(0 0 0) guide_end=(0 0 0)
+part bracket_beam 4590-02 (0 0 0) (0 1 0 -1 0 0 0 0 1)
+part messenger.1 4720-01 (0.385 0 0) (-0.99962 0.00806 -0.02619 -0.00806 -0.99997 0 -0.02619 0.00021 0.99966)
+part messenger.2 7150 (0.48496 0.00081 0.00262) (-0.99962 0.00806 -0.02619 -0.00806 -0.99997 0 -0.02619 0.00021 0.99966)
+part messenger_each.1.1 4425 (0.98477 0.00484 0.01572) (-0.99962 0.00806 -0.02619 -0.00806 -0.99997 0 -0.02619 0.00021 0.99966)
+part messenger_clamp.1 5100 (1.1847 0.00645 0.02095) (-0.99962 0.00806 -0.02619 -0.00806 -0.99997 0 -0.02619 0.00021 0.99966)
+part contact.1 4720-01 (0.385 0 0) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact.2 7150 (0.48499 0.00081 -0.00101) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact_equalizer 4410 (0.98495 0.00484 -0.00605) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact_each.1.1 4426 (1.1353 -0.03895 -0.00756) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact_clamp.1 5120 (1.38528 -0.03694 -0.01008) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact_each.2.1 4426 (1.13457 0.05104 -0.00756) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+part contact_clamp.2 5120 (1.38455 0.05306 -0.01008) (-0.99992 0.00806 0.01008 -0.00806 -0.99997 0 0.01008 -8e-05 0.99995)
+== fixed: under a beam, the eye of the model (0453)
+solved=true b=0.2 s=5.6 stack_height=0 height=5.6 rope_height=7.3 lever_tilt=0 turns=0/0/0/0
+weights=0 tension=0 nominal=0 shortening=0 messenger=0 contact=0 messengers=(0 0) cascade=false fixed=true grounded=false guide=false
+messenger_end=(1.52 0 0) messenger2_end=(0 0 0) contact_ends=(1.67 -0.045 0)(1.67 0.045 0) guide_mount=(0 0 0) guide_end=(0 0 0)
+parts 12 digest 7b1153e9e4853114
+)"};
+
+// the solid of a rope: the number of its corners, the first and the last of them and the digest of them all, and the eyes
+std::string dumpSolid(std::string_view const name, std::vector<std::vector<double>> const &rope, double const radius, int const sides, std::string const &eye, double const eyeLength,
+                      std::string const &spacer) {
+	catenary::tensioner_result result;
+	result.rope = rope;
+	std::vector<catenary::tensioner_vertex> corners;
+	catenary::tensioner_rope_solid(result, radius, sides, eye, eyeLength, corners, spacer, 0.04);
+	std::string text;
+	for (auto const &corner : corners) {
+		text += pointOf(corner.position) + pointOf(corner.normal);
+	}
+	auto dump{std::format("== {}\ncorners {} digest {}\n", name, corners.size(), digestOf(text))};
+	if (false == corners.empty()) {
+		dump += std::format("first {} {} last {} {}\n", pointOf(corners.front().position), pointOf(corners.front().normal), pointOf(corners.back().position), pointOf(corners.back().normal));
+	}
+	return dump + partsOf(result);
+}
+
+std::string dumpSolids() {
+	std::vector<std::vector<double>> const rope{{0.2, 0.0, 6.5}, {1.7, -0.02, 6.5}, {1.7, -0.02, 6.5}, {1.8, -0.02, 6.6}, {1.7, 0.01, 6.7}, {0.1, 0.02, 6.7}, {0.0, 0.02, 4.0}};
+	return dumpSolid("a rope without eyes", rope, 0.006, 8, {}, 0.1, {}) + dumpSolid("a rope with eyes", rope, 0.006, 8, "6410", 0.08, {}) +
+	       dumpSolid("a rope with eyes and a spacer", rope, 0.006, 5, "6410", 0.08, "6411") + dumpSolid("eyes longer than the ends of the rope", rope, 0.006, 4, "6410", 3.0, "6411") +
+	       dumpSolid("a rope of two sides is made with three", {{0.0, 0.0, 0.0}, {0.0, 0.0, 1.0}}, 0.01, 2, {}, 0.0, {}) +
+	       dumpSolid("a rope of one point", {{1.0, 2.0, 3.0}, {1.0, 2.0, 3.0}}, 0.01, 6, "6410", 0.1, {}) + dumpSolid("a rope without a radius", rope, 0.0, 6, {}, 0.0, {});
+}
+
+constexpr std::string_view solidExpected{R"(== a rope without eyes
+corners 288 digest 544df6cd025b7663
+first (0.20008 0.006 6.5) (0.01333 0.99991 0) last (0.00071 0.02596 3.99997) (-0.03701 0 -0.99931)
+== a rope with eyes
+corners 288 digest 92b657ea511d024c
+first (0.28007 0.00493 6.5) (0.01333 0.99991 0) last (0.00367 0.02596 4.07992) (-0.03701 0 -0.99931)
+part rope_eye.1 6410 (0.27999 -0.00107 6.5) (0.01333 0 -0.99991 0.99991 0 0.01333 0 -1 0)
+part rope_eye.2 6410 (0.00296 0.02 4.07995) (0 0.99931 -0.03701 1 0 0 0 -0.03701 -0.99931)
+== a rope with eyes and a spacer
+corners 180 digest c30e81dc56a52d67
+first (0.28007 0.00493 6.5) (0.01333 0.99991 0) last (0.00367 0.02596 4.07992) (-0.03701 0 -0.99931)
+part rope_eye.1 6410 (0.27999 -0.00107 6.5) (0.01333 0 -0.99991 0.99991 0 0.01333 0 -1 0)
+part rope_eye.2 6410 (0.00296 0.02 4.07995) (0 0.99931 -0.03701 1 0 0 0 -0.03701 -0.99931)
+part rope_spacer 6411 (0 0 4) (-0.03701 -0.99931 0 0 0 1 -0.99931 0.03701 0)
+== eyes longer than the ends of the rope
+corners 144 digest 5fbaac676fb66f2a
+first (1.7 -0.014 6.5) (0 1 0) last (0.1 0.01999 6.694) (1 0 0)
+part rope_eye.1 6410 (1.7 -0.02 6.5) (0.01333 0 -0.99991 0.99991 0 0.01333 0 -1 0)
+part rope_eye.2 6410 (0.1 0.02 6.7) (0 0.99931 -0.03701 1 0 0 0 -0.03701 -0.99931)
+part rope_spacer 6411 (0 0 4) (-0.03701 -0.99931 0 0 0 1 -0.99931 0.03701 0)
+== a rope of two sides is made with three
+corners 36 digest 0f81c4742070dd20
+first (0 0.01 0) (0 1 0) last (0 0.01 1) (0 0 1)
+== a rope of one point
+corners 0 digest cbf29ce484222325
+== a rope without a radius
+corners 0 digest cbf29ce484222325
+)"};
+
 } // namespace
+
+TEST_CASE("catenary tensioner: no pull, the messenger wire alone, the old guide and the anchor under a beam as solved") {
+	checkLines(dumpScenarios(laterScenarios), laterExpected);
+}
+
+TEST_CASE("catenary tensioner: the solid of the rope with its eyes") {
+	checkLines(dumpSolids(), solidExpected);
+}
 
 TEST_CASE("catenary tensioner: the device with weights as solved") {
 	std::span<Scenario const> const scenarios{weightScenarios};
@@ -1511,4 +1849,28 @@ TEST_CASE("catenary tensioner: the fixed anchor as solved") {
 
 TEST_CASE("catenary tensioner: what the solver says of the data it lacks") {
 	checkLines(dumpScenarios(failedScenarios), failedExpected);
+}
+
+TEST_CASE("catenary tensioner: the mount shifted on the pole moves the anchor and the weights by as much, without it as before") {
+	catenary::tensioner_catalog catalog;
+	std::vector<std::string> errors;
+	catalog.parse(linesOf(catalogueText), "catalogue", errors);
+	REQUIRE(errors.empty());
+	auto const solved = [&catalog](std::string_view const Name, double const Shift) {
+		Input input;
+		input.shift = Shift;
+		catenary::tensioner_result result;
+		auto const *device{catalog.device(Name)};
+		REQUIRE(device != nullptr);
+		REQUIRE(catenary::solve_tensioner(catalog, *device, input, result));
+		return result;
+	};
+	auto const fixed{solved("0453", 0.0)};
+	auto const fixedLower{solved("0453", -1.5)};
+	CHECK(fixedLower.height == doctest::Approx(fixed.height - 1.5));
+	CHECK(fixedLower.rope_height == doctest::Approx(fixed.rope_height - 1.5));
+	auto const weights{solved("0461", 0.0)};
+	auto const weightsLower{solved("0461", -0.5)};
+	CHECK(weightsLower.height == doctest::Approx(weights.height - 0.5));
+	CHECK(weightsLower.s == doctest::Approx(weights.s - 0.5));
 }

@@ -66,13 +66,13 @@ std::string read_file(std::string const &Path)
 	return text;
 }
 
-std::unordered_map<std::string, shader_components> const components_mapping = {
+string_map<shader_components> const components_mapping = {
     {"R", shader_components::R}, {"RG", shader_components::RG}, {"RGB", shader_components::RGB}, {"RGBA", shader_components::RGBA}, {"sRGB", shader_components::sRGB}, {"sRGB_A", shader_components::sRGB_A}};
 
-std::unordered_map<std::string, shader_texture_default> const defaulttextures_mapping = {
+string_map<shader_texture_default> const defaulttextures_mapping = {
     {"black", shader_texture_default::black}, {"white", shader_texture_default::white}, {"red", shader_texture_default::red}, {"yellow", shader_texture_default::yellow}};
 
-std::unordered_map<std::string, shader_param_default> const defaultparams_mapping = {
+string_map<shader_param_default> const defaultparams_mapping = {
     {"required", shader_param_default::required}, {"nan", shader_param_default::nan},         {"zero", shader_param_default::zero},         {"one", shader_param_default::one},
     {"ambient", shader_param_default::ambient},   {"diffuse", shader_param_default::diffuse}, {"specular", shader_param_default::specular}, {"glossiness", shader_param_default::glossiness}};
 
@@ -155,7 +155,12 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		{
 			conf.id = static_cast<std::size_t>(std::stoul(args[1]));
 		}
-		catch (std::logic_error const &)
+		catch (std::invalid_argument const &)
+		{
+			log_error(Source.name, "invalid texture binding: " + args[1]);
+			continue;
+		}
+		catch (std::out_of_range const &)
 		{
 			log_error(Source.name, "invalid texture binding: " + args[1]);
 			continue;
@@ -212,7 +217,12 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 			conf.offset = static_cast<std::size_t>(std::stoul(args[2]));
 			conf.size = static_cast<std::size_t>(std::stoul(args[3]));
 		}
-		catch (std::logic_error const &)
+		catch (std::invalid_argument const &)
+		{
+			log_error(Source.name, "invalid param: " + args[0]);
+			continue;
+		}
+		catch (std::out_of_range const &)
 		{
 			log_error(Source.name, "invalid param: " + args[0]);
 			continue;
@@ -371,15 +381,32 @@ struct manifest_data
 {
 	std::filesystem::file_time_type time{};
 	bool found{false};
-	std::unordered_map<std::string, std::vector<std::pair<std::string, std::uint64_t>>> entries;
+	string_map<std::vector<std::pair<std::string, std::uint64_t>>> entries;
 };
 
-std::unordered_map<std::string, manifest_data> manifests;
+string_map<manifest_data> manifests;
+
+// the hash of an entry of the manifest, written in hex; none if it isn't valid
+std::optional<std::uint64_t> manifest_hash(std::string const &Text)
+{
+	try
+	{
+		return std::stoull(Text, nullptr, 16);
+	}
+	catch (std::invalid_argument const &)
+	{
+		return std::nullopt;
+	}
+	catch (std::out_of_range const &)
+	{
+		return std::nullopt;
+	}
+}
 
 manifest_data const &manifest_of(std::string const &Directory)
 {
 	auto &manifest{manifests[Directory]};
-	auto const path{Directory + "manifest.txt"};
+	std::filesystem::path const path{Directory + "manifest.txt"};
 	std::error_code error;
 	auto const time{std::filesystem::last_write_time(path, error)};
 	if (error)
@@ -408,13 +435,11 @@ manifest_data const &manifest_of(std::string const &Directory)
 		std::string hash;
 		if (stream >> binary >> source >> hash)
 		{
-			try
+			// an entry without a valid hash is left out of the manifest
+			auto &sources{manifest.entries[binary]};
+			if (auto const value{manifest_hash(hash)}; value.has_value())
 			{
-				manifest.entries[binary].emplace_back(source, std::stoull(hash, nullptr, 16));
-			}
-			catch (std::exception const &)
-			{
-				// an entry without a valid hash is left out of the manifest
+				sources.emplace_back(source, *value);
 			}
 		}
 	}
@@ -686,9 +711,80 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 	return result;
 }
 
-std::unordered_map<std::string, std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
+std::array<std::string, 2> MaterialShaderFiles(shader_api const api, std::string const &name, std::string const &basedir)
 {
-	std::unordered_map<std::string, std::string> result;
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	auto const ownvertex{std::filesystem::exists(directory + "mat_" + name + ".vert")};
+	return {ownvertex ? "mat_" + name + ".vert" : std::string("vertex.vert"), "mat_" + name + ".frag"};
+}
+
+shader_program MaterialShaderDirectives(shader_api const api, std::string const &name, std::string const &basedir)
+{
+	shader_program program;
+	program.name = name;
+	auto const directory{basedir.empty() ? shader_source_dir(api) : basedir};
+	for (auto const &file : MaterialShaderFiles(api, name, basedir))
+	{
+		auto const source{preprocess_shader(api, file, {}, {}, true, basedir)};
+		if (std::string reason; (false == source.has_source) && load_shader_binary(source, reason).empty())
+		{
+			throw shader_exception("cannot read shader: " + directory + file);
+		}
+		program.texture_conf.insert(source.texture_conf.begin(), source.texture_conf.end());
+		program.param_conf.insert(source.param_conf.begin(), source.param_conf.end());
+	}
+	return program;
+}
+
+std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words)
+{
+	constexpr std::uint32_t opVariable{59};
+	constexpr std::uint32_t opDecorate{71};
+	constexpr std::uint32_t decorationLocation{30};
+	constexpr std::uint32_t storageInput{1};
+	if ((Words.size() < 5) || (Words[0] != 0x07230203))
+	{
+		return {};
+	}
+	std::unordered_map<std::uint32_t, std::uint32_t> locationOf; // id -> location
+	std::vector<std::uint32_t> inputs;
+	std::size_t index{5};
+	while (index < Words.size())
+	{
+		auto const count{Words[index] >> 16};
+		auto const opcode{Words[index] & 0xffffu};
+		if ((count == 0) || (index + count > Words.size()))
+		{
+			break;
+		}
+		// OpDecorate %target Location <location>, OpVariable %type %id Input
+		if ((opcode == opDecorate) && (count >= 4) && (Words[index + 2] == decorationLocation))
+		{
+			locationOf[Words[index + 1]] = Words[index + 3];
+		}
+		else if ((opcode == opVariable) && (count >= 4) && (Words[index + 3] == storageInput))
+		{
+			inputs.push_back(Words[index + 2]);
+		}
+		index += count;
+	}
+	std::vector<std::uint32_t> result;
+	for (auto const id : inputs)
+	{
+		if (auto const location{locationOf.find(id)}; location != locationOf.end())
+		{
+			result.push_back(location->second);
+		}
+	}
+	std::ranges::sort(result);
+	auto const duplicates{std::ranges::unique(result)};
+	result.erase(duplicates.begin(), duplicates.end());
+	return result;
+}
+
+string_map<std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
+{
+	string_map<std::string> result;
 	bool found{false};
 	auto const text{read_text((Basedir.empty() ? shader_source_dir(Api) : Basedir) + Name, found)};
 	std::istringstream stream(text);
@@ -734,9 +830,13 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 				return std::to_string(number);
 			}
 		}
-		catch (std::exception const &)
+		catch (std::invalid_argument const &)
 		{
-			// not a number: the value stays as it was written
+			return Value; // not a number: the value stays as it was written
+		}
+		catch (std::out_of_range const &)
+		{
+			return Value; // too large for a double: the value stays as it was written
 		}
 		return Value;
 	};

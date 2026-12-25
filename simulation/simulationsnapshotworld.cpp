@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "simulation/signals.h"
 #include "world/Track.h"
 #include "world/TractionPower.h"
 #include "rendering/renderer.h"
@@ -37,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <span>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -57,6 +59,19 @@ constexpr double big_velocity{1e6};
 // the most events sharing a name a snapshot looks among, the most seconds an event waits in the queue
 constexpr int most_siblings{100000};
 constexpr double longest_wait{1e9};
+
+// with physics.fixedstep: the frames of the simulation and the drawn frames, for the snapshots (hold(), frame_leftover_now())
+struct frames {
+	bool held{false}; // between the frames of the simulation of one drawn frame
+	double leftover{0.0}; // at the end of the drawn frame just run
+	std::optional<double> loaded; // of the snapshot loaded at the start, not yet taken by the first drawn frame
+};
+
+frames &framing()
+{
+	static frames instance;
+	return instance;
+}
 
 // the place of each thing of a table, to name the ones without a name of their own
 template <typename Item_> class table_index {
@@ -227,6 +242,7 @@ void capture_header(document &Document)
 	header.set("scenery", Global.SceneryFile);
 	header.set("seed", Global.random_seed);
 	header.set("timer", Timer::GetTime());
+	set_frame_leftover(header, framing().leftover);
 	capture_fingerprint(header);
 	// with world.regions: the regions loaded after the start, which a session putting the snapshot over its scenery loads first
 	if (auto const &late{State.late_regions()}; late.has_value())
@@ -396,11 +412,69 @@ bool apply_memcell(record const &Entry)
 	return true;
 }
 
+// what is asked of each signal of the scenery (simulation/signals.h); what it shows follows from it
+void capture_signals(document &Document)
+{
+	for (auto const name : Signals.Names())
+	{
+		auto const &state{*Signals.Find(name)};
+		auto const &asked{state.asked};
+		auto &entry{Document.add("signal", name)};
+		entry.set("intent", static_cast<int>(asked.intent.kind));
+		if (asked.intent.speed.kmh.has_value())
+			entry.set("speed", *asked.intent.speed.kmh);
+		if (asked.intent.leftTrack)
+			entry.set("lefttrack", true);
+		if (asked.intent.absolute)
+			entry.set("absolute", true);
+		if (asked.intent.hump.has_value())
+			entry.set("hump", static_cast<int>(*asked.intent.hump));
+		if (asked.aspect.has_value())
+			entry.set("aspect", asked.aspect->name);
+		if (asked.shuntingSpeed.has_value())
+			entry.set("shunting", *asked.shuntingSpeed);
+		if (asked.dark)
+			entry.set("dark", true);
+		if (false == asked.lights.empty())
+			entry.set("lights", numbers_text(std::vector<double>(asked.lights.begin(), asked.lights.end())));
+		if (state.substituteUntil.has_value())
+			entry.set("substitute", *state.substituteUntil - Timer::GetTime());
+	}
+}
+
+bool apply_signal(record const &Entry)
+{
+	auto constexpr fastest{1000};
+	signalling::SignalRequest asked;
+	if (auto kind{0}; Entry.get("intent", kind, 0, static_cast<int>(signalling::IntentKind::shunting)))
+		asked.intent.kind = static_cast<signalling::IntentKind>(kind);
+	if (auto speed{0}; Entry.get("speed", speed, 0, fastest))
+		asked.intent.speed = signalling::SpeedLimit::Of(speed);
+	asked.intent.leftTrack = Entry.value("lefttrack", false);
+	asked.intent.absolute = Entry.value("absolute", false);
+	if (auto hump{0}; Entry.get("hump", hump, 0, static_cast<int>(signalling::Hump::closeUp)))
+		asked.intent.hump = static_cast<signalling::Hump>(hump);
+	if (Entry.has("aspect"))
+	{
+		asked.aspect = signalling::Aspect{Entry.text("aspect")};
+		asked.aspect->leftTrack = asked.intent.leftTrack;
+	}
+	if (auto speed{0}; Entry.get("shunting", speed, 0, fastest))
+		asked.shuntingSpeed = speed;
+	asked.dark = Entry.value("dark", false);
+	for (auto const light : text_numbers(Entry.text("lights")))
+		asked.lights.push_back(whole_number(light, -1, 100).value_or(0));
+	std::optional<double> until;
+	if (auto left{0.0}; Entry.get("substitute", left, -longest_wait, longest_wait))
+		until = Timer::GetTime() + left;
+	return Signals.Restore(Entry.name, asked, until);
+}
+
 void capture_tracks(document &Document)
 {
 	// what an event can change of a track: bit 0x100 of iAction marks the damage, 0x200 the speed limit
 	constexpr int changedbyevents{0x100 | 0x200};
-	for (auto *track : Paths.sequence())
+	for (auto const *track : Paths.sequence())
 	{
 		if (track == nullptr || track->eType != tt_Switch)
 			continue;
@@ -678,8 +752,8 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 		return result;
 	for (auto const &[pair, contact] : state->contacts)
 	{
-		result[pair.first].push_back(
-		    {vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2});
+		result[pair.first].emplace_back(
+		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
 	}
 	return result;
 }
@@ -959,24 +1033,17 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the flank contacts going on when the snapshot was taken, after the vehicles are in place: the pairs in them aren't told of
 // as meeting anew, and the climbing of their wheels goes on. a contact of a vehicle Left as the scenery made it, or of one
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
-void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
+
+// puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
+int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
-	std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>> saved;
-	for (auto const *entry : Document.of("vehicle"))
-	{
-		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
-			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
-	}
-	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
-	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
-		return;
 	auto &contacts{Vehicles.flank_state().contacts};
-	contacts.clear();
 	std::unordered_map<TDynamicObject const *, std::size_t> places;
 	for (std::size_t place = 0; place < Vehicles.sequence().size(); ++place)
 		places.emplace(Vehicles.sequence()[place], place);
 	auto dropped{0};
-	for (auto const &[vehicle, list] : saved)
+	for (auto const &[vehicle, list] : Saved)
 	{
 		for (auto const &kept : list)
 		{
@@ -1001,6 +1068,23 @@ void apply_flank_contacts(document const &Document, vehicle_set const &Left, app
 			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
+	return dropped;
+}
+
+void apply_flank_contacts(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	saved_contacts saved;
+	for (auto const *entry : Document.of("vehicle"))
+	{
+		if (auto contacts{read_flank_contacts(*entry)}; false == contacts.empty())
+			saved.emplace_back(find_vehicle(entry->name), std::move(contacts));
+	}
+	// a contact of the scenery as it's loaded can't be going on, but a snapshot put over a running one gives way to these
+	if (saved.empty() && std::as_const(Vehicles).flank_state() == nullptr)
+		return;
+	auto &contacts{Vehicles.flank_state().contacts};
+	contacts.clear();
+	auto const dropped{restore_flank_contacts(saved, Left)};
 	if (false == contacts.empty())
 		Summary.remarks.emplace_back(std::format("flank contacts: {} going on", contacts.size()));
 	if (dropped != 0)
@@ -1137,7 +1221,7 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 
 // the cells of the sections whose counts the left vehicles changed say whether they're taken by the count, not by the
 // snapshot: as TIsolated::Modify() writes them, the lowest bits of the second value
-void apply_isolated_cells(std::vector<TIsolated *> const &Sections)
+void apply_isolated_cells(std::span<TIsolated *const> const Sections)
 {
 	for (auto const *section : Sections)
 	{
@@ -1172,17 +1256,11 @@ TController *spare_driver(TDynamicObject *Vehicle, std::unordered_set<TDynamicOb
 }
 
 // the drivers of the snapshot, in the vehicles it has them in. the vehicles Left keep the drivers the scenery gave them
-void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+// the drivers of the snapshot, one by one, in the vehicles Taken; returns the number of those which had no vehicle or no driver to become
+int load_driver_entries(std::vector<record const *> const &Entries, vehicle_set const &Left, apply_summary &Summary, std::unordered_set<TDynamicObject const *> const &Taken)
 {
-	auto const entries{Document.of("driver")};
-	if (entries.empty())
-		return;
-	// the vehicles the snapshot has drivers in
-	std::unordered_set<TDynamicObject const *> taken;
-	for (auto const *entry : entries)
-		taken.emplace(find_vehicle(entry->name));
 	auto missing{0};
-	for (auto const *entry : entries)
+	for (auto const *entry : Entries)
 	{
 		auto *vehicle{find_vehicle(entry->name)};
 		if (Left.contains(vehicle))
@@ -1198,7 +1276,7 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		}
 		if (vehicle->Mechanik == nullptr)
 		{
-			if (auto *spare{spare_driver(vehicle, taken)}; spare != nullptr)
+			if (auto *spare{spare_driver(vehicle, Taken)}; spare != nullptr)
 				spare->MoveTo(vehicle);
 		}
 		if (vehicle->Mechanik == nullptr)
@@ -1210,16 +1288,19 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 		vehicle->Mechanik->snapshot_load(*entry, [&Left](TDynamicObject const *Vehicle) { return Left.contains(Vehicle); });
 		++Summary.entries;
 	}
-	if (missing != 0)
-		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
-	// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+	return missing;
+}
+
+// the drivers of the scenery the snapshot has no word of, in vehicles it does know, were gone when it was taken
+std::unordered_set<TController const *> delete_forgotten_drivers(document const &Document, vehicle_set const &Left, std::unordered_set<TDynamicObject const *> const &Taken)
+{
 	std::unordered_set<TDynamicObject const *> known;
 	for (auto const *entry : Document.of("vehicle"))
 		known.emplace(find_vehicle(entry->name));
 	std::unordered_set<TController const *> deleted;
 	for (auto *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr || vehicle->Mechanik == nullptr || taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
+		if (vehicle == nullptr || vehicle->Mechanik == nullptr || Taken.contains(vehicle) || false == known.contains(vehicle) || Left.contains(vehicle))
 			continue;
 		if (vehicle->Mechanik->AIControllFlag())
 		{
@@ -1227,6 +1308,21 @@ void apply_drivers(document const &Document, vehicle_set const &Left, apply_summ
 			SafeDelete(vehicle->Mechanik);
 		}
 	}
+	return deleted;
+}
+
+void apply_drivers(document const &Document, vehicle_set const &Left, apply_summary &Summary)
+{
+	auto const entries{Document.of("driver")};
+	if (entries.empty())
+		return;
+	// the vehicles the snapshot has drivers in
+	std::unordered_set<TDynamicObject const *> taken;
+	for (auto const *entry : entries)
+		taken.emplace(find_vehicle(entry->name));
+	if (auto const missing{load_driver_entries(entries, Left, Summary, taken)}; missing != 0)
+		Summary.notes.emplace_back(std::format("{} drivers of the snapshot have no driver in the scenery to become", missing));
+	auto const deleted{delete_forgotten_drivers(Document, Left, taken)};
 	// the other vehicles of their consists had them in charge: those the snapshot has get their owners anew
 	// (apply_owners()), but no vehicle is left pointing at a driver who's no more
 	for (auto *vehicle : Vehicles.sequence())
@@ -1274,8 +1370,8 @@ void capture_player(document &Document)
 void capture_regions(document &Document)
 {
 	auto const &launches{Events.deferred_launches()};
-	auto const add_launches = [&launches](record &Entry, std::uint64_t const Region) {
-		auto const lookup{launches.find(Region)};
+	auto const add_launches = [&launches](record &Entry, std::uint64_t const LogicRegion) {
+		auto const lookup{launches.find(LogicRegion)};
 		auto const count{lookup != launches.end() ? lookup->second.size() : 0};
 		Entry.set("launches", count);
 		for (std::size_t index{0}; index < count; ++index)
@@ -1314,13 +1410,13 @@ std::optional<std::uint64_t> entry_region(record const &Entry)
 }
 
 // the launches kept for the region of the entry, as capture_regions() wrote them
-bool apply_launches(record const &Entry, std::uint64_t const Region)
+bool apply_launches(record const &Entry, std::uint64_t const LogicRegion)
 {
 	auto const count{read_count(Entry, "launches")};
 	if (false == count.has_value())
 		return false;
 	for (std::size_t index{0}; index < *count; ++index)
-		Events.keep_launch(Region, Entry.text(std::format("launch{}", index)), Entry.text(std::format("launch{}owner", index)));
+		Events.keep_launch(LogicRegion, Entry.text(std::format("launch{}", index)), Entry.text(std::format("launch{}owner", index)));
 	return true;
 }
 
@@ -1340,7 +1436,7 @@ void apply_regions(document const &Document, apply_summary &Summary)
 			++Summary.skipped;
 			continue;
 		}
-		states.emplace(*region, std::move(*state));
+		states.try_emplace(*region, std::move(*state));
 		++Summary.entries;
 	}
 	for (auto const *entry : Document.of("deferred"))
@@ -1477,6 +1573,7 @@ document capture()
 	capture_time(result);
 	capture_weather(result);
 	capture_memcells(result);
+	capture_signals(result);
 	capture_tracks(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
@@ -1521,6 +1618,10 @@ apply_summary apply(document const &Document, bool const Force)
 
 	if (auto timer{0.0}; header->get("timer", timer, 0.0, longest_wait))
 		Timer::set_time(timer);
+	// with physics.fixedstep the first drawn frame runs the frames of the simulation from where the snapshot's run left them;
+	// until then it's the leftover of the simulation, for a snapshot taken right away
+	framing().leftover = frame_leftover(*header);
+	framing().loaded = framing().leftover;
 	apply_each(Document, "time", summary, apply_time);
 	apply_each(Document, "weather", summary, [](record const &Entry) {
 		apply_weather(Entry);
@@ -1542,6 +1643,8 @@ apply_summary apply(document const &Document, bool const Force)
 	// the snow the vehicles threw up where they were before is gone, the sources of its particles go where they are now
 	simulation::Particles.snow_wake_moved();
 	// the cells after the vehicles, whose sections write to their cells as they're taken and freed
+	// the signals first: they write to their cells what follows from what is asked of them, and the cells are as saved after that
+	apply_each(Document, "signal", summary, apply_signal);
 	apply_each(Document, "memcell", summary, apply_memcell);
 	apply_isolated_cells(moved);
 	auto const launchers{Events.launchers()};
@@ -1723,6 +1826,8 @@ void start()
 
 void update()
 {
+	if (framing().held)
+		return;
 	auto &schedule{requested()};
 	auto const &saves{schedule.requests.saves};
 	// a frame is never short of the time asked for by the rounding of its steps alone
@@ -1732,6 +1837,21 @@ void update()
 		save(saves[schedule.written].file);
 		++schedule.written;
 	}
+}
+
+void hold(bool const On)
+{
+	framing().held = On;
+}
+
+void frame_leftover_now(double const Leftover)
+{
+	framing().leftover = Leftover;
+}
+
+std::optional<double> take_loaded_frame_leftover()
+{
+	return std::exchange(framing().loaded, std::nullopt);
 }
 
 } // namespace simulation::snapshot

@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -66,15 +65,23 @@ void TSpeedPos::Clear()
     fPointDist = 0.0;
     fDist = 0.0;
     bSeenAhead = false;
+    curveLimit = -1.0;
     vPos = glm::dvec3(0, 0, 0);
     trTrack = nullptr; // brak wskaźnika
 };
 
 void TSpeedPos::CommandCheck()
 { // sprawdzenie typu komendy w evencie i określenie prędkości
-    using SpeedPointFlag::passengerStop, SpeedPointFlag::stopOnAutomaticBlock, SpeedPointFlag::shuntSignal,
-        SpeedPointFlag::outsideStation, SpeedPointFlag::signal, SpeedPointFlag::roadSpeed, SpeedPointFlag::sectionSpeed,
-        SpeedPointFlag::proximitySpeed, SpeedPointFlag::pointSpeed, SpeedPointFlag::signalAreaEnd;
+    using SpeedPointFlag::passengerStop;
+    using SpeedPointFlag::stopOnAutomaticBlock;
+    using SpeedPointFlag::shuntSignal;
+    using SpeedPointFlag::outsideStation;
+    using SpeedPointFlag::signal;
+    using SpeedPointFlag::roadSpeed;
+    using SpeedPointFlag::sectionSpeed;
+    using SpeedPointFlag::proximitySpeed;
+    using SpeedPointFlag::pointSpeed;
+    using SpeedPointFlag::signalAreaEnd;
     TCommandType command = evEvent->input_command();
     double value1 = evEvent->input_value(1);
     double value2 = evEvent->input_value(2);
@@ -160,8 +167,8 @@ void TSpeedPos::CommandCheck()
         // nie manewrowa, nie przystanek, nie zatrzymać na SBL
         // jak nieznana komenda w komórce sygnałowej, to zatrzymujemy
         fVelNext = 0.0;
-        // TODO: check whether clearing spShuntSemaphor flag doesn't cause problems
-        // potentially it can invalidate shunt semaphor used to transmit timetable or similar command
+        // TODO: check whether clearing the shuntSignal flag doesn't cause problems
+        // potentially it can invalidate a shunt signal used to transmit timetable or similar command
         flags = flags.Without(shuntSignal | passengerStop | stopOnAutomaticBlock);
     }
 };
@@ -175,9 +182,14 @@ updateTrackPoint( TSpeedPos &point ) {
     // może być NULL, jeśli koniec toru (???)
     if( point.trTrack == nullptr ) { return false; }
     point.fVelNext = point.trTrack->VelocityGet(); // aktualizacja prędkości (może być zmieniana eventem)
+    if( point.fVelNext < 0.0 && point.curveLimit >= 0.0 ) {
+        point.fVelNext = point.curveLimit;
+    }
 
     if( point.trTrack->iCategoryFlag & 1 ) {
-        using SpeedPointFlag::switchTrack, SpeedPointFlag::switchState, SpeedPointFlag::elapsed;
+        using SpeedPointFlag::switchTrack;
+        using SpeedPointFlag::switchState;
+        using SpeedPointFlag::elapsed;
         // railways
         if( point.flags & switchTrack && (point.trTrack->GetSwitchState() & 1) != 0 != (point.flags.HasAny(switchState)) ) {
             // jeśli odcinek zmienny
@@ -251,9 +263,11 @@ std::string TSpeedPos::TableText() const
     return "Empty";
 }
 
-bool TSpeedPos::IsProperSemaphor(DriverOrders order)
+bool TSpeedPos::IsProperSemaphor(DriverOrders order) const
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
-	using SpeedPointFlag::shuntSignal, SpeedPointFlag::outsideStation, SpeedPointFlag::signal;
+	using SpeedPointFlag::shuntSignal;
+	using SpeedPointFlag::outsideStation;
+	using SpeedPointFlag::signal;
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
         if (flags & (signal | shuntSignal))
@@ -270,13 +284,14 @@ bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 
 bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, DriverOrders order, bool const Standing)
 { // zapamiętanie zdarzenia
+    using enum SpeedPointFlag;
     fDist = dist;
     // an event already behind the head when found (under a train set across a signal) wasn't passed by it. a moving
     // train may be just passing it, and the distance is found in steps of a metre, so for a moving train an event a
     // little behind the head still counts as seen ahead. a standing train passes nothing: an event found behind its
     // head counts only once an update finds it ahead
     bSeenAhead = signal_passing::seen_ahead_when_found( dist, Standing );
-    flags = SpeedPointFlag::event;
+    flags = event;
     crossRoute = 0;
     evEvent = sourceEvent;
     vPos = sourceEvent->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
@@ -285,19 +300,18 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
      && sourceEvent->input_command() != TCommandType::cm_PassengerStopPoint ) {
         return false;
     }
-    flags |= SpeedPointFlag::enabled;
+    flags |= enabled;
     CommandCheck(); // sprawdzenie typu komendy w evencie i określenie prędkości
 	// zależnie od trybu sprawdzenie czy jest tutaj gdzieś semafor lub tarcza manewrowa
 	// jeśli wskazuje stop wtedy wystawiamy true jako koniec sprawdzania
-	// WriteLog("EventSet: Vel=" + AnsiString(fVelNext) + " flags=" + AnsiString(flags) + " order="+AnsiString(order));
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
-        if (flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal) && fVelNext == 0.0)
+        if (flags & (signal | shuntSignal) && fVelNext == 0.0)
             return true;
-        else if (flags & SpeedPointFlag::outsideStation)
+        else if (flags & outsideStation)
             return true;
     }
-    else if (order & DriverOrder::obeyTrain && flags & SpeedPointFlag::signal && fVelNext == 0.0)
+    else if (order & DriverOrder::obeyTrain && flags & signal && fVelNext == 0.0)
     {
 		return true;
 	}
@@ -308,6 +322,7 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
 { // zapamiętanie zmiany prędkości w torze
     fDist = dist; // odległość do początku toru
     trTrack = track; // TODO: (t) może być NULL i nie odczytamy końca poprzedniego :/
+    curveLimit = -1.0;
     if (trTrack)
     {
         crossRoute = 0;
@@ -327,3 +342,11 @@ void TSpeedPos::Set(TTrack *track, double dist, SpeedPointFlags flag)
                 trTrack->CurrentSegment()->FastGetPoint_0();
     }
 };
+
+void TSpeedPos::LimitCurve( double const Limit ) {
+    curveLimit = Limit;
+    // a point the scan only marks its place by isn't driven by, nor updated
+    if( flags.HasAll( SpeedPointFlag::enabled ) && fVelNext < 0.0 && curveLimit >= 0.0 ) {
+        fVelNext = curveLimit;
+    }
+}

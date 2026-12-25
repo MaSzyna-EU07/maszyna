@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -73,8 +72,12 @@ closeManualDoors( TDynamicObject const *front ) {
 
 // the doors opened on the given sides
 void TController::openDoors( int const side ) {
-    using driver_hint::doorrightopen, driver_hint::doorleftopen, driver_hint::doorrightpermiton, driver_hint::doorleftpermiton,
-        driver_hint::doorstepon, driver_hint::doorstepoff;
+    using driver_hint::doorrightopen;
+    using driver_hint::doorleftopen;
+    using driver_hint::doorrightpermiton;
+    using driver_hint::doorleftpermiton;
+    using driver_hint::doorstepon;
+    using driver_hint::doorstepoff;
 
     auto const lewe = pVehicle->DirectionGet() > 0 ? 1 : 2;
     auto const prawe = 3 - lewe;
@@ -228,26 +231,23 @@ TController::check_departure() {
             // zakaz ruszania z miejsca bez otrzymania wolnej drogi
             WaitingTime = -WaitingExpireTime;
         }
-        else {
-            if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
-                PrepareDirection(); // zmieni ustawiony kierunek
-                SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
-                WaitingTime = 0.0;
-                fWarningDuration = 1.5; // a zatrąbić trochę
-            }
-            else { // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
-                if( eStopReason == stopBlock
-                 && Obstacle.distance > fDriverDist ) {
-                    PrepareDirection(); // zmieni ustawiony kierunek
-                    SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
-                    WaitingTime = 0.0;
-                }
-            }
+        else if( occupied->CategoryFlag & 1 ) { // jeśli pociąg
+            PrepareDirection(); // zmieni ustawiony kierunek
+            SetVelocity( 20, 20 ); // jak się nastał, to niech jedzie 20km/h
+            WaitingTime = 0.0;
+            fWarningDuration = 1.5; // a zatrąbić trochę
+        }
+        // samochód ma stać, aż dostanie odjazd, chyba że stoi przez kolizję
+        else if( eStopReason == TStopReason::stopBlock
+              && Obstacle.distance > fDriverDist ) {
+            PrepareDirection(); // zmieni ustawiony kierunek
+            SetVelocity( -1, -1 ); // jak się nastał, to niech jedzie
+            WaitingTime = 0.0;
         }
     }
     else if( VelSignal == 0.0 && VelNext > 0.0 && occupied->Vel < 1.0 && (false == iCoupler.Empty() || ( false == drivingFlags.stopHere )) ) {
 		// Ra: tu jest coś nie tak, bo bez tego warunku ruszało w manewrowym !!!!
-		SetVelocity(VelNext, VelNext, stopSem); // omijanie SBL
+		SetVelocity(VelNext, VelNext, TStopReason::stopSem); // omijanie SBL
 	}
 }
 

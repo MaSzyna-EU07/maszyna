@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 
 bool
-basic_event::is_keyword( std::string const &Token ) {
+basic_event::is_keyword( std::string_view Token ) {
     // TODO: convert to array lookup if keyword list gets longer
     return Token == "endevent"
         || Token == "randomdelay"
@@ -108,7 +108,7 @@ basic_event::event_conditions::deserialize( cParser &Input, std::string_view con
         else if( token == "propability" || token == "probability") { //remove propability in few years after changing old scenery scripts 01.2021
             flags |= flags::probability;
             Input.getTokens();
-            Input >> probability;
+            Input >> chance;
         }
         else if( token == "memcompare" ) {
             readMemCompare( *this, Input );
@@ -138,7 +138,7 @@ basic_event::event_conditions::export_as_text( std::ostream &Output ) const {
         if( ( flags & flags::probability ) != 0 ) {
             Output
                 << "probability "
-                << probability << ' ';
+                << chance << ' ';
         }
         if( ( flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 ) {
             // NOTE: export doesn't preserve original memcompare condition, these are all upgraded to memcompareex format for simplicity

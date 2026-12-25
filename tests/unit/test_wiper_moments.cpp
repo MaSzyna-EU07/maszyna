@@ -22,15 +22,18 @@ gl::scene_ubs fresh_scene()
 	scene.wiper_timer_return = glm::vec4{-1000.f};
 	scene.wiper_bugs_out = glm::vec4{-1.f};
 	scene.wiper_bugs_return = glm::vec4{-1.f};
+	scene.wiper_bugs_out_rear = glm::vec4{-1.f};
+	scene.wiper_bugs_return_rear = glm::vec4{-1.f};
 	return scene;
 }
 
-// one frame of blade 0: the clock at Time, the blade from Last (-1 for the first frame) to Position, the insects met Bugs.
+// one frame of blade 0: the clock at Time, the blade from Last (-1 for the first frame) to Position, the insects met Bugs by the
+// glasses at the front end (none at the rear one).
 // Gives back the place, the Last of the next frame
 double frame(gl::scene_ubs &Scene, double const Last, double const Position, float const Time, float const Bugs)
 {
 	Scene.time = Time;
-	gl::wiper_moments(Scene, 0, Position, Last, Bugs);
+	gl::wiper_moments(Scene, 0, Position, Last, glm::vec2{Bugs, 0.f});
 	return Position;
 }
 
@@ -42,7 +45,7 @@ TEST_CASE("wiper moments: a blade resting in the park keeps the moment it came t
 	auto last{frame(scene, -1.0, 0.0, 1.f, 10.f)};
 	for (int second = 2; second <= 5; ++second)
 	{
-		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * second);
+		last = frame(scene, last, 0.0, static_cast<float>(second), 10.f * static_cast<float>(second));
 	}
 	CHECK(scene.wiper_timer_out[0] == doctest::Approx(1.0));
 	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(10.0));
@@ -86,12 +89,12 @@ TEST_CASE("wiper moments: a change below a millionth counts as rest")
 
 TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way round from the rear cab, and the empty ones")
 {
-	std::vector<double> const positions{0.25, 0.75};
+	std::vector const positions{0.25, 0.75};
 	std::vector<bool> const directions{false, true};
 
 	auto forward{fresh_scene()};
 	std::array<double, 4> last{-1.0, -1.0, 0.5, 0.5};
-	gl::wiper_blades(forward, last, positions, directions, false, 0.f, 0.f);
+	gl::wiper_blades(forward, last, positions, directions, {0, 1, -1, -1}, 0.f, glm::vec2{0.f});
 	CHECK(forward.wiper_pos[0] == doctest::Approx(0.25));
 	CHECK(forward.wiper_pos[1] == doctest::Approx(1.75)); // on its way back
 	CHECK(last[0] == doctest::Approx(0.25));
@@ -105,7 +108,7 @@ TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way rou
 
 	auto reversed{fresh_scene()};
 	std::array<double, 4> lastreversed{-1.0, -1.0, -1.0, -1.0};
-	gl::wiper_blades(reversed, lastreversed, positions, directions, true, 0.f, 0.f);
+	gl::wiper_blades(reversed, lastreversed, positions, directions, {1, 0, -1, -1}, 0.f, glm::vec2{0.f});
 	CHECK(reversed.wiper_pos[0] == doctest::Approx(1.75));
 	CHECK(reversed.wiper_pos[1] == doctest::Approx(0.25));
 }

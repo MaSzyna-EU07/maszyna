@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "widgets/vehicleparams.h"
+#include "utilities/Globals.h"
 #include "simulation/simulation.h"
 #include "application/driveruipanels.h"
 #include "vehicle/Driver.h"
@@ -44,6 +45,48 @@ char compressorMark(physics::Vehicle const &Physics)
 	return (compressor.IsAllowed() || compressor.config.start == start_t::automatic) ? 'c' : '.';
 }
 
+// the mark of a raised pantograph, with the voltage of the wire or without it
+char pantographMark(bool const Raised, double const Voltage, char const Live, char const Dead)
+{
+	if (false == Raised)
+		return '.';
+	return Voltage > 0.0 ? Live : Dead;
+}
+
+// the mark of the pressure switch of the pantographs
+char pressureSwitchMark(physics::Vehicle const &Physics)
+{
+	if (Physics.pantographAir.IsPressureLockActive())
+		return '!';
+	return Physics.pantographAir.IsPressureSwitchPrimed() ? '*' : '.';
+}
+
+// the mark of the water pump in the list of the devices
+char waterPumpMark(physics::Vehicle const &Physics)
+{
+	if (Physics.WaterPump.is_active)
+		return 'W';
+	if (false == Physics.WaterPump.breaker)
+		return '-';
+	return Physics.WaterPump.is_enabled ? 'w' : '.';
+}
+
+// the mark of the fuel or the oil pump
+char pumpMark(bool const Active, bool const Enabled, char const Running, char const Ready)
+{
+	if (Active)
+		return Running;
+	return Enabled ? Ready : '.';
+}
+
+// the cab the vehicle is driven from, its own or the one of the vehicle driven by its owner; 1 without either
+int activeCab(physics::Vehicle const &Physics, TDynamicObject const &Vehicle)
+{
+	if (Physics.CabActive != 0)
+		return Physics.CabActive;
+	return Vehicle.ctOwner != nullptr ? Vehicle.ctOwner->Controlling()->CabActive : 1;
+}
+
 } // namespace
 
 ui::vehicleparams_panel::vehicleparams_panel(const std::string &vehicle) : ui_panel(std::string(STR("Vehicle parameters")) + ": " + vehicle, false), m_vehicle_name(vehicle)
@@ -57,20 +100,20 @@ void screen_window_callback(ImGuiSizeCallbackData *data)
 	data->DesiredSize.y = data->DesiredSize.x * (float)config->size.y / (float)config->size.x;
 }
 
-void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color)
+void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 position, const ImVec4 color) const
 {
-	if (pos.x != -1.0f)
+	if (position.x != -1.0f)
 	{
 		ImVec2 window_size = ImGui::GetWindowSize();
 
-		ImGuiStyle &style = ImGui::GetStyle();
+		ImGuiStyle const &style = ImGui::GetStyle();
 		ImVec2 text_size = ImGui::CalcTextSize(str);
-		ImVec2 button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
+		auto button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
 
-		pos.x = pos.x * window_size.x / 512.0f - button_size.x / 2.0f;
-		pos.y = pos.y * window_size.y / 118.0f - button_size.y / 2.0f;
+		position.x = position.x * window_size.x / 512.0f - button_size.x / 2.0f;
+		position.y = position.y * window_size.y / 118.0f - button_size.y / 2.0f;
 
-		ImGui::SetCursorPos(pos);
+		ImGui::SetCursorPos(position);
 	}
 
 	if ((color.x + color.y + color.z) / 3.0f < 0.5f)
@@ -87,7 +130,7 @@ void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const
 	ImGui::PopStyleColor(4);
 }
 
-void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
+void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics) const
 {
 	if (vehicle_mini == null_handle)
 		return;
@@ -95,11 +138,9 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 	auto &tex = GfxRenderer->Texture(vehicle_mini);
 	tex.create();
 
-	ImVec2 size = ImGui::GetContentRegionAvail();
-	float x = size.x;
-	float y = x * ((float)tex.get_height() / tex.get_width());
-
-	if (ImGui::BeginChild("mini", ImVec2(x, y)))
+	ImVec2 innerSize = ImGui::GetContentRegionAvail();
+	float x = innerSize.x;
+	if (float y = x * ((float)tex.get_height() / static_cast<float>(tex.get_width())); ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
 		using enum VehicleEnd;
 		ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(x, y), ImVec2(0, 1), ImVec2(1, 0));
@@ -146,8 +187,7 @@ void ui::vehicleparams_panel::render_contents()
 		return;
 	}
 
-	TTrain *train_ptr = simulation::Trains.find(m_vehicle_name);
-	if (train_ptr)
+	if (TTrain *train_ptr = simulation::Trains.find(m_vehicle_name); train_ptr != nullptr)
 	{
 		const TTrain::screenentry_sequence &screens = train_ptr->get_screens();
 
@@ -162,16 +202,14 @@ void ui::vehicleparams_panel::render_contents()
 				ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), ImVec2(2500, 2500), screen_window_callback, const_cast<global_settings::pythonviewport_config *>(&viewport));
 				if (ImGui::Begin(window_name.c_str()))
 				{
-					float aspect = (float)viewport.size.y / viewport.size.x;
-
 					glm::mat3 proj = glm::translate(glm::scale(glm::mat3(), 1.0f / viewport.scale), viewport.offset);
 
-					glm::vec2 uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
-					glm::vec2 uv1 = glm::vec2(proj * glm::vec3(1.0f, 0.0f, 1.0f));
+					auto uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
+					auto uv1 = glm::vec2(proj * glm::vec3(1.0f, 0.0f, 1.0f));
 
-					ImVec2 size = ImGui::GetContentRegionAvail();
+					ImVec2 innerSize = ImGui::GetContentRegionAvail();
 
-					ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), size, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
+					ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
 				}
 				ImGui::End();
 			}
@@ -189,11 +227,11 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::snprintf(buffer.data(), buffer.size(), STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s%s%s%.0f@%.0f"),
 	              // devices
-	              (physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), (physics.pantographs[VehicleEnd::rear].is_active ? (physics.pantographCircuit.RearVoltage() > 0.0 ? 'O' : 'o') : '.'),
-	              (physics.pantographs[VehicleEnd::front].is_active ? (physics.pantographCircuit.FrontVoltage() > 0.0 ? 'P' : 'p') : '.'), (physics.pantographAir.IsPressureLockActive() ? '!' : (physics.pantographAir.IsPressureSwitchPrimed() ? '*' : '.')),
-	              (physics.WaterPump.is_active ? 'W' : (false == physics.WaterPump.breaker ? '-' : (physics.WaterPump.is_enabled ? 'w' : '.'))),
+	              (physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), pantographMark(physics.pantographs[VehicleEnd::rear].is_active, physics.pantographCircuit.RearVoltage(), 'O', 'o'),
+	              pantographMark(physics.pantographs[VehicleEnd::front].is_active, physics.pantographCircuit.FrontVoltage(), 'P', 'p'), pressureSwitchMark(physics),
+	              waterPumpMark(physics),
 	              waterHeaterMark(physics),
-	              (physics.FuelPump.is_active ? 'F' : (physics.FuelPump.is_enabled ? 'f' : '.')), (physics.OilPump.is_active ? 'O' : (physics.OilPump.is_enabled ? 'o' : '.')),
+	              pumpMark(physics.FuelPump.is_active, physics.FuelPump.is_enabled, 'F', 'f'), pumpMark(physics.OilPump.is_active, physics.OilPump.is_enabled, 'O', 'o'),
 	              converterMark(physics), (physics.converter.IsOverloaded() ? '!' : '.'),
 	              compressorMark(physics),
 	              (physics.air.compressor.IsGovernorLocked() ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
@@ -229,11 +267,11 @@ void ui::vehicleparams_panel::render_contents()
 	{
 		std::vector<std::pair<int, std::string>> delays{{bdelay_G, "G"}, {bdelay_P, "P"}, {bdelay_R, "R"}, {bdelay_M, "+Mg"}};
 
-		for (auto const &delay : delays)
+		for (auto const &[setting, mark] : delays)
 		{
-			if ((physics.brakes.delaySetting & delay.first) == delay.first)
+			if ((physics.brakes.delaySetting & setting) == setting)
 			{
-				brakedelay += delay.second;
+				brakedelay += mark;
 			}
 		}
 	}
@@ -262,10 +300,7 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Forces:\n tractive: %.1f, brake: %.1f, friction: %.2f%s\nAcceleration:\n tangential: %.2f, normal: %.2f (path radius: %s)\nVelocity: %.2f, distance traveled: %.2f\nPosition: "
 	                    "[%.2f, %.2f, %.2f]"),
 	              // forces
-	              physics.Ft() * 0.001f *
-	                      (physics.CabActive ? physics.CabActive :
-	                       vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabActive :
-	                                         1) +
+	              physics.Ft() * 0.001f * activeCab(physics, vehicle) +
 	                  0.001f,
 	              physics.Fb() * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels() ? " (!)" : ""),
 	              // acceleration
@@ -279,7 +314,7 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::pair<double, double> TrainsetPowerMeter;
 
-	TDynamicObject *vehicle_iter = vehicle_ptr;
+	TDynamicObject const *vehicle_iter = vehicle_ptr;
 	while (vehicle_iter)
 	{
 		if (vehicle_iter->Next())
@@ -315,7 +350,8 @@ void ui::vehicleparams_panel::render_contents()
 
 	if (ImGui::Button(STR_C("Reset position")))
 	{
-		std::string payload = vehicle_ptr->name() + '%' + vehicle_ptr->initial_track->name();
+		// by the name: the track itself may be gone with its region of the logic, and is found again when it's back
+		std::string payload = vehicle_ptr->name() + '%' + vehicle_ptr->initial_track_name;
 		m_relay.post(user_command::consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
 		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &vehicle_ptr->name());
 	}

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include "world/TrackSleepers.h"
+#include "utilities/Globals.h"
 #include "world/worldview.h"
 #include "world/SleeperFastenings.h"
 #include "world/SleeperGeometry.h"
@@ -24,11 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "utilities/utilities.h"
 
-#include <glm/gtc/matrix_transform.hpp>
-
 #include <algorithm>
 #include <format>
-#include <map>
 #include <optional>
 #include <set>
 
@@ -428,8 +426,8 @@ void lay( TTrack &Track, bool const Fastened ) {
     // the rails were made with the blades and the wing rails raised for the chairs of the model the track had then: where the model
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
     if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
-        auto const &section { simulation::Region->section( Track.location() ) };
-        if( section.m_geometrycreated ) {
+        auto &section { simulation::Region->section( Track.location() ) };
+        if( section.GeometryMadeFor( Track ) ) {
             Track.rebuild_geometry( section.m_geometrybank );
         }
     }

@@ -9,10 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "application/timetablecardview.h"
 #include "application/uilayer.h"
 #include "utilities/Classes.h"
 #include "physics/vehicletypes.h"
 #include "rendering/renderer.h"
+
+#include <memory>
+#include <optional>
 
 class drivingaid_panel : public ui_expandable_panel {
 
@@ -42,9 +46,18 @@ public:
     void render() override;
 
 private:
+    // methods
+    // the color the table shows the station the train makes for, or stands at, with
+    glm::vec4 stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const;
+    void renderCard();
     // members
     std::array<char, 256> m_buffer;
     std::vector<text_line> m_tablelines;
+    // the timetable drawn as a card, when it has one: the card takes the place of the table
+    std::shared_ptr<timetable::Card const> m_card;
+    int m_cardstation { 0 };
+    std::optional<glm::vec3> m_cardcolor; // of the state the train is in at the station, if it is in one
+    TimetableCardView m_cardview;
 };
 
 class scenario_panel : public ui_panel {
@@ -103,11 +116,11 @@ private:
     std::string update_vehicle_coupler( VehicleEnd const Side );
     std::string update_vehicle_brake() const;
     // renders provided lines, under specified collapsing header
-    bool render_section( std::string const &Header, std::vector<text_line> const &Lines );
+    bool render_section( std::string const &Header, std::vector<text_line> const &Lines ) const;
     bool render_section( std::vector<text_line> const &Lines ) const;
-    bool render_section_scenario();
+    bool render_section_scenario() const;
     bool render_section_eventqueue();
-    bool render_section_renderer();
+    bool render_section_renderer() const;
     // the coupler section, with the parameters of the physical model to try out in the debug mode
     bool render_section_coupler();
     bool render_section_settings() const;
@@ -142,7 +155,7 @@ private:
 	{
 		double last_val = 0.0;
 		std::array<float, 150> data = { 0.0f };
-		size_t pos = 0;
+		size_t next = 0; // the place in data of the next value
 		float range = 25.0f;
 
 		void update(float data);

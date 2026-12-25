@@ -95,9 +95,9 @@ void setup_drawing(GLuint const Framebuffer, int const Size)
 
 opengl46_local_shadows::~opengl46_local_shadows()
 {
-	gpu_release();
-	gpu_release_lamps();
-	gpu_release_headlights();
+	opengl46_local_shadows::gpu_release();
+	opengl46_local_shadows::gpu_release_lamps();
+	opengl46_local_shadows::gpu_release_headlights();
 	if (m_empty != 0)
 		glDeleteTextures(1, &m_empty);
 	if (m_emptyheadlights != 0)
@@ -180,19 +180,19 @@ std::array<gl::program *, 5> opengl46_local_shadows::programs() const
 
 void opengl46_local_shadows::set_near(float const Near) const
 {
-	for (auto *program : programs())
+	for (auto const *program : programs())
 	{
 		if (program != nullptr)
-			glProgramUniform1f(*program, NEAR_LOCATION, Near);
+			glProgramUniform1f(program->Handle(), NEAR_LOCATION, Near);
 	}
 }
 
 void opengl46_local_shadows::set_layer(int const Layer) const
 {
-	for (auto *program : programs())
+	for (auto const *program : programs())
 	{
 		if (program != nullptr)
-			glProgramUniform1i(*program, LAYER_LOCATION, Layer);
+			glProgramUniform1i(program->Handle(), LAYER_LOCATION, Layer);
 	}
 }
 
@@ -354,11 +354,11 @@ void opengl46_local_shadows::gpu_headlights_timer(bool const Begin)
 std::string opengl46_local_shadows::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_lampstimer.result())
+	if (auto const time = m_lampstimer.result(); time.has_value())
 		text += " scenery lamp shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
-	if (auto const time = m_headlightstimer.result())
+	if (auto const time = m_headlightstimer.result(); time.has_value())
 		text += " headlight shadows: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/particles.h"
+#include "rendering/common/stringmap.h"
 
 #include "utilities/Timer.h"
 #include "utilities/Globals.h"
@@ -26,7 +27,7 @@ smoke_source::particle_emitter::deserialize( cParser &Input ) {
 
     if( Input.getToken<std::string>() != "{" ) { return; }
 
-    std::unordered_map<std::string, float &> const variablemap {
+    gfx::string_map<float &> const variablemap {
         { "min_inclination:", inclination[ value_limit::min ] },
         { "max_inclination:", inclination[ value_limit::max ] },
         { "min_velocity:", velocity[ value_limit::min ] },
@@ -108,11 +109,6 @@ smoke_source::deserialize_mapping( cParser &Input ) {
     else if( key == "initializer:" ) {
         m_emitter.deserialize( Input );
     }
-/*
-    else if( key == "velocity_change:" ) {
-        m_velocitymodifier.deserialize( Input );
-    }
-*/
     else if( key == "size_change:" ) {
         m_sizemodifier.deserialize( Input );
     }
@@ -397,22 +393,23 @@ smoke_source::location() const {
 
 // sets particle state to fresh values
 void
-smoke_source::initialize( smoke_particle &Particle ) {
+smoke_source::initialize( smoke_particle &Particle ) const {
 
     m_emitter.initialize( Particle );
 
     Particle.position = location();
 
     if( m_snowwake ) {
-        // born anywhere along the vehicle, beside its wheels, and thrown out across it to either side
-        auto const along { span() };
+        // born anywhere along the vehicle, beside its wheels, and thrown out across it to either side. the velocity is in the local
+        // axes of the body (smoke_source::update()), the span of the vehicle in the world's: worked out in the local ones
+        auto const along { glm::vec3{ world_geometry::to_local( Particle.position, glm::dvec3{ span() } ) } };
         auto const length { glm::length( glm::vec2{ along.x, along.z } ) };
         if( length > 1e-3f ) {
             auto const side { LocalRandom( 0.0, 1.0 ) < 0.5 ? -1.f : 1.f };
             auto const across { glm::vec3{ -along.z, 0.f, along.x } * ( side / length ) };
             auto const speed { glm::length( glm::vec2{ Particle.velocity.x, Particle.velocity.z } ) };
             Particle.velocity = glm::vec3{ across.x * speed, Particle.velocity.y, across.z * speed };
-            Particle.position += glm::dvec3{ along * static_cast<float>( LocalRandom( -0.5, 0.5 ) ) + across * static_cast<float>( LocalRandom( 0.7, 1.3 ) ) };
+            Particle.position += world_geometry::from_local( Particle.position, glm::dvec3{ along * static_cast<float>( LocalRandom( -0.5, 0.5 ) ) + across * static_cast<float>( LocalRandom( 0.7, 1.3 ) ) } );
         }
     }
 
@@ -422,7 +419,8 @@ smoke_source::initialize( smoke_particle &Particle ) {
         launch_scales( velocityscale, opacityscale );
         Particle.opacity *= opacityscale;
         Particle.velocity *= velocityscale;
-        Particle.velocity += m_carried;
+        // the way the vehicle went is in the world's axes
+        Particle.velocity += glm::vec3{ world_geometry::to_local( Particle.position, glm::dvec3{ m_carried } ) };
     }
 }
 
@@ -453,7 +451,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
 bool
-smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) {
+smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const {
 
     m_opacitymodifier.update( Particle.opacity, Timedelta );
     // if the particle is dead we can bail out early...
@@ -497,7 +495,6 @@ smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, doubl
         Particle.position += climb;
         Particle.position += drift;
     }
-//    m_velocitymodifier.update( Particle.velocity, Timedelta );
 
     Particle.age += static_cast<float>(Timedelta);
 
@@ -767,7 +764,7 @@ particle_manager::update() {
     }
     // the haze of the snow the vehicles stirred above: its time goes on, it drifts with the wind at the ground and settles
     auto const wind { simulation::Environment.wind() };
-    m_snowhaze.Update( timedelta, snow_wake::GroundWind{ wind.x, wind.z } );
+    m_snowhaze.Update( timedelta, snow_wake::GroundWind{ world_geometry::from_local( Global.pCamera.Pos, glm::dvec3{ wind.x, 0.0, wind.z } ) } );
 }
 
 void

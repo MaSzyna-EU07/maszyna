@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 namespace {
 
@@ -25,9 +26,15 @@ std::size_t constexpr train_limit{1000};
 // metres the vehicle picked moves before the trackside view takes the way it went for the way of the train
 double constexpr direction_step{0.5};
 
+// the vertical of the body at the Point: y on the plane, the vertical of the planet there with world.planet
+glm::dvec3 up_at(glm::dvec3 const &Point) {
+	return world_geometry::current_body().up(Point);
+}
+
 cameraviews::vehicle_pose pose_of(TDynamicObject const *Vehicle) {
 	cameraviews::vehicle_pose pose;
 	pose.position = Vehicle->GetPosition();
+	pose.up = up_at(pose.position);
 	pose.front = Vehicle->VectorFront();
 	pose.length = Vehicle->physics->Dim.L;
 	pose.width = Vehicle->physics->Dim.W;
@@ -59,6 +66,7 @@ cameraviews::coupler coupler_of(TDynamicObject const *Vehicle, VehicleEnd const 
 	coupler.position = Vehicle->CouplerPosition(End);
 	coupler.outward = Vehicle->VectorFront() * (End == VehicleEnd::front ? 1.0 : -1.0);
 	coupler.width = Vehicle->physics->Dim.W;
+	coupler.up = up_at(coupler.position);
 	return coupler;
 }
 
@@ -76,9 +84,9 @@ glm::dvec3 end_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way) {
 	return glm::dot(front - rear, Way) >= 0.0 ? front : rear;
 }
 
-// the front of the Vehicle, or its rear when that faces the Way
-glm::dvec3 facing_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way) {
-	auto const front{cameraviews::flat_front(Vehicle->VectorFront())};
+// the front of the Vehicle, or its rear when that faces the Way, flat across the vertical Up
+glm::dvec3 facing_along(TDynamicObject const *Vehicle, glm::dvec3 const &Way, glm::dvec3 const &Up) {
+	auto const front{cameraviews::flat_front(Vehicle->VectorFront(), Up)};
 	return glm::dot(front, Way) < 0.0 ? -front : front;
 }
 
@@ -190,15 +198,16 @@ consist_views::coupling_place consist_views::coupling_at(std::span<TDynamicObjec
 
 cameraviews::train_motion consist_views::motion_of(std::vector<TDynamicObject *> const &Train, TDynamicObject const *Driven) {
 	auto const position{m_vehicle->GetPosition()};
+	auto const up{up_at(position)};
 	if (false == m_moved) {
 		// standing, the train is to go the way the user drives
-		m_direction = cameraviews::flat_front(m_vehicle->VectorFront()) *
-		              static_cast<double>(cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), driven_way(Driven)));
+		m_direction = cameraviews::flat_front(m_vehicle->VectorFront(), up) *
+		              static_cast<double>(cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), driven_way(Driven), up));
 		m_lastposition = position;
 		m_moved = true;
 	}
-	else if (std::hypot(position.x - m_lastposition.x, position.z - m_lastposition.z) > direction_step) {
-		m_direction = cameraviews::flat_front(position - m_lastposition);
+	else if (auto const step{position - m_lastposition}; glm::length(step - up * glm::dot(step, up)) > direction_step) {
+		m_direction = cameraviews::flat_front(step, up);
 		m_lastposition = position;
 	}
 	std::vector<glm::dvec3> positions;
@@ -206,16 +215,17 @@ cameraviews::train_motion consist_views::motion_of(std::vector<TDynamicObject *>
 	for (auto const *vehicle : Train) {
 		positions.emplace_back(vehicle->GetPosition());
 	}
-	auto const [head, tail]{cameraviews::train_ends(positions, m_direction)};
+	auto const [head, tail]{cameraviews::train_ends(positions, m_direction, up)};
 	cameraviews::train_motion motion;
 	motion.direction = m_direction;
 	motion.head = end_along(Train[head], m_direction);
 	motion.tail = end_along(Train[tail], -m_direction);
 	motion.speed = std::abs(m_vehicle->GetVelocity()) / 3.6;
 	motion.width = m_vehicle->physics->Dim.W;
+	motion.up = up;
 	if (Train.size() > 1) {
 		auto const *behind{Train[head == 0 ? 1 : head - 1]};
-		motion.curvature = cameraviews::line_curvature(Train[head]->GetPosition(), facing_along(Train[head], m_direction), behind->GetPosition(), facing_along(behind, m_direction));
+		motion.curvature = cameraviews::line_curvature(Train[head]->GetPosition(), facing_along(Train[head], m_direction, up), behind->GetPosition(), facing_along(behind, m_direction, up), up);
 	}
 	return motion;
 }
@@ -239,7 +249,7 @@ cameraviews::placement consist_views::place_shunting(TCamera const &Camera, std:
 		length += vehicle->physics->Dim.L;
 	}
 	m_topdown = cameraviews::topdown_moved(m_topdown, Camera.Velocity, Seconds, pose, 0.5 * length + 50.0);
-	auto const facing{cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), Driven->physics->CabOccupied())};
+	auto const facing{cameraviews::driving_facing(m_vehicle->VectorFront(), Driven->VectorFront(), Driven->physics->CabOccupied(), pose.up)};
 	return cameraviews::topdown_placement(m_topdown, pose, facing);
 }
 
@@ -262,7 +272,8 @@ cameraviews::placement consist_views::place_trackside(std::vector<TDynamicObject
 	if (auto const motion{motion_of(Train, Driven)}; cameraviews::trackside_expired(m_trackside, motion)) {
 		m_trackside = cameraviews::trackside_next(m_trackside, motion);
 	}
-	return cameraviews::trackside_placement(m_trackside, cameraviews::orbit_centre(pose_of(m_vehicle)));
+	auto const pose{pose_of(m_vehicle)};
+	return cameraviews::trackside_placement(m_trackside, cameraviews::orbit_centre(pose), pose.up);
 }
 
 TDynamicObject *consist_views::enter(kind const View, TDynamicObject *Driven) {

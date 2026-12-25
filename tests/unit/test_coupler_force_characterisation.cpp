@@ -71,7 +71,7 @@ public:
 	}
 
 	std::string text(test::pair const &Pair) const {
-		return m_text + std::format("peaks {:.0f} {:.0f} kN, impulses {:.1f} {:.1f} kNs, speeds {:.2f} {:.2f} km/h, gap {:.2f} m", m_firstpeak / 1000.0, m_secondpeak / 1000.0,
+		return std::format("{}peaks {:.0f} {:.0f} kN, impulses {:.1f} {:.1f} kNs, speeds {:.2f} {:.2f} km/h, gap {:.2f} m", m_text, m_firstpeak / 1000.0, m_secondpeak / 1000.0,
 		                            m_firstimpulse / 1000.0, m_secondimpulse / 1000.0, m_firstvehicle.speed(), m_secondvehicle.speed(), Pair.gap());
 	}
 
@@ -92,11 +92,12 @@ private:
 } // namespace
 
 TEST_CASE("coupler force characterisation: screw coupler wagons meeting at a walking pace bounce off their buffers") {
+	using enum VehicleEnd;
 	legacy_couplers const legacy;
 	vehicle moving{screw_wagon(), 5.0, "moving"};
 	vehicle standing{screw_wagon(), 0.0, "standing"};
-	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.3};
-	recorder record{moving, VehicleEnd::front, standing, VehicleEnd::rear};
+	test::pair pair{moving, front, standing, rear, 0.3};
+	recorder record{moving, front, standing, rear};
 	record.run(pair, 4.0);
 	CHECK(record.text(pair) == "1: first sounds 0 collision false auto true coupling 0, second sounds 0 collision false auto true coupling 0\n"
 	                           "23: first sounds 0 collision false auto true coupling 0, second sounds 4 collision false auto true coupling 0\n"
@@ -104,11 +105,12 @@ TEST_CASE("coupler force characterisation: screw coupler wagons meeting at a wal
 }
 
 TEST_CASE("coupler force characterisation: screw coupler wagons meeting fast clash loud") {
+	using enum VehicleEnd;
 	legacy_couplers const legacy;
 	vehicle moving{screw_wagon(), 30.0, "moving"};
 	vehicle standing{screw_wagon(), 0.0, "standing"};
-	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.3};
-	recorder record{moving, VehicleEnd::front, standing, VehicleEnd::rear};
+	test::pair pair{moving, front, standing, rear, 0.3};
+	recorder record{moving, front, standing, rear};
 	record.run(pair, 3.0);
 	CHECK(record.text(pair) == "1: first sounds 0 collision false auto true coupling 0, second sounds 0 collision false auto true coupling 0\n"
 	                           "5: first sounds 0 collision false auto true coupling 0, second sounds 5 collision false auto true coupling 0\n"
@@ -119,11 +121,12 @@ TEST_CASE("coupler force characterisation: screw coupler wagons meeting fast cla
 }
 
 TEST_CASE("coupler force characterisation: automatic couplers catch, push and get pulled apart") {
+	using enum VehicleEnd;
 	legacy_couplers const legacy;
 	vehicle moving{automatic_wagon(), 6.0, "moving"};
 	vehicle standing{automatic_wagon(), 0.0, "standing"};
-	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::front, 0.5};
-	recorder record{moving, VehicleEnd::front, standing, VehicleEnd::front};
+	test::pair pair{moving, front, standing, front, 0.5};
+	recorder record{moving, front, standing, front};
 	record.run(pair, 3.0);
 	// the coupled pair stretched: the first one runs back
 	moving->SetV(-4.0);
@@ -140,11 +143,12 @@ TEST_CASE("coupler force characterisation: automatic couplers catch, push and ge
 }
 
 TEST_CASE("coupler force characterisation: automatic couplers hit too fast lock and unlock once apart") {
+	using enum VehicleEnd;
 	legacy_couplers const legacy;
 	vehicle moving{automatic_wagon(), 25.0, "moving"};
 	vehicle standing{automatic_wagon(), 0.0, "standing"};
-	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.3};
-	recorder record{moving, VehicleEnd::front, standing, VehicleEnd::rear};
+	test::pair pair{moving, front, standing, rear, 0.3};
+	recorder record{moving, front, standing, rear};
 	record.run(pair, 4.0);
 	CHECK(record.text(pair) == "1: first sounds 0 collision false auto true coupling 0, second sounds 0 collision false auto true coupling 0\n"
 	                           "6: first sounds 0 collision false auto false coupling 0, second sounds 5 collision false auto false coupling 0\n"
@@ -158,12 +162,13 @@ TEST_CASE("coupler force characterisation: automatic couplers hit too fast lock 
 }
 
 TEST_CASE("coupler force characterisation: an adapter on a screw coupler catches an automatic one without a clash") {
+	using enum VehicleEnd;
 	legacy_couplers const legacy;
 	vehicle moving{automatic_wagon(), 5.0, "moving"};
 	vehicle standing{screw_wagon(), 0.0, "standing"};
-	standing->Couplers[VehicleEnd::rear].adapter_type = TCouplerType::Automatic;
-	test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 0.3};
-	recorder record{moving, VehicleEnd::front, standing, VehicleEnd::rear};
+	standing->Couplers[rear].adapter_type = TCouplerType::Automatic;
+	test::pair pair{moving, front, standing, rear, 0.3};
+	recorder record{moving, front, standing, rear};
 	record.run(pair, 3.0);
 	moving->SetV(-3.0);
 	record.run(pair, 2.0);

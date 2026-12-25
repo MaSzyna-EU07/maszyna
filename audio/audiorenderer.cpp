@@ -146,6 +146,18 @@ std::optional<std::string> openal_library_path() {
 #endif
 }
 
+// the volume the player set for the sounds of the category
+float categoryVolume( sound_category const Category ) {
+
+    switch( Category ) {
+        using enum sound_category;
+        case vehicle: { return Global.VehicleVolume; }
+        case local: { return Global.EnvironmentPositionalVolume; }
+        case ambient: { return Global.EnvironmentAmbientVolume; }
+        default: { return 1.f; }
+    }
+}
+
 } // namespace
 
 float const EU07_SOUND_CUTOFFRANGE { 3000.f }; // 2750 m = max expected emitter spawn range, plus safety margin
@@ -199,13 +211,6 @@ openal_source::update( double const Deltatime, glm::vec3 const &Listenervelocity
     if( sound_range < 0.0 ) {
         sound_velocity = Listenervelocity; // cached for doppler shift calculation
     }
-/*
-    // HACK: if the application gets stuck for long time loading assets the audio can gone awry.
-    // terminate all sources when it happens to stay on the safe side
-    if( Deltatime > 1.0 ) {
-        stop();
-    }
-*/
     if( id != audio::null_resource ) {
 
         sound_change = false;
@@ -276,7 +281,7 @@ openal_source::sync_with( sound_properties const &State ) {
     }
     if( sound_range >= 0 ) {
         // Convert dvec3 to vec3 for OpenAL
-        glm::vec3 sound_distance_float = glm::vec3(sound_distance);
+        auto sound_distance_float = glm::vec3(sound_distance);
         ::alSourcefv( id, AL_POSITION, glm::value_ptr( sound_distance_float ) );
     }
     else {
@@ -288,20 +293,17 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
-        * ( State.category == sound_category::vehicle ? Global.VehicleVolume :
-            State.category == sound_category::local ? Global.EnvironmentPositionalVolume :
-            State.category == sound_category::ambient ? Global.EnvironmentAmbientVolume :
-            1.f ) };
+        * categoryVolume( State.category ) };
     if( State.gain != properties.gain
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
         // gain value has changed
         ::alSourcef( id, AL_GAIN, gain );
-        auto const range { (
+        auto const audibleRange { (
             sound_range >= 0 ?
                 sound_range :
                 5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
-        ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) * State.soundproofing );
+        ::alSourcef( id, AL_REFERENCE_DISTANCE, audibleRange * ( 1.f / 16.f ) * State.soundproofing );
         renderer.soundproofing_filter( id, State.soundproofing_hf );
     }
     if( sound_range != -1 ) {
@@ -340,11 +342,11 @@ openal_source::range( float const Range ) {
 
     if( id == audio::null_resource ) { return; } // no implementation-side source to match, no point
 
-    auto const range { (
+    auto const hearingRange { (
         Range >= 0 ?
             Range :
             5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
-    ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) );
+    ::alSourcef( id, AL_REFERENCE_DISTANCE, hearingRange * ( 1.f / 16.f ) );
     ::alSourcef( id, AL_ROLLOFF_FACTOR, 1.75f );
 }
 
@@ -635,8 +637,15 @@ openal_renderer::erase( sound_source const *Controller ) {
 void
 openal_renderer::update( double const Deltatime ) {
 
+    m_time += Deltatime;
     // buffers of sound files decoded in the background since the last update
     m_buffers.update();
+
+    if( false == m_ready ) {
+        // no device nor context (sound turned off, or no device opened): nothing plays, and every call of the
+        // library would only fail, its error logged every frame
+        return;
+    }
 
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
@@ -686,8 +695,8 @@ openal_renderer::update( double const Deltatime ) {
     // padding as garbage, corrupting the listener basis (left/right swapped).
     auto const at { glm::vec3{ 0, 0,-1 } * rotationmatrix };
     auto const up { glm::vec3{ 0, 1, 0 } * rotationmatrix };
-    ALfloat const orientation[ 6 ] = { at.x, at.y, at.z, up.x, up.y, up.z };
-    ::alListenerfv( AL_ORIENTATION, orientation );
+    std::array<ALfloat, 6> const orientation { at.x, at.y, at.z, up.x, up.y, up.z };
+    ::alListenerfv( AL_ORIENTATION, orientation.data() );
     // velocity
     if( Deltatime > 0 ) {
         auto cameramove { cameraposition - cached_camerapos };
@@ -738,9 +747,7 @@ openal_renderer::update( double const Deltatime ) {
     }
 
     // update streamed sound
-    if( m_ready ) {
-        m_fmradio.update( Deltatime, cached_camerapos );
-    }
+    m_fmradio.update( Deltatime, cached_camerapos );
 
     // reset potentially used volume change flag
     audio::event_volume_change = false;
@@ -847,7 +854,8 @@ openal_renderer::init_caps() {
         return false;
     }
 
-    ALCint versionmajor, versionminor;
+    ALCint versionmajor;
+    ALCint versionminor;
     ::alcGetIntegerv( m_device, ALC_MAJOR_VERSION, 1, &versionmajor );
     ::alcGetIntegerv( m_device, ALC_MINOR_VERSION, 1, &versionminor );
     auto const oalversion { std::to_string( versionmajor ) + "." + std::to_string( versionminor ) };

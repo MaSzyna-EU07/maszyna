@@ -93,19 +93,52 @@ bool says(physics::EtcsOnboard const &Unit, std::string const &Code) {
 
 } // namespace
 
-TEST_CASE("etcs track side: a group at its signal at stop sends no authority, only stop if in staff responsible") {
+TEST_CASE("etcs track side: a group at its signal at stop sends the authority ending at the signal and stop if in staff responsible") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.group = true;
-	auto const message{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 0.0}, {1500.0, Kind::signal, -1.0, -1.0}}), request)};
-	CHECK_FALSE(message.authority.has_value());
+	auto const message{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 0.0}, {1500.0, signal, -1.0, -1.0}}), request)};
+	REQUIRE(message.authority.has_value());
+	CHECK(message.authority->endOfAuthority == doctest::Approx(10.0));
+	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
 	CHECK(message.stopIfInStaffResponsible);
+	// the antenna farther behind the head than the signal is ahead of it: the end behind the head, not moved up to it
+	request.ahead = 15.0;
+	auto const behind{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 0.0}}), request)};
+	REQUIRE(behind.authority.has_value());
+	CHECK(behind.authority->endOfAuthority == doctest::Approx(-5.0));
+	request.ahead = 0.0;
 	// a group before its signal, the infill of it: the authority to the signal at stop, with its overlap
 	request.group = false;
-	auto const infill{etcstrackside::RouteMessage(route({{700.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const infill{etcstrackside::RouteMessage(route({{700.0, signal, 0.0, 0.0}}), request)};
 	REQUIRE(infill.authority.has_value());
 	CHECK(infill.authority->endOfAuthority == doctest::Approx(700.0));
 	CHECK(infill.authority->dangerPoint == doctest::Approx(request.overlap));
 	CHECK_FALSE(infill.stopIfInStaffResponsible);
+}
+
+TEST_CASE("etcs: an authority past a signal from an infill group, the signal back at stop: its group trips the train (3.13.10.2.7)") {
+	auto unit{onboard()};
+	unit.config.antenna = 5.0;
+	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
+	Run run{unit};
+	run(1.0, 0.0);
+	// the infill group while the signal showed proceed: the authority on past it
+	REQUIRE(unit.Read(balise(2000.0, 100.0)));
+	REQUIRE(unit.Mode() == physics::EtcsMode::fullSupervision);
+	run(5.0, 60.0);
+	// the signal went back to stop; its group, 3.5 m before it, read by the antenna 5 m behind the head
+	etcstrackside::RouteRequest request;
+	request.group = true;
+	request.ahead = unit.config.antenna;
+	auto const atSignal{etcstrackside::RouteMessage(route({{3.5, Kind::signal, 0.0, 0.0}, {1500.0, Kind::signal, -1.0, -1.0}}), request)};
+	REQUIRE(unit.Read(telegramOf(atSignal)));
+	CHECK(unit.Mode() == physics::EtcsMode::fullSupervision);
+	// the antenna past the signal: the trip
+	run(1.0, 60.0);
+	CHECK(unit.Mode() == physics::EtcsMode::trip);
+	CHECK(run.last.emergencyBrake);
+	CHECK(says(unit, "trip_end_of_authority"));
 }
 
 TEST_CASE("etcs track side: a signal showing shunting allowed (Ms2) ends the authority of a train, a shunting disc at stop doesn't") {
@@ -267,10 +300,11 @@ TEST_CASE("etcs: the balise group data of the aspect for shunting, read and writ
 }
 
 TEST_CASE("etcs track side: a signal at stop which lets the train on gives on sight to the next signal (Ir-1a 7.3, 7.7)") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.group = true;
 	// the group of an automatic block signal at stop, SetVelocity 0 20: the authority on to the next signal, on sight from here
-	auto const own{etcstrackside::RouteMessage(route({{10.0, Kind::signal, 0.0, 20.0}, {1200.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const own{etcstrackside::RouteMessage(route({{10.0, signal, 0.0, 20.0}, {1200.0, signal, 0.0, 0.0}}), request)};
 	REQUIRE(own.authority.has_value());
 	CHECK(own.authority->endOfAuthority == doctest::Approx(1200.0));
 	CHECK_FALSE(own.stopIfInStaffResponsible);
@@ -281,12 +315,12 @@ TEST_CASE("etcs track side: a signal at stop which lets the train on gives on si
 	CHECK(own.modeAreas[0].speed == doctest::Approx(20.0));
 	// the group of the signal before it: the authority ends at it, the train stops there
 	request.group = false;
-	auto const before{etcstrackside::RouteMessage(route({{900.0, Kind::signal, 0.0, 20.0}, {2000.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const before{etcstrackside::RouteMessage(route({{900.0, signal, 0.0, 20.0}, {2000.0, signal, 0.0, 0.0}}), request)};
 	CHECK(before.authority->endOfAuthority == doctest::Approx(900.0));
 	CHECK(before.modeAreas.empty());
 	// the radio block centre gives the authority past it, on sight from it to the next signal
 	request.radio = true;
-	auto const radio{etcstrackside::RouteMessage(route({{900.0, Kind::signal, 0.0, -1.0}, {2000.0, Kind::signal, 0.0, 0.0}}), request)};
+	auto const radio{etcstrackside::RouteMessage(route({{900.0, signal, 0.0, -1.0}, {2000.0, signal, 0.0, 0.0}}), request)};
 	CHECK(radio.authority->endOfAuthority == doctest::Approx(2000.0));
 	REQUIRE(radio.modeAreas.size() == 1);
 	CHECK(radio.modeAreas[0].start == doctest::Approx(900.0));
@@ -294,7 +328,7 @@ TEST_CASE("etcs track side: a signal at stop which lets the train on gives on si
 	CHECK(radio.modeAreas[0].speed == doctest::Approx(physics::etcsvalues::onSightSpeed));
 }
 
-TEST_CASE("etcs: the override past a signal at stop runs on in staff responsible, its group gives no authority") {
+TEST_CASE("etcs: the override past a signal at stop runs on in staff responsible, the authority of its group isn't taken") {
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
@@ -385,21 +419,22 @@ TEST_CASE("etcs: a movement back in full supervision over D_NVROLL: the emergenc
 }
 
 TEST_CASE("etcs: the staff responsible mode at the speed and over the distance the driver entered (4.4.11.1.5)") {
+	using enum physics::EtcsRequest;
 	auto unit{onboard()};
 	unit.StartForTest(physics::EtcsLevel::level1, passengerTrain());
 	Run run{unit};
 	run(1.0, 0.0);
 	REQUIRE(unit.Mode() == physics::EtcsMode::staffResponsible);
 	// raised at a standstill, as the PKP PLK does it (Ir-1b 16.5)
-	unit.Request(physics::EtcsRequest::staffResponsibleSpeed, 100);
-	unit.Request(physics::EtcsRequest::staffResponsibleDistance, 2000);
+	unit.Request(staffResponsibleSpeed, 100);
+	unit.Request(staffResponsibleDistance, 2000);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(100.0));
 	run(10.0, 80.0);
 	CHECK_FALSE(run.last.serviceBrake);
 	CHECK_FALSE(run.last.emergencyBrake);
 	CHECK(unit.Display().staffResponsibleDistance < 1800.0);
 	// not while running, nor over 160 km/h
-	unit.Request(physics::EtcsRequest::staffResponsibleSpeed, 60);
+	unit.Request(staffResponsibleSpeed, 60);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(100.0));
 	// past the end of the distance the trip
 	run(240.0, 30.0);
@@ -407,8 +442,8 @@ TEST_CASE("etcs: the staff responsible mode at the speed and over the distance t
 	CHECK(says(unit, "trip_staff_responsible_distance"));
 	// the override starts the staff responsible mode at the national values again
 	run(1.0, 0.0);
-	unit.Request(physics::EtcsRequest::acknowledge, 0);
-	unit.Request(physics::EtcsRequest::overrideEndOfAuthority, 0);
+	unit.Request(acknowledge, 0);
+	unit.Request(overrideEndOfAuthority, 0);
 	CHECK(unit.Display().staffResponsibleSpeed == doctest::Approx(physics::etcsvalues::overrideSpeed));
 	CHECK(unit.Display().staffResponsibleDistance < 0.0);
 }
@@ -563,16 +598,17 @@ TEST_CASE("etcs: the target speed monitoring lasts while its target is ahead, br
 }
 
 TEST_CASE("etcs: the release speed worked out on board from the danger point (3.13.9.4.8)") {
+	using enum physics::EtcsTarget::Kind;
 	physics::EtcsBrakeModel model;
 	model.train = passengerTrain();
 	physics::EtcsSupervisor supervisor;
-	supervisor.Prepare(model, {{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0, true}, {physics::EtcsTarget::Kind::supervisedLocation, 3200.0, 0.0, true}}, {});
+	supervisor.Prepare(model, {{endOfAuthority, 3000.0, 0.0, true}, {supervisedLocation, 3200.0, 0.0, true}}, {});
 	auto const release{supervisor.ReleaseSpeed()};
 	CHECK(release > 15.0);
 	CHECK(release < 80.0);
 	// a longer overlap allows more
 	physics::EtcsSupervisor longer;
-	longer.Prepare(model, {{physics::EtcsTarget::Kind::endOfAuthority, 3000.0, 0.0, true}, {physics::EtcsTarget::Kind::supervisedLocation, 3500.0, 0.0, true}}, {});
+	longer.Prepare(model, {{endOfAuthority, 3000.0, 0.0, true}, {supervisedLocation, 3500.0, 0.0, true}}, {});
 	CHECK(longer.ReleaseSpeed() > release);
 }
 
@@ -618,8 +654,8 @@ TEST_CASE("etcs: temporary restrictions replaced and revoked by their numbers (p
 	Run run{unit};
 	run(1.0, 0.0);
 	auto telegram{balise(3000.0, 120.0)};
-	telegram.etcs->restrictions.push_back({500.0, 200.0, 40.0, 7});
-	telegram.etcs->restrictions.push_back({1500.0, 200.0, 60.0, 0});
+	telegram.etcs->restrictions.emplace_back(500.0, 200.0, 40.0, 7);
+	telegram.etcs->restrictions.emplace_back(1500.0, 200.0, 60.0, 0);
 	REQUIRE(unit.Read(telegram));
 	auto const lowest = [&unit]() {
 		auto const speeds{unit.Display().speeds};
@@ -718,15 +754,16 @@ TEST_CASE("etcs: a level crossing not protected, its start an end till the train
 }
 
 TEST_CASE("etcs track side: on a line of stop markers the radio block centre ends the authority before an occupied block") {
+	using enum etcstrackside::RouteEvent::Kind;
 	etcstrackside::RouteRequest request;
 	request.radio = true;
-	auto facts{route({{400.0, Kind::marker, 0.0, 0.0}, {900.0, Kind::marker, 0.0, 0.0}, {1300.0, Kind::occupied, 0.0, 0.0}, {1400.0, Kind::marker, 0.0, 0.0}})};
+	auto facts{route({{400.0, marker, 0.0, 0.0}, {900.0, marker, 0.0, 0.0}, {1300.0, occupied, 0.0, 0.0}, {1400.0, marker, 0.0, 0.0}})};
 	auto const message{etcstrackside::RouteMessage(facts, request)};
 	REQUIRE(message.authority.has_value());
 	CHECK(message.authority->endOfAuthority == doctest::Approx(900.0));
 	CHECK(message.authority->dangerPoint == doctest::Approx(request.overlap));
 	// a line without markers: the signals decide, the vehicle on the track doesn't
-	auto const plain{etcstrackside::RouteMessage(route({{1300.0, Kind::occupied, 0.0, 0.0}}), request)};
+	auto const plain{etcstrackside::RouteMessage(route({{1300.0, occupied, 0.0, 0.0}}), request)};
 	CHECK(plain.authority->endOfAuthority == doctest::Approx(3000.0));
 }
 
@@ -840,4 +877,106 @@ TEST_CASE("etcs: the signal of a balise group at stop, which the editor marks, i
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, -1.0, -1.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{3.5, Kind::signal, 0.0, 20.0}})).has_value());
 	CHECK_FALSE(OwnSignalAtStop(route({{150.0, Kind::signal, 0.0, 0.0}})).has_value());
+}
+
+TEST_CASE("etcs track side: the speed of a signal comes in at the switch whose path the tracks give it for, not at the signal") {
+	etcstrackside::RouteRequest request;
+	// a signal showing 40 at 500 m for the diverging path of a switch at 800 m, 30 m long, set to 40 km/h; the next one at 2000 m
+	auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+	facts.trackSpeeds.push_back({800.0, 40.0});
+	facts.trackSpeeds.push_back({830.0, 120.0});
+	facts.divergingSwitches.push_back(800.0);
+	auto const message{etcstrackside::RouteMessage(facts, request)};
+	REQUIRE(message.speedProfile.size() == 3);
+	CHECK(message.speedProfile[0].speed == doctest::Approx(120.0));
+	CHECK(message.speedProfile[1].start == doctest::Approx(800.0));
+	CHECK(message.speedProfile[1].speed == doctest::Approx(40.0));
+	CHECK(message.speedProfile[2].start == doctest::Approx(830.0));
+	CHECK(message.speedProfile[2].speed == doctest::Approx(120.0));
+	SUBCASE("a switch slower than the signal shows: its own speed") {
+		auto faster{facts};
+		faster.events.front().value1 = 60.0;
+		auto const slower{etcstrackside::RouteMessage(faster, request)};
+		REQUIRE(slower.speedProfile.size() == 3);
+		CHECK(slower.speedProfile[1].start == doctest::Approx(800.0));
+		CHECK(slower.speedProfile[1].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("tracks with no speed of the switch: the signal limits from where it stands, as before") {
+		auto const plain{etcstrackside::RouteMessage(route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}}), request)};
+		REQUIRE(plain.speedProfile.size() == 3);
+		CHECK(plain.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(plain.speedProfile[1].speed == doctest::Approx(40.0));
+		// the next signal lifts it
+		CHECK(plain.speedProfile[2].start == doctest::Approx(2000.0));
+	}
+	SUBCASE("a switch past the next signal doesn't take the speed of this one") {
+		auto farther{facts};
+		farther.events.back().at = 700.0;
+		auto const held{etcstrackside::RouteMessage(farther, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("a switch with no speed of its own before slower tracks: the signal limits from where it stands, as before") {
+		// the switch at 800 m leaves its path open, a station track at 900 m is set to 40 km/h
+		auto open{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		open.trackSpeeds.push_back({800.0, 0.0});
+		open.trackSpeeds.push_back({830.0, 120.0});
+		open.trackSpeeds.push_back({900.0, 40.0});
+		open.divergingSwitches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(open, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	SUBCASE("slower tracks before the signal's switch don't take its speed when the switch leaves its path open") {
+		auto open{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		open.trackSpeeds.push_back({500.0, 40.0});
+		open.trackSpeeds.push_back({600.0, 120.0});
+		open.trackSpeeds.push_back({800.0, 0.0});
+		open.divergingSwitches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(open, request)};
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	// switch A at 800 m taken diverging at 40 km/h of its own, switch B at 900 m taken diverging too
+	auto twoSwitches = [](double const SpeedOfB) {
+		auto facts{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		facts.trackSpeeds.emplace_back(800.0, 40.0);
+		facts.trackSpeeds.emplace_back(830.0, 120.0);
+		facts.trackSpeeds.emplace_back(900.0, SpeedOfB);
+		facts.trackSpeeds.emplace_back(930.0, 120.0);
+		facts.divergingSwitches.push_back(800.0);
+		facts.divergingSwitches.push_back(900.0);
+		return facts;
+	};
+	SUBCASE("a later diverging switch with no speed of its own: the signal limits from where it stands, as before") {
+		auto const held{etcstrackside::RouteMessage(twoSwitches(0.0), request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(held.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
+	SUBCASE("every diverging switch with a speed of its own: each gives it from where it is") {
+		auto const given{etcstrackside::RouteMessage(twoSwitches(40.0), request)};
+		REQUIRE(given.speedProfile.size() == 5);
+		CHECK(given.speedProfile[1].start == doctest::Approx(800.0));
+		CHECK(given.speedProfile[1].speed == doctest::Approx(40.0));
+		CHECK(given.speedProfile[2].speed == doctest::Approx(120.0));
+		CHECK(given.speedProfile[3].start == doctest::Approx(900.0));
+		CHECK(given.speedProfile[3].speed == doctest::Approx(40.0));
+	}
+	SUBCASE("a switch taken along its main path at the signal's speed doesn't stand for the open diverging one past it") {
+		// a station throat: the switch at 700 m taken straight at 40 km/h, the one at 800 m taken diverging with no speed of its
+		// own. the walk lists only the switches taken diverging
+		auto throat{route({{500.0, Kind::signal, 40.0, 40.0}, {2000.0, Kind::signal, -1.0, -1.0}})};
+		throat.trackSpeeds.emplace_back(700.0, 40.0);
+		throat.trackSpeeds.emplace_back(730.0, 120.0);
+		throat.trackSpeeds.emplace_back(800.0, 0.0);
+		throat.divergingSwitches.push_back(800.0);
+		auto const held{etcstrackside::RouteMessage(throat, request)};
+		REQUIRE(held.speedProfile.size() >= 2);
+		CHECK(held.speedProfile[1].start == doctest::Approx(500.0));
+		CHECK(std::ranges::none_of(held.speedProfile, [](physics::EtcsSpeedStep const &Step) { return Step.start > 500.0 && Step.start < 2000.0 && Step.speed > 40.0; }));
+	}
 }

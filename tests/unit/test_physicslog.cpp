@@ -1,11 +1,11 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "utilities/physicslog.h"
 
 #include <chrono>
 #include <filesystem>
-#include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -20,7 +20,7 @@ namespace {
 // makes it itself
 class log_folder {
 public:
-	explicit log_folder(std::string const &Name) : m_path{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / std::format("eu07_physicslog_test_{}", Name)} {
+	explicit log_folder(std::string const &Name) : m_path{test::scratch_path("physicslog_" + Name)} {
 		std::filesystem::remove_all(m_path);
 	}
 	~log_folder() {
@@ -42,7 +42,7 @@ public:
 		return text.str();
 	}
 	// waits up to five seconds for the log to read Text
-	bool reads(std::string const &Name, std::string const &Text) const {
+	bool reads(std::string const &Name, std::string_view const Text) const {
 		auto const until{std::chrono::steady_clock::now() + std::chrono::seconds{5}};
 		while (read(Name) != Text && std::chrono::steady_clock::now() < until)
 			std::this_thread::sleep_for(std::chrono::milliseconds{10});

@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/worldgeometry.h"
 
 namespace bufferstops {
 
@@ -43,8 +44,9 @@ glm::dvec3 outward(TTrack const &Track, int const End) {
 	glm::dvec3 inner;
 	glm::vec3 rotation;
 	Track.CurrentSegment()->RaPositionGet(End == 0 ? back : length - back, inner, rotation);
-	auto direction{end_point(Track, End) - inner};
-	direction.y = 0.0;
+	// level: across the vertical of the body at the end, the y of the world only on the plane
+	auto const end{end_point(Track, End)};
+	auto const direction{world_geometry::level_vector(end, end - inner)};
 	auto const size{glm::length(direction)};
 	return size > 1e-6 ? direction / size : glm::dvec3{0.0, 0.0, 1.0};
 }
@@ -97,15 +99,20 @@ template <typename Install_> void install_models(std::vector<free_end> const &En
 		if (false == rule.has_value()) {
 			continue;
 		}
+		// the height along the vertical of the body and the rest in the plan, which are y and x, z of the world on the plane
 		auto const &location{instance->location()};
+		auto const height{world_geometry::height_above_body(location)};
+		auto const model{world_geometry::plan_point(location)};
 		std::optional<std::size_t> nearest;
 		bufferstop::placement placement;
 		for (std::size_t index = 0; index < Ends.size(); ++index) {
 			auto const &end{Ends[index]};
-			if (std::abs(location.y - end.point.y) > model_height_reach) {
+			if (std::abs(height - world_geometry::height_above_body(end.point)) > model_height_reach) {
 				continue;
 			}
-			auto const here{bufferstop::place(end.point.x, end.point.z, end.outward.x, end.outward.z, location.x, location.z)};
+			auto const point{world_geometry::plan_point(end.point)};
+			auto const outward{world_geometry::plan_vector(end.outward)};
+			auto const here{bufferstop::place(point.x, point.z, outward.x, outward.z, model.x, model.z)};
 			if (bufferstop::at_end(here) && (false == nearest.has_value() || here.distance < placement.distance)) {
 				nearest = index;
 				placement = here;

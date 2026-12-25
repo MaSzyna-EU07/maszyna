@@ -49,19 +49,21 @@ int process_id() {
 }
 
 // number making up all of the text, surrounding whitespace aside
-std::optional<double> parse_number(std::string const &Text) {
+std::optional<double> parse_number(std::string_view const Text) {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return std::nullopt;
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	auto const number{Text.substr(first, last - first + 1)};
+	std::string const number{Text.substr(first, last - first + 1)};
 	try {
 		std::size_t used{0};
 		auto const value{std::stod(number, &used)};
 		if (used != number.size() || false == valid(value))
 			return std::nullopt;
 		return value;
-	} catch (std::exception const &) {
+	} catch (std::invalid_argument const &) {
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		return std::nullopt;
 	}
 }
@@ -231,7 +233,7 @@ void store::record(std::string const &Vehicle, reading const &Odometer, day cons
 	if (lookup == m_states.end()) {
 		if (false == Odometer.moved())
 			return;
-		m_states.emplace(Vehicle, recorded);
+		m_states.try_emplace(Vehicle, recorded);
 		m_modified = true;
 		return;
 	}
@@ -283,7 +285,7 @@ bool store::holds(store const &Other) const {
 	});
 }
 
-std::optional<double> read_legacy(std::istream &Input) {
+std::optional<double> read_legacy(std::istream const &Input) {
 	std::stringstream content;
 	content << Input.rdbuf();
 	return parse_number(content.str());
@@ -292,8 +294,7 @@ std::optional<double> read_legacy(std::istream &Input) {
 namespace {
 
 std::optional<double> read_legacy_file(std::filesystem::path const &Path) {
-	std::error_code error;
-	if (false == std::filesystem::is_regular_file(Path, error))
+	if (std::error_code error; false == std::filesystem::is_regular_file(Path, error))
 		return std::nullopt;
 	std::ifstream input{Path, std::ios::binary};
 	if (false == input.is_open())
@@ -317,14 +318,61 @@ std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory
 	return read_legacy_file(Scriptsdirectory / "kilometry" / (Vehicle + "_przebieg.txt"));
 }
 
-double guessed_state(std::string const &Vehicle) {
+namespace {
+
+bool is_digit(char const Character) {
+	return Character >= '0' && Character <= '9';
+}
+
+bool is_letter(char const Character) {
+	return (Character >= 'a' && Character <= 'z') || (Character >= 'A' && Character <= 'Z');
+}
+
+// the made up state of the given name
+double name_state(std::string const &Name) {
 	// FNV-1a, stable between the builds unlike std::hash
-	std::uint64_t hash{14695981039346656037ull};
-	for (auto const character : Vehicle) {
+	std::uint64_t hash{14695981039346656037ULL};
+	for (auto const character : Name) {
 		hash ^= static_cast<unsigned char>(character);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
-	return 10000.0 + static_cast<double>(hash % 490000ull);
+	return 10000.0 + static_cast<double>(hash % 490000ULL);
+}
+
+// the made up state a saved one was counted from. the builds before the units shared one made it up from the whole name of the
+// car: of the two states it's the larger one the saved one can have been counted from, as the vehicles run less than they start with
+double saved_guess(std::string const &Vehicle, double const Saved) {
+	auto const unit{guessed_state(Vehicle)};
+	auto const car{name_state(Vehicle)};
+	auto const larger{std::max(unit, car)};
+	return std::min(Saved, larger <= Saved ? larger : std::min(unit, car));
+}
+
+} // namespace
+
+std::string unit_name(std::string const &Vehicle) {
+	// the number of the overhaul, when there's one
+	auto end{Vehicle.size()};
+	while (end > 0 && is_digit(Vehicle[end - 1])) {
+		--end;
+	}
+	if (end == Vehicle.size() || end == 0 || Vehicle[end - 1] != '\'') {
+		end = Vehicle.size();
+	} else {
+		--end;
+	}
+	auto begin{end};
+	while (begin > 0 && is_letter(Vehicle[begin - 1])) {
+		--begin;
+	}
+	if (auto const letters{end - begin}; letters < 1 || letters > 2 || begin == 0 || false == is_digit(Vehicle[begin - 1])) {
+		return Vehicle;
+	}
+	return Vehicle.substr(0, begin) + Vehicle.substr(end);
+}
+
+double guessed_state(std::string const &Vehicle) {
+	return name_state(unit_name(Vehicle));
 }
 
 reading starting_state(store const &States, std::string const &Vehicle, std::filesystem::path const &Vehicledirectory,
@@ -335,7 +383,7 @@ reading starting_state(store const &States, std::string const &Vehicle, std::fil
 			// the vehicle ran with a made up state before any cab with a known one loaded it (as the AI's or loose
 			// stock); the made up part of it stays replaceable
 			result.begin(*saved, origin::guessed);
-			result.guess = std::min(*saved, guessed_state(Vehicle));
+			result.guess = saved_guess(Vehicle, *saved);
 		} else {
 			result.begin(*saved, origin::saved);
 		}
@@ -374,10 +422,9 @@ store &states() {
 	}
 	static store odometers = [] {
 		store result;
-		std::ifstream input{file(), std::ios::binary};
-		if (input.is_open()) {
+		if (std::ifstream input{file(), std::ios::binary}; input.is_open()) {
 			auto const count{result.read(input)};
-			WriteLog("Odometer states of " + std::to_string(count) + " vehicles read from \"" + file().string() + "\"");
+			WriteLog(std::format("Odometer states of {} vehicles read from \"{}\"", count, file().string()));
 		}
 		return result;
 	}();
@@ -393,6 +440,32 @@ store as_written(store const &States, day const Today) {
 	store result;
 	result.read(text, Today);
 	return result;
+}
+
+// the states written to the file aside of File, Temporary. the error names File: the name of the file aside holds the
+// number of the process, which would make the error differ from run to run
+bool write_aside(store const &States, std::filesystem::path const &Temporary, std::filesystem::path const &File) {
+	if (std::ofstream output{Temporary, std::ios::binary | std::ios::trunc}; output.is_open()) {
+		States.write(output);
+		if (output.good())
+			return true;
+		output.close();
+		std::error_code ignored;
+		std::filesystem::remove(Temporary, ignored);
+	}
+	ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": they can't be written to the temporary file beside it");
+	return false;
+}
+
+// the file aside put in place of File. it can't be replaced while another simulation is reading it, that takes a moment
+std::error_code put_in_place(std::filesystem::path const &Temporary, std::filesystem::path const &File) {
+	std::error_code error;
+	for (auto attempt{0};; ++attempt) {
+		std::filesystem::rename(Temporary, File, error);
+		if (false == static_cast<bool>(error) || attempt == 4)
+			return error;
+		std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
 }
 
 } // namespace
@@ -428,30 +501,11 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// written aside first, a crash in the middle of a write doesn't lose the states. the file aside is this process'
 	// own, the other simulations write theirs
 	auto temporary{File};
-	temporary += "." + std::to_string(process_id()) + ".tmp";
-	{
-		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
-		if (false == output.is_open()) {
-			ErrorLog("Failed to save the odometer states to \"" + temporary.string() + "\"");
-			return false;
-		}
-		States.write(output);
-		if (false == output.good()) {
-			output.close();
-			std::filesystem::remove(temporary, error);
-			ErrorLog("Failed to save the odometer states to \"" + temporary.string() + "\"");
-			return false;
-		}
-	}
-	// the file can't be replaced while another simulation is reading it, that takes a moment
-	for (auto attempt{0};; ++attempt) {
-		std::filesystem::rename(temporary, File, error);
-		if (false == static_cast<bool>(error) || attempt == 4)
-			break;
-		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-	}
-	if (error) {
-		ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": " + error.message());
+	temporary += std::format(".{}.tmp", process_id());
+	if (false == write_aside(States, temporary, File))
+		return false;
+	if (auto const placed{put_in_place(temporary, File)}; placed) {
+		ErrorLog("Failed to save the odometer states to \"" + File.string() + "\": " + placed.message());
 		std::error_code ignored;
 		std::filesystem::remove(temporary, ignored);
 		return false;

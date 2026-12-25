@@ -20,7 +20,9 @@ struct opengl46_geometry_page;
 // opengl vao/vbo-based variant of the geometry bank.
 // a bank without user data keeps its geometry in a part of a large vertex and index buffer shared with other banks, with one
 // vao for all of them (opengl46_geometry_page), so the chunks of many banks can be drawn in one multi draw; the offsets of its
-// chunks are places in the shared buffers. a bank with user data (an extra vertex stream) has buffers and a vao of its own
+// chunks are places in the shared buffers. a bank with user data (an extra vertex stream) has buffers and a vao of its own.
+// a bank whose chunks are all of the compact layout of the EU07M models (geometry_bank::create_compact()) keeps them so, in buffers
+// of its own: 28 bytes a vertex instead of 48, drawn by the variants of the programs which read it (gl::program::CompactLayout())
 
 class opengl46_vaogeometrybank : public geometry_bank {
 
@@ -38,6 +40,11 @@ public:
     static
     std::string
         shared_info();
+    // whether the banks of the compact layout are kept so: till a program can't be had in a variant for it (shaders older than
+    // the layout), then they're made of basic_vertex
+    static
+    bool
+        CompactUsable();
 
 private:
 // types:
@@ -80,11 +87,22 @@ private:
     // release() subclass details
     void
         release_() override;
+    // clear() subclass details
+    void
+        clear_() override;
     // draw_group() subclass details: the shared buffers, if the bank keeps its geometry in them
     auto
         draw_group_() const -> std::uint32_t override;
     void
         setup_buffer();
+    // whether the data of a streamed bank comes in the compact layout
+    auto
+        compact_layout_() const -> bool override {
+            return CompactUsable(); }
+    // the program bound is made the one for the layout of the bank: its compact variant for a bank of the compact layout, the
+    // program it's the variant of otherwise. a bank of the compact layout whose variant can't be had is made of basic_vertex
+    void
+        bindLayoutProgram();
     // the buffers of the bank were set up
     bool
         has_buffer() const {
@@ -99,6 +117,9 @@ private:
         setup_attrib(size_t offset = 0);
 	void
 		setup_userdata(size_t offset = 0);
+    // the bytes a vertex takes in the buffer of the bank, its user data aside
+    std::size_t
+        vertex_stride() const;
     void
         delete_buffer();
 
@@ -114,6 +135,9 @@ private:
     std::size_t m_pagevertexcount { 0 };
     std::size_t m_pageindexoffset { 0 };
     std::size_t m_pageindexcount { 0 };
+    // the chunks are in the compact layout: the buffer holds the positions, then the attributes (gfx::compact_attributes), then
+    // the user data, of all the vertices
+    bool m_compact { false };
 };
 
 } // namespace gfx

@@ -14,8 +14,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/applicationmode.h"
 #include "application/editoruipanels.h"
+#include "application/editoruimodel.h"
 #include "input/editormouseinput.h"
 #include "input/editorkeyboardinput.h"
+#include "input/driverkeyboardinput.h"
 #include "vehicle/Camera.h"
 #include "application/editormodegauge.h"
 #include "application/editormoderide.h"
@@ -29,13 +31,24 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodekm.h"
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
+#include "application/editorsourcecompile.h"
+#include "application/editorhistorywatch.h"
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
+#include "editor/editorCommands.hpp"
+#include "application/editorcommandmenu.h"
+#include "editor/editorZielsko.hpp"
+#include "editor/editorTreeGenX.hpp"
+#include "world/trees/treeskeleton.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "editor/editorOrthophoto.hpp"
+#include "editor/editorMinimap.hpp"
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
+#include "editor/editorPlaces.hpp"
+#include "editor/sceneryFiles.hpp"
+#include "editor/sceneryVcs.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -49,14 +62,20 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSpeed.hpp"
 #include "editor/editorRoad.hpp"
 #include "editor/editorScatter.hpp"
+#include "editor/editorTrackBed.hpp"
 #include "editor/editorProfile.hpp"
 #include "editor/editorGroundFollow.hpp"
 #include "editor/editorInfra.hpp"
 #include "editor/editorGauge.hpp"
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorParcel.hpp"
+#include "editor/editorCrossing.hpp"
+#include "editor/editorRailData.hpp"
+#include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
+#include "utilities/transparenthash.h"
 
 #include <array>
 #include <map>
@@ -65,21 +84,29 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <atomic>
 #include <future>
+#include <thread>
 #include <memory>
 #include <optional>
 #include <sstream>
 #include <limits>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
+#include <span>
+#include <utility>
 #include <vector>
 
 class TAnimModel;
 // a tool of a field of work of the editor, a button in the toolbar and over the 3d view
 struct editor_tool_button;
 class TTrack;
+class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
+struct power_editor; // application/editormodepower.h
+class screen_projection; // application/editorprojection.h
+struct editor_track_preset; // editor/editorTrackPresets.hpp
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -104,17 +131,26 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void on_scroll(double const Xoffset, double const Yoffset) override;
 	void on_window_resize(int w, int h) override
 	{
-		;
+		// nothing depends on the size of the window
 	}
 	void on_event_poll() override;
 	bool is_command_processor() const override;
 	// takes the last change back; changes made together (e.g. to the models of a selection) are taken back together
 	void undo_last();
-	static bool focus_active();
 	static void  set_focus_active(bool isActive);
 	static TCamera& get_camera() { return Camera; }
 	static glm::mat4 projection_matrix(float const Aspect);
 	void toggle_ortho();
+	// the commands of the table (editor/editorCommands.hpp): the scopes they work in now, run one, whether one can be run now and
+	// whether what it switches is on; a key pressed with the modifiers held runs the command it belongs to. returns: false if the
+	// command can't be run now (run_command), or no command has the key (command_key)
+	std::uint8_t command_scopes() const;
+	bool run_command(editor_commands::command const Id);
+	bool command_enabled(editor_commands::command const Id) const;
+	bool command_on(editor_commands::command const Id) const;
+	bool command_key(int const Key, int const Mods);
+	// the entry of a menu for a command, run when clicked: returns true when it ran
+	bool command_menu_item(editor_commands::command const Id);
 	static bool change_history() { return m_change_history; }
 	static void set_change_history(bool enabled) { m_change_history = enabled; }
 	static bool settings_open() { return m_settings_open; }
@@ -142,7 +178,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct stored_profile;
 	struct EditorSnapshot
 	{
-		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, TrackPoints };
+		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, Lamps, TrackPoints, Fill, Properties };
 		// copy of a model an array made
 		struct array_copy
 		{
@@ -154,6 +190,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			glm::dvec3 position{0.0};
 			glm::vec3 rotation{0.0f};
 			glm::vec3 scale{1.0f};
+			std::optional<scene::layer_handle> layer; // the layer it goes back to, kept as it's taken out; none: the one of the step
 		};
 
 		Action action{Action::Other};
@@ -183,9 +220,31 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<std::vector<switch_store::record>> switch_records; // the kept switches changed too, these were the ones before
 		std::optional<srk_hand_joints> hand_joints; // the joints of a station put by hand changed too, these were the ones before
 		std::optional<kilometrage::state> kilometrage; // the kilometrage before the change (Action::Kilometrage)
+		std::vector<float> lamps; // the states the lamps of a model start with in the scenery, before the change (Action::Lamps)
 		std::vector<array_copy> copies; // models an array added to the one it was made of
+		bool copies_removed{false}; // the step took the copies out of the scene instead: undo puts them back, redo takes them out
 		bool joined{false}; // undone and redone together with the change before it
 		std::shared_ptr<terrain_streamer::change const> terrain; // the heightmap terrain from before the change (Action::Terrain)
+		// a model of an area fill as it stood
+		struct fill_model
+		{
+			std::string name;
+			glm::dvec3 position{0.0};
+			glm::vec3 rotation{0.0f};
+			glm::vec3 scale{1.0f};
+		};
+		// an area fill made, changed or removed (Action::Fill): the area as it was before the step and as the step left it, none
+		// where there was no area. its models aren't kept: the area gives the same ones again from its seed
+		struct fill_change
+		{
+			std::string id;
+			std::optional<fill_store::area> before;
+			std::optional<fill_store::area> after;
+			// the models of the area as they stood before the step, with what was removed or moved since it was filled: the seed
+			// gives back the ones it was filled with, as they were placed
+			std::vector<fill_model> models;
+		};
+		std::optional<fill_change> fill;
 		std::uint64_t serial{next_serial()}; // of each step made, for the revision of the history
 		static std::uint64_t next_serial()
 		{
@@ -193,7 +252,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			return ++counter;
 		}
 	};
-	void push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action = EditorSnapshot::Action::Move, std::string const &Serialized = std::string());
+	void push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action = EditorSnapshot::Action::Move, std::string_view const Serialized = {});
 
 	std::vector<EditorSnapshot> m_history; // history of changes to nodes, used for undo functionality
 	std::vector<EditorSnapshot> g_redo;
@@ -218,7 +277,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// puts the terrain back as the step recorded it, the step left with the state it replaced
 	void restore_terrain(EditorSnapshot &Snapshot);
 	// swaps the kilometrage with the one the snapshot keeps
-	void restore_kilometrage(EditorSnapshot &Snapshot);
+	void restore_kilometrage(EditorSnapshot &Snapshot) const;
 	bool m_history_busy{false}; // undo or redo under way
 	std::size_t m_history_changes{0}; // undos, redos and the steps dropped off the full history: with its size, a change of the history is seen by
 	void handle_brush_mouse_hold(int Action, int Button);
@@ -243,7 +302,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void brush_line_finish();
 	void draw_brush_line(glm::dvec3 const *Cursor);
 	TAnimModel *place_brush_model(glm::dvec3 const &At, float Scale = 1.0f);
-	void apply_rotation_for_new_node(scene::basic_node *node, int rotation_mode, float fixed_rotation_value);
+	void apply_rotation_for_new_node(scene::basic_node *node, functions_panel::rotation_mode rotation_mode, float fixed_rotation_value);
 	// members
 	state_backup m_statebackup; // helper, cached variables to be restored on mode exit
 	editormode_input m_input;
@@ -263,7 +322,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_camera_finite{false};
 
 	double fTime50Hz{0.0}; // bufor czasu dla komunikacji z PoKeys
-	scene::basic_editor m_editor;
+	[[no_unique_address]] scene::basic_editor m_editor;
 	scene::basic_node *m_node{nullptr}; // currently selected scene node
 	scene::instance_handle m_instance{0}; // currently selected include of a scenery template; these are handled as a whole
 	include_selection m_include; // parameters of the selected include, changed with the gizmo and in the node properties
@@ -291,7 +350,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void ortho_pan_to(double const Horizontal, double const Vertical);
 	void ortho_pan_stop();
 	// camera fly-mode (right mouse button held); used to flush motion when it's released
-	command_relay m_camera_relay;
+	[[no_unique_address]] command_relay m_camera_relay;
 	bool m_camera_flying{false};
 
 	// UI/history settings
@@ -349,7 +408,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
-	void draw_selection_overlay();
+	void draw_selection_overlay() const;
 	// the other models of the selection follow m_node moved or turned by the gizmo
 	void selection_snapshots(EditorSnapshot::Action const Action);
 	void selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Turned, glm::dvec3 const &Pivot);
@@ -368,15 +427,40 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 cursor_ground(); // the point of the ground under the cursor
 	// groups (Ctrl+G, Ctrl+Shift+G), written to the scenery as group ... endgroup
 	void group_selection();
-	void ungroup_selection();
+	void ungroup_selection() const;
 	void drop_selection_to_ground();
 	// menu at the cursor, Ctrl+RMB
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
+	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// on (application/editormodecontext.cpp)
+	struct ContextCard
+	{
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f}; // of the camera as the button went down
+		glm::dvec3 position{0.0}; // of the camera then
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false}; // the button was clicked: the card opens with the next frame, if there is one element to open it for
+		bool shown{false}; // drawn in the last frame
+		scene::basic_node *node{nullptr}; // what the card is of: the node selected as it opened,
+		scene::instance_handle instance{0}; // or the include of a scenery template
+		glm::vec2 low{0.f}; // the corners of the card on the screen
+		glm::vec2 high{0.f};
+	};
+	ContextCard contextCard;
+	void contextCardPress();
+	void contextCardRelease();
+	bool contextCardDrawing() const; // a tool is in the middle of drawing, the click isn't for the card
+	void openContextCard();
+	void renderContextCard();
+	void renderContextCardCommands();
 
 	// focus camera smoothly on specified node
 	void start_focus(scene::basic_node *node, double duration = 0.6);
+	// the camera flown to look at a sphere of the world, from the side it views it from now
+	void focus_sphere(glm::dvec3 const &Center, double Radius, double Duration = 0.6);
 
 	// drops the node straight down onto the nearest surface below (terrain or another object). its group goes along with it,
 	// unless Alone: then the node goes by itself. Joined: undone together with the change before
@@ -384,6 +468,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// the heightmap terrain of the scenery (terrain/<name>/): chunks, sculpting, painting, water
 	void render_terrain_ui();
+	// the panels of render_terrain_ui: the settings of the terrain tool chosen, one panel a tool, then what all of them share
+	void render_terrain_tool_panel();
+	void render_terrain_chunks_panel();
+	void render_terrain_spacing_panel();
+	void render_terrain_brush_panel();
+	void render_terrain_materials_panel();
+	void render_terrain_fill_panel();
+	// the outline of the fill cut as a hole or closed, grass grown in it or taken away
+	void render_terrain_outline_tools();
+	void render_terrain_water_panel();
+	// the bodies of water made, the one chosen changed
+	void render_terrain_water_list();
+	void render_terrain_modifiers_panel();
+	void render_terrain_files_panel();
+	// the slopes of the formation modifiers made natural, in the panel of the modifiers
+	void render_natural_slopes_ui();
 	// the terrain as a field of work of its own: the terrain tools and the orthophoto in the tool options window
 	void render_terrain_tool_options();
 	// opens or leaves the terrain; leaving it puts the terrain tools away, so the mouse doesn't stay with them
@@ -408,6 +508,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t samples{0};
 		double band{300.0}; // m from the tracks the chunks made along them reach
 		bool shape{true}; // the formation and the slopes of the tracks as modifiers of the terrain
+		bool local{false}; // the terrain under the tracks is made anew only around the camera
+		// the model from the sheets downloaded by hand (.asc) in a folder, where they lie; kept per scenery
+		std::string sheetscenery; // the scenery the settings below were read for
+		bool sheets{false};
+		char sheetfolder[512]{};
+		float correction{0.0f}; // m added to the heights of the sheets
 		bool grow{true}; // while a track is laid, the terrain is made around the cursor where there's none
 		bool laying{false}; // the tracks committed are being laid: they leave the terrain as it is
 		bool follow{true}; // a track with its formation edited takes it along, the formation led anew
@@ -428,7 +534,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::size_t foreign{0}; // chunks not made ahead: the terrain beside isn't of the model
 		std::optional<double> ahead; // how much the terrain made ahead lies over the model
 		std::set<TTrack *> changed; // tracks whose formations are to follow them
-		std::set<std::string> gone; // names of the tracks removed, whose formations go with them
+		std::set<std::string, std::less<>> gone; // names of the tracks removed, whose formations go with them
 		double changed_time{0.0};
 		bool restoring{false}; // the history is taken back or forward: the terrain comes back with it
 		std::size_t shaped{0};
@@ -439,8 +545,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		static int constexpr grade_line_steep{-2};
 		static int constexpr grade_line_off{-3}; // taken off a grade line by hand, stays on its own when the lines are worked out again
 		static int constexpr grade_line_off_number{-10}; // this and below: taken off the grade line of this number less this
-		std::map<std::string, int> grade_lines; // of each track the number of the grade line it shares, or one of those above
-		std::set<std::string> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
+		std::map<std::string, int, std::less<>> grade_lines; // of each track the number of the grade line it shares, or one of those above
+		std::set<std::string, std::less<>> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
 		bool grade_lines_loaded{false};
 		bool grade_lines_dirty{false}; // the edits of the tracks carried their lines on: stored once, with the next frame
 		std::unordered_map<TTrack const *, std::string> grade_line_keys; // of the tracks changed, the key each had last, to carry its line on to the next
@@ -465,7 +571,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		{
 			idle,
 			fetching, // the model under the tracks
-			fitting // the grade lines, a few each frame
+			grading // the grade lines fitted, a few each frame
 		};
 		automatic stage{automatic::idle};
 		std::vector<nmt_place> probes; // places of the tracks whose model is waited for
@@ -545,6 +651,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_nmt m_nmt;
 	nmt_state m_nmt_state;
 	editor_map m_nmt_map;
+	// Map, Go to (editormodegoto.cpp): the map with the camera, the towns and villages found, the places of the camera kept
+	struct camera_place
+	{
+		glm::dvec3 position{0.0};
+		glm::dvec3 angle{0.0}; // pitch, yaw, roll
+		std::string name;
+	};
+	bool m_goto_open{false};
+	editor_map m_goto_map;
+	std::array<char, 64> m_goto_query{};
+	std::size_t m_goto_found{std::numeric_limits<std::size_t>::max()}; // of the places found, the one chosen: none before a search
+	editor_places::search m_goto_towns; // the places found for the name, asked of GUGiK's UUG
+	std::vector<camera_place> m_camera_places;
+	std::string m_camera_places_of; // the scenery they were read for
+	std::array<char, 64> m_camera_place_name{};
+	void go_to_plan(glm::dvec2 const &Plan); // the camera taken to x, z of the scenery
+	void read_camera_places();
+	void write_camera_places() const;
+	void render_go_to_map(std::optional<glm::dvec2> const &Origin);
+	void render_go_to_towns(std::optional<glm::dvec2> const &Origin);
+	// the list of the places found; a click shows one on the map, a double click goes there
+	void render_go_to_found(std::optional<glm::dvec2> const &Origin);
+	void render_camera_places();
+	void render_go_to_window();
 	std::vector<nmt_place> nmt_track_places(double const Step) const override;
 	void nmt_locate() override;
 	void nmt_fit();
@@ -605,7 +735,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_nmt_progress(bool const Compact);
 	// the formations of the tracks led into the terrain, down or up to it, or taken out of it; one step of the history each
 	void nmt_pull_terrain(std::vector<TTrack *> const &Tracks);
-	void nmt_restore_terrain(std::vector<TTrack *> const &Tracks);
+	void nmt_restore_terrain(std::span<TTrack *const> const Tracks);
 	// the terrain of the selected tracks in the panel of the tracks
 	void render_track_terrain(std::vector<TTrack *> const &Tracks);
 	// all the tracks of the scenery onto the terrain model, or it under them: step 2 of the terrain model (Terrain_panel), and in
@@ -666,11 +796,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_check_buried(std::size_t const From);
 	void render_nmt_buried();
 	// what to do first, in the middle of the view of a scenery with no tracks nor terrain
-	void render_empty_scenery_hint();
+	void render_empty_scenery_hint() const;
 	// the camera outside the download area: no photos there, told at the bottom of the view with the way to the area
 	void render_outside_area_hint();
 	// the 3d camera under the ground, as after the view from above or the terrain model made under it, lifted over it
-	void camera_above_ground();
+	void camera_above_ground() const;
 	bool nmt_busy() const;
 	// the terrain made so far stays, what's waiting is dropped, the grade lines not fitted yet are left
 	void nmt_stop();
@@ -702,6 +832,95 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_merge_laid(std::unordered_set<TTrack const *> &Laid);
 	// the points of the paths of the track about a metre apart, in squares of the plan
 	static void nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> &Points);
+	// terrain and survey helpers (srk, nmt, infra, profile)
+	struct nmt_line_fit; // what nmt_fit_line() works out step by step
+	struct nmt_grade_share; // what nmt_share_grades() does
+	struct area_sketch; // what draw_download_area() draws with
+	struct pending_sketch; // what draw_nmt_pending() draws with
+	struct infra_sketch; // what draw_infra_overlay() draws with
+	struct point_gathering; // what infra_adopt() gathers the point objects with
+	struct point_object;
+	struct infra_recognition; // what infra_recognize() looks for the objects with
+	void nmt_auto_offset(double const lift, std::vector<double> &kept);
+	void nmt_auto_queue();
+	void nmt_auto_begin();
+	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
+	bool nmt_auto_line();
+	static std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> nmt_sample_around(std::unordered_set<TTrack const *> const &laid);
+	std::unordered_set<TTrack const *> nmt_laid_since(std::size_t const From) const;
+	void nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model);
+	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const;
+	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
+	void render_nmt_placed(bool const busy);
+	void render_nmt_load(bool const busy);
+	void render_nmt_sheets();
+	void render_nmt_band(bool const tracks, bool const busy);
+	void render_nmt_formation(bool const tracks, bool const busy);
+	void render_nmt_settings(bool const tracks, bool const busy);
+	void render_nmt_messages(bool const busy);
+	void render_area_drawing();
+	void render_area_square_popup();
+	void render_area_squares();
+	void render_area_progress(editor_orthophoto::statistics const &Stats);
+	double nmt_pending_level(glm::dvec2 const &camera) const;
+	static void render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked);
+	void render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready);
+	void select_unfitted();
+	void render_nmt_unfitted(std::size_t const unfitted, std::size_t const all);
+	bool nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
+	int nmt_make_pending(std::vector<heightmap::chunk_key> &changed);
+	void nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed);
+	char const *nmt_area_reason() const;
+	void nmt_area_held(char const *Reason);
+	void nmt_area_list(heightmap::chunk_key const &centre);
+	void nmt_area_chunk(heightmap::chunk_key const &key, double const now);
+	void nmt_begin_formation(heightmap::modifier &modifier, nmt_place const &place, int const piece) const;
+	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const;
+	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
+	std::vector<std::string> nmt_formations_gone() const;
+	std::vector<TTrack *> nmt_changed_shaped() const;
+	static double nmt_usual_bed();
+	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
+	void nmt_mark_over(std::vector<nmt_place> &result) const;
+	std::vector<std::size_t> infra_along() const;
+	void render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const;
+	struct infra_candidate;
+	bool infra_shown(infra_candidate const &Candidate) const;
+	void infra_choose(std::optional<infra::category> const Group, bool const Chosen);
+	void render_infra_filter();
+	static std::string infra_candidate_text(infra_candidate const &candidate);
+	void render_infra_candidate(int const i);
+	void render_infra_group(infra::category const group, std::vector<int> const &rows);
+	void infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing);
+	void infra_adopt_object(TTrack &Track, point_object const &object);
+	struct profile_sketch; // what draw_profile_overlay() draws with
+	struct profile_plot; // what draw_profile_canvas() draws with
+	struct profile_canvas_editing; // what profile_canvas_edit() edits with
+	void profile_drag_tooltip() const;
+	struct profile_point_fields; // the fields of render_profile_point()
+	void render_profile_joint() const;
+	void render_profile_findings() const;
+	void render_profile_tabs();
+	std::vector<TTrack *> profile_tracks_changed(std::size_t const Edits) const;
+	void profile_tell_applied(std::vector<editor_track::height_gap> const &gaps, std::size_t const changed, std::size_t const added, std::size_t const bridged);
+	void profile_follow_beside(std::vector<editor_track::route_sample> const &before);
+	void render_profile_shaping();
+	void render_conversion_offer();
+	void render_ground_file(std::size_t const index);
+	void render_ground_materials();
+	void profile_ballast_formations(std::vector<std::pair<double, double>> &beds) const;
+	void profile_generate_chunk(heightmap::chunk_key const &key, std::vector<std::pair<double, double>> const &Beds, double const Reach, int &made, int &skipped);
+	void profile_resample_beds();
+	void profile_zone_switches();
+	void profile_zone_timbers();
+	profile::line profile_refit_line(profile::line const &Line) const;
+	void profile_tell_unfitted(stored_profile const &entry, double const before) const;
+	struct profile_joining; // what profile_restore_parts() puts the designs together with
+	void fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const;
+	std::vector<std::string> profile_library_lines(scene::layer_handle const layer) const;
+	static std::optional<stored_profile> profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer);
+	static void profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry);
+	void profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
@@ -722,8 +941,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	terrain_tool m_terrain_tool{terrain_tool::none};
 	bool terrain_brush() const
 	{
-		return m_terrain_tool == terrain_tool::sculpt || m_terrain_tool == terrain_tool::smooth || m_terrain_tool == terrain_tool::level || m_terrain_tool == terrain_tool::paint ||
-		       m_terrain_tool == terrain_tool::restore || m_terrain_tool == terrain_tool::holes || m_terrain_tool == terrain_tool::grass;
+		using enum terrain_tool;
+		return m_terrain_tool == sculpt || m_terrain_tool == smooth || m_terrain_tool == level || m_terrain_tool == paint || m_terrain_tool == restore || m_terrain_tool == holes ||
+		       (m_terrain_tool == grass && false == m_grass_path);
 	}
 	// the point of the ground of the terrain under the cursor, found along the ray through the cursor, so it's found also over
 	// a hole and behind the grass. returns: false if the ray meets no terrain
@@ -744,10 +964,23 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		using enum terrain_tool;
 		return m_terrain_tool == chunks || m_terrain_tool == spacing || m_terrain_tool == water || m_terrain_tool == fill ||
-		       m_terrain_tool == fields;
+		       m_terrain_tool == fields || grass_on_path();
 	}
+	// the 3D grass tool grows the grass under the brush, or (m_grass_path) in a band along a path clicked on the ground
+	bool grass_on_path() const { return m_terrain_tool == terrain_tool::grass && m_grass_path; }
+	// the grass grown (or taken away, Erase) in the band along the path clicked, as one step of the history
+	void grow_grass_along(bool Erase);
+	void render_grass_path_ui();
+	// Alt+LMB with the ground texture or the 3D grass: the material or the kind of grass under the cursor chosen in its palette
+	void pick_terrain_under_cursor();
+	// the kind of grass growing the densest under the cursor
+	bool grass_at_cursor(std::uint16_t &Kind) const;
+	// what's painted at the point of the terrain under the cursor: the materials with their share (%), the slots of the chunk in use
+	bool paint_at_cursor(std::vector<std::pair<std::uint16_t, int>> &Weights, std::size_t &Used) const;
 	// fills the outlined area with the material of the chosen palette entry, turned by m_paint_rotation
 	void fill_terrain_area();
+	// TreeGenX: the trees of the generator planted on the scenery
+#include "application/editormodetreegenx.h"
 
 	// the fields (editormodefields.cpp): surfaces cut out of the terrain within the outline of the Fill tool, each with a material
 	// of its own, kept in a list to be changed later; painted into the paint of the chunks, or as a mesh of its own over a hole
@@ -767,7 +1000,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground under a field made wavy: rolling hills, furrows of a field, bumps, long waves, a hollow or a mound
 	struct terrain_waves
 	{
-		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, count };
+		enum kind { hills, furrows, bumps, waves, hollow, grid, strips, field, count };
 		// the profile of a wave: rounded as a sine, sharp ridges, sharp valleys, terraces, flat tops; how sharp it goes
 		enum profile { smooth, ridges, valleys, terraces, plateaus, profiles };
 		bool on{false};
@@ -781,8 +1014,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float sharpness{0.5f}; // 0..1: 0 the profile still rounded, 1 its corners and edges as sharp as it gets
 		int steps{4}; // of the terraces, from the bottom of a wave to its top
 		float roughness{0.0f}; // 0..1, small bumps over the whole surface, as clods of a field
+		// the cultivated field: the rows (height and length above) along the angle, or along the longest side of the outline
+		bool auto_direction{true};
+		float drift{0.8f}; // metres the rows wander sideways over a hundred, as a tractor drives them
+		float lands{30.0f}; // metres, of the lands ploughed with a crown in the middle and a dead furrow between them; 0: none
+		float land_height{0.12f}; // metres, of the crown of a land over its dead furrows
+		float headland{18.0f}; // metres, of the headland along the edge, where the tractor turns and the rows go round; 0: none
+		float tramlines{24.0f}; // metres between the tramlines, the two ruts of the sprayer; 0: none
+		float ruts{0.07f}; // metres, how deep the ruts of the tramlines go
 	};
 	terrain_waves m_waves;
+	// the crop sown in the field cut out: 0 none (the material of the palette, the grass chosen), else a preset of
+	// editormodefields.cpp which gives the material, the 3D grass and the layout of the field
+	int m_crop{0};
+	float m_crop_sown{0.f}; // stalks per square metre of the crop sown in the field cut out, "dens=" of its field
+	void render_crop_options();
+	// the preset Crop put in the settings of the Fields: the waves of the ground, the edge
+	void choose_crop(int Crop);
+	// the kinds of the grass palette named as the crops take the plants of the presets as they are now
+	void update_crop_kinds();
+	void render_field_layout();
+	// the crop chosen put on the field cut out: its texture (where the game has it), its 3D grass, its tramlines and the stalks sown
+	void sow_crop(heightmap::surface_patch &Patch);
+	// From data: the outline of the field taken from the cadastral parcels of ULDK (GUGiK), a click on the ground or the number
+	bool m_parcel_click{false};
+	std::array<char, 64> m_parcel_number{};
+	std::vector<std::vector<glm::dvec2>> m_parcels; // taken so far, joined into the outline
+	std::vector<std::string> m_parcel_ids;
+	std::string m_parcel_status;
+	void render_parcel_options();
+	parcel::request m_parcel_request; // the parcel being fetched, in a thread of its own
+	bool m_parcel_add{false}; // what's being fetched is joined to those taken
+	// the parcel under World (or of Number when it isn't empty) asked for; Add: joined to those taken, or taken away when it's one
+	// of them. The answer is taken by parcel_answer() once it has come
+	void parcel_fetch(glm::dvec3 const &World, std::string const &Number, bool Add);
+	void parcel_answer();
+	// the grass of the field Patch grown in it: as dense as its field sows it, or fully
+	void grow_patch_grass(heightmap::surface_patch const &Patch);
+	// the tramlines of a field painted (heightmap::surface_patch::field): the soil in the ruts, the grass thinned
+	void paint_tramlines(heightmap::surface_patch const &Patch);
 	heightmap::modifier::natural_shape m_natural{0.8, 15.0, 0.15, 0.3, 0.08};
 	int m_patch_selected{-1}; // field chosen in the list
 	heightmap::surface_patch m_patch_edit; // its copy the widgets edit, kept while one of them is held
@@ -794,7 +1064,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground within Outline made wavy as m_waves says; returns true if it changed
 	bool apply_waves(std::vector<glm::dvec2> const &Outline);
 	// a combo of what's done with the grass; true if changed
-	bool grass_choice(char const *Label, int &Choice);
+	bool grass_choice(char const *Label, int &Choice) const;
 	// a field painted into the chunks, with its grass
 	bool paint_patch(heightmap::surface_patch const &Patch);
 	// the list of the fields set to All, the ones of Changed painted again with the ones over them they touch, the ground under the
@@ -802,6 +1072,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void repaint_patches(std::vector<heightmap::surface_patch> All, std::vector<std::size_t> const &Changed, std::vector<heightmap::surface_patch> const &Cleared = {});
 	void render_patches_list();
 	void naturalise_slopes(bool Natural);
+	// the track bed, the embankments and the cuttings cut out along the formation modifiers as painted surfaces of their own
+	// (editormodetrackbed_cut.cpp)
+	struct TrackBedSettings
+	{
+		float length{100.0f}; // the longest piece along the axis
+		float step{5.0f}; // between the points of the outlines along the axis
+		float reach{60.0f}; // the farthest a slope goes from the edge of the track bed
+		float tolerance{0.15f}; // how far off the slope of the modifier the ground may be, still the slope
+		float leastSlope{0.5f}; // a narrower slope isn't made a piece of its own
+		float radius{1000.0f}; // around the camera
+		bool everywhere{false}; // all the modifiers of the terrain
+		float bedFeather{0.5f}; // the transition of the track bed into the slopes
+		float slopeFeather{1.5f}; // the transition of the slopes into the ground
+		int bedGrass{-1}; // the grass on the track bed taken away
+		int slopeGrass{-2}; // and on the slopes left
+		float noise{0.3f}; // metres the edges wander by
+		float noiseScale{4.0f}; // about how long their waves are
+	};
+	TrackBedSettings m_track_bed;
+	void render_track_bed_options();
+	std::vector<std::size_t> track_bed_modifiers() const;
+	void cut_track_bed();
+	// the pieces cut put in as painted surfaces after the ones that stay; how many of the track bed and of the slopes
+	std::pair<std::size_t, std::size_t> track_bed_patches(std::vector<track_bed::Piece> &pieces, std::vector<heightmap::surface_patch> &patches, std::vector<std::size_t> &made) const;
 	// the brush, the hovered chunk and the outlines of water drawn over the viewport
 	void draw_terrain_overlay();
 	// forgets what's known about the ground, after the terrain changed
@@ -819,7 +1113,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			bool good{false};
 			bool chosen{true};
 			std::string message;
-			std::size_t first{0}, count{0}; // its triangles
+			std::size_t first{0}; // of its triangles
+			std::size_t count{0};
 		};
 		bool open{false};
 		std::vector<source> files;
@@ -828,7 +1123,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::string> names; // of the materials
 		std::set<std::size_t> chosen; // materials to convert
 		std::string status;
-	} m_ground_conversion;
+	};
+	ground_conversion m_ground_conversion;
 	// reads the triangles of the terrain files of the scenery for the conversion
 	void load_ground_files();
 	// the folder of the textures as a browser, in the window of the node bank while the terrain is edited: the textures and the
@@ -845,7 +1141,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::string> folders; // under the current one
 		std::vector<item> items;
 		bool listed{false};
-		char filter[64]{};
+		std::array<char, 64> filter{};
 		float size{96.f}; // of the images, pixels
 		std::string selected;
 		struct thumbnail
@@ -854,11 +1150,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			int material{0}; // the material the texture is the first of, 0: a texture alone
 			double shown{0.0}; // when it was last asked for, ImGui time
 		};
-		std::map<std::string, thumbnail> thumbnails; // texture shown for the item of the name
+		std::map<std::string, thumbnail, std::less<>> thumbnails; // texture shown for the item of the name
 		bool refresh{false}; // all the images to be let go of and read again
 		int loads{0}; // textures read in the frame, a few at most so the browser doesn't stall the editor
 		int loadsframe{-1};
-	} m_textures;
+	};
+	texture_browser m_textures;
 	void render_texture_browser();
 	// texture of the image of the item of the browser, 0 while there's none
 	std::uint64_t texture_thumbnail(texture_browser::item const &Item);
@@ -872,13 +1169,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// replaces the chosen triangles of the chosen terrain files with chunks of heightmap terrain of their shape, painted with
 	// their materials; the files lose them on save. returns: summary for the user
 	std::string convert_ground();
-	void render_ground_conversion();
+	// the conversion of the terrain files (.txtf/.btf) to heightmap terrain: its button, the choice of files and materials
+	void render_terrain_conversion();
 	// handles a click of the chunk, spacing and water tools (Shift: the other way round)
 	void handle_terrain_click(bool const Shift);
 	// writes the changes to the files of scenery opened for editing (Ctrl+S)
 	bool save();
 	// places include of specified scenery template at the cursor, in the active layer
-	void place_include(std::string const &File, int RotationMode, float FixedRotation);
+	void place_include(std::string const &File, functions_panel::rotation_mode RotationMode, float FixedRotation);
 	// undo and redo of placing or removing an include: brings removed include back, or removes it
 	void toggle_include(scene::instance_handle Instance);
 	// makes specified include the selected one, 0 clears the selection
@@ -895,6 +1193,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos);
 	// exports the scenery in legacy (text) format, with layers hidden in the editor left out of the picture
 	void export_scenery();
+	// "Export to .scn": the scenario with the files of its maps the packages of the world source hold, and the files stored beside them,
+	// written as text into the folder export of the game (world_source_editor::MapStore::Export()); false if it failed or there's none
+	bool exportScn();
+	// leaves the editor into the cab of the vehicle nearest to the camera (Shift+F11), as F5 does in the free camera; false: none near
+	bool drive_nearest_vehicle();
 	// works the brush of the terrain under the cursor while the left mouse button is held
 	void handle_terrain_brush(double Deltatime);
 	// the chunk of the terrain (if any) covering the given world point
@@ -904,11 +1207,55 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// samples the selected model instance's geometry into the chunks of the terrain it covers, then removes it
 	void capture_terrain();
 	bool m_terrain_open{false};       // the terrain is the field of work, chosen in the toolbar
+	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
+	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
+	void place_model_file(std::string const &File, std::string const &Parameters = {});
+	// eu07 -model: the model of the file alone at the origin, the field of work of the models open on it
+	void open_model_view();
+	// the camera framing the model once its box is known, then turning slowly around it until the mouse is used; the skins
+	// found in the sceneries taken in
+	void update_model_view(double Delta);
+	// the model shown and its skin, at the top of the inspector; false when the model couldn't be read, so that the inspector shows
+	// nothing more of it
+	bool render_model_view();
+	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
+	bool modelsClick(scene::basic_node *Node);
+	// the states of the lamps of the model, picked in the window of the models, made those it starts with in the scenery; Before are
+	// those it had. false when the node can't be changed
+	bool setDefaultLamps(TAnimModel &Model, std::vector<float> const &Before);
+	// the lamps of the model of the snapshot (Action::Lamps) set as it has them, and the snapshot given those they had
+	void swapLamps(EditorSnapshot &Snapshot);
+	// the name, the place, the angles and the scale of the model of the snapshot (Action::Properties) set as it has them, and the
+	// snapshot given those the model had. the rest of its group stays, as it does when they are changed in the inspector
+	void swapProperties(EditorSnapshot &Snapshot);
+	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
+	bool takeCab(TDynamicObject const &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
+	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
+	void aim_cab_camera();
+	// the cab model of the vehicle drawn in place of its low poly inside (none: the one drawn before as it was)
+	void display_cab(TDynamicObject *Vehicle);
+	// the vehicle driven before the first "Get in the cab" of the editor (its name; empty when none was), driven again as the editor
+	// is left: the cab entered is the editor's, not the player's
+	std::optional<std::string> m_driven_before_cab;
+	bool m_cabview{false};            // the cab of the vehicle driven is drawn, as from the seat of the driver
+	std::optional<std::pair<std::string, bool>> m_cabdisplayed; // the vehicle whose cab model is drawn for the editor, and whether it was before
+	// the vehicles nobody drove whose front cab the editor took to get in, given back as the editor is left
+	std::set<std::string, std::less<>> m_cabstaken;
+	// the vehicles whose cab was changed in the editor, with the index of the cab they were in before (take_cab())
+	std::map<std::string, int, std::less<>> cabsBefore;
+	// the keys of the game, read from its file when the view of the cab first needs them: those of the lights of the cab switch them
+	// there (cabLightKey())
+	std::optional<driverkeyboard_input> cabKeys;
+	bool cabLightKey(int Key, int Action, int Mods);
 	float m_terrain_spacing{2.0f};    // point spacing of the chunks made and of the spacing tool
 	float m_terrain_baseheight{0.0f}; // height of chunks made where there's no ground
 	int m_terrain_add_count{4};       // chunks along a side added around the camera
 	float m_terrain_brush_radius{12.0f};
 	float m_terrain_brush_strength{4.0f}; // metres per second while held; for the paint, how fast it covers
+	// each tool has its brush of its own: the radius and the strength above are those of the tool they were last synced for
+	terrain_tool m_terrain_brush_of{terrain_tool::none};
+	// takes the brush of the tool chosen now, keeping the one of the tool left; Store: the settings are written to the disk
+	void terrain_brush_sync(bool const Store = false);
 	// the level brush
 	float m_terrain_target{0.0f}; // height the ground is led to
 	int m_terrain_level_mode{0}; // 0: up and down, 1: only raises, 2: only lowers
@@ -916,11 +1263,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_terrain_stroke{false}; // a stroke of the brush is under way
 	bool m_terrain_picking{false}; // the next click picks the target height
 	int m_terrain_layer{0};               // entry of the palette painted
+	bool m_grass_path{false};             // the 3D grass along a path clicked, not under the brush
+	std::vector<glm::dvec3> m_grass_path_points;
+	scatter::band_settings m_grass_band{1.0, 1.0, 1.0}; // the band of the 3D grass along the path
 	int m_grass_kind{0};                  // entry of the grass palette grown
 	heightmap::grass_def m_grass_edit;    // the chosen kind of grass while it's edited
 	int m_grass_edit_of{-1};              // the kind in m_grass_edit, -1: none
 	bool m_grass_edit_active{false};      // a field of the chosen kind is being dragged
-	char m_terrain_material[128]{"grass"}; // material added to the palette
+	std::array<char, 128> m_terrain_material{"grass"}; // material added to the palette
 	float m_terrain_material_size{0.0f};   // metres its textures repeat at, 0: given by the material
 	float m_terrain_layer_size{0.0f};      // repeat of the chosen palette entry, while it's dragged
 	bool m_terrain_layer_size_dragged{false};
@@ -929,9 +1279,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<glm::dvec3> m_water_points; // outline of a body of water being drawn
 	float m_water_level{0.0f};
 	bool m_water_level_edited{false}; // the level was given by hand, the points clicked don't change it
-	char m_water_material[128]{""};
+	std::array<char, 128> m_water_material{""};
 	int m_water_selected{-1};
-	char m_water_selected_material[128]{""}; // material of the chosen water, while it's edited
+	std::array<char, 128> m_water_selected_material{""}; // material of the chosen water, while it's edited
 	int m_water_material_of{-1}; // the water whose material is in the field above
 	float m_water_selected_size{0.0f}; // metres its texture repeats at, 0: given by the material
 	std::set<heightmap::chunk_key> m_terrain_selection; // chunks chosen with the spacing tool
@@ -967,12 +1317,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool resort{true};
 		int sortcolumn{0};
 		bool descending{false};
-		char filter[64]{};
+		std::array<char, 64> filter{};
 		std::optional<heightmap::chunk_key> chosen; // outlined in the view
-	} m_chunklist;
+	};
+	terrain_chunk_list m_chunklist;
 
 	// the heightmap terrain, shared with the scenery loader so it shows in every mode
 	terrain_streamer &m_streamer{EditorTerrain};
+	// with world.source: the source and the caches of the scenery made anew after a save (E2, docs/world-format-eu07.md, section 10)
+	EditorSourceCompile sourceCompile;
 
 	// geoportal orthophoto layer drawn under the other viewport overlays
 	void render_orthophoto_ui();
@@ -983,6 +1336,26 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool restart_editor(std::string const &Scenery);
 	bool m_openscenery_asked{false};
 	bool m_opened_at_track{false};
+	// eu07 -model: the model shown, the skins to put on it, the scan of the sceneries for more, how the camera goes round it
+	struct model_view_state
+	{
+		TAnimModel *model{nullptr};
+		std::optional<eu07m_model_panel::facts> facts; // of the model as it was loaded
+		std::vector<std::string> skins; // from textures, or from the folder of the textures of the model
+		std::size_t skin{0};
+		bool neutral{false}; // the grey put on for want of a skin
+		std::future<std::vector<std::string>> scan;
+		std::array<char, 256> own{};
+		bool framed{false};
+		bool orbit{true};
+		glm::dvec3 centre{0.0};
+		double distance{10.0};
+		double turn{0.0};
+		double shown{0.0}; // seconds since it was framed
+		std::vector<std::string> problems; // the errors its loading logged
+		bool failed{false}; // it couldn't be read at all
+	};
+	model_view_state m_model_view;
 	// the tracks whose names have letters outside of ASCII, listed once the scenery is opened for editing and in a window of their
 	// own: nothing is renamed, the names the scenery has go on working as they did; the editor gives no new name outside of ASCII
 	struct track_name_entry
@@ -1003,13 +1376,143 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool nose_controls(std::vector<std::string> &Rootstatements);
 	void starter_trainset(std::vector<std::string> &Trailing);
 	std::optional<std::pair<glm::dvec3, glm::vec3>> m_saved_camera;
-	char m_openscenery_search[64]{};
+	std::array<char, 64> m_openscenery_search{};
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
-	// the settings of the orthophoto, among the base layers in the layers window: asked to be opened there, the frame they were last
-	// drawn open in
+	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
+	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
+	// changed, suggested from the files, confirmed before anything is written. both kept beside the scenery by the editor
+	// (editor/sceneryJournal.hpp); a plain save makes no version. editormodeopenscenery.cpp
+	struct open_scenery_line
+	{
+		int number{0};
+		std::string time;
+		std::string text;
+		std::string files;
+	};
+	struct open_scenery_state
+	{
+		std::string read; // the choice the description and the changelog were read for
+		std::string notes;
+		std::vector<open_scenery_line> journal;
+		int restore{0}; // the version to go back to, asked about
+		bool restore_asked{false}; // the question is to be opened
+		bool unsaved_asked{false}; // opening with what isn't saved, asked about
+		std::vector<std::string> doomed; // what goes to the recycle bin with the scenery, asked about
+		std::string error;
+	};
+	open_scenery_state m_openscenery;
+	void open_scenery_scan();
+	void open_scenery_read(std::string const &Name);
+	void open_scenery_chosen();
+	void render_open_scenery_list(std::string_view const Search, float Height);
+	void render_open_scenery_details(float Height);
+	void render_open_scenery_buttons();
+	void render_open_scenery_unsaved();
+	void render_open_scenery_restore();
+	void render_open_scenery_delete();
+	bool open_scenery_is_current(std::string const &Name) const;
+	struct save_version_state
+	{
+		bool asked{false};
+		bool confirming{false}; // the second step: what is written, the last word before it is
+		std::string since; // the version the changes are counted from, or that this is the first one
+		std::string suggestion;
+		std::string text;
+		std::string notes;
+		std::optional<std::string> notes_read; // the description as the file had it, nothing if it couldn't be read
+		bool notes_open{false};
+		int number{0}; // of the version to be made
+		std::vector<std::string> files; // waiting for the version, saved already
+		std::string error;
+	};
+	save_version_state m_saveversion;
+	void render_save_version_popup();
+	void render_save_version_edit();
+	void render_save_version_confirm();
+	void save_version_prepare();
+	bool save_version();
+	// the description alone, when no file changed since the last version
+	bool save_notes();
+	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
+	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
+	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange() // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::uint64_t m_edits{0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	std::optional<std::uint64_t> m_saved_edits;
+	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
+	std::pair<std::uint64_t, std::size_t> history_state() const;
+	void watch_history() const;
+	void mark_saved();
+	bool unsaved() const;
+	// for the self-test: which of the windows of the scenery are open, and the text of Save version
+	std::string scenery_windows_text() const;
+	// the editor closing with what isn't saved: asked about, then confirmed (also by Open, New scenery and going back to a version,
+	// which ask themselves)
+	bool m_leave_asked{false};
+	bool m_leave_confirmed{false};
+	bool hold_quit() override;
+	void render_leave_popup();
+	// a plain save wrote these files: they wait for the next version
+	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous) const;
+	// the files the save writes by itself beside the layers, relative to the scenery folder: the catenary files kept apart from
+	// the scenery files, and the controls of the turntables and of the noses, named after the scenario file
+	std::vector<std::string> filesBesideLayers() const;
+	// what the version control of the scenery keeps of it: the files of its layers, those beside them which are there, and the
+	// folder of its heightmap terrain
+	scenery_files::Tracked trackedFiles() const;
+	// File / Repository: the files of the scenery committed to the repository the game folder is in, git or svn (scenery_vcs).
+	// git and svn run in the background, the window takes what they give back in the frame they are done
+	struct RepositoryChange
+	{
+		scenery_vcs::Change change;
+		bool chosen{true}; // goes into the commit
+	};
+	enum class RepositoryStep
+	{
+		read,
+		commit,
+		pull,
+		push
+	};
+	struct RepositoryWindow
+	{
+		bool asked{false};
+		bool read{false}; // a reply came since the window opened
+		std::optional<scenery_vcs::Repository> repository;
+		std::vector<RepositoryChange> changes;
+		std::string message;
+		std::string error;
+		std::string progress; // what runs in the background
+		std::string status; // how the last step went
+		std::future<scenery_vcs::Status> pending;
+		RepositoryStep step{RepositoryStep::read}; // of what is pending, or was the last
+		std::optional<int> unpushed;
+		// the files of the scenery a pull changed: until it is opened again the editor holds them as they were, and its save would
+		// undo what came in, so it isn't saved
+		std::vector<std::string> updated;
+		bool reloadNeeded{false};
+	};
+	RepositoryWindow repositoryWindow;
+	void renderRepositoryPopup();
+	void renderRepositoryContent();
+	void renderRepositoryChanges();
+	void repositoryTakeReply();
+	// the changes of the scenery read anew, or the chosen ones committed with the message first
+	void repositoryRead(std::vector<scenery_vcs::Change> Commit = {});
+	void repositoryCommit();
+	void repositoryPull();
+	void repositoryPush();
+	// the paths of the scenery, its files and the folders it has whole, as the repository is asked about them
+	std::vector<std::string> repositoryPaths() const;
+	void renderRepositoryButtons();
+	void renderRepositoryReload();
+	// git: the repository is the game folder, not one above it which holds more (pull and push work on all of it)
+	bool repositoryOwn() const;
+	std::string repositorySuggestion() const;
+	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
+	void render_orthophoto_window();
 	// the user turned the orthophoto on or off, or the scenery keeps it so: the terrain model made, or the area drawn, leaves it as it
 	// is then, it turns it on only where nobody chose
 	bool m_orthophoto_chosen{false};
@@ -1033,6 +1536,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_viewport_overlays();
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
+	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
+	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1047,7 +1553,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec2 m_georeference_origin{0.0}; // northing, easting
 	std::string m_georeference_line;
 	void read_georeference();
-	void read_georeference(std::vector<std::filesystem::path> &Files, std::size_t Index);
+	void read_georeference(std::vector<std::string> &Files, std::size_t Index);
 	void draw_orthophoto();
 	void draw_ortho_compass() const;
 	// picks up the stored settings and the origin of the current scenery, and the offset of the terrain model the scenery has
@@ -1067,10 +1573,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		// the reading is given up: the editor goes. before the reading, so it outlives the future waiting for the reading to end
 		std::atomic<bool> closing{false};
 		std::future<editor_orthophoto::service_info> reading;
+		std::jthread worker; // reads them; declared after the future, so it is joined first
 		std::optional<editor_orthophoto::service_info> info;
 		std::string service; // the address the capabilities were read of
 		std::vector<char> ticked;
-	} m_wms_adding;
+	};
+	wms_adding m_wms_adding;
 	// the orthophoto and the WMS layers of the user's at the bottom of the layers window, with their settings
 	void render_base_layers();
 	void render_wms_adding();
@@ -1080,6 +1588,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void ground_sources(editor_orthophoto &Layer);
 	std::size_t m_ortho_resident{0}; // chunks of the terrain in memory, as the imagery last heard of them
 	std::size_t m_ortho_waiting{0}; // squares of the terrain model asked for and not in yet, the same
+	// the map layers of the foreign sources (editor/foreign_sources.txt) drawn under the tracks of the minimap, when it's asked for
+	editor_minimap m_map_underlay;
+	// the map above under the minimap of the tracks, at the place of the scenery the orthophoto has
+	class map_underlay final : public minimap_underlay
+	{
+	  public:
+		explicit map_underlay(editor_mode &Mode) : m_mode{Mode} {}
+		bool controls() override;
+		void draw(ImDrawList &Drawlist, std::function<ImVec2(glm::dvec2 const &)> const &Screen, glm::dvec2 const &Low, glm::dvec2 const &High, double const Scale) override;
+		std::string status() override;
+		void release() override;
+
+	  private:
+		editor_mode &m_mode;
+	};
+	map_underlay m_map_underlay_link{*this};
 	std::string m_orthophoto_scenery;            // scenery whose origin is loaded
 	std::string m_orthophoto_mark;
 	std::vector<std::string> m_orthophoto_area_mark; // the lines of the download area as the scenery keeps them
@@ -1089,7 +1613,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool active{false};
 		std::vector<glm::dvec2> points;
 		int dragged{-1};
-	} m_area_drawing;
+	};
+	area_drawing m_area_drawing;
 	std::vector<glm::dvec2> m_nmt_prefetched; // the download area the terrain model was given
 	bool m_area_paused{false}; // the download of the area held by the button; out of the editor it's held anyway
 	// the terrain made around the camera within the area: the chunks there, nearest first, the next one looked at, when the next one
@@ -1110,7 +1635,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double took_most{0.0};
 		std::set<heightmap::chunk_key> empty;
 		std::optional<bool> run_only; // the selftest turned it on or off for its run, the setting left as it is
-	} m_area_terrain;
+	};
+	area_terrain m_area_terrain;
 	int m_area_square{0};      // km, the side of the square around the camera waiting for its yes in place of the area there is
 	bool m_outside_area_closed{false}; // the note of the camera outside the area closed; open again once it's back inside
 	int m_empty_hint_frame{-10};       // the frame the panel of the empty scenery was last drawn in
@@ -1118,7 +1644,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// hierarchy management
 	void add_to_hierarchy(scene::basic_node *node);
-	void remove_from_hierarchy(scene::basic_node *node);
+	void remove_from_hierarchy(scene::basic_node const *node);
 	void erase_model(TAnimModel *model);
 	scene::basic_node* find_in_hierarchy(const std::string &uuid_str);
 	scene::basic_node* find_node_by_any(scene::basic_node *node_ptr, const std::string &uuid_str, const std::string &name);
@@ -1126,6 +1652,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// clear history/redo pointers that reference the given node (prevent dangling pointers)
 	void nullify_history_pointers(scene::basic_node *node);
 	void render_change_history();
+	// the short name of a kind of step in the list of the history
+	static char const *history_tag(EditorSnapshot::Action Action);
 	void render_settings();
 
 	// area fill: scatters models from a package over a polygon outlined in the viewport. a filled area goes on the list of the
@@ -1141,7 +1669,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void edit_fill_area(std::string const &Id);
 	void remove_fill_area(std::string const &Id);
 	void show_fill_area(std::string const &Id);
+	// the button of the tool: the last step of the area fills still in the history taken back, with the steps done since
 	void undo_last_area_fill();
+	// the last step of the area fills in the history, none if it holds no such step
+	std::optional<std::size_t> last_fill_step() const;
+	// a fill made, changed or removed becomes a step of the history: Ctrl+Z takes it back, Ctrl+Y makes it again
+	void push_fill_step(std::string const &Id, std::optional<fill_store::area> Before, std::optional<fill_store::area> After, std::vector<EditorSnapshot::fill_model> Models);
+	// the models of the area as they stand now
+	std::vector<EditorSnapshot::fill_model> fill_models_now(std::string const &Id) const;
+	// the models of the area, filled again from its seed, brought to how they stood: the ones not listed are removed, the others
+	// put where they were. returns how many are left
+	std::size_t keep_fill_models(std::string const &Id, std::vector<EditorSnapshot::fill_model> const &Models);
+	// the name of an area changed in the list: the steps of the history which bring the area back bring it with this name
+	void relabel_fill_steps(std::string const &Id, std::string const &Label);
+	// the area of the step as it was before it (Back) or as the step left it, with its models
+	void restore_fill(EditorSnapshot const &Snapshot, bool Back);
 	// the settings of the tool as an area, without its outline, id and label
 	fill_store::area fill_settings() const;
 	// the models the area is filled with, from its seed: the same each time for the same area. returns how many were placed
@@ -1155,20 +1697,6 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_fill_editing_panel_mode{-1};
 	float m_fill_editing_panel_value{0.0f};
 	std::string m_fill_hover; // the area under the cursor in the list, drawn brighter
-	// what "Undo last fill" takes back: the area filled, changed or removed last, and how it was before
-	struct fill_undo
-	{
-		enum class kind
-		{
-			added,
-			changed,
-			removed
-		};
-		kind what{kind::added};
-		std::string id;
-		fill_store::area before;
-	};
-	std::optional<fill_undo> m_fill_undo;
 	std::vector<std::string> m_fill_custom; // user-assembled package of node templates
 	int m_fill_custom_idx{-1};
 	model_set_ref m_fill_source; // manual = m_fill_custom, otherwise a user set or node bank group
@@ -1247,7 +1775,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		tracks,
 		roads,
 		terrain,
-		catenary // the catenary tool of the tracks, as a field of work of its own
+		catenary, // the catenary tool of the tracks, as a field of work of its own
+		models,   // the EU07M models of the scenery and of the vehicles
+		power     // the power lines (energetyka), by their voltage: nN, SN, WN
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -1293,7 +1823,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	double terrain_model_offset() const override;
 	bool terrain_model_fitted() const override;
 	// false, with the reason, when one of the paths can't be changed, its file not taking the changes back
-	static bool tracks_editable(std::vector<TTrack *> const &Tracks, std::string &Reason);
+	static bool tracks_editable(std::span<TTrack *const> const Tracks, std::string &Reason);
 	void trim_history();
 	void restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo);
 	// changes of the kept alignments and switches go into the last step of the history, made just before them
@@ -1306,7 +1836,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::pair<glm::dvec3, glm::dvec3>> before; // ends of the first path of each moving track
 		std::map<int, std::vector<TTrack *>> on; // the kept alignments and the moving paths on them
 		std::set<int> whole; // the kept alignments all of whose paths move
-	} m_record_watch;
+	};
+	record_watch m_record_watch;
 	void records_watch_begin();
 	void records_watch_end();
 	editor_track::point_ref m_track_point;
@@ -1366,18 +1897,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_settle();
 	void track_gizmo_stretch(TTrack &Track, double const Length);
 	void track_gizmo_control(TTrack &Track, glm::dvec3 Control);
-	void track_gizmo_point(TTrack &Track, glm::dvec3 const &Position);
-	void track_gizmo_switches(TTrack &Track);
+	void track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) const;
+	void track_gizmo_switches(TTrack const &Track);
 	void track_gizmo_conform(TTrack &Track) const;
 	bool track_gizmo_clustered(TTrack const *Track) const;
 	void track_gizmo_spill(TTrack &Track, std::size_t const Pieces);
-	void track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade);
-	void track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll);
-	void track_gizmo_take_joints(TTrack &Track);
-	void track_gizmo_take_points(TTrack &Track);
+	void track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const;
+	void track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll) const;
+	void track_gizmo_take_joints(TTrack const &Track);
+	void track_gizmo_take_points(TTrack const &Track);
 	void track_gizmo_take_partners(TTrack &Track);
-	void track_gizmo_take_switch_joints(TTrack &Track, bool const Controlmode);
-	track_gizmo_drag::switch_joint track_gizmo_link(TTrack &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
+	void track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode);
+	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
 	void track_gizmo_take_switches(TTrack &Track);
 	// the other switch of a double switch and the track between them go with the moved or turned switch as a whole
 	void track_gizmo_take_double(TTrack &Track);
@@ -1421,7 +1952,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		struct crossover_out
 		{
 			int shape{-1};
-			glm::dvec3 press{0.0}, release{0.0};
+			glm::dvec3 press{0.0};
+			glm::dvec3 release{0.0};
 			std::string name;
 			std::vector<std::string> names; // of the switches at the press and at the release
 		};
@@ -1442,7 +1974,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			ImVec2 press{0.0f, 0.0f};
 			float metres{1.0f}; // pixels of a metre and of a unit of the curvature, kept as the drag goes
 			float curvature{1.0f};
-		} band;
+		};
+		curvature_band band;
 		// the part of a curve whose field the mouse is over in the panel, or which is being edited there, shown in the view
 		struct curve_focus
 		{
@@ -1451,17 +1984,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 				whole,
 				entry,
 				exit,
-				arc, // of the radius `arc`, the first one 0
+				bend, // the arc of the radius `arc`, the first one 0
 				between // the transition leading into the arc of the radius `arc`
 			};
 			int vertex{-1};
 			part what{part::whole};
 			int arc{0};
 			bool held{false}; // by a field being edited, the mouse over the others doesn't move it
-		} focus;
+		};
+		curve_focus focus;
 		// the points clicked when the fragment was laid, kept with its design: the curves keep to them as their transitions and cants
 		// change, while hold is on
 		std::vector<glm::dvec3> clicks;
+		// with no points clicked kept, points along the paths of the fragment as they were when it was selected: the curves keep to the
+		// old track the same way, so new transitions and cants bring a curve the least away from where it was
+		std::vector<glm::dvec3> old_line;
 		bool hold{true};
 		struct click_state
 		{
@@ -1481,7 +2018,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			alignment::design before; // taken back by Esc
 			double rms{0.0};
 			double worst{0.0};
-		} trace;
+		};
+		trace_state trace;
 	};
 	void render_route_ui();
 	bool render_route_band();
@@ -1492,6 +2030,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_route_trace();
 	// the camera over the stretch of the line between the chainages, a curve seen whole
 	void route_show_curve(double const From, double const To);
+	// the points the curves keep to: the ones clicked when the line was laid, else the old track
+	std::vector<glm::dvec3> const &route_kept_points() const;
 	// the departures of the points clicked from the line and the curves they belong to, measured again when the line changed
 	void route_measure_clicks();
 	// the points clicked along the curve of the vertex, in the plan, the bends of straights left out
@@ -1516,8 +2056,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool route_load(TTrack &Track);
 	void route_read_stored(TTrack &Track);
 	void route_take_stored(int const Index);
-	void record_switch(TTrack &Track, editor_track::switch_template const &Shape);
-	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape);
+	void record_switch(TTrack const &Track, editor_track::switch_template const &Shape) const;
+	void record_double(TTrack const &First, TTrack const &Second, editor_track::switch_template const &Shape) const;
 	// the two switches of a double switch and the plain track between them, found from any of the three
 	struct double_switch
 	{
@@ -1541,7 +2081,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static std::array<segment_data, 2> slip_throughs(slip_set const &Slip);
 	// the slip taken out with its record, nothing of it put in the history yet; with Throughs its two tracks laid crossing in its
 	// place, given back
-	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs);
+	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs) const;
 	// the record of the crossing of two plain tracks the track is one of
 	std::optional<switch_store::record> crossing_record(TTrack const &Track) const;
 	// the paths of the set in the order editor_track::place_switch gives them
@@ -1550,11 +2090,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const &Style, std::string const &Name);
 	// with no Style, as the lay tool lays its tracks
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const *Style, std::string const &Name);
-	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0);
+	void record_slip(std::span<TTrack *const> const Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle = 0.0) const;
 	void render_switch_record(TTrack const &Track) const;
 	void route_store();
 	bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) override;
-	bool digitize_chain(editor_track::chain const &Chain, std::string *Reason = nullptr, TTrack **Culprit = nullptr);
+	bool digitize_chain(editor_track::chain const &Chain, std::string *Reason = nullptr, TTrack **Culprit = nullptr) const;
 	int digitize_parts(editor_track::chain const &Chain, std::string *Reason, int &Skipped);
 	// the lines kept, the paths left out
 	void digitize_all(int *Kept = nullptr, int *Failed = nullptr);
@@ -1577,14 +2117,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		int crossovers_odd{0};
 		int found{0};
 		int bound{0};
-		std::map<std::string, int> types; // of the catalogue
-		std::map<std::string, int> shapes; // measured
+		std::map<std::string, int, std::less<>> types; // of the catalogue
+		std::map<std::string, int, std::less<>> shapes; // measured
 		std::vector<std::string> notes;
 	};
 	// the switches without a type kept get the one of the catalogue they are of, or the size measured from their shape
-	void digitize_switches(digitize_report &Report, bool const Write);
+	void digitize_switches(digitize_report &Report, bool const Write) const;
 	// two switches facing each other from two tracks, their diverging tracks joined by a plain one, are kept as a crossover
-	void digitize_crossovers(digitize_report &Report, bool const Write);
+	void digitize_crossovers(digitize_report &Report, bool const Write) const;
 	// the lines, the switches, the crossovers and the objects along the tracks at one go; without Write only counts them
 	std::string digitize_scenery(bool const Write);
 	void render_route_stored();
@@ -1603,6 +2143,44 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 route_vertex_position(int const Vertex) const;
 	bool route_active() const;
 	route_design m_route;
+	// route and geometry helpers (route, joints, gradeline, connection, speed, parallel)
+	struct route_band_view;
+	struct route_again; // a crossover of the line, to be laid again on it
+	struct route_relay;
+	bool route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end);
+	std::vector<route_again> route_crossovers(std::span<TTrack *const> const switches);
+	void route_take_out_crossovers(std::span<TTrack *const> const switches);
+	void route_refresh_chain();
+	std::pair<std::string, std::string> route_put_crossovers_back(std::vector<route_again> const &crossovers);
+	bool route_lay_crossovers(editor_track::chain const &chain);
+	void route_cut_failed(editor_track::chain const &before, editor_track::chain const &chain, route_relay const &step, bool const found, double const startoff, double const endoff, std::string const &error);
+	bool route_cut_straights(editor_track::chain &chain, route_relay &step);
+	bool route_relay_paths(editor_track::chain const &chain, route_relay &step, std::vector<TTrack *> &relaid);
+	void route_take_ends(route_relay const &step);
+	void route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared);
+	void route_retry_crossovers();
+	struct route_pen;
+	struct route_vertex_fields;
+	bool digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const;
+	bool digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const;
+	bool route_goes_on(bool const Atend) const;
+	void route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const;
+	void route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure);
+	struct grade_line_carrier;
+	int grade_line_of(TTrack const &Of) const;
+	std::size_t grade_line_put_off(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
+	int grade_line_make(std::unordered_set<TTrack const *> const &route);
+	std::size_t grade_line_put_on(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
+	void grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route);
+	void mark_connection(connection::kind const Kind);
+	bool beside_curve(scene::basic_section const &section, glm::dvec3 const &mouse) const;
+	void recognise_curved_connection();
+	void recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest);
+	void recognise_crossovers(connection::line const &line, connection::line const &otherline);
+	struct connection_laying;
+	struct connection_fan;
+	void plan_connection_fan(connection::request &Request, connection::line const &target, glm::dvec2 const &travel, glm::dvec2 const &offset, std::vector<TTrack const *> const &exclude) const;
+	void track_gizmo_fix_end(bool const own, editor_track::point_ref const &end, TTrack const *other, editor_track::point_ref const &theirs);
 
 	struct straights_state
 	{
@@ -1614,7 +2192,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		editor_track::straight current;
 		std::vector<editor_track::straight> neighbours;
 		std::vector<double> spacings{3.5, 4.0, 4.5, 4.75, 5.0, 5.5, 6.0};
-		char filter[32]{};
+		std::array<char, 32> filter{};
 		int handle{-1};
 		bool dragging{false};
 		editor_track::straight drag_line;
@@ -1737,7 +2315,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		glm::dvec3 mouse{0.0};
 		editor_track::straight line;
 		std::string status;
-		char name[64]{};
+		std::array<char, 64> name{};
 		struct drive_family
 		{
 			std::string name;
@@ -1782,7 +2360,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double connection_radius{0.0};
 		double connection_gap{6.0};
 		bool connection_together{false};
-		char connection_spacings[64]{"4.75;4.75;5.0"};
+		std::array<char, 64> connection_spacings{"4.75;4.75;5.0"};
 		double connection_stub{25.0};
 		// the connection a switch dragged makes, as where it's let go tells it, in connection then: let go on the other track a
 		// crossover, across the tracks between them a ladder; by a crossover there already turned the other way a double crossover
@@ -1827,12 +2405,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// why the switch can't take another template here, empty when it can
 	std::string template_change_blocked(TTrack const &Switch) const;
 	// the template of the catalogue a slip or a crossing was laid of, of the rail before the others; -1 if none
-	int slip_template_index(switch_store::record const &Record, std::string const &Rail) const;
+	int slip_template_index(switch_store::record const &Record, std::string_view const Rail) const;
 	// the switch of the template of the index in place: its start and its side kept, the tracks it joins following; a switch of a
 	// crossover takes the crossover with it, laid again, a slip or a crossing is laid again where its tracks cross. One step of the
 	// history; the status says how it went
 	bool change_switch_template(TTrack &Switch, int const Index);
-	bool change_slip_template(TTrack &Part, int const Index);
+	bool change_slip_template(TTrack const &Part, int const Index);
 	// the switch, or the double switch it's a part of, given the shape in place, straight or bent into the curve it lies in; Flip:
 	// the diverging track to the other side. Notes: for the user
 	bool apply_switch_template(TTrack &Switch, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
@@ -1846,20 +2424,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string connection_readout(connection::result const &Plan) const;
 	editor_track::straight straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const;
 	editor_track::straight straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const;
-	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape);
-	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason);
-	bool switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
+	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const;
+	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason) const;
+	bool switch_vacate(TTrack const &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
 	bool move_switch_paths(TTrack &Track, std::vector<segment_data> const &Paths, std::string &Status);
 	std::optional<switch_branch> take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const;
 	// for the path of the switch the line leaves, as it'll lie
 	bool plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const;
-	void lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit);
+	void lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit) const;
 	// of the joints off the main straight of the switch, the neighbours in Skip left out
 	std::vector<switch_branch> switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<TTrack const *> const &Skip = {}) const;
 	// for the paths the switch has now; the joints of the branches which can be laid are handled, the others are left out. Gives the notes for the user
 	std::string plan_switch_branches(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<switch_branch> &Branches, std::vector<bool> &Handled) const;
 	// room on the straight of the whole double switch along the axis of its first switch, and the length of the set
-	bool double_room(double_switch const &Set, double &Low, double &High, double &Length, std::string &Reason);
+	bool double_room(double_switch const &Set, double &Low, double &High, double &Length, std::string &Reason) const;
 	bool move_double_paths(double_switch const &Set, std::vector<segment_data> const &Paths, std::string &Status);
 	bool slide_switch(TTrack &Track, double const Distance);
 	bool switch_slides(TTrack const &Track) const;
@@ -1926,7 +2504,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<turntable_template> templates;
 		int revision{-1}; // of the include bank the templates were read from
 		int chosen{-1};
-		char name[64]{};
+		std::array<char, 64> name{};
 		bool placing{false};
 		glm::dvec3 centre{0.0};
 		double yaw{0.0};
@@ -2073,7 +2651,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void lay_escape();
 	std::size_t lay_pending() const; // the points clicked and not laid yet
 	void render_lay_ui();
-	void render_lay_status();
+	void render_lay_status() const;
 	void lay_click();
 	void lay_finish(editor_track::snap_target const &End);
 	void lay_cancel();
@@ -2101,16 +2679,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		return [this](alignment::design const &Base, std::vector<glm::dvec2> const &Points) { return traced_stretch(Base, Points, 0, false, false); };
 	}
-	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache;
+	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the stretch the cursor moves along is fitted on a thread, the frames drawn meanwhile with the fit done last
-	mutable alignment::stretch_fitter m_stretch_fitter;
+	mutable alignment::stretch_fitter m_stretch_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
-	mutable bool m_fits_waiting{false};
+	mutable bool m_fits_waiting{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
-	mutable double m_turned_last{0.0};
+	mutable double m_turned_last{0.0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void render_switch_ui();
 	void render_switch_timbers();
-	void render_rail_profile_hint(TTrack &Track);
+	void render_rail_profile_hint(TTrack const &Track);
 	bool start_switch_placement();
 	void finish_switch_placement();
 	// a switch with no track under it: a press on the ground starts it at the free end of a track within reach, none with no free end near
@@ -2176,9 +2754,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		}
 	};
 	std::vector<double> switch_memo_key() const;
-	mutable frame_memo<std::vector<segment_data>> m_switch_memo;
-	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo;
-	mutable frame_memo<std::vector<segment_data>> m_extend_memo;
+	mutable frame_memo<std::vector<segment_data>> m_switch_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::vector<segment_data>> m_extend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side);
 	void switch_placed(std::vector<TTrack *> const &Created);
 	static std::vector<curve_sample> sample_chain(editor_track::chain const &Chain);
@@ -2216,7 +2794,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the single crossover the switch is a part of, along a curve or straights
 	std::optional<curved_crossover> crossover_of(TTrack const &Switch) const;
 	bool take_out_crossover(curved_crossover const &Crossover, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, std::vector<TTrack *> &Removed, TTrack *&First, TTrack *&Second);
-	bool slide_curved_connection(TTrack &Switch, double const Distance, int const Shape = -1);
+	bool slide_curved_connection(TTrack const &Switch, double const Distance, int const Shape = -1);
 	// the template a crossover was laid of, -1 if it's not among the templates
 	int crossover_template(switch_store::record const &Record);
 	// a crossover laid again from the press on one track to the release by the other, as by the mouse. false if it doesn't fit
@@ -2290,9 +2868,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the side a slip dragged out on a straight with no track crossing it brings its crossing track to: the one through the quarter of
 	// the cursor
 	int lone_slip_side() const;
-	bool replace_double_slip(TTrack &Part, editor_track::switch_template const &Shape);
+	bool replace_double_slip(TTrack const &Part, editor_track::switch_template const &Shape);
 	// Bend: what a path of the slip laid out as on straights turns into where it's bent into a curve
-	std::vector<TTrack *> build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack &Style, std::string const &Type = "Rkpd",
+	std::vector<TTrack *> build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack const &Style, std::string const &Type = "Rkpd",
 	                                        std::function<segment_data(segment_data const &)> const &Bend = {});
 	// a slip switch bent into a curve of a side track (ST-T1-A6 11.4 pkt 4b): laid out on the tangent to the curve at its crossing, where
 	// it was pressed, and bent onto the curve as a switch laid into it is, its crossing track coming along with its ends free. Direction
@@ -2319,13 +2897,57 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	segment_data bent_slip_path(curved_slip const &Plan, segment_data const &Path) const;
 	// the two tracks through the slip and its slip curves, each from end to end, bent: the first track, the slip curve leaving it at its
 	// start, the second track, the other slip curve of a double slip
-	std::vector<segment_data> curved_slip_lines(curved_slip const &Plan, std::string const &Type) const;
+	std::vector<segment_data> curved_slip_lines(curved_slip const &Plan, std::string_view const Type) const;
 	// the straights of both tracks from the ends of the slip out to the joints of the template, bent
 	std::vector<segment_data> curved_slip_reaches(curved_slip const &Plan) const;
 	switch_curve::slip_report curved_slip_report(curved_slip const &Plan, std::string const &Type) const;
 	// the radii of the slip and its cant, as the view and the status tell them
 	static std::vector<std::string> slip_report_lines(switch_curve::slip_report const &Report);
 	void insert_curved_slip(int const Direction, int const Side);
+	// helpers of the placing of switches, in switchplace, straights, switchslide, switchtemplate and switchtool
+	struct curved_switch_laying;
+	static bool shape_slip(editor_track::straight const &Line, editor_track::switch_template const &Shape, double const Angle, double const Available, slip_plan &Plan);
+	static bool plan_lone_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, slip_plan &Plan, int const Side);
+	struct slip_relaying;
+	void find_bend_target(free_bend &Bend) const;
+	static double curvature_into(glm::dvec3 const &start, glm::dvec2 const &heading, double const radius, double curvature, free_bend &Bend);
+	static bool bend_curvature(glm::dvec3 const &start, glm::dvec2 const &heading, glm::dvec2 const &toward, double const along, editor_track::switch_template const &shape, free_bend &Bend, double &curvature);
+	static void bend_frame(glm::dvec3 const &start, glm::dvec2 const &heading, double const grade, double const curvature, double const length, free_bend &Bend);
+	void lead_bend_on(free_bend &Bend) const;
+	static bool plan_facing_crossover(editor_track::switch_template const &shape, glm::dvec3 const &frog, glm::dvec2 const &tangent, glm::dvec3 const &origin, crossover_plan &Plan);
+	bool plan_angled_crossover(editor_track::switch_template const &shape, segment_data const &main, glm::dvec2 const &axis, glm::dvec3 const &frog, glm::dvec3 const &ground, crossover_plan &Plan) const;
+	bool start_curved_placement(TTrack *track, glm::dvec3 const &ground);
+	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
+	struct straights_drawing;
+	void reshape_design(double const Radius);
+	bool start_straight_drag(editor_track::straight const &line);
+	std::function<glm::dvec3(glm::dvec3 const &)> straight_shift(glm::dvec3 const &moved) const;
+	std::function<glm::dvec3(glm::dvec3 const &)> straight_swing(glm::dvec3 moved) const;
+	void drag_straight_to(glm::dvec3 const &handled);
+	void finish_straight_drag();
+	void render_straight_tools(editor_track::straight const &line);
+	void render_straight_curves();
+	void render_straight_values(editor_track::straight const &line);
+	struct slip_movers;
+	struct double_laying;
+	static void follow_switch_branch(switch_branch const &Branch, std::size_t const index, bool const atstart);
+	void start_slip_slide(slip_set const &Slip);
+	void start_bent_slide(TTrack &Track);
+	void collect_slide_joints(std::vector<TTrack *> const &members, editor_track::straight_axis const &axis);
+	void collect_slide_branches(std::span<TTrack *const> members, std::optional<double_switch> const &set);
+	std::vector<switch_branch> diverging_branches(TTrack const &Track, std::vector<editor_track::joint> const &joints) const;
+	static segment_data path_along_curve(segment_data const &path, std::vector<curve_sample> const &Frame, glm::dvec3 const &joint, double const station, glm::dvec3 const &end);
+	static bool lay_up_to_joint(alignment::design const &laid, alignment::result const &result, double const factor, glm::dvec3 const &start, switch_branch &Branch);
+	void add_slide_members(std::vector<segment_data> &paths) const;
+	bool apply_template_straight(TTrack &first, std::optional<double_switch> const &set, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
+	bool apply_template_bent(TTrack &first, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
+	std::vector<TTrack *> slip_to_throughs(std::optional<slip_set> const &slip, switch_store::record const &record, std::vector<TTrack *> const &parts);
+	void select_slip_laid(std::string const &name);
+	int pick_template_combo(std::function<bool(editor_track::switch_template const &)> const &fits, std::string const &rail, int const current, std::optional<switch_store::record> const &known, std::string const &blocked);
+	bool tell_switch_template(int const current, std::optional<switch_store::record> const &known, std::string const &blocked) const;
+	void render_switch_kinds(switch_kind const kind);
+	void render_switch_gestures(switch_kind const kind) const;
+	void render_switch_settings(switch_kind const kind);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
@@ -2334,7 +2956,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the free end of the path as the start of a new track; false if it isn't free or has no direction
 	static bool free_end(TTrack &Track, int const Path, bool const Atend, extend_tool &Tool);
 	// the free end new pieces are added at: the selected point if it's one, else the end, else the start
-	bool chosen_free_end(extend_tool &Tool);
+	bool chosen_free_end(extend_tool &Tool) const;
 	// adds a straight (Side 0) or a curve to the left (1) or the right (-1) at the free end of the selected track
 	void extend_add(int const Side);
 	void render_extend_ui();
@@ -2346,11 +2968,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_join_variant{0};
 	TTrack const *m_join_track{nullptr};
 	editor_track::point_ref m_join_point;
-	mutable alignment::join_result m_join_last;
+	mutable alignment::join_result m_join_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the layout laid on from the end of From with the transition curves of the norms; none where it doesn't fit
 	std::optional<alignment::lay_result> eased_layout(TTrack const *From, glm::dvec3 const &Point, glm::dvec2 const &Direction, glm::dvec3 const &Target, double const Radius) const;
-	mutable std::optional<alignment::lay_result> m_eased_last;
-	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache;
+	mutable std::optional<alignment::lay_result> m_eased_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	bool track_wheel(double const Offset);
 	// a touchpad sends fractions of a notch: a choice moves a step for each whole notch gathered, and only one in a gesture when
 	// Gesture; a pause, another key or the other way starts over
@@ -2393,6 +3015,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		char const *tooltip;
 		editor_icons::icon picture;
 		int family; // 0 builds the track, 1 equips it, 2 checks it
+		editor_commands::command command{editor_commands::command::count}; // the one which opens it, count if none
 	};
 	static std::array<track_mode, 17> const &track_modes();
 	bool track_plan_tab() const { return m_track_tab == track_tab::straights || m_track_tab == track_tab::route; }
@@ -2453,7 +3076,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_selection();
 	void show_track_tab(track_tab const Wanted) override;
 	bool track_analysis_tab() const { return m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra; }
-	bool track_shortcut(int const Key);
+	bool track_shortcut(editor_commands::command const Command);
 	bool track_busy() const; // something going on in the mode, which Esc drops before it leaves the mode
 	std::string track_mode_name() const;
 	void render_turnout_ui();
@@ -2469,13 +3092,78 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_name(TTrack &Track);
 	void render_straight_ui();
 	track_tab m_track_tab{track_tab::path};
+	// F3 Tracks, From data: the lines of a railway map designed by the norms and laid as tracks (editormoderails.cpp, editor/editorRailData.cpp, editor/editorRailDesign.cpp)
+	struct rails_settings
+	{
+		int radius{1}; // chunks round the one under the camera
+		float spacing{4.0f}; // m between the axes of the two tracks of a double line
+		float piece{100.0f}; // m, the pieces of track no longer
+		rail_data::stretch_settings data;
+	};
+	// a stretch of a line of the map in the plan of the scenery
+	struct rails_line
+	{
+		rail_data::stretch stretch;
+		std::vector<glm::dvec2> bends;
+		std::vector<glm::dvec2> points; // of the map, the ones the stretch was made of
+	};
+	// a stretch designed as the axis of its line, in pieces
+	struct rails_plan
+	{
+		std::size_t line{0};
+		float spacing{4.0f}; // the settings it was designed with
+		float piece{100.0f};
+		alignment::limits norms;
+		alignment::transition_shape shape{alignment::transition_shape::cubic_parabola};
+		bool pair{false}; // two tracks, either side of the axis
+		rail_design::plan design;
+		rail_design::deviation deviation;
+		std::vector<segment_data> axis;
+		std::vector<double> speeds; // km/h, of the pieces
+		std::vector<std::vector<segment_data>> tracks; // in the plan, not at their heights yet: the axis, or the two beside it
+		std::size_t waiting{0}; // pieces within the area not laid yet
+	};
+	std::array<int, 3> m_rails_counted{0, 0, -1}; // the chunk of the camera and the radius the waiting pieces were counted for
+	void rails_count();
+	rails_settings m_rails;
+	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	rail_data::dataset m_rails_data;
+	std::vector<rails_line> m_rails_lines;
+	std::vector<rails_plan> m_rails_plans;
+	bool m_rails_read{false};
+	std::string m_rails_status;
+	std::string rails_folder() const;
+	glm::dvec2 rails_world(glm::dvec2 const &Map) const; // east and north of PUWG 1992 as x and z of the scenery
+	void rails_read();
+	void rails_make_lines();
+	void rails_area(glm::dvec2 &Low, glm::dvec2 &High) const;
+	std::vector<std::size_t> rails_lines_in_area() const;
+	bool rails_current(rails_plan const &Plan) const; // designed with the settings there are now
+	void rails_design();
+	bool rails_laid(segment_data const &Piece) const;
+	std::vector<std::pair<std::size_t, std::size_t>> rails_runs(rails_plan const &Plan) const;
+	std::optional<editor_track::snap_target> rails_joint(glm::dvec2 const &At) const;
+	bool rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const;
+	std::size_t rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
+	void rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
+	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
+	void rails_lay();
+	using rails_pen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
+	void draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const;
+	void draw_rails_preview(ImDrawList *Drawlist) const;
+	void render_rails_lines();
+	void render_rails_plans();
+	void render_rails_settings();
+	void render_rails_ui();
+	void render_rails_window();
+	bool m_rails_open{false}; // the window of the railway map, opened from the toolbar of the Tracks
 	void delete_selected_track();
 	// the switch thrown over to its other path in the editor, its blades going over as in the simulation; the scenery keeps no state of it
 	void throw_switch(TTrack &Switch);
 	// the blades of the switches thrown in the editor moved on by the time of the frame: the time of the simulation stands still in it
 	void move_thrown_switches();
 	std::vector<TTrack *> m_thrown_switches;
-	std::string designs_trimmed(std::vector<TTrack *> const &Removed);
+	std::string designs_trimmed(std::vector<TTrack *> const &Removed) const;
 	void start_straight_gesture(int const Tool);
 	void finish_straight_gesture();
 	void toggle_straight_set(TTrack &Track);
@@ -2488,7 +3176,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<key_hint> track_key_hints(bool const All) const;
 	void render_track_guide();
 	std::string track_readout() const;
-	void draw_track_hints();
+	void draw_track_hints() const;
 	// a scenery with no tracks yet: in the middle of the view, how the first one is laid
 	void draw_empty_scenery_hint();
 	// path under the cursor, outlined before a click so it's known which one the click takes
@@ -2507,7 +3195,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_track_hover() const;
 	struct track_intent
 	{
-		enum class kind { none, gizmo, select, point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
+		enum class kind { none, gizmo, select, track_point, box, straight_set, straight_break, detour, straight_tool, straight_handle, route_vertex, route_grip, switch_at, switch_free, lay, lay_end, sweep, turntable_place, turntable_exit, turntable_fit, spread, extend_end, signal_place, signal_move, signal_read, switch_slide, pick_style, grade_line_pick, fouling, measure, route_trace, kilometrage, srk_boundary, srk_joint, catenary, atp };
 		kind what{kind::none};
 		TTrack *track{nullptr};
 		int path{0};
@@ -2538,7 +3226,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	track_intent turntable_intent(glm::dvec3 const &Ground, bool const Shift);
 	void draw_track_intent() const;
 	editor_track::snap_target snap_free_end(glm::dvec3 const &Near, glm::vec2 const &Screen, TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const;
-	void draw_free_ends(TTrack const *Self, int const Category, std::vector<TTrack const *> const &Exclude) const;
+	void draw_free_ends(TTrack const *Self, int const Category, std::span<TTrack const *const> const Exclude) const;
 	// the free ends of the rail tracks around the camera, looked for again after an edit or once the camera leaves the place
 	struct free_end_cache
 	{
@@ -2547,7 +3235,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double reach{0.0};
 		std::vector<glm::dvec3> points;
 	};
-	mutable free_end_cache m_free_end_cache;
+	mutable free_end_cache m_free_end_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<glm::dvec3> const &free_end_points(glm::dvec3 const &Centre, double const Reach) const;
 	struct point_drag
 	{
@@ -2579,7 +3267,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point);
 	glm::dvec3 cursor_ground() const;
 	glm::dvec3 cursor_level(double const Height) const;
-	glm::dvec3 cursor_terrain(double const Height);
+	glm::dvec3 cursor_terrain(double const Height) const;
 	double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const;
 	double nearby_ground(glm::dvec3 const &Point) const;
 	static std::pair<double, double> trackbed(TTrack const *Style);
@@ -2587,11 +3275,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void follow_ground(std::vector<segment_data> &Pieces, double const Height0, double const Grade0, double const Height1, double const Grade1, TTrack const *Style) const;
 	ground_follow::grading laying_grading(TTrack const *Style) const;
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
-	mutable ground_follow::fitter m_fitter;
-	mutable bool m_follow_preview{false};
-	glm::dvec3 lay_bed(glm::dvec3 const &Point);
+	mutable ground_follow::fitter m_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable bool m_follow_preview{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	glm::dvec3 lay_bed(glm::dvec3 const &Point) const;
 	std::optional<glm::dvec3> m_cursor_override;
-	bool sweep_grabs(glm::dvec3 const &Point);
 	// menu of the path a click of the right mouse button lands on
 	struct track_context
 	{
@@ -2606,14 +3293,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_context_press();
 	void track_context_release();
 	void render_track_context();
-	void split_track_at(TTrack &Track, glm::dvec3 const &Point);
+	void split_track_at(TTrack &Track, glm::dvec3 const &Point, bool const gradeBreak);
 	void focus_track(TTrack &Track, int const Path, glm::dvec3 const &Point) override;
 	// the camera flies over Duration seconds to the place Distance back from the target along Look, looking along it
 	void fly_to(glm::dvec3 const &Target, glm::dvec3 const &Look, double const Distance, double const Duration = 0.6) override;
 	// paths found by their names
 	struct track_search
 	{
-		char text[64]{};
+		std::array<char, 64> text{};
 		std::string searched;
 		std::vector<TTrack *> found;
 		std::size_t total{0};
@@ -2632,6 +3319,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		TTrack *hovered{nullptr};
 	};
 	track_box m_track_box;
+	// which tracks a box or the spread along the joins takes into the selection: switches, plain straights, plain curves
+	struct track_filter
+	{
+		bool switches{true};
+		bool straights{true};
+		bool curves{true};
+		bool all() const { return switches && straights && curves; }
+	};
+	track_filter m_track_filter;
+	bool track_filter_takes(TTrack const &Track) const;
+	void render_track_filter_ui();
+	// the plain tracks joined to the selected ones up to the switches on both sides. returns: false with no plain track selected
+	bool select_between_switches(std::vector<TTrack *> const &Tracks);
+	// the curve of the selected plain tracks and the size of the selected switches, roughly, with the speed of the switch from it
+	void render_track_geometry(std::vector<TTrack *> const &Tracks);
+	// the template of the catalogue a switch is of: the one it was laid by, or the nearest to its measured shape
+	struct switch_reading
+	{
+		std::string name; // empty: none near enough
+		double radius{0.0}; // [m] of the diverging path, measured where no template is near
+		double ratio{0.0};
+		bool measured{false}; // no template known for it, the nearest one by its shape
+	};
+	switch_reading read_switch(TTrack &Switch);
+	// the speed of the diverging path of the switches set as their radius allows, in one step of the undo. returns: the switches
+	// changed
+	std::size_t switch_speeds_from_radius(std::vector<TTrack *> const &Switches);
+	bool set_speed_from_radius(TTrack &Switch);
+	void selftest_geometry(std::vector<TTrack *> const &Tracks);
 	glm::mat4 m_track_set_gizmo{1.0f};
 	bool m_track_set_using{false};
 	glm::dvec3 m_track_set_pivot{0.0};
@@ -2666,9 +3382,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<TTrack *> preview;
 		double length{0.0};
 	};
-	mutable track_spread m_spread;
+	mutable track_spread m_spread; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<TTrack *> track_spread_from(TTrack &Start) const;
-	std::vector<TTrack *> const &track_spread_preview(TTrack &Start) const;
+	std::span<TTrack *const> track_spread_preview(TTrack &Start) const;
 	void track_spread_apply(TTrack &Start);
 	void track_set_grow();
 	void render_track_spread_ui();
@@ -2685,7 +3401,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the model of the timbers, with the fastenings where it has them, set on all the switches and crossings of the scenery, in one
 	// step of the undo; empty: the one of eu07.ini. returns: the tracks changed
 	std::size_t set_switch_timbers(std::string const &Model);
-	int track_property_index(std::string const &Key) const;
+	int track_property_index(std::string_view const Key) const;
 	std::size_t track_property_apply(int const Property, std::vector<TTrack *> const &Tracks, std::string const &Text);
 	void track_field_finish();
 	void track_field_settle();
@@ -2739,7 +3455,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_presets(std::vector<TTrack *> const &Tracks);
 	void render_track_presets_menu();
 	std::size_t apply_track_preset(int const Id, std::vector<TTrack *> const &Tracks);
-	std::vector<TTrack *> similar_tracks(int const Property, std::vector<TTrack *> const &Tracks) const;
+	std::vector<TTrack *> similar_tracks(int const Property, std::span<TTrack *const> const Tracks) const;
 	// values of the properties over the selected tracks, each with the number of the tracks having it
 	struct track_values
 	{
@@ -2808,7 +3524,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		// ticked at first by their groups: speed, environment, overhead line, track circuits, rails, trackbed, its shape, sleepers, ride and
 		// sound, frogs, sleeper placement, texture blending
 		track_groups groups{false, false, false, false, true, true, true, true, false, true, true, true};
-		std::map<std::string, bool> ticks; // changed by hand, by the keys of the properties
+		std::map<std::string, bool, std::less<>> ticks; // changed by hand, by the keys of the properties
 		bool picking{false}; // the next click on a track in the view takes its properties
 		bool reveal{false};  // its section of the inspector opens, a track having been taken
 	};
@@ -2821,13 +3537,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string taken;     // as the track taken has it
 		std::size_t differ{0}; // of the selected tracks, the ones it changes
 	};
-	std::vector<track_style_line> track_style_lines(std::vector<TTrack *> const &Tracks);
+	std::vector<track_style_line> track_style_lines(std::vector<TTrack *> const &Tracks) const;
 	bool track_style_takes(std::string const &Key) const;
 	struct track_presets_panel
 	{
 		int selected{0}; // id of the preset chosen in the inspector
 		int nameid{0}; // the preset whose name is in the field
-		char name[128]{};
+		std::array<char, 128> name{};
 	};
 	track_presets_panel m_track_presets;
 	std::vector<std::vector<TTrack *>> m_track_similar;
@@ -2845,25 +3561,25 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	std::optional<switch_drive> find_switch_drive(TTrack const &Switch, bool Wait = true);
 	// the drives standing in the scenery by the switch each is set to, read from the files once a frame for all the switches
-	std::map<std::string, switch_drive> const &switch_drives_standing(bool Wait = true);
+	std::map<std::string, switch_drive, std::less<>> const &switch_drives_standing(bool Wait = true);
 	struct drives_standing
 	{
-		std::map<std::string, switch_drive> by_switch;
+		std::map<std::string, switch_drive, std::less<>> by_switch;
 		int frame{-1};
 		int revision{-1}; // of the drives scanned
 		std::size_t instances{0};
 	};
 	std::optional<drives_standing> m_drives_standing; // emptied when an include changes
 	std::string missing_drive_variant(int const Family, bool const Rightswitch, bool const Driveright) const;
-	bool replace_switch_drive(TTrack &Switch, int Family, bool Flip);
+	bool replace_switch_drive(TTrack const &Switch, int Family, bool Flip);
 	void apply_switch_drive_choice(TTrack &Switch);
 	void switch_drive_captured(TTrack const &Track);
-	void switch_drives_committed(std::vector<TTrack *> const &Tracks);
+	void switch_drives_committed(std::span<TTrack *const> const Tracks);
 	// the drives of the switches deleted go with them, in the step of the undo history the deletion made last
-	void drives_deleted(std::vector<TTrack *> const &Switches);
+	void drives_deleted(std::span<TTrack *const> const Switches);
 	// the file of a drive not described for the editor throwing one of the switches, empty when there's none; also one the editor
 	// kept beside a drive described for it
-	std::string undescribed_drive(std::vector<TTrack *> const &Switches);
+	std::string undescribed_drive(std::span<TTrack *const> const Switches);
 	// the drives of all the switches of the scenery set at the tips of their blades, the ones the earlier versions of the editor set at the
 	// joint before them too: once, as the scenery is opened, with no step of the undo history; how many moved
 	std::size_t drives_to_blade_tips();
@@ -2996,18 +3712,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<signal_template> templates;
 		std::vector<indicator_template> indicators;
 		// the places of the templates and the indicators by their files, for the many includes of a big scenery looked up by the file
-		std::unordered_map<std::string, std::size_t> template_at;
-		std::unordered_map<std::string, std::size_t> indicator_at;
+		std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> template_at;
+		std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> indicator_at;
 		int revision{-1};
 		int kind{0};
 		std::array<int, 8> chosen{-1, -1, -1, -1, -1, -1, -1, -1};
 		bool armed{false}; // a click by a track places the chosen template
-		char filter[64]{};
-		char name[64]{"A"};
-		char plate[64]{};
+		std::array<char, 64> filter{};
+		std::array<char, 64> name{"A"};
+		std::array<char, 64> plate{};
 		std::array<char, 3> plate_index{}; // the speed index of the drawn plate, "4" or "12" for 1/2
 		bool plate_m{false}; // the drawn plate gets the "m" of a signal giving shunting signals too
-		char linked[64]{"none"};
+		std::array<char, 64> linked{"none"};
 		float height{0.0f};
 		bool placing{false};
 		signal_spot press;
@@ -3063,7 +3779,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		signal_spot spot;
 		track_trace::danger danger;
 	};
-	mutable signal_metre m_signal_metre;
+	mutable signal_metre m_signal_metre; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	signal_metre const &signal_metre_of(signal_standing const &Standing) const;
 	bool signal_scan(bool Wait = true);
 	signal_template const *signal_current() const;
@@ -3110,9 +3826,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the tool is kept up only while the tool is open
 	std::vector<standing_template> signal_indicators_of(std::string const &Name, glm::dvec3 const &Location) const;
 	// the indicators of the signal named Before at Location named After it, the directives they had going to Directives once each
-	void signal_indicators_renamed(std::string const &Before, std::string const &After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives);
+	void signal_indicators_renamed(std::string const &Before, std::string_view const After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives);
 	// the directives of more includes taken back by the step: one of a single include is made one of them
-	void history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives);
+	void history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives) const;
 	// the signal of the selected include taken by the gizmo: its indicators go with it, and once it's let go it is moved as a drag of
 	// the signal tool moves it, read by the path it stands by then, out of the gauge, as one step of the history
 	void signal_gizmo_begin();
@@ -3136,7 +3852,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	standing_signal atp_signal(signal_standing const &Standing) const;
 	signal_standing const *signal_standing_of(scene::instance_handle const Instance) const;
 	bool signal_delete(scene::instance_handle const Instance);
-	void signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States);
+	void signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States) const;
 	// a track split in two: the reads of the signals placed since the scenery was opened, not bound yet, go to the piece by the signal
 	void signal_split(TTrack &Original, TTrack &Created);
 	// the list of a path the trains the signal faces read it from, as they run by the point of the path nearest to it
@@ -3147,7 +3863,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// or off it with Add when it's there already
 	bool signal_read_pick(TTrack &Track, int const Path, bool const Add);
 	std::string signal_read_label(TTrack const &Track, int const Path, bool const Add) const;
-	void signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot);
+	void signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot) const;
 	// the plate a signal of this name gets when none is picked: one drawn by python/local/signal_plate.py with the given style
 	// ("look=toned", with "&index=12" and "&m=1" when it has them), or none for a name it can't carry
 	static std::string signal_plate(std::string const &Name, std::string const &Style);
@@ -3160,6 +3876,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_select(scene::instance_handle const Instance);
 	std::string signal_next_name(std::string const &Name) const;
 	void render_signal_ui();
+	// More settings of the signals: the plate and the link of the one placed next, and the settings all the next ones take
+	void render_signal_own_settings(signal_template const *Armed);
+	// the fields of the plate of the signal placed next; true while a texture is typed or the one typed isn't there
+	bool render_signal_plate_fields();
+	void render_signal_defaults(signal_template const *Armed);
 	void render_signal_palette();
 	void render_signal_selected();
 	// the paths reading the signal, each turned the other way or removed, a path picked or the one the editor gives. returns: true when they changed
@@ -3172,6 +3893,289 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_signal_overlay() const;
 	std::string signal_intent_label(signal_template const &Template, signal_spot const &Spot) const;
 	std::string signal_variant(signal_template const &Template, signal_spot const &Spot) const;
+	// the indicator or the signal the include of the file is described as, none for one not described as such
+	static std::optional<indicator_template> indicator_template_read(std::string const &File);
+	static std::optional<signal_template> signal_template_read(std::string const &File);
+	// all the templates and the indicators found, read to the lists of the tool
+	void signal_templates_read();
+	// of the templates of the kind: the one of the file, else one of the tile with the most variants; -1 for none
+	int signal_template_chosen(int const Kind, std::string_view const File) const;
+	using track_states = std::vector<std::pair<TTrack *, editor_track::state>>;
+	using include_directives = std::vector<std::pair<scene::instance_handle, std::string>>;
+	// the event Read of the signal moved to Spot given to the path it stands by now, and in the paths picked by hand to read it; Before:
+	// where it stood, none if by no track. the tracks changed go to States as they were
+	void signal_move_reads(signal_standing const &Standing, signal_spot const &Spot, signal_spot const *Before, std::string const &Read, track_states &States) const;
+	// the signal and its indicators taken up by a track aren't its any more
+	void signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators);
+	// the move of the signal as one step of the history: its directive, the ones of its indicators and the tracks as they were
+	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string_view const Node, track_states States);
+	// the place of an indicator to put under the lights of the signal of Models, the ones to stand under it moved down with the
+	// directives they had going to Moved. returns: false if it is refused, told in the status
+	bool signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved);
+	// the indicators under the lights from Place on, Heads the highest first, a place down each
+	bool signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved);
+	// the indicator of the signal at Index in its list stands under the lights
+	bool signal_indicator_head(signal_standing const &Found, std::size_t const Index) const;
+	static void signal_indicator_tooltip(signal_standing const &Found, standing_template const &Mark, indicator_template const &Item);
+	// the arrows of an indicator under the lights. returns: the index of the one it is to change places with, none if not clicked
+	std::optional<std::size_t> render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const;
+	// the list of the indicators to put on a signal: the one picked, nullptr for none
+	indicator_template const *signal_indicator_combo() const;
+	// what a step takes over from the tracks deleted, in editormodesignal.cpp
+	struct orphan_record;
+	struct orphan_takeover;
+	// the signal reading the event of the name in small letters, nullptr if none; the signals are looked for once an event waits
+	signal_standing const *orphan_reader(orphan_takeover &Takeover, std::string const &Name);
+	// the list of Best the signal reads it from, Target if it can't stand by it; List: the one on the deleted track
+	int orphan_read_list(signal_standing const &Standing, TTrack &Best, int const Path, int const List, int const Target) const;
+	// the event of the deleted track Old given to the track lying in its place, Standing the signal reading it. returns: false if none lies there
+	bool orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const;
+	void orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record);
+	static void orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created);
+	static std::string orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted);
+	// the signals to place with the event each is read by, none for one not read
+	using signal_read_orders = std::vector<std::pair<signal_spot, std::string>>;
+	// the step signal_batch() makes, in editormodesignal.cpp
+	struct signal_batch_step;
+	// the signals ordered as templates to place; Error: the kind of the first one with no template, none after it
+	void signal_batch_orders(std::vector<signal_order> const &Orders, std::vector<template_item> &Items, signal_read_orders &Reads, std::string &Error) const;
+	// the plate and the link in Values changed with the name of the signal, Named: the one it had, in small letters
+	static void signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values);
+	// Temporary: given a name of its own first, else the one it is to have, its indicators with it
+	void signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch);
+	void signal_batch_indicators(signal_standing const &Standing, std::string_view const Name, signal_batch_step &Batch);
+	void signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch);
+	void signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch);
+	// the values of a signal of the template Item for the template Variant put in its place, Stood: it stands by a track at Spot
+	std::vector<std::string> signal_values_for(signal_template const &Item, signal_template const &Variant, std::vector<std::string> const &Values, bool const Stood, signal_spot const &Spot) const;
+	// the read of the signal of the include taken off the tracks
+	void signal_batch_detach(scene::instance_handle const Instance, signal_template const &Item, signal_batch_step &Batch) const;
+	void signal_batch_remove(scene::instance_handle const Instance, signal_batch_step &Batch, std::vector<scene::instance_handle> &Removed) const;
+	// the templates placed out of the history. returns: their includes, none if they can't be, the reads then gone too
+	std::vector<scene::instance_handle> signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error);
+	static void signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch);
+	void signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created);
+	// the templates of the chosen kind which pass the filter, by the tile they go to, and the keys of the tiles
+	void signal_palette_groups(std::string_view const Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const;
+	static void signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed);
+	// the tile of the templates of the group, Shown: the one drawn on it
+	void render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown);
+	std::string signal_read_told(signal_template const &Current) const;
+	// the templates of the tile Key of the current one
+	void render_signal_variants(signal_template const &Current, std::string_view const Key);
+	static bool signal_has_substitute(signal_template const &Item);
+	// of the templates of the tile with the arms and with the substitute signal or without, the one leaning as the current one and most
+	// like it by its name; -1 for none
+	int signal_like(signal_template const &Current, std::string_view const Key, int const Arms, bool const Substitute) const;
+	// a semaphore of Count arms, Found taken for it
+	void render_signal_arm(int const Count, int const Arms, int const Found);
+	void render_signal_arms(signal_template const &Current, std::string_view const Key);
+	// where it stands: from the axis of its track, along it to the switch ahead, in the table begun for them. returns: true when it was
+	// moved, the table ended
+	bool render_signal_metre(signal_standing const &Found, signal_metre const &Metre);
+	bool render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry);
+	// its entry into the gauge of the tracks around. returns: true when it was taken off it
+	bool render_signal_gauge(signal_standing const &Found);
+	// the path at Index of those reading the signal. returns: true when Reads, a copy of them all, was changed by its buttons
+	static bool render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads);
+	// the template the signals of the kind are placed with, and the list of the others of the kind
+	void render_signal_kind(int const Kind);
+	void render_signal_kind_list(int const Kind, int const Chosen);
+	// draws over the view: the projection, the list and the marks of the signals, in editormodesignal.cpp
+	struct signal_pen;
+	void draw_signal_reads(signal_pen const &Pen, signal_standing const &Standing, bool const Selected) const;
+	// the signal at Index of the ones standing
+	void draw_signal_standing(signal_pen const &Pen, int const Index) const;
+	void draw_signal_preview(signal_pen const &Pen, signal_spot const &Spot, ImU32 const Colour, bool const Read) const;
+	// the signal placed, dragged, or placed by a click at the cursor
+	void draw_signal_placing(signal_pen const &Pen) const;
+	void draw_signal_gauge(signal_pen const &Pen) const;
+	// the step taken back, or made again unless Undone, when it takes one call and stays as it is for the other way. returns: false for
+	// a step of the tracks, the roads and the nodes, its includes restored already
+	bool restore_whole_step(EditorSnapshot &snap, bool const Undone);
+	void redo_delete(EditorSnapshot const &snap);
+	// the parts of update(), in the order they are done
+	// the drives of the switches go to the tips of their blades, the ones without their switches are told; once
+	void check_drives_once();
+	void tell_orphan_note();
+	// the buttons of the mouse let go where the editor didn't see it
+	void release_missed_buttons();
+	// the routines of the fixed step, 50 Hz
+	void fixed_step();
+	// the selection is dropped with its layer, a changed include applied, the models let go destroyed
+	void settle_selection();
+	void retire_models();
+	void draw_terrain_aids(double const Deltatime);
+	// chunks of the terrain which came since put the imagery onto them
+	void ground_arrivals();
+	void draw_track_aids();
+	void update_track_tab_tools();
+	void update_track_followers();
+	void update_cab_view();
+	void switch_cab_view(bool const Shown);
+	void tell_workspace();
+	// what follows the start of the frame: the catenary, the bindings and the templates looked for in the background
+	void prepare_scene();
+	// draws over the view: the projection, the list and the ground asked about, in editormode.cpp
+	struct terrain_pen;
+	static ImU32 terrain_brush_colour(terrain_tool const Tool);
+	void draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &Centre) const;
+	void draw_terrain_level(terrain_pen const &Pen, std::span<glm::dvec3 const> const circle, glm::dvec3 const &circleCentre) const;
+	void draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const;
+	void draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const;
+	void draw_terrain_water(terrain_pen const &Pen) const;
+	void draw_paint_outline(terrain_pen const &Pen) const;
+	void draw_grass_path(terrain_pen const &Pen) const;
+	void draw_water_outline(terrain_pen const &Pen) const;
+	// the settings of the orthophoto as edited in this frame, in editormode.cpp
+	struct orthophoto_edit;
+	static void render_orthophoto_layer(orthophoto_edit &Edit);
+	void render_orthophoto_origin(orthophoto_edit &Edit);
+	static void render_orthophoto_look(orthophoto_edit &Edit);
+	void render_orthophoto_height(orthophoto_edit &Edit);
+	static void render_orthophoto_picture(orthophoto_edit &Edit);
+	static void render_orthophoto_year(orthophoto_edit &Edit);
+	void render_orthophoto_cache(editor_orthophoto::statistics const &stats);
+	// a click of a tool of the terrain on the ground at the place; Shift takes back
+	void click_terrain_chunk(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_spacing(glm::dvec3 const &world);
+	void click_terrain_outline(glm::dvec3 const &world, bool const Shift);
+	void click_grass_path(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_water(glm::dvec3 const &world, bool const Shift);
+	// the triangles of the ground chosen to be converted, and the palette of their materials, in editormode.cpp
+	struct chosen_ground;
+	struct ground_palette;
+	static chosen_ground choose_ground(ground_conversion const &conversion);
+	bool convert_chunk(heightmap::chunk_key const &key, std::span<std::uint32_t const> const Indices, chosen_ground const &Chosen, ground_palette &Palette);
+	// the layers of the scenery which hold the converted ground; counts the files read from their binary form
+	static std::set<scene::layer_handle> ground_layers(ground_conversion const &conversion, std::size_t &binary);
+	// what a save gathers and writes, in editormode.cpp
+	struct save_pass;
+	bool save_refused();
+	bool catenary_names_valid();
+	bool gather_catenary_blocks(save_pass &Pass);
+	bool save_catenary_files(save_pass &Pass);
+	// returns: false if the files of the terrain couldn't be written, with the reason in Error
+	bool save_heightmap(save_pass &Pass, std::string &Error);
+	static void add_catenary_directives(save_pass &Pass);
+	void mark_scenery_state();
+	void settle_saved(save_pass const &Pass, scene::save_result const &result);
+	static void insert_starter_vehicle(std::span<std::string const> const trailing);
+	// a signal whose directive is changed: what it's read by before and after, and the name it had if it's another now
+	struct changed_signal
+	{
+		std::string read_before;
+		std::string read_after;
+		// a signal renamed: its indicators are named after it
+		std::string name_before;
+		glm::dvec3 standing{0.0};
+	};
+	// returns: false if a parameter would cut the directive short, the values of the directive are back then
+	bool include_values_fit();
+	void follow_signal_plate(std::string const &before);
+	changed_signal signal_change(std::string const &before);
+	void render_grass_kinds();
+	void render_grass_kind_edit();
+	// changes of the list of the WMS layers made by its buttons: the place of the layer swapped with the next one, and of the one removed
+	void arrange_wms_layers(int const moved, int const removed);
+	void render_orthophoto_row();
+	// the layers of the service read, ticked to be added
+	void render_wms_offer();
+	void add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers);
+	// the model turned and scaled as the area says, by the random numbers drawn for it
+	void pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale);
+	// the area chosen by each button of the list
+	struct fill_list_choice
+	{
+		std::string edit;
+		std::string remove;
+		std::string show;
+	};
+	// returns: false when the list changed under the row
+	bool render_fill_area_row(fill_store::area const &area, fill_list_choice &Choice);
+	// returns: true with the cursor over one of the buttons
+	static bool render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice);
+	void render_array_count();
+	void render_array_offsets();
+	void render_ortho_options();
+	void render_gizmo_settings();
+	// what the gizmo does with the include selected, or that nothing is
+	void render_gizmo_target() const;
+	// the gizmo of the tool or of the track, or none to be shown. returns: false when the gizmo of a node or of an include is
+	bool render_tool_gizmo();
+	void render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos);
+	// the node moved, turned or scaled by the gizmo as far as Matrix says, by Delta in this frame
+	void apply_node_gizmo(scene::basic_node &node, int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
+	// parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
+	struct include_axes
+	{
+		std::array<int, 3> position{-1, -1, -1};
+		std::array<int, 3> rotation{-1, -1, -1};
+		std::array<double, 3> location{};
+		std::array<double, 3> angles{};
+		int positions{0};
+		int rotations{0};
+	};
+	// the value of the include with the role, as a number. returns: its index, -1 with none or not a number
+	int numeric_parameter(char const *Role, double &Value) const;
+	include_axes read_include_axes() const;
+	// the axes the gizmo may move or turn, as ImGuizmo takes them
+	int include_gizmo_operation(include_axes const &Axes, bool const signal) const;
+	void write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos);
+	void render_terrain_material_rows();
+	void render_terrain_material_fields();
+	// the level, the material and the button of the chosen body of water. returns: true when it's to be removed
+	bool render_chosen_water();
+	// the level of the ground under the camera: the terrain, else the scenery; none if neither is below it
+	std::optional<double> level_below(glm::dvec3 const &camera) const;
+	// the camera put as the editor starts: out of the vehicle it was in, and where to look at a scenery just opened
+	void leave_vehicle_view();
+	void place_opening_camera();
+	void restore_saved_camera();
+	void show_first_track();
+	void show_empty_origin();
+	// the parts of on_key(). returns: true when the key was taken
+	static void release_modifier(int const Key);
+	bool ride_key(int const Key, int const Action, int const Mods);
+	bool terrain_brush_key(int const Key, int const Action, int const Mods);
+	bool models_key(int const Key, int const Action);
+	bool tool_key(int const Key, int const Action, int const Mods);
+	void escape_key(int const Action);
+	// gives up what is being clicked. returns: false with nothing going on
+	bool escape_outline();
+	void escape_track_mode();
+	void tab_key(int const Action, bool const anyModifier);
+	void backspace_key(int const Action);
+	void enter_key(int const Action);
+	// what a node was picked for, as it was when the button was pressed: the pick comes a few frames later
+	struct node_pick
+	{
+		nodebank_panel::edit_mode mode;
+		functions_panel::rotation_mode rotation_mode;
+		float fixed_rotation_value;
+		bool additive;
+	};
+	// the parts of on_mouse_button()
+	// a tool or a field of work which has the left button. returns: false if none has
+	bool tool_takes_left(int const Action);
+	bool workspace_takes_left(int const Action, int const Mods);
+	bool terrain_takes_left(int const Action);
+	void terrain_brush_left(int const Action);
+	void road_left(int const Action);
+	void left_pressed(int const Mods);
+	void left_released();
+	void switch_placing_released();
+	// returns: true for the menu at the cursor, the mouse input doesn't get the button then
+	bool right_button(int const Action, int const Mods);
+	void middle_pressed();
+	bool pick_in_reach(scene::basic_node const &node) const;
+	void copy_picked(scene::basic_node const *node);
+	void node_picked(scene::basic_node *node, node_pick const &Pick);
+	// a node a tool of its own edits: a point of the train protection, a power pole, a part of the catenary. returns: true if taken
+	bool pick_for_tool(scene::basic_node const *node);
+	// returns: the node, nullptr if it can't be edited; its include is selected in place of a node of a template
+	scene::basic_node *editable_pick(scene::basic_node *node);
+	void place_picked(node_pick const &Pick);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
@@ -3189,6 +4193,187 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Created: made by the step, their circuits the ones of the tracks they were made from; Changed: the others it changed
 	void orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed);
 
+	// track editing helpers (track, lay, trackux, trackprops)
+	void draw_slip_selected(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_split_spot(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_track_joints(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const;
+	void draw_loose_ends(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const;
+	void draw_extend_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_connection_label(screen_projection const &projection, ImDrawList *drawlist, std::string const &Text, ImU32 const Colour) const;
+	std::string connection_told(bool const valid, connection::result const &plan) const;
+	void draw_connection_placing(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_slip_offer(screen_projection const &projection, ImDrawList *drawlist) const;
+	static void draw_free_bend_target(screen_projection const &projection, ImDrawList *drawlist, free_bend const &bend, std::vector<std::pair<std::string, ImU32>> &lines);
+	void draw_free_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const;
+	void draw_curved_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const;
+	void draw_switch_link(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_switch_placing(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_lay_curve_labels(screen_projection const &projection, ImDrawList *drawlist) const;
+	double lay_departure(glm::dvec3 const &Point) const;
+	void draw_lay_points(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_lay_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	track_tab shown_track_tab() const;
+	void draw_cursor_readout() const;
+	std::string extend_readout() const;
+	std::string lay_curves_readout() const;
+	std::string lay_pieces_readout() const;
+	std::string lay_shape_readout() const;
+	std::string lay_readout() const;
+	std::string straight_tool_readout() const;
+	std::string curve_fit_readout() const;
+	std::string straight_drag_readout() const;
+	std::string control_gizmo_readout(TTrack const &Track) const;
+	std::string track_gizmo_readout(TTrack const &Track) const;
+	void lay_key_hints(std::vector<key_hint> &hints) const;
+	void extend_key_hints(std::vector<key_hint> &hints) const;
+	void switch_placing_key_hints(std::vector<key_hint> &hints) const;
+	bool turnout_key_hints(std::vector<key_hint> &hints) const;
+	void profile_key_hints(std::vector<key_hint> &hints) const;
+	void signal_key_hints(std::vector<key_hint> &hints) const;
+	void turntable_key_hints(std::vector<key_hint> &hints) const;
+	bool window_key_hints(std::vector<key_hint> &hints) const;
+	void straight_key_hints(std::vector<key_hint> &hints) const;
+	bool plan_key_hints(std::vector<key_hint> &hints) const;
+	char const *point_gizmo_action(TTrack const *selected) const;
+	bool selection_key_hints(std::vector<key_hint> &hints) const;
+	static void hidden_gizmo_key_hints(std::vector<key_hint> &hints);
+	void delete_double_switch(double_switch const &set);
+	void delete_slip(slip_set const &slip);
+	void render_path_tiles(TTrack const *track) const;
+	void render_path_switch_buttons(TTrack *track);
+	void finish_path_field(TTrack *track, editor_track::state const &before);
+	void render_path_points(TTrack const *track, int const i);
+	void render_path_point_fields(TTrack *track, segment_data &path, editor_track::state const &before);
+	void render_path_cant_fields(TTrack *track, segment_data &path, editor_track::state const &before);
+	void render_path_shape(TTrack *track, int const i, bool const geometry, editor_track::state const &before);
+	void render_path_snapping(bool const geometry);
+	void render_path_geometry(TTrack *track, bool const geometry);
+	void path_events_changed(TTrack *track, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	struct turnout_view;
+	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
+	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
+	void render_turnout_drive(TTrack &Switch, bool const Named);
+	void render_turnout_frogs(TTrack *track);
+	void flip_double_turnout(turnout_view const &view);
+	void flip_turnout(turnout_view const &view);
+	void render_turnout_flip(turnout_view const &view);
+	void render_bent_turnout_slide(TTrack *track);
+	void render_turnout_slide(turnout_view const &view);
+	void render_drive_items(TTrack &Switch, int const family);
+	void sync_track_name(TTrack const &Track, std::string const &current);
+	void apply_track_name(TTrack &Track, std::string const &current);
+	void render_rename_button(TTrack &Track, std::string const &current, std::string const &typed);
+	void render_name_refused(std::string const &reason, TTrack *owner);
+	void open_track_tools();
+	void render_track_analysis();
+	void find_strip_top();
+	void restore_snapshot_records(EditorSnapshot const &Snapshot, EditorSnapshot &current);
+	static void restore_snapshot_names(EditorSnapshot const &Snapshot);
+	void restore_route_chain();
+	void draw_track_point(screen_projection const &projection, ImDrawList *drawlist, TTrack const *track, editor_track::point_ref const &point) const;
+	void render_lay_pending();
+	void render_lay_radii();
+	void render_lay_curves(lay_line_plan const &plan) const;
+	void render_lay_texture(int const Kind, char const *Label, std::string &Value, float const column);
+	void render_lay_look();
+	std::string laid_arcs_note(std::vector<TTrack *> const &created, editor_track::snap_target const &End) const;
+	void lay_status_laid(std::vector<TTrack *> const &created, std::vector<segment_data> const &pieces, lay_line_plan const &plan, editor_track::snap_target const &End, double const length, std::string const &error, std::optional<alignment::lay_result> const &eased);
+	bool stretch_fit_meanwhile(std::vector<double> const &key, alignment::trace_stretch &fit) const;
+	struct line_layout;
+	struct line_curve;
+	std::vector<segment_data> lay_to_free_end(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, double &Length, std::string &Error) const;
+	std::size_t lay_piece_count(alignment::result const &Shape, alignment::design const &Design) const;
+	std::optional<std::vector<segment_data>> lay_between_eases(lay_line_plan &plan, editor_track::snap_target const &End, editor_track::easing const &in, editor_track::easing const &out, double &Length, std::string &Error) const;
+	void lay_line_heights(std::vector<segment_data> &pieces, std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan const &plan) const;
+	void connection_wheel(int const step);
+	void speed_wheel(int const step);
+	void radius_wheel(int const step, bool const joined);
+	void extend_clicked();
+	void finish_crossover(crossover_plan const &plan);
+	bool extend_along_branch(std::vector<segment_data> &result) const;
+	bool point_drag_begin(TTrack *track);
+	struct lay_watch;
+	void join_target(editor_track::snap_target const &Target);
+	void update_extend_tool(glm::vec2 const &cursor, bool const pointing);
+	void update_switch_tool();
+	void update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &cursor, bool const pointing, lay_watch &watch);
+	void settle_lay_cursor();
+	void log_slow_lay(std::vector<lay_mode> const &modes, bool const joined, lay_watch const &watch) const;
+	void update_lay_line(lay_watch &watch);
+	bool spread_alike(TTrack const &Track, TTrack const &Start) const;
+	std::vector<glm::dvec3> spread_exits(TTrack const &Track) const;
+	bool spread_takes(TTrack const &Track, editor_track::point_ref const &point, TTrack const &Start) const;
+	void render_context_alike(TTrack *track);
+	void render_context_tools(TTrack *track, glm::dvec3 const &point, bool const normal);
+	void render_context_track(TTrack *track, glm::dvec3 const &point, std::vector<TTrack *> const &tracks);
+	static void draw_intent_mark(track_intent const &intent, ImDrawList *drawlist, ImVec2 const &at);
+	std::string hover_details(TTrack const *track) const;
+	void press_measure();
+	void press_route_trace(track_intent const &Intent);
+	void press_lay();
+	void press_straight_set(TTrack *hovered);
+	void press_switch_at(track_intent const &Intent);
+	void press_switch_slide(track_intent const &Intent);
+	void press_fouling(track_intent const &Intent);
+	static bool offer_click(track_intent &intent, track_intent::kind const What, char const *Action);
+	static bool offer_click_keyed(track_intent &intent, track_intent::kind const What, char const *Action, editor_commands::command const Key);
+	bool tape_intent(track_intent &intent) const;
+	bool lay_intent(track_intent &intent, bool const shift) const;
+	bool tool_intent(track_intent &intent, glm::dvec3 const &ground, bool const shift);
+	bool srk_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool signal_read_intent(track_intent &intent, bool const shift);
+	bool signals_intent(track_intent &intent, bool const shift);
+	bool marking_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool point_intent(track_intent &intent, TTrack *selected, editor_track::point_ref const &hit, bool const control) const;
+	bool path_intent(track_intent &intent, TTrack *selected, bool const shift, bool const control, bool const alt) const;
+	bool grade_line_intent(track_intent &intent, bool const shift);
+	bool profile_intent(track_intent &intent, bool const shift);
+	bool straight_handle_intent(track_intent &intent, int const hit);
+	bool straights_intent(track_intent &intent, bool const shift, bool const control, bool const alt);
+	bool route_intent(track_intent &intent, bool const control) const;
+	bool straight_tool_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool switch_slide_intent(track_intent &intent) const;
+	bool switch_intent(track_intent &intent, glm::dvec3 const &ground, TTrack *selected);
+	bool fouling_intent(track_intent &intent);
+	bool hover_intent(track_intent &intent) const;
+	struct track_pen;
+	void selftest_tracksel(std::istringstream &Words);
+	void selftest_trackprop(std::istringstream &Words);
+	void selftest_trackprops();
+	void selftest_trackstyle_list();
+	void selftest_trackstyle(std::istringstream &Words);
+	void selftest_trackfilter(std::istringstream &Words);
+	void render_listed_track(TTrack *track, float const column, TTrack *&removed, TTrack *&alone);
+	void render_track_list(std::vector<TTrack *> const &Tracks, TTrack *&removed, TTrack *&alone);
+	void render_style_pick();
+	bool render_style_line(track_style_line const &line, std::size_t const selected);
+	void render_style_lines(std::vector<TTrack *> const &Tracks);
+	void render_preset_list(editor_track_preset const *selected);
+	void render_preset_buttons(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
+	void render_preset_name(editor_track_preset const *&selected);
+	void render_preset_changes(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
+	void gather_track_values(std::vector<TTrack *> const &Tracks, std::size_t const signature);
+	void update_track_notes(std::size_t const signature);
+	void property_row_help(std::vector<TTrack *> const &Tracks, std::size_t const Index) const;
+	void render_property_label(std::vector<TTrack *> const &Tracks, std::size_t const Index) const;
+	void render_property_text(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_slider(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_choice(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_check(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_texture(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	bool any_property_in(int const Part, bool const More) const;
+	void render_property_notes(std::size_t const i) const;
+	void render_property_row(std::vector<TTrack *> const &Tracks, std::size_t const i);
+	void render_property_rows(std::vector<TTrack *> const &Tracks, int const Part, bool const More);
+	void render_more_properties(std::vector<TTrack *> const &Tracks, char const *Id, int const Part);
+	void render_look_properties(std::vector<TTrack *> const &Tracks);
+	struct texture_finds;
+	struct texture_tiles;
+	void texture_shown_note(std::string const &shown, std::string_view const current, bool const Mixed) const;
+	void render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string_view const first, std::string const &current, bool const typed, bool const Mixed);
+
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
 	friend struct catenary_editor;
@@ -3201,10 +4386,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_dragging() const;
 	void catenary_drag_update();
 	void draw_catenary_overlay() const;
+	void catenary_saved(); // the scenery saved: what the conversion page knew of the files is out of date
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back
+	bool catenary_redo(); // false: nothing of its own to do again
+	bool catenary_can_redo() const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool catenary_command(editor_commands::command const Id); // false: it can't be run now
 	std::string catenary_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	// the digits typed are the span of the next pole from the last one
@@ -3214,16 +4403,39 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_pick_part(scene::basic_node const *Node);
 	// the page of the catenary field of work: 0 poles, 1 gantries, 2 wires
 	int catenary_page();
+	int catenary_gantry_page(); // the gantries (1) or the semi-gantries (4), whichever was open last
 	void catenary_choose_page(int const Page);
+
+	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	friend struct power_editor;
+	std::shared_ptr<power_editor> m_power_editor;
+	bool m_power_open{false}; // the power lines are the field of work
+	power_editor &power_tool();
+	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
+	void power_click(); // LMB in the view
+	void render_power_tool_options();
+	void render_power_selection();
+	bool power_delete_selected(); // false: nothing of its own selected
+	bool power_pick_instance(scene::basic_node const *Node); // true: the node is the model of a pole, selected in the tool
+	bool power_undo(); // false: nothing of its own to take back
+	bool power_has_undo() const;
+	bool power_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool power_command(editor_commands::command const Id);
+	// the page of the field of work: 0 nN, 1 SN, 2 WN; the tool of nN: 0 select, 1 pole, 2 conductor
+	int power_page() const;
+	void power_choose_page(int const Page);
+	int power_tool_index() const;
+	void power_choose_tool(int const Tool);
+	void power_leave() const; // the field of work is left: the line being hung ends
 
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool
 	{
 		bool open{false};
 		bool expand{false};
-		char model[256]{};
-		char skin[128]{"none"};
-		char search[64]{};
+		std::array<char, 256> model{};
+		std::array<char, 128> skin{"none"};
+		std::array<char, 64> search{};
 		std::vector<std::string> models;
 		bool scanned{false};
 		int revision{-1}; // of the include bank the templates were taken from
@@ -3279,12 +4491,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void sweep_measure();
 	sweep_node::state sweep_definition() const;
 	void sweep_create();
-	void sweep_apply();
 	void sweep_delete(sweep_node &Sweep);
-	void sweep_edit(sweep_node &Sweep);
 	std::vector<sweep_node *> sweeps_near(TTrack const &Track) const;
 	bool sweep_press();
-	void sweep_drag();
 	void sweep_release();
 	// the same at a point of the world: Anywhere takes the press however far from the track it is
 	bool sweep_press_at(glm::dvec3 const &Point, bool const Anywhere);
@@ -3294,7 +4503,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_sweeps(EditorSnapshot &Snapshot);
 	void sweeps_captured(TTrack const &Track);
 	void sweeps_committed(std::vector<TTrack *> const &Tracks);
-	void sweeps_split(TTrack &Original, TTrack &Created);
+	void sweeps_split(TTrack const &Original, TTrack &Created);
 
 	struct bend_source
 	{
@@ -3383,19 +4592,184 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	selftest m_selftest;
 	using selftest_result = editor_selftest_result;
-	selftest_result selftest_scene(std::string const &command, std::istringstream &words);
-	selftest_result selftest_sleepers(std::string const &command, std::istringstream &words);
-	selftest_result selftest_sweep(std::string const &command, std::istringstream &words);
-	selftest_result selftest_track(std::string const &command, std::istringstream &words);
-	selftest_result selftest_switch(std::string const &command, std::istringstream &words);
-	selftest_result selftest_rails(std::string const &command, std::istringstream &words);
-	selftest_result selftest_join(std::string const &command, std::istringstream &words);
-	selftest_result selftest_signal(std::string const &command, std::istringstream &words);
-	selftest_result selftest_terrain(std::string const &command, std::istringstream &words);
-	selftest_result selftest_props(std::string const &command, std::istringstream &words);
-	selftest_result selftest_monkey(std::string const &command, std::istringstream &words);
+	// what the selftests of the scene, the switches, the joins and the terrain are made of
+	selftest_result selftest_scene_camera(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_tracks(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_measure(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_view(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_input(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_layers(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_look(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_menus(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_commands(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_map(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_model_lights(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_model_cab(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_model_pose(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_weather(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_model_parts(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_selection(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_selection_keys(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_include(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_keys(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_events(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_streaming(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_files(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_repository(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_windows(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene_history(std::string_view const command, std::istringstream &words);
+	void selftest_log_drives();
+	selftest_result selftest_switch_blades(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_designer(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_drawn(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_layhold(std::string_view const command, std::istringstream &words);
+	static void selftest_connection_options(std::istringstream &words, switch_tool &tool);
+	selftest_result selftest_connection_drag();
+	selftest_result selftest_connection_plan(std::string_view const command, std::string const &kindword);
+	selftest_result selftest_connection(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_connections(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_walk(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_throw(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_drives(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_free(std::string_view const command, std::istringstream &words);
+	void selftest_log_curve_frame() const;
+	void selftest_log_curved_slip() const;
+	bool selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string_view const snap);
+	selftest_result selftest_switch_place(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_placing(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_link(std::string const &label, glm::dvec3 const &point, glm::dvec3 const &target);
+	selftest_result selftest_branch_link(glm::dvec3 const &point, glm::dvec3 const &target);
+	selftest_result selftest_switch_slide(TTrack *track, std::string const &name, std::istringstream &words);
+	selftest_result selftest_switch_replace(TTrack *track, std::string const &name, std::istringstream &words);
+	selftest_result selftest_switch_links(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_paths(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch_catalogue(std::string_view const command, std::istringstream &words);
+	struct selftest_drag;
+	struct selftest_monkey_lines;
+	selftest_result selftest_join_ends(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_join_checks(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_join_curves(std::string_view const command, std::istringstream &words);
+	void selftest_lay_point(glm::dvec3 Point);
+	void selftest_log_plan_vertex(lay_line_plan const &plan, std::size_t const k) const;
+	void selftest_lay_report(std::string const &Label);
+	selftest_result selftest_lay_walk(std::istringstream &words);
+	selftest_result selftest_lay_bends(std::istringstream &words);
+	selftest_result selftest_join_laying(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_lay_sample(std::istringstream &words);
+	std::array<double, 4> selftest_preview_signature() const;
+	void selftest_lay_drag_start(selftest_drag &drag, std::istringstream &words);
+	selftest_result selftest_lay_drag(std::istringstream &words);
+	selftest_result selftest_lay_chain(std::istringstream &words);
+	selftest_result selftest_join_lines(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_lay_monkey(std::istringstream &words);
+	void selftest_lay_clicked(glm::dvec3 point);
+	std::vector<TTrack const *> selftest_laid_since(std::size_t const before) const;
+	void selftest_ballast_foot(TTrack const *track, double &hanging, double &buried) const;
+	selftest_result selftest_lay_clicks(std::istringstream &words);
+	static gizmo_operation selftest_gizmo_operation(std::string_view const operation);
+	void selftest_gizmo_set(std::istringstream &words);
+	void selftest_gizmo_op(std::istringstream &words);
+	void selftest_gizmo_begin(TTrack *track, std::istringstream &words);
+	void selftest_gizmo_turn(TTrack *track, std::istringstream &words);
+	selftest_result selftest_gizmo(std::istringstream &words);
+	selftest_result selftest_join_clicks(std::string_view const command, std::istringstream &words);
+	struct selftest_fit_places;
+	selftest_result selftest_terrain_orthophoto(std::string_view const command, std::istringstream &words);
+	void selftest_ortho_setting(editor_orthophoto::config &config, std::string_view const key, double const value);
+	selftest_result selftest_ortho_settings(std::istringstream &words);
+	void selftest_nmt_setting(std::string_view const key, double const value);
+	selftest_result selftest_nmt_settings(std::istringstream &words);
+	selftest_result selftest_terrain_layers(std::string_view const command, std::istringstream &words);
+	void selftest_log_pending();
+	selftest_result selftest_nmt_check(std::istringstream &words) const;
+	double selftest_model_height(double const x, double const z) const;
+	std::string selftest_model_text(std::vector<editor_track::route_sample> const &samples, double const chainage, double const rails) const;
+	void selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend) const;
+	void selftest_log_turntable(nmt_state::turntable const &table);
+	selftest_result selftest_terrain_model(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain_tracks(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_fitted_state(std::istringstream &words);
+	selftest_result selftest_nmt_probe(std::istringstream &words) const;
+	selftest_result selftest_terrain_fit(std::string_view const command, std::istringstream &words);
+	void selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where) const;
+	selftest_result selftest_terrain_seams() const;
+	void selftest_count_held(std::span<TAnimModel *const> const sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const;
+	selftest_result selftest_danglers() const;
+	selftest_result selftest_terrain_chunks(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_track_bed_cut();
+	selftest_result selftest_terrain_modifiers(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain_water(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain_selected(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain_areas(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_fit_report(std::istringstream &words);
+	void selftest_grade_line_part(std::istringstream &words, double const value);
+	void selftest_grade_line_bump(std::istringstream &words, double const value);
+	void selftest_grade_line_lift(double const value);
+	void selftest_grade_line_move(std::string const &word, std::istringstream &words);
+	void selftest_grade_line_of(std::string const &action, std::string const &word, std::istringstream &words);
+	void selftest_grade_line_pick(std::istringstream &words, double const value);
+	selftest_result selftest_grade_line(std::istringstream &words);
+	char selftest_grade_mark(TTrack const &Track);
+	selftest_result selftest_track_heights(std::istringstream &words);
+	selftest_result selftest_profile_dump(std::istringstream &words);
+	int selftest_line_of(TTrack const &Track);
+	selftest_result selftest_beside_dump(std::istringstream &words);
+	void selftest_log_departure(TTrack const *from, TTrack const *to, double const kept) const;
+	selftest_result selftest_profile_audit();
+	selftest_result selftest_grade_lines(std::istringstream &words);
+	selftest_result selftest_terrain_reports(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain_probe(std::istringstream &words) const;
+	selftest_result selftest_terrain_convert();
+	selftest_result selftest_terrain_ground(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_scene(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_sleepers(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_sweep(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_track(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_switch(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_rails(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_join(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_signal(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_terrain(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_props(std::string_view const command, std::istringstream &words);
+	selftest_result selftest_monkey(std::string_view const command, std::istringstream &words);
 	selftest_result selftest_dispatch(std::string const &command, std::istringstream &words);
 	void selftest_step();
+	// selftest helpers (rails, signal, monkey, sweep)
+	using selftest_value_map = std::map<std::string, std::string, std::less<>>;
+	void selftest_frogkey(std::istringstream &words);
+	void selftest_sweep_make(std::istringstream &words);
+	void selftest_sweep_drag(std::istringstream &words);
+	void selftest_spread(std::istringstream &words);
+	void selftest_turntable(std::istringstream &words);
+	void selftest_bend(std::string_view const command, std::istringstream &words);
+	void selftest_bend_new(selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
+	void selftest_bend_set(sweep_node const &sweep, selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
+	void selftest_bend_probe() const;
+	void selftest_lineside(std::istringstream &words);
+	static std::string selftest_signal_template_text(signal_template const &item);
+	std::string selftest_signal_placed() const;
+	void selftest_signal_templates(std::istringstream &words);
+	void selftest_signal_aspect(std::istringstream &words);
+	signal_standing const *selftest_signal_named(std::string const &Name) const;
+	bool selftest_signal_spot(selftest_value_map &values, signal_template const &Template, int const Facing, int const Side, signal_spot &Spot) const;
+	void selftest_signal_choose(signal_template const &item);
+	void selftest_signal_snap(signal_spot &spot) const;
+	void selftest_signal_place(selftest_value_map &values);
+	void selftest_signal_move(selftest_value_map &values);
+	void selftest_signal_turn(std::string const &command, selftest_value_map &values);
+	void selftest_signal_select(std::string const &command, selftest_value_map &values);
+	void selftest_signal_indicator(std::string const &command, selftest_value_map &values);
+	void selftest_signal_indicators(std::string const &command, std::string const &name) const;
+	void selftest_signal_across(std::string const &command, selftest_value_map &values);
+	bool selftest_signal_read_change(std::string_view const command, selftest_value_map &values, signal_standing const &standing);
+	void selftest_signal_read(std::string const &command, selftest_value_map &values);
+	void selftest_signal_delete(selftest_value_map &values);
+	void selftest_signal_gizmo(selftest_value_map &values);
+	void selftest_signal_rename(selftest_value_map &values);
+	std::string selftest_signal_reading(signal_standing const &standing) const;
+	void selftest_signal_probe(signal_standing const &standing);
+	void selftest_signal_probes(selftest_value_map &values);
+	void selftest_signal_run(std::string const &command, selftest_value_map &values);
 	// a value typed during a gesture, taken instead of the one the cursor gives
 	std::string m_typed;
 	// what the typed value sets in the gesture under way, nullptr when the gesture takes none
@@ -3424,7 +4798,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool model_waiting{false}; // squares of the model under the route still to come
 		double model_polled{0.0};
 		// what the joined ends take their height and grade from, when it's a switch: shown on the plot
-		std::string start_inherits, end_inherits;
+		std::string start_inherits;
+		std::string end_inherits;
 		// depth of the formation under the grade line, the rail top, of the track of each sample: the formation, not the rails,
 		// lies on the ground
 		std::vector<double> beds;
@@ -3435,7 +4810,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double departure{0.0}; // largest difference between the grade line and the track
 		profile::ground_fit fit;
 		// the heightmap terrain led to the grade line by a modifier: formation under the track, slopes down or up to the ground
-		struct earthworks
+		struct earthworks_state
 		{
 			bool from_ballast{true};
 			double depth{0.7}; // m, formation below the top of the rail
@@ -3448,7 +4823,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			std::vector<std::pair<int, int>> generated;
 			// the modifier of the terrain made by the last shaping
 			std::string modifier;
-		} earthworks;
+		};
+		earthworks_state earthworks;
 		double view_from{0.0};
 		double view_to{100.0};
 		double view_centre{0.0};
@@ -3492,7 +4868,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		scene::layer_handle layer{null_handle};
 		double length{0.0};
-		glm::dvec3 start{0.0}, end{0.0}, middle{0.0}; // of the route, world space
+		// of the route, world space
+		glm::dvec3 start{0.0};
+		glm::dvec3 end{0.0};
+		glm::dvec3 middle{0.0};
 		double origin{0.0};
 		profile::line line;
 		double departure{-1.0}; // of the track from the design when it was kept; -1 as kept by an older editor
@@ -3500,7 +4879,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<stored_profile> m_profiles;
 	bool m_profiles_loaded{false};
 	void profile_library_load();
-	void profile_library_mark(std::vector<scene::layer_handle> Layers);
+	void profile_library_mark(std::vector<scene::layer_handle> Layers) const;
 	// the last step takes the kept grade lines back to the library given, as they were before it changed them
 	void profiles_to_history(std::vector<stored_profile> Library);
 	// the kept grade lines back to the library given, the step changing them given up before it went to the history
@@ -3516,7 +4895,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::map<std::pair<std::string, std::uint64_t>, fitted_mark> m_fitted; // by the name and the shape: scenery files have names used twice
 	bool m_fitted_loaded{false};
 	void fitted_load();
-	void fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand = false);
+	void fitted_set(std::span<TTrack *const> const Tracks, bool const Hand = false);
 	bool grade_fitted(TTrack const &Track);
 	bool grade_hand(TTrack const &Track); // its grade line was edited with the profile tool, and it wasn't changed since
 	bool nmt_stays(TTrack const &Track); // this putting of the tracks onto the terrain leaves it as it is
@@ -3674,7 +5053,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	fouling_tool m_fouling{*this, *this, *this, *this, *this};
 	parallel_tool m_parallel{*this, *this, *this, *this};
 	srk_tool m_srk{*this, *this, *this, *this, *this, *this};
-	km_tool m_km{*this, *this, *this, *this};
+	km_tool m_km{*this, *this, *this};
 	AtpTool m_atp{*this, *this, *this};
 	track_ride m_ride;
 	minimap_tool m_minimap{*this, *this, m_ride};
@@ -3713,6 +5092,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		junction_node *junction{nullptr}; // selected junction
 		roadpoint_node *marker{nullptr}; // selected level crossing or traffic point
 		std::vector<glm::dvec3> points; // selected points where the pieces meet or end
+		bool dragpoints{false}; // the points where the pieces meet or end can be dragged; off they're only selected
+		bool held{false}; // the left mouse button is down over the view
+		bool dragging{false}; // a point where the pieces meet or end is dragged to another place
+		glm::dvec3 dragfrom{0.0}; // where the dragged point was
 		road_node::state settings; // layout shown in the window: of the selected piece, or of the pieces about to be built
 		bool whole{true}; // layout changes go to every piece of the road the selected one belongs to
 		bool varied{false}; // the selected piece is shown with lanes of its own for its end
@@ -3737,17 +5120,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float lift_mouse{0.0f}; // where on the screen the drag began, pixels down
 		double lift_scale{0.0}; // metres for a pixel at the point picked
 		std::vector<double> lift_from; // the heights of the selected points when the drag began
+		bool every_road{false}; // the terrain led to all the roads of the scenery, not only to the selected one
+		float terrain_beside{1.5f}; // m of flat ground past each edge of the road before the slope begins
+		bool terrain_grass{true}; // the grass of the terrain taken away under the road, so it doesn't stand out of the surface
+		// the structures where the road runs under the formation of a track
+		int structure_type{1}; // crossing::kind: a pipe, a box culvert, an arch, a frame, a slab, deck plate girders, through plate girders, a truss
+		float structure_clearance{3.5f}; // m over the road to the soffit, the crown or the lowest steel
+		float structure_width{0.0f}; // m between the walls, 0: as the road
+		float structure_tile{2.0f}; // m the texture of a structure repeats over
+		int structure_spans{1}; // piers between them when more than one
+		int structure_parapet{0}; // on top of the faces: 0 as the kind has it, 1 nothing, 2 a railing, 3 a wall
+		bool structure_fit{true}; // a structure with no room for the clearance asked for is built as high as the formation lets
+		std::string structure_material{"beton001"}; // the one texture of the whole structure
+		std::vector<std::string> structure_textures; // found under textures/ to choose from
+		std::string structure_steel; // the texture of the girders, the railings and the tube; empty: a plain colour
+		std::string structure_earth; // the texture of the earth heaped along a structure; empty: the terrain's material there
+		std::vector<std::string> earth_textures; // found under textures/ to choose from for it
+		std::string structure_note; // why the last structures weren't built where they weren't, shown over the button
 		// the profile of a road evened out: the steepest grade, the smallest radii of the vertical curves over a hilltop and in a dip
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
 		float sag{800.0f}; // m
+		std::optional<std::array<float, 3>> pavedlimits; // the three above as they were before the road was made dirt, to go back to
 		bool ring{false}; // the build tool makes roundabouts
 		float ringradius{15.f}; // of the middle of the road going around
 		std::string island{"none"}; // what the middle of a roundabout is covered with
 		float bankgrade{1.5f}; // metres a bank led to the ground runs for each metre it drops
 		// level crossings and traffic points
 		int placekind{0}; // what the place tool puts down: 0: level crossing, 1: spawn point, 2: removal point, 3: pedestrian crossing
-		roadpoint_node::state placing[4]; // what the next point of each kind is going to be like
+		std::array<roadpoint_node::state, 4> placing; // what the next point of each kind is going to be like
 		float stopmargin{5.f}; // distance from the outermost track of a new crossing to the places the vehicles stop at
 		roadpoint_node::state target; // the point a click of the place tool would make at the moment
 		bool hastarget{false};
@@ -3755,7 +5156,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string targetnote; // what's worth knowing about that point, or why there's none
 		glm::dvec3 aimed{0.0}; // where the cursor was when the target was worked out, and for what kind of point
 		int aimedkind{-1};
-		char vehicles[4096]{}; // vehicles to add to the set of a spawn point, written the way they're put in a scenery
+		std::array<char, 4096> vehicles{}; // vehicles to add to the set of a spawn point, written the way they're put in a scenery
 		road_plan plan; // what a click would make at the moment, worked out once a frame for display
 		glm::dvec3 hover{0.0}; // point of a road or a junction under the cursor a road can be led out of
 		bool hashover{false};
@@ -3768,13 +5169,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_road_selection();
 	bool render_road_layout(road_node::state &State);
 	bool render_road_material(char const *Label, std::string &Value);
+	static bool render_texture_angle(std::optional<float> &Angle);
+	void road_surface_type_changed(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State) const;
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it
 	void junction_bank_to_ground(junction_node &Junction);
 	// how far from specified point, and how far down, a slope of the grade set for the banks gets to the ground.
 	// Outwards: the way the slope leads, seen from above
-	std::pair<float, float> bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards);
+	std::pair<float, float> bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const;
 	void draw_road_overlay() const;
 	void update_road_tool();
 	void road_click();
@@ -3785,6 +5189,83 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_lift_start();
 	void road_lift_finish();
 	double road_lift_offset() const;
+	// parts of the road, the sweep and the turntable tools: of their windows, their clicks and what they draw over the view
+	// what's selected in the road tool, and what a road was to be led out of, forgotten once it's removed
+	void road_forget_removed();
+	bool render_spawn_set(roadpoint_node::state &State);
+	bool render_junction_surface(junction_node::state &State);
+	bool render_junction_kerb(junction_node::state &State);
+	bool render_junction_side(junction_node::state &State);
+	bool render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed);
+	bool render_junction_median(junction_node::state &State);
+	// a road being led from the point to build from to the cursor
+	struct road_lead;
+	void road_click_joint(glm::dvec3 const &Joint);
+	void road_click_select(glm::dvec3 const &Ground);
+	bool road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards);
+	bool road_start_off(glm::dvec3 const &Ground);
+	void road_click_start(glm::dvec3 const &Ground);
+	void road_click_build();
+	void road_bank_side(road_node::state &State, int const Side) const;
+	bool render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts);
+	bool render_road_lane_counts(road_node::state &State);
+	bool render_road_surface_type(road_node::state &State);
+	bool render_road_surface(road_node::state &State);
+	bool render_road_side(char const *Label, road_node::side_data &Data);
+	bool render_road_kerbs(road_node::state &State);
+	bool render_road_bank_lead();
+	bool render_road_banks(road_node::state &State, bool &Changed);
+	bool render_road_median(road_node::state &State);
+	void render_road_build_options();
+	void render_roadpoint_selection();
+	void render_road_heights();
+	void render_road_point_shape(editor_road::piece_end const &End);
+	void render_road_points_selection();
+	void render_junction_selection();
+	void render_road_piece_selection();
+	// what the road tools draw over the view
+	struct road_overlay;
+	void render_sweep_models();
+	// finds the variants of the textures the Count parameters of the template are parts of the names of
+	void sweep_template_variants(std::string const &Model, int const Count);
+	void sweep_template_load(std::string const &Model);
+	void render_sweep_parameter(std::size_t const Index);
+	void render_sweep_parameters();
+	void render_sweep_platform();
+	void render_sweep_lay();
+	void render_sweep_place();
+	void render_sweep_flags();
+	void render_sweep_stretch();
+	void render_sweep_copies() const;
+	// the line a model is laid on where it stands
+	struct bend_line;
+	bool render_bend_anchors();
+	bool render_bend_track(sweep_node const &Sweep, sweep_node::state &State) const;
+	bool render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch) const;
+	bool render_bend_platform(sweep_node::state &State) const;
+	bool render_bend_settings(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
+	void render_bend_end(sweep_node &Sweep, float const Half);
+	void render_bend_edited(sweep_node &Sweep);
+	void render_bend_source_track();
+	void render_bend_source_settings();
+	void render_bend_source(bend_source const &Source);
+	void render_bend_nearby(TTrack const *Track);
+	void render_bend_new(TTrack const *Track);
+	void bend_hover_handles(sweep_node const &Sweep);
+	void bend_hover();
+	void bend_drag_finish(sweep_node &Sweep);
+	bool bend_drag_end(sweep_node::state &State);
+	bool bend_drag_lift(sweep_node::state &State);
+	bool bend_drag_along(sweep_node::state &State);
+	void render_turntable_settings();
+	void render_turntable_fit(int const Index);
+	void render_turntable_fits();
+	void render_turntable_selected(TTrack &Table);
+	void render_turntable_templates();
+	void render_turntable_new(TTrack const *Selected);
+	// what the turntable tool draws over the view
+	struct turntable_overlay;
+	std::vector<int> turntable_slots(TTrack const &Table, std::string &Events);
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
@@ -3830,18 +5311,63 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_profile_commit(road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades);
 	// the whole road evened out by the grade and the radii set
 	void road_profile_smooth();
+	// the terrain shaped to the road with a modifier, the way the formation of a track does: under the roadway and its shoulders
+	// flat at the surface, with slopes 1:n to the ground beside; of the selected road or of all of them
+	void road_terrain(bool Remove);
+	// at every crossing of the selected road with the formation of a track (a modifier of the terrain along it), where the road
+	// runs under it: an arch, a frame viaduct or a box culvert with its faces along the track and the wing walls along the slopes,
+	// the ground before the faces cut away; written as models of their own with the outlines of their holes beside them.
+	// Remove: the ones of the road taken away and their holes closed
+	void road_structures(bool Remove);
+	// the roads the terrain is led to: all of them, or the selected one with the pieces it goes on in
+	std::vector<road_node *> roads_chosen() const;
+	// the modifiers a road shapes the terrain with, in parts where a stretch is left alone
+	void road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
+	// the terrain led to the selected road alone
+	void road_lead_selected();
+	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
+	std::size_t structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
+	TAnimModel *structure_write(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the files of structures of this scenery no model uses deleted
+	void structure_files_cleanup();
+	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
+	std::size_t history_room(std::size_t Steps);
+	void history_join_since(std::size_t Before);
+	// the terrain within the outline raised to the height at least: over a structure under an embankment
+	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own
+	// triangles on its last heights, cut along the edges of the holes, textured with the material covering most of the chunk
+	void ground_of_structure(crossing::result &Made);
+	void raise_terrain(std::vector<glm::dvec2> const &Outline, double Height);
+	// the textures of walls under textures/, to choose the one of the structures from
+	void structure_textures_search(bool Earth);
+	// the kind and the settings chosen as it will be built, turned round by dragging it
+	static void render_structure_preview(crossing::options const &Options);
+	// the sections of the road profile window: the terrain led to the road shown there, and the structures under the tracks
+	void render_road_terrain_options(road_node *Road);
+	void render_road_structure_options(road_node *Road);
+	void render_structure_kind();
+	void render_structure_textures();
+	// What done with the road selected for it, the profile sampled anew afterwards
+	void on_profile_road(road_node *Road, std::function<void()> const &What);
 	// what's chosen in the window done to the selected nodes
 	void road_profile_operation();
 	void render_road_profile_window();
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();
+	void render_road_barriers();
+	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
 	void road_cancel();
 	// sets the width of the road at the selected points, or the height of each of them
 	void road_point_width(float const Width);
 	void road_point_heights(std::vector<double> const &Heights);
+	void road_drag_end();
+	// the roll of the road at the selected points, % of the width: positive lowers the inside of the bend there (on a straight
+	// the right side, going the way the first piece at the point goes); Auto: the roll the bend calls for at the speed of the road
+	void road_point_roll(double const Percent, bool const Auto);
 	bool road_points_apply(std::vector<std::pair<road_node *, road_node::state>> const &Changes, std::vector<std::pair<junction_node *, junction_node::state>> const &Junctions);
 	// takes the selected points out of their roads
 	bool road_points_delete();
@@ -3860,7 +5386,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// Fresh: the ground which wasn't looked up yet is gathered on the spot, instead of a bit of it each frame
 	road_plan road_preview(bool const Fresh);
 	// Firstgrade, Lastgrade: slopes the road has to start and end with, nullptr for none
-	void road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh);
+	void road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const;
 	// height of the ground under each of the points, with the roads not taken for the ground. a point with nothing under it keeps its height
 	// Found: set for the points which have the ground under them
 	std::vector<double> ground_heights(std::vector<glm::dvec3> const &Points, bool const Fresh, std::vector<char> *Found = nullptr) const;

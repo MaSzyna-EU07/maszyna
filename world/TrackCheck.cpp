@@ -13,7 +13,6 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <string_view>
 
 namespace track_check {
 
@@ -197,7 +196,7 @@ findings check(track const &Track, std::vector<reference> const &References, set
 	return result;
 }
 
-summary scan(std::vector<track> const &Tracks, sink const &Log, std::vector<reference> const &References, settings const &Settings) {
+summary scan(std::vector<track> const &Tracks, sink const Log, std::vector<reference> const &References, settings const &Settings) {
 	summary result;
 	for (auto const &track : Tracks) {
 		++result.tracks;

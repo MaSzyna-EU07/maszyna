@@ -19,8 +19,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
+#include <array>
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 
 namespace
@@ -35,23 +37,31 @@ enum class part_kind
 
 part_kind kind_of(switch_design::part const &Part)
 {
+	using enum part_kind;
 	if (Part.radius1 == 0.0 && Part.radius2 == 0.0)
-		return part_kind::straight;
-	return Part.radius1 == Part.radius2 ? part_kind::arc : part_kind::transition;
+		return straight;
+	return Part.radius1 == Part.radius2 ? arc : transition;
 }
 
 void set_kind(switch_design::part &Part, part_kind const Kind)
 {
-	auto const radius{Part.radius2 != 0.0 ? Part.radius2 : Part.radius1 != 0.0 ? Part.radius1 : 300.0};
+	auto const radius{[&] {
+		if (Part.radius2 != 0.0)
+			return Part.radius2;
+		return Part.radius1 != 0.0 ? Part.radius1 : 300.0;
+	}()};
 	switch (Kind)
 	{
-	case part_kind::straight:
-		Part.radius1 = Part.radius2 = 0.0;
+	using enum part_kind;
+	case straight:
+		Part.radius2 = 0.0;
+		Part.radius1 = Part.radius2;
 		break;
-	case part_kind::arc:
-		Part.radius1 = Part.radius2 = radius;
+	case arc:
+		Part.radius2 = radius;
+		Part.radius1 = Part.radius2;
 		break;
-	case part_kind::transition:
+	case transition:
 		Part.radius1 = 0.0;
 		Part.radius2 = radius;
 		break;
@@ -61,7 +71,18 @@ void set_kind(switch_design::part &Part, part_kind const Kind)
 // which value of the template the mouse is over, for the drawing to show it
 namespace value
 {
-int constexpr radius{1}, ratio{2}, a{3}, b{4}, lead{5}, entry{6}, tip{7}, heel{8}, blade_throw{9}, main_track{10}, stagger{11}, part{100};
+int constexpr radius{1};
+int constexpr ratio{2};
+int constexpr a{3};
+int constexpr b{4};
+int constexpr lead{5};
+int constexpr entry{6};
+int constexpr tip{7};
+int constexpr heel{8};
+int constexpr blade_throw{9};
+int constexpr main_track{10};
+int constexpr stagger{11};
+int constexpr part{100};
 }
 
 void mark(int &Pointing, int const Value)
@@ -70,11 +91,107 @@ void mark(int &Pointing, int const Value)
 		Pointing = Value;
 }
 
+bool add_parts(std::vector<switch_design::part> &Parts)
+{
+	bool changed{false};
+	auto const radius{Parts.empty() ? 300.0 : std::max({std::abs(Parts.back().radius1), std::abs(Parts.back().radius2), 0.0})};
+	if (ImGui::SmallButton(STR_C("+ Straight")))
+	{
+		Parts.emplace_back(5.0, 0.0, 0.0);
+		changed = true;
+	}
+	item_tooltip("Adds a straight of 5 m at the end of the diverging track");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("+ Arc")))
+	{
+		auto const r{radius > 0.0 ? radius : 300.0};
+		Parts.emplace_back(20.0, r, r);
+		changed = true;
+	}
+	item_tooltip("Adds an arc of 20 m at the end of the diverging track, of the radius the last part ends with");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("+ Transition curve")))
+	{
+		Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
+		changed = true;
+	}
+	item_tooltip("Adds a transition curve of 10 m at the end of the diverging track, from a straight to the radius the last part ends with");
+	return changed;
+}
+
+bool edit_part(switch_design::part &part, int const i, bool const Editable, int &Pointing, int const Pointed, int &up, int &erase)
+{
+	bool changed{false};
+	std::array kinds{STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
+	ImGui::PushID(i);
+	ImGui::AlignTextToFramePadding();
+	ImGui::Text("%d.", i + 1);
+	mark(Pointing, Pointed + i);
+	ImGui::SameLine();
+	auto kind{static_cast<int>(kind_of(part))};
+	ImGui::SetNextItemWidth(130.0f);
+	if (ImGui::Combo("##kind", &kind, kinds.data(), 3))
+	{
+		set_kind(part, static_cast<part_kind>(kind));
+		changed = true;
+	}
+	item_tooltip("What this part of the diverging track is: a straight, an arc or a transition curve");
+	mark(Pointing, Pointed + i);
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(90.0f);
+	changed |= ImGui::InputDouble(STR_C("m##length"), &part.length, 0.0, 0.0, "%.3f");
+	mark(Pointing, Pointed + i);
+	item_tooltip("Length of the part, measured along it");
+	switch (static_cast<part_kind>(kind))
+	{
+	case part_kind::arc:
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		if (ImGui::InputDouble(STR_C("R##radius"), &part.radius1, 0.0, 0.0, "%.1f"))
+		{
+			part.radius2 = part.radius1;
+			changed = true;
+		}
+		mark(Pointing, Pointed + i);
+		item_tooltip("Radius of the arc in m; negative turns back towards the main track");
+		if (part.radius1 != 0.0)
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("%.3f°", glm::degrees(part.length / part.radius1));
+		}
+		break;
+	case part_kind::transition:
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		changed |= ImGui::InputDouble(STR_C("R from##radius1"), &part.radius1, 0.0, 0.0, "%.1f");
+		item_tooltip("Radius at the start of the transition curve in m, 0: from a straight");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		changed |= ImGui::InputDouble(STR_C("to##radius2"), &part.radius2, 0.0, 0.0, "%.1f");
+		item_tooltip("Radius at the end of the transition curve in m, 0: into a straight; the curvature changes evenly along it");
+		break;
+	default:
+		break;
+	}
+	if (Editable)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton("^") && i > 0)
+			up = i;
+		item_tooltip("Move the part up");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("x"))
+			erase = i;
+		item_tooltip("Remove the part");
+	}
+	ImGui::PopID();
+	return changed;
+}
+
 // the parts of the diverging track as a table; true when something changed
 bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool const Editable, int &Pointing, int const Pointed)
 {
 	bool changed{false};
-	char const *kinds[] = {STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
 	ImGui::PushID(Id);
 	if (false == Editable)
 		ImGui::BeginDisabled();
@@ -82,68 +199,7 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 	int up{-1};
 	for (int i = 0; i < static_cast<int>(Parts.size()); ++i)
 	{
-		auto &part{Parts[i]};
-		ImGui::PushID(i);
-		ImGui::AlignTextToFramePadding();
-		ImGui::Text("%d.", i + 1);
-		mark(Pointing, Pointed + i);
-		ImGui::SameLine();
-		auto kind{static_cast<int>(kind_of(part))};
-		ImGui::SetNextItemWidth(130.0f);
-		if (ImGui::Combo("##kind", &kind, kinds, 3))
-		{
-			set_kind(part, static_cast<part_kind>(kind));
-			changed = true;
-		}
-		mark(Pointing, Pointed + i);
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(90.0f);
-		changed |= ImGui::InputDouble(STR_C("m##length"), &part.length, 0.0, 0.0, "%.3f");
-		mark(Pointing, Pointed + i);
-		item_tooltip("Length of the part, measured along it");
-		switch (static_cast<part_kind>(kind))
-		{
-		case part_kind::arc:
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			if (ImGui::InputDouble(STR_C("R##radius"), &part.radius1, 0.0, 0.0, "%.1f"))
-			{
-				part.radius2 = part.radius1;
-				changed = true;
-			}
-			mark(Pointing, Pointed + i);
-			item_tooltip("Radius of the arc; negative turns back towards the main track");
-			if (part.radius1 != 0.0)
-			{
-				ImGui::SameLine();
-				ImGui::TextDisabled("%.3f°", glm::degrees(part.length / part.radius1));
-			}
-			break;
-		case part_kind::transition:
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			changed |= ImGui::InputDouble(STR_C("R from##radius1"), &part.radius1, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the start of the transition curve, 0: from a straight");
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(90.0f);
-			changed |= ImGui::InputDouble(STR_C("to##radius2"), &part.radius2, 0.0, 0.0, "%.1f");
-			item_tooltip("Radius at the end of the transition curve, 0: into a straight; the curvature changes evenly along it");
-			break;
-		default:
-			break;
-		}
-		if (Editable)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton("^") && i > 0)
-				up = i;
-			item_tooltip("Move the part up");
-			ImGui::SameLine();
-			if (ImGui::SmallButton("x"))
-				erase = i;
-			item_tooltip("Remove the part");
-		}
-		ImGui::PopID();
+		changed = edit_part(Parts[i], i, Editable, Pointing, Pointed, up, erase) || changed;
 	}
 	if (up > 0)
 	{
@@ -156,74 +212,87 @@ bool edit_parts(std::vector<switch_design::part> &Parts, char const *Id, bool co
 		changed = true;
 	}
 	if (Editable)
-	{
-		auto const radius{Parts.empty() ? 300.0 : std::max({std::abs(Parts.back().radius1), std::abs(Parts.back().radius2), 0.0})};
-		if (ImGui::SmallButton(STR_C("+ Straight")))
-		{
-			Parts.push_back({5.0, 0.0, 0.0});
-			changed = true;
-		}
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("+ Arc")))
-		{
-			auto const r{radius > 0.0 ? radius : 300.0};
-			Parts.push_back({20.0, r, r});
-			changed = true;
-		}
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("+ Transition curve")))
-		{
-			Parts.push_back({10.0, 0.0, radius > 0.0 ? radius : 300.0});
-			changed = true;
-		}
-	}
+		changed = add_parts(Parts) || changed;
 	if (false == Editable)
 		ImGui::EndDisabled();
 	ImGui::PopID();
 	return changed;
 }
 
-// the switch in its own space with its dimensions, the one of the value pointed at in yellow: the main track along the width of the box
-void draw_schematic(switch_design::design const &Entry, switch_design::shape const &Shape, int const Pointed, bool const Stretched)
+// where the drawing of the switch lies in its box and how it's scaled, which value of it is pointed at
+struct schematic_canvas
 {
-	if (Shape.paths.empty() || Shape.length <= 0.0)
-		return;
-	float constexpr kRow{17.0f};
-	float constexpr kMargin{14.0f};
-	auto const rows{2 + (Entry.lead > 0.0 ? 1 : 0) + (Shape.tip > 0.0 ? 1 : 0) + (Entry.heel > 0.0 ? 1 : 0) + (Shape.stagger > 0.0 ? 1 : 0)};
-	auto const height{130.0f + rows * kRow};
-	auto const width{ImGui::GetContentRegionAvail().x};
-	ImGui::BeginChild("##switchshape", ImVec2(0.0f, height), true, ImGuiWindowFlags_NoScrollbar);
-	auto *drawlist{ImGui::GetWindowDrawList()};
-	auto const origin{ImGui::GetCursorScreenPos()};
-	double reach{0.0};
-	double across{0.0};
-	for (auto const &path : Shape.paths)
+	static float constexpr kRow{17.0f};
+	static float constexpr kMargin{14.0f};
+	static ImU32 constexpr kActive{IM_COL32(255, 225, 60, 255)};
+	static ImU32 constexpr kPlain{IM_COL32(200, 205, 215, 235)};
+
+	ImDrawList *drawlist{nullptr};
+	ImVec2 origin;
+	float width{0.0f};
+	int pointed{0};
+	float scale{1.0f};
+	float base{0.0f};
+	float stretch{1.0f};
+
+	ImVec2 screen(glm::dvec3 const &Point) const { return ImVec2{origin.x + kMargin + static_cast<float>(Point.z) * scale, base - static_cast<float>(Point.x) * scale * stretch}; }
+	ImU32 shade(int const Value) const { return pointed == Value ? kActive : kPlain; }
+	void label(ImVec2 const &At, std::string const &Text, ImU32 const Colour) const
 	{
-		reach = std::max(reach, path.points[segment_data::point::end].z);
-		across = std::max(across, std::abs(path.points[segment_data::point::end].x));
-	}
-	auto const scale{(width - kMargin * 2.0f - 50.0f) / static_cast<float>(std::max(1.0, reach))};
-	auto const base{origin.y + height - rows * kRow - 22.0f};
-	auto const stretch{Stretched ? std::clamp((base - origin.y - 28.0f) / std::max(0.01f, static_cast<float>(across) * scale), 1.0f, 12.0f) : 1.0f};
-	auto const screen = [&](glm::dvec3 const &Point) { return ImVec2{origin.x + kMargin + static_cast<float>(Point.z) * scale, base - static_cast<float>(Point.x) * scale * stretch}; };
-	ImU32 constexpr kActive{IM_COL32(255, 225, 60, 255)};
-	ImU32 constexpr kPlain{IM_COL32(200, 205, 215, 235)};
-	auto const shade = [&](int const Value) { return Pointed == Value ? kActive : kPlain; };
-	auto const label = [&](ImVec2 const &At, std::string const &Text, ImU32 const Colour) {
 		auto const size{ImGui::CalcTextSize(Text.c_str())};
 		ImVec2 const corner{std::clamp(At.x - size.x * 0.5f, origin.x + 2.0f, std::max(origin.x + 2.0f, origin.x + width - size.x - 12.0f)), At.y - size.y * 0.5f};
 		drawlist->AddRectFilled({corner.x - 2.0f, corner.y}, {corner.x + size.x + 2.0f, corner.y + size.y}, IM_COL32(18, 22, 28, 235), 2.0f);
 		drawlist->AddText(corner, Colour, Text.c_str());
-	};
-	ImU32 const colours[] = {IM_COL32(200, 200, 200, 255), IM_COL32(90, 200, 255, 255), IM_COL32(200, 200, 200, 255), IM_COL32(255, 170, 60, 255)};
-	// the diverging track sampled along its length, for the parts of it
-	struct sample
+	}
+	void dimension(double const First, double const Second, int const Row, std::string const &Text, int const Value) const
 	{
-		ImVec2 at;
-		double along;
-	};
-	std::vector<sample> diverging;
+		auto const y{base + 16.0f + Row * kRow};
+		auto const left{screen({0.0, 0.0, First}).x};
+		auto const right{screen({0.0, 0.0, Second}).x};
+		auto const colour{shade(Value)};
+		drawlist->AddLine({left, y}, {right, y}, colour, pointed == Value ? 2.0f : 1.0f);
+		for (auto const x : {left, right})
+		{
+			drawlist->AddLine({x, y - 3.0f}, {x, y + 3.0f}, colour, 1.0f);
+			drawlist->AddLine({x, base + 2.0f}, {x, y}, pointed == Value ? kActive : IM_COL32(200, 205, 215, 45), 1.0f);
+		}
+		label({(left + right) * 0.5f, y}, Text, colour);
+	}
+};
+
+// the diverging track sampled along its length, for the parts of it
+struct schematic_sample
+{
+	ImVec2 at;
+	double along;
+};
+
+// one piece of a track drawn; the samples of it added where they're wanted, the diverging track
+void draw_piece(schematic_canvas const &Canvas, segment_data const &Piece, ImU32 const Colour, std::vector<schematic_sample> *Samples, double &Along)
+{
+	geometry::bezier const curve{Piece};
+	auto last{curve.point(0.0)};
+	auto previous{Canvas.screen(last)};
+	if (Samples != nullptr && Samples->empty())
+		Samples->push_back({previous, 0.0});
+	for (int j = 1; j <= 24; ++j)
+	{
+		auto const point{curve.point(j / 24.0)};
+		auto const next{Canvas.screen(point)};
+		Canvas.drawlist->AddLine(previous, next, Colour, 2.0f);
+		Along += glm::distance(point, last);
+		if (Samples != nullptr)
+			Samples->push_back({next, Along});
+		last = point;
+		previous = next;
+	}
+}
+
+// the tracks of the switch drawn, the samples of the diverging one given back
+std::vector<schematic_sample> draw_tracks(schematic_canvas const &Canvas, switch_design::shape const &Shape)
+{
+	std::array const colours{IM_COL32(200, 200, 200, 255), IM_COL32(90, 200, 255, 255), IM_COL32(200, 200, 200, 255), IM_COL32(255, 170, 60, 255)};
+	std::vector<schematic_sample> diverging;
 	for (std::size_t i = 0; i < Shape.paths.size(); ++i)
 	{
 		auto const &path{Shape.paths[i]};
@@ -232,121 +301,148 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 			pieces.push_back(path);
 		auto along{0.0};
 		for (auto const &piece : pieces)
+			draw_piece(Canvas, piece, colours[i % 4], i == 1 ? &diverging : nullptr, along);
+	}
+	return diverging;
+}
+
+// the part of the diverging track from From as long as Length, drawn over as pointed at
+void draw_part_pointed(schematic_canvas const &Canvas, std::vector<schematic_sample> const &Diverging, double const From, double const Length)
+{
+	for (std::size_t k = 1; k < Diverging.size(); ++k)
+		if (Diverging[k].along >= From && Diverging[k - 1].along <= From + Length)
+			Canvas.drawlist->AddLine(Diverging[k - 1].at, Diverging[k].at, schematic_canvas::kActive, 4.0f);
+}
+
+// where the first arc of the diverging track lies, its radius and its part; at below zero where there's none
+struct schematic_arc
+{
+	double at{-1.0};
+	double radius{0.0};
+	int part{-1};
+};
+
+// the part of the diverging track pointed at drawn over, and where the first arc lies
+schematic_arc draw_parts(schematic_canvas const &Canvas, switch_design::design const &Entry, std::vector<schematic_sample> const &Diverging)
+{
+	schematic_arc arc;
+	auto from{Entry.lead};
+	for (int i = 0; i < static_cast<int>(Entry.parts.size()); ++i)
+	{
+		auto const &part{Entry.parts[i]};
+		if (arc.part < 0 && part.radius1 != 0.0 && part.radius1 == part.radius2)
 		{
-			geometry::bezier const curve{piece};
-			auto last{curve.point(0.0)};
-			auto previous{screen(last)};
-			if (i == 1 && diverging.empty())
-				diverging.push_back({previous, 0.0});
-			for (int j = 1; j <= 24; ++j)
-			{
-				auto const point{curve.point(j / 24.0)};
-				auto const next{screen(point)};
-				drawlist->AddLine(previous, next, colours[i % 4], 2.0f);
-				along += glm::distance(point, last);
-				if (i == 1)
-					diverging.push_back({next, along});
-				last = point;
-				previous = next;
-			}
+			arc.at = from + part.length * 0.5;
+			arc.radius = part.radius1;
+			arc.part = i;
+		}
+		if (Canvas.pointed == value::part + i)
+			draw_part_pointed(Canvas, Diverging, from, part.length);
+		from += part.length;
+	}
+	return arc;
+}
+
+// the radius of the first arc written by it
+void draw_arc_label(schematic_canvas const &Canvas, std::vector<schematic_sample> const &Diverging, schematic_arc const &Arc, ImVec2 const &End)
+{
+	auto const near_arc{std::ranges::lower_bound(Diverging, Arc.at, std::less{}, &schematic_sample::along)};
+	auto const at{near_arc != Diverging.end() ? near_arc->at : End};
+	auto const active{Canvas.pointed == value::radius || Canvas.pointed == value::part + Arc.part};
+	ImVec2 const text{at.x - 30.0f, at.y - 30.0f};
+	Canvas.drawlist->AddLine(at, text, active ? schematic_canvas::kActive : IM_COL32(200, 205, 215, 140), 1.0f);
+	Canvas.label(text, format("R %.0f", std::abs(Arc.radius)), active ? schematic_canvas::kActive : schematic_canvas::kPlain);
+}
+
+// the dimensions along the main track under the drawing, a row each
+void draw_dimensions(schematic_canvas const &Canvas, switch_design::design const &Entry, switch_design::shape const &Shape)
+{
+	auto const kActive{schematic_canvas::kActive};
+	auto row{0};
+	if (Shape.a > 0.0)
+		Canvas.dimension(0.0, Shape.a, row, format("a %.3f", Shape.a), value::a);
+	if (Shape.b > 0.0)
+		Canvas.dimension(Shape.a, Shape.a + Shape.b, row, format("b %.3f", Shape.b), value::b);
+	++row;
+	if (Entry.lead > 0.0)
+		Canvas.dimension(0.0, Entry.lead, row++, format(STR_C("pre-blade %.3f"), Entry.lead), value::lead);
+	if (Shape.tip > 0.0)
+	{
+		auto const at{Canvas.screen({0.0, 0.0, Shape.tip})};
+		Canvas.drawlist->AddTriangleFilled({at.x, at.y}, {at.x - 4.0f, at.y + 8.0f}, {at.x + 4.0f, at.y + 8.0f}, IM_COL32(120, 255, 120, 220));
+		Canvas.dimension(0.0, Shape.tip, row++, format(STR_C("blade tip %.3f"), Shape.tip), value::tip);
+		if (Entry.entry > 0.0 || Canvas.pointed == value::entry)
+			Canvas.label({at.x, at.y - 22.0f}, format(STR_C("blade angle %.3f deg"), Entry.entry), Canvas.shade(value::entry));
+		if (Canvas.pointed == value::blade_throw)
+		{
+			Canvas.drawlist->AddLine({at.x, at.y - 18.0f}, {at.x, at.y}, kActive, 2.0f);
+			Canvas.label({at.x, at.y - 22.0f}, format(STR_C("blade throw %.3f"), Entry.bladethrow > 0.0 ? Entry.bladethrow : 0.160), kActive);
 		}
 	}
+	if (Entry.heel > 0.0)
+		Canvas.dimension(0.0, Entry.heel, row++, format(STR_C("blade heel %.3f"), Entry.heel), value::heel);
+	if (Shape.stagger > 0.0)
+	{
+		Canvas.drawlist->AddCircleFilled(Canvas.screen({0.0, 0.0, Shape.stagger}), 4.0f, IM_COL32(255, 170, 60, 255));
+		Canvas.dimension(0.0, Shape.stagger, row++, format(STR_C("second switch %.3f"), Shape.stagger), value::stagger);
+	}
+	Canvas.dimension(0.0, Shape.length, row++, format(STR_C("main track %.3f"), Shape.length), value::main_track);
+}
+
+// the switch in its own space with its dimensions, the one of the value pointed at in yellow: the main track along the width of the box
+void draw_schematic(switch_design::design const &Entry, switch_design::shape const &Shape, int const Pointed, bool const Stretched)
+{
+	if (Shape.paths.empty() || Shape.length <= 0.0)
+		return;
+	auto const kRow{schematic_canvas::kRow};
+	auto const rows{2 + (Entry.lead > 0.0 ? 1 : 0) + (Shape.tip > 0.0 ? 1 : 0) + (Entry.heel > 0.0 ? 1 : 0) + (Shape.stagger > 0.0 ? 1 : 0)};
+	auto const height{130.0f + rows * kRow};
+	auto const width{ImGui::GetContentRegionAvail().x};
+	ImGui::BeginChild("##switchshape", ImVec2(0.0f, height), true, ImGuiWindowFlags_NoScrollbar);
+	schematic_canvas canvas{ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), width, Pointed};
+	auto *drawlist{canvas.drawlist};
+	auto const &origin{canvas.origin};
+	double reach{0.0};
+	double across{0.0};
+	for (auto const &path : Shape.paths)
+	{
+		reach = std::max(reach, path.points[segment_data::point::end].z);
+		across = std::max(across, std::abs(path.points[segment_data::point::end].x));
+	}
+	canvas.scale = (width - schematic_canvas::kMargin * 2.0f - 50.0f) / static_cast<float>(std::max(1.0, reach));
+	canvas.base = origin.y + height - rows * kRow - 22.0f;
+	auto const base{canvas.base};
+	canvas.stretch = Stretched ? std::clamp((base - origin.y - 28.0f) / std::max(0.01f, static_cast<float>(across) * canvas.scale), 1.0f, 12.0f) : 1.0f;
+	auto const diverging{draw_tracks(canvas, Shape)};
 	if (diverging.empty())
 	{
 		ImGui::EndChild();
 		return;
 	}
-	// the part of the diverging track pointed at, and where the first arc lies
-	auto from{Entry.lead};
-	auto arc_at{-1.0};
-	auto arc_radius{0.0};
-	auto arc_part{-1};
-	for (int i = 0; i < static_cast<int>(Entry.parts.size()); ++i)
-	{
-		auto const &part{Entry.parts[i]};
-		if (arc_part < 0 && part.radius1 != 0.0 && part.radius1 == part.radius2)
-		{
-			arc_at = from + part.length * 0.5;
-			arc_radius = part.radius1;
-			arc_part = i;
-		}
-		if (Pointed == value::part + i)
-			for (std::size_t k = 1; k < diverging.size(); ++k)
-				if (diverging[k].along >= from && diverging[k - 1].along <= from + part.length)
-					drawlist->AddLine(diverging[k - 1].at, diverging[k].at, kActive, 4.0f);
-		from += part.length;
-	}
-	auto const start{screen({0.0, 0.0, 0.0})};
+	auto const arc{draw_parts(canvas, Entry, diverging)};
+	auto const start{canvas.screen({0.0, 0.0, 0.0})};
 	auto const end{diverging.back().at};
 	drawlist->AddCircleFilled(start, 4.0f, IM_COL32(255, 255, 255, 255));
 	// the tangents meeting at the centre of the switch
 	if (Shape.a > 0.0)
 	{
-		auto const centre{screen({0.0, 0.0, Shape.a})};
+		auto const centre{canvas.screen({0.0, 0.0, Shape.a})};
 		drawlist->AddLine(centre, end, IM_COL32(255, 255, 255, 110), 1.0f);
 		drawlist->AddCircle(centre, 4.0f, IM_COL32(255, 255, 255, 220), 0, 1.5f);
 	}
-	if (arc_at >= 0.0)
-	{
-		auto const near_arc{std::lower_bound(diverging.begin(), diverging.end(), arc_at, [](sample const &Sample, double const Along) { return Sample.along < Along; })};
-		auto const at{near_arc != diverging.end() ? near_arc->at : end};
-		auto const active{Pointed == value::radius || Pointed == value::part + arc_part};
-		ImVec2 const text{at.x - 30.0f, at.y - 30.0f};
-		drawlist->AddLine(at, text, active ? kActive : IM_COL32(200, 205, 215, 140), 1.0f);
-		label(text, format("R %.0f", std::abs(arc_radius)), active ? kActive : kPlain);
-	}
+	if (arc.at >= 0.0)
+		draw_arc_label(canvas, diverging, arc, end);
 	if (Shape.ratio > 0.0)
-		label({end.x + 8.0f, end.y - 14.0f}, format("1:%.2f", Shape.ratio), shade(value::ratio));
+		canvas.label({end.x + 8.0f, end.y - 14.0f}, format("1:%.2f", Shape.ratio), canvas.shade(value::ratio));
 	// how far the end of the diverging track lies from the main one
 	{
 		ImVec2 const foot{end.x, base};
 		drawlist->AddLine(end, foot, IM_COL32(200, 205, 215, 90), 1.0f);
-		label({end.x + 26.0f, (end.y + base) * 0.5f}, format("%.2f m", Shape.offset), IM_COL32(200, 205, 215, 170));
+		canvas.label({end.x + 26.0f, (end.y + base) * 0.5f}, format("%.2f m", Shape.offset), IM_COL32(200, 205, 215, 170));
 	}
-	auto row{0};
-	auto const dimension = [&](double const First, double const Second, int const Row, std::string const &Text, int const Value) {
-		auto const y{base + 16.0f + Row * kRow};
-		auto const left{screen({0.0, 0.0, First}).x};
-		auto const right{screen({0.0, 0.0, Second}).x};
-		auto const colour{shade(Value)};
-		drawlist->AddLine({left, y}, {right, y}, colour, Pointed == Value ? 2.0f : 1.0f);
-		for (auto const x : {left, right})
-		{
-			drawlist->AddLine({x, y - 3.0f}, {x, y + 3.0f}, colour, 1.0f);
-			drawlist->AddLine({x, base + 2.0f}, {x, y}, Pointed == Value ? kActive : IM_COL32(200, 205, 215, 45), 1.0f);
-		}
-		label({(left + right) * 0.5f, y}, Text, colour);
-	};
-	if (Shape.a > 0.0)
-		dimension(0.0, Shape.a, row, format("a %.3f", Shape.a), value::a);
-	if (Shape.b > 0.0)
-		dimension(Shape.a, Shape.a + Shape.b, row, format("b %.3f", Shape.b), value::b);
-	++row;
-	if (Entry.lead > 0.0)
-		dimension(0.0, Entry.lead, row++, format(STR_C("pre-blade %.3f"), Entry.lead), value::lead);
-	if (Shape.tip > 0.0)
-	{
-		auto const at{screen({0.0, 0.0, Shape.tip})};
-		drawlist->AddTriangleFilled({at.x, at.y}, {at.x - 4.0f, at.y + 8.0f}, {at.x + 4.0f, at.y + 8.0f}, IM_COL32(120, 255, 120, 220));
-		dimension(0.0, Shape.tip, row++, format(STR_C("blade tip %.3f"), Shape.tip), value::tip);
-		if (Entry.entry > 0.0 || Pointed == value::entry)
-			label({at.x, at.y - 22.0f}, format(STR_C("blade angle %.3f deg"), Entry.entry), shade(value::entry));
-		if (Pointed == value::blade_throw)
-		{
-			drawlist->AddLine({at.x, at.y - 18.0f}, {at.x, at.y}, kActive, 2.0f);
-			label({at.x, at.y - 22.0f}, format(STR_C("blade throw %.3f"), Entry.bladethrow > 0.0 ? Entry.bladethrow : 0.160), kActive);
-		}
-	}
-	if (Entry.heel > 0.0)
-		dimension(0.0, Entry.heel, row++, format(STR_C("blade heel %.3f"), Entry.heel), value::heel);
-	if (Shape.stagger > 0.0)
-	{
-		drawlist->AddCircleFilled(screen({0.0, 0.0, Shape.stagger}), 4.0f, IM_COL32(255, 170, 60, 255));
-		dimension(0.0, Shape.stagger, row++, format(STR_C("second switch %.3f"), Shape.stagger), value::stagger);
-	}
-	dimension(0.0, Shape.length, row++, format(STR_C("main track %.3f"), Shape.length), value::main_track);
-	if (stretch > 1.01f)
-		drawlist->AddText({origin.x + 4.0f, origin.y + 2.0f}, IM_COL32(255, 255, 255, 120), format(STR_C("across x%.1f"), stretch).c_str());
+	draw_dimensions(canvas, Entry, Shape);
+	if (canvas.stretch > 1.01f)
+		drawlist->AddText({origin.x + 4.0f, origin.y + 2.0f}, IM_COL32(255, 255, 255, 120), format(STR_C("across x%.1f"), canvas.stretch).c_str());
 	ImGui::EndChild();
 }
 
@@ -369,7 +465,11 @@ void editor_mode::switch_templates_refresh(std::string const &Arm)
 	for (auto const &entry : tool.templates)
 		if (entry.source != nullptr)
 			scenery.push_back(entry);
-	auto const armed{false == Arm.empty() ? Arm : tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{}};
+	auto const armed{[&]() -> std::string {
+		if (false == Arm.empty())
+			return Arm;
+		return tool.armed >= 0 && tool.armed < static_cast<int>(tool.templates.size()) ? tool.templates[tool.armed].label : std::string{};
+	}()};
 	tool.templates = editor_track::standard_switch_templates();
 	tool.templates.insert(tool.templates.end(), scenery.begin(), scenery.end());
 	tool.collected = true;
@@ -414,7 +514,7 @@ void editor_mode::switch_designer_measure()
 	if (plan.size() >= 7)
 	{
 		switch_design::clicks_fit fitted;
-		char const *const shapes[] = {STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
+		std::array const shapes{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
 		if (switch_design::fit_clicks(entry, plan, static_cast<switch_design::tangent_fit>(designer.fit_kind), designer.quick_first, fitted, problem))
 		{
 			designer.quick_radius = std::round(fitted.radius);
@@ -468,6 +568,70 @@ void editor_mode::switch_designer_finish()
 		designer.status += "\n" + designer.measured_text;
 }
 
+namespace
+{
+
+// the template laid where it was clicked: the main track along the first two points, the diverging one to the side of the third
+void draw_laid_template(screen_projection const &Projection, ImDrawList *Drawlist, std::vector<glm::dvec3> const &Clicks, switch_design::shape const &Shape)
+{
+	auto const way{geometry::plan_of(Clicks[1] - Clicks[0])};
+	if (Shape.paths.empty() || false == (glm::dot(way, way) > 1e-6))
+		return;
+	auto const main{glm::normalize(way)};
+	auto const beside{geometry::plan_of(Clicks[2] - Clicks[0])};
+	auto const side{main.x * beside.y - main.y * beside.x < 0.0 ? -1.0 : 1.0};
+	glm::dvec2 const across{-main.y * side, main.x * side};
+	auto const placed = [&](glm::dvec3 const &Point) {
+		auto const at{geometry::plan_of(Clicks[0]) + main * Point.z + across * Point.x};
+		return glm::dvec3{at.x, Clicks[0].y + 0.2, at.y};
+	};
+	std::array const colours{IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
+	for (std::size_t i = 0; i < Shape.paths.size(); ++i)
+	{
+		std::vector<segment_data> pieces{Shape.paths[i].pieces};
+		if (pieces.empty())
+			pieces.push_back(Shape.paths[i]);
+		for (auto const &piece : pieces)
+		{
+			geometry::bezier const curve{piece};
+			auto previous{placed(curve.point(0.0))};
+			for (int j = 1; j <= 16; ++j)
+			{
+				auto const next{placed(curve.point(j / 16.0))};
+				Projection.line(Drawlist, previous, next, colours[i % 4], 2.0f);
+				previous = next;
+			}
+		}
+	}
+	auto const mark_at = [&](double const Along, std::string const &Text) {
+		ImVec2 at;
+		if (Projection.project(placed({0.0, 0.0, Along}), at))
+		{
+			Drawlist->AddCircle(at, 5.0f, IM_COL32(255, 255, 255, 240), 0, 1.5f);
+			if (false == Text.empty())
+				Drawlist->AddText({at.x + 7.0f, at.y + 4.0f}, IM_COL32(255, 255, 255, 240), Text.c_str());
+		}
+	};
+	if (Shape.a > 0.0)
+		mark_at(Shape.a, format("a %.2f", Shape.a));
+	mark_at(Shape.length, format(STR_C("length %.2f m"), Shape.length));
+}
+
+// the points clicked, numbered: the first four for the tracks, the rest for the template
+void draw_click_marks(screen_projection const &Projection, ImDrawList *Drawlist, std::vector<glm::dvec3> const &Clicks)
+{
+	for (std::size_t i = 0; i < Clicks.size(); ++i)
+	{
+		ImVec2 at;
+		if (false == Projection.project(Clicks[i], at))
+			continue;
+		Drawlist->AddCircleFilled(at, 4.0f, i < 4 ? IM_COL32(255, 225, 60, 255) : IM_COL32(120, 255, 120, 255));
+		Drawlist->AddText({at.x + 6.0f, at.y - 16.0f}, IM_COL32(255, 255, 255, 255), std::to_string(i + 1).c_str());
+	}
+}
+
+} // namespace
+
 void editor_mode::draw_switch_designer_clicks() const
 {
 	auto const &designer{m_switch_designer};
@@ -503,57 +667,9 @@ void editor_mode::draw_switch_designer_clicks() const
 			}
 		}
 		auto const shape{ready ? switch_design::build(*shown, problem) : switch_design::shape{}};
-		auto const way{geometry::plan_of(clicks[1] - clicks[0])};
-		if (false == shape.paths.empty() && glm::dot(way, way) > 1e-6)
-		{
-			auto const main{glm::normalize(way)};
-			auto const beside{geometry::plan_of(clicks[2] - clicks[0])};
-			auto const side{main.x * beside.y - main.y * beside.x < 0.0 ? -1.0 : 1.0};
-			glm::dvec2 const across{-main.y * side, main.x * side};
-			auto const placed = [&](glm::dvec3 const &Point) {
-				auto const at{geometry::plan_of(clicks[0]) + main * Point.z + across * Point.x};
-				return glm::dvec3{at.x, clicks[0].y + 0.2, at.y};
-			};
-			ImU32 const colours[] = {IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
-			for (std::size_t i = 0; i < shape.paths.size(); ++i)
-			{
-				std::vector<segment_data> pieces{shape.paths[i].pieces};
-				if (pieces.empty())
-					pieces.push_back(shape.paths[i]);
-				for (auto const &piece : pieces)
-				{
-					geometry::bezier const curve{piece};
-					auto previous{placed(curve.point(0.0))};
-					for (int j = 1; j <= 16; ++j)
-					{
-						auto const next{placed(curve.point(j / 16.0))};
-						projection.line(drawlist, previous, next, colours[i % 4], 2.0f);
-						previous = next;
-					}
-				}
-			}
-			auto const mark_at = [&](double const Along, std::string const &Text) {
-				ImVec2 at;
-				if (projection.project(placed({0.0, 0.0, Along}), at))
-				{
-					drawlist->AddCircle(at, 5.0f, IM_COL32(255, 255, 255, 240), 0, 1.5f);
-					if (false == Text.empty())
-						drawlist->AddText({at.x + 7.0f, at.y + 4.0f}, IM_COL32(255, 255, 255, 240), Text.c_str());
-				}
-			};
-			if (shape.a > 0.0)
-				mark_at(shape.a, format("a %.2f", shape.a));
-			mark_at(shape.length, format(STR_C("length %.2f m"), shape.length));
-		}
+		draw_laid_template(projection, drawlist, clicks, shape);
 	}
-	for (std::size_t i = 0; i < clicks.size(); ++i)
-	{
-		ImVec2 at;
-		if (false == projection.project(clicks[i], at))
-			continue;
-		drawlist->AddCircleFilled(at, 4.0f, i < 4 ? IM_COL32(255, 225, 60, 255) : IM_COL32(120, 255, 120, 255));
-		drawlist->AddText({at.x + 6.0f, at.y - 16.0f}, IM_COL32(255, 255, 255, 255), std::to_string(i + 1).c_str());
-	}
+	draw_click_marks(projection, drawlist, clicks);
 }
 
 void editor_mode::render_switch_designer()
@@ -574,19 +690,25 @@ void editor_mode::render_switch_designer()
 	ImGui::TextDisabled("%s", STR_C("Catalogue (read only)"));
 	item_tooltip("The catalogue switches start tangentially at the joint before the blades: without the pre-blade stretch and the angle of the blade, which a copy can be given");
 	for (int i = 0; i < static_cast<int>(designer.catalogue.size()); ++i)
+	{
 		if (ImGui::Selectable((switch_name_translated(designer.catalogue[i].name) + "##catalogue" + std::to_string(i)).c_str(), designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = true;
 			designer.selected = i;
 		}
+		item_tooltip("Shows this template of the catalogue on the right; copied to own templates, it can be changed");
+	}
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("Own templates"));
 	for (int i = 0; i < static_cast<int>(designer.own.size()); ++i)
+	{
 		if (ImGui::Selectable((designer.own[i].name + "##own" + std::to_string(i)).c_str(), false == designer.from_catalogue && designer.selected == i))
 		{
 			designer.from_catalogue = false;
 			designer.selected = i;
 		}
+		item_tooltip("Opens this own template on the right to be changed");
+	}
 	if (designer.own.empty())
 		ImGui::TextDisabled("%s", STR_C("(none yet)"));
 	if (ImGui::Button(STR_C("New")))
@@ -608,7 +730,9 @@ void editor_mode::render_switch_designer()
 		if (designer.picking)
 			designer.clicks.clear();
 	}
-	item_tooltip("Measures a switch off the orthophoto: click its points in the view, in the top view (O) they're best seen. The orthophoto is turned on in the layers");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", format(STR_C("Measures a switch off the orthophoto: click its points in the view, in the top view (%s) they're best seen. The orthophoto is turned on in the layers"),
+		                               editor_commands::key_text(editor_commands::command::top_view)).c_str());
 	if (designer.clicks.size() >= 3)
 	{
 		ImGui::Checkbox(STR_C("Show on the view"), &designer.on_view);
@@ -616,7 +740,7 @@ void editor_mode::render_switch_designer()
 	}
 	if (designer.picking)
 	{
-		char const *const steps[] = {STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
+		std::array const steps{STR_C("1. The start of the switch"), STR_C("2. The end of the switch on the main track"), STR_C("3. The end of the switch on the diverging track"), STR_C("4. A point further on the diverging track, for its way"), STR_C("5. Points along the diverging track, 3 at least, as laying a curve from clicks (optional)")};
 		auto const at{std::min<std::size_t>(designer.clicks.size(), 4)};
 		for (std::size_t i = 0; i < 5; ++i)
 			if (i == at)
@@ -632,7 +756,9 @@ void editor_mode::render_switch_designer()
 				m_orthophoto_window = true;
 			item_tooltip("The photo to click the switch off isn't turned on");
 		}
-		if (ImGui::SmallButton(STR_C("Back")) && false == designer.clicks.empty())
+		auto const back{ImGui::SmallButton(STR_C("Back"))};
+		item_tooltip("Takes back the last point clicked; Backspace does the same");
+		if (back && false == designer.clicks.empty())
 		{
 			designer.clicks.pop_back();
 			switch_designer_measure();
@@ -640,8 +766,12 @@ void editor_mode::render_switch_designer()
 		if (false == designer.measured_text.empty())
 			ImGui::TextWrapped("%s", designer.measured_text.c_str());
 		ImGui::SameLine();
-		if (designer.clicks.size() >= 4 && ImGui::SmallButton(STR_C("Make the template")))
-			switch_designer_finish();
+		if (designer.clicks.size() >= 4)
+		{
+			if (ImGui::SmallButton(STR_C("Make the template")))
+				switch_designer_finish();
+			item_tooltip("Makes a new own template of the switch measured from the points clicked");
+		}
 	}
 	ImGui::EndChild();
 	ImGui::SameLine();
@@ -661,7 +791,9 @@ void editor_mode::render_switch_designer()
 	auto pointing{designer.pointed_test};
 	if (false == editable)
 	{
-		if (ImGui::Button(STR_C("Copy to own templates")))
+		auto const copying{ImGui::Button(STR_C("Copy to own templates"))};
+		item_tooltip("Makes a copy of this catalogue template among the own templates, where it can be changed");
+		if (copying)
 		{
 			auto copy{entry};
 			copy.own = true;
@@ -686,19 +818,20 @@ void editor_mode::render_switch_designer()
 	};
 	if (begin_fields("##designfields", 0.5f))
 	{
-		char name[96];
-		std::snprintf(name, sizeof(name), "%s", entry.name.c_str());
+		std::array<char, 96> name;
+		*std::format_to_n(name.data(), sizeof(name) - 1, "{}", entry.name).out = '\0';
 		field_row("Name##designname");
-		if (ImGui::InputText("##designname", name, sizeof(name)))
+		if (ImGui::InputText("##designname", name.data(), sizeof(name)))
 		{
-			entry.name = name;
+			entry.name = name.data();
 			changed = true;
 		}
-		char const *types[] = {STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
-		char const *codes[] = {"Rz", "Rpd", "Rpj", "Rps"};
+		item_tooltip("The name of the template, as the switch tool lists it");
+		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
+		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
 		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
 		field_row("Type##designtype");
-		if (ImGui::Combo("##designtype", &type, types, 4))
+		if (ImGui::Combo("##designtype", &type, types.data(), 4))
 		{
 			entry.type = codes[type];
 			if (type > 0 && entry.stagger <= 0.0)
@@ -726,23 +859,25 @@ void editor_mode::render_switch_designer()
 	{
 		input("R##quickradius", "##quickradius", designer.quick_radius, "%.0f");
 		mark(pointing, value::radius);
+		item_tooltip("Radius of the diverging track in m, the sharpest of the curve; 10 at least");
 		input("1:n##quickratio", "##quickratio", designer.quick_ratio, "%.2f");
 		mark(pointing, value::ratio);
+		item_tooltip("The angle of the switch as 1:n, as 1:9 or 1:12: the diverging track leaves the main one by 1 m sideways for each n m along it");
 		input("a, m##quicka", "##quicka", designer.quick_a, "%.3f");
 		mark(pointing, value::a);
 		item_tooltip("From the start to the point where the tangents of both tracks meet; with a b differing the curve is made of two arcs; shorter than the tangent of the arc: the blade meets the stock rail at an angle. 0: the tangent of the arc");
 		input("b, m##quickb", "##quickb", designer.quick_b, "%.3f");
 		mark(pointing, value::b);
-		char const *fits[] = {STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
+		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
+		std::array fits{STR_C("straights"), STR_C("transition curve"), STR_C("two arcs"), STR_C("arc, straight, arc")};
 		field_row("Rest of the tangents##quickkind");
-		ImGui::Combo("##quickkind", &designer.fit_kind, fits, 4);
+		ImGui::Combo("##quickkind", &designer.fit_kind, fits.data(), static_cast<int>(fits.size()));
 		item_tooltip("What makes up where a or b is longer than the tangent of the arc");
 		if (designer.fit_kind == static_cast<int>(switch_design::tangent_fit::arc_straight_arc))
 		{
 			input("R of the first arc##quickfirst", "##quickfirst", designer.quick_first, "%.0f");
 			item_tooltip("The radius of the arc before the straight, when it isn't the one after it; 0: the R");
 		}
-		item_tooltip("From the point where the tangents meet to the end of the switch. 0: the tangent of the arc");
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(1);
 		if (ImGui::Button(STR_C("Fill in"), ImVec2(-FLT_MIN, 0.0f)) && designer.quick_radius >= 10.0 && designer.quick_ratio > 1.0)
@@ -795,18 +930,21 @@ void editor_mode::render_switch_designer()
 					entry.lead2 = std::max(0.0, lead2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch: from its start to the tip of its blade, in m");
 				auto entry2{entry.entry2 >= 0.0 ? entry.entry2 : entry.entry};
 				if (input("Blade angle, deg##designentry2", "##designentry2", entry2, "%.4f"))
 				{
 					entry.entry2 = std::max(0.0, entry2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch: the angle at which its blade meets the stock rail, in degrees; 0: tangential");
 				auto tip2{entry.tip2 >= 0.0 ? entry.tip2 : entry.tip};
 				if (input("Tip of a tangent blade, m##designtip2", "##designtip2", tip2, "%.3f"))
 				{
 					entry.tip2 = std::max(0.0, tip2);
 					changed = true;
 				}
+				item_tooltip("Of the second switch, with the blade angle 0: the tip of its blade from its start, in m");
 				ImGui::EndTable();
 			}
 			int unused{-1};
@@ -814,24 +952,30 @@ void editor_mode::render_switch_designer()
 		}
 		else if (entry.lead2 >= 0.0 || entry.entry2 >= 0.0 || entry.tip2 >= 0.0)
 		{
-			entry.lead2 = entry.entry2 = entry.tip2 = -1.0;
+			entry.tip2 = -1.0;
+			entry.entry2 = entry.tip2;
+			entry.lead2 = entry.entry2;
 			changed = true;
 		}
 	}
 	if (false == editable)
 		ImGui::EndDisabled();
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The rail, the blades, the length of the main track and a and b of the catalogue");
+	if (more)
 	{
 		if (false == editable)
 			ImGui::BeginDisabled();
+		ImGui::SeparatorText(STR_C("Rail and blades"));
+		item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
 		if (begin_fields("##designmorefields", 0.5f))
 		{
-			char rail[32];
-			std::snprintf(rail, sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
+			std::array<char, 32> rail;
+			std::snprintf(rail.data(), sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
 			field_row("Rail##designrail");
-			if (ImGui::InputText("##designrail", rail, sizeof(rail)))
+			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
 			{
-				entry.rail = rail[0] != '\0' ? std::string{rail} : std::string{"-"};
+				entry.rail = rail[0] != '\0' ? std::string{rail.data()} : std::string{"-"};
 				changed = true;
 			}
 			item_tooltip("Rail of the switch kept in its record: 60E1, 49E1...");
@@ -843,7 +987,7 @@ void editor_mode::render_switch_designer()
 			item_tooltip("The angle at which the blade meets the stock rail at its tip: the diverging track starts there at this angle instead of tangentially. Curved blades a fraction of a degree, straight blades 1 to 2 degrees; 0: tangential");
 			changed |= input("Tip of a tangent blade, m##designtip", "##designtip", entry.tip, "%.3f");
 			mark(pointing, value::tip);
-			item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 5 mm thick, less the 125 mm its nose is planed over");
+			item_tooltip("With the blade angle 0: the tip of the blade from the start of the switch as its scheme gives it, the diverging track is broken there into pieces; 0: where the blade gets 3 mm thick, or 5 mm thick less the 125 mm its nose is planed over, whichever lies further");
 			changed |= input("Blade heel, m##designheel", "##designheel", entry.heel, "%.3f");
 			mark(pointing, value::heel);
 			item_tooltip("Where the moving blades end, from the start of the switch, as its scheme gives it; the switch keeps it in the scenery. 0: as long as the flangeway of 58 mm behind them needs");
@@ -858,7 +1002,9 @@ void editor_mode::render_switch_designer()
 			if (begin_fields("##bladefields", 0.5f))
 			{
 				input("l, m##bladelength", "##bladelength", designer.blade_length, "%.2f");
+				item_tooltip("Length of the straight blade, in m");
 				input("z, m##bladegap", "##bladegap", designer.blade_gap, "%.3f");
+				item_tooltip("The gap between the running edges of the stock rail and the blade at its heel, in m");
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(1);
 				if (ImGui::Button(STR_C("Angle from l and z"), ImVec2(-FLT_MIN, 0.0f)) && designer.blade_length > 0.1 && designer.blade_gap > 0.0 && designer.blade_gap < designer.blade_length)
@@ -870,6 +1016,8 @@ void editor_mode::render_switch_designer()
 				ImGui::EndTable();
 			}
 		}
+		ImGui::SeparatorText(STR_C("Main track and catalogue lengths"));
+		item_tooltip("The length of the main track, and a and b as the catalogue gives them where they differ from the geometry");
 		if (begin_fields("##designmainfields", 0.5f))
 		{
 			changed |= input("Main track, m##designmain", "##designmain", entry.main, "%.3f");
@@ -877,10 +1025,10 @@ void editor_mode::render_switch_designer()
 			item_tooltip("Length of the main track, 0: as far as the diverging tracks reach");
 			changed |= input("a##designa", "##designa", entry.a, "%.3f");
 			mark(pointing, value::a);
-			item_tooltip("From the start to the point where the tangents of both tracks meet, as the catalogue gives it; 0: from the geometry");
+			item_tooltip("From the start to the point where the tangents of both tracks meet, in m, as the catalogue gives it; 0: from the geometry");
 			changed |= input("b##designb", "##designb", entry.b, "%.3f");
 			mark(pointing, value::b);
-			item_tooltip("From the point where the tangents meet to the end, as the catalogue gives it; 0: the main track less a");
+			item_tooltip("From the point where the tangents meet to the end, in m, as the catalogue gives it; 0: the main track less a");
 			ImGui::EndTable();
 		}
 		if (false == editable)

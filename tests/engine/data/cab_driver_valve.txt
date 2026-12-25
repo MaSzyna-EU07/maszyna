@@ -1,0 +1,592 @@
+kind 2
+silent
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.99
+  local engage gain 0.99
+  release gain 0.052
+  release played 3
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.17
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.985
+  local engage gain 0.985
+  release gain 0.0539
+  release played 3
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.17
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.98
+  local engage gain 0.98
+  release gain 0.053705
+  release played 3
+  fill gain 0.25
+  fill played 3
+  emergency gain 0.45
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.33
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.975
+  local engage gain 0.975
+  release gain 0.05352
+  release played 3
+  fill gain 0.4
+  fill played 3
+  emergency gain 0.45
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.33
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.97
+  local engage gain 0.97
+  release gain 0.053344
+  release played 3
+  fill gain 0.3125
+  fill played 3
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.965
+  local engage gain 0.965
+  release gain 0.053177
+  release played 3
+  fill gain 0.246875
+  fill played 3
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.96
+  local engage gain 0.96
+  release stopped false
+  fill stopped false
+  emergency stopped false
+  control stopped false
+  timed stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.955
+  local engage gain 0.955
+  release stopped false
+  fill stopped false
+  emergency stopped false
+  control stopped false
+  timed stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+kind 6
+silent
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.99
+  local engage gain 0.99
+  release gain 0.052
+  release played 3
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.17
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.985
+  local engage gain 0.985
+  release gain 0.0539
+  release played 3
+  fill stopped false
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.17
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.98
+  local engage gain 0.98
+  release gain 0.053705
+  release played 3
+  fill gain 0.25
+  fill played 3
+  emergency gain 0.45
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.33
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.975
+  local engage gain 0.975
+  release gain 0.05352
+  release played 3
+  fill gain 0.4
+  fill played 3
+  emergency gain 0.45
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.33
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.97
+  local engage gain 0.97
+  release gain 0.053344
+  release played 3
+  fill gain 0.3125
+  fill played 3
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.965
+  local engage gain 0.965
+  release gain 0.053177
+  release played 3
+  fill gain 0.246875
+  fill played 3
+  emergency gain 0.05
+  emergency played 3
+  control gain 0.05
+  control played 3
+  timed gain 0.05
+  timed played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.96
+  local engage gain 0.96
+  release stopped false
+  fill stopped false
+  emergency stopped false
+  control stopped false
+  timed stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.955
+  local engage gain 0.955
+  release stopped false
+  fill stopped false
+  emergency stopped false
+  control stopped false
+  timed stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+kind 3
+silent
+  local release gain 0.995
+  local engage gain 0.995
+  release stopped false
+  fill stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.99
+  local engage gain 0.99
+  release gain 0.228
+  release played 3
+  fill stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.985
+  local engage gain 0.985
+  release gain 0.3304
+  release played 3
+  fill stopped false
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.98
+  local engage gain 0.98
+  release gain 0.28432
+  release played 3
+  fill gain 0.42
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.975
+  local engage gain 0.975
+  release gain 0.247456
+  release played 3
+  fill gain 0.676
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.97
+  local engage gain 0.97
+  release gain 0.217965
+  release played 3
+  fill gain 0.5608
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.965
+  local engage gain 0.965
+  release gain 0.194372
+  release played 3
+  fill gain 0.46864
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+valve
+  local release gain 0.96
+  local engage gain 0.96
+  release gain 0.175497
+  release played 3
+  fill gain 0.394912
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1
+again
+  local release gain 0.955
+  local engage gain 0.955
+  release gain 0.160398
+  release played 3
+  fill gain 0.33593
+  fill played 3
+  blocks stopped false
+  clock played 3
+  slip stopped false
+  wind stopped false
+  resonance stopped false
+  running stopped false
+  hunting stopped false
+  rain stopped false
+  hasler stopped false
+  distance stopped false
+  radiostop stopped false
+  = pressure rate 0 distance -1

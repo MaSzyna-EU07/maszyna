@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "utilities/memorystats.h"
 
 #include <atomic>
@@ -46,14 +47,6 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-std::atomic<bool> g_counting{false};
-// signed: the blocks taken before the counting began are given back with it on
-std::atomic<std::int64_t> g_heapbytes{0};
-std::atomic<std::int64_t> g_heapblocks{0};
-// by the size of the blocks, see heap_memory
-std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> g_classbytes{};
-std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> g_classblocks{};
-
 // the large blocks live now, with the call stacks which took them. a fixed table: new can't take memory for it
 constexpr std::size_t LARGE_FRAMES{16};
 constexpr std::size_t LARGE_CAPACITY{16384};
@@ -66,24 +59,36 @@ struct large_record
 	std::uint32_t framecount{0};
 };
 
-std::array<large_record, LARGE_CAPACITY> g_large; // [0, g_largeused) holds the records, with gaps of the blocks given back
-std::size_t g_largeused{0};
-std::uint64_t g_largeuntracked{0};
-std::uint32_t g_largeskip{0}; // the frames of new itself at the top of the call stacks, see calibrate_frames()
-std::atomic_flag g_largelock = ATOMIC_FLAG_INIT;
+struct heap_counters
+{
+	std::atomic<bool> counting{false};
+	// signed: the blocks taken before the counting began are given back with it on
+	std::atomic<std::int64_t> bytes{0};
+	std::atomic<std::int64_t> blocks{0};
+	// by the size of the blocks, see heap_memory
+	std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> classbytes{};
+	std::array<std::atomic<std::int64_t>, heap_memory::CLASSES> classblocks{};
+	std::array<large_record, LARGE_CAPACITY> large; // [0, largeused) holds the records, with gaps of the blocks given back
+	std::size_t largeused{0};
+	std::uint64_t largeuntracked{0};
+	std::uint32_t largeskip{0}; // the frames of new itself at the top of the call stacks, see calibrate_frames()
+	std::atomic_flag largelock = ATOMIC_FLAG_INIT;
+};
+// constinit: new counts here before the initialisers of the other variables have run
+constinit heap_counters g_heap;
 
 struct large_lock
 {
 	large_lock()
 	{
-		while (g_largelock.test_and_set())
+		while (g_heap.largelock.test_and_set())
 		{
 			std::this_thread::yield();
 		}
 	}
 	~large_lock()
 	{
-		g_largelock.clear();
+		g_heap.largelock.clear();
 	}
 	large_lock(large_lock const &) = delete;
 	large_lock &operator=(large_lock const &) = delete;
@@ -124,37 +129,37 @@ void note_large(void *Block, std::size_t const Size)
 
 	large_lock lock;
 	std::size_t slot{0};
-	while ((slot < g_largeused) && (g_large[slot].block != nullptr))
+	while ((slot < g_heap.largeused) && (g_heap.large[slot].block != nullptr))
 	{
 		++slot;
 	}
-	if (slot == g_largeused)
+	if (slot == g_heap.largeused)
 	{
-		if (g_largeused == g_large.size())
+		if (g_heap.largeused == g_heap.large.size())
 		{
-			++g_largeuntracked;
+			++g_heap.largeuntracked;
 			return;
 		}
-		++g_largeused;
+		++g_heap.largeused;
 	}
-	g_large[slot] = record;
+	g_heap.large[slot] = record;
 }
 
 void forget_large(void *Block)
 {
 	large_lock lock;
 	// the count changes only on the way out
-	auto const used{g_largeused};
+	auto const used{g_heap.largeused};
 	for (std::size_t slot = 0; slot < used; ++slot)
 	{
-		if (g_large[slot].block != Block)
+		if (g_heap.large[slot].block != Block)
 		{
 			continue;
 		}
-		g_large[slot].block = nullptr;
-		while ((g_largeused > 0) && (g_large[g_largeused - 1].block == nullptr))
+		g_heap.large[slot].block = nullptr;
+		while ((g_heap.largeused > 0) && (g_heap.large[g_heap.largeused - 1].block == nullptr))
 		{
-			--g_largeused;
+			--g_heap.largeused;
 		}
 		return;
 	}
@@ -164,10 +169,10 @@ void forget_large(void *Block)
 void countNew(void *Block)
 {
 	auto const size{block_size(Block)};
-	g_heapbytes.fetch_add(static_cast<std::int64_t>(size));
-	g_heapblocks.fetch_add(1);
-	g_classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size));
-	g_classblocks[size_class(size)].fetch_add(1);
+	g_heap.bytes.fetch_add(static_cast<std::int64_t>(size));
+	g_heap.blocks.fetch_add(1);
+	g_heap.classbytes[size_class(size)].fetch_add(static_cast<std::int64_t>(size));
+	g_heap.classblocks[size_class(size)].fetch_add(1);
 	if (size >= large_blocks::LARGE_BLOCK)
 	{
 		note_large(Block, size);
@@ -184,7 +189,7 @@ void *counted_new(std::size_t Size)
 	{
 		if (auto *block{std::malloc(Size)})
 		{
-			if (g_counting.load())
+			if (g_heap.counting.load())
 			{
 				countNew(block);
 			}
@@ -205,13 +210,13 @@ void counted_delete(void *Block) noexcept
 	{
 		return;
 	}
-	if (g_counting.load())
+	if (g_heap.counting.load())
 	{
 		auto const size{block_size(Block)};
-		g_heapbytes.fetch_sub(static_cast<std::int64_t>(size));
-		g_heapblocks.fetch_sub(1);
-		g_classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size));
-		g_classblocks[size_class(size)].fetch_sub(1);
+		g_heap.bytes.fetch_sub(static_cast<std::int64_t>(size));
+		g_heap.blocks.fetch_sub(1);
+		g_heap.classbytes[size_class(size)].fetch_sub(static_cast<std::int64_t>(size));
+		g_heap.classblocks[size_class(size)].fetch_sub(1);
 		if (size >= large_blocks::LARGE_BLOCK)
 		{
 			forget_large(Block);
@@ -292,12 +297,12 @@ heap_memory query_heap_memory()
 		return static_cast<std::uint64_t>(std::max<std::int64_t>(0, Counter.load()));
 	};
 	heap_memory result;
-	result.bytes = value(g_heapbytes);
-	result.blocks = value(g_heapblocks);
+	result.bytes = value(g_heap.bytes);
+	result.blocks = value(g_heap.blocks);
 	for (std::size_t index = 0; index < heap_memory::CLASSES; ++index)
 	{
-		result.classbytes[index] = value(g_classbytes[index]);
-		result.classblocks[index] = value(g_classblocks[index]);
+		result.classbytes[index] = value(g_heap.classbytes[index]);
+		result.classblocks[index] = value(g_heap.classblocks[index]);
 	}
 	return result;
 }
@@ -320,11 +325,11 @@ void calibrate_frames()
 	large_record record;
 	{
 		large_lock lock;
-		for (std::size_t slot = 0; slot < g_largeused; ++slot)
+		for (std::size_t slot = 0; slot < g_heap.largeused; ++slot)
 		{
-			if (g_large[slot].block == block)
+			if (g_heap.large[slot].block == block)
 			{
-				record = g_large[slot];
+				record = g_heap.large[slot];
 				break;
 			}
 		}
@@ -338,7 +343,7 @@ void calibrate_frames()
 		{
 			if ((record.frames[frame] == own[index]) && (record.frames[frame + 1] == own[index + 1]))
 			{
-				g_largeskip = frame - 1;
+				g_heap.largeskip = frame - 1;
 				return;
 			}
 		}
@@ -349,7 +354,7 @@ void calibrate_frames()
 
 void start_heap_counting()
 {
-	if (g_counting.load())
+	if (g_heap.counting.load())
 	{
 		return;
 	}
@@ -358,13 +363,13 @@ void start_heap_counting()
 	std::array<void *, LARGE_FRAMES> frames;
 	capture_frames(frames);
 #endif
-	g_counting.store(true);
+	g_heap.counting.store(true);
 	calibrate_frames();
 }
 
 bool heap_counting()
 {
-	return g_counting.load();
+	return g_heap.counting.load();
 }
 
 namespace
@@ -496,14 +501,14 @@ large_blocks query_large_blocks()
 	std::size_t count{0};
 	{
 		large_lock lock;
-		for (std::size_t slot = 0; slot < g_largeused; ++slot)
+		for (std::size_t slot = 0; slot < g_heap.largeused; ++slot)
 		{
-			if (g_large[slot].block != nullptr)
+			if (g_heap.large[slot].block != nullptr)
 			{
-				records[count++] = g_large[slot];
+				records[count++] = g_heap.large[slot];
 			}
 		}
-		result.untracked = g_largeuntracked;
+		result.untracked = g_heap.largeuntracked;
 	}
 
 	static std::mutex namesmutex;
@@ -519,13 +524,13 @@ large_blocks query_large_blocks()
 	};
 	auto const place = [](frame_name const &Frame) { return Frame.line.empty() ? Frame.function : Frame.function + " (" + Frame.line + ")"; };
 
-	std::unordered_map<std::string, std::size_t> sites;
+	std::unordered_map<std::string, std::size_t, string_hash, std::equal_to<>> sites;
 	for (std::size_t index = 0; index < count; ++index)
 	{
 		auto const &record{records[index]};
 		// the first frame outside new and the containers, and the one which called it
 		std::string site;
-		auto frame{g_largeskip};
+		auto frame{g_heap.largeskip};
 		while ((frame < record.framecount) && name(record.frames[frame]).allocator)
 		{
 			++frame;
@@ -552,7 +557,7 @@ large_blocks query_large_blocks()
 		target.bytes += record.size;
 		++target.blocks;
 	}
-	std::sort(result.sites.begin(), result.sites.end(), [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
+	std::ranges::sort(result.sites, [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
 	return result;
 }
 

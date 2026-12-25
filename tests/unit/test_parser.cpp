@@ -5,7 +5,14 @@
 #include "scene/scenelayers.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
+#include "utilities/parsertape.h"
 #include "utilities/utilities.h"
+
+#include <format>
+#include <string>
+#include <string_view>
+#include <optional>
+#include <vector>
 
 // the parser of the game's text files (utilities/parser.cpp), as it behaves now: what a token is, what the comments,
 // the quotes and the include directives do to the tokens, how the texts turn into numbers, and what the parser tells
@@ -437,7 +444,7 @@ TEST_CASE("parser: many waiting tokens are taken in their order") {
 	// enough of them for the queue to drop the ones taken on the way
 	std::string text;
 	for (auto number{0}; number < 200; ++number) {
-		text += std::to_string(number) + ' ';
+		text += std::format("{} ", number);
 	}
 	cParser parser(text, cParser::buffer_TEXT);
 	parser.autoclear(false);
@@ -646,6 +653,47 @@ TEST_CASE("parser: include puts the tokens of another file in place of the direc
 	CHECK(rest(bare) == "body|(p1)|(p2)|(p3)");
 }
 
+TEST_CASE("parser: the rewrite of the includes reads another text in place of the file, in the files included too") {
+	test::scratch_folder const folder{"parser_rewrite"};
+	folder.write("tree.inc", "quads (p1) (p2)\n");
+	folder.write("part.scm", "include tree.inc Inner Two end\n");
+	cParser parser("include tree.inc One Two end include part.scm end include other.inc end", cParser::buffer_TEXT, folder.path());
+	folder.write("other.inc", "other\n");
+	std::vector<std::string> asked;
+	parser.rewriteIncludes([&asked](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		asked.push_back(File);
+		if (File != "tree.inc")
+			return std::nullopt;
+		return "model " + Parameters.front();
+	});
+	// the file is still the one read, for the groups, the layers and the editor
+	CHECK(parser.getToken<std::string>() == "model");
+	CHECK(parser.Name() == folder.path() + "tree.inc");
+	CHECK(rest(parser) == "one|model|inner|other");
+	CHECK(asked == std::vector<std::string>{"tree.inc", "part.scm", "tree.inc", "other.inc"});
+}
+
+TEST_CASE("parser: the includes kept in a text substituted for a file are rewritten too") {
+	test::scratch_folder const folder{"parser_rewrite_substitute"};
+	folder.write("tree.inc", "quads (p1)\n");
+	folder.write("main.scn", "include map.scm end\n");
+	cParser parser("main.scn", cParser::buffer_FILE, folder.path());
+	// a package of the world source keeps the templates as their include directives
+	parser.substituteIncludes([](std::string const &, std::string_view const Text) -> std::optional<include_substitute> {
+		include_substitute substitute;
+		substitute.length = Text.size();
+		substitute.text = "include tree.inc One end";
+		substitute.name = "map.scm";
+		return substitute;
+	});
+	parser.rewriteIncludes([](std::string_view const File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		if (File != "tree.inc")
+			return std::nullopt;
+		return "model " + Parameters.front();
+	});
+	CHECK(rest(parser) == "model|one");
+}
+
 TEST_CASE("parser: an included file includes others, named from the folder of the first file, not from its own") {
 	test::scratch_folder const folder{"parser_nested"};
 	folder.write("outer.inc", "o1 include sub/inner.inc (p1) end o2");
@@ -671,6 +719,99 @@ TEST_CASE("parser: an include of a file which isn't there, or is empty, is passe
 	CHECK(rest(missing) == "a|b");
 	cParser empty("a include empty.inc 1 2 end b", cParser::buffer_TEXT, folder.path());
 	CHECK(rest(empty) == "a|b");
+}
+
+namespace {
+
+// each include of a run which gave no token used to read the token after it by three nested calls of its own, so a long run ran
+// out of stack: on the 1 MB stack of the game after 709 of them. the runs of the tests are longer than that. those which open
+// no file (the traction and the terrain left out) take no time, and are long enough for the 8 MB stack of Linux at any size of
+// those calls above 84 bytes
+constexpr int includeRunLength{5000};
+constexpr int longIncludeRunLength{100000};
+
+// a run of Count include directives of the file Name names (a format, given the number of the directive), each with a
+// parameter and its end, and Separator after each
+std::string include_run(std::string_view const Name, int const Count, std::string_view const Separator = " ") {
+	std::string run;
+	for (int i = 0; i < Count; ++i) {
+		run += std::format("include {} {} end{}", std::vformat(Name, std::make_format_args(i)), i, Separator);
+	}
+	return run;
+}
+
+} // namespace
+
+TEST_CASE("parser: a long run of includes which give no token is passed over, whatever its length") {
+	test::scratch_folder const folder{"parser_bad_include_run"};
+	SUBCASE("between two tokens, read word by word and line by line") {
+		cParser parser("a " + include_run("missing{}.inc", includeRunLength) + "b", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(parser) == "a|b");
+		cParser byline("a\n" + include_run("missing{}.inc", includeRunLength, "\n") + "b\n", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(byline, false, "\n\r") == "a|b");
+	}
+	SUBCASE("at the end of the text, with no token after it") {
+		cParser last("a " + include_run("missing{}.inc", includeRunLength), cParser::buffer_TEXT, folder.path());
+		CHECK(rest(last) == "a");
+		cParser only(include_run("missing{}.inc", includeRunLength), cParser::buffer_TEXT, folder.path());
+		CHECK(rest(only).empty());
+	}
+	SUBCASE("at the end of an included file, followed by a token of the file which includes it") {
+		folder.write("inner.inc", "x " + include_run("missing{}.inc", includeRunLength));
+		cParser outer("a include inner.inc end b", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(outer) == "a|x|b");
+	}
+	SUBCASE("broken by an include which gives a token") {
+		folder.write("one.inc", "y");
+		auto const half{includeRunLength / 2};
+		cParser mixed("a " + include_run("missing{}.inc", half) + "include one.inc end " + include_run("gone{}.inc", half) + "b", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(mixed) == "a|y|b");
+	}
+}
+
+TEST_CASE("parser: a long run of includes gives no token whatever the cause: an empty file, the traction left out, the terrain of the binary file") {
+	test::scratch_folder const folder{"parser_bad_include_causes"};
+	SUBCASE("a file which is there and empty") {
+		folder.write("empty.inc", "");
+		cParser parser("a " + include_run("empty.inc", includeRunLength) + "b", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(parser) == "a|b");
+	}
+	SUBCASE("a file of the traction, with the traction left out") {
+		folder.write("tr/wire.inc", "wire");
+		cParser parser("a " + include_run("tr/wire.inc", longIncludeRunLength) + "b", cParser::buffer_TEXT, folder.path(), false);
+		CHECK(rest(parser) == "a|b");
+	}
+	SUBCASE("a terrain file, with the binary terrain file in use, counted for each") {
+		folder.write("x_ter.scm", "node 1 0 t triangles endtri");
+		auto const previousState{Global.file_binary_terrain_state};
+		auto const before{Global.file_binary_terrain_skipped};
+		Global.file_binary_terrain_state = true;
+		cParser parser("a " + include_run("x_ter.scm", longIncludeRunLength) + "b", cParser::buffer_TEXT, folder.path());
+		CHECK(rest(parser) == "a|b");
+		CHECK(Global.file_binary_terrain_skipped == before + longIncludeRunLength);
+		Global.file_binary_terrain_state = previousState;
+	}
+}
+
+TEST_CASE("parser: a long run of includes which give no token puts on a tape only the tokens around it") {
+	test::scratch_folder const folder{"parser_bad_include_run_tape"};
+	folder.write("main.scn", "a " + include_run("missing{}.inc", includeRunLength) + "b");
+	parser_tape::writer tape;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		CHECK(rest(input) == "a|b");
+	}
+	auto const bytes{tape.finish()};
+	std::vector<std::string> tokens;
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+	}
+	CHECK(tokens == std::vector<std::string>{"a", "b"});
+	parser_tape::reader reader{bytes};
+	cParser replay{reader};
+	CHECK(rest(replay) == "a|b");
 }
 
 TEST_CASE("parser: include is a directive only in lower case and when the parser expands them") {
@@ -926,7 +1067,7 @@ TEST_CASE("parser: the same seed picks the same name of a set") {
 
 TEST_CASE("parser: a map is read a line for a key and its value") {
 	cParser parser("alpha One\nbeta Two Words", cParser::buffer_TEXT);
-	std::map<std::string, std::string> map;
+	std::map<std::string, std::string, std::less<>> map;
 	deserialize_map(map, parser);
 	CHECK(map.size() == 2);
 	// with the case kept, the value being the rest of the line
@@ -935,7 +1076,7 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 
 	SUBCASE("the values are read as their type") {
 		cParser numbers("a 1.5\nb 2", cParser::buffer_TEXT);
-		std::map<std::string, double> values;
+		std::map<std::string, double, std::less<>> values;
 		deserialize_map(values, numbers);
 		CHECK(values.size() == 2);
 		CHECK(values["a"] == doctest::Approx(1.5));
@@ -943,21 +1084,21 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 	}
 	SUBCASE("a line end after the last line adds an empty key") {
 		cParser ended("alpha One\nbeta Two\n", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, ended);
 		CHECK(entries.size() == 3);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("and so does an empty text") {
 		cParser empty("", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, empty);
 		CHECK(entries.size() == 1);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("the carriage return of a line ended the Windows way stays in the value") {
 		cParser windows("alpha One\r\nbeta Two", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, windows);
 		CHECK(entries["alpha"] == "One\r");
 		CHECK(entries["beta"] == "Two");

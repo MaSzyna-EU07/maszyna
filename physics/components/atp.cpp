@@ -13,10 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/atp.h"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <optional>
-#include <string_view>
 #include <utility>
 
 namespace physics
@@ -89,7 +87,12 @@ void Atp::Configure()
 
 bool Atp::SwitchedOff(std::string_view const CellText)
 {
-	return std::ranges::equal(CellText, std::string_view{"off"}, [](char const A, char const B) { return std::tolower(static_cast<unsigned char>(A)) == B; });
+	return sameName(CellText, "off") || Hidden(CellText);
+}
+
+bool Atp::Hidden(std::string_view const CellText)
+{
+	return sameName(CellText, "hide");
 }
 
 bool Atp::Has(AtpSystem const System) const

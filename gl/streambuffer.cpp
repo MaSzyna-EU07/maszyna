@@ -208,7 +208,7 @@ void gl::stream_ubo::update(void const *Data, GLsizeiptr Size)
 	glBindBuffersRange(GL_UNIFORM_BUFFER, m_index, 1, &m_boundbuffer, &m_boundoffset, &size);
 }
 
-void gl::stream_ubo::bind_uniform()
+void gl::stream_ubo::bind_uniform() const
 {
 	if (m_plain)
 	{

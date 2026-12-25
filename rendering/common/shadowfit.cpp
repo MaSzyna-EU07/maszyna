@@ -10,11 +10,15 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/shadowfit.h"
 
+#include <algorithm>
 #include <bit>
 
 #include "rendering/openglcamera.h"
 #include "utilities/Globals.h"
 #include "world/worldgeometry.h"
+#include "simulation/simulation.h"
+#include "vehicle/DynObj.h"
+#include "vehicle/Train.h"
 
 namespace gfx
 {
@@ -290,6 +294,27 @@ float shadow_fit::fit_slice(std::vector<glm::vec4> &Points, std::array<glm::vec3
 		}
 	}
 	return quantizationstep;
+}
+
+bool shadow_fit::keep_cascade(std::size_t const Cascade, unsigned int const Frame, std::optional<unsigned int> const Drawnframe, opengl_camera const &Drawn, std::vector<glm::vec4> const &Slice, glm::dvec3 const &Camera,
+                              glm::dvec3 const &Drawncamera)
+{
+	if (auto const interval{static_cast<unsigned int>(std::max(Global.gfx_shadow_cascade_interval, 1))}; (interval <= 1) || (Cascade == 0) || (false == Drawnframe.has_value()) || (Frame - *Drawnframe >= interval) || ((Frame + Cascade) % interval == 0))
+	{
+		return false;
+	}
+	if ((glm::length2(Camera - Drawncamera) > 0.0) || ((simulation::Train != nullptr) && (simulation::Train->Dynamic() != nullptr) && (std::abs(simulation::Train->Dynamic()->GetVelocity()) > 0.0)))
+	{
+		return false;
+	}
+	// the corners of the slice of this frame in the clip space of the map as it was drawn: within its square across the light. the
+	// map reaches along the light far past the slice both ways, the casters out of the view included
+	auto const transform{Drawn.projection() * glm::mat4{glm::mat3{Drawn.modelview()}}};
+	auto const offset{glm::vec3{Camera - Drawn.position()}};
+	return std::ranges::all_of(Slice, [&](glm::vec4 const &Point) {
+		auto const clip{transform * glm::vec4{glm::vec3{Point} + offset, 1.f}};
+		return (std::abs(clip.x) <= clip.w) && (std::abs(clip.y) <= clip.w);
+	});
 }
 
 } // namespace gfx

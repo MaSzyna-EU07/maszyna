@@ -10,6 +10,7 @@ http:
 #pragma once
 
 #include <array>
+#include <span>
 #include <functional>
 #include <optional>
 #include <string>
@@ -37,7 +38,7 @@ class editor_track
 		int path{-1};
 		point_kind kind{point_kind::start};
 		bool valid() const { return path >= 0; }
-		bool operator==(point_ref const &Other) const { return path == Other.path && kind == Other.kind; }
+		bool operator==(point_ref const &Other) const = default;
 	};
 
 	struct state
@@ -45,6 +46,7 @@ class editor_track
 		std::vector<segment_data> paths;
 		double velocity{-1.0};
 		float switchvelocity{-1.f};
+		float switchstraight{-1.f};
 		float width{1.435f};
 		float friction{0.15f};
 		float sounddistance{-1.f};
@@ -54,6 +56,7 @@ class editor_track
 		material_handle material1{0};
 		material_handle material2{0};
 		material_handle material3{0};
+		std::array<std::string, 2> unloadedMaterials;
 		bool frogs{false};
 		bool movablenose{false};
 		double bladeheel{0.0};
@@ -268,11 +271,10 @@ class editor_track
 		glm::dvec3 direction{0.0};
 		double distance{0.0};
 	};
-	static snap_target find_snap_target(TTrack const &Track, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// nearest end of a path of the category which nothing else joins; Self may be null
 	static snap_target find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// all of them within the radius, nearest first
-	static std::vector<snap_target> free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
+	static std::vector<snap_target> free_ends(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::span<TTrack const *const> const Exclude);
 	static void snap_point(TTrack &Track, point_ref const &Point, snap_target const &Target, bool const Aligntangent);
 
 	struct chain
@@ -301,7 +303,7 @@ class editor_track
 		std::vector<passage> switches;
 	};
 	// with Switches the chain may run through the switches along their main tracks; its ends are regular paths
-	static bool find_chain(TTrack *From, TTrack *To, chain &Chain, std::string &Error, bool const Switches = false);
+	static bool find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches = false);
 	// the regular parts of a chain between its switches, empty ones skipped
 	static std::vector<chain> chain_parts(chain const &Chain);
 	// moves the track as a whole, From going to To, turned by Angle in the plan
@@ -392,10 +394,10 @@ class editor_track
 		std::vector<route_span> spans;
 		double length{0.0};
 	};
-	static bool find_route(TTrack *From, TTrack *To, route &Route, std::string &Error);
+	static bool find_route(TTrack *From, TTrack const *To, route &Route, std::string &Error);
 	// the route from one to the other as long as given, within a metre, passing the middle given: not the one of the fewest paths,
 	// which a route laid along the main tracks of a station needn't be
-	static bool find_route_along(TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Middle, route &Route);
+	static bool find_route_along(TTrack *From, TTrack const *To, double const Length, glm::dvec3 const &Middle, route &Route);
 	// continues both ways from the path, through switches along their path 0; Path: the path of the track to start along, -1 for its
 	// main one
 	static route run_route(TTrack &Track, double const Maximum, int const Path = -1);
@@ -545,6 +547,10 @@ class editor_track
 	static void texture_height(TTrack &Track, float const Height);
 	static double velocity(TTrack const &Track);
 	static void velocity(TTrack &Track, double const Velocity);
+	// [km/h] the limit of a path of a switch (0 main, 1 diverging), -1: none of its own, world/switchspeed.h
+	static double path_velocity(TTrack const &Track, int const Path);
+	// the limits of both paths of a switch, -1 for none; a limit below 2 km/h is set as 2
+	static void path_velocities(TTrack &Track, double const Main, double const Diverging);
 	static void damage(TTrack &Track, int const Damage);
 
 	// told about the changes of the paths, to let the objects which belong to them follow

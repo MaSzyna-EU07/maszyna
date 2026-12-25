@@ -13,6 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 
+#ifdef __APPLE__
+#include <vulkan/vulkan_metal.h>
+#endif
+
 #include <algorithm>
 #include <format>
 #include <functional>
@@ -157,7 +161,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		{
 			if (++holders <= 4)
 			{
-				note("in the " + label(item, address) + " at its byte " + std::to_string(Lower > address ? Lower - address : 0));
+				note(std::format("in the {} at its byte {}", label(item, address), Lower > address ? Lower - address : 0));
 			}
 			continue;
 		}
@@ -174,8 +178,10 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	}
 	// what was let go there not long ago, the last ones first
 	std::size_t freed{0};
-	for (auto it = g_freed.rbegin(); (it != g_freed.rend()) && (freed < 4); ++it)
+	for (auto it = g_freed.rbegin(); it != g_freed.rend(); ++it)
 	{
+		if (freed >= 4)
+			break;
 		auto const address{placed(*it)};
 		if ((address != 0) && (address <= Upper) && (address + it->size > Lower))
 		{
@@ -211,7 +217,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 					++count;
 					if (count <= 8)
 					{
-						recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+						recent += std::format("{}\"{}\" ({}, {} ms ago)", recent.empty() ? "" : ", ", it->name, bytes(it->size), static_cast<long long>(ago));
 					}
 				}
 			}
@@ -220,13 +226,12 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 			{
 				live += (item.dedicated ? 1 : 0);
 			}
-			note(std::to_string(live) + " images in memory of their own aren't placed; let go of them in the last 5 s: " + (recent.empty() ? std::string("none") : recent));
+			note(std::format("{} images in memory of their own aren't placed; let go of them in the last 5 s: {}", live, recent.empty() ? std::string("none") : recent));
 		}
 	}
 	// an index below zero of a buffer read through a descriptor wraps around the 32 bits of the offset, to almost 4 GiB past its
 	// start: what is there 4 GiB lower is the buffer read
-	auto constexpr wrap{VkDeviceAddress{1} << 32};
-	if ((holders == 0) && (Lower >= wrap))
+	if (auto constexpr wrap{VkDeviceAddress{1} << 32}; (holders == 0) && (Lower >= wrap))
 	{
 		auto const lower{Lower - wrap};
 		auto const upper{Upper - wrap};
@@ -255,7 +260,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		}
 		if (holder != nullptr)
 		{
-			note("4 GiB lower (an offset wrapped around 32 bits) in the " + label(*holder, holderstart) + " at its byte " + std::to_string(lower > holderstart ? lower - holderstart : 0));
+			note(std::format("4 GiB lower (an offset wrapped around 32 bits) in the {} at its byte {}", label(*holder, holderstart), lower > holderstart ? lower - holderstart : 0));
 		}
 		else if (next != nullptr)
 		{
@@ -265,9 +270,9 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	return (result.empty() ? std::string("in nothing known") : result);
 }
 
-// the device address of the memory of an image in a block of the allocator: a buffer bound to the same memory tells it, and goes.
-// 0 where that can't be (the memory type or the alignment doesn't take a buffer)
-VkDeviceAddress image_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
+// the device address of the memory of an image, or of a buffer without an address of its own, in a block of the allocator: a buffer
+// bound to the same memory tells it, and goes. 0 where that can't be (the memory type or the alignment doesn't take a buffer)
+VkDeviceAddress memory_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
 {
 	VkBufferCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -521,6 +526,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		break;
 	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		// a staging buffer, only copied from, goes to the memory of the host: without resizable bar the device memory the host sees
+		// is a window of a few hundred megabytes, which the buffers the gpu reads in every frame need. the allocator would put such a
+		// buffer there by itself only with an address (it has none, see below), but this doesn't leave it to its heuristics
+		if ((Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT}) == 0)
+		{
+			allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+		}
 		break;
 	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -529,9 +541,12 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 
 	VmaAllocationInfo allocated{};
 	auto const registered{address_registry::enabled()};
-	if (registered)
+	// a buffer only copied from and to (a staging buffer, a readback one) gets no address of its own: with one the allocator counts
+	// it as read by the shaders and puts it in the memory of the device the cpu can write to. its address in the registry is that of
+	// its memory, as an image's
+	if (auto const copied{(Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT}) == 0}; registered && (false == copied))
 	{
-		// every buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
+		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
 	if (!VK14_VERIFY(vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated)))
@@ -550,7 +565,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	}
 	if (registered)
 	{
-		address_registry::add(handle_value(m_buffer), {m_address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
+		auto address{m_address};
+		if (VmaAllocationInfo2 extended{}; address == 0)
+		{
+			vmaGetAllocationInfo2(Allocator.handle(), m_allocation, &extended);
+			address = (extended.dedicatedMemory == VK_TRUE ? VkDeviceAddress{0} : address_registry::memory_address(Allocator.handle(), Allocator.device_handle(), m_allocation, allocated));
+		}
+		address_registry::add(handle_value(m_buffer), {address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
 	}
 	m_allocator = Allocator.handle();
 	m_size = Size;
@@ -638,6 +659,15 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 	info.usage = Desc.usage;
 	info.sharingMode = Allocator.sharing(Desc.shared, info.queueFamilyIndexCount, info.pQueueFamilyIndices);
 	info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+#ifdef __APPLE__
+	VkExportMetalObjectCreateInfoEXT exported{};
+	exported.sType = VK_STRUCTURE_TYPE_EXPORT_METAL_OBJECT_CREATE_INFO_EXT;
+	exported.exportObjectType = VK_EXPORT_METAL_OBJECT_TYPE_METAL_TEXTURE_BIT_EXT;
+	if (Desc.metal)
+	{
+		info.pNext = &exported;
+	}
+#endif
 
 	VmaAllocationCreateInfo allocation{};
 	allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
@@ -658,7 +688,7 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 		VmaAllocationInfo2 extended{};
 		vmaGetAllocationInfo2(m_allocator, m_allocation, &extended);
 		auto const dedicated{extended.dedicatedMemory == VK_TRUE};
-		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::image_address(m_allocator, m_device, m_allocation, allocated)};
+		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::memory_address(m_allocator, m_device, m_allocation, allocated)};
 		address_registry::add(handle_value(m_image), {address, allocated.deviceMemory, allocated.offset, allocated.size, Name.empty() ? std::string("unnamed") : Name, true, dedicated, {}});
 	}
 

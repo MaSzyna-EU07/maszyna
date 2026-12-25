@@ -91,14 +91,20 @@ public:
     void
         commit() {
             m_accumulator = 0.95f * m_accumulator + m_frame;
+            m_last = m_frame;
             m_frame = 0.f; }
     float
         average() const {
             return m_accumulator / 20.f; }
+    // the sum of the last whole frame [ms]
+    float
+        last() const {
+            return m_last; }
 
 private:
     std::chrono::time_point<std::chrono::steady_clock> m_start { std::chrono::steady_clock::now() };
     float m_frame { 0.f };
+    float m_last { 0.f };
     float m_accumulator { 0.f };
 };
 
@@ -107,7 +113,7 @@ private:
 class switching_counter {
 
 public:
-    enum source : std::size_t {
+    enum class source : std::size_t {
         compressor_on = 0,
         compressor_off,
         mains,
@@ -123,8 +129,20 @@ public:
         wake_rest,
         count
     };
+    using enum source;
+    // a number for each source
+    struct source_counts {
+        std::array<unsigned int, static_cast<std::size_t>( source::count )> values {};
+
+        unsigned int &
+            operator[]( source const Source ) {
+                return values[ static_cast<std::size_t>( Source ) ]; }
+        unsigned int
+            operator[]( source const Source ) const {
+                return values[ static_cast<std::size_t>( Source ) ]; }
+    };
     struct result {
-        std::array<unsigned int, source::count> events {};
+        source_counts events;
         std::string busiest; // type and name of the vehicle with the most events
         unsigned int busiestevents { 0 };
     };
@@ -146,10 +164,10 @@ public:
             std::scoped_lock lock( m_mutex );
             m_last = {};
             m_last.events = m_events;
-            for( auto const &owner : m_owners ) {
-                if( owner.second.events > m_last.busiestevents ) {
-                    m_last.busiestevents = owner.second.events;
-                    m_last.busiest = ( owner.second.type ? *owner.second.type : std::string{} ) + " " + ( owner.second.name ? *owner.second.name : std::string{} ); } }
+            for( auto const &[ownerkey, ownerinfo] : m_owners ) {
+                if( ownerinfo.events > m_last.busiestevents ) {
+                    m_last.busiestevents = ownerinfo.events;
+                    m_last.busiest = ( ownerinfo.type ? *ownerinfo.type : std::string{} ) + " " + ( ownerinfo.name ? *ownerinfo.name : std::string{} ); } }
             m_events = {};
             m_owners.clear();
             m_start = now; }
@@ -165,7 +183,7 @@ private:
         std::string const *name { nullptr };
     };
     std::chrono::time_point<std::chrono::steady_clock> m_start { std::chrono::steady_clock::now() };
-    std::array<unsigned int, source::count> m_events {};
+    source_counts m_events;
     std::unordered_map<void const *, owner_data> m_owners;
     result m_last;
     std::mutex m_mutex;
@@ -182,7 +200,6 @@ struct subsystem_stopwatches {
     stopwatch sim_total;
     stopwatch sim_dynamics;
     stopwatch sim_events;
-    stopwatch sim_ai;
     // parts of sim_total for the debug panel, measured in driver_mode::update()
     stopwatch sim_scripting; // clocks and the scripting interface
     stopwatch sim_environment; // sky and weather
@@ -193,6 +210,7 @@ struct subsystem_stopwatches {
     stopwatch sim_commands;
     stopwatch sim_ui; // 50 Hz routines: ui panels, tooltips
     stopwatch sim_camera;
+    stopwatch sim_poses; // physics.fixedstep: the poses of the vehicles kept before the last frame of the simulation
     // parts of sim_dynamics, simulation::state_manager::update() and vehicle_table::update(), made a few times in a frame
     frame_stopwatch sim_animations; // queued animations of the scenery models
     frame_stopwatch sim_powergrid;
@@ -215,6 +233,7 @@ struct subsystem_stopwatches {
         unsigned int ai { 0 };
         unsigned int active { 0 };
         unsigned int steps { 0 };
+        unsigned int kinematic { 0 }; // physics.lod: in the consists going kinematically
         // enabled vehicles of each kind (see vehicles_forces_kind), and of them the ones standing still
         std::array<unsigned int, 4> kind {};
         std::array<unsigned int, 4> standing {};
@@ -226,6 +245,13 @@ struct subsystem_stopwatches {
         unsigned int groups { 0 };
         unsigned int largestgroup { 0 };
         unsigned int maingroups { 0 };
+        // physics.parallelupdate: the movement of the physics in the vehicle update, threads (0: not done in stages), the groups
+        // with a vehicle to move, the vehicles one after another in this thread (vehicle_table::update_movement())
+        unsigned int movementThreads { 0 };
+        unsigned int movementGroups { 0 };
+        bool movementSerial { false };
+        // the vehicles whose move along the tracks was made ahead, with their movement (vehicle_table::move_ahead())
+        unsigned int movedAhead { 0 };
         // rail vehicles standing still (below 0.01 km/h) with the physics on, and what keeps it on by the test of
         // physics::Vehicle::ComputeTotalForce(); a vehicle can have several of these
         struct awake_reasons {
@@ -236,7 +262,8 @@ struct subsystem_stopwatches {
             unsigned int switching { 0 }; // LastSwitchingTime below 5 s
             unsigned int multipleunit { 0 }; // EZT, DMU
             unsigned int neighbour { 0 }; // a neighbour moving or accelerating
-        } awake;
+        };
+        awake_reasons awake;
     };
     vehicle_counts vehicles; // of the frame under way
     switching_counter switching;
@@ -250,7 +277,9 @@ struct subsystem_stopwatches {
                 part.commit(); }
             for( auto &part : vehicles_update_kind ) {
                 part.commit(); }
-            vehicleslast = vehicles;
+            // with physics.fixedstep a drawn frame may run no step of the simulation: the counts of the last one that did are kept
+            if( vehicles.steps > 0 ) {
+                vehicleslast = vehicles; }
             vehicles = {}; }
     stopwatch mainloop_total;
     // parts of the main loop outside the simulation and Render(), for the debug panel
@@ -261,6 +290,10 @@ struct subsystem_stopwatches {
     stopwatch loop_renderer_update; // gfx_renderer::Update()
     stopwatch loop_terrain; // terrain streaming
     stopwatch loop_tasks; // task queue
+    stopwatch loop_frame_start; // gfx_renderer::Frame_Start()
+    stopwatch loop_sync; // the continuous commands and the sum of the positions for the network
+    stopwatch loop_poses; // physics.fixedstep: the vehicles put where they are drawn, and the particles (loop_particles) updated after
+    stopwatch loop_swap; // the vehicles put back where they are, the swap of the buffers, the events of the mode, the network
     stopwatch mainloop_period; // start to start, the wait for fpslimit included
 };
 

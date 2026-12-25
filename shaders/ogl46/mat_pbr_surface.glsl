@@ -3,15 +3,15 @@
 
 #ifdef PBR_PARALLAX
 // the depth of the surface below its highest points, 0..1: the height map holds the height, white the highest
-float parallax_depth(vec2 coord, vec2 dcoorddx, vec2 dcoorddy)
+float parallax_depth(sampler2D heights, vec2 coord, vec2 dcoorddx, vec2 dcoorddy)
 {
-	return 1.0 - textureGrad(heightmap, coord, dcoorddx, dcoorddy).r;
+	return 1.0 - textureGrad(heights, coord, dcoorddx, dcoorddy).r;
 }
 
 // the texture coordinates of the point of the surface the view finds, with the surface sunk below the geometry by its depth
-// (param[2].y: the depth of the black of the height map, as a share of the size of the texture). Viewdir: the direction
+// (scale: the depth of the black of the height map, as a share of the size of the texture). Viewdir: the direction
 // to the eye in the tangent space
-vec2 parallax_coord(vec2 coord, vec3 viewdir)
+vec2 parallax_coord(sampler2D heights, float scale, vec2 coord, vec3 viewdir)
 {
 	float range = length(f_pos.xyz);
 	if (range > 100.0)
@@ -20,12 +20,12 @@ vec2 parallax_coord(vec2 coord, vec3 viewdir)
 	vec2 dcoorddx = dFdx(coord);
 	vec2 dcoorddy = dFdy(coord);
 	// the shift fades out before the distance it stops at, so it doesn't switch off at once there
-	vec2 shift = viewdir.xy * (param[2].y * (1.0 - smoothstep(80.0, 100.0, range)));
+	vec2 shift = viewdir.xy * (scale * (1.0 - smoothstep(80.0, 100.0, range)));
 
 	if (false == EXTRAEFFECTS_ENABLED)
 	{
 		// one step: the depth at the point seen, taken for the depth of the point found
-		return coord - shift * parallax_depth(coord, dcoorddx, dcoorddy);
+		return coord - shift * parallax_depth(heights, coord, dcoorddx, dcoorddy);
 	}
 
 	// the ray is followed down through layers of the depth, more of them at grazing angles and close by, until it gets below the
@@ -34,17 +34,17 @@ vec2 parallax_coord(vec2 coord, vec3 viewdir)
 	float layerdepth = 1.0 / layers;
 	vec2 stride = shift / layers;
 	vec2 current = coord;
-	float found = parallax_depth(current, dcoorddx, dcoorddy);
+	float found = parallax_depth(heights, current, dcoorddx, dcoorddy);
 	float reached = 0.0;
 	while (reached < found)
 	{
 		current -= stride;
-		found = parallax_depth(current, dcoorddx, dcoorddy);
+		found = parallax_depth(heights, current, dcoorddx, dcoorddy);
 		reached += layerdepth;
 	}
 	vec2 previous = current + stride;
 	float after = found - reached;
-	float before = parallax_depth(previous, dcoorddx, dcoorddy) - reached + layerdepth;
+	float before = parallax_depth(heights, previous, dcoorddx, dcoorddy) - reached + layerdepth;
 	float weight = after / min(after - before, -1e-5);
 	return mix(current, previous, clamp(weight, 0.0, 1.0));
 }
@@ -61,10 +61,25 @@ void main()
 {
 	vec2 coord = f_coord;
 #ifdef PBR_PARALLAX
-	coord = parallax_coord(f_coord, normalize(-TangentFragPos));
+	coord = parallax_coord(heightmap, param[2].y, f_coord, normalize(-TangentFragPos));
 #endif
 
-	vec4 tex_color = texture(diffuse, coord);
+	vec4 tex_color = surface_texture(diffuse, coord);
+#ifdef PBR_TRACKBLEND
+	vec3 weights = trackblend_weights(UserData.yzw);
+#ifdef TRACKBLEND_COLOUR
+	tex_color *= max(1.0 - weights.x - weights.y - weights.z, 0.0);
+	tex_color += texture(diffuse1, coord) * weights.x;
+	tex_color += texture(diffuse2, coord) * weights.y;
+	tex_color += texture(diffuse3, coord) * weights.z;
+#else
+	float joined = min(weights.x + weights.y + weights.z, 1.0);
+	vec2 joined_coord = f_coord;
+	if (joined > 0.0)
+		joined_coord = parallax_coord(joined_heightmap, param[2].z, f_coord, normalize(-TangentFragPos));
+	tex_color = mix(tex_color, texture(joined_diffuse, joined_coord), joined);
+#endif
+#endif
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
@@ -78,13 +93,24 @@ void main()
 	vec3 detail = unpack_normal(texture(detailnormalmap, coord * param[2].y).rg);
 	normal = vec3(normal.xy + detail.xy * param[2].z, normal.z * detail.z);
 #endif
+#if defined(PBR_TRACKBLEND) && !defined(TRACKBLEND_COLOUR)
+	normal = mix(normal, unpack_normal(texture(joined_normalmap, joined_coord).rg), joined);
+#endif
 	vec3 fragnormal = normalize(f_tbn * normalize(normal));
 
 	vec3 surface = texture(orm, coord).rgb;
+	surface.g *= param[2].x;
+#if defined(PBR_TRACKBLEND) && !defined(TRACKBLEND_COLOUR)
+	vec3 joined_surface = texture(joined_orm, joined_coord).rgb;
+	joined_surface.g *= param[1].w;
+	surface = mix(surface, joined_surface, joined);
+#endif
 	pbr_occlusion = surface.r;
-	pbr_roughness = surface.g * param[2].x;
+	pbr_roughness = surface.g;
 	metalic = surface.b;
+#ifndef PBR_TRACKBLEND
 	pbr_emission = texture(emissive, coord).rgb * param[1].w;
+#endif
 #ifdef PBR_COAT
 	vec2 varnish = texture(coatmap, coord).rg;
 	coat_weight = varnish.r * param[2].y;

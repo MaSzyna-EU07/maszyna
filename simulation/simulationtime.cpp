@@ -9,12 +9,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulationtime.h"
+#include "simulation/yearday.h"
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 #include "environment/liveweather.h"
 #include "simulation/simulationenvironment.h"
 #include "utilities/Logs.h"
+#include <array>
+#include <format>
 
 namespace simulation {
 
@@ -24,10 +27,10 @@ scenario_time Time;
 
 void
 scenario_time::init(std::time_t timestamp) {
-    char monthdaycounts[ 2 ][ 13 ] = {
+    std::array<std::array<char, 13>, 2> const monthdaycounts { {
         { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 },
-        { 0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 } };
-    ::memcpy( m_monthdaycounts, monthdaycounts, sizeof( monthdaycounts ) );
+        { 0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 } } };
+    m_monthdaycounts = monthdaycounts;
 
     // potentially adjust scenario clock
     auto const requestedtime { clamp_circular<int>( static_cast<int>(m_time.wHour * 60 + m_time.wMinute + Global.ScenarioTimeOffset * 60), 24 * 60 ) };
@@ -49,17 +52,16 @@ scenario_time::init(std::time_t timestamp) {
     // the live weather is the weather of now: the date of the system stands, whatever the scenario sets
     auto const live { live_weather::active() };
     if( ( Global.fMoveLight > 0.0 ) && ( false == live ) ) {
-        // day and month of the year can be overriden by scenario setup
+        // day and month of the year can be overridden by scenario setup
         daymonth( m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<WORD>( Global.fMoveLight ) );
     }
 
     if( requestedhour != -1 ) { m_time.wHour = static_cast<WORD>( std::clamp( requestedhour, 0, 23 ) ); }
     if( requestedminute != -1 ) { m_time.wMinute = static_cast<WORD>( std::clamp( requestedminute, 0, 59 ) ); }
-    // if the time is taken from the local clock leave the seconds intact, otherwise set them to zero
-    if( requestedhour != -1
-     || requestedminute != 1 ) {
+    // if the time is taken from the local clock (state_serializer::init_time()) leave the seconds intact, otherwise set them to zero
+    if( ( false == Global.ScenarioTimeCurrent ) && ( false == live ) ) {
         m_time.wSecond = 0;
-	}
+    }
 
     m_yearday = year_day( m_time.wDay, m_time.wMonth, m_time.wYear );
     // the clock kept with the one of the system: the time can't go faster (weather.live.locktime)
@@ -71,10 +73,9 @@ scenario_time::init(std::time_t timestamp) {
         // the season of today as well
         Global.fMoveLight = static_cast<float>( m_yearday );
         simulation::Environment.compute_season( m_yearday );
-        WriteLog( "Time: the date and the clock of the system, for the live weather (weather.mode live): "
-            + std::to_string( m_time.wDay ) + "." + std::to_string( m_time.wMonth ) + "." + std::to_string( m_time.wYear ) + " "
-            + std::to_string( m_time.wHour ) + ":" + ( m_time.wMinute < 10 ? "0" : "" ) + std::to_string( m_time.wMinute )
-            + ( Global.ClockLocked ? ", the time can't go faster (weather.live.locktime)" : "" ) );
+        WriteLog( std::format( "Time: the date and the clock of the system, for the live weather (weather.mode live): {}.{}.{} {}:{}{}{}",
+            m_time.wDay, m_time.wMonth, m_time.wYear, m_time.wHour, ( m_time.wMinute < 10 ? "0" : "" ), m_time.wMinute,
+            ( Global.ClockLocked ? ", the time can't go faster (weather.live.locktime)" : "" ) ) );
     }
 
     // calculate time zone bias
@@ -168,46 +169,15 @@ scenario_time::year_day( int Day, const int Month, const int Year ) const {
 void
 scenario_time::daymonth( WORD &Day, WORD &Month, WORD const Year, WORD const Yearday ) const {
 
-    std::array<std::array<WORD, 13>, 2> const daytab = {{
-        { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 },
-        { 0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366 }
-    }};
-
-    int const leap { is_leap( Year ) };
-    WORD idx = 1;
-    while( idx < 13 && Yearday >= daytab[leap][idx] ) {
-
-        ++idx;
-    }
-    Month = idx;
-    Day = Yearday - daytab[ leap ][ idx - 1 ];
-}
-
-int
-scenario_time::julian_day() const {
-
-    auto yy = static_cast<int>( m_time.wYear - std::floor( ( 12 - m_time.wMonth ) / 10.f ));
-    int mm = m_time.wMonth + 9;
-    if( mm >= 12 ) { mm -= 12; }
-
-    auto K1 = static_cast<int>(std::floor( 365.25 * ( yy + 4712 ) ));
-    auto K2 = static_cast<int>(std::floor( 30.6 * mm + 0.5 ));
-
-    // for dates in Julian calendar
-    int JD = K1 + K2 + m_time.wDay + 59;
-    // for dates in Gregorian calendar; 2299160 is October 15th, 1582
-    if( const int gregorianswitchday = 2299160; JD > gregorianswitchday ) {
-
-        auto K3 = static_cast<int>(std::floor( std::floor( yy * 0.01 + 49 ) * 0.75 ) - 38);
-        JD -= K3;
-    }
-
-    return JD;
+    auto const date { calendar::date_of_day( Yearday, is_leap( Year ) ) };
+    Month = static_cast<WORD>( date.month );
+    Day = static_cast<WORD>( date.day );
 }
 
 void scenario_time::set_time(int yearday, int minute) {
-	m_yearday = yearday;
-	daymonth(m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<uint16_t>(m_yearday));
+	daymonth(m_time.wDay, m_time.wMonth, m_time.wYear, static_cast<uint16_t>(std::max(yearday, 0)));
+	// of the date taken: the year may not have the day given
+	m_yearday = year_day(m_time.wDay, m_time.wMonth, m_time.wYear);
 	m_time.wHour = static_cast<uint16_t>(minute / 60);
 	m_time.wMinute = minute % 60;
 }
@@ -230,7 +200,7 @@ scenario_time::day_of_week( int const Day, int const Month, int const Year ) con
 
 	int const h = ( q + 26 * (m + 1) / 10 + y + y / 4 + 6 * ( y / 100 ) + y / 400 ) % 7;
 	
-/*	return ( (h + 5) % 7 ) + 1; // iso week standard, with monday = 1
+/*	return ( (h + 5) % 7 ) + 1; iso week standard, with monday = 1
 */	return (h + 6) % 7 + 1; // sunday = 1 numbering method, used in north america, japan 
 }
 

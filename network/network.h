@@ -6,6 +6,7 @@
 #include <chrono>
 #include "network/message.h"
 #include "input/command.h"
+#include "utilities/transparenthash.h"
 
 namespace network
 {
@@ -47,6 +48,10 @@ namespace network
 			DEAD
 		};
 		peer_state state;
+		// whether the server takes the commands of the peer: once its hello was answered, until it's dropped
+		bool accepted() const {
+			return state == CATCHING_UP || state == ACTIVE;
+		}
 		virtual ~connection() = default;
 	};
 
@@ -119,6 +124,6 @@ namespace network
 
     // HACK: static initialization order fiasco fix
 //	extern std::unordered_map<std::string, backend_manager*> backend_list;
-    using backend_list_t = std::unordered_map<std::string, backend_manager*>;
+    using backend_list_t = std::unordered_map<std::string, backend_manager*, transparent_string_hash, std::equal_to<>>;
     backend_list_t& backend_list();
 }

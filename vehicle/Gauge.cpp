@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Gauge.h"
+#include "utilities/utilities.h"
 #include "vehicle/gaugepositions.h"
 #include "vehicle/gaugeduplicates.h"
 #include "vehicle/gaugewrap.h"
@@ -24,6 +25,115 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
 #include "rendering/renderer.h"
+#include <format>
+
+namespace {
+
+// base part of the definition of a control, the same in the config of fixed size and of block type
+struct gauge_config {
+    std::string submodelname;
+    std::string gaugetypename;
+    float scale { 1.f };
+    float offset { 0.f };
+    float friction { 0.f };
+    float endvalue { -1.f };
+    float endscale { -1.f };
+    bool interpolatescale { false };
+};
+
+// all of the base part but the name of the submodel
+void read_motion( cParser &Parser, gauge_config &Config ) {
+
+    Config.gaugetypename = Parser.getToken<std::string>( true );
+    Parser.getTokens( 3, false );
+    Parser
+        >> Config.scale
+        >> Config.offset
+        >> Config.friction;
+    if( Config.gaugetypename == "rotvar"
+     || Config.gaugetypename == "movvar" ) {
+        Config.interpolatescale = true;
+        Parser.getTokens( 2, false );
+        Parser
+            >> Config.endvalue
+            >> Config.endscale;
+    }
+}
+
+TGaugeAnimation animation_type( std::string const &Name ) {
+
+    using enum TGaugeAnimation;
+    std::map<std::string, TGaugeAnimation, std::less<>> const gaugetypes {
+        { "rot", gt_Rotate },
+        { "rotvar", gt_Rotate },
+        { "mov", gt_Move },
+        { "movvar", gt_Move },
+        { "wip", gt_Wiper },
+        { "dgt", gt_Digital }
+    };
+    auto const lookup = gaugetypes.find( Name );
+    return lookup != gaugetypes.end() ? lookup->second : gt_Unknown;
+}
+
+// the submodel of the first of the names found in the first of the models which has any, with that model
+std::pair<TSubModel *, TModel3d const *> find_submodel( std::array<TModel3d *, 2> const &Sources, std::vector<std::string> const &Names ) {
+
+    for( auto const *source : Sources ) {
+        if( source == nullptr ) {
+            continue;
+        }
+        for( auto const &name : Names ) {
+            if( auto *submodel { source->GetFromName( name ) }; submodel != nullptr ) {
+                // got what we wanted, bail out
+                return { submodel, source };
+            }
+        }
+    }
+    return { nullptr, nullptr };
+}
+
+// the submodels showing the digits won't be optimized away
+void animate_digits( TSubModel *Submodel ) {
+
+    auto *sm { ( Submodel ? Submodel->ChildGet() : nullptr ) };
+    while( sm != nullptr ) {
+        // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
+        if( sm->pName.size() // musi mieć niepustą nazwę
+         && std::isdigit(sm->pName[0]) ) {
+            sm->WillBeAnimated(); // wyłączenie optymalizacji
+        }
+        sm = sm->NextGet();
+    }
+}
+
+// custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
+std::array<float, 6> read_soundproofing( cParser &Input ) {
+
+    Input.getTokens( 6, false, "\n\r\t ,;[]" );
+    std::array<float, 6> soundproofing {};
+    Input
+        >> soundproofing[ 0 ]
+        >> soundproofing[ 1 ]
+        >> soundproofing[ 2 ]
+        >> soundproofing[ 3 ]
+        >> soundproofing[ 4 ]
+        >> soundproofing[ 5 ];
+    return soundproofing;
+}
+
+// the mouse drags the control to any position between its ends, moving in the given direction to open it
+// (MaSzyna-EU07/maszyna#62)
+universal_drag::direction read_drag( cParser &Input ) {
+
+    auto const value { Input.getToken<std::string>( true, "\n\r\t  ,;" ) };
+    auto const drag { universal_drag::parse( value ) };
+    if( false == drag.has_value() ) {
+        ErrorLog( "Bad model: unknown drag direction \"" + value + "\" of a cab control, it takes up, down, left, right, yes or no", logtype::model );
+    }
+    return drag.value_or( universal_drag::direction::none );
+}
+
+} // namespace
 
 TGauge::TGauge( sound_source const &Soundtemplate ) :
     m_soundtemplate( Soundtemplate )
@@ -49,25 +159,9 @@ void TGauge::Init(TSubModel *Submodel, TSubModel *Submodelon, TGaugeAnimation Ty
 
     if( m_animation == TGaugeAnimation::gt_Digital ) {
 
-        auto *sm { ( SubModel ? SubModel->ChildGet() : nullptr ) };
-        while( sm != nullptr ) {
-            // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
-            if( sm->pName.size() // musi mieć niepustą nazwę
-             && std::isdigit(sm->pName[0]) ) {
-                sm->WillBeAnimated(); // wyłączenie optymalizacji
-            }
-            sm = sm->NextGet();
-        }
+        animate_digits( SubModel );
         // do the same for the active version
-        sm = SubModelOn ? SubModelOn->ChildGet() : nullptr;
-        while( sm != nullptr ) {
-            // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
-            if( sm->pName.size() // musi mieć niepustą nazwę
-             && std::isdigit(sm->pName[0]) ) {
-                sm->WillBeAnimated(); // wyłączenie optymalizacji
-            }
-            sm = sm->NextGet();
-        }
+        animate_digits( SubModelOn );
     }
     else {
         // wyłączenie ignowania jedynkowego transformu
@@ -78,38 +172,31 @@ void TGauge::Init(TSubModel *Submodel, TSubModel *Submodelon, TGaugeAnimation Ty
     // pass submodel location to defined sounds
     auto const nulloffset { glm::vec3{} };
     auto const offset { model_offset() };
-    {
-        std::vector soundfxs = {
-            &m_soundfxincrease,
-            &m_soundfxdecrease,
-            &m_soundfxon,
-            &m_soundfxoff
-        };
-        for( auto *soundfx : soundfxs ) {
-            if( soundfx->offset() == nulloffset ) {
-                soundfx->offset( offset );
-            }
-        }
-    }
-    for( auto &[soundfxkey, soundfxsource] : m_soundfxvalues ) {
-        if( soundfxsource.offset() == nulloffset ) {
-            soundfxsource.offset( offset );
+    for( auto *soundfx : sounds() ) {
+        if( soundfx->offset() == nulloffset ) {
+            soundfx->offset( offset );
         }
     }
 };
 
+std::vector<sound_source *>
+TGauge::sounds() {
+
+    std::vector soundfxs = {
+        &m_soundfxincrease,
+        &m_soundfxdecrease,
+        &m_soundfxon,
+        &m_soundfxoff
+    };
+    for( auto &[soundfxkey, soundfxsource] : m_soundfxvalues ) {
+        soundfxs.push_back( &soundfxsource );
+    }
+    return soundfxs;
+}
+
 void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mul ) {
 
-    std::string submodelname;
-    std::string gaugetypename;
-    float scale;
-    float endscale;
-    float endvalue;
-    float offset;
-    float friction;
-    endscale = -1;
-    endvalue = -1;
-    bool interpolatescale { false };
+    gauge_config config;
 
     // the control as defined so far in this cab, which a definition marked as its duplicate adds a copy to
     // rather than replacing it (eu07/maszyna#527)
@@ -125,135 +212,38 @@ void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mu
         // it has no scaletable: nor drag:, drop the ones of an earlier definition of the same control
         m_scaletable.clear();
         m_drag = universal_drag::direction::none;
-        Parser >> submodelname;
-        gaugetypename = Parser.getToken<std::string>( true );
-        Parser.getTokens( 3, false );
-        Parser
-            >> scale
-            >> offset
-            >> friction;
-        if( gaugetypename == "rotvar"
-         || gaugetypename == "movvar" ) {
-            interpolatescale = true;
-            Parser.getTokens( 2, false );
-            Parser
-                >> endvalue
-                >> endscale;
-        }
+        Parser >> config.submodelname;
+        read_motion( Parser, config );
     }
     else {
         // new, block type config
         // TODO: rework the base part into yaml-compatible flow style mapping
-        submodelname = Parser.getToken<std::string>( false );
-        gaugetypename = Parser.getToken<std::string>( true );
-        Parser.getTokens( 3, false );
-        Parser
-            >> scale
-            >> offset
-            >> friction;
-        if( gaugetypename == "rotvar"
-         || gaugetypename == "movvar" ) {
-            interpolatescale = true;
-            Parser.getTokens( 2, false );
-            Parser
-                >> endvalue
-                >> endscale;
-        }
+        config.submodelname = Parser.getToken<std::string>( false );
+        read_motion( Parser, config );
         // new, variable length section
-        {
-            while( true == Load_mapping( Parser, scratchpad ) ) {
-                // all work done by while()
-            }
-            // the values of the table are in the units the config uses for the scale, which the multiplier converts the gauge's value to
-            for( auto &point : scratchpad.scaletable ) {
-                point.value = static_cast<float>( point.value / mul );
-            }
-            gauge_scale::sort( scratchpad.scaletable );
-            m_scaletable = std::move( scratchpad.scaletable );
-            m_drag = scratchpad.drag;
-            // post-deserialization cleanup
-            // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
-            if( scratchpad.soundproofing ) {
-                if( !m_soundfxincrease.soundproofing() ) {
-                    m_soundfxincrease.soundproofing() = scratchpad.soundproofing;
-                }
-                if( !m_soundfxdecrease.soundproofing() ) {
-                    m_soundfxdecrease.soundproofing() = scratchpad.soundproofing;
-                }
-                if( !m_soundfxon.soundproofing() ) {
-                    m_soundfxon.soundproofing() = scratchpad.soundproofing;
-                }
-                if( !m_soundfxoff.soundproofing() ) {
-                    m_soundfxoff.soundproofing() = scratchpad.soundproofing;
-                }
-                for( auto &[soundfxkey, soundfxsource] : m_soundfxvalues ) {
-                    if( !soundfxsource.soundproofing() ) {
-                        soundfxsource.soundproofing() = scratchpad.soundproofing;
-                    }
-                }
-            }
-        }
+        Load_block( Parser, scratchpad, mul );
     }
 
     // bind defined sounds with the button owner
-    m_soundfxincrease.owner( Owner );
-    m_soundfxdecrease.owner( Owner );
-    m_soundfxon.owner( Owner );
-    m_soundfxoff.owner( Owner );
-    for( auto &[soundfxkey, soundfxsource] : m_soundfxvalues ) {
-        soundfxsource.owner( Owner );
+    for( auto *soundfx : sounds() ) {
+        soundfx->owner( Owner );
     }
 
-	scale *= static_cast<float>(mul);
-    if( interpolatescale ) {
-        endscale *= static_cast<float>(mul);
+	config.scale *= static_cast<float>(mul);
+    if( config.interpolatescale ) {
+        config.endscale *= static_cast<float>(mul);
     }
-    TSubModel *submodel { nullptr };
-    m_sourcemodel = nullptr;
-    std::array<TModel3d *, 2> sources { Owner->mdKabina, Owner->mdLowPolyInt };
-    for( auto const *source : sources ) {
-        if( source == nullptr ) {
-            continue;
-        }
-        submodel = source->GetFromName( submodelname );
-        if( submodel == nullptr ) {
-            // there's a possibility the default submodel was named with _off suffix
-            submodel = source->GetFromName( submodelname + "_off" );
-        }
-        if( submodel != nullptr ) {
-            // got what we wanted, bail out
-            m_sourcemodel = source;
-            break;
-        }
-    }
+    std::array<TModel3d *, 2> const sources { Owner->mdKabina, Owner->mdLowPolyInt };
+    // there's a possibility the default submodel was named with _off suffix
+    auto const [submodel, source] { find_submodel( sources, { config.submodelname, config.submodelname + "_off" } ) };
+    m_sourcemodel = source;
     if( submodel == nullptr ) {
-        ErrorLog( "Bad model: failed to locate sub-model \"" + submodelname + "\" in 3d model(s) of \"" + Owner->name() + "\"", logtype::model );
+        ErrorLog( "Bad model: failed to locate sub-model \"" + config.submodelname + "\" in 3d model(s) of \"" + Owner->name() + "\"", logtype::model );
     }
     // see if we can locate optional submodel for active state, with _on suffix
-    TSubModel *submodelon { nullptr };
-    for( auto const *source : sources ) {
-        if( source == nullptr ) {
-            continue;
-        }
-        submodelon = source->GetFromName( submodelname + "_on" );
-        if( submodelon != nullptr ) {
-            // got what we wanted, bail out
-            break;
-        }
-    }
+    auto *submodelon { find_submodel( sources, { config.submodelname + "_on" } ).first };
 
-    std::map<std::string, TGaugeAnimation, std::less<>> gaugetypes {
-        { "rot", TGaugeAnimation::gt_Rotate },
-        { "rotvar", TGaugeAnimation::gt_Rotate },
-        { "mov", TGaugeAnimation::gt_Move },
-        { "movvar", TGaugeAnimation::gt_Move },
-        { "wip", TGaugeAnimation::gt_Wiper },
-        { "dgt", TGaugeAnimation::gt_Digital }
-    };
-    auto lookup = gaugetypes.find( gaugetypename );
-    auto const type = lookup != gaugetypes.end() ? lookup->second : TGaugeAnimation::gt_Unknown;
-
-    Init( submodel, submodelon, type, scale, offset, friction, 0, endvalue, endscale, interpolatescale );
+    Init( submodel, submodelon, animation_type( config.gaugetypename ), config.scale, config.offset, config.friction, 0, config.endvalue, config.endscale, config.interpolatescale );
 
     if( scratchpad.duplicate && original ) {
         // a duplicate submodel of the control already defined: the control stays as it was, with one more copy
@@ -263,8 +253,74 @@ void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mu
         m_mirrors.emplace_back( std::move( duplicate ) );
     }
 
-//    return md2 != nullptr; // true, gdy podany model zewnętrzny, a w kabinie nie było
 };
+
+void
+TGauge::Load_block( cParser &Input, TGauge::scratch_data &Scratchpad, double const Multiplier ) {
+
+    while( true == Load_mapping( Input, Scratchpad ) ) {
+        // all work done by while()
+    }
+    // the values of the table are in the units the config uses for the scale, which the multiplier converts the gauge's value to
+    for( auto &point : Scratchpad.scaletable ) {
+        point.value = static_cast<float>( point.value / Multiplier );
+    }
+    gauge_scale::sort( Scratchpad.scaletable );
+    m_scaletable = std::move( Scratchpad.scaletable );
+    m_drag = Scratchpad.drag;
+    // post-deserialization cleanup
+    // set provided custom soundproofing to assigned sounds (for sounds without their own custom soundproofing)
+    if( false == Scratchpad.soundproofing.has_value() ) { return; }
+    for( auto *soundfx : sounds() ) {
+        if( !soundfx->soundproofing() ) {
+            soundfx->soundproofing() = Scratchpad.soundproofing;
+        }
+    }
+}
+
+void
+TGauge::Load_type( cParser &Input ) {
+
+    using enum TGaugeType;
+    static std::map<std::string, TGaugeType, std::less<>> const gaugetypes {
+        { "push", push },
+        { "impulse", push },
+        { "return", push },
+        { "delayed", push_delayed },
+        { "pushtoggle", pushtoggle }
+    };
+    auto const lookup { gaugetypes.find( Input.getToken<std::string>( true, "\n\r\t  ,;" ) ) };
+    m_type = lookup != gaugetypes.end() ? lookup->second : toggle; // "toggle" and default
+    m_typedeclared = true;
+}
+
+void
+TGauge::Load_sound( cParser &Input, std::string_view const Key ) {
+
+    using enum sound_type;
+    if( Key == "soundinc:" ) {
+        m_soundfxincrease.deserialize( Input, single );
+    }
+    else if( Key == "sounddec:" ) {
+        m_soundfxdecrease.deserialize( Input, single );
+    }
+    else if( Key == "soundon:" ) {
+        m_soundfxon.deserialize( Input, single );
+    }
+    else if( Key == "soundoff:" ) {
+        m_soundfxoff.deserialize( Input, single );
+    }
+    else if( Key.starts_with("sound") ) {
+        // sounds assigned to specific gauge values, defined by key soundX: where X = value
+        auto const indexstart { Key.find_first_of( "-1234567890" ) };
+        auto const indexend { Key.find_first_not_of( "-1234567890", indexstart ) };
+        if( indexstart != std::string_view::npos ) {
+            m_soundfxvalues.try_emplace(
+                std::stoi( std::string { Key.substr( indexstart, indexend - indexstart ) } ),
+                sound_source( m_soundtemplate ).deserialize( Input, single ) );
+        }
+    }
+}
 
 bool
 TGauge::Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad ) {
@@ -279,64 +335,20 @@ TGauge::Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad ) {
         Scratchpad.duplicate = gauge_duplicates::is_duplicate( duplicate );
     }
     else if( key == "type:" ) {
-        using enum TGaugeType;
-        auto const gaugetype { Input.getToken<std::string>( true, "\n\r\t  ,;" ) };
-        m_type = gaugetype == "push"       ? push :
-		         gaugetype == "impulse"    ? push :
-		         gaugetype == "return"     ? push :
-		         gaugetype == "delayed"    ? push_delayed :
-		         gaugetype == "pushtoggle" ? pushtoggle :
-		                                     toggle; // "toggle" and default
-        m_typedeclared = true;
-    }
-    else if( key == "soundinc:" ) {
-        m_soundfxincrease.deserialize( Input, sound_type::single );
-    }
-    else if( key == "sounddec:" ) {
-        m_soundfxdecrease.deserialize( Input, sound_type::single );
-    }
-    else if( key == "soundon:" ) {
-        m_soundfxon.deserialize( Input, sound_type::single );
-    }
-    else if( key == "soundoff:" ) {
-        m_soundfxoff.deserialize( Input, sound_type::single );
+        Load_type( Input );
     }
     else if( key == "soundproofing:" ) {
-        // custom soundproofing in format [ p1, p2, p3, p4, p5, p6 ]
-        Input.getTokens( 6, false, "\n\r\t ,;[]" );
-        std::array<float, 6> soundproofing;
-        Input
-            >> soundproofing[ 0 ]
-            >> soundproofing[ 1 ]
-            >> soundproofing[ 2 ]
-            >> soundproofing[ 3 ]
-            >> soundproofing[ 4 ]
-            >> soundproofing[ 5 ];
-        Scratchpad.soundproofing = soundproofing;
+        Scratchpad.soundproofing = read_soundproofing( Input );
     }
     else if( key == "drag:" ) {
-        // the mouse drags the control to any position between its ends, moving in the given direction to open it
-        // (MaSzyna-EU07/maszyna#62)
-        auto const value { Input.getToken<std::string>( true, "\n\r\t  ,;" ) };
-        auto const drag { universal_drag::parse( value ) };
-        if( false == drag.has_value() ) {
-            ErrorLog( "Bad model: unknown drag direction \"" + value + "\" of a cab control, it takes up, down, left, right, yes or no", logtype::model );
-        }
-        Scratchpad.drag = drag.value_or( universal_drag::direction::none );
+        Scratchpad.drag = read_drag( Input );
     }
     else if( key == "scaletable:" ) {
         // non-uniform scale in format [ value1 scaled1, value2 scaled2, ... ]
         return Load_scaletable( Input, Scratchpad );
     }
-    else if( key.starts_with("sound") ) {
-        // sounds assigned to specific gauge values, defined by key soundX: where X = value
-        auto const indexstart { key.find_first_of( "-1234567890" ) };
-        auto const indexend { key.find_first_not_of( "-1234567890", indexstart ) };
-        if( indexstart != std::string::npos ) {
-            m_soundfxvalues.try_emplace(
-                std::stoi( key.substr( indexstart, indexend - indexstart ) ),
-                sound_source( m_soundtemplate ).deserialize( Input, sound_type::single ) );
-        }
+    else {
+        Load_sound( Input, key );
     }
     return true; // return value marks a key: value pair was extracted, nothing about whether it's recognized
 }
@@ -564,12 +576,12 @@ void TGauge::AssignState( bool const *State ) {
     m_stateinput = State;
 }
 
-float TGauge::GetScaledValue() const {
+float TGauge::ScaledValue( float const Value ) const {
 
     if( false == m_scaletable.empty() ) {
-        return gauge_scale::interpolate( m_scaletable, m_value );
+        return gauge_scale::interpolate( m_scaletable, Value );
     }
-    return false == m_interpolatescale ? m_value * m_scale + m_offset : m_value * std::lerp(m_scale, m_endscale, std::clamp(m_value / m_endvalue, 0.f, 1.f)) + m_offset;
+    return false == m_interpolatescale ? Value * m_scale + m_offset : Value * std::lerp(m_scale, m_endscale, std::clamp(Value / m_endvalue, 0.f, 1.f)) + m_offset;
 }
 
 void
@@ -579,15 +591,15 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
 
     switch (m_animation) {
         case TGaugeAnimation::gt_Rotate: {
-            Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(GetScaledValue() * 360.0) );
+            Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(ScaledValue( m_value ) * 360.0) );
             break;
         }
         case TGaugeAnimation::gt_Move: {
-            Submodel->SetTranslate( float3( 0, 0, GetScaledValue() ) );
+            Submodel->SetTranslate( float3( 0, 0, ScaledValue( m_value ) ) );
             break;
         }
         case TGaugeAnimation::gt_Wiper: {
-            auto const scaledvalue { GetScaledValue() };
+            auto const scaledvalue { ScaledValue( m_value ) };
             Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(scaledvalue * 360.0) );
             if( auto *sm = Submodel->ChildGet(); sm ) {
                 sm->SetRotate( float3( 0, 1, 0 ), static_cast<float>(scaledvalue * 360.0) );
@@ -600,10 +612,10 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
         case TGaugeAnimation::gt_Digital: {
             // Ra 2014-07: licznik cyfrowy
             auto *sm = Submodel->ChildGet();
-/*  			std::string n = FormatFloat( "0000000000", floor( fValue ) ); // na razie tak trochę bez sensu
-*/	    		std::string n( "000000000" + std::to_string( static_cast<int>( std::floor( GetScaledValue() ) ) ) );
+/*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
+*/	    		std::string n( std::format( "000000000{}", static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
-            do { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
+            while( sm != nullptr ) { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
                 if( sm->pName.size()
                  && std::isdigit(sm->pName[0]) ) {
                     sm->SetRotate(
@@ -611,7 +623,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
                         static_cast<float>(-36.0 * ( n[ '0' + 9 - sm->pName[ 0 ] ] - '0' )) );
                 }
                 sm = sm->NextGet();
-            } while( sm );
+            }
             break;
         }
         default: {
