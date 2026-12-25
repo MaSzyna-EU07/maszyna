@@ -474,7 +474,7 @@ class Masks
 	// a new kept cab for the cab model of vehicle, the oldest forgotten to make room, prepared
 	CabMasks &add(TDynamicObject const &vehicle, void const *model);
 	// the steps of Update(): the finished masks of the kept cabs into their textures; true when one came in for the cab seen
-	bool collectHeld();
+	bool collectHeld() const;
 	// no cab is seen any more; true when a material of the one seen got its texture back
 	bool hideSeen();
 	// the cab of vehicle seen again where it's kept, the cabs of the other vehicles forgotten; false when it isn't kept

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46renderer.h"
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
+#include "rendering/common/cursordepths.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/vrview.h"
 #include "world/catenary_arcing.h"
@@ -4037,7 +4038,7 @@ void opengl46_renderer::countInstanceDraws( indirect_counts const &Prepasscounts
 void opengl46_renderer::Render_Instances_Indirect()
 {
 	auto const cpustart { std::chrono::steady_clock::now() };
-	auto *viewport { m_current_viewport };
+	auto const *viewport { m_current_viewport };
 	// the cpu time of the parts, for the panel
 	auto partstart { cpustart };
 	auto const part = [ &partstart ]( double &Part ) {
@@ -6190,8 +6191,7 @@ void opengl46_renderer::rebuildArcing(glm::dvec3 const &Camera)
 void opengl46_renderer::Render_catenary_arcing()
 {
 	auto const &sparks{catenary_arcing::sparks()};
-	auto const &arcs{catenary_arcing::arcs()};
-	if (sparks.empty() && arcs.empty())
+	if (auto const &arcs{catenary_arcing::arcs()}; sparks.empty() && arcs.empty())
 		return;
 	glDebug("Render_catenary_arcing");
 	auto const camera{m_renderpass.pass_camera.position()};
@@ -6342,47 +6342,11 @@ void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node 
 	m_node_pick_requests.push_back(callback);
 }
 
-namespace
-{
-
-// the depths read back around the cursor of the editor, 0 outside the block
-struct CursorDepths
-{
-	std::array<float, 9> depths{};
-	glm::ivec2 size{0};
-
-	float at(glm::ivec2 const Pixel) const
-	{
-		if ((Pixel.x < 0) || (Pixel.y < 0) || (Pixel.x >= size.x) || (Pixel.y >= size.y))
-		{
-			return 0.f;
-		}
-		return depths[static_cast<std::size_t>(Pixel.y * size.x + Pixel.x)];
-	}
-	// the slope of the depth along Step at Centre, whose depth is Pointdepth: of the two sides the smaller, 0 with none
-	float slope(glm::ivec2 const Centre, float const Pointdepth, glm::ivec2 const Step) const
-	{
-		auto result{-1.f};
-		for (auto const side : {-1, 1})
-		{
-			auto const other{at(Centre + Step * side)};
-			if (other > 0.f)
-			{
-				auto const difference{std::abs(other - Pointdepth)};
-				result = (result < 0.f ? difference : std::min(result, difference));
-			}
-		}
-		return std::max(result, 0.f);
-	}
-};
-
-} // namespace
-
 void opengl46_renderer::readCursorDepths()
 {
 	// the depths asked for before, around where the cursor was then
 	auto const count{m_cursorblocksize.x * m_cursorblocksize.y};
-	CursorDepths block{{}, m_cursorblocksize};
+	gfx::CursorDepths block{{}, m_cursorblocksize};
 	if ((count <= 0) || (count > static_cast<int>(block.depths.size())) || (false == m_depth_pointer_pbo->read_data(m_cursorblocksize.x, m_cursorblocksize.y, block.depths.data(), 4)))
 	{
 		return;

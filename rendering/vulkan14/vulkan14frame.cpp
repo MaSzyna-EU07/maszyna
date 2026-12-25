@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/editoroverlay.h"
 #include "rendering/common/wiperrubber.h"
 #include "rendering/common/castersides.h"
+#include "rendering/common/cursordepths.h"
 #include "rendering/common/exposure.h"
 #include "rendering/common/vrview.h"
 #include "application/application.h"
@@ -2622,8 +2623,7 @@ void vulkan14_renderer::setRayTextures(vk14::ray_draw &Ray)
 // material, for each instance of an instanced draw
 void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 {
-	auto &draw{*m_draw};
-	if ((Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
+	if (auto const &draw{*m_draw}; (Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene) || draw.blending || draw.glare || draw.additive)
 	{
 		return;
 	}
@@ -4057,7 +4057,7 @@ void vulkan14_renderer::turnPrecipitation()
 void vulkan14_renderer::drawPrecipitation()
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	auto &draw{*m_draw};
 	auto const &mesh{precipitation()};
 	auto const vertexslice{ctx.ring.allocate(mesh.vertices.size() * sizeof(glm::vec3), 16)};
@@ -4101,8 +4101,7 @@ void vulkan14_renderer::render_precipitation()
 	{
 		return;
 	}
-	auto &scene{m_context->scene};
-	if (Global.gfx_precipitation_gpu && scene.particles.precipitation_available())
+	if (auto &scene{m_context->scene}; Global.gfx_precipitation_gpu && scene.particles.precipitation_available())
 	{
 		// the particles of the gpu: the overcast above 1 is how heavy the rain or snow is
 		model_ubs.set_modelview(OpenGLMatrices.data(GL_MODELVIEW));
@@ -5676,42 +5675,6 @@ glm::dvec3 vulkan14_renderer::Camera_Position() const
 	return m_colorpass.pass_camera.position();
 }
 
-namespace
-{
-
-// the depths read back around the cursor of the editor, 0 outside the block
-struct CursorDepths
-{
-	std::array<float, 9> depths{};
-	glm::ivec2 size{0};
-
-	float at(glm::ivec2 const Pixel) const
-	{
-		if ((Pixel.x < 0) || (Pixel.y < 0) || (Pixel.x >= size.x) || (Pixel.y >= size.y))
-		{
-			return 0.f;
-		}
-		return depths[static_cast<std::size_t>(Pixel.y * size.x + Pixel.x)];
-	}
-	// the slope of the depth along Step at Centre, whose depth is Pointdepth: of the two sides the smaller, 0 with none
-	float slope(glm::ivec2 const Centre, float const Pointdepth, glm::ivec2 const Step) const
-	{
-		auto result{-1.f};
-		for (auto const side : {-1, 1})
-		{
-			auto const other{at(Centre + Step * side)};
-			if (other > 0.f)
-			{
-				auto const difference{std::abs(other - Pointdepth)};
-				result = (result < 0.f ? difference : std::min(result, difference));
-			}
-		}
-		return std::max(result, 0.f);
-	}
-};
-
-} // namespace
-
 void vulkan14_renderer::readCursorDepths()
 {
 	auto &ctx{*m_context};
@@ -5721,7 +5684,7 @@ void vulkan14_renderer::readCursorDepths()
 		return;
 	}
 	cursor.pending = false;
-	CursorDepths block{{}, m_cursorblocksize};
+	gfx::CursorDepths block{{}, m_cursorblocksize};
 	auto const count{static_cast<std::size_t>(std::clamp(m_cursorblocksize.x * m_cursorblocksize.y, 0, static_cast<int>(block.depths.size())))};
 	cursor.data->invalidate(0, sizeof(float) * count);
 	std::memcpy(block.depths.data(), cursor.data->mapped(), sizeof(float) * count);

@@ -75,8 +75,7 @@ bool samplers::create(device const &Device, float Anisotropy, std::string &Reaso
 		// the textures of the scene (the mipmapped samplers with the anisotropy of the settings), sampled as at the size of the
 		// window when the scene is drawn smaller for dlss
 		auto const biased{(&Sampler == &repeat_aniso) || (&Sampler == &clamp_aniso) || (&Sampler == &clamp_s_aniso) || (&Sampler == &clamp_t_aniso)};
-		auto const info{samplerInfo({Filter, Address, Mipmaps, Aniso, Compare, AddressV}, maxanisotropy, biased ? lodbias : 0.f)};
-		if (!VK14_VERIFY(vkCreateSampler(handle, &info, nullptr, &Sampler)))
+		if (auto const info{samplerInfo({Filter, Address, Mipmaps, Aniso, Compare, AddressV}, maxanisotropy, biased ? lodbias : 0.f)}; !VK14_VERIFY(vkCreateSampler(handle, &info, nullptr, &Sampler)))
 		{
 			Sampler = VK_NULL_HANDLE;
 			Reason = std::string("the sampler ") + Name + " can't be made";

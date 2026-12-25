@@ -410,7 +410,7 @@ Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 	return added;
 }
 
-bool Masks::collectHeld()
+bool Masks::collectHeld() const
 {
 	bool changed{false};
 	for (auto const &held : cabs)

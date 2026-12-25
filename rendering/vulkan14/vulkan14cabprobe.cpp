@@ -118,7 +118,7 @@ VkRenderingAttachmentInfo cleared_attachment(VkImageView const View, VkImageLayo
 }
 
 // a map of the probe: a cube map with its mipmaps, read by the shading, drawn to through a view of the six layers of the first level
-bool makeCubeMap(VkDevice const Device, vk14::allocator &Memory, std::uint32_t const Size, VkFormat const Format, char const *Name, std::shared_ptr<vk14::image> &Map, VkImageView &View)
+bool makeCubeMap(VkDevice const Device, vk14::allocator const &Memory, std::uint32_t const Size, VkFormat const Format, char const *Name, std::shared_ptr<vk14::image> &Map, VkImageView &View)
 {
 	vk14::image_desc desc;
 	desc.format = Format;

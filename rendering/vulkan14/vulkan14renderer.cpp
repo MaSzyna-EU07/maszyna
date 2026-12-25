@@ -987,7 +987,7 @@ bool vulkan14_renderer::renderer_register = gfx_renderer_factory::get_instance()
 
 void vulkan14_renderer::planGeneration()
 {
-	auto &ctx{*m_context};
+	auto const &ctx{*m_context};
 	// the frame generation, as far as the gpu goes (x3 and x4 from the rtx 50 series on)
 	if (Global.gfx_framegeneration > 1)
 	{
