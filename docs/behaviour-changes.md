@@ -181,6 +181,10 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
+  AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
+  with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
+  Needs: nothing.
 - **A reduced signal speed ends at a marked end of the interlocking area** (#305): only where the scenery puts the
   `SignalAreaEnd` putvalues event. Without it the old rule holds.
 - **The SHP magnet acts on the vehicle driven from** (eu07/maszyna#592, #1179). In a train pushed by its locomotive the
