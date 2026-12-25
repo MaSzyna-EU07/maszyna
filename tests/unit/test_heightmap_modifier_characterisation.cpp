@@ -66,8 +66,7 @@ std::string sampled(int const Kind) {
 		double z = -80.0;
 		for (int zi = 0; zi < 35; ++zi, z += 6.1) {
 			for (double ground : {2.0, 9.7, 10.0, 11.5, 30.0}) {
-				auto const result{shape.evaluate(x, z, ground)};
-				if (result) {
+				if (auto const result{shape.evaluate(x, z, ground)}; result.has_value()) {
 					++found;
 					mix(hash, result->height);
 					mix(hash, result->outside);

@@ -61,12 +61,12 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::area_terrain, STRN("Terrain"), STRN("The field of work of the terrain: shaping it, its materials, grass, water, holes and the chunks it is made of."), icon::work_terrain, fkey(5), everywhere, group::work_areas},
     {command::area_catenary, STRN("Catenary"), STRN("The field of work of the catenary: poles with cantilevers, gantries and the wires between them."), icon::work_catenary, fkey(6), everywhere, group::work_areas},
     {command::area_models, STRN("Models"), STRN("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), icon::work_models, fkey(7), everywhere, group::work_areas},
-    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, csf(7), everywhere, group::work_areas},
+    {command::area_power, STRN("Power lines"), STRN("The field of work of the power lines (energetyka), by their voltage: nN, the low voltage lines and the street lighting, with their poles and conductors; SN, the medium voltage; WN, the high voltage."), icon::work_power, fkey(8), everywhere, group::work_areas},
     {command::top_view, STRN("Top view, orthographic"), STRN("Switches between the perspective camera and the view straight down without perspective, as on a map. Pressed again, it brings the camera back as it was. In the top view the wheel zooms."), icon::ortho, cs('A'), everywhere, group::view},
-    {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, fkey(8), everywhere, group::map},
+    {command::orthophoto, STRN("Orthophoto"), STRN("Turns on the aerial imagery of geoportal.gov.pl under the scenery. It is downloaded around the camera, kept in a cache on the disk and laid out by the origin of the scenery, its place on the map."), icon::orthophoto, {keys::grave_accent, held::nothing}, everywhere, group::map},
     {command::log, STRN("Log"), STRN("The window with the messages of the simulator as they are written to its log file, the newest at the bottom. Warnings and errors of the scenery show up here too."), icon::log, fkey(9), everywhere, group::windows},
-    {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."), icon::quit, fkey(10), everywhere, group::general},
-    {command::leave_editor, STRN("Leave the editor"), STRN("Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."), icon::leave_editor, fkey(11), everywhere, group::general},
+    {command::quit, STRN("Quit"), STRN("Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."), icon::quit, {}, everywhere, group::general},
+    {command::leave_editor, STRN("Leave the editor"), STRN("Back to the simulator, the scenery as it is now. What isn't saved stays only until the simulator is closed."), icon::leave_editor, {}, everywhere, group::general},
     {command::minimap, STRN("Minimap"), STRN("A small map of the whole scenery in its own window: the tracks and the camera. A click on it takes the camera there, and the stations (W4) can be found by name."), icon::minimap, fkey(12), everywhere, group::map},
     // file
     {command::new_scenery, STRN("New scenery..."), STRN("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."), icon::new_scenery, cs(keys::insert), everywhere, group::file},
@@ -315,7 +315,8 @@ bool allowed(chord const &Key)
 	switch (Key.with)
 	{
 	case held::nothing:
-		return (Key.key >= keys::f1 && Key.key <= keys::function(12)) || Key.key == keys::del;
+		// the function keys, Delete and ~ (the orthophoto)
+		return (Key.key >= keys::f1 && Key.key <= keys::function(12)) || Key.key == keys::del || Key.key == keys::grave_accent;
 	case held::ctrl:
 		for (char const letter : {'C', 'V', 'Z', 'Y', 'X', 'A', 'S', 'F'})
 			if (Key.key == keys::letter(letter))

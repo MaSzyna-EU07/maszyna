@@ -6,6 +6,7 @@
 #include "doctest.h"
 
 #include <cstddef>
+#include <numbers>
 #include <string>
 #include <utility>
 #include <vector>
@@ -89,7 +90,7 @@ TEST_CASE("geo layers: lines aren't joined through a junction, nor where they di
 
 TEST_CASE("geo layers: with a limit of the turn two lines that meet turning by more stay apart")
 {
-	constexpr double limit{30.0 * 3.14159265358979323846 / 180.0};
+	constexpr double limit{30.0 * std::numbers::pi / 180.0};
 	// two legs of a switch, the third leg not among the lines: they leave the point 10 degrees apart, so a line through
 	// both would turn back by 170
 	std::vector const legs{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{0.0, 0.0}, {98.5, 17.4}})};
