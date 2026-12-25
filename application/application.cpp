@@ -349,6 +349,66 @@ void ask_crash_report_before_gfx()
 #endif
 }
 
+// the texts of the window with the questions about the crash of the last run
+struct crash_texts
+{
+	char const *title;
+	char const *question;
+	char const *provider; // the name of the service follows
+	char const *accept;
+	char const *automatic;
+	char const *hint;
+	char const *reject;
+};
+
+constexpr crash_texts crash_texts_pl{
+    "Raportowanie błędów",
+    "Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n",
+    "Usługa udostępniana przez ",
+    "Tak",
+    "W przyszłości przesyłaj raporty o błędach automatycznie",
+    "W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf",
+    "Nie"};
+
+constexpr crash_texts crash_texts_en{
+    "Crash reporting",
+    "Crash occurred during last launch of the simulator.\nSend crash report to developers?\n",
+    "Service provided by ",
+    "Yes",
+    "In future send crash reports automatically",
+    "To disable this feature remove file crashdumps/autoupload_enabled.conf",
+    "No"};
+
+// the questions about the crash of the last run, a frame of their ui
+void render_crash_questions(bool &accepted, bool &automatic, bool &rejected)
+{
+	auto const &texts{Global.asLang == "pl" ? crash_texts_pl : crash_texts_en};
+
+	ui_layer::begin_ui_frame_internal();
+
+	ImGui::Begin(texts.title, nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
+	ImGui::TextUnformatted(texts.question);
+	ImGui::TextUnformatted((texts.provider + crashreport_get_provider() + "\n").c_str());
+	accepted = ImGui::Button(texts.accept, ImVec2S(60, 0));
+	ImGui::SameLine();
+	ImGui::Checkbox(texts.automatic, &automatic);
+
+	ImGui::SameLine();
+	ImGui::TextDisabled("(?)");
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::BeginTooltip();
+		ImGui::TextUnformatted(texts.hint);
+		ImGui::EndTooltip();
+	}
+
+	ImGui::NewLine();
+	rejected = ImGui::Button(texts.reject, ImVec2S(60, 0));
+	ImGui::End();
+
+	ui_layer::render_internal();
+}
+
 } // namespace
 
 // public:
@@ -367,56 +427,7 @@ int eu07_application::run_crashgui()
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&y, &autoup, &n]() {
-		ui_layer::begin_ui_frame_internal();
-
-		if (Global.asLang == "pl")
-		{
-			ImGui::Begin("Raportowanie błędów", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Podczas ostatniego uruchomienia symulatora wystąpił błąd.\nWysłać raport o błędzie do deweloperów?\n");
-			ImGui::TextUnformatted(("Usługa udostępniana przez " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Tak", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("W przyszłości przesyłaj raporty o błędach automatycznie", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("W celu wyłączenia tej funkcji będzie trzeba skasować plik crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("Nie", ImVec2S(60, 0));
-			ImGui::End();
-		}
-		else
-		{
-			ImGui::Begin("Crash reporting", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
-			ImGui::TextUnformatted("Crash occurred during last launch of the simulator.\nSend crash report to developers?\n");
-			ImGui::TextUnformatted(("Service provided by " + crashreport_get_provider() + "\n").c_str());
-			y = ImGui::Button("Yes", ImVec2S(60, 0));
-			ImGui::SameLine();
-			ImGui::Checkbox("In future send crash reports automatically", &autoup);
-
-			ImGui::SameLine();
-			ImGui::TextDisabled("(?)");
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted("To disable this feature remove file crashdumps/autoupload_enabled.conf");
-				ImGui::EndTooltip();
-			}
-
-			ImGui::NewLine();
-			n = ImGui::Button("No", ImVec2S(60, 0));
-			ImGui::End();
-		}
-
-		ui_layer::render_internal();
-	};
+	m_crashui = [&y, &autoup, &n]() { render_crash_questions(y, autoup, n); };
 
 	while (!glfwWindowShouldClose(m_windows.front()))
 	{

@@ -84,6 +84,52 @@ connection::line line_through(TTrack const &Switch)
 	return result;
 }
 
+// the straight track nearest to a point of those looked at so far
+struct nearest_straight
+{
+	TTrack *track{nullptr};
+	double distance{0.0}; // the ones farther than this aren't taken
+};
+
+void look_for_straight(scene::basic_cell const &Cell, glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, editor_track::straight_tolerance const &Tolerance, nearest_straight &Nearest)
+{
+	for (auto *track : Cell.m_paths)
+	{
+		if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::ranges::find(Exclude, track) != Exclude.end() || false == editor_track::is_straight(*track, Tolerance))
+			continue;
+		auto const &path{track->m_paths.front()};
+		auto const a{plan_of(path.points[segment_data::point::start])};
+		auto const segment{plan_of(path.points[segment_data::point::end]) - a};
+		auto const t{std::clamp(glm::dot(plan_of(Point) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
+		auto const distance{glm::distance(plan_of(Point), a + segment * t)};
+		if (distance < Nearest.distance)
+		{
+			Nearest.distance = distance;
+			Nearest.track = track;
+		}
+	}
+}
+
+// the first straight track of the cell running through the point in the direction, either way; none is null
+TTrack *straight_of_cell(scene::basic_cell const &Cell, glm::dvec3 const &Point, glm::dvec2 const &Direction, editor_track::straight_tolerance const &Tolerance)
+{
+	for (auto *track : Cell.m_paths)
+	{
+		if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || false == editor_track::is_straight(*track, Tolerance))
+			continue;
+		auto const &path{track->m_paths.front()};
+		auto const a{plan_of(path.points[segment_data::point::start])};
+		auto const segment{plan_of(path.points[segment_data::point::end]) - a};
+		auto const length{glm::length(segment)};
+		if (length < 1e-6 || std::abs(cross(segment / length, Direction)) > 1e-3 || std::abs(cross(segment / length, plan_of(Point) - a)) > 0.02)
+			continue;
+		auto const t{glm::dot(plan_of(Point) - a, segment) / (length * length)};
+		if (t >= -1e-6 && t <= 1.0 + 1e-6)
+			return track;
+	}
+	return nullptr;
+}
+
 } // namespace
 
 char const *editor_mode::connection_name(int const Kind)
@@ -100,46 +146,19 @@ char const *editor_mode::connection_name(int const Kind)
 
 editor_track::straight editor_mode::straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const
 {
-	TTrack *found{nullptr};
-	auto best{Reach};
+	nearest_straight nearest{nullptr, Reach};
 	for (auto const *section : simulation::Region->sections(Point, static_cast<float>(std::max(40.0, Reach))))
 		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
-			{
-				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::ranges::find(Exclude, track) != Exclude.end() || false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const segment{plan_of(path.points[segment_data::point::end]) - a};
-				auto const t{std::clamp(glm::dot(plan_of(Point) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
-				auto const distance{glm::distance(plan_of(Point), a + segment * t)};
-				if (distance < best)
-				{
-					best = distance;
-					found = track;
-				}
-			}
-	return found != nullptr ? editor_track::find_straight(*found, m_straights.tolerance) : editor_track::straight{};
+			look_for_straight(cell, Point, Exclude, m_straights.tolerance, nearest);
+	return nearest.track != nullptr ? editor_track::find_straight(*nearest.track, m_straights.tolerance) : editor_track::straight{};
 }
 
 editor_track::straight editor_mode::straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const
 {
 	for (auto const *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
-			{
-				if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const segment{plan_of(path.points[segment_data::point::end]) - a};
-				auto const length{glm::length(segment)};
-				if (length < 1e-6 || std::abs(cross(segment / length, Direction)) > 1e-3 || std::abs(cross(segment / length, plan_of(Point) - a)) > 0.02)
-					continue;
-				auto const t{glm::dot(plan_of(Point) - a, segment) / (length * length)};
-				if (t >= -1e-6 && t <= 1.0 + 1e-6)
-					return editor_track::find_straight(*track, m_straights.tolerance);
-			}
+			if (auto *track{straight_of_cell(cell, Point, Direction, m_straights.tolerance)}; track != nullptr)
+				return editor_track::find_straight(*track, m_straights.tolerance);
 	return {};
 }
 
