@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -481,11 +482,12 @@ std::string const missing{"a value is missing"};
 // a value of a field of one word, as the game reads it: a choice only of its very words, as the reader compares them
 std::optional<Scalar> scalarOf(Field const &field, std::string const &word) {
 	switch (field.kind) {
-	case FieldKind::real:
+	using enum FieldKind;
+	case real:
 		return Scalar{world_source_record::ReadReal(word)};
-	case FieldKind::integer:
+	case integer:
 		return Scalar{world_source_record::ReadInteger(word)};
-	case FieldKind::choice: {
+	case choice: {
 		auto const found{std::ranges::find(field.choices, std::string_view{word})};
 		if (found == field.choices.end())
 			return std::nullopt;
@@ -527,7 +529,7 @@ public:
 	// the key of the word, nullptr for a word which isn't one
 	Key const *KeyOf(std::string_view const word) const {
 		auto const found{std::ranges::find(m_kind.keys, word, &Key::word)};
-		return found == m_kind.keys.end() ? nullptr : &*found;
+		return found == m_kind.keys.end() ? nullptr : std::to_address(found);
 	}
 
 private:
@@ -689,7 +691,8 @@ std::string readKey(Reader &reader, Key const &key, Field const &field, Value &v
 }
 
 bool repeatable(Shape const shape) {
-	return shape == Shape::repeated || shape == Shape::each || shape == Shape::tagged || shape == Shape::mast;
+	using enum Shape;
+	return shape == repeated || shape == each || shape == tagged || shape == mast;
 }
 
 // the words of the field of the key

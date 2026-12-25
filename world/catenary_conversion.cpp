@@ -296,8 +296,7 @@ void readModels(std::string const &Body, Template &Info)
 	for (auto match{std::sregex_iterator(Body.begin(), Body.end(), node)}; match != std::sregex_iterator{}; ++match)
 	{
 		auto const model{lower((*match)[5].str())};
-		auto const first{(*match)[1].str()};
-		if (false == Info.width.has_value() && lower(first).starts_with("(p") && first.size() > 3)
+		if (auto const first{(*match)[1].str()}; false == Info.width.has_value() && lower(first).starts_with("(p") && first.size() > 3)
 			Info.width = parameterNumber(std::string_view{first}.substr(2, first.size() - 3));
 		if (Info.support.has_value() || false == std::regex_search(model, support))
 			continue;
@@ -584,7 +583,7 @@ void Scenery::include(Walk const &State, std::vector<std::string> const &Args, s
 			problems.add(std::format("pole include missing: {}", key));
 			return;
 		}
-		poles.push_back(PoleInclude{State.file, Begin, End, found, std::move(params), State.offsets.back()});
+		poles.emplace_back(State.file, Begin, End, found, std::move(params), State.offsets.back());
 		return;
 	}
 	if (false == (key.ends_with(".scm") || key.ends_with(".scn") || key.ends_with(".ctr") || key.ends_with(".inc")))
@@ -693,8 +692,7 @@ void Scenery::track(std::string_view const Raw, Point const &Offset)
 	std::string spaced{header};
 	std::ranges::replace(spaced, '\t', ' ');
 	auto const heading{words(spaced)};
-	auto const first{heading | std::views::take(7)};
-	if (std::ranges::find(first, std::string_view{"switch"}) == std::ranges::end(first))
+	if (auto const first{heading | std::views::take(7)}; std::ranges::find(first, std::string_view{"switch"}) == std::ranges::end(first))
 		return;
 	for (auto const line : Raw | std::views::split('\n'))
 	{
@@ -1052,7 +1050,7 @@ void Converter::placeIncludes()
 			doubt(index, std::format("pole include without its position: {}", s.poles[index].info->name));
 			continue;
 		}
-		placed.push_back(Placed{index, *where});
+		placed.emplace_back(index, *where);
 	}
 }
 
@@ -1078,16 +1076,17 @@ void Converter::findHolder(Key const &Joint, Grid<std::size_t> const &PoleGrid, 
 	std::optional<std::pair<double, std::size_t>> best;
 	for (auto const index : PoleGrid.around(Joint.first, Joint.second, kPoleReach))
 	{
+		using enum Role;
 		auto const &item{placed[index]};
 		auto const role{s.poles[item.pole].info->role};
 		auto const gap{std::hypot(item.where.origin[0] - Joint.first, item.where.origin[2] - Joint.second)};
-		if (role == Role::anchor)
+		if (role == anchor)
 		{
 			if (gap < kAnchorReach && joints[Joint].size() == 1 && false == keptByHand(item.pole))
 				anchorAt[Joint] = index;
 			continue;
 		}
-		if (role != Role::pole && role != Role::drop)
+		if (role != pole && role != drop)
 			continue;
 		if (gap > kJoin && (false == item.where.support.has_value() || distanceH(*item.where.support, Joint) > kPoleReach))
 			continue;
@@ -1109,8 +1108,9 @@ void Converter::findHolders()
 	Grid<std::size_t> poleGrid{10.0};
 	for (std::size_t index = 0; index < placed.size(); ++index)
 	{
+		using enum Role;
 		auto const role{s.poles[placed[index].pole].info->role};
-		if (role == Role::pole || role == Role::drop || role == Role::anchor || role == Role::second)
+		if (role == pole || role == drop || role == anchor || role == second)
 			poleGrid.add(placed[index].where.origin[0], placed[index].where.origin[2], index);
 	}
 	std::unordered_set<std::size_t> used;
@@ -1152,9 +1152,9 @@ std::vector<Path> Converter::wholeChains()
 		auto const &items{joints.at(key)};
 		if (items.size() == 2)
 			continue;
-		for (auto const &item : items)
-			if (false == seen.contains(item.first))
-				chains.push_back(walk(key, item.first, seen));
+		for (auto const &[place, spansThere] : items)
+			if (false == seen.contains(place))
+				chains.push_back(walk(key, place, seen));
 	}
 	for (auto const &key : jointOrder)
 	{
@@ -1306,7 +1306,7 @@ std::string Converter::hangersOf(Path const &Chain) const
 			text += (item > 0 ? " " : "") + hangers[item];
 		auto found{std::ranges::find(counted, text, &std::pair<std::string, int>::first)};
 		if (found == counted.end())
-			found = counted.insert(counted.end(), {text, 0});
+			found = counted.emplace(counted.end(), text, 0);
 		++found->second;
 	}
 	return std::ranges::max_element(counted, std::less<>{}, &std::pair<std::string, int>::second)->first;
@@ -1416,7 +1416,7 @@ std::optional<ChainEntry> Converter::makeChain(std::string const &Name, Path con
 	auto chainDoubts{doubtsOf(Chain)};
 	for (auto const &item : chainDoubts)
 		problems.add(item);
-	chainRecords.push_back(ChainRecord{Name, spans[Chain.spans.front()].power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
+	chainRecords.emplace_back(Name, spans[Chain.spans.front()].power, Chain.joints, Chain.spans.front(), std::move(chainDoubts));
 	return ChainEntry{text, tail + " endchain", chainRecords.size() - 1};
 }
 
@@ -1620,8 +1620,7 @@ std::optional<std::string> Converter::beamFor(double const Length) const
 {
 	auto const mast{c.masts.find("3113")};
 	auto const offsets{mast == c.masts.end() ? 0.0 : mast->second.offset * 2};
-	auto const beam{std::format("E{}", static_cast<long long>(std::nearbyint((Length + 0.20 - offsets) * 10)))};
-	if (c.beams.contains(beam) && Length <= kMaxBeam + 0.05)
+	if (auto const beam{std::format("E{}", static_cast<long long>(std::nearbyint((Length + 0.20 - offsets) * 10)))}; c.beams.contains(beam) && Length <= kMaxBeam + 0.05)
 		return beam;
 	return std::nullopt;
 }
@@ -1639,7 +1638,7 @@ std::optional<std::vector<std::pair<double, double>>> Converter::split(double co
 	for (std::size_t index = 0; index + 1 < inner.size(); ++index)
 		if (inner[index + 1] - inner[index] >= kMinLegGap)
 			options.push_back((inner[index] + inner[index + 1]) / 2);
-	auto const middle{(T0 + T1) / 2};
+	auto const middle{std::midpoint(T0, T1)};
 	std::ranges::stable_sort(options, std::less<>{}, [middle](double const M) { return std::abs(M - middle); });
 	for (auto const leg : options)
 	{
@@ -1683,7 +1682,7 @@ void Converter::finishGantry(Gantry &Item, double const RailHead)
 {
 	auto const &[x0, z0]{Item.a};
 	auto const &[x1, z1]{Item.b};
-	auto const mast{station((x0 + x1) / 2, (z0 + z1) / 2) ? std::string{"3112"} : std::string{"3113"}};
+	auto const mast{station(std::midpoint(x0, x1), std::midpoint(z0, z1)) ? std::string{"3112"} : std::string{"3113"}};
 	auto const found{c.masts.find(mast)};
 	Item.bottom = RailHead + (found == c.masts.end() ? 0.0 : found->second.high);
 	auto const name{std::format("{}g{}", settings.prefix, gantryNames.size() + 1)};
@@ -1883,10 +1882,11 @@ void Converter::collectRemovals()
 
 void Converter::reportLeftovers()
 {
+	using enum Role;
 	for (auto const &item : placed)
 	{
 		auto const &info{*s.poles[item.pole].info};
-		auto const left{(info.role == Role::pole || info.role == Role::drop) && false == convertedIncludes.contains(item.pole) && false == keptByHand(item.pole) &&
+		auto const left{(info.role == pole || info.role == drop) && false == convertedIncludes.contains(item.pole) && false == keptByHand(item.pole) &&
 		                false == attempts.contains(item.pole) && false == madeAt(item.pole) && (false == settings.region.has_value() || inside(keyOf(item.where.origin)))};
 		if (left)
 			doubt(item.pole, std::format("pole include not converted (no wire joint at it): {}", info.name));
@@ -1898,7 +1898,7 @@ void Converter::reportLeftovers()
 	for (auto const &item : placed)
 	{
 		auto const &info{*s.poles[item.pole].info};
-		if (info.role == Role::halfGantry || info.role == Role::second || info.role == Role::none)
+		if (info.role == halfGantry || info.role == second || info.role == none)
 			doubt(item.pole, std::format("include kept as it was ({}): {}", roleName(info.role), info.name));
 		else if (keptByHand(item.pole))
 			doubt(item.pole, std::format("include kept as it was (by hand): {}", info.name));
@@ -2077,10 +2077,10 @@ int FamilyStart(bool const Curve, bool const Toward)
 	return Toward ? 1110 : 1120;
 }
 
-std::string PrefixOf(std::string const &Root)
+std::string PrefixOf(std::string_view const Root)
 {
 	auto const slash{Root.find_last_of("/\\")};
-	auto stem{Root.substr(slash == std::string::npos ? 0 : slash + 1)};
+	std::string stem{Root.substr(slash == std::string_view::npos ? 0 : slash + 1)};
 	if (auto const dot{stem.rfind('.')}; dot != std::string::npos && dot > 0)
 		stem.resize(dot);
 	auto const first{stem.find_first_not_of('$')};
@@ -2096,7 +2096,7 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 {
 	Catalogue result;
 	for (auto const &[key, scheme] : Source.schemes())
-		result.schemes.push_back(Scheme{key.first, key.second, scheme.reach_min, scheme.reach_max, scheme.mount_strut});
+		result.schemes.emplace_back(key.first, key.second, scheme.reach_min, scheme.reach_max, scheme.mount_strut);
 	for (auto const &[name, pole] : Source.poles())
 		result.poles.try_emplace(name, PoleSize{pole.top, pole.length > 0.0 ? pole.length : 1.0, pole.depth_top, pole.depth_base});
 	for (auto const &[name, beam] : Source.beams())
@@ -2125,7 +2125,7 @@ Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const
 	result.problems = scenery.problems.sorted();
 	for (auto const &[file, spans] : converter.removed)
 		for (auto const &[begin, end] : spans)
-			result.removed.push_back(Removal{file, begin, end});
+			result.removed.emplace_back(file, begin, end);
 	result.files = scenery.files.size();
 	result.spans = scenery.spans.size();
 	result.poles = scenery.poles.size();

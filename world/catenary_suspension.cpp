@@ -296,8 +296,7 @@ template <typename Reader>
 void read_pole_number( Reader &Context, pole_number &Number ) {
     std::vector<std::string> list;
     for( int k = 0; k < 2; ++k ) { list.push_back( Context.one() ); }
-    auto &reader { Context.reader };
-    if( reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
+    if( auto &reader { Context.reader }; reader.index < reader.count && reader.tokens[ reader.index ] == "manual" ) { list.push_back( reader.tokens[ reader.index++ ] ); }
     if( false == parse_pole_number( list, Number ) ) { Context.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); }
 }
 
