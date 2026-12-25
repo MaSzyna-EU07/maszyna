@@ -511,6 +511,9 @@ existing data.
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots
   taken before load as they did. Notices: players who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps which couplers broke.** Before, a vehicle loaded had the damage and yet the driving aid
+  (F1) didn't offer the repair which takes it off, and an automatic coupler torn off caught again. Snapshots taken before load
+  as they did. Notices: players who load snapshots. Needs: nothing.
 - **Welded track buckles in the heat** (#378) when the scenery or an event sets it; no effect otherwise.
 - **A vehicle off the track (`physics.derailment new`) slides less far and no longer falls through the ground**
   (GH#556, #560). The friction on the ground goes from 0.3 to 0.45 on its wheels and from 0.5 to 0.7 on its side: an
@@ -652,8 +655,18 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 2. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 3. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
+  precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
+  cleared of the snow. Before, only the overcast, the range of the fog, the temperature and the wind of the moment were kept,
+  and the snow which fell in the run was gone after `--load-snapshot`. With a weather chosen by the player (`weather.mode`)
+  all of it is kept. The water and the ice on the brakes still aren't. Older snapshots load as before. Notices: players
+  and testers who load snapshots. Needs: nothing.
+- **A snapshot of the simulation keeps the lights and the radio of the cab the player is in**: the lamp of the cab, the
+  lights of the instruments, the desk and the timetable, the volume of the radio, and the broadcast receiver with its
+  station. Before, after `--load-snapshot` the cab was dark and its radio at the volume of the settings. The view of the
+  camera still isn't kept. Older snapshots load as before. Notices: players who load snapshots. Needs: nothing.
 - **`world.streaming yes`** (off by default; acts only on a load from the cache of the shapes, with `world.binary` and
   `world.terrain` on and the Vulkan or OpenGL 4.6 renderer, not in the editor) makes the shapes of a section on the
   threads of the geometry streamer when the section comes near the camera, and lets go of their meshes after
