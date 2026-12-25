@@ -1153,6 +1153,24 @@ log_prefab_census( world_source_prefab::Census const &census ) {
     }
 }
 
+// the census of the prefabs of a later write (the stored files) counted into the one taken before, for the log
+void
+add_prefab_census( world_source_prefab::Census &into, world_source_prefab::Census const &taken ) {
+
+    into.instances += taken.instances;
+    for( auto const &[ reason, count ] : taken.kept ) {
+        into.kept[ reason ] += count;
+    }
+    for( auto const &[ definition, count ] : taken.uses ) {
+        into.uses[ definition ] += count;
+    }
+    for( auto const &[ definition, sets ] : taken.parameterSets ) {
+        into.parameterSets[ definition ].insert( sets.begin(), sets.end() );
+    }
+    into.numbers += taken.numbers;
+    into.texts += taken.texts;
+}
+
 // the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
 // reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
@@ -1596,6 +1614,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        // their instance records and the directives which stay text in them, with those of the packages
+        add_prefab_census( prefabs, world_source_prefab::TakeCensus() );
         writeRailProfiles();
         log_record_census( "the records of the stored files" );
     }

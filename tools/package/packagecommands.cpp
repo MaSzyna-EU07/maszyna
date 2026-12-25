@@ -249,10 +249,22 @@ void blankComments(std::string &text) {
 	}
 }
 
+bool partOfWord(char const letter) {
+	return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_';
+}
+
+// whether the text in lower case holds the word as a word of its own
+bool holdsWord(std::string_view const text, std::string_view const word) {
+	for (auto at{text.find(word)}; at != std::string_view::npos; at = text.find(word, at + 1)) {
+		if ((at == 0 || false == partOfWord(text[at - 1])) && (at + word.size() == text.size() || false == partOfWord(text[at + word.size()])))
+			return true;
+	}
+	return false;
+}
+
 // the first end word of a statement (world_source_prefab::IsEndWord()) in the text in lower case, as a word of its own; empty where
 // there is none
 std::string endWordIn(std::string_view const text) {
-	auto const partOfWord{[](char const letter) { return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_'; }};
 	for (auto at{text.find("end")}; at != std::string_view::npos; at = text.find("end", at + 1)) {
 		if (at > 0 && partOfWord(text[at - 1]))
 			continue;
@@ -307,12 +319,19 @@ void scanFile(fs::path const &file, BinaryText &scan) {
 	}
 	auto const kind{std::format("{} v{}", std::string_view{bytes}.substr(4, 4), *version)};
 	++scan.kinds[kind];
+	// each file listed once: the first text with an end word, the first with an include directive
+	auto ended{false};
+	auto included{false};
 	for (auto &text : texts) {
 		blankComments(text);
 		std::ranges::transform(text, text.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
-		if (auto word{endWordIn(text)}; false == word.empty()) {
+		if (auto word{endWordIn(text)}; false == ended && false == word.empty()) {
 			scan.found.emplace_back(file, kind, std::move(word));
-			return;
+			ended = true;
+		}
+		if (false == included && holdsWord(text, "include")) {
+			scan.includes.emplace_back(file, kind, "include");
+			included = true;
 		}
 	}
 }
@@ -402,6 +421,7 @@ BinaryText FindStatementText(fs::path const &folder) {
 			scanFile(entry->path(), scan);
 	}
 	std::ranges::sort(scan.found, {}, &StatementText::file);
+	std::ranges::sort(scan.includes, {}, &StatementText::file);
 	return scan;
 }
 
@@ -411,9 +431,12 @@ std::string BinaryTextReport(BinaryText const &scan) {
 		text += std::format("{}\t{}\t{}\n", found.kind, found.word, PathText(found.file));
 	for (auto const &[file, failure] : scan.unreadable)
 		text += std::format("unreadable\t{}\t{}\n", PathText(file), failure);
+	for (auto const &found : scan.includes)
+		text += std::format("{}\tinclude as text\t{}\n", found.kind, PathText(found.file));
 	text += "kind\tfiles\n";
 	for (auto const &[kind, count] : scan.kinds)
 		text += std::format("{}\t{}\n", kind, count);
+	text += std::format("files holding an include directive as text: {}\n", scan.includes.size());
 	text += std::format("files holding the text of statements: {}\n", scan.found.size());
 	return text;
 }
