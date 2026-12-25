@@ -146,6 +146,18 @@ std::optional<std::string> openal_library_path() {
 #endif
 }
 
+// the volume the player set for the sounds of the category
+float categoryVolume( sound_category const Category ) {
+
+    switch( Category ) {
+        using enum sound_category;
+        case vehicle: { return Global.VehicleVolume; }
+        case local: { return Global.EnvironmentPositionalVolume; }
+        case ambient: { return Global.EnvironmentAmbientVolume; }
+        default: { return 1.f; }
+    }
+}
+
 } // namespace
 
 float const EU07_SOUND_CUTOFFRANGE { 3000.f }; // 2750 m = max expected emitter spawn range, plus safety margin
@@ -199,13 +211,6 @@ openal_source::update( double const Deltatime, glm::vec3 const &Listenervelocity
     if( sound_range < 0.0 ) {
         sound_velocity = Listenervelocity; // cached for doppler shift calculation
     }
-/*
-    // HACK: if the application gets stuck for long time loading assets the audio can gone awry.
-    // terminate all sources when it happens to stay on the safe side
-    if( Deltatime > 1.0 ) {
-        stop();
-    }
-*/
     if( id != audio::null_resource ) {
 
         sound_change = false;
@@ -288,10 +293,7 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
-        * ( State.category == sound_category::vehicle ? Global.VehicleVolume :
-            State.category == sound_category::local ? Global.EnvironmentPositionalVolume :
-            State.category == sound_category::ambient ? Global.EnvironmentAmbientVolume :
-            1.f ) };
+        * categoryVolume( State.category ) };
     if( State.gain != properties.gain
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
@@ -693,8 +695,8 @@ openal_renderer::update( double const Deltatime ) {
     // padding as garbage, corrupting the listener basis (left/right swapped).
     auto const at { glm::vec3{ 0, 0,-1 } * rotationmatrix };
     auto const up { glm::vec3{ 0, 1, 0 } * rotationmatrix };
-    ALfloat const orientation[ 6 ] = { at.x, at.y, at.z, up.x, up.y, up.z };
-    ::alListenerfv( AL_ORIENTATION, orientation );
+    std::array<ALfloat, 6> const orientation { at.x, at.y, at.z, up.x, up.y, up.z };
+    ::alListenerfv( AL_ORIENTATION, orientation.data() );
     // velocity
     if( Deltatime > 0 ) {
         auto cameramove { cameraposition - cached_camerapos };

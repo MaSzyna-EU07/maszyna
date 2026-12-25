@@ -3,7 +3,7 @@
 #pragma once
 
 namespace audio {
-template <class Iterator_>
+template <std::input_iterator Iterator_>
 openal_source &
 openal_source::bind( sound_source *Controller, uint32_sequence Sounds, Iterator_ First, Iterator_ Last ) {
 

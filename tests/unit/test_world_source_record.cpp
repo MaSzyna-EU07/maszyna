@@ -541,7 +541,7 @@ TEST_CASE("a list of events written with commas becomes a record which writes it
 	CHECK(world_source_record::Statement(event).starts_with("event "));
 }
 
-TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
+TEST_CASE("a cond of the old builds is a record up to its endcond, and the scan goes on after it") {
 	std::string const text{"cond !renamedevents endcond //a comment\ninclude a.ctr end\ncond 1 endcond\nevent e1 multiple 0 none a endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -549,9 +549,9 @@ TEST_CASE("the scan passes over a cond of the old builds up to its endcond and g
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
-	// the include and the event
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
-	CHECK(census.untyped.contains("cond"));
+	// the two conds, the include and the event
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 4);
+	CHECK_FALSE(census.untyped.contains("cond"));
 	CHECK(world_source_record::Text(pieces) == text);
 }
 

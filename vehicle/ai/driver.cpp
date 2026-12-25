@@ -329,6 +329,13 @@ TController::Update( double const Timedelta ) {
     if( LastReactionTime < reactiontime ) { return; }
     LastReactionTime -= reactiontime;
     update_hints();
+    // the button of the shunting (ShuntButtonFirst): whether the current relay took back the field the AI left shunted
+    if( aiControlled && mvControlling->ShuntButton().Enabled() ) {
+        shuntButton.Look( mvControlling->ScndCtrlPos() > 0, mvControlling->lineContactors.IsClosed() );
+    }
+    else {
+        shuntButton = {};
+    }
     // main ai update routine
     determine_consist_state();
     determine_braking_distance();
@@ -377,6 +384,7 @@ TController::Update( double const Timedelta ) {
     }
     handRoadDemand();
     SetTimeControllers();
+    shuntButton.Leave( mvControlling->ScndCtrlPos() > 0 );
 }
 
 // a train under way by its orders. one being prepared keeps to the shunting speed until its driver gets another, so a train
