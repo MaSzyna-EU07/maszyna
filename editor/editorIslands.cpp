@@ -139,7 +139,7 @@ layout compute(input const &In)
 	result.column_below_capsule = width > 0.0f && result.capsule.max.x + f.spacing > columnleft;
 	auto const columntop{result.column_below_capsule ? belowcapsule : f.top};
 	// the tray between the rail and the column; where that's too narrow, under the column too, the column stopping above it
-	auto const betweenright{std::max(besiderail, columnleft - f.spacing)};
+	auto const betweenright{std::max(besiderail, width > 0.0f ? columnleft - f.spacing : columnleft)};
 	result.tray_full_width = In.tray && betweenright - besiderail < tray_least_width * f.s;
 	auto columnbottom{f.bottom};
 	auto freebottom{f.bottom};
