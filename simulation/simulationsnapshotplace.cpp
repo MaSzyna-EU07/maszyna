@@ -73,4 +73,26 @@ bool same_place(thing_place const &First, thing_place const &Second)
 	return First.kind == Second.kind && close(First.points, Second.points) && close(First.sizes, Second.sizes);
 }
 
+void place_index::add(std::size_t const Thing, thing_place Place)
+{
+	if (Place.points.empty())
+		return;
+	auto const first{Place.points.front()};
+	m_things.emplace(first, std::pair{std::move(Place), Thing});
+}
+
+place_index::match place_index::find(thing_place const &Place) const
+{
+	match result;
+	if (Place.points.empty())
+		return result;
+	auto const last{m_things.upper_bound(Place.points.front() + place_tolerance)};
+	for (auto thing{m_things.lower_bound(Place.points.front() - place_tolerance)}; thing != last; ++thing)
+	{
+		if (auto const &[place, index]{thing->second}; same_place(place, Place) && result.count++ == 0)
+			result.thing = index;
+	}
+	return result;
+}
+
 } // namespace simulation::snapshot

@@ -27209,6 +27209,15 @@ msgstr "Nie można wczytać zapisu"
 msgid "The scenery has changed since this game was saved, so it can't be loaded."
 msgstr "Sceneria zmieniła się od czasu tego zapisu i nie można go wczytać."
 
+msgid "The scenery has changed"
+msgstr "Sceneria zmieniła się"
+
+msgid "The saved game is loaded, though the scenery has changed since it was made. What is new in it is as at the start of the scenario."
+msgstr "Zapis wczytano, choć sceneria zmieniła się od czasu jego utworzenia. Nowe elementy są w stanie z początku scenariusza."
+
+msgid "Go on"
+msgstr "Graj dalej"
+
 msgid "Start the scenario from the beginning"
 msgstr "Zacznij scenariusz od początku"
 

@@ -568,7 +568,7 @@ existing data.
   `--load-snapshot` the barriers and the arms of the semaphores stand where they were, an animation under way goes on and
   launches the event at its end, and the skins changed and the models, tracks and wires hidden or shown by events stay so. Before,
   all of these were as at the start of the scenery. The turntables and the animation clips of models still aren't kept.
-  The format of the snapshots is of version 4. Older ones load as before, with a line in the log, and one of a newer version
+  The format of the snapshots is of version 3. Older ones load as before, with a line in the log, and one of a newer version
   is refused: before, it was used for what the game knew of it. Notices: players and testers who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the weather changed since the start**: the described clouds, fog, wind and
   precipitation with the change under way, the snow, the state of the rails, the ice on the water and the tracks the trains
@@ -586,12 +586,20 @@ existing data.
   scenery whose files changed since, or are gone. When a game loaded from the list doesn't fit its scenery, a window says
   so and asks whether to start the scenario from the beginning or go back to the list, which starts the game again with
   `--saved-games`; `--load-snapshot` still tells it in the log only. Notices: players. Needs: nothing.
+- **A saved game loads after small changes of the scenery.** Until now a track, an event, a memory cell or a vehicle more or
+  less refused it. A snapshot now also keeps where each track it names stands and which events it names, and what it needs is
+  looked for in the scenery: a track where it stood (within 1 cm, of the same kind and length, a switch with both its ways),
+  the vehicles and the events by their names. When all of it is there, the game goes on, and what is new in the scenery is as
+  at its start; a window tells the player who loaded it from the list. When a track isn't there or two stand in its place, a
+  vehicle or an event is gone, a vehicle is of another type now, or a new vehicle stands where a train of the saved game does, it is refused as before and the
+  log says why. **A track moved under a train now refuses the snapshot** also when nothing else has changed; before, the train
+  was put on the moved track. Snapshots taken before, and those taken with `world.regions yes`, are still refused after any
+  such change. Notices: players who load saved games, authors of sceneries. Needs: nothing.
 - **A snapshot of the simulation keeps where the things without a name stand** which it names by their places in the
   scenery ("#12"): tracks, models, wires, power sources and launchers. A model added to a scenery or taken out of it
   doesn't refuse a snapshot, but moved those places, and the lights, the moved parts or the hiding of one model could go
   to another. Such a model is now found where it stood; if none or more than one is there, its entry is left out and the
-  log tells so. The rest isn't used yet: a scenery with other tracks still refuses the snapshot. Snapshots taken before
-  load as they did. Notices: players who load snapshots. Needs: nothing.
+  log tells so. Snapshots taken before load as they did. Notices: players who load snapshots. Needs: nothing.
 - **A snapshot of the simulation keeps the scenario and the trainsets it was started with.** Without `-s`,
   `--load-snapshot` loads that scenario, with the trainsets chosen in the launcher of the game. When the file of the
   scenario isn't what it was, which is so for each copy `$<scenario>.scn` after another start from Starter.exe or

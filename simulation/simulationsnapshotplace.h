@@ -11,8 +11,11 @@ http://mozilla.org/MPL/2.0/.
 
 #include "simulation/simulationsnapshot.h"
 
+#include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // where the things without a name of their own stand, in a simulation snapshot. the snapshot names such a thing by its place in the
@@ -36,5 +39,23 @@ void set_place(record &Entry, thing_place const &Place);
 std::optional<thing_place> read_place(record const &Entry);
 // whether both are places of the same thing: the same kind, and all the numbers within place_tolerance
 bool same_place(thing_place const &First, thing_place const &Second);
+
+// the places of the things of a scenery, to find one of them by where it stands
+class place_index {
+
+public:
+	// how many things stand at a place, and which one it is if it's the only one
+	struct match {
+		int count{0};
+		std::size_t thing{0};
+	};
+
+	// a thing without any point is nowhere, and isn't found
+	void add(std::size_t Thing, thing_place Place);
+	match find(thing_place const &Place) const;
+
+private:
+	std::multimap<double, std::pair<thing_place, std::size_t>> m_things; // by the first number of the place
+};
 
 } // namespace simulation::snapshot

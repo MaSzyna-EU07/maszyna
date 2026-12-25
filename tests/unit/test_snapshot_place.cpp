@@ -80,3 +80,38 @@ TEST_CASE("snapshot: a place which isn't one is refused")
 	CHECK(snapshot::read_place(entry).has_value());
 	CHECK(snapshot::take_refusals().size() == 4);
 }
+
+TEST_CASE("snapshot: a thing is found by where it stands only if it's the only one there")
+{
+	snapshot::place_index index;
+	auto moved{track()};
+	for (auto &number : moved.points)
+		number += 5.0;
+	index.add(3, moved);
+	index.add(7, track());
+	auto close_by{track()};
+	close_by.points[0] += 0.009;
+	auto const found{index.find(close_by)};
+	CHECK(found.count == 1);
+	CHECK(found.thing == 7);
+	close_by.points[0] += 0.005;
+	CHECK(index.find(close_by).count == 0);
+	// another one put in the same place, wherever in the scenery it comes
+	index.add(1, track());
+	CHECK(index.find(track()).count == 2);
+	// one of another length begins where the others do
+	auto longer{track()};
+	longer.sizes[0] += 1.0;
+	CHECK(index.find(longer).count == 0);
+	index.add(9, longer);
+	CHECK(index.find(longer).count == 1);
+	CHECK(index.find(track()).count == 2);
+}
+
+TEST_CASE("snapshot: a thing without a point is nowhere")
+{
+	snapshot::place_index index;
+	index.add(0, {"switch 1", {}, {}});
+	CHECK(index.find({"switch 1", {}, {}}).count == 0);
+	CHECK(index.find(track()).count == 0);
+}
