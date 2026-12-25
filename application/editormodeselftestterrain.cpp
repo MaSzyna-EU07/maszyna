@@ -1800,10 +1800,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_vi
 		for (std::string name; words >> name;)
 			if (auto *track{simulation::Paths.find(name)})
 				tracks.push_back(track);
+		if (auto *selected{selected_track()}; tracks.empty() && selected != nullptr)
+			tracks.push_back(selected);
 		if (action == "pull")
 			nmt_pull_terrain(tracks);
-		else
+		else if (action == "restore")
 			nmt_restore_terrain(tracks);
+		else
+			for (auto const &modifier : m_streamer.modifiers())
+				WriteLog("SELFTEST trackterrain modifier " + modifier.name);
 		WriteLog(format("SELFTEST trackterrain %s %zu tracks: %s, %zu modifiers", action.c_str(), tracks.size(), m_nmt_state.status.c_str(), m_streamer.modifiers().size()));
 		return selftest_result::handled;
 	}
