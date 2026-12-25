@@ -1104,8 +1104,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void forget_scenery();
 	void pick_scene();
 	std::size_t viewport_of(vk14::swapchain const &Window) const;
-	void draw_window(vk14::swapchain &Window, std::size_t viewport, bool drawscene, std::uint64_t value);
-	void draw_windows(bool drawscene, std::uint64_t value);
+	void render_window(vk14::swapchain &Window, std::size_t viewport, bool drawscene, std::uint64_t value);
+	void render_windows(bool drawscene, std::uint64_t value);
 	void copy_viewport_screenshot(std::uint64_t value);
 	bool submit_frame(std::uint32_t slot, std::uint64_t value);
 	void update_scene_records();

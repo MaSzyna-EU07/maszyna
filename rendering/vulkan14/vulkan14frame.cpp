@@ -1150,7 +1150,7 @@ std::size_t vulkan14_renderer::viewport_of(vk14::swapchain const &Window) const
 }
 
 // the image of the window: its viewport, or the texture it shows, with the user interface over the main one
-void vulkan14_renderer::draw_window(vk14::swapchain &Window, std::size_t const viewport, bool const drawscene, std::uint64_t const value)
+void vulkan14_renderer::render_window(vk14::swapchain &Window, std::size_t const viewport, bool const drawscene, std::uint64_t const value)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -1218,7 +1218,7 @@ void vulkan14_renderer::copy_viewport_screenshot(std::uint64_t const value)
 }
 
 // the images of the windows acquired, and the user interface of the frame
-void vulkan14_renderer::draw_windows(bool const drawscene, std::uint64_t const value)
+void vulkan14_renderer::render_windows(bool const drawscene, std::uint64_t const value)
 {
 	auto &ctx{*m_context};
 	bool uidrawn{false};
@@ -1233,7 +1233,7 @@ void vulkan14_renderer::draw_windows(bool const drawscene, std::uint64_t const v
 			uidrawn = true;
 			continue;
 		}
-		draw_window(*window, viewport, drawscene, value);
+		render_window(*window, viewport, drawscene, value);
 		uidrawn = uidrawn || ismain;
 	}
 	if (false == uidrawn)
@@ -1524,7 +1524,7 @@ bool vulkan14_renderer::Render()
 	// the windows: the image of their viewport, the user interface over the main one. what's left of the frame waits for the compute
 	// queue, where the scene wasn't drawn
 	split_frame();
-	draw_windows(drawscene, value);
+	render_windows(drawscene, value);
 	if (drawscene)
 	{
 		copy_viewport_screenshot(value);
