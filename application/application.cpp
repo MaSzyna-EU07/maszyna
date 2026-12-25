@@ -1156,6 +1156,8 @@ void eu07_application::exit()
 	// the python workers detach their GL context on the way out, so they have to be done before the windows they use are destroyed
 	m_taskqueue.exit();
 	m_screenqueue.exit();
+	step("the sound");
+	audio::renderer.Shutdown();
 	step("the windows");
 	for (auto *window : m_windows)
 	{

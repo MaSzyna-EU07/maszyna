@@ -399,16 +399,28 @@ openal_source::clear() {
 
 openal_renderer::~openal_renderer() {
 
+    Shutdown();
+}
+
+void openal_renderer::Shutdown() {
+
+    if( ( m_context == nullptr ) && ( m_device == nullptr ) ) { return; }
+
     if( m_alcEventCallbackSOFT != nullptr ) { m_alcEventCallbackSOFT( nullptr, nullptr ); } // stop callbacks before teardown
 
     if( m_context != nullptr ) { m_fmradio.release(); } // the receiver owns implementation-side resources, which have to go before the context does
 
-    if( m_lowpassfilter != 0 ) { m_alDeleteFilters( 1, &m_lowpassfilter ); }
+    if( m_lowpassfilter != 0 ) {
+        m_alDeleteFilters( 1, &m_lowpassfilter );
+        m_lowpassfilter = 0;
+    }
 
     ::alcMakeContextCurrent( nullptr );
 
     if( m_context != nullptr ) { ::alcDestroyContext( m_context ); }
     if( m_device != nullptr )  { ::alcCloseDevice( m_device ); }
+    m_context = nullptr;
+    m_device = nullptr;
 }
 
 // invoked by OpenAL (possibly on an internal thread) on device events; only notes what happened,
