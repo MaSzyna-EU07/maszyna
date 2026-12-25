@@ -962,7 +962,9 @@ void editor_mode::nmt_carry_formations(std::vector<TTrack *> const *Only)
 	// by the tracks of the scenery: the ones kept may be deleted since, with a region let go of while driving (world.regions)
 	for (auto const *track : simulation::Paths.sequence())
 	{
-		auto const found{track != nullptr ? kept.find(track) : kept.end()};
+		if (track == nullptr)
+			continue;
+		auto const found{kept.find(track)};
 		if (found == kept.end() || found->second.uuid != track->uuid)
 			continue;
 		if (Only != nullptr && std::ranges::find(*Only, track) == Only->end())
