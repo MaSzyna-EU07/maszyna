@@ -429,3 +429,65 @@ TEST_CASE("model instance: the definitions written")
 	test::takeJournal();
 	test::checkKept("model_written", text);
 }
+
+TEST_CASE("model instance: a part given the motion of another goes on as that one, to the event at its end")
+{
+	test::Model model{"gate", {"arm"}};
+	auto first{instance()};
+	first.pModel = &model.model();
+	auto const arm{first.GetContainer("arm")};
+	arm->EventAssign(test::someEvent());
+	arm->SetPose({10.f, 0.f, 0.f}, {}, 1);
+	test::clock().frame = 0.1;
+	arm->SetRotateAnim({-90.f, 5.f, 0.f}, 15.0);
+	arm->SetTranslateAnim({0.0, 0.5, 0.0}, 0.122);
+	moved(*arm, 20);
+	REQUIRE(arm->InMovement());
+	auto const motion{arm->Motion()};
+	CHECK(motion.kinds == 3);
+	CHECK(motion.angles_to == glm::vec3{-90.f, 5.f, 0.f});
+	TAnimModel::acAnimList.clear();
+
+	auto second{instance()};
+	second.pModel = &model.model();
+	auto const other{second.GetContainer("arm")};
+	other->EventAssign(test::someEvent());
+	other->Motion(motion);
+	CHECK(other->Motion() == motion);
+	// it moves on undrawn, once a frame however often it's set
+	other->Motion(motion);
+	CHECK(TAnimModel::acAnimList.size() == 1);
+	test::takeJournal();
+	auto const goeson{moved(*arm, 100)};
+	CHECK(moved(*other, 100) == goeson);
+	CHECK_FALSE(other->InMovement());
+	CHECK(goeson.find("event queued") != std::string::npos);
+	TAnimModel::acAnimList.clear();
+
+	// a part which stands sets off nothing
+	auto third{instance()};
+	third.pModel = &model.model();
+	auto const standing{third.GetContainer("arm")};
+	standing->EventAssign(test::someEvent());
+	standing->Motion(other->Motion());
+	CHECK(TAnimModel::acAnimList.empty());
+	CHECK(moved(*standing, 3).find("event queued") == std::string::npos);
+	test::clock().frame = 0.0;
+}
+
+TEST_CASE("model instance: the skins changed since the model was read are told from the others")
+{
+	test::Model const lamp{"lamp", lamps};
+	auto node{instance()};
+	cParser parser{"lamp none endmodel"};
+	node.Load(&parser);
+	for (auto const skin : {0, 1, 2, 3, 4, 5})
+		CHECK_FALSE(node.SkinChanged(skin));
+	node.SkinSet(2, null_handle);
+	CHECK_FALSE(node.SkinChanged(1));
+	CHECK(node.SkinChanged(2));
+	cParser again{"lamp none endmodel"};
+	node.Load(&again);
+	CHECK_FALSE(node.SkinChanged(2));
+	test::takeJournal();
+}
