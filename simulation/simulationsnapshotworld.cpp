@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotcab.h"
 #include "simulation/simulationsnapshotmodel.h"
+#include "simulation/simulationsnapshotweather.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -303,6 +305,18 @@ void capture_weather(document &Document)
 	for (auto const value : Environment.wind_state())
 		wind.emplace_back(value);
 	entry.set("wind", numbers_text(wind));
+
+	auto const &weather{Environment.weather()};
+	auto const now{weather.state()};
+	auto const [sky, snow, rails, ice]{changed_weather(now, weather.start_state(), Global.WeatherMode != global_settings::weather_mode::scenery, Global.physics_weather.enabled)};
+	if (sky)
+		set_sky(Document.add("weatherstate", "sky"), now.sky);
+	if (snow)
+		set_snow(Document.add("weatherstate", "snow"), now.snow);
+	if (rails)
+		set_rails(Document.add("weatherstate", "rails"), now.rails);
+	if (ice)
+		set_ice(Document.add("weatherstate", "ice"), now.ice);
 }
 
 void apply_weather(record const &Entry)
@@ -324,6 +338,55 @@ void apply_weather(record const &Entry)
 		else
 			Entry.refuse("wind", "a number of it isn't finite");
 	}
+}
+
+bool apply_weather_state(record const &Entry)
+{
+	auto &weather{Environment.weather()};
+	// the snow and the rails go by the wind of the frame before
+	auto const wind{Environment.wind_state()};
+	weather.surface_wind({wind[5], wind[7]});
+	if (Entry.name == "sky")
+	{
+		weather.restore(read_sky(Entry));
+		// what falls may be of the description
+		Environment.compute_weather();
+	}
+	else if (Entry.name == "snow")
+		weather.snow().state(read_snow(Entry));
+	else if (Entry.name == "rails")
+		weather.rails().state() = read_rails(Entry).value_or(weather.rails().state());
+	else if (Entry.name == "ice")
+	{
+		if (auto const ice{read_ice(Entry)}; ice.has_value())
+			weather.restore(*ice);
+	}
+	else
+		return false;
+	return true;
+}
+
+// what the vehicles left on the tracks, only with physics.snow and physics.weather
+void capture_passages(document &Document)
+{
+	for (auto const *track : Paths.sequence())
+	{
+		if (track == nullptr || (track->snow_passages() == track_snow{} && track->wheel_passages() == track_wheels{}))
+			continue;
+		set_passages(Document.add("trackweather", track_reference(track)), track->snow_passages(), track->wheel_passages());
+	}
+}
+
+bool apply_passages(record const &Entry)
+{
+	auto *track{find_track(Entry.name)};
+	if (track == nullptr)
+		return false;
+	if (auto const snow{read_track_snow(Entry)}; snow.has_value())
+		track->snow_passages(*snow);
+	if (auto const wheels{read_track_wheels(Entry)}; wheels.has_value())
+		track->wheel_passages(*wheels);
+	return true;
 }
 
 // the sources of the traction power: the voltage an event may have set, the load of the step before, the fuses
@@ -764,9 +827,9 @@ std::unordered_set<TAnimModel const *> turntable_models()
 }
 
 // the skins of the model changed by the events, by the names of their materials
-void keep_skins(TAnimModel const &Model, model_state &State)
+void keep_skins(TAnimModel const &Model, model_state &Kept)
 {
-	for (std::size_t skin{0}; skin < State.skins.size(); ++skin)
+	for (std::size_t skin{0}; skin < Kept.skins.size(); ++skin)
 	{
 		auto const index{static_cast<int>(skin) + 1};
 		if (false == Model.SkinChanged(index))
@@ -776,7 +839,17 @@ void keep_skins(TAnimModel const &Model, model_state &State)
 		auto name{material != nullptr ? material->GetName() : std::string{}};
 		// one which can't be named can't be put back either
 		if (handle == null_handle || false == name.empty())
-			State.skins[skin] = std::move(name);
+			Kept.skins[skin] = std::move(name);
+	}
+}
+
+// the parts of the model which aren't at rest, or are on their way
+void keep_parts(TAnimModel const &Model, model_state &Kept)
+{
+	for (auto const &part : Model.Animations())
+	{
+		if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+			Kept.parts.emplace_back(part->NameGet(), part->Motion());
 	}
 }
 
@@ -790,14 +863,8 @@ void capture_models(document &Document)
 		if (model == nullptr)
 			continue;
 		model_state state;
-		if (false == model->Animations().empty() && false == turntables.contains(model))
-		{
-			for (auto const &part : model->Animations())
-			{
-				if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
-					state.parts.emplace_back(part->NameGet(), part->Motion());
-			}
-		}
+		if (false == turntables.contains(model))
+			keep_parts(*model, state);
 		keep_skins(*model, state);
 		if (state.empty())
 			continue;
@@ -1171,6 +1238,18 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
 using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
 
+// a contact as it was when the snapshot was taken. inorder: the vehicle of the entry comes first in the table; the names are left empty
+void restore_contact(flank_zones::contact &contact, flank_contact const &kept, bool const inorder)
+{
+	contact = {};
+	contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
+	contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+	contact.depth = kept.depth;
+	contact.force = kept.force;
+	contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
+	contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
+}
+
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
@@ -1194,14 +1273,8 @@ int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
 			auto &contact{contacts[{first, second}]};
-			contact = {};
-			contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
-			contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+			restore_contact(contact, kept, inorder);
 			contact.names = std::format("{} and {}", first->physics->Name, second->physics->Name);
-			contact.depth = kept.depth;
-			contact.force = kept.force;
-			contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
-			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
 	return dropped;
@@ -1497,7 +1570,14 @@ void capture_player(document &Document)
 	auto const *vehicle{Train->Dynamic()};
 	// by its name, which is what the simulator is started in a vehicle with. the cab the player is in is the one the
 	// vehicle has occupied, which its entry keeps (caboccupied); a file written before has it here too, as cab, unread
-	Document.add("player", vehicle->name());
+	set_cab(Document.add("player", vehicle->name()), Train->CabState());
+}
+
+// the player of the snapshot loaded, until the cab of their vehicle is made (cab_made())
+std::optional<record> &awaited_player()
+{
+	static std::optional<record> instance;
+	return instance;
 }
 
 // with world.regions: the regions let go of, each with what it keeps of its objects and the launches of its events kept until it loads
@@ -1728,6 +1808,7 @@ document capture()
 	capture_memcells(result);
 	capture_signals(result);
 	capture_tracks(result);
+	capture_passages(result);
 	capture_buffer_stops(result);
 	capture_crossings(result);
 	capture_made_tracks(result);
@@ -1782,9 +1863,11 @@ apply_summary apply(document const &Document, bool const Force)
 		apply_weather(Entry);
 		return true;
 	});
+	apply_each(Document, "weatherstate", summary, apply_weather_state);
 	// the switches first: a vehicle is put on the path a switch is set to
 	apply_each(Document, "switch", summary, apply_switch);
 	apply_each(Document, "track", summary, apply_track);
+	apply_each(Document, "trackweather", summary, apply_passages);
 	apply_each(Document, "bufferstop", summary, apply_buffer_stop);
 	apply_each(Document, "crossing", summary, apply_crossing);
 	apply_each(Document, "madetrack", summary, apply_made_track);
@@ -1818,6 +1901,9 @@ apply_summary apply(document const &Document, bool const Force)
 	// with world.regions, a snapshot of a session loaded by regions: the regions it had let go of go again
 	if (header->has("regions") && State.late_regions().has_value())
 		apply_regions(Document, summary);
+	awaited_player().reset();
+	if (auto const players{Document.of("player")}; false == players.empty())
+		awaited_player() = *players.front();
 	// last, whatever was drawn at random on the way here doesn't count
 	apply_each(Document, "random", summary, apply_random);
 	// the values of the file which weren't taken
@@ -1876,6 +1962,17 @@ document const *accepted_pending()
 {
 	auto const &schedule{requested()};
 	return schedule.pending.has_value() && accepted(*schedule.pending, schedule.requests.force) ? &*schedule.pending : nullptr;
+}
+
+void cab_made(TTrain &Cab)
+{
+	auto &player{awaited_player()};
+	if (false == player.has_value() || Cab.name() != player->name)
+		return;
+	Cab.CabState(read_cab(*player, Cab.CabState()));
+	player.reset();
+	for (auto const &refusal : take_refusals())
+		ErrorLog(std::format("snapshot: {}", refusal));
 }
 
 std::optional<std::uint32_t> requested_seed()

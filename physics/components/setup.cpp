@@ -52,19 +52,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 		air.compressor.config.supply = CompressorSupply::engine;
 	}
 
-	// for these engine types secondary controller positions index MotorParam table
-	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
-	    scndCtrlPosNo > MotorParametersArraySize)
-	{
-		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
-		scndCtrlPosNo = MotorParametersArraySize;
-	}
-	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
-	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
-	{
-		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
-		MainCtrlPosNo = last;
-	}
+	LimitControllerPositions();
 
 	CompleteDieselElectricDefinition();
 	completeDieselCircuitDefinition();
@@ -147,6 +135,51 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 
 	ComputeConstans();
 
+	SetBrakesForLoad();
+
+	SetDefaultBrakeDelays();
+
+	brakes.distributor->Init(brakePipe.Pressure(), brakes.config.pipeHighPressure, brakes.config.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
+
+	FindUniversalNoPowerPosition();
+
+	// security system
+	// by default place the magnet in the vehicle centre
+	if (SecuritySystem.MagnetLocation == 0)
+	{
+		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
+	}
+	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
+	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
+	atp.config.shp = SecuritySystem.HasCabSignal();
+	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
+	atp.config.maxSpeed = Vmax();
+	atp.Configure();
+
+	return OK;
+}
+
+// no more positions of the controllers than the tables they index have
+void physics::Vehicle::LimitControllerPositions()
+{
+	// for these engine types secondary controller positions index MotorParam table
+	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
+	    scndCtrlPosNo > MotorParametersArraySize)
+	{
+		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
+		scndCtrlPosNo = MotorParametersArraySize;
+	}
+	// and the main controller's index DElist with a diesel engine, UniCtrlList with the universal controller, both of as many rows
+	if (auto const last{UniversalCtrlArraySize}; (EngineType == TEngineType::DieselElectric || EngineType == TEngineType::DieselEngine || EIMCtrlType >= 3) && MainCtrlPosNo > last)
+	{
+		WriteLog(std::format("MCPN={} exceeds the table of the positions, limited to {}", MainCtrlPosNo, last));
+		MainCtrlPosNo = last;
+	}
+}
+
+// the setting of the brakes for the load carried
+void physics::Vehicle::SetBrakesForLoad()
+{
 	if (brakes.loadSetting > 0)
 	{
 
@@ -165,7 +198,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 				IncBrakeMult();
 		}
 	}
+}
 
+// the delays of the brakes: the setting, and the times the definition leaves out
+void physics::Vehicle::SetDefaultBrakeDelays()
+{
 	// taki mini automat - powinno byc ladnie dobrze :)
 	brakes.delaySetting = bdelay_P;
 	if (TestFlag(brakes.config.availableDelays, bdelay_G) && !TestFlag(brakes.config.availableDelays, bdelay_R))
@@ -184,9 +221,11 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 			brakes.config.delays[b] = DefBrakeTable[b];
 		brakes.config.delays[b] = brakes.config.delays[b] * (2.5 + Random(0.0, 0.2)) / 3.0;
 	}
+}
 
-	brakes.distributor->Init(brakePipe.Pressure(), brakes.config.pipeHighPressure, brakes.config.pipeLowPressure, brakes.cylinderPressure, brakes.delaySetting);
-
+// the position of the universal controller before the first which gives power
+void physics::Vehicle::FindUniversalNoPowerPosition()
+{
 	if (EIMCtrlType == 3)
 	{
 		for (auto idx = 0; idx < MainCtrlPosNo; ++idx)
@@ -198,21 +237,6 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 			}
 		}
 	}
-
-	// security system
-	// by default place the magnet in the vehicle centre
-	if (SecuritySystem.MagnetLocation == 0)
-	{
-		SecuritySystem.MagnetLocation = Dim.L / 2 - 0.5;
-	}
-	SecuritySystem.MagnetLocation = safe_clamp(SecuritySystem.MagnetLocation, 0.0, Dim.L);
-	// the train protection: the SHP resonators along the track set off the cab signal, read at the place of its magnet
-	atp.config.shp = SecuritySystem.HasCabSignal();
-	atp.config.antennaLocation = SecuritySystem.MagnetLocation;
-	atp.config.maxSpeed = Vmax();
-	atp.Configure();
-
-	return OK;
 }
 
 // the distributor valve of the vehicle's kind

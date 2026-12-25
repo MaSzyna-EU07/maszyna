@@ -36,16 +36,17 @@ struct control
 // Grows: it's pushed the way its value grows
 constexpr outcome Push(control const &Control, bool const Grows)
 {
+	using enum outcome;
 	if (Control.twoWays)
 	{
-		return Grows ? outcome::first : outcome::second;
+		return Grows ? first : second;
 	}
 	// a button is pushed in, whether it stays there or not; a switch goes over to its other side only
 	if (Control.springs || Control.slides || (Grows != Control.on))
 	{
-		return outcome::first;
+		return first;
 	}
-	return outcome::nothing;
+	return nothing;
 }
 
 // out of the side of the triangle A, B, C which is drawn (its corners go counter-clockwise there), not of length 1

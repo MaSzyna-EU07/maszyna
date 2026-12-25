@@ -320,6 +320,7 @@ releaseroff(0) takes back: releaseron
 bufferscompress(0) takes back: mastercontrollersetidle mastercontrollersetseriesmode mastercontrollersetzerospeed mastercontrollersetreverserunlock tractiveforcedecrease tractiveforceincrease
 cabactivation(0) takes back: cabdeactivation
 cabdeactivation(0) takes back: cabactivation
+pushedconsistrelease(0) takes back:
 eu07 off ai batteryon(0): v0.battery:0>1 v1.battery:0>1 waits 0
 eu07 off ai batteryoff(0): done
 eu07 off ai radioon(0): v0.radio:0>1 done
@@ -435,6 +436,7 @@ eu07 off ai releaseroff(0): done
 eu07 off ai bufferscompress(0): done
 eu07 off ai cabactivation(0): waits 0
 eu07 off ai cabdeactivation(0): done
+eu07 off ai pushedconsistrelease(0): done
 eu07 off human batteryon(0): waits 0
 eu07 off human batteryoff(0): done
 eu07 off human radioon(0): waits 0
@@ -550,6 +552,7 @@ eu07 off human releaseroff(0): done
 eu07 off human bufferscompress(0): done
 eu07 off human cabactivation(0): waits 0
 eu07 off human cabdeactivation(0): done
+eu07 off human pushedconsistrelease(0): done
 eu07 on ai batteryon(0): done
 eu07 on ai batteryoff(0): v0.battery:1>0 v1.battery:1>0 waits 0
 eu07 on ai radioon(0): done
@@ -665,6 +668,7 @@ eu07 on ai releaseroff(0): v0.brakestatus:8>0 v0.releaser:1>0 v0.valvestatus:8>0
 eu07 on ai bufferscompress(0): IncSpeed v0.ft:20>30 waits 0
 eu07 on ai cabactivation(0): CheckVehicles done
 eu07 on ai cabdeactivation(0): v0.cabactive:1>0 v0.cabmaster:1>0 v0.departuresignal:1>0 v0.dirabsolute:1>0 v0.security:0,0,0,0,0,0,1,0,0,1,1>0,0,0,0,0,0,0,0,0,1,1 v1.cabactive:1>0 v1.cabmaster:1>0 v1.dirabsolute:1>0 done
+eu07 on ai pushedconsistrelease(0): done
 eu07 on human batteryon(0): done
 eu07 on human batteryoff(0): waits 0
 eu07 on human radioon(0): done
@@ -780,6 +784,7 @@ eu07 on human releaseroff(0): waits 0
 eu07 on human bufferscompress(0): waits 0
 eu07 on human cabactivation(0): done
 eu07 on human cabdeactivation(0): waits 0
+eu07 on human pushedconsistrelease(0): done
 eu07 off, occupied.24v off, ai cabactivation(0): waits 0
 eu07 off, occupied.24v off, human cabactivation(0): waits 0
 eu07 on, occupied.24v off, ai cabactivation(0): done
@@ -1210,6 +1215,8 @@ eu07 off cabactivation(0) given: 00001010000000000000000000000000000000000000000
 eu07 off cabactivation(0) kept:  000010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 off cabdeactivation(0) given: 111110010111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110001111111111111111111111111111111111111111111111111111110111111111
 eu07 off cabdeactivation(0) kept:  ...............................................................................................................................................................................................................
+eu07 off pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+eu07 off pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 eu07 on batteryon(0) given: 111011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 eu07 on batteryon(0) kept:  ...............................................................................................................................................................................................................
 eu07 on batteryoff(0) given: 010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -1440,6 +1447,8 @@ eu07 on cabactivation(0) given: 111110100111111111111111111111111111111111111111
 eu07 on cabactivation(0) kept:  ...............................................................................................................................................................................................................
 eu07 on cabdeactivation(0) given: 000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 eu07 on cabdeactivation(0) kept:  000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+eu07 on pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+eu07 on pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 sm42 off ai batteryon(0): v0.battery:0>1 v1.battery:0>1 waits 0
 sm42 off ai batteryoff(0): done
 sm42 off ai radioon(0): v0.radio:0>1 done
@@ -1555,6 +1564,7 @@ sm42 off ai releaseroff(0): done
 sm42 off ai bufferscompress(0): done
 sm42 off ai cabactivation(0): waits 0
 sm42 off ai cabdeactivation(0): done
+sm42 off ai pushedconsistrelease(0): done
 sm42 off human batteryon(0): waits 0
 sm42 off human batteryoff(0): done
 sm42 off human radioon(0): waits 0
@@ -1670,6 +1680,7 @@ sm42 off human releaseroff(0): done
 sm42 off human bufferscompress(0): done
 sm42 off human cabactivation(0): waits 0
 sm42 off human cabdeactivation(0): done
+sm42 off human pushedconsistrelease(0): done
 sm42 on ai batteryon(0): done
 sm42 on ai batteryoff(0): v0.battery:1>0 v1.battery:1>0 waits 0
 sm42 on ai radioon(0): done
@@ -1785,6 +1796,7 @@ sm42 on ai releaseroff(0): v0.brakestatus:8>0 v0.releaser:1>0 v0.valvestatus:8>0
 sm42 on ai bufferscompress(0): IncSpeed v0.ft:20>30 waits 0
 sm42 on ai cabactivation(0): CheckVehicles done
 sm42 on ai cabdeactivation(0): v0.cabactive:1>0 v0.cabmaster:1>0 v0.departuresignal:1>0 v0.dirabsolute:1>0 v0.security:0,0,0,0,0,0,1,0,0,1,1>0,0,0,0,0,0,0,0,0,1,1 v1.cabactive:1>0 v1.cabmaster:1>0 v1.dirabsolute:1>0 done
+sm42 on ai pushedconsistrelease(0): done
 sm42 on human batteryon(0): done
 sm42 on human batteryoff(0): waits 0
 sm42 on human radioon(0): done
@@ -1900,6 +1912,7 @@ sm42 on human releaseroff(0): waits 0
 sm42 on human bufferscompress(0): waits 0
 sm42 on human cabactivation(0): done
 sm42 on human cabdeactivation(0): waits 0
+sm42 on human pushedconsistrelease(0): done
 sm42 off, occupied.24v off, ai cabactivation(0): waits 0
 sm42 off, occupied.24v off, human cabactivation(0): waits 0
 sm42 on, occupied.24v off, ai cabactivation(0): done
@@ -2330,6 +2343,8 @@ sm42 off cabactivation(0) given: 00001010000000000000000000000000000000000000000
 sm42 off cabactivation(0) kept:  000010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 off cabdeactivation(0) given: 111110010111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110001111111111111111111111111111111111111111111111111111110111111111
 sm42 off cabdeactivation(0) kept:  ...............................................................................................................................................................................................................
+sm42 off pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+sm42 off pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 sm42 on batteryon(0) given: 111011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 sm42 on batteryon(0) kept:  ...............................................................................................................................................................................................................
 sm42 on batteryoff(0) given: 010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -2560,6 +2575,8 @@ sm42 on cabactivation(0) given: 111110100111111111111111111111111111111111111111
 sm42 on cabactivation(0) kept:  ...............................................................................................................................................................................................................
 sm42 on cabdeactivation(0) given: 000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 sm42 on cabdeactivation(0) kept:  000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+sm42 on pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+sm42 on pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 en57 off ai batteryon(0): v0.battery:0>1 v1.battery:0>1 v2.battery:0>1 waits 0
 en57 off ai batteryoff(0): done
 en57 off ai radioon(0): v0.radio:0>1 done
@@ -2675,6 +2692,7 @@ en57 off ai releaseroff(0): done
 en57 off ai bufferscompress(0): done
 en57 off ai cabactivation(0): waits 0
 en57 off ai cabdeactivation(0): done
+en57 off ai pushedconsistrelease(0): done
 en57 off human batteryon(0): waits 0
 en57 off human batteryoff(0): done
 en57 off human radioon(0): waits 0
@@ -2790,6 +2808,7 @@ en57 off human releaseroff(0): done
 en57 off human bufferscompress(0): done
 en57 off human cabactivation(0): waits 0
 en57 off human cabdeactivation(0): done
+en57 off human pushedconsistrelease(0): done
 en57 on ai batteryon(0): done
 en57 on ai batteryoff(0): v0.battery:1>0 v1.battery:1>0 v2.battery:1>0 waits 0
 en57 on ai radioon(0): done
@@ -2905,6 +2924,7 @@ en57 on ai releaseroff(0): v0.brakestatus:8>0 v0.releaser:1>0 v0.valvestatus:8>0
 en57 on ai bufferscompress(0): IncSpeed v1.ft:20>30 waits 0
 en57 on ai cabactivation(0): CheckVehicles done
 en57 on ai cabdeactivation(0): v0.cabactive:1>0 v0.cabmaster:1>0 v0.departuresignal:1>0 v0.dirabsolute:1>0 v0.security:0,0,0,0,0,0,1,0,0,1,1>0,0,0,0,0,0,0,0,0,1,1 v1.cabactive:1>0 v1.cabmaster:1>0 v1.dirabsolute:1>0 v2.cabactive:1>0 v2.cabmaster:1>0 v2.dirabsolute:1>0 done
+en57 on ai pushedconsistrelease(0): done
 en57 on human batteryon(0): done
 en57 on human batteryoff(0): waits 0
 en57 on human radioon(0): done
@@ -3020,6 +3040,7 @@ en57 on human releaseroff(0): waits 0
 en57 on human bufferscompress(0): waits 0
 en57 on human cabactivation(0): done
 en57 on human cabdeactivation(0): waits 0
+en57 on human pushedconsistrelease(0): done
 en57 off, occupied.24v off, ai cabactivation(0): waits 0
 en57 off, occupied.24v off, human cabactivation(0): waits 0
 en57 on, occupied.24v off, ai cabactivation(0): done
@@ -3450,6 +3471,8 @@ en57 off cabactivation(0) given: 00001010000000000000000000000000000000000000000
 en57 off cabactivation(0) kept:  000010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 off cabdeactivation(0) given: 111110010111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110001111111111111111111111111111111111111111111111111111110111111111
 en57 off cabdeactivation(0) kept:  ...............................................................................................................................................................................................................
+en57 off pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+en57 off pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 en57 on batteryon(0) given: 111011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 en57 on batteryon(0) kept:  ...............................................................................................................................................................................................................
 en57 on batteryoff(0) given: 010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -3680,6 +3703,8 @@ en57 on cabactivation(0) given: 111110100111111111111111111111111111111111111111
 en57 on cabactivation(0) kept:  ...............................................................................................................................................................................................................
 en57 on cabdeactivation(0) given: 000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 en57 on cabdeactivation(0) kept:  000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+en57 on pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+en57 on pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 impuls off ai batteryon(0): v0.battery:0>1 v1.battery:0>1 v2.battery:0>1 v3.battery:0>1 waits 0
 impuls off ai batteryoff(0): done
 impuls off ai radioon(0): v0.radio:0>1 done
@@ -3795,6 +3820,7 @@ impuls off ai releaseroff(0): done
 impuls off ai bufferscompress(0): done
 impuls off ai cabactivation(0): waits 0
 impuls off ai cabdeactivation(0): done
+impuls off ai pushedconsistrelease(0): done
 impuls off human batteryon(0): waits 0
 impuls off human batteryoff(0): done
 impuls off human radioon(0): waits 0
@@ -3910,6 +3936,7 @@ impuls off human releaseroff(0): done
 impuls off human bufferscompress(0): done
 impuls off human cabactivation(0): waits 0
 impuls off human cabdeactivation(0): done
+impuls off human pushedconsistrelease(0): done
 impuls on ai batteryon(0): done
 impuls on ai batteryoff(0): v0.battery:1>0 v1.battery:1>0 v2.battery:1>0 v3.battery:1>0 waits 0
 impuls on ai radioon(0): done
@@ -4025,6 +4052,7 @@ impuls on ai releaseroff(0): v0.brakestatus:8>0 v0.releaser:1>0 v0.valvestatus:8
 impuls on ai bufferscompress(0): IncSpeed v1.ft:20>30 waits 0
 impuls on ai cabactivation(0): CheckVehicles done
 impuls on ai cabdeactivation(0): v0.cabactive:1>0 v0.cabmaster:1>0 v0.departuresignal:1>0 v0.dirabsolute:1>0 v0.diractive:1>0 v0.security:0,0,0,0,0,0,1,0,0,1,1>0,0,0,0,0,0,0,0,0,1,0 v1.cabactive:1>0 v1.cabmaster:1>0 v1.dirabsolute:1>0 v1.diractive:1>0 v2.cabactive:1>0 v2.cabmaster:1>0 v2.dirabsolute:1>0 v2.diractive:1>0 v3.cabactive:1>0 v3.cabmaster:1>0 v3.dirabsolute:1>0 v3.diractive:1>0 done
+impuls on ai pushedconsistrelease(0): done
 impuls on human batteryon(0): done
 impuls on human batteryoff(0): waits 0
 impuls on human radioon(0): done
@@ -4140,6 +4168,7 @@ impuls on human releaseroff(0): waits 0
 impuls on human bufferscompress(0): waits 0
 impuls on human cabactivation(0): done
 impuls on human cabdeactivation(0): waits 0
+impuls on human pushedconsistrelease(0): done
 impuls off, occupied.24v off, ai cabactivation(0): waits 0
 impuls off, occupied.24v off, human cabactivation(0): waits 0
 impuls on, occupied.24v off, ai cabactivation(0): done
@@ -4570,6 +4599,8 @@ impuls off cabactivation(0) given: 000010100000000000000000000000000000000000000
 impuls off cabactivation(0) kept:  000010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls off cabdeactivation(0) given: 111110010111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110001111111111111111111111111111111111111111111111111111110111111111
 impuls off cabdeactivation(0) kept:  ...............................................................................................................................................................................................................
+impuls off pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+impuls off pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................
 impuls on batteryon(0) given: 111011111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
 impuls on batteryon(0) kept:  ...............................................................................................................................................................................................................
 impuls on batteryoff(0) given: 010100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
@@ -4800,3 +4831,5 @@ impuls on cabactivation(0) given: 1111101001111111111111111111111111111111111111
 impuls on cabactivation(0) kept:  ...............................................................................................................................................................................................................
 impuls on cabdeactivation(0) given: 000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 impuls on cabdeactivation(0) kept:  000010010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+impuls on pushedconsistrelease(0) given: 111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111
+impuls on pushedconsistrelease(0) kept:  ...............................................................................................................................................................................................................

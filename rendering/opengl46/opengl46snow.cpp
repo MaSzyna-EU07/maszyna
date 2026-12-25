@@ -157,7 +157,7 @@ bool opengl46_snow::drawn() const
 	return m_drifts.Drawn();
 }
 
-std::size_t opengl46_snow::render(glm::mat4 const &View, glm::mat4 const &Projection, std::function<void(glm::mat4 const &)> const &Modelview)
+std::size_t opengl46_snow::render(glm::mat4 const &View, glm::mat4 const &Projection, function_ref<void(glm::mat4 const &)> const Modelview)
 {
 	if (false == drawn())
 		return 0;

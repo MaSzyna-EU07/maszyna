@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "vehicle/cablever.h"
+#include "vehicle/cabstate.h"
 #include "physics/components/wipers.h"
 #include "physics/components/springreturn.h"
 #include "vehicle/enginestart.h"
@@ -154,6 +155,18 @@ class TTrain {
 
 	using screenentry_sequence = std::vector<screen_entry>;
 
+	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
+	struct SharedScreen {
+		std::string name;
+		std::shared_ptr<python_rt> python;
+		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
+		// the model of the cab and the material on it which shows the image
+		TModel3d const *model{nullptr};
+		int material{0};
+	};
+
     // a screen of the cab drawn by a script (luascreen:, wasmscreen: in the .mmd)
     struct script_screen_entry {
         script_screens::screen_config config;
@@ -273,6 +286,9 @@ class TTrain {
     bool LoadMMediaFile(std::string const &asFileName);
     std::shared_ptr<dictionary_source> GetTrainState( dictionary_source const &Extraparameters );
     state_t get_state() const;
+    // the lights and the radio of the cab as the player set them, and set at once, with their controls: for a simulation snapshot
+    cab_state CabState() const;
+    void CabState( cab_state const &State );
 	inline float get_radiovolume() const { return m_radiovolume; }
     // basic_table interface
     inline
@@ -289,10 +305,33 @@ class TTrain {
     // sets cabin controls based on current state of the vehicle
     // NOTE: we can get rid of this function once we have per-cab persistent state
     void set_cab_controls( int const Cab );
+    // the parts of set_cab_controls(), in their order
+    void setLineBreakerControls();
+    void setPantographControls();
+    void setDriveControls();
+    void setLightControls( int const Cab );
+    void setDoorControls();
+    void setHeatingAndBrakeControls();
+    void setWiperControls();
+    void setPumpControls();
+    void setMotorFanControls();
+    void setInverterControls();
     // sets the cab interior light as the selected light preset says, if it says anything (eu07/maszyna#529)
     void set_cab_light_from_lights_preset();
     // initializes a gauge matching provided label. returns: true if the label was found, false otherwise
     bool initialize_gauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    // the parts of initialize_gauge(), each with its own labels
+    bool initializeMappedGauge(cParser &Parser, std::string const &Label);
+    bool initializeStateGauge(cParser &Parser, std::string const &Label);
+    bool initializeBoolGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeIntGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFmRadioGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDedicatedGauge(cParser &Parser, std::string const &Label);
+    bool initializeTachometer(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeFloatGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializePressureGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeDoubleGauge(cParser &Parser, std::string const &Label, int const Cabindex);
+    bool initializeSpecialGauge(cParser &Parser, std::string const &Label, int const Cabindex);
     // initializes a button matching provided label. returns: true if the label was found, false otherwise
     bool initialize_button(cParser &Parser, std::string const &Label, int const Cabindex);
     // helper, returns true for EMU with oerlikon brake
@@ -1066,6 +1105,14 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    // the parts of InitializeCab(): the definition of the cab in the .mmd and what follows from it
+    void loadDriverPlace(cParser &parser, std::string &token, int const cabindex);
+    void loadCabKeyword(cParser &parser, std::string &token, int const cabindex);
+    void loadCabModel(cParser &parser, std::string &token, int const cabindex);
+    void loadPythonScreen(cParser &parser);
+    void loadFmRadioSpeaker(cParser &parser);
+    void setScreenUpdateTimes();
+    void placeCabSounds(int const cabindex);
     void moveIndependentBrake(float steps, bool increase, bool pressed);
     knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
@@ -1172,6 +1219,8 @@ private:
 	bool point_inside(glm::dvec3 const Point) const;
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
+	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
+	std::vector<SharedScreen> SharedScreens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

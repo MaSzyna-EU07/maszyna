@@ -284,6 +284,12 @@ keeps the timetable they had. A snapshot keeps the text and the shift of such a 
 tell which way a vehicle standing within one circuit faces. It gives `nil` at the end of the tracks, on a loop, or past 1000
 pieces of track without another circuit.
 
+`eu07.events.dynobj_getcabs(vehicle)` tells the driver's cabs of a vehicle, as its `.mmd` defines them
+(`cab1definition:`, `cab2definition:`): whether it has one at its front end and at its rear end, and the end of the cab its
+driver sits in, `0` front or `1` rear, or `nil` for a vehicle without a driver and for a driver in the middle cab. These are the
+cabs modelled for the player, not the directions the vehicle can be driven in: a single-desk locomotive may define its one cab
+only, and the AI still drives it both ways.
+
 A script reads the consist of a vehicle with `eu07.events.dynobj_getcoupler(vehicle, end)`: for the end `0` (front) or `1`
 (rear) it gives the vehicle coupled to that end, the end of that vehicle facing it, and what the coupling joins, as the bits
 of the couplings of the scenery (`1` coupler, `2` brake pipe, `4` control, `8` high voltage, `16` gangway, `32` main
@@ -336,5 +342,5 @@ again:
 Only `eu07.ini` turns it on: a `config` block of a scenery doesn't (the log says the key was ignored). Nor does it set
 the other keys that would take a scenery out of its sandbox or reach the computer: `execonexit`, `extcam.cmd`,
 `extcam.rec`, `screenshotsdir`, `snapshotsdir`, `network.server`, `network.client`, `zmq.address`, `motiontelemetry`, `uart`,
-`feedbackmode`, `feedbackport`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
+`feedbackmode`, `feedbackport`, `remotetimetable.port`, nor does it switch on `python.enabled`, `luascreens.enabled` or `wasm.enabled` when
 `eu07.ini` has them off. A scenery may still switch those three off, or `lua.fulllibraries` off, as it always could.

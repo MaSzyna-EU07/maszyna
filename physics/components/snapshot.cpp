@@ -1334,10 +1334,18 @@ struct physics::Vehicle::snapshot_members
 			                                        pair.draw_gear.force, pair.draw_gear.deflection, pair.buffers.force, pair.buffers.deflection,
 			                                        pair.elongation, pair.gap, static_cast<double>(pair.stop), pair.stop_force}));
 		}
+		// the couplers broken and not repaired yet, only for a vehicle with one: the others' snapshots stay as they were
+		if (auto const &joints{V.Couplers}; joints[0].broken || joints[1].broken)
+			Entry.set("couplersbroken", snap::numbers_text(std::array{joints[0].broken ? 1.0 : 0.0, joints[1].broken ? 1.0 : 0.0}));
 	}
 
 	static void apply_couplers(Vehicle &V, snap::record const &Entry)
 	{
+		if (auto const broken{snap::text_numbers(Entry.text("couplersbroken"))}; broken.size() == 2)
+		{
+			V.Couplers[0].broken = broken[0] != 0.0;
+			V.Couplers[1].broken = broken[1] != 0.0;
+		}
 		for (auto side{0}; side < 2; ++side)
 		{
 			auto const values{snap::text_numbers(Entry.text(indexed("couplerstate", side, "")))};

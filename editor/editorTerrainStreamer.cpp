@@ -3191,6 +3191,8 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 		repeat = static_cast<double>(Body.size);
 	else if (materialdata != nullptr && materialdata->GetSize().x > 0.f)
 		repeat = static_cast<double>(materialdata->GetSize().x);
+	// asked for before the geometry of the section is made: the tracks in it may bring new materials, which can move this one
+	auto const translucent{materialdata != nullptr && materialdata->is_translucent()};
 	glm::dvec3 const centre{centroid.x, Body.level, centroid.y};
 	auto const piece{piece_at(centre)};
 	auto const placed{piece.point(centre)};
@@ -3198,7 +3200,6 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
 	section.create_geometry();
 	// translucent water goes with the translucent geometry of the cell around its middle, drawn relative to the cell
-	auto const translucent{materialdata != nullptr && materialdata->is_translucent()};
 	auto &cell{section.cell(placed)};
 	auto const origin{translucent ? cell.m_area.center : section.m_area.center};
 	gfx::vertex_array vertices;

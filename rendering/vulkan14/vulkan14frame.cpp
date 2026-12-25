@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/castersides.h"
 #include "rendering/common/cursordepths.h"
 #include "rendering/common/exposure.h"
+#include "rendering/common/particlecap.h"
 #include "rendering/common/vrview.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
@@ -44,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "rendering/common/fieldinsects.h"
 #include <format>
+#include <span>
 #include <string_view>
 #include <utility>
 #include "utilities/color.h"
@@ -4141,11 +4143,14 @@ void vulkan14_renderer::render_particles()
 	}
 	std::vector<particle_vertex> vertices;
 	auto const camerarotation{glm::mat3(camera.modelview())};
+	auto const shares{particle_cap::NearestFirst(sources, particle_cap::MOST_PARTICLES)};
+	vertices.reserve(particle_cap::Total(shares) * billboard_vertices.size());
 	particle_vertex vertex;
-	for (auto const &[sourcekey, sourcedata] : sources)
+	for (auto const &[source, count] : shares)
 	{
+		auto const &sourcedata{*source};
 		auto const particlecolor{glm::clamp(sourcedata.color() * (glm::vec3{Global.DayLight.ambient} + 0.35f * glm::vec3{Global.DayLight.diffuse}) * simulation::Environment.light_intensity(), glm::vec3{0.f}, glm::vec3{1.f})};
-		for (auto const &particle : sourcedata.sequence())
+		for (auto const &particle : std::span{sourcedata.sequence()}.first(count))
 		{
 			vertex.color[0] = particlecolor.r;
 			vertex.color[1] = particlecolor.g;

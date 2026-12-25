@@ -144,7 +144,6 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 		if (false == Train->occupied->Doors.lock_enabled)
 		{
 			// turn on
-			// TODO: door lock command to send through consist
 			Train->occupied->LockDoors(true);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(1.0, Train->dsbSwitch);
@@ -152,7 +151,6 @@ void TTrain::OnCommand_doorlocktoggle(TTrain *Train, command_data const &Command
 		else
 		{
 			// turn off
-			// TODO: door lock command to send through consist
 			Train->occupied->LockDoors(false);
 			// visual feedback
 			Train->ggDoorSignallingButton.UpdateValue(0.0, Train->dsbSwitch);

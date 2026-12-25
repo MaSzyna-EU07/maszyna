@@ -17,8 +17,10 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <ranges>
 #include <sstream>
 #include <utility>
@@ -93,6 +95,22 @@ std::string_view commentsOf(std::string_view gap) {
 	return gap;
 }
 
+// whether the comments of the text between two words are /* */ alone, without a line end: they go into the lead on the line of the
+// statement, so that they take no line end with them
+bool inlineComments(std::string_view comments) {
+	if (comments.empty() || comments.find_first_of("\r\n") != std::string_view::npos)
+		return false;
+	while (false == comments.empty()) {
+		auto const close{comments.find("*/", 2)};
+		if (false == comments.starts_with("/*") || close == std::string_view::npos)
+			return false;
+		comments.remove_prefix(close + 2);
+		while (false == comments.empty() && separator(comments.front()))
+			comments.remove_prefix(1);
+	}
+	return true;
+}
+
 // the length of the word's own text at the start of the text of its token, quoted or plain; none where it can't be told
 std::optional<std::size_t> ownLength(std::string_view const raw, std::string_view const word) {
 	if (raw.starts_with(word))
@@ -119,14 +137,14 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 }
 
 // the line ends of a statement which a record keeps (Make()): of each text between two words, its line ends, less those the comments
-// moved out of it into the lead take with them (their own and one after them); false where a comment has none to take (one on a line
-// of the words)
+// moved out of it into the lead take with them (their own and one after them; none for /* */ without a line end, which goes ahead of the
+// statement on its line); false where a comment has none to take (a // on a line of the words)
 bool keptLineEnds(Spelling const &spelling, std::vector<std::uint32_t> &lineEnds) {
 	lineEnds.clear();
 	for (std::size_t word = 1; word < spelling.gaps.size(); ++word) {
 		auto const &gap{spelling.gaps[word]};
 		auto count{static_cast<std::ptrdiff_t>(std::ranges::count(gap, '\n'))};
-		if (auto const comments{commentsOf(gap)}; false == comments.empty())
+		if (auto const comments{commentsOf(gap)}; false == comments.empty() && false == inlineComments(comments))
 			count -= std::ranges::count(comments, '\n') + 1;
 		if (count < 0)
 			return false;
@@ -219,6 +237,20 @@ std::size_t headWords(std::vector<std::string> const &words) {
 	if (lowered(words.front()) == "node")
 		return std::min<std::size_t>(5, words.size());
 	return std::min<std::size_t>(2, words.size());
+}
+
+// a text of parameters of a template put together with words, as the statement has it (-9876000006 for -(p6), its sentinels as a
+// definition of a prefab is read into records) and as its record writes it (-(p6)): that text, which the parser reads only once it is
+// put together; none for any other word
+std::optional<std::string> parameterText(std::string_view const word) {
+	if (auto const slot{SlotOfWord(word)}; slot.has_value())
+		return std::holds_alternative<TextTemplate>(*slot) ? std::optional<std::string>{Word(*slot)} : std::nullopt;
+	for (auto at{word.find("(p")}; at != std::string_view::npos; at = word.find("(p", at + 1)) {
+		auto const digits{word.substr(at + 2).find_first_not_of("0123456789")};
+		if (digits != 0 && digits != std::string_view::npos && word[at + 2 + digits] == ')')
+			return std::string{word};
+	}
+	return std::nullopt;
 }
 
 // the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
@@ -1133,8 +1165,10 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 
 // the words of a statement of the type, each in the form the game's reading of it is compared in
 std::vector<std::string> canonicalWords(Type const &type, Record const &record, std::vector<std::string> words) {
-	if (type.Canonical != nullptr) {
-		for (std::size_t place = 0; place < words.size(); ++place)
+	for (std::size_t place = 0; place < words.size(); ++place) {
+		if (auto text{parameterText(words[place])}; text.has_value())
+			words[place] = std::move(*text);
+		else if (type.Canonical != nullptr)
 			words[place] = type.Canonical(record, place, words[place]);
 	}
 	return words;
@@ -1268,6 +1302,12 @@ Value WholeValue(std::int64_t const number) {
 
 Value AbsentValue() {
 	return Value{false, {}, {}, {}};
+}
+
+Value NumberValue(std::string_view const word, bool const whole) {
+	if (auto slot{SlotOfWord(word)}; slot.has_value() && std::holds_alternative<TextTemplate>(*slot))
+		return Value{true, {std::move(*slot)}, {}, {}};
+	return whole ? WholeValue(ReadInteger(word)) : RealValue(ReadReal(word));
 }
 
 bool PlainNumber(std::string_view const word, double &value) {
@@ -1433,8 +1473,9 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return failure;
 	record.lead = lead;
 	if (false == laidOut) {
+		// where the line ends are kept, /* */ without a line end on the line of the statement, ahead of it
 		for (auto const &comment : written.comments)
-			record.lead += std::format("{}\n", comment);
+			record.lead += lineEnds != nullptr && inlineComments(comment) ? std::format("{} ", comment) : std::format("{}\n", comment);
 	}
 	auto original{readByGame(checker, std::string{statement})};
 	if (false == original.ended)
@@ -1619,6 +1660,20 @@ std::string Text(std::vector<Piece> const &pieces) {
 Census TakeCensus() {
 	std::scoped_lock const lock{censusLock()};
 	return std::exchange(census(), Census{});
+}
+
+void AddToCensus(Census const &taken) {
+	std::scoped_lock const lock{censusLock()};
+	for (auto const &[name, count] : taken.records)
+		census().records[name] += count;
+	for (auto const &[reason, count] : taken.kept)
+		census().kept[reason] += count;
+	for (auto const &[kind, count] : taken.untyped)
+		census().untyped[kind] += count;
+	census().moved += taken.moved;
+	std::ranges::copy(taken.notes, std::back_inserter(census().notes));
+	census().dropped += taken.dropped;
+	census().replaced += taken.replaced;
 }
 
 } // namespace world_source_record

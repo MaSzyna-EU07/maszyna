@@ -1524,6 +1524,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    if (token == "ai.signalscope")
+    {
+        ParseOne(Parser, AISignalScope, 1, false);
+        return true;
+    }
+
     if (token == "ai.trainman")
     {
         ParseOne(Parser, AITrainman, 1, false);
@@ -1973,6 +1979,12 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
     if (token == "feedbackport")
     {
         ParseOne(Parser, iFeedbackPort, 1, false);
+        return true;
+    }
+
+    if (token == "remotetimetable.port")
+    {
+        ParseOne(Parser, remoteTimetablePort, 1, false);
         return true;
     }
 
@@ -3519,6 +3531,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "feedbackmode", iFeedbackMode );
     export_as_text( Output, "feedbackport", iFeedbackPort );
     export_as_text( Output, "multiplayer", iMultiplayer );
+    export_as_text( Output, "remotetimetable.port", remoteTimetablePort );
 	export_as_text( Output, "isolatedtrainnumber", bIsolatedTrainName);
     if( motiontelemetry_conf.enable ) {
         Output
@@ -3564,6 +3577,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "scenario.weather.temperature", AirTemperature );
     export_as_text( Output, "physics.trackbuckling", std::string{ trackBucklingName( track_buckling ) } );
     export_as_text( Output, "ai.trainman", AITrainman );
+    export_as_text( Output, "ai.signalscope", AISignalScope );
     export_as_text( Output, "driverfigure.followsdirection", DriverFigureFollowsDirection );
     export_as_text( Output, "controlcoupling.enginecheck", control_coupling_engine_check );
     std::string couplerphysics { coupler_physics ? "yes" : "no" };

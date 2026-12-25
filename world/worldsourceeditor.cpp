@@ -486,23 +486,17 @@ std::shared_ptr<std::string const> MapStore::Text(std::string const &name) const
 	return text;
 }
 
-std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
-	m_lastWrite.clear();
-	m_textsBefore.clear();
-	// the packages with the texts taken, checked whole before any is written
-	std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> edited;
-	std::vector<std::pair<std::string, std::string const *>> saved;
-	// the text of the scenario held, stored after the packages; nothing is written when it can't be
-	std::string const *scenario{nullptr};
-	std::string storedAs;
-	if (false == m_scenario.empty() && std::ranges::any_of(texts, [this](auto const &entry) { return entry.first == m_scenario; })) {
-		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
-			return failure;
-	}
+std::string MapStore::undone(std::string const &failure, std::vector<Snapshot> &snapshots) {
+	if (auto const restored{restore(snapshots)}; false == restored.empty())
+		return std::format("{}; {}", failure, restored);
+	return failure;
+}
+
+std::string MapStore::takeTexts(std::vector<std::pair<std::string, std::string>> const &texts, Edits &edits) const {
 	for (auto const &[name, text] : texts) {
 		if (false == m_scenario.empty() && name == m_scenario) {
 			if (text != *Text(name))
-				scenario = &text;
+				edits.scenario = &text;
 			continue;
 		}
 		auto const place{holder(name)};
@@ -512,7 +506,7 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 			return std::format(R"("{}": the file is held by the packages at more than one place)", name);
 		if (text == *Text(name))
 			continue;
-		auto [entry, added]{edited.try_emplace(place)};
+		auto [entry, added]{edits.packages.try_emplace(place)};
 		if (added)
 			entry->second.first = m_packages[place].package;
 		auto &[package, changed]{entry->second};
@@ -523,27 +517,38 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 		// aren't taken for its source
 		if (auto const file{std::ranges::find(package.files, layer)}; file != package.files.end() && package.stamps.size() == package.files.size())
 			package.stamps[static_cast<std::size_t>(file - package.files.begin())] = {text.size(), 0, world_logic_cache::text_hash(text)};
-		saved.emplace_back(name, &text);
+		edits.saved.emplace_back(name, &text);
 	}
+	return {};
+}
+
+std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
+	m_lastWrite.clear();
+	m_textsBefore.clear();
+	// the packages with the texts taken, checked whole before any is written, and the text of the scenario held, stored after them;
+	// nothing is written when it can't be
+	Edits edits;
+	auto &[edited, saved, scenario]{edits};
+	std::string storedAs;
+	if (false == m_scenario.empty() && std::ranges::any_of(texts, [this](auto const &entry) { return entry.first == m_scenario; })) {
+		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
+			return failure;
+	}
+	if (auto const failure{takeTexts(texts, edits)}; false == failure.empty())
+		return failure;
 	std::vector<Snapshot> snapshots;
 	for (auto &[place, entry] : edited) {
 		auto &[package, changed]{entry};
 		if (changed.empty())
 			continue;
-		if (auto const failure{writePackage(place, std::move(package), changed, snapshots)}; false == failure.empty()) {
-			// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
-			if (auto const restored{restore(snapshots)}; false == restored.empty())
-				return std::format("{}; {}", failure, restored);
-			return failure;
-		}
+		// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
+		if (auto const failure{writePackage(place, std::move(package), changed, snapshots)}; false == failure.empty())
+			return undone(failure, snapshots);
 		written.push_back(m_packages[place].folder);
 	}
 	if (scenario != nullptr) {
-		if (auto const failure{writeScenario(*scenario, snapshots, storedAs)}; false == failure.empty()) {
-			if (auto const restored{restore(snapshots)}; false == restored.empty())
-				return std::format("{}; {}", failure, restored);
-			return failure;
-		}
+		if (auto const failure{writeScenario(*scenario, snapshots, storedAs)}; false == failure.empty())
+			return undone(failure, snapshots);
 		saved.emplace_back(m_scenario, scenario);
 	}
 	if (snapshots.empty())
