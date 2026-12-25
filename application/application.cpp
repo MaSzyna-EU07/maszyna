@@ -829,6 +829,11 @@ bool eu07_application::is_client() const
 	return m_network && m_network->client;
 }
 
+bool eu07_application::is_refused() const
+{
+	return is_client() && m_network->client->is_refused();
+}
+
 int eu07_application::run()
 {
 	frame_pacer framepacer;

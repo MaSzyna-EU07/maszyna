@@ -341,9 +341,14 @@ existing data.
   programs which connect to `network.server`. Needs: nothing.
 - **The version of the network protocol is 3.** The numbers of the commands have changed since version 2, so a build with
   version 2 (`master`, and those of `staging` until now) and one with version 3 don't join each other: the server disconnects
-  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames; its own log has only
-  `net: peer dropped`. Notices: players of networked sessions, and authors of programs which connect to `network.server`.
+  the client and writes both versions in its log. The client stays on the loading screen and tries again about every 60 frames.
+  Notices: players of networked sessions, and authors of programs which connect to `network.server`.
   Needs: a build with the same version on every machine.
+- **A player the server refuses is told so.** After three connections in a row which the server ended without an answer, the
+  loading screen says that the server refuses the connection and to check that both games are of the same version; the log has
+  one line. The game goes on trying, and the text goes once the server answers or is no longer there. Waiting for a server
+  which isn't there yet shows nothing, as before. Builds from before this change don't show it. Notices: players who join a
+  networked session. Needs: nothing.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.

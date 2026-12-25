@@ -94,11 +94,22 @@ bool scenarioloader_mode::init() {
     return true;
 }
 
+// tells the player of a network game that the server keeps refusing it, which otherwise looks like waiting for the server
+void scenarioloader_mode::show_refusal() const {
+	auto &screen{static_cast<scenarioloader_ui &>(*m_userinterface)};
+	if (Application.is_refused())
+		screen.set_notice(STR("The server refuses the connection. Check that both games are of the same version."));
+	else
+		screen.set_notice({});
+}
+
 // mode-specific update of simulation data. returns: false on error, true otherwise
 bool scenarioloader_mode::update() {
-	if (!Global.ready_to_load)
+	if (!Global.ready_to_load) {
 		// waiting for network connection
+		show_refusal();
 		return true;
+	}
 
 	if (m_closing > 0) {
 		// the programs of the materials made ready a few at a frame, the loading screen with its bar kept on the screen and the
@@ -118,6 +129,8 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (!state) {
+		// the server has answered
+		static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
 		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
         WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
