@@ -62,9 +62,9 @@ float carrying_threshold(float const Fresh, float const Wetness)
 
 void snow_cover::reset()
 {
-	auto const scale{time_scale};
+	auto const scale{m_timescale};
 	*this = snow_cover{};
-	time_scale = scale;
+	m_timescale = scale;
 }
 
 void snow_cover::set(float const Depth, float const Drift, glm::vec2 const &Wind, float const Fresh, float const Tracks)
@@ -109,7 +109,7 @@ void snow_cover::update(double const Deltatime, snow_weather const &Weather)
 		return;
 	m_wind = Weather.wind;
 
-	auto const step{Deltatime * static_cast<double>(std::max(time_scale, 0.f))};
+	auto const step{Deltatime * static_cast<double>(std::max(m_timescale, 0.f))};
 	if (step <= 0.0)
 		return;
 	fall(step, Weather);
@@ -257,7 +257,7 @@ void snow_cover::ice(double const Deltatime, snow_weather const &Weather)
 	auto &hard{m_wireice[static_cast<int>(ice_kind::rime_hard)]};
 	auto &soft{m_wireice[static_cast<int>(ice_kind::rime_soft)]};
 	auto &sleeve{m_wireice[static_cast<int>(ice_kind::wet_snow)]};
-	auto const allowed = [this](ice_kind const Kind) { return wire_ice_kinds[static_cast<int>(Kind)]; };
+	auto const allowed = [this](ice_kind const Kind) { return m_wireicekinds[static_cast<int>(Kind)]; };
 
 	// the growth of each kind, the radial thickness, m/s
 	// glaze: rain or drizzle freezing on the wires, about a third of the precipitation for a cylinder
@@ -283,7 +283,7 @@ void snow_cover::ice(double const Deltatime, snow_weather const &Weather)
 
 	// what goes: a kind left out melts away at once
 	for (int kind = 0; kind < static_cast<int>(ice_kind::count); ++kind)
-		if (false == wire_ice_kinds[kind])
+		if (false == m_wireicekinds[kind])
 			m_wireice[kind] = 0.f;
 	auto const dry{0.15e-3f * (1.f - Weather.humidity) / 3600.f};
 	auto const thaw{(temperature > 0.f) ? 1.0e-3f * temperature / 3600.f : 0.f};

@@ -224,6 +224,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
+// a number word as the game reads it into a double (Whole: into an integer), or a text of parameters of a template put together with
+// words (-(p6), its sentinels as a definition of a prefab is read into records) as that text, which is read once it is put together
+Value NumberValue(std::string_view word, bool whole = false);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
 // or a denormal one (ReadReal())
@@ -354,7 +357,7 @@ enum class TextStart : std::uint8_t { part, file };
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
 // which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
 // after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
-// file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
+// file), no word of them holds a line end and no block comment follows on the line; otherwise they stay text. counted into the census
 std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
 // the same of a text read as it is (the words passed over left as text), with where each piece is in the text (Places, one a piece, in
 // their order): of a record from the start of its lead to past
@@ -380,5 +383,8 @@ struct Census {
 	std::size_t replaced{0};
 };
 Census TakeCensus();
+// a census taken counted again, to that since: what is made apart (the templates, world_source_prefab_records::ToRecords()) is counted
+// apart without losing what was counted before
+void AddToCensus(Census const &taken);
 
 } // namespace world_source_record

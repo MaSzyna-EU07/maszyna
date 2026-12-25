@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <initializer_list>
+#include <list>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -109,6 +110,37 @@ char state_mark( std::initializer_list<std::pair<bool, char>> const States ) {
         if( holds ) { return mark; }
     }
     return '.';
+}
+
+// the assignment of the driver, folded under its header
+void render_assignment( TController const &Owner ) {
+    auto const assignmentheader { STR("Assignment") };
+    if( false == Owner.assignment().empty()
+     && true == ImGui::CollapsingHeader(assignmentheader.c_str()) ) {
+        ImGui::TextWrapped( "%s", Owner.assignment().c_str() );
+        ImGui::Separator();
+    }
+}
+
+// the hints of the driver, the ones followed already in green
+void render_hints( std::list<std::tuple<driver_hint, TController::hintpredicate, float>> const &Hints ) {
+    for( auto const &hint : Hints ) {
+        auto const isdone { std::get<TController::hintpredicate>( hint )( std::get<float>( hint ) ) };
+        auto const hintcolor{ (
+            isdone ?
+                colors::uitextgreen :
+                Global.UITextColor ) };
+        ImGui::PushStyleColor( ImGuiCol_Text, { hintcolor.r, hintcolor.g, hintcolor.b, hintcolor.a } );
+        ImGui::TextWrapped( Translations.lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
+        ImGui::PopStyleColor();
+    }
+}
+
+// the colour of a line of the list of the power stations: with its breaker open, with its voltage low, or as the others
+glm::vec4 powergrid_color( bool const Open, double const Voltage, double const Nominalvoltage ) {
+    if( Open ) { return glm::vec4( 164.0f / 255.0f, 84.0f / 255.0f, 84.0f / 255.0f, 1.f ); }
+    if( Voltage < 0.8 * Nominalvoltage ) { return glm::vec4( 164.0f / 255.0f, 132.0f / 255.0f, 84.0f / 255.0f, 1.f ); }
+    return Global.UITextColor;
 }
 
 } // namespace
@@ -335,12 +367,7 @@ scenario_panel::render() {
                 m_nearest->Mechanik :
                 m_nearest->ctOwner ) };
         if( owner != nullptr ) {
-            auto const assignmentheader { STR("Assignment") };
-            if( false == owner->assignment().empty()
-             && true == ImGui::CollapsingHeader(assignmentheader.c_str()) ) {
-                ImGui::TextWrapped( "%s", owner->assignment().c_str() );
-                ImGui::Separator();
-            }
+            render_assignment( *owner );
         }
         // current task
         for( auto const &line : text_lines ) {
@@ -348,16 +375,7 @@ scenario_panel::render() {
         }
         // hints
         if (owner != nullptr && true == ImGui::CollapsingHeader( STR_C("Hints"), ImGuiTreeNodeFlags_DefaultOpen )) {
-            for( auto const &hint : owner->m_hints ) {
-                auto const isdone { std::get<TController::hintpredicate>( hint )( std::get<float>( hint ) ) };
-                auto const hintcolor{ (
-                    isdone ?
-                        colors::uitextgreen :
-                        Global.UITextColor ) };
-                ImGui::PushStyleColor( ImGuiCol_Text, { hintcolor.r, hintcolor.g, hintcolor.b, hintcolor.a } );
-                ImGui::TextWrapped( Translations.lookup_c(driver_hints_texts[(size_t)std::get<driver_hint>( hint )], true), std::get<float>( hint ) );
-                ImGui::PopStyleColor();
-            }
+            render_hints( owner->m_hints );
         }
     }
     ImGui::End();
@@ -1516,9 +1534,6 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 void
 debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
 
-	auto const lowpowercolor { glm::vec4( 164.0f / 255.0f, 132.0f / 255.0f, 84.0f / 255.0f, 1.f ) };
-	auto const nopowercolor { glm::vec4( 164.0f / 255.0f, 84.0f / 255.0f, 84.0f / 255.0f, 1.f ) };
-
     Output.emplace_back( "Name:               Output: Current: Timeout:", Global.UITextColor );
 
 	std::string textline;
@@ -1543,10 +1558,7 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
                 + " " + to_string( feeder.timer, 1, 8 )
                 + ( feeder.trips == 0 ? std::string {} : std::format( " (x{})", feeder.trips ) )
                 + ( feeder.locked ? " locked" : "" );
-            auto linecolor { Global.UITextColor };
-            if( feeder.tripped ) { linecolor = nopowercolor; }
-            else if( feeder.voltage < 0.8 * powerstation->nominal_voltage() ) { linecolor = lowpowercolor; }
-            Output.emplace_back( textline, linecolor );
+            Output.emplace_back( textline, powergrid_color( feeder.tripped, feeder.voltage, powerstation->nominal_voltage() ) );
             continue;
         }
         textline =
@@ -1558,10 +1570,7 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
                 std::string {} :
                 std::format( " (x{})", powerstation->FuseCounter ) );
 
-		auto linecolor { Global.UITextColor };
-		if( powerstation->FastFuse || powerstation->SlowFuse ) { linecolor = nopowercolor; }
-		else if( powerstation->OutputVoltage < 0.8 * powerstation->NominalVoltage ) { linecolor = lowpowercolor; }
-		Output.emplace_back( textline, linecolor );
+		Output.emplace_back( textline, powergrid_color( powerstation->FastFuse || powerstation->SlowFuse, powerstation->OutputVoltage, powerstation->NominalVoltage ) );
 	}
 
 	if( Output.size() == 1 ) {

@@ -20,6 +20,8 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <string_view>
 
+struct editor_model_set;
+
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
 struct include_selection
@@ -198,6 +200,14 @@ class nodebank_panel : public ui_panel
 	// methods:
 	std::string generate_node_label(std::string const &Input) const;
 	void render_sets_window();
+	// the parts of that window: the sets at the left with the button making a new one, the buttons of the set chosen (they return
+	// it, or the copy made of it, or null once it's deleted), then its name, its templates and what's done with them
+	void render_set_list(float const Buttonsheight);
+	editor_model_set const *render_set_buttons(editor_model_set const &Edited);
+	void render_set_name(editor_model_set const &Edited);
+	void render_set_entries(editor_model_set const &Edited, float const Buttonsheight);
+	void render_set_changes(int const Setid);
+	void render_set_group(int const Setid);
 	// finds the preview images of the entries, in the order of the file, as the generator names them
 	void index_previews();
 	// entries of a group as cards with their previews, in rows as many as fit the width
@@ -265,6 +275,10 @@ class layers_panel : public ui_panel
 
   private:
 	// methods
+	void render_layers();
+	void render_buttons();
+	void render_merge_button(bool const Selected, bool const Removed);
+	void render_status() const;
 	void render_list();
 	void render_popups();
 	void report(std::string_view const Status, bool const Error = false);
@@ -289,6 +303,8 @@ class includes_panel : public ui_panel
   private:
 	// methods
 	void open(std::string const &File);
+	bool render_list_filter();
+	void update_listed();
 	void render_list();
 	void render_description();
 	// members
@@ -326,6 +342,8 @@ class memcells_panel : public ui_panel
 
   private:
 	// methods
+	void update_sorted();
+	void update_listed();
 	void render_list();
 	// a row of the list, for the cell
 	void renderListRow(TMemCell *Cell);

@@ -359,7 +359,7 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 		    {"Main", CompressorSupply::mainCircuit},
 		    // the default: powered by the converter, switched by hand
 		    {"Converter", CompressorSupply::converter},
-		    {"Engine", CompressorSupply::engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Engine", CompressorSupply::engine}, // equivalent of Main
 		    {"Coupler1", CompressorSupply::frontUnitConverter}, // włączana w silnikowym EZT z przodu
 		    {"Coupler2", CompressorSupply::rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};

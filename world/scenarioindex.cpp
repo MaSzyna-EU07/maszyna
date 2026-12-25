@@ -552,8 +552,7 @@ std::string Decode(std::string_view const bytes, Index &result) {
 std::string Write(std::filesystem::path const &path, Index const &index) {
 	std::error_code error;
 	std::filesystem::create_directories(path.parent_path(), error);
-	auto const bytes{Bytes(index)};
-	if (bytes.empty() || false == WriteFileWhole(path, bytes))
+	if (auto const bytes{Bytes(index)}; bytes.empty() || false == WriteFileWhole(path, bytes))
 		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
 }

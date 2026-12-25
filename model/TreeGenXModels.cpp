@@ -169,7 +169,11 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 		if (false == seen.insert(Variant.name()).second)
 			return;
 		if (auto const path{Folder + Variant.name()}; FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
-			missing.emplace_back(Variant, path);
+		{
+			auto &growth{missing.emplace_back()};
+			growth.variant = Variant;
+			growth.path = path;
+		}
 	}};
 	// to the first empty token, as the load reads it: a file which can't be read gives none
 	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "world/worldsourcebinary.h"
 
 namespace world_source_prefab_records {
 
@@ -36,6 +38,7 @@ using world_source_record::FieldKind;
 using world_source_record::Parameter;
 using world_source_record::Record;
 using world_source_record::Scalar;
+using world_source_record::NumberSlot;
 using world_source_record::TextTemplate;
 using world_source_record::Value;
 
@@ -45,10 +48,6 @@ constexpr std::string_view sentinelHead{"-9876"};
 constexpr std::size_t sentinelDigits{5};
 constexpr std::uint32_t mostParameters{99999};
 constexpr double sentinelBase{987600000.0};
-
-std::string sentinel(std::uint32_t const number) {
-	return std::format("{}{:05}", sentinelHead, number);
-}
 
 // the parameter whose sentinel the number is, 0 for none
 std::uint32_t sentinelNumber(double const number) {
@@ -82,47 +81,34 @@ std::string parametersBack(std::string_view const text) {
 	return result;
 }
 
-// the word with its sentinels as slots: a parameter for a word that is one, a text of parameters for a word holding them; none for none
-std::optional<Scalar> slotOfWord(std::string_view const word) {
-	TextTemplate made;
-	std::size_t from{0};
-	for (auto found{nextSentinel(word, 0)}; found.first != std::string_view::npos; found = nextSentinel(word, from)) {
-		if (found.first > from)
-			made.parts.emplace_back(std::string{word.substr(from, found.first - from)});
-		made.parts.emplace_back(Parameter{found.second});
-		from = found.first + sentinelHead.size() + sentinelDigits;
-	}
-	if (made.parts.empty())
-		return std::nullopt;
-	if (from < word.size())
-		made.parts.emplace_back(std::string{word.substr(from)});
-	if (made.parts.size() == 1)
-		return Scalar{std::get<Parameter>(made.parts.front())};
-	return Scalar{std::move(made)};
-}
-
 // the value with its sentinels as slots: false where a field can't hold one (no slots, a group, a list of vertices)
 bool slotsOfValue(Field const &field, Value &value);
 
 bool slotsOfScalar(Field const &field, Scalar &value) {
 	std::optional<Scalar> slot;
 	if (auto const *word{std::get_if<std::string>(&value)}; word != nullptr)
-		slot = slotOfWord(*word);
+		slot = world_source_record::SlotOfWord(*word);
 	else if (auto const *number{std::get_if<double>(&value)}; number != nullptr && sentinelNumber(*number) != 0)
 		slot = Parameter{sentinelNumber(*number)};
 	else if (auto const *whole{std::get_if<std::int64_t>(&value)}; whole != nullptr && sentinelNumber(static_cast<double>(*whole)) != 0)
 		slot = Parameter{sentinelNumber(static_cast<double>(*whole))};
 	if (false == slot.has_value())
 		return true;
-	if (false == field.slots || (std::holds_alternative<TextTemplate>(*slot) && field.kind != FieldKind::text && field.kind != FieldKind::name))
+	if (false == field.slots)
 		return false;
 	value = std::move(*slot);
 	return true;
 }
 
 bool slotsOfValue(Field const &field, Value &value) {
-	if (std::ranges::any_of(value.numbers, [](double const number) { return sentinelNumber(number) != 0; }))
-		return false;
+	// a parameter alone in a number of a list of vertices: a slot, 0 in its place
+	for (std::size_t index = 0; index < value.numbers.size(); ++index) {
+		if (auto const parameter{sentinelNumber(value.numbers[index])}; parameter != 0) {
+			value.numberSlots.emplace_back(index, Parameter{parameter});
+			value.numbers[index] = 0.;
+		}
+	}
+	std::ranges::sort(value.numberSlots, {}, &NumberSlot::number);
 	for (auto &item : value.items) {
 		if (false == slotsOfScalar(field, item))
 			return false;
@@ -171,6 +157,13 @@ void fillScalar(Scalar &value, std::vector<std::string> const &words) {
 void fillValue(Value &value, std::vector<std::string> const &words) {
 	for (auto &item : value.items)
 		fillScalar(item, words);
+	// the numbers of the slots as the words of the values: the text of the number in its place
+	for (auto &slot : value.numberSlots) {
+		Scalar filled{std::visit([](auto const &held) { return Scalar{held}; }, slot.value)};
+		fillScalar(filled, words);
+		if (auto const *text{std::get_if<std::string>(&filled)}; text != nullptr)
+			slot.value = TextTemplate{{*text}};
+	}
 	for (auto &group : value.groups) {
 		for (auto &member : group)
 			fillValue(member, words);
@@ -239,6 +232,15 @@ constexpr std::array<std::pair<ParameterType, std::string_view>, 10> typeNames{{
                                                                                  {ParameterType::sound, "sound"},
                                                                                  {ParameterType::name, "name"}}};
 
+std::mutex &templateLock() {
+	static std::mutex lock;
+	return lock;
+}
+TemplateCensus &templateCensus() {
+	static TemplateCensus census;
+	return census;
+}
+
 std::mutex &readLock() {
 	static std::mutex lock;
 	return lock;
@@ -247,6 +249,19 @@ std::map<std::string, std::shared_ptr<Body const>, std::less<>> &readBodies() {
 	static std::map<std::string, std::shared_ptr<Body const>, std::less<>> bodies;
 	return bodies;
 }
+
+// the parameters of the body: those the definition declares, or else (p1) to (pN) with no name, typed by the fields of their slots
+void addParameters(world_source_prefab::Definition const &definition, Body &body) {
+	body.parameters = definition.declared;
+	if (false == body.parameters.empty())
+		return;
+	for (std::uint32_t number = 1; number <= definition.parameters; ++number)
+		body.parameters.push_back({number, {}, InferredType(body, number), std::nullopt});
+}
+
+// the kinds of the pieces of a packed body
+constexpr std::uint8_t textPiece{0};
+constexpr std::uint8_t recordPiece{1};
 
 // whether a record would write the value in quotes, or holds some: quoted words keep their case, while the parser lowers what it puts
 // in for a (pN) where it lowers the word
@@ -266,7 +281,7 @@ std::string markedText(world_source_prefab::Definition const &definition) {
 		    || false == std::ranges::all_of(digits, [](char const letter) { return letter >= '0' && letter <= '9'; }))
 			continue;
 		marked.append(bytes, from, offset - from);
-		marked += sentinel(place.parameter);
+		marked += world_source_record::SentinelWord(place.parameter);
 		from = close + 1;
 	}
 	marked.append(bytes, from);
@@ -306,6 +321,12 @@ void countSlots(Value const &value, Counts &counts) {
 		else if (auto const *made{std::get_if<TextTemplate>(&item)}; made != nullptr)
 			countParts(*made, counts);
 	}
+	for (auto const &slot : value.numberSlots) {
+		if (auto const *parameter{std::get_if<Parameter>(&slot.value)}; parameter != nullptr)
+			++counts[parameter->number];
+		else
+			countParts(std::get<TextTemplate>(slot.value), counts);
+	}
 	for (auto const &group : value.groups) {
 		for (auto const &member : group)
 			countSlots(member, counts);
@@ -342,7 +363,8 @@ struct BodyMaking {
 	}
 
 	// the end of the statement of the record which begins here with its lead: the end of the first text from here which its type makes
-	// into this very record; npos where none does
+	// into this very record, made as the scan makes it (with its line ends, so that the words left out are noted as it notes them); npos
+	// where none does
 	std::size_t StatementEnd(Record const &record) const {
 		auto const *type{world_source_record::FindType(record.type)};
 		auto const end{endWord(record)};
@@ -378,7 +400,8 @@ struct BodyMaking {
 	}
 
 	// false where the record isn't found in the text here
-	bool Add(Record record) {
+	bool Add(world_source_record::Piece piece) {
+		auto &record{*piece.record};
 		auto const end{StatementEnd(record)};
 		if (end == std::string_view::npos)
 			return false;
@@ -389,7 +412,7 @@ struct BodyMaking {
 			Text(statement);
 			return true;
 		}
-		pieces.emplace_back(std::string{}, std::nullopt, std::move(record));
+		pieces.push_back(std::move(piece));
 		return true;
 	}
 
@@ -397,7 +420,7 @@ struct BodyMaking {
 	bool Make() {
 		for (auto &piece : world_source_record::RecordPieces(marked)) {
 			if (piece.record.has_value()) {
-				if (false == Add(std::move(*piece.record)))
+				if (false == Add(std::move(piece)))
 					return false;
 				continue;
 			}
@@ -422,12 +445,122 @@ Body MakeBody(world_source_prefab::Definition const &definition) {
 		making.Text(marked);
 	}
 	body.pieces = std::move(making.pieces);
-	body.parameters = definition.declared;
-	if (body.parameters.empty()) {
-		for (std::uint32_t number = 1; number <= definition.parameters; ++number)
-			body.parameters.push_back({number, {}, InferredType(body, number), std::nullopt});
-	}
+	addParameters(definition, body);
 	return body;
+}
+
+std::string PackBody(Body const &body) {
+	world_source_binary::FieldWriter fields;
+	fields.U32(static_cast<std::uint32_t>(body.pieces.size()));
+	for (auto const &piece : body.pieces) {
+		if (false == piece.record.has_value()) {
+			fields.U8(textPiece);
+			fields.Text(piece.text);
+			continue;
+		}
+		fields.U8(recordPiece);
+		world_source_record::Write(fields, *piece.record);
+		fields.U32(static_cast<std::uint32_t>(piece.lineEnds.size()));
+		for (auto const end : piece.lineEnds)
+			fields.U32(end);
+	}
+	return fields.Bytes();
+}
+
+std::string UnpackBody(std::string_view const packed, std::vector<world_source_record::Piece> &pieces) {
+	world_source_binary::FieldReader fields{packed};
+	std::vector<world_source_record::Piece> read;
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const kind{fields.U8()};
+		if (kind == textPiece) {
+			read.emplace_back(std::string{fields.Text()}, std::nullopt, std::nullopt);
+			continue;
+		}
+		if (kind != recordPiece)
+			return std::format("a piece of an unknown kind ({})", kind);
+		world_source_record::Record record;
+		if (auto const failure{world_source_record::Read(fields, record)}; false == failure.empty())
+			return failure;
+		std::vector<std::uint32_t> lineEnds;
+		for (auto ends{fields.U32()}; ends > 0 && false == fields.Failed(); --ends)
+			lineEnds.push_back(fields.U32());
+		read.emplace_back(std::string{}, std::nullopt, std::move(record), std::move(lineEnds));
+	}
+	if (false == fields.Done())
+		return "its fields are broken";
+	pieces = std::move(read);
+	return {};
+}
+
+bool Complete(Body const &body) {
+	return std::ranges::all_of(body.pieces, [](world_source_record::Piece const &piece) {
+		if (piece.record.has_value())
+			return true;
+		if (piece.instance.has_value())
+			return false;
+		cParser parser{piece.text, cParser::buffer_TEXT};
+		parser.expandIncludes = false;
+		return parser.getToken<std::string>(false).empty();
+	});
+}
+
+bool ToRecords(world_source_prefab::Definition &definition) {
+	if (definition.bytes.empty())
+		return false;
+	// the census of the templates apart from that of the writes going on
+	auto const outer{world_source_record::TakeCensus()};
+	auto const body{MakeBody(definition)};
+	auto const own{world_source_record::TakeCensus()};
+	world_source_record::AddToCensus(outer);
+	auto const complete{Complete(body)};
+	{
+		std::scoped_lock const lock{templateLock()};
+		auto &[records, definitions]{templateCensus()};
+		for (auto const &[name, count] : own.records)
+			records.records[name] += count;
+		for (auto const &[reason, count] : own.kept)
+			records.kept[reason] += count;
+		for (auto const &[kind, count] : own.untyped)
+			records.untyped[kind] += count;
+		records.moved += own.moved;
+		std::ranges::copy(own.notes, std::back_inserter(records.notes));
+		records.dropped += own.dropped;
+		records.replaced += own.replaced;
+		if (complete)
+			++definitions.records;
+		else
+			++definitions.text;
+	}
+	if (false == complete)
+		return false;
+	definition.source = world_source_prefab::Hash(definition.bytes);
+	definition.body = PackBody(body);
+	definition.bytes.clear();
+	definition.places.clear();
+	return true;
+}
+
+TemplateCensus TakeTemplateCensus() {
+	std::scoped_lock const lock{templateLock()};
+	return std::exchange(templateCensus(), TemplateCensus{});
+}
+
+Body BodyOf(world_source_prefab::Definition const &definition) {
+	if (definition.body.empty())
+		return MakeBody(definition);
+	Body body;
+	if (auto const failure{UnpackBody(definition.body, body.pieces)}; false == failure.empty()) {
+		ErrorLog(std::format("Bad world source: the records of the definition {:016x} can't be read: {}", world_source_prefab::Name(definition), failure));
+		body.pieces.clear();
+	}
+	addParameters(definition, body);
+	return body;
+}
+
+std::string TextOf(world_source_prefab::Definition const &definition) {
+	if (definition.body.empty())
+		return definition.bytes;
+	return TemplateBytes(BodyOf(definition));
 }
 
 world_source_prefab::ParameterType InferredType(Body const &body, std::uint32_t const number) {
@@ -503,7 +636,7 @@ std::optional<std::size_t> NoteRead(std::string_view const file, world_source_pr
 		if (readBodies().contains(name))
 			return std::nullopt;
 	}
-	auto body{std::make_shared<Body const>(MakeBody(definition))};
+	auto body{std::make_shared<Body const>(BodyOf(definition))};
 	auto const records{static_cast<std::size_t>(std::ranges::count_if(body->pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))};
 	std::scoped_lock const lock{readLock()};
 	readBodies().insert_or_assign(name, std::move(body));

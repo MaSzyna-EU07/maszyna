@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "application/driverhints.h"
 #include "vehicle/uphillstart.h"
+#include "vehicle/signalscope.h"
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
@@ -140,6 +141,7 @@ enum class SpeedPointFlag : unsigned
     pointSpeed = 0x80000, // ograniczenie dla czoła w punkcie fPointDist za wpisem (PointVelocity)
     roadSpeedHeld = 0x100000, // a road speed sign passed by the head, handled, kept until the rear is past it
     signalAreaEnd = 0x200000, // end of the interlocking area of the signal passed last
+    switchBeforeSignal = 0x400000, // a switch which lies before the signal passed last, so that signal doesn't protect it
 };
 template <> struct IsEnumSetKind<SpeedPointFlag> : std::true_type
 {
@@ -161,6 +163,7 @@ class TSpeedPos
     // physics.derailment new: the speed [km/h] the AI keeps to on the curve of the track while it has no limit of its
     // own (TController::curveSpeedLimit()), negative for none
     double curveLimit{ -1.0 };
+    signal_scope::SpeedEnd speedEnd{ signal_scope::SpeedEnd::unknown }; // of a signal: where the speed it gives ends
     glm::dvec3 vPos; // współrzędne XYZ do liczenia odległości
     struct
     {
@@ -289,6 +292,8 @@ public:
         return occupied; }
     void DirectionInitial();
     void DirectionChange();
+    // whether the brakes of the vehicles to push keep the train standing
+    bool IsHeldByPushedConsist() const { return isPushedConsistBraked && order_current().HasAll( DriverOrder::looseShunt ); }
     inline
     int Direction() const {
         return iDirection; }
@@ -597,6 +602,8 @@ private:
     double VelSignal = 0.0; // ograniczenie prędkości z kompilacji znaków i sygnałów // normalnie na początku ma stać, no chyba że jedzie
     double VelLimit = -1.0; // predkość zadawana przez event jednokierunkowego ograniczenia prędkości // -1: brak ograniczenia prędkości
     double VelSignalLast = -1.0; // prędkość zadana na ostatnim semaforze // ostatni semafor też bez ograniczenia
+    signal_scope::SpeedEnd signalSpeedEnd { signal_scope::SpeedEnd::unknown }; // where the speed of the last signal ends
+    signal_scope::SwitchArea signalSwitches; // the switches the last signal protects
     double VelSignalNext = 0.0; // prędkość zadana na następnym semaforze
     double VelLimitLast = -1.0; // prędkość zadana przez ograniczenie // ostatnie ograniczenie bez ograniczenia
     double VelRoad = -1.0; // aktualna prędkość drogowa (ze znaku W27) (PutValues albo komendą) // prędkość drogowa bez ograniczenia
@@ -677,6 +684,10 @@ private:
 public:
     void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = TStopReason::stopComm );
     bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = TStopReason::stopComm );
+    // a new timetable read from its text, as the command Timetable gives one from a file: speed and shift are the two values
+    // of the command. the driver keeps their direction. returns: why the text can't be read, the driver then keeps the
+    // timetable they had; empty when it's taken
+    std::string PutTimetableText( std::string_view text, double speed, int shift );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
     inline auto assignment() const -> std::string const & { return m_assignment; }
@@ -698,6 +709,9 @@ private:
     // the parts of PutCommand() and OrdersInit()
     void startTimetable( std::string &newCommand );
     void putCommandTimetable( std::string &newCommand, double const newValue1, double const newValue2, glm::dvec3 const *newLocation );
+    // the parts of a new timetable which don't depend on where it comes from, see putCommandTimetable()
+    void clearTimetableState();
+    void setDestinationSigns( std::string const &destination );
     void putCommandSetVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
     void putCommandShuntVelocity( double const newValue1, double const newValue2, glm::dvec3 const *newLocation, TStopReason const reason );
     void putCommandWaitForOrders( double const newValue1 );
@@ -722,7 +736,7 @@ private:
 // scantable
 // methods
 public:
-    int CrossRoute( TTrack const *tr );
+    int CrossRoute( TTrack const *tr ) const;
     inline void MoveDistanceAdd( double distance ) {
         dMoveLen += distance * iDirection;
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
@@ -798,6 +812,7 @@ private:
     void tableUpdateOutsideStation( double &velocity, TSpeedPos const &point );
     void tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos const &point );
     bool tableUpdateSignalPassed( TSpeedPos &point, int const pointIndex );
+    void updateSignalSwitches();
     void tableUpdateSignalAhead( double &velocity, TSpeedPos const &point, double &signalDistance );
     void tableUpdateSectionSpeedLength( TSpeedPos &point );
     void tableUpdateSectionSpeed( TSpeedPos &point );
@@ -935,6 +950,7 @@ private:
     double fReady = 0.0; // poziom odhamowania wagonów
     bool Ready = false; // ABu: stan gotowosci do odjazdu - sprawdzenie odhamowania wagonow
     bool IsConsistBraked { false };
+    bool isPushedConsistBraked{ false }; // loose shunting, standing: the brakes of the vehicles ahead hold them, and with them the train
     double ConsistShade{ 1.0 }; // averaged amount of sunlight received by the consist
     ByEnd<TDynamicObject *> pVehicles; // skrajne pojazdy w składzie (niekoniecznie bezpośrednio sterowane)
     bool DoesAnyDoorNeedOpening{ false };
@@ -943,6 +959,7 @@ private:
     BySide<bool> IsAnyDoorPermitActive; // state of door permit in the consist
     door_closure_t DoorClosure{ door_closure_t::none }; // state of the door closure signalling (SOD) of the consist
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
+    bool IsAnyLineBreakerClosed{ false };
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
     bool IsAnyMotorOverloadRelayOpen{ false }; // state of motor overload relays in all vehicles under control
     physics::FieldShuntButton::Attempt shuntButton; // what the AI keeps of the button of the shunting between its steps (shuntByButton())

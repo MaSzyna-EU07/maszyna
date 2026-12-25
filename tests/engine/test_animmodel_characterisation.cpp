@@ -17,6 +17,7 @@
 #include "utilities/utilities.h"
 
 #include <array>
+#include <cmath>
 #include <format>
 #include <iomanip>
 #include <random>
@@ -104,14 +105,32 @@ std::string shifted(Move const &Move, bool const Event, int const Frames)
 	return text;
 }
 
+// a model of two lamps which take turns, dark, as the signal of a level crossing at the place
+void makeCrossingSignal(TAnimModel &Node, glm::dvec3 const &Place)
+{
+	Node.location(Place);
+	Node.iNumLights = 2;
+}
+
+// the lamps in a frame drawn at the time of the simulation
+void drawnAt(TAnimModel &Node, double const Time)
+{
+	test::clock().frame = Time - test::clock().now;
+	test::clock().now = Time;
+	Node.RaAnimate(Node.m_framestamp + 1);
+}
+
 // the lamps taken through frames of uneven length
 std::string animated(TAnimModel &Node, int const Frames)
 {
 	std::string text;
+	test::clock() = {};
 	for (int frame = 1; frame <= Frames; ++frame)
 	{
 		test::clock().frame = 0.0307 * (1 + frame % 3);
 		test::clock().drawn = 0.0211 * (1 + frame % 2);
+		test::clock().now += test::clock().frame;
+		test::clock().drawnnow += test::clock().drawn;
 		Node.RaAnimate(Node.m_framestamp + 1);
 		text += std::format("  lit{}\n", ::text(Node.m_lightopacities));
 	}
@@ -243,6 +262,71 @@ TEST_CASE("model instance: the lamps blink and fade")
 	}
 	Global.editor_open = false;
 	test::checkKept("model_lamps_blink", text);
+}
+
+TEST_CASE("model instance: lamps switched on together blink together, whichever of the models was in sight")
+{
+	test::clock() = {};
+	auto seen{instance()};
+	auto unseen{instance()};
+	makeCrossingSignal(seen, {10.0, 0.0, 20.0});
+	makeCrossingSignal(unseen, {17.0, 0.0, -31.0});
+	drawnAt(seen, 1.0);
+	auto const switched{[&seen, &unseen](float const First, float const Second) {
+		for (auto *signal : {&seen, &unseen})
+		{
+			signal->LightSet(0, First);
+			signal->LightSet(1, Second);
+		}
+	}};
+	// a second time too, after they were dark with one of them out of sight
+	for (auto const start : {40.0, 91.3})
+	{
+		test::clock().now = start;
+		switched(1.35f, -1.35f);
+		for (auto const time : {0.1, 0.25, 0.4, 3.9})
+		{
+			drawnAt(seen, start + time);
+		}
+		for (auto const time : {4.05, 4.2, 4.45, 4.6, 4.95})
+		{
+			CAPTURE(time);
+			drawnAt(seen, start + time);
+			drawnAt(unseen, start + time);
+			for (std::size_t lamp{0}; lamp < 2; ++lamp)
+			{
+				CHECK(seen.m_lighttimers[lamp] == doctest::Approx(time - 4.0).epsilon(0.001));
+				CHECK(unseen.m_lighttimers[lamp] == doctest::Approx(seen.m_lighttimers[lamp]).epsilon(0.001));
+			}
+		}
+		switched(0.f, 0.f);
+		drawnAt(seen, start + 6.7);
+	}
+}
+
+TEST_CASE("model instance: lamps blinking since the scenery was loaded start apart, those of one model as they are to each other")
+{
+	auto const timers{[](glm::dvec3 const &Place, bool const Again) {
+		test::clock() = {};
+		auto node{instance()};
+		makeCrossingSignal(node, Place);
+		node.lsLights = {2.f, -2.f};
+		if (Again)
+		{
+			// an event setting what the lamps do already changes nothing
+			node.LightSet(0, 2.f);
+		}
+		drawnAt(node, 0.5);
+		CHECK(node.m_lighttimers[0] == node.m_lighttimers[1]);
+		CHECK(node.m_lighttimers[0] >= 0.f);
+		CHECK(node.m_lighttimers[0] < 1.f);
+		return node.m_lighttimers[0];
+	}};
+	auto const first{timers({100.0, 0.0, 50.0}, false)};
+	CHECK(timers({100.0, 0.0, 50.0}, false) == first);
+	CHECK(timers({100.0, 0.0, 50.0}, true) == first);
+	CHECK(std::abs(timers({104.5, 0.0, 50.0}, false) - first) > 0.05f);
+	CHECK(std::abs(timers({100.0, 0.0, 1050.0}, false) - first) > 0.05f);
 }
 
 TEST_CASE("model instance: the lamps of a frame drawn already stay, and the parts with an event wait for the events")

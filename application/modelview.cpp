@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ std::string textOf(std::filesystem::path const &Path)
 	{
 		return Path.generic_string();
 	}
-	catch (std::exception const &)
+	catch (std::system_error const &)
 	{
 		return {};
 	}

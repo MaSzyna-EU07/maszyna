@@ -39,35 +39,41 @@ double constexpr kRampShare{0.9};
 double constexpr kOtherReach{10.0}; // m, from the release to the other track
 double constexpr kStraightReach{track_mode::kCrossoverStraights};
 
+// the first curved track the straight leads to past one end of the track, nearer than Nearest, which becomes its distance; none is
+// null
+TTrack *curve_past(TTrack const &Track, bool const Throughend, editor_track::straight_tolerance const &Tolerance, double &Nearest)
+{
+	TTrack const *previous{&Track};
+	TTrack *current{Throughend ? Track.trNext : Track.trPrev};
+	double distance{0.0};
+	int count{0};
+	while (current != nullptr && count < 1000 && distance < Nearest)
+	{
+		if (current->eType != tt_Normal || current->m_editorremoved || current->m_paths.empty())
+			return nullptr;
+		if (false == editor_track::is_straight(*current, Tolerance))
+		{
+			Nearest = distance;
+			return current;
+		}
+		auto const &path{current->m_paths.front()};
+		distance += plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
+		auto *next{current->trPrev == previous ? current->trNext : current->trPrev};
+		previous = current;
+		current = next;
+		++count;
+	}
+	return nullptr;
+}
+
 // the first curved track a straight track leads to along its straight, either way, within the reach
-TTrack *curve_ahead(TTrack &Track, editor_track::straight_tolerance const &Tolerance, double const Reach)
+TTrack *curve_ahead(TTrack const &Track, editor_track::straight_tolerance const &Tolerance, double const Reach)
 {
 	TTrack *found{nullptr};
 	auto nearest{Reach};
 	for (auto const throughend : {true, false})
-	{
-		TTrack const *previous{&Track};
-		TTrack *current{throughend ? Track.trNext : Track.trPrev};
-		double distance{0.0};
-		int count{0};
-		while (current != nullptr && count < 1000 && distance < nearest)
-		{
-			if (current->eType != tt_Normal || current->m_editorremoved || current->m_paths.empty())
-				break;
-			if (false == editor_track::is_straight(*current, Tolerance))
-			{
-				found = current;
-				nearest = distance;
-				break;
-			}
-			auto const &path{current->m_paths.front()};
-			distance += plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
-			auto *next{current->trPrev == previous ? current->trNext : current->trPrev};
-			previous = current;
-			current = next;
-			++count;
-		}
-	}
+		if (auto *curve{curve_past(Track, throughend, Tolerance, nearest)}; curve != nullptr)
+			found = curve;
 	return found;
 }
 

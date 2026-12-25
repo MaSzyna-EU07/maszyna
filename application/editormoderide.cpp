@@ -55,7 +55,7 @@ glm::dvec3 point_of(TSegment const &Segment, double const Distance)
 // the track goes on there for the camera: there is one, it wasn't removed, it isn't a crossroads of roads
 bool passable(TTrack const *Track)
 {
-	return Track != nullptr && false == Track->m_editorremoved && Track->eType != tt_Cross && segment({const_cast<TTrack *>(Track), Track->eType == tt_Switch ? 0 : -1, 0.0}) != nullptr;
+	return Track != nullptr && false == Track->m_editorremoved && Track->eType != tt_Cross && segment(*Track, 0) != nullptr;
 }
 
 // the path of a switch entered from its frog: the one whose end at Point2 is nearest to where the camera came from
@@ -112,13 +112,16 @@ bool cross_joint(place &Place, int &Direction, int const Choice, bool &Facing)
 
 } // namespace
 
+TSegment *segment(TTrack const &Track, int const Path)
+{
+	if (Track.eType == tt_Switch)
+		return Track.SwitchExtension != nullptr ? Track.path_segment(std::clamp(Path, 0, 1)) : nullptr;
+	return Track.Segment.get();
+}
+
 TSegment *segment(place const &Place)
 {
-	if (Place.track == nullptr)
-		return nullptr;
-	if (Place.track->eType == tt_Switch)
-		return Place.track->SwitchExtension != nullptr ? Place.track->path_segment(std::clamp(Place.path, 0, 1)) : nullptr;
-	return Place.track->Segment.get();
+	return Place.track != nullptr ? segment(*Place.track, Place.path) : nullptr;
 }
 
 bool frame(place const &Place, glm::dvec3 &Point, glm::dvec3 &Forward)
@@ -126,16 +129,21 @@ bool frame(place const &Place, glm::dvec3 &Point, glm::dvec3 &Forward)
 	auto const *path{segment(Place)};
 	if (path == nullptr)
 		return false;
-	auto const length{path->GetLength()};
-	Point = point_of(*path, Place.s);
+	frame(*path, Place.s, Point, Forward);
+	return true;
+}
+
+void frame(TSegment const &Path, double const Distance, glm::dvec3 &Point, glm::dvec3 &Forward)
+{
+	auto const length{Path.GetLength()};
+	Point = point_of(Path, Distance);
 	// the direction from two points around the place, the same on any kind of path
 	auto const step{std::min(0.5, std::max(length * 0.5, 1e-3))};
-	auto const from{std::max(0.0, Place.s - step)};
-	auto const to{std::min(length, Place.s + step)};
-	Forward = to > from ? point_of(*path, to) - point_of(*path, from) : glm::dvec3{0.0, 0.0, 1.0};
+	auto const from{std::max(0.0, Distance - step)};
+	auto const to{std::min(length, Distance + step)};
+	Forward = to > from ? point_of(Path, to) - point_of(Path, from) : glm::dvec3{0.0, 0.0, 1.0};
 	auto const size{glm::length(Forward)};
 	Forward = size > 1e-9 ? Forward / size : glm::dvec3{0.0, 0.0, 1.0};
-	return true;
 }
 
 int switch_path(TTrack const &Switch, int const Choice)
@@ -241,8 +249,7 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 	while (i < 40 && high - low > 1e-4)
 	{
 		auto const a{high - ratio * (high - low)};
-		auto const b{low + ratio * (high - low)};
-		if (off(a) < off(b))
+		if (auto const b{low + ratio * (high - low)}; off(a) < off(b))
 			high = b;
 		else
 			low = a;
@@ -275,12 +282,12 @@ char const *turn_name(TTrack const &Switch, int const Path)
 		return STR_C("straight on");
 	glm::dvec3 start;
 	glm::dvec3 forward;
-	track_ride_walk::frame({const_cast<TTrack *>(&Switch), Path, 0.0}, start, forward);
+	track_ride_walk::frame(*path, 0.0, start, forward);
 	glm::dvec3 end;
 	glm::dvec3 ignored;
-	track_ride_walk::frame({const_cast<TTrack *>(&Switch), Path, path->GetLength()}, end, ignored);
+	track_ride_walk::frame(*path, path->GetLength(), end, ignored);
 	glm::dvec3 otherend;
-	track_ride_walk::frame({const_cast<TTrack *>(&Switch), 1 - Path, other->GetLength()}, otherend, ignored);
+	track_ride_walk::frame(*other, other->GetLength(), otherend, ignored);
 	if (track_ride_walk::switch_path(Switch, 0) == Path)
 		return STR_C("straight on");
 	auto const right{plan_right(forward)};

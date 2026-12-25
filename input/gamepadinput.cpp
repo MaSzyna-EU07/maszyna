@@ -359,7 +359,6 @@ gamepad_input::on_button( int const Button, int const Action ) {
             0,
             Action,
             // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-            // TODO: pass correct entity id once the missing systems are in place
             0 );
     }
 }
@@ -465,7 +464,6 @@ gamepad_input::process_axes() {
                 param2,
                 std::get<2>( commandparams ),
                 // as we haven't yet implemented either item id system or multiplayer, the 'local' controlled vehicle and entity have temporary ids of 0
-                // TODO: pass correct entity id once the missing systems are in place
                 0 );
             lastparams = std::tie( param1, param2 );
         }

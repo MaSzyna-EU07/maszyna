@@ -122,6 +122,9 @@ struct texture_source : public ITexture {
 
 // methods
     void make_request();
+    // reads the file by the loader of its type. returns: false for a type no loader reads
+    bool load_file();
+    void warn_of_size() const;
     void load_DDS();
     void load_KTX2();
     void load_TEX();
@@ -235,6 +238,13 @@ struct opengl_texture : public texture_source {
 
 // methods
     void set_filtering() const;
+    void set_wrapping() const;
+    // the gl object bound, without an image, for the renderer to draw to
+    void make_rendertarget();
+    // the data uploaded to the gl object bound
+    void upload_data();
+    // the format opengl keeps the data in, from the one it's given in and the one the material wants
+    GLint upload_format();
 
 // members
     int samples = 1;

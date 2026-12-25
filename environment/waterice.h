@@ -102,8 +102,16 @@ class water_ice
 	static void recent_days(std::vector<day> &Days, day const &Today, int const Count = 5);
 
 	// the ice goes this many times faster than the time of the simulation (to see it grow and thaw, from the window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
 	surfaces m_surfaces;
+	float m_timescale{1.f};
 };

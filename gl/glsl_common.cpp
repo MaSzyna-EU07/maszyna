@@ -5,14 +5,26 @@
 #include <format>
 #include <iterator>
 
-std::string gl::glsl_common;
+namespace
+{
+std::string &constants()
+{
+    static std::string lines;
+    return lines;
+}
+} // namespace
+
+std::string const &gl::glsl_common()
+{
+    return constants();
+}
 
 void gl::glsl_common_setup()
 {
     // the values shaders/ogl46/common.glsl takes instead of its own (MASZYNA_CONSTANTS). the settings of the game aren't here,
     // they are specialization constants of the binaries (glsl_settings_defines(), glsl_settings_values())
-    glsl_common = "#define MASZYNA_CONSTANTS 1\n";
-    auto const out { std::back_inserter(glsl_common) };
+    constants() = "#define MASZYNA_CONSTANTS 1\n";
+    auto const out { std::back_inserter(constants()) };
     std::format_to(out, "#define MAX_LIGHTS {}U\n", MAX_LIGHTS);
     std::format_to(out, "#define MAX_CASCADES {}U\n", MAX_CASCADES);
     std::format_to(out, "#define MAX_PARAMS {}U\n", MAX_PARAMS);
@@ -159,5 +171,5 @@ std::array<GLuint, 6> gl::glsl_settings_values()
 
 bool gl::glsl_common_matches(std::string const &Basedir, std::vector<std::string> &Differences)
 {
-    return gfx::shader_constants_match(gfx::shader_api::opengl46, "common.glsl", glsl_common, Basedir, Differences);
+    return gfx::shader_constants_match(gfx::shader_api::opengl46, "common.glsl", glsl_common(), Basedir, Differences);
 }
