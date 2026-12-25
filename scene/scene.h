@@ -196,6 +196,15 @@ inline glm::dvec3 origin_transform( glm::dvec3 Location, scratch_data const &Scr
     return Location;
 }
 
+// whether a point read in an include is the place of the include given once more, where one relative to it belongs
+inline bool gives_origin_again( glm::dvec3 const &Location, scratch_data const &Scratchpad ) {
+
+    auto const &offset { Scratchpad.location.offset };
+    return false == offset.empty()
+        && glm::length( Location ) > 0.01
+        && glm::distance( Location, offset.top() ) < 0.01;
+}
+
 struct terrain_source;
 
 // a section of the region file (.sbt) waiting to be loaded: with world.binary the file is only looked through as the scenery loads,

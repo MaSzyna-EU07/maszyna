@@ -34,3 +34,18 @@ TEST_CASE("origin: a point is turned, then scaled, then moved")
 	scratchpad.location.scale.push({1.f, 1.f, 2.f});
 	check_point(scene::origin_transform({0.0, 0.0, -80.0}, scratchpad), {100.0, 5.0, 360.0});
 }
+
+TEST_CASE("origin: the place of an include given once more within it is told from one relative to it")
+{
+	scene::scratch_data scratchpad;
+	CHECK_FALSE(scene::gives_origin_again({100.0, 5.0, 200.0}, scratchpad));
+
+	scratchpad.location.offset.push({100.0, 5.0, 200.0});
+	CHECK(scene::gives_origin_again({100.0, 5.0, 200.0}, scratchpad));
+	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, 0.0}, scratchpad));
+	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, -80.0}, scratchpad));
+
+	// at the origin of the scenery there's nothing to tell them by, and nothing wrong
+	scratchpad.location.offset.push({0.0, 0.0, 0.0});
+	CHECK_FALSE(scene::gives_origin_again({0.0, 0.0, 0.0}, scratchpad));
+}
