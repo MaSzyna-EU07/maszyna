@@ -546,6 +546,23 @@ void opengl46_renderer::Shutdown()
     vr.reset();
 }
 
+namespace
+{
+// makes the context of a window current. what is bound is tracked for the thread while each context has bindings of its own: with the
+// ones of the last context taken for those of this one the binds would be left out, and the first draw in it would read from nowhere
+void switchContext(GLFWwindow *Window)
+{
+    if (glfwGetCurrentContext() == Window)
+        return;
+    gl::vao::unbind();
+    gl::program::unbind();
+    gl::buffer::unbind();
+    gl::framebuffer::unbind();
+    glfwMakeContextCurrent(Window);
+    opengl_texture::reset_unit_cache();
+}
+} // namespace
+
 bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
 {
     viewport_config *vp;
@@ -566,7 +583,7 @@ bool opengl46_renderer::AddViewport(const extraviewport_config &conf)
     vp->draw_range = conf.draw_range;
 
     bool ret = init_viewport(*vp);
-	glfwMakeContextCurrent(m_window);
+	switchContext(m_window);
 
 	return ret;
 }
@@ -588,7 +605,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp) const
     if (vp.initialized)
         return true;
 
-	glfwMakeContextCurrent(vp.window);
+	switchContext(vp.window);
 
 	WriteLog(std::format("init viewport: {} x {}", vp.width, vp.height));
 
@@ -892,7 +909,7 @@ bool opengl46_renderer::Render()
 		Render_pass(*viewport, rendermode::color);
 	}
 
-	glfwMakeContextCurrent(m_window);
+	switchContext(m_window);
 	model_ubo->bind_uniform();
 	Bind_Instance_Stream();
 
@@ -1650,7 +1667,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 
 		if (m_current_viewport != &vp)
 		{
-			glfwMakeContextCurrent(vp.window);
+			switchContext(vp.window);
 			m_current_viewport = &vp;
 			// the streamed model block and the instance buffer of the frame move with every update, bindings are per context
 			model_ubo->bind_uniform();
