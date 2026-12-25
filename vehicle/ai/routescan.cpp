@@ -236,7 +236,8 @@ double GetDistanceToEvent(TTrack const *track, basic_event const *event, double 
         track = track->Connected(int(sd), sd);
         double const segmentlength { back ? -segment->GetLength() : segment->GetLength() };
         auto const crossed { 1 != krok && track != nullptr && track->eType == tt_Cross ? distanceBeyondCrossroads( *track, beforeend, trackend, pos_event ) : 0.0 };
-        return crossed + distanceOnNextTrack( track, event, sd, start_dist, iter, krok, segmentlength );
+        // back from the start of the scanned track the distances are negative, and so is the way across
+        return ( back ? -crossed : crossed ) + distanceOnNextTrack( track, event, sd, start_dist, iter, krok, segmentlength );
     }
     else
     { // obliczenie mojego toru
