@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "scene/scenenode.h"
 #include "utilities/Names.h"
+#include "world/roadturn.h"
 #include "world/switchfork.h"
 #include "world/switchspeed.h"
 
@@ -446,6 +447,8 @@ public:
     double VelocityGet() const;
     // the tightest radius of the curve of the track in the plan [m], as physics.trackcheck takes it; 0 for a straight one
     double TightestRadius() const;
+    // the way through crossroads by the segment of the number CrossSegment() gave, its sign the direction; none for a segment they don't have
+    road_turn::Way CrossingWay( int Route ) const;
     // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
     // past what VelocitySet() makes of it on a switch: for a simulation snapshot, which puts back what it read
     double velocity_limit() const {

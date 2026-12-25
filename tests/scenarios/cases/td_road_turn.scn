@@ -1,0 +1,45 @@
+// added by tests/scenarios/run.py to td.scn, whose own trainsets were removed: roads 8 m wide laid on their own at x -3000
+// to -2790, 60 m up. a car with an AI driver runs along +x at 40 km/h and comes to crossroads of three roads from the side:
+// both ways on from there are turns by 90 degrees on a radius of 10 m, so it turns whichever it picks.
+node -1 0 autotest_road_a track road 0 8 0.15 -1 20 0 flat novis
+-3000.0 60.0 0.0 0
+0 0 0
+0 0 0
+-2800.0 60.0 0.0 0
+0
+endtrack
+
+// the main road is the first path, the road from the side the second one, which begins where the first does
+node -1 0 autotest_crossroads track cross 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 -10.0 0
+0 0 5.523
+0 0 -5.523
+-2790.0 60.0 10.0 0
+0
+-2790.0 60.0 -10.0 0
+0 0 5.523
+5.523 0 0
+-2800.0 60.0 0.0 0
+0
+velocity {{limit}}
+endtrack
+
+node -1 0 autotest_road_b track road 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 -300.0 0
+0 0 0
+0 0 0
+-2790.0 60.0 -10.0 0
+0
+endtrack
+
+node -1 0 autotest_road_c track road 0 8 0.15 -1 20 0 flat novis
+-2790.0 60.0 10.0 0
+0 0 0
+0 0 0
+-2790.0 60.0 300.0 0
+0
+endtrack
+
+trainset none autotest_road_a 20.0 40.0
+node -1 0 {{vehicle}} dynamic {{car}} 0 headdriver 0 0 enddynamic
+endtrainset
