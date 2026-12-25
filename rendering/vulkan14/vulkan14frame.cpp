@@ -1312,6 +1312,59 @@ bool vulkan14_renderer::submit_frame(std::uint32_t const slot, std::uint64_t con
 	return true;
 }
 
+// the records of the instances and the tracks, the maps of the sky, the snow and the shadows of the lamps, as the scene is now
+void vulkan14_renderer::update_scene_records()
+{
+	auto &scene{m_context->scene};
+	if (EditorModeFlag || (m_nodestateversion != scene::node_state_version))
+	{
+		// the editor moves and resizes model instances in place, events show and hide them: the instance records are out of date
+		++m_instancerecordsversion;
+		m_nodestateversion = scene::node_state_version;
+	}
+	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
+	gfx::skin_cache::instance().flush(m_framestamp);
+	// what the maps of the occlusion of the sky were given, copied to them
+	scene.skyocclusion.flush(m_commands);
+	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
+	scene.snowwake.Flush(m_commands);
+	// the drifts of the snow, from the maps as they are now and the weather block of the frame
+	if (simulation::is_ready && (false == Global.gfx_skiprendering))
+	{
+		updateSnow();
+	}
+	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
+	Expire_Indirect_Records();
+	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
+	if (simulation::is_ready && (false == Global.gfx_skiprendering))
+	{
+		scene.lamps.update_lamps(m_locallights.lights(), Global.pCamera.Pos, m_instancerecordsversion, m_framestamp);
+	}
+}
+
+// the parts of the scene which keep something of every frame begin a new one
+void vulkan14_renderer::begin_scene_frame(std::uint32_t const slot, std::uint64_t const value)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	if (scene.cull.ready)
+	{
+		// the cullings share what they need of the frame
+		scene.cull.main.begin_frame(slot, value, ctx.completed());
+	}
+	scene.lamps.begin_frame(m_commands, value);
+	scene.cabprobe.begin_frame(value);
+	scene.skyocclusion.begin_frame(value);
+	scene.snowwake.BeginFrame(value, slot);
+	scene.snowCells.BeginFrame(value);
+	if (scene.terrain)
+	{
+		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
+		scene.terrain->begin_frame(m_commands, value);
+		scene.terrain->update();
+	}
+}
+
 bool vulkan14_renderer::Render()
 {
 	if (!m_context || m_context->devicelost)
@@ -1373,22 +1426,7 @@ bool vulkan14_renderer::Render()
 	ctx.slot = slot;
 	ctx.commands = &frame.commands;
 	m_commands = ctx.commands;
-	if (scene.cull.ready)
-	{
-		// the cullings share what they need of the frame
-		scene.cull.main.begin_frame(slot, value, ctx.completed());
-	}
-	scene.lamps.begin_frame(m_commands, value);
-	scene.cabprobe.begin_frame(value);
-	scene.skyocclusion.begin_frame(value);
-	scene.snowwake.BeginFrame(value, slot);
-	scene.snowCells.BeginFrame(value);
-	if (scene.terrain)
-	{
-		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
-		scene.terrain->begin_frame(m_commands, value);
-		scene.terrain->update();
-	}
+	begin_scene_frame(slot, value);
 	// the copies of the light buffer were in the part of the ring of another frame
 	m_lightheaders.clear();
 	take_ready_textures();
@@ -1439,30 +1477,7 @@ bool vulkan14_renderer::Render()
 	{
 		forget_scenery();
 	}
-	if (EditorModeFlag || (m_nodestateversion != scene::node_state_version))
-	{
-		// the editor moves and resizes model instances in place, events show and hide them: the instance records are out of date
-		++m_instancerecordsversion;
-		m_nodestateversion = scene::node_state_version;
-	}
-	// the skinned submodels worked out by the walks of the last frame go to the geometry, before the walks of this one
-	gfx::skin_cache::instance().flush(m_framestamp);
-	// what the maps of the occlusion of the sky were given, copied to them
-	scene.skyocclusion.flush(m_commands);
-	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
-	scene.snowwake.Flush(m_commands);
-	// the drifts of the snow, from the maps as they are now and the weather block of the frame
-	if (simulation::is_ready && (false == Global.gfx_skiprendering))
-	{
-		updateSnow();
-	}
-	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
-	Expire_Indirect_Records();
-	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
-	if (simulation::is_ready && (false == Global.gfx_skiprendering))
-	{
-		scene.lamps.update_lamps(m_locallights.lights(), Global.pCamera.Pos, m_instancerecordsversion, m_framestamp);
-	}
+	update_scene_records();
 	m_renderpass.draw_mode = rendermode::none;
 	// the vehicles which moved in the last frame (motion blur)
 	m_vehiclesmoved = m_vehiclesmoving;
@@ -2243,9 +2258,13 @@ bool vulkan14_renderer::prepare_scene_depth(std::size_t const Index, glm::mat4 c
 	return scenedepth && m_keepprepassdepth && (false == m_prepassincomplete);
 }
 
-// the opaque parts of the cab, drawn before the scenery
+// the opaque parts of the cab, drawn before the scenery when no rain or snow falls
 void vulkan14_renderer::render_early_cab()
 {
+	if (FreeFlyModeFlag || (Global.Overcast > 1.0f) || (false == Global.render_cab) || (simulation::Train == nullptr))
+	{
+		return;
+	}
 	model_ubs.future = m_cabfuture;
 	auto const *vehicle{simulation::Train->Dynamic()};
 	// the lamp lighting the shadows of the sun, unless it is a light of its own
@@ -2259,6 +2278,10 @@ void vulkan14_renderer::render_early_cab()
 // the cab over the scenery and the weather
 void vulkan14_renderer::render_cab_last(bool const taa)
 {
+	if (FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
+	{
+		return;
+	}
 	model_ubs.future = m_cabfuture;
 	auto *vehicle{simulation::Train->Dynamic()};
 	if ((vehicle->InteriorLightLevel > 0.f) && (false == m_cablamplit))
@@ -2328,6 +2351,55 @@ void vulkan14_renderer::forget_view_depth()
 	}
 }
 
+// the sky of the view, then the matrices and the probe of the cab for what is drawn over it
+void vulkan14_renderer::render_view_sky(viewport_config const &vp)
+{
+	auto &scene{m_context->scene};
+	walk_blending(true);
+	if (vp.eye())
+	{
+		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+	}
+	else
+	{
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	}
+	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
+	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
+	upload_scene_block();
+	render_environment(&simulation::Environment);
+
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	setup_shadow_matrices();
+	upload_scene_block();
+
+	// the probe of the cab, which the parts of the cab drawn in the colour pass of the main view read
+	if (sceneView(vp))
+	{
+		scene.cabprobe.setup_scene(scene_ubs, cab_probe_vehicle(), m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
+		m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
+		if (m_cabprobelit)
+		{
+			upload_scene_block();
+		}
+	}
+}
+
+// the screen space reflections: where the points the rays hit were in the image of the history. the ray traced ones fill in what
+// they don't find, or go on their own without them
+void vulkan14_renderer::begin_reflections(std::size_t const Index)
+{
+	auto &vp{m_viewports[Index]};
+	auto const &targets{m_context->scene.targets[Index]};
+	m_ssrframe = (ssr_wanted(vp) || raytracing_wanted(vp)) && targets.ssr_history;
+	if (m_ssrframe)
+	{
+		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
+		m_ssr.begin_frame(m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height},
+		                  static_cast<int>(targets.ssr_history->desc().mips));
+	}
+}
+
 void vulkan14_renderer::render_viewport(std::size_t const Index)
 {
 	auto &ctx{*m_context};
@@ -2353,15 +2425,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	{
 		begin_temporal(vp, dlss);
 	}
-	// the screen space reflections: where the points the rays hit were in the image of the history. the ray traced ones fill in what
-	// they don't find, or go on their own without them
-	m_ssrframe = (ssr_wanted(vp) || raytracing_wanted(vp)) && targets.ssr_history;
-	if (m_ssrframe)
-	{
-		auto const *cab{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr};
-		m_ssr.begin_frame(m_renderpass.pass_camera.projection(), glm::dmat3{m_renderpass.pass_camera.modelview()}, m_renderpass.pass_camera.position(), cab, glm::ivec2{vp.width, vp.height},
-		                  static_cast<int>(targets.ssr_history->desc().mips));
-	}
+	begin_reflections(Index);
 	m_colorpass = m_renderpass;
 
 	set_scene_wind(vp, taa);
@@ -2441,35 +2505,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// what the headset doesn't show of an eye, before anything is drawn there
 	renderVrMask(vp);
 
-	// the sky
-	walk_blending(true);
-	if (vp.eye())
-	{
-		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
-	}
-	else
-	{
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	}
-	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
-	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
-	upload_scene_block();
-	render_environment(&simulation::Environment);
-
-	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-	setup_shadow_matrices();
-	upload_scene_block();
-
-	// the probe of the cab, which the parts of the cab drawn in the colour pass of the main view read
-	if (sceneView(vp))
-	{
-		scene.cabprobe.setup_scene(scene_ubs, cab_probe_vehicle(), m_colorpass.pass_camera.position(), glm::mat3{m_colorpass.pass_camera.modelview()});
-		m_cabprobelit = (scene_ubs.cab_probe_box.w > 0.f);
-		if (m_cabprobelit)
-		{
-			upload_scene_block();
-		}
-	}
+	render_view_sky(vp);
 
 	auto const keepPrepassDepth{prepare_scene_depth(Index, future, taa, raytracing)};
 
@@ -2480,10 +2516,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// opengl renderer: drawn first with the depth of the prepass kept, its alpha tested parts (the screens, the stickers, the lamps of
 	// the desk) left no depth of their own, and the simplified desk of the outer model a few centimetres behind them came through
 	m_draw->keepdepth = false;
-	if (!FreeFlyModeFlag && Global.Overcast <= 1.0f && Global.render_cab && simulation::Train)
-	{
-		render_early_cab();
-	}
+	render_early_cab();
 	setup_shadow_color(m_shadowcolor);
 	model_ubs.future = future;
 	m_draw->keepdepth = keepPrepassDepth;
@@ -2515,10 +2548,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// precipitation; done at end, only before cab render
 	render_precipitation();
 	// cab render
-	if ((false == FreeFlyModeFlag) && Global.render_cab && simulation::Train)
-	{
-		render_cab_last(taa);
-	}
+	render_cab_last(taa);
 	commands->end_rendering();
 	end_draws();
 	resolve_colour(Index);

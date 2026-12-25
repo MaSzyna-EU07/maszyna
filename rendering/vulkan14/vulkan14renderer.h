@@ -1108,13 +1108,17 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void draw_windows(bool drawscene, std::uint64_t value);
 	void copy_viewport_screenshot(std::uint64_t value);
 	bool submit_frame(std::uint32_t slot, std::uint64_t value);
+	void update_scene_records();
+	void begin_scene_frame(std::uint32_t slot, std::uint64_t value);
 	void begin_temporal(viewport_config const &vp, bool dlss);
+	void begin_reflections(std::size_t Index);
 	void set_scene_wind(viewport_config const &vp, bool taa);
 	void set_glass_weather();
 	void render_view_maps(viewport_config &vp);
 	glm::mat4 world_future(bool taa, glm::vec3 const &freecameramovement) const;
 	void render_view_weather(viewport_config const &vp, bool clustered);
 	bool prepare_scene_depth(std::size_t Index, glm::mat4 const &future, bool taa, bool raytracing);
+	void render_view_sky(viewport_config const &vp);
 	void render_early_cab();
 	void render_cab_last(bool taa);
 	void render_ground_cover(viewport_config const &vp, glm::mat4 const &future);
