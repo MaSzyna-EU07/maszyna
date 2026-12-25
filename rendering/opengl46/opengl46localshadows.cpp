@@ -302,7 +302,7 @@ void opengl46_local_shadows::gpu_begin_lamp(int const Scenerycube, int const Wor
 	}
 	set_layer((Vehicles ? Workingcube : Scenerycube) * 6);
 	// the near plane of the lamp, which the shading reads the map with (lamp_weights())
-	set_near(lamp_near());
+	set_near(lamp_nearplane());
 	setup_drawing(m_lampsframebuffer, lamps_size());
 }
 

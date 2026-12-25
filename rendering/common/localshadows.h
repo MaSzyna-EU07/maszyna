@@ -280,7 +280,7 @@ class local_shadows
 	int lamps_size() const { return m_lampssize; }
 	int headlights_size() const { return m_headlightssize; }
 	std::size_t cab_drawing() const { return m_cabdrawing; }
-	float lamp_near() const { return m_lampnear; }
+	float lamp_nearplane() const { return m_lampnear; }
 
   private:
 	int m_level{-1}; // level the maps were made for
