@@ -58,9 +58,13 @@ struct Piece {
 	friend bool operator==(Piece const &, Piece const &) = default;
 };
 
-// the fields of an instance record in a region file of version 6, and back; false if they run past the end of the fields
-void Write(world_source_binary::FieldWriter &fields, Instance const &instance);
-bool Read(world_source_binary::FieldReader &fields, Instance &instance);
+// the fields of an instance record in a region file of version 6, and back; false if they run past the end of the fields. Typed (version
+// 8): each value of a parameter by its kind, a whole number or a real where its shortest form (world_source_record::Word()) gives its
+// spelling back, which the value then is in every place the template has the parameter, a text otherwise
+void Write(world_source_binary::FieldWriter &fields, Instance const &instance, bool typed = false);
+bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool typed = false);
+// the piece of a region file of version 8 holding an instance record with typed values
+inline constexpr std::uint8_t typed_instance_piece{3};
 // the text of the record: its marks and its directive, byte for byte as they were
 std::string Directive(Instance const &instance);
 // the text of the pieces, one after another
@@ -111,6 +115,8 @@ struct Declaration {
 // the definition of a prefab: the template as its file holds it, and what it is made of. not the name of the file: the same bytes
 // under two names are one definition
 struct Definition {
+	// the text of the template; empty in a definition whose body is records (version 8), whose text is made of them
+	// (world_source_prefab_records::TextOf())
 	std::string bytes;
 	// the places of its parameters, and the highest number among them, up to parameter_limit
 	std::vector<Place> places;
@@ -123,6 +129,12 @@ struct Definition {
 	// parameters are (p1) to (pN) with no name nor type. a definition with them is of version 7 of the binary form, and they go into
 	// its name
 	std::vector<Declaration> declared;
+	// the hash of the text of the template (Hash()), which its name is made of: kept by a definition whose body is records, so that its
+	// name is the one of its text, and a template changed on the disk is another definition
+	std::uint64_t source{0};
+	// the body as records with slots, packed (world_source_prefab_records::PackBody()): a definition with it holds no text of its
+	// template, its places none, and is of version 8 of the binary form
+	std::string body;
 
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
@@ -134,8 +146,9 @@ std::string_view StatementEnd(std::string_view keyword);
 
 // FNV-1a of 64 bits of the bytes
 std::uint64_t Hash(std::string_view bytes);
-// the name of a definition: the hash of the bytes of its template and of the names of the definitions of the templates it includes, so
-// that a template whose nested one changed is another definition; then of its declared parameters, where it has them
+// the name of a definition: the hash of the bytes of its template (its source, where it has no bytes) and of the names of the
+// definitions of the templates it includes, so that a template whose nested one changed is another definition; then of its declared
+// parameters, where it has them
 std::uint64_t Name(Definition const &definition);
 
 // gives the definition of the template its directive names (the name relative to the folder of the sceneries), made and stored, none
@@ -169,8 +182,22 @@ struct Census {
 	// the definitions and their instances; the sets of the values of the parameters, by their hash, of each
 	std::map<std::uint64_t, std::size_t> uses;
 	std::map<std::uint64_t, std::set<std::uint64_t>> parameterSets;
+	// the values of the parameters of the typed instance records written: numbers and texts
+	std::size_t numbers{0};
+	std::size_t texts{0};
+	// the templates an include directive which stays text names (TextUseName()), and whether one names none (a random set, a file
+	// named by a parameter, a directive without its end): the parser reads their files
+	std::set<std::string> textUses;
+	bool unnamedTextUse{false};
 };
 Census TakeCensus();
+// the templates the include directives of a text which stays text name (TextUseName()), into the text uses of the census (Counted, or
+// that of the writes), whatever the statements around them: of the rest of a run the scan of the statements gives up on, of a template
+// whose definition is refused, of a stored file. dropRecordTemplates() keeps the files of these templates
+void CountTextUses(std::string_view text, Census &counted);
+void CountTextUses(std::string_view text);
+// the name of a template as a directive names it, compared whatever the slashes and the case
+std::string TextUseName(std::string_view file);
 
 // the pieces of the text of a run: its include directives of templates at the level of the statements as records, each whose
 // template has a definition (Made()) and whose bytes the record gives back; the rest as text. counted into the census
@@ -182,10 +209,13 @@ void Note(std::string const &file, std::uint64_t definition);
 void Forget();
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
+// whether the word (in lower case) is the end word of a statement the scan of the statements knows (endmodel, endevent, endcatenary,
+// ...), "end" left out
+bool IsEndWord(std::string_view word);
 // the name a template is noted by: its file as a directive names it, in lower case, with / between its folders
 std::string NotedName(std::string_view file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
-// read named it; the definitions of the templates it includes are noted then. the records read naming other definitions of the same
+// read named it (of a definition of records, the text of its records; false where they can't be read); the definitions of the templates it includes are noted then. the records read naming other definitions of the same
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
 // the disk. Read: the definition read, where the caller wants it
 bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr);
