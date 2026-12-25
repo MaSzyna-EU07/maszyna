@@ -18607,6 +18607,9 @@ msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są r
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
+msgid "The server refuses the connection. Check that both games are of the same version."
+msgstr "Serwer odrzuca połączenie. Sprawdź, czy obie gry mają tę samą wersję."
+
 msgid "Weather physics"
 msgstr "Fizyka pogody"
 
