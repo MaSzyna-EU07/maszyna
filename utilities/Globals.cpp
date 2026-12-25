@@ -2625,6 +2625,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_classic;
     }
+    else if (Token == "treegenx.classicmodels")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxClassicModels;
+    }
     else if (Token == "treegenx.shadowlod")
     {
         Parser.getTokens(1);
@@ -3820,6 +3825,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
+    export_as_text( Output, "treegenx.classicmodels", treegenxClassicModels );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
     export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
