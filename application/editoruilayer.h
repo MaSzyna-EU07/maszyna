@@ -346,6 +346,9 @@ class editor_ui : public ui_layer
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
+	bool f10_asks_to_quit() const override { return false; }
+	// the buttons of the window at the right end of the menu bar: minimise, full screen or back, close
+	void render_window_buttons();
 	// the entry of a menu for a command of the table, drawn and run by the editor mode
 	void command_item(editor_commands::command const Id) const;
 	int palette() const override;

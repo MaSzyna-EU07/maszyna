@@ -27243,6 +27243,21 @@ msgstr "Co leży obok nawierzchni: pobocza, krawężniki i skarpy prowadzone do 
 msgid "The safety barriers which stand along the piece."
 msgstr "Bariery ochronne stojące wzdłuż kawałka."
 
+msgid "Asks whether to quit the simulator: Y or Yes quits, N or No leaves the question."
+msgstr "Pyta, czy zamknąć symulator: Y albo Tak zamyka, N albo Nie zamyka pytanie."
+
+msgid "Minimise the window"
+msgstr "Zminimalizuj okno"
+
+msgid "The whole screen"
+msgstr "Cały ekran"
+
+msgid "Back to the window"
+msgstr "Wróć do okna"
+
+msgid "Close the simulator"
+msgstr "Zamknij symulator"
+
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
 # eu07-package: the window and its messages

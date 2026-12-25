@@ -777,6 +777,39 @@ bool eu07_application::hold_quit()
 	return true;
 }
 
+void eu07_application::minimize_window()
+{
+	if (false == m_windows.empty() && m_windows[0] != nullptr)
+		glfwIconifyWindow(m_windows[0]);
+}
+
+bool eu07_application::window_fullscreen() const
+{
+	return false == m_windows.empty() && m_windows[0] != nullptr && glfwGetWindowMonitor(m_windows[0]) != nullptr;
+}
+
+void eu07_application::toggle_window_fullscreen()
+{
+#ifndef __APPLE__
+	if (m_windows.empty() || m_windows[0] == nullptr)
+		return;
+	auto *const window{m_windows[0]};
+	if (glfwGetWindowMonitor(window) != nullptr)
+	{
+		// back to the window it was, or to a window of the default size when it started on the whole screen
+		glfwSetWindowMonitor(window, nullptr, m_windowed_rect[0], m_windowed_rect[1], m_windowed_rect[2], m_windowed_rect[3], GLFW_DONT_CARE);
+		return;
+	}
+	glfwGetWindowPos(window, &m_windowed_rect[0], &m_windowed_rect[1]);
+	glfwGetWindowSize(window, &m_windowed_rect[2], &m_windowed_rect[3]);
+	auto *monitor{find_monitor(Global.fullscreen_monitor)};
+	if (monitor == nullptr)
+		monitor = glfwGetPrimaryMonitor();
+	if (auto const *mode{monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr}; mode != nullptr)
+		glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+#endif
+}
+
 void eu07_application::queue_quit(bool direct)
 {
 	if (hold_quit())
