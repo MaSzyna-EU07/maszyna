@@ -932,6 +932,7 @@ private:
     BySide<bool> IsAnyDoorPermitActive; // state of door permit in the consist
     door_closure_t DoorClosure{ door_closure_t::none }; // state of the door closure signalling (SOD) of the consist
     bool IsAnyLineBreakerOpen{ false }; // state of line breaker in all powered vehicles under control
+    bool IsAnyLineBreakerClosed{ false };
     bool IsAnyConverterOverloadRelayOpen{ false }; // state of converter overload relays in all vehicles under control
     bool IsAnyMotorOverloadRelayOpen{ false }; // state of motor overload relays in all vehicles under control
     physics::FieldShuntButton::Attempt shuntButton; // what the AI keeps of the button of the shunting between its steps (shuntByButton())
