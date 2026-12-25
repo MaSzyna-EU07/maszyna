@@ -221,6 +221,11 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI turns at crossroads at the speed the curve allows** (eu07/maszyna#637, #PRNR). A car turning at crossroads went at
+  30 km/h whatever the radius, over a lower limit of the crossroads and over a stop there as well. Now it goes at the speed
+  which gives 2.5 m/s² to the side on the mean radius of its way, between 10 and 30 km/h (18 km/h at 10 m, 25 km/h at 20 m),
+  and no faster than the limit of the crossroads. Straight on is as before. Notices: road traffic turns more slowly, so it
+  meets elsewhere than before, and a car an event waits for may come a little later. Needs: nothing.
 - **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
   the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead.
   Human drivers and vehicles standing are left as they were; for trains see the next entry. Notices: road traffic with
