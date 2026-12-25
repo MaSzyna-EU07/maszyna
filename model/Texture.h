@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <functional>
 #include "model/ResourceManager.h"
+#include "model/resourceindex.h"
 #include "gl/ubo.h"
 #include "interfaces/ITexture.h"
 
@@ -121,6 +122,9 @@ struct texture_source : public ITexture {
 
 // methods
     void make_request();
+    // reads the file by the loader of its type. returns: false for a type no loader reads
+    bool load_file();
+    void warn_of_size() const;
     void load_DDS();
     void load_KTX2();
     void load_TEX();
@@ -234,6 +238,13 @@ struct opengl_texture : public texture_source {
 
 // methods
     void set_filtering() const;
+    void set_wrapping() const;
+    // the gl object bound, without an image, for the renderer to draw to
+    void make_rendertarget();
+    // the data uploaded to the gl object bound
+    void upload_data();
+    // the format opengl keeps the data in, from the one it's given in and the one the material wants
+    GLint upload_format();
 
 // members
     int samples = 1;
@@ -320,17 +331,10 @@ private:
 
     using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
-    struct name_hash {
-        using is_transparent = void;
-        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
-    };
-    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
-
 // methods:
-    // checks whether specified texture is in the texture bank. returns texture id, or npos.
+    // checks whether specified texture is in the texture bank, made with these traits. returns texture id, or npos.
     texture_handle
-        find_in_databank( std::string const &Texturename ) const;
+        find_in_databank( std::string const &Texturename, std::string_view const Traits ) const;
 
   public:
     // checks whether specified file exists. returns name of the located file, or empty string.
@@ -345,7 +349,7 @@ private:
     std::function<texture_source *()> m_make;
     texture_handle const npos { 0 }; // should be -1, but the rest of the code uses -1 for something else
     texturetimepointpair_sequence m_textures;
-    index_map m_texturemappings;
+    resource_index m_texturemappings;
     std::vector<resource_timestamp> m_neededtimes; // last time a vehicle near enough needed the texture, blank for textures not used by vehicles
     resource_timestamp m_releasescantime; // time of the current release scan
     garbage_collector<texturetimepointpair_sequence> m_garbagecollector { m_textures, 600, 60, "texture" };

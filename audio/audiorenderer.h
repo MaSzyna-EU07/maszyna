@@ -153,6 +153,11 @@ public:
     // applies changed device options (sound.openal.renderer, outputmode, hrtf, limiter, frequency)
     // without a restart. returns: false if the library can't do it
     bool apply_device_settings();
+    // moves the sound to the output device of the given name, empty for the default one of the system, and keeps the choice
+    // in eu07.ini. returns: false if the device doesn't play; the sound stays where it was then
+    bool choose_output( std::string const &Name );
+    // whether the library can move the sound to another device in a run; without it the choice works from the next start
+    bool can_switch_output() const { return m_ready && m_alcReopenDeviceSOFT != nullptr; }
     // applies changed source options (sound.resampler, doppler, efx.*) to every source
     void apply_source_settings();
     // sets the EFX low-pass filter of a source for given soundproofing (sound.efx.lowpass)

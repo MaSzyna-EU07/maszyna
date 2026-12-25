@@ -81,8 +81,8 @@ bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 	if (!is_open)
 		return false;
 
-	auto it = driverkeyboard_input::keytonamemap.find(key);
-	if (it == driverkeyboard_input::keytonamemap.end())
+	auto it = keyboard_input::keytonamemap.find(key);
+	if (it == keyboard_input::keytonamemap.end())
 		return false;
 
 	if (Global.ctrlState && it->second == "delete" && selected_trainset != nullptr)

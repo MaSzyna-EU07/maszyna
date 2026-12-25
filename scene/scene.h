@@ -42,6 +42,10 @@ http://mozilla.org/MPL/2.0/.
 
 class opengl46_renderer;
 
+namespace ai_wire {
+struct pantograph_place;
+}
+
 namespace scene {
 
 namespace height_layer {
@@ -248,7 +252,7 @@ public:
         on_click( TAnimModel const *Instance ) const;
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
@@ -540,7 +544,7 @@ public:
         on_click( TAnimModel const *Instance );
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex, ai_wire::pantograph_place const &Place ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool

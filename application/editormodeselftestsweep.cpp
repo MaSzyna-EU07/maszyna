@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -213,6 +214,12 @@ void editor_mode::selftest_bend_new(selftest_value_map &values, int const along,
 		WriteLog("SELFTEST bend: no track nearby");
 		return;
 	}
+	if (tool.track < 0 || std::cmp_greater_equal(tool.track, tool.tracks.size()))
+	{
+		WriteLog(format("SELFTEST bend: no track %d, there are %zu nearby", tool.track, tool.tracks.size()));
+		tool.track = 0;
+		return;
+	}
 	sweep_node::state state;
 	std::vector<TTrack *> tracks;
 	bend_definition(source, *tool.tracks[tool.track].first, state, tracks);
@@ -238,17 +245,18 @@ void editor_mode::selftest_bend_set(sweep_node const &sweep, selftest_value_map 
 		tool.point = point;
 		bend_reanchor(state, side, height, point);
 	}
+	// first: it takes the shape anew, the values given go on top of that
+	if (values.contains("pick"))
+	{
+		bend_pick(bend_point_of(values["pick"]));
+		state = sweep.definition();
+	}
 	if (values.contains("lateral"))
 		state.lateral = std::stod(values["lateral"]);
 	if (values.contains("up"))
 		state.height = std::stod(values["up"]);
 	if (values.contains("widen"))
 		state.widen = values["widen"] == "1";
-	if (values.contains("pick"))
-	{
-		bend_pick(bend_point_of(values["pick"]));
-		state = sweep.definition();
-	}
 	if (values.contains("length"))
 	{
 		bend_stretch(sweep, bend_fixed(sweep, state.point), std::stod(values["length"]), state.point, state);

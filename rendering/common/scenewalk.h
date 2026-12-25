@@ -189,6 +189,18 @@ class scene_walk
 	// one instanced_drawcall in draw_stats; the instances drawn are added to the instances counter.
 	// Bandcounts, when given, gets the number of instances drawn in each lod band.
 	void Render_Instanced(TModel3d *Model, std::vector<queued_instance> const &Instances, std::vector<std::uint32_t> *Bandcounts = nullptr);
+	// the steps of Render_Instanced(): the bounds of the levels of detail of the model (returns whether any piece of it is drawn in the
+	// pass), an instance culled and placed (visibleInstanceDistance() none: culled), the instances ordered by the bands, a band drawn
+	struct instanced_batch;
+	bool collectInstanceLodBounds(TModel3d const *Model, material_handle const *Skins);
+	std::optional<double> visibleInstanceDistance(scene::basic_cell::instance_record const &record, glm::dvec3 const &location, float const castersize) const;
+	void prepareInstancedBatch(instanced_batch &Batch, TAnimModel *instance);
+	glm::mat4 instancedModelview(instanced_batch const &Batch, scene::basic_cell::instance_record const &record, glm::dvec3 const &location, std::uint32_t const lightbits) const;
+	void addInstanceSurvivor(instanced_batch &Batch, queued_instance const &queued);
+	void sortInstanceSurvivors(instanced_batch const &Batch, std::size_t const walkcount);
+	void drawInstanceBand(instanced_batch const &Batch, std::size_t const band, std::uint32_t const baseinstance, int const alpha);
+	// draws the model for instances placed in the instance buffer from Base on, at the level of detail of the squared distance
+	void drawInstancedModel(TModel3d *Model, material_handle const *Skins, int const Alpha, float const Squaredistance, std::size_t const Count, std::uint32_t const Base);
 	// adds the bucketed instances of a scene cell to the frame-level buckets drawn by Render_Instanced(),
 	// less the ones their records show to be out of sight in the current render pass
 	void Queue_Instances(scene::basic_cell const *Cell);
@@ -227,11 +239,21 @@ class scene_walk
 	void Render_text(TSubModel *Submodel); // opaque characters of a text display
 	void Render(TTrack *Track);
 	void Render(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
+	// the steps of the walk of the tracks: the geometry gathered drawn, a material begun (true: it starts a new batch, false: it
+	// continues the current one), a track in each of the passes of the materials, the sleeper models of the tracks
+	void flushPathBatch(material_handle &Batchmaterial);
+	bool beginPathBatch(material_handle &Batchmaterial, material_handle const Material);
+	void renderPathFirst(TTrack *track, material_handle &Batchmaterial);
+	void renderPathSecond(TTrack *track, material_handle &Batchmaterial);
+	void renderPathThird(TTrack const *track, material_handle &Batchmaterial);
+	void renderPathCuts(TTrack *track, material_handle &Batchmaterial);
+	void renderPathSleepers(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
 	// renders the per-track sleeper instances (TTrack::m_sleeper_local_transforms) via GPU instancing.
 	// caller must already have the camera-relative world-space transform set on the matrix stack.
 	// no-op if the track has no sleepermodel, Global.SleeperDistance is 0, or the camera is beyond
 	// Global.SleeperDistance from the track origin.
 	void Render_Sleepers(TTrack *Track);
+	std::vector<std::pair<float, glm::mat4>> visibleSleepers(TTrack const &Track, glm::dvec3 const &camerapos) const;
 	// gathers the sleepers and switch timbers of the tracks in range (TTrack::m_sleepers3d), laying them first where they're out of
 	// date. the parts of the model are drawn in instanced batches for all the cells of the pass, the runs of beams out of sight left out
 	void Render_Timbers(scene::basic_cell::path_sequence::const_iterator First, scene::basic_cell::path_sequence::const_iterator Last);
@@ -500,6 +522,16 @@ class scene_walk
 		std::uint32_t count{0}; // instances of the runs
 		std::uint32_t first{0}; // base instance of their modelviews in the instance buffer of the frame
 	};
+	// the steps of Render_Timbers() and Flush_Timbers()
+	struct timber_gather;
+	timber_bucket &timberBucket(track_sleepers::beam_model const *Model, int const Part, float const Band);
+	void addTimberRun(timber_gather const &Gather, timber_bucket &Bucket, std::vector<glm::mat4> const &Transforms, std::uint32_t const From, std::uint32_t const Source, std::uint32_t const Count);
+	void startTimberFrame(timber_gather const &Gather);
+	bool prepareTimbers(timber_gather const &Gather, TTrack *track);
+	void gatherTimbers(timber_gather const &Gather, TTrack const *track);
+	void gatherTimberParts(timber_gather const &Gather, track_sleepers::laid const &laid, track_sleepers::chunk const &chunk, std::array<std::uint32_t, track_sleepers::part_count> const &partfirst, double const distance);
+	void placeTimbers(std::size_t const total);
+	void drawTimberBucket(timber_bucket const &bucket);
 	std::vector<timber_bucket> m_timberbuckets;
 	std::vector<TTrack *> m_timbertracks; // the tracks of a cell with beams to draw
 	std::vector<gl::timber_range> m_timberranges; // the runs of all the buckets, as they're expanded
@@ -672,6 +704,24 @@ class scene_walk
 	std::vector<group_task> m_grouptasks;
 	// appends the draws of a walk kept from an earlier frame to the recorded draws, with the commands of the entry under way
 	void Replay_Walk(walk_band const &Walk, bool const Shadows);
+	// the steps of Walk_Indirect_Draws() and Walk_Groups_Parallel(): the records of the walks started for the frame, let go of and made
+	// for a group; the walks of a cascade copied and kept for the others; the walks of a group and of one of its bands, made by the
+	// walk itself or by a helper; the groups planned, walked by a task and their draws put together
+	struct group_walk;
+	void startWalkFrame(bool const cascade);
+	void expireWalks(bool const walkcache);
+	walk_record *keptWalks(gfx::instance_cull::draw_group const &group, bool const shadows);
+	cascade_record *cascadeWalks(gfx::instance_cull::draw_group const &group);
+	void copyCascadeWalk(cascade_band const &walk);
+	cascade_band keepCascadeWalk(std::size_t const walkfirst);
+	void prepareGroupWalk(group_walk &Walk);
+	void makeGroupWalk(group_walk &Walk, std::uint32_t const band, float const bandmin, walk_band *keptwalk, walk_counts &Counts);
+	void walkGroupBand(group_walk &Walk, std::uint32_t const band, float const bandmin, walk_counts &Counts);
+	void walkGroup(gfx::instance_cull::draw_group const &group, std::vector<float> const &lodbounds, bool const cascade, bool const walkcache);
+	void planGroups(std::vector<gfx::instance_cull::draw_group> const &groups, bool const Cascade, bool const Walkcache, bool const Shadows);
+	void walkPlannedGroup(scene_walk &Helper, group_task &result, gfx::instance_cull const &Cull, std::size_t const index, bool const Shadows);
+	void walkGroupsTask(scene_walk &Helper, std::size_t const Task, std::size_t const tasks, gfx::instance_cull const &Cull, bool const Shadows);
+	void mergeGroupWalks(gfx::instance_cull const &Cull, std::size_t const index, group_task const &result, std::size_t &cursor);
 	// working space of Order_Indirect_Draws(), kept between frames
 	struct indirect_queue
 	{

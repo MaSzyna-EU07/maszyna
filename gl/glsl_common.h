@@ -9,7 +9,7 @@
 namespace gl
 {
     // the constants of the game the shaders take (shaders/ogl46/common.glsl), as #define lines put before the sources
-    extern std::string glsl_common;
+    std::string const &glsl_common();
     void glsl_common_setup();
     // the settings of the game the shaders take (shaders/ogl46/settings.glsl): #define lines of their values for the sources,
     // and the values of the specialization constants of the binaries, in the order of gl::shader_setting

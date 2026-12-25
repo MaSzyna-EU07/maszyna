@@ -592,6 +592,96 @@ glm::dvec3 TSegment::FastGetPoint(double const t) const
     return true == bCurve || iSegCount != 1 ? RaInterpolate(t) : world_geometry::view_point( glm::mix(Point1, Point2, t) );
 }
 
+namespace {
+
+// a section of a loft: where it lies, how much of each of the two profiles there is in it, and where it is along the segment
+struct loft_section {
+    glm::vec3 position;
+    glm::vec3 parallel; // wektor poprzeczny
+    float first; // share of the profile at the start of the segment
+    float second; // and of the one at its end
+    float texture; // texture coordinate along the segment
+    float distance; // from the start of the segment [m]
+};
+
+// a corner of a section, the normal not normalized yet
+struct loft_corner {
+    glm::vec3 point;
+    glm::vec3 normal;
+    glm::vec2 texture;
+};
+
+// what's led along the segment
+struct loft_shape {
+    gfx::vertex_array const &points; // with a transition the profile at the start of the segment, then the one at its end
+    std::size_t count; // points of a profile
+    std::pair<float, float> offset;
+    float texturescale;
+
+    // the corner of the section between the two profiles
+    loft_corner transition( loft_section const &section, std::size_t const index ) const {
+
+        auto const &first { points[ index ] };
+        auto const &second { points[ index + count ] };
+        glm::vec3 point = section.parallel * ( section.first * ( first.position.x - offset.first ) + section.second * ( second.position.x - offset.second ) ) + section.position;
+        point.y += section.first * first.position.y + section.second * second.position.y;
+        glm::vec3 normal = ( section.first * first.normal.x + section.second * second.normal.x ) * section.parallel;
+        normal.y += section.first * first.normal.y + section.second * second.normal.y;
+        return { point, normal, glm::vec2 { ( section.first * first.texture.x + section.second * second.texture.x ) / texturescale, section.texture } };
+    }
+
+    // łuk z jednym profilem
+    loft_corner profile( loft_section const &section, std::size_t const index ) const {
+
+        auto const &shapepoint { points[ index ] };
+        glm::vec3 point = section.parallel * ( section.first * ( shapepoint.position.x - offset.first ) + section.second * ( shapepoint.position.x - offset.second ) ) + section.position;
+        point.y += shapepoint.position.y;
+        glm::vec3 normal = shapepoint.normal.x * section.parallel;
+        normal.y += shapepoint.normal.y;
+        return { point, normal, glm::vec2 { shapepoint.texture.x / texturescale, section.texture } };
+    }
+};
+
+// zapamiętanie brzegu jezdni, jeśli jest wskaźnik do tablicy
+void store_edge( glm::vec3 **const edges, glm::vec3 const &point ) {
+
+    if( edges && *edges ) {
+        **edges = point;
+        ( *edges )++;
+    }
+}
+
+// the part of a loft between two sections, the profile passing from one to another; last: it's the one at the end of the segment
+template <typename Emit>
+void loft_transition( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit, glm::vec3 **const edges, bool const last ) {
+
+    for( std::size_t j = 0; j < shape.count; ++j ) {
+        auto const startcorner { shape.transition( start, j ) };
+        emit( startcorner, start );
+        if( j == 0 ) { // to dla pierwszego punktu
+            store_edge( edges, startcorner.point );
+        }
+        // dla trapezu drugi koniec ma inne współrzędne
+        auto const endcorner { shape.transition( end, j ) };
+        emit( endcorner, end );
+        if( j == 0 && last ) { // to dla pierwszego punktu
+            store_edge( edges, endcorner.point );
+        }
+    }
+}
+
+// the same with one profile all the way
+template <typename Emit>
+void loft_profile( loft_shape const &shape, loft_section const &start, loft_section const &end, Emit const &emit ) {
+
+    for( std::size_t j = 0; j < shape.count; ++j ) {
+        emit( shape.profile( start, j ), start );
+        emit( shape.profile( end, j ), end );
+    }
+}
+
+} // namespace
+
 bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, const gfx::vertex_array &ShapePoints, bool const Transition, double fTextureLength, double Texturescale, int iSkip, int iEnd, std::pair<float, float> fOffsetX, glm::vec3 **p, bool bRender)
 { // generowanie trójkątów dla odcinka trajektorii ruchu
     // standardowo tworzy triangle_strip dla prostego albo ich zestaw dla łuku
@@ -605,8 +695,6 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
     glm::vec3 dir;
     glm::vec3 parallel1;
     glm::vec3 parallel2;
-    glm::vec3 pt;
-    glm::vec3 norm;
     float s;
     float step;
     float fOffset;
@@ -648,6 +736,16 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
 
     jmm2 = 1.f - m2;
 
+    loft_shape const shape { ShapePoints, iNumShapePoints, fOffsetX, texturescale };
+    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
+    auto const emit = [ this, bRender, &Output, &Origin ]( loft_corner const &corner, loft_section const &section ) {
+        if( bRender ) {
+            Output.emplace_back( corner.point, glm::normalize( corner.normal ), corner.texture );
+            roll_vertex( Output.back(), section.position, section.parallel, section.distance );
+            settle_vertex( Output.back(), Origin, section.position, section.parallel, section.distance );
+        }
+    };
+
     while( i < iEnd ) {
 
         ++i; // kolejny punkt łamanej
@@ -681,78 +779,13 @@ bool TSegment::RenderLoft( gfx::vertex_array &Output, glm::dvec3 const &Origin, 
         }
 
         // TODO: refactor the loop, there's no need to calculate starting points for each segment when we can copy the end points of the previous one
+        loft_section const start { pos1, parallel1, jmm1, m1, tv1, s - step };
+        loft_section const end { pos2, parallel2, jmm2, m2, tv2, s };
         if( Transition ) {
-            for( int j = 0; j < iNumShapePoints; ++j ) {
-                pt = parallel1 * ( jmm1 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m1 * ( ShapePoints[ j + iNumShapePoints ].position.x - fOffsetX.second ) ) + pos1;
-                pt.y += jmm1 * ShapePoints[ j ].position.y + m1 * ShapePoints[ j + iNumShapePoints ].position.y;
-                norm = ( jmm1 * ShapePoints[ j ].normal.x + m1 * ShapePoints[ j + iNumShapePoints ].normal.x ) * parallel1;
-                norm.y += jmm1 * ShapePoints[ j ].normal.y + m1 * ShapePoints[ j + iNumShapePoints ].normal.y;
-                if( bRender ) {
-                    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ( jmm1 * ShapePoints[ j ].texture.x + m1 * ShapePoints[ j + iNumShapePoints ].texture.x ) / texturescale, tv1 } );
-                    roll_vertex( Output.back(), pos1, parallel1, s - step );
-                    settle_vertex( Output.back(), Origin, pos1, parallel1, s - step );
-                }
-                // jeśli jest wskaźnik do tablicy
-                if (p && *p && !j) // to dla pierwszego punktu
-                {
-                    **p = pt;
-                    ( *p )++;
-                } // zapamiętanie brzegu jezdni
-                // dla trapezu drugi koniec ma inne współrzędne
-                pt = parallel2 * ( jmm2 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m2 * ( ShapePoints[ j + iNumShapePoints ].position.x - fOffsetX.second ) ) + pos2;
-                pt.y += jmm2 * ShapePoints[ j ].position.y + m2 * ShapePoints[ j + iNumShapePoints ].position.y;
-                norm = ( jmm2 * ShapePoints[ j ].normal.x + m2 * ShapePoints[ j + iNumShapePoints ].normal.x ) * parallel2;
-                norm.y += jmm2 * ShapePoints[ j ].normal.y + m2 * ShapePoints[ j + iNumShapePoints ].normal.y;
-                if( bRender ) {
-                    // skrzyżowania podczas łączenia siatek mogą nie renderować poboczy, ale potrzebować punktów
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ( jmm2 * ShapePoints[ j ].texture.x + m2 * ShapePoints[ j + iNumShapePoints ].texture.x ) / texturescale, tv2 } );
-                    roll_vertex( Output.back(), pos2, parallel2, s );
-                    settle_vertex( Output.back(), Origin, pos2, parallel2, s );
-                }
-                // jeśli jest wskaźnik do tablicy
-                // to dla pierwszego punktu
-                if (p && *p && !j && i == iSegCount) {
-                    **p = pt;
-                    ( *p )++;
-                } // zapamiętanie brzegu jezdni
-            }
+            loft_transition( shape, start, end, emit, p, i == iSegCount );
         }
-        else {
-            if( bRender  ) {
-                for( int j = 0; j < iNumShapePoints; ++j ) {
-                    //łuk z jednym profilem
-                    pt = parallel1 * ( jmm1 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m1 * ( ShapePoints[ j ].position.x - fOffsetX.second ) ) + pos1;
-                    pt.y += ShapePoints[ j ].position.y;
-                    norm = ShapePoints[ j ].normal.x * parallel1;
-                    norm.y += ShapePoints[ j ].normal.y;
-
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ShapePoints[ j ].texture.x / texturescale, tv1 } );
-                    roll_vertex( Output.back(), pos1, parallel1, s - step );
-                    settle_vertex( Output.back(), Origin, pos1, parallel1, s - step );
-
-                    pt = parallel2 * ( jmm2 * ( ShapePoints[ j ].position.x - fOffsetX.first ) + m2 * ( ShapePoints[ j ].position.x - fOffsetX.second ) ) + pos2;
-                    pt.y += ShapePoints[ j ].position.y;
-                    norm = ShapePoints[ j ].normal.x * parallel2;
-                    norm.y += ShapePoints[ j ].normal.y;
-
-                    Output.emplace_back(
-                        pt,
-                        glm::normalize( norm ),
-                        glm::vec2 { ShapePoints[ j ].texture.x / texturescale, tv2 } );
-                    roll_vertex( Output.back(), pos2, parallel2, s );
-                    settle_vertex( Output.back(), Origin, pos2, parallel2, s );
-                }
-            }
+        else if( bRender ) {
+            loft_profile( shape, start, end, emit );
         }
         pos1 = pos2;
         parallel1 = parallel2;

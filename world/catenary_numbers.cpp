@@ -19,7 +19,7 @@ double row_width( std::string const &Text ) {
 }
 
 void add_triangle( std::vector<solid_vertex> &Output, vec3 const &A, vec3 const &B, vec3 const &C, vec3 const &Normal ) {
-    for( auto const &point : { A, B, C } ) { Output.push_back( { point, Normal } ); }
+    for( auto const &point : { A, B, C } ) { Output.emplace_back( point, Normal ); }
 }
 
 struct row_layout {

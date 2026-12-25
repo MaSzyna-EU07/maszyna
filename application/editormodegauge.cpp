@@ -551,6 +551,21 @@ void gauge_sketch(gauge::profile const &Profile)
 	draw->AddText(ImVec2(std::round(base.x - wsize.x * 0.5f), std::round(y - wsize.y - 1.0f)), IM_COL32(255, 220, 120, 255), wide.c_str());
 }
 
+// whether the outline of the index is one of the kind asked for
+bool fits_kind(std::vector<gauge::profile> const &Profiles, int const Index, bool const Road)
+{
+	return Index >= 0 && Index < static_cast<int>(Profiles.size()) && (Profiles[Index].kind == gauge::kind::road) == Road;
+}
+
+// the index of the first outline of the kind; -1 for none
+int first_of_kind(std::vector<gauge::profile> const &Profiles, bool const Road)
+{
+	for (int i = 0; i < static_cast<int>(Profiles.size()); ++i)
+		if (fits_kind(Profiles, i, Road))
+			return i;
+	return -1;
+}
+
 } // namespace
 
 struct gauge_scan
@@ -569,17 +584,9 @@ void gauge_tool::gauge_load()
 	if (m_gauge.profiles.empty())
 		m_gauge.profiles = gauge::load_profiles(gauge_file);
 	// the chosen railway and road outlines, the first ones of the kind when there's none
-	auto const fits{[this](int const Index, bool const Road) {
-		return Index >= 0 && Index < static_cast<int>(m_gauge.profiles.size()) && (m_gauge.profiles[Index].kind == gauge::kind::road) == Road;
-	}};
 	for (auto [index, road] : {std::pair<int *, bool>{&m_gauge.profile, false}, std::pair<int *, bool>{&m_gauge.road, true}})
-		if (false == fits(*index, road))
-		{
-			*index = -1;
-			for (int i = 0; i < static_cast<int>(m_gauge.profiles.size()) && *index < 0; ++i)
-				if (fits(i, road))
-					*index = i;
-		}
+		if (false == fits_kind(m_gauge.profiles, *index, road))
+			*index = first_of_kind(m_gauge.profiles, road);
 }
 
 gauge::choice gauge_tool::gauge_choice() const

@@ -2028,7 +2028,8 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 	if (tool.whole && editor.m_turned_last > 0.0)
 		angle = std::min(kMost, editor.m_turned_last);
 	auto waited{false};
-	for (int i = 0; i < 8; ++i)
+	auto done{false};
+	for (int i = 0; i < 8 && false == done; ++i)
 	{
 		bool again{true};
 		auto const trial{fit_to(turned(angle), false, again)};
@@ -2043,14 +2044,13 @@ void editor_mode::line_curve::turn_to_last_point(double const first, double cons
 			lowshort = *left;
 			best = trial;
 			bestangle = angle;
-			if (lowshort <= 0.5)
-				break;
+			done = lowshort <= 0.5;
 		}
 		else
 			high = angle;
-		if (false == high.has_value() && low >= kMost)
-			break;
-		angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
+		done = done || (false == high.has_value() && low >= kMost);
+		if (false == done)
+			angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
 	}
 	if (false == waited)
 		editor.m_turned_last = bestangle;
@@ -2681,6 +2681,30 @@ void editor_mode::lay_back()
 	tool.start = {};
 }
 
+namespace
+{
+
+// the angle of a crossing (1:n, to either side of the axis and either way along it) put in place of Angle when it's nearer to the
+// one asked for. returns: the n of the crossing taken, 0 for none
+double nearest_skew(double const Relative, double &Angle)
+{
+	double ratio{0.0};
+	for (auto const n : kSkewRatios)
+		for (auto const base : {0.0, glm::pi<double>()})
+			for (auto const side : {-1.0, 1.0})
+			{
+				auto const candidate{base + side * std::atan(1.0 / n)};
+				if (std::abs(std::remainder(Relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(Relative - Angle, 2.0 * glm::pi<double>())))
+				{
+					Angle = candidate;
+					ratio = n;
+				}
+			}
+	return ratio;
+}
+
+} // namespace
+
 glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Label) const
 {
 	Label.clear();
@@ -2699,18 +2723,7 @@ glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Lab
 		reference = glm::normalize(plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]));
 		auto const relative{signed_angle(reference, offset / length)};
 		angle = std::round(relative / step) * step;
-		double ratio{0.0};
-		for (auto const n : kSkewRatios)
-			for (auto const base : {0.0, glm::pi<double>()})
-				for (auto const side : {-1.0, 1.0})
-				{
-					auto const candidate{base + side * std::atan(1.0 / n)};
-					if (std::abs(std::remainder(relative - candidate, 2.0 * glm::pi<double>())) < std::abs(std::remainder(relative - angle, 2.0 * glm::pi<double>())))
-					{
-						angle = candidate;
-						ratio = n;
-					}
-				}
+		auto const ratio{nearest_skew(relative, angle)};
 		auto const name{name_of(*axis)};
 		auto const degrees{glm::degrees(std::abs(std::remainder(angle, glm::pi<double>())))};
 		if (ratio > 0.0)

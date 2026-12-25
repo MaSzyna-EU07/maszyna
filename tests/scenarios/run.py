@@ -618,11 +618,20 @@ def check_starts(rows, min_speed, within, after=None):
     return False, f"top speed in the first {within}s was {top:.1f} km/h, wanted {min_speed}"
 
 
-def check_max_speed(rows, limit, tolerance=0.0):
+def check_max_speed(rows, limit, tolerance=0.0, from_distance=None, until_distance=None):
+    """Of the whole run, or of the part of it between the two distances (metres travelled)."""
+    where = ""
+    if from_distance is not None or until_distance is not None:
+        first, last = from_distance or 0.0, float("inf") if until_distance is None else until_distance
+        dist = _distances(rows)
+        rows = [r for r, d in zip(rows, dist) if first <= d <= last]
+        if not rows or (until_distance is not None and dist[-1] < last):
+            return False, f"travelled {dist[-1]:.0f} m only, wanted {first if until_distance is None else last:.0f} m"
+        where = f" between {first:.0f} and {last:.0f} m"
     worst = max(rows, key=lambda r: r[COL_VELOCITY])
     v, t = worst[COL_VELOCITY], worst[COL_TIME]
     ok = v <= limit + tolerance
-    return ok, f"top speed {v:.1f} km/h at t={t:.1f}s (limit {limit} +{tolerance})"
+    return ok, f"top speed {v:.1f} km/h at t={t:.1f}s{where} (limit {limit} +{tolerance})"
 
 
 def _first_moving(rows, moving_speed):

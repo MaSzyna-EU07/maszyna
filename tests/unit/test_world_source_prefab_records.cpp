@@ -307,7 +307,7 @@ TEST_CASE("a broken number of a parameter in a template, or one past the limit, 
 	REQUIRE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
 	CHECK(read.parameters == world_source_prefab::parameter_limit);
 	// a declared one can only be broken
-	stored.declared.push_back({0xffffffff, "x", ParameterType::any, std::nullopt});
+	stored.declared.emplace_back(0xffffffff, "x", ParameterType::any, std::nullopt);
 	CHECK_FALSE(world_source_prefab::Unpack(world_source_prefab::Pack(stored), world_source_prefab::Name(stored), read).empty());
 }
 

@@ -278,7 +278,7 @@ TTrack::~TTrack()
 { // likwidacja odcinka
     track_rails::forget();
 	if( eType == tt_Cross ) {
-		delete SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
+		delete[] SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
 	}
 }
 
@@ -4546,6 +4546,12 @@ double tightest_radius(TSegment const &Segment) {
 double
 TTrack::TightestRadius() const {
     return Segment != nullptr ? tightest_radius( *Segment ) : 0.0;
+}
+
+road_turn::Way
+TTrack::CrossingWay( int const Route ) const {
+
+    return SwitchExtension != nullptr ? road_turn::Through( SwitchExtension->Segments, Route ) : road_turn::Way {};
 }
 
 void

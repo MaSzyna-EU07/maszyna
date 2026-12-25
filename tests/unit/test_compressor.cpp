@@ -203,3 +203,13 @@ TEST_CASE("compressor: fed from the converter the start delay counts from the co
 	loco.run(10.0);
 	CHECK(loco->air.compressor.IsRunning());
 }
+
+TEST_CASE("compressor: it needs a converter unless the main circuit or the engine drives it") {
+	// eu07/maszyna#644: the AI switched every compressor off to reset the overload relay of the converter
+	CHECK_FALSE(compressor_vehicle(0.0, "Main")->air.compressor.NeedsConverter());
+	CHECK_FALSE(compressor_vehicle(0.0, "Engine")->air.compressor.NeedsConverter());
+	for (auto const *power : {"", "Converter", "Coupler1", "Coupler2"}) {
+		CAPTURE(power);
+		CHECK(compressor_vehicle(0.0, power)->air.compressor.NeedsConverter());
+	}
+}
