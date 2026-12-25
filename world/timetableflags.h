@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -55,5 +56,7 @@ std::string extract_flags(std::string const &Ware, service_flags &Flags);
 int stop_flags_entry(int StationIndex, int StationCount);
 // the entry whose flags hold on the way: the station the train left last, 0 (the header's flags) before the first one
 int run_flags_entry(int StationIndex, int StationCount);
+// the entry of the station after the current one, none at the last station: a full table has no entry past it
+std::optional<int> next_station_entry(int StationIndex, int StationCount);
 
 } // namespace timetable

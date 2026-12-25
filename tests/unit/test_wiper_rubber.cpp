@@ -48,6 +48,24 @@ std::vector<glm::dvec3> turned(arm const &Arm, double const Degrees)
 	return points;
 }
 
+// the middle of the rubber turned by the share of the sweep gets the place of the blade at that turn
+void checkPlaceAt(arm const &wiper, gfx::wiper_rubber::Shape const &rubber, double const degrees, double const share)
+{
+	CAPTURE(share);
+	auto const points{turned(wiper, degrees * share)};
+	// the middle of the rubber at that turn, seen across the plane of the sweep
+	auto const middle{(points[6] + points[7]) * 0.5};
+	auto const value{gfx::wiper_rubber::Mask(rubber, middle, rubber.axis)};
+	// the arm turns by the smoothstep of the place of the blade (TDynamicObject::UpdateWiper)
+	auto const place{std::max(gfx::wiper_rubber::PlaceOfTurn(share), 0.004)};
+	CHECK(value == doctest::Approx(place).epsilon(0.01));
+	if (share > 0.0)
+	{
+		auto const shown{place * place * (3.0 - 2.0 * place)};
+		CHECK(shown == doctest::Approx(share).epsilon(1e-6));
+	}
+}
+
 } // namespace
 
 TEST_CASE("wiper rubber: a place the rubber goes over at a turn of the arm gets the place of the blade at that turn")
@@ -64,21 +82,7 @@ TEST_CASE("wiper rubber: a place the rubber goes over at a turn of the arm gets 
 			REQUIRE(rubber.valid);
 			CHECK(rubber.angle == doctest::Approx(glm::radians(72.0)));
 			for (double const share : {0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0})
-			{
-				CAPTURE(share);
-				auto const points{turned(wiper, degrees * share)};
-				// the middle of the rubber at that turn, seen across the plane of the sweep
-				auto const middle{(points[6] + points[7]) * 0.5};
-				auto const value{gfx::wiper_rubber::Mask(rubber, middle, rubber.axis)};
-				// the arm turns by the smoothstep of the place of the blade (TDynamicObject::UpdateWiper)
-				auto const place{std::max(gfx::wiper_rubber::PlaceOfTurn(share), 0.004)};
-				CHECK(value == doctest::Approx(place).epsilon(0.01));
-				if (share > 0.0)
-				{
-					auto const shown{place * place * (3.0 - 2.0 * place)};
-					CHECK(shown == doctest::Approx(share).epsilon(1e-6));
-				}
-			}
+				checkPlaceAt(wiper, rubber, degrees, share);
 			// beyond the sweep, beyond the ends of the rubber: nothing
 			auto const over{turned(wiper, degrees * 1.3)};
 			CHECK(gfx::wiper_rubber::Mask(rubber, (over[6] + over[7]) * 0.5, rubber.axis) == 0.0);

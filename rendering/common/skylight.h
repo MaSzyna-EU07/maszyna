@@ -124,6 +124,10 @@ class sky_light
 	}
 	// directional part of the ambient light from the colours of the dome, scaled so its average is Ambient
 	sh_coefficients dome_directional(CSkyDome const &Skydome, glm::vec3 const &Ambient, glm::vec3 const &Sunlight, float const Sunheight) const;
+	// the same for the light the simulation set, worked out again when its inputs change; all 0 without gfx.ambient.sh
+	sh_coefficients domeLight(basic_light const &Sunlight, CSkyDome const &Skydome, glm::vec3 const &Sundirection);
+	// the directional part of the light of the atmosphere, scaled as its ambient light, blended into the one of the dome by its share
+	void blendAtmosphere(sh_coefficients &Directional, gl::atmosphere_result const &Result, float const Ambientscale) const;
 
 	gl::atmosphere_ubs m_atmosphere{};
 	// inputs the tables were last made for: the transmittance and multiple scattering tables depend on the medium only,

@@ -785,7 +785,7 @@ void hekto_tool::hekto_remove()
 	}
 	std::vector<hectometre_posts::Place> places;
 	for (auto const &post : tool.posts)
-		places.emplace_back(hectometre_posts::Place{post.hectometres, plan_of(post.position)});
+		places.emplace_back(post.hectometres, plan_of(post.position));
 	std::vector<scene::instance_handle> chosen;
 	for (auto const index : hectometre_posts::PostsOfLine(standing, places))
 		chosen.push_back(instances[index]);

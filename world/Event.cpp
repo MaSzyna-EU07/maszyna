@@ -643,11 +643,15 @@ putvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         >> m_input.location.x
         >> m_input.location.y
         >> m_input.location.z;
-    // przesunięcie
-    // tmp->pCenter.RotateY(aRotate.y/180.0*M_PI); //Ra 2014-11: uwzględnienie rotacji
-    // TBD, TODO: take into account rotation as well?
-    if( false == Scratchpad.location.offset.empty() ) {
+    if( scene::gives_origin_again( m_input.location, Scratchpad ) ) {
+        // a mistake of several includes in use (pkp/w28.inc, those of level crossings). the event is far from where it belongs,
+        // and stays where it has always been. the log tells of the file once the scenery is loaded
+        ++Scratchpad.origins_given_again[ Input.Name() ];
         m_input.location += Scratchpad.location.offset.top();
+    }
+    else {
+        // the turn, the scale and the origin of the include, as for the nodes
+        m_input.location = scene::origin_transform( m_input.location, Scratchpad );
     }
     // world.planet: onto the body
     m_input.location = world_geometry::scenery_point( m_input.location );
@@ -1793,6 +1797,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         Input >> m_animationsubmodel;
         // animation type, previously held in param 0
         m_animationtype = 8;
+        ErrorLog( std::format( R"(Bad event: "{}" (type: {}) uses the digital animation, which isn't supported: submodel "{}" won't move)", m_name, type(), m_animationsubmodel ) );
         Input.getTokens( 4 );
         // animation params, previously held in param 1, 2, 3, 4
         Input
@@ -1897,7 +1902,7 @@ animation_event::run_() {
 				    m_animationparams[ 3 ] );
 				break;
 		    }
-			// TODO: implement digital mode
+			// the digital mode (8) isn't supported, the log told so when the event was read
 		    default: {
 			    break;
 		    }
@@ -2425,6 +2430,7 @@ visible_event::run_() {
         if( targetnode == nullptr ) { continue; }
         // event effect code
         targetnode->visible( m_visible );
+        targetnode->m_shownbyevent = m_visible;
     }
 }
 
@@ -2549,7 +2555,8 @@ message_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 // run() subclass details
 void
 message_event::run_() {
-    // TODO: implement
+    // TODO: show it to the player
+    WriteLog( "Type: Message - [" + m_message + "], in the log only, as showing it on the screen isn't supported" );
 }
 
 // export_as_text() subclass details

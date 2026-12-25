@@ -23,7 +23,7 @@ install only (--game-dir or EU07_GAME_DIR), not in CI. See README.md.
 Usage:
   python tests/scenarios/run.py --game-dir "E:/.../MaSzyna" -j 4       # all cases
   python tests/scenarios/run.py --game-dir ... eu07_td_timetable       # chosen cases
-  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds
+  python tests/scenarios/run.py --game-dir ... -j 4 --no-assets        # without models, textures, sounds, road vehicles
 """
 
 from __future__ import annotations
@@ -1536,7 +1536,9 @@ def exclusive_case(case: dict) -> bool:
 # ---------------------------------------------------------------- snapshot cases
 
 # how far the simulation continued from a snapshot may be from the one which ran on, by default; a case sets its own
-SNAPSHOT_TOLERANCES = {"position": 1.0, "speed": 1.0, "pipe": 0.1, "cylinder": 0.1}
+# the loaded run is to go on as the one which ran on did: what differs is something the snapshot doesn't keep. a metre let
+# the setting of the motor overload relay go missing unseen
+SNAPSHOT_TOLERANCES = {"position": 0.01, "speed": 0.01, "pipe": 0.001, "cylinder": 0.001}
 
 
 def check_snapshot_round_trip(first: Path, resaved: Path, allow: int = 0):
@@ -1809,8 +1811,9 @@ def main() -> int:
                     help="with no cases named: run the ones marked slow too (they are skipped otherwise)")
     ap.add_argument("--no-assets", action="store_true",
                     help="run the simulator without models, textures and sounds (--test-no-assets): the models are "
-                         "read for the layout of their parts only and there is no terrain. With no cases named, "
-                         "the cases marked needs_models are skipped")
+                         "read for the layout of their parts only and there is no terrain. The cases marked "
+                         "needs_models are skipped, and the road vehicles are left out but for the cases which "
+                         "ask for them (test.roadtraffic yes in their ini)")
     args = ap.parse_args()
     if args.no_assets and args.watch:
         sys.exit("--no-assets is a switch of the test mode, it can't go with --watch")
@@ -1842,17 +1845,18 @@ def main() -> int:
         if slow:
             names = [n for n in names if n not in slow]
             print(f"skipped {len(slow)} slow case(s), run them by name or with --slow: {', '.join(slow)}")
+    results = {}
     # a case which needs what the simulator leaves out without the assets (the terrain under a derailed train, say)
-    # can't pass with --no-assets; it runs when named
-    if args.no_assets and not args.cases:
-        needing = [n for n in names if load_case(n).get("needs_models")]
-        if needing:
-            names = [n for n in names if n not in needing]
-            print(f"skipped {len(needing)} case(s) marked needs_models, which can't run with --no-assets: "
-                  f"{', '.join(needing)}")
+    # can't pass with --no-assets, named or not: it's skipped, and the summary tells why
+    if args.no_assets:
+        for n in names:
+            if reason := load_case(n).get("needs_models"):
+                results[n] = "SKIP"
+                NOTES[n] = f"needs the assets: {reason}"
+    listed = names
+    names = [n for n in names if n not in results]
 
     started = time.monotonic()
-    results = {}
     if args.jobs <= 1:
         def say(line, progress=False):
             print(line, flush=True)
@@ -1885,11 +1889,11 @@ def main() -> int:
                                   lambda line, progress=False: print(line, flush=True), args.seed, args.no_assets)
 
     print(f"\n=== summary ({time.monotonic() - started:.0f}s)")
-    for n in names:
+    for n in listed:
         wall = f"{WALL_TIMES[n]:5.0f}s" if n in WALL_TIMES else "     -"
         print(f"  {results[n]:5}  {wall}  {n}" + (f"  ({NOTES[n]})" if n in NOTES else ""))
     # a known failure keeps the suite green; one that stopped failing doesn't, so that its mark gets removed
-    return 0 if all(status in ("PASS", "XFAIL") for status in results.values()) else 1
+    return 0 if all(status in ("PASS", "XFAIL", "SKIP") for status in results.values()) else 1
 
 
 if __name__ == "__main__":

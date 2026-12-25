@@ -254,34 +254,33 @@ drivermouse_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 1, true, "\n\r\t " ) ) {
+        if( false == entryparser.getTokens( 1, true, "\n\r\t " ) ) { continue; }
 
-            std::string bindingpoint {};
-            entryparser >> bindingpoint;
+        std::string bindingpoint {};
+        entryparser >> bindingpoint;
 
-            std::vector< std::reference_wrapper<user_command> > bindingtargets;
+        std::vector< std::reference_wrapper<user_command> > bindingtargets;
 
-            if( bindingpoint == "wheel" ) {
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
-                bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        if( bindingpoint == "wheel" ) {
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.up ) );
+            bindingtargets.emplace_back( std::ref( m_wheelbindings.down ) );
+        }
+        // TODO: binding targets for mouse buttons
+
+        for( auto const &bindingtarget : bindingtargets ) {
+            // grab command(s) associated with the input pin
+            auto const bindingcommandname{ entryparser.getToken<std::string>() };
+            if( true == bindingcommandname.empty() ) {
+                // no tokens left, may as well complain then call it a day
+                WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
+                break;
             }
-            // TODO: binding targets for mouse buttons
-
-            for( auto const &bindingtarget : bindingtargets ) {
-                // grab command(s) associated with the input pin
-                auto const bindingcommandname{ entryparser.getToken<std::string>() };
-                if( true == bindingcommandname.empty() ) {
-                    // no tokens left, may as well complain then call it a day
-                    WriteLog( "Mouse binding for " + bindingpoint + " didn't specify associated command(s)" );
-                    break;
-                }
-                auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                if( commandlookup == nametocommandmap.end() ) {
-                    WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
-                }
-                else {
-                    bindingtarget.get() = commandlookup->second;
-                }
+            auto const commandlookup = nametocommandmap.find( bindingcommandname );
+            if( commandlookup == nametocommandmap.end() ) {
+                WriteLog( "Mouse binding for " + bindingpoint + " specified unknown command, \"" + bindingcommandname + "\"" );
+            }
+            else {
+                bindingtarget.get() = commandlookup->second;
             }
         }
     }
@@ -542,7 +541,11 @@ drivermouse_input::button( int const Button, int const Action ) {
 					    case secondcontrollerset:
 					    case trainbrakeset:
 					    case independentbrakeset: {
-						    m_slider.bind( mousecommand );
+						    // the button let go before the control was found under the cursor: nothing to drag, else the control would follow
+						    // the mouse with no button held until the next click
+						    if( pickwaiting ) {
+							    m_slider.bind( mousecommand );
+						    }
 							mousecommand = none;
 							return;
 					    }

@@ -6570,6 +6570,21 @@ int editor_mode::array_count(double const Step) const
     return static_cast<int>(std::min<double>(array_tool::limit, std::floor(std::max(0.0f, settings.length) / Step + 1e-6) + 1.0));
 }
 
+namespace
+{
+
+// the copies put this much over the ground found under them, the model itself first on the lists of the ground; the rest stays
+void array_over_ground(std::vector<std::pair<glm::dvec3, glm::vec3>> &Places, std::vector<double> const &Heights, std::vector<char> const &Found, double const Clearance)
+{
+    for (std::size_t idx = 0; idx < Places.size(); ++idx)
+    {
+        if (Found[idx + 1])
+            Places[idx].first.y = Heights[idx + 1] + Clearance;
+    }
+}
+
+} // namespace
+
 std::vector<std::pair<glm::dvec3, glm::vec3>> editor_mode::array_placements(TAnimModel &Base)
 {
     // a model this large counts as ground itself, and would be put on top of its own copies
@@ -6617,12 +6632,7 @@ std::vector<std::pair<glm::dvec3, glm::vec3>> editor_mode::array_placements(TAni
         auto const heights = ground_heights(points, true, &found);
         if (found[0])
         {
-            auto const clearance = points[0].y - heights[0];
-            for (std::size_t idx = 0; idx < places.size(); ++idx)
-            {
-                if (found[idx + 1])
-                    places[idx].first.y = heights[idx + 1] + clearance;
-            }
+            array_over_ground(places, heights, found, points[0].y - heights[0]);
         }
     }
     return places;
@@ -8369,6 +8379,16 @@ void editor_mode::render_gizmo_settings()
         if (m_gizmo_snap < 0.0f)
             m_gizmo_snap = 0.0f;
     }
+    if (m_gizmo_op == gizmo_operation::rotate)
+    {
+        auto step{EditorSettings.turn_step()};
+        ImGui::SetNextItemWidth(120.0f);
+        if (ImGui::InputFloat(STR_C("Turn step (hold Ctrl)"), &step, 0.0f, 0.0f, "%.1f"))
+            EditorSettings.turn_step(step);
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            EditorSettings.save();
+        item_tooltip("While Ctrl is held the gizmo turns the selection in steps of this many degrees; 0 turns it freely");
+    }
 }
 
 void editor_mode::render_gizmo_target() const
@@ -8429,7 +8449,7 @@ namespace
         if (operation == ImGuizmo::TRANSLATE)
             return glm::vec3(Metres);
         if (operation == ImGuizmo::ROTATE)
-            return glm::vec3(5.0f);
+            return glm::vec3(EditorSettings.turn_step());
         return glm::vec3(0.1f);
     }
 } // namespace
@@ -8714,7 +8734,7 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
 
     // moving along the axes of the include would need all three of them
     ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || axes.positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
-    glm::vec3 const snapvalue(translating ? m_gizmo_snap : 5.0f);
+    glm::vec3 const snapvalue(translating ? m_gizmo_snap : EditorSettings.turn_step());
     float const *snap = Global.ctrlState && snapvalue.x > 0.0f ? glm::value_ptr(snapvalue) : nullptr;
 
     // in the signal tool a press on the mast drags the signal along its track: the gizmo, whose up axis runs along the
