@@ -569,7 +569,6 @@ bool drawShortGroups(FormLayout const &layout, Field const &field, Value &value)
 	else
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + layout.indent);
 	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-
 	    false == value.groups.empty() && ImGui::BeginTable("short", static_cast<int>(members.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings, ImVec2{std::max(width, 1.f), 0.f})) {
 		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("00").x);
 		for (auto const &member : members)
@@ -747,7 +746,6 @@ void drawWideTable(FormLayout const &layout, Field const &field, Value const &va
 	auto const told{toldMembers(field)};
 	auto const members{field.Group()};
 	if (auto const width{layout.right + ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x - ImGui::GetCursorPosX()};
-
 	    false == ImGui::BeginTable("wide", static_cast<int>(told.size()) + 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_Resizable, ImVec2{std::max(width, 1.f), 0.f}))
 		return;
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("000").x);

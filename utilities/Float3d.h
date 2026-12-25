@@ -116,6 +116,10 @@ class float4
                       q1.w * q2.z + q1.z * q2.w + q1.x * q2.y - q1.y * q2.x,
                       q1.w * q2.w - q1.x * q2.x - q1.y * q2.y - q1.z * q2.z);
     }
+    friend float4 operator-(const float4 &q)
+    { // sprzężony; odwrotny tylko dla znormalizowanych!
+        return float4(-q.x, -q.y, -q.z, q.w);
+    }
     friend float4 operator-(const float4 &q1, const float4 &q2)
     { // z odejmowaniem nie ma lekko
         return -q1 * q2; // inwersja tylko dla znormalizowanych!
@@ -128,10 +132,6 @@ class float4
     {
         return float4(v.x / k, v.y / k, v.z / k, v.w / k);
     }
-};
-inline float4 operator-(const float4 &q)
-{ // sprzężony; odwrotny tylko dla znormalizowanych!
-    return float4(-q.x, -q.y, -q.z, q.w);
 };
 inline float4 Normalize(const float4 &v)
 { // bezpieczna normalizacja (wektor długości 1.0)
