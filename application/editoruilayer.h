@@ -339,9 +339,24 @@ class editor_ui : public ui_layer
 	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
+	// saves the scenery with the queued Ctrl+S, once the field being typed in gave what was typed
+	void saveQueued();
+	void renderWorkspacebar() const;
+	void renderToolbar() const;
+	void renderStatusbar() const;
 	void render_tool_options();
+	// the heading of the tool options and the options themselves; Active: the field of work whose options they are, none for those of the mode
+	char const *toolOptionsName(nodebank_panel::edit_mode const Mode, workspace const Active) const;
+	void renderActiveTools(nodebank_panel::edit_mode const Mode, workspace const Active);
 	void render_inspector();
+	// what the inspector tells of the selection
+	void renderSelection();
 	void render_scene();
+	// the list of the models: those which match the filter, or all by their layers and groups; From, To: a range of the entries
+	void renderSceneMatches(std::string const &Filter);
+	void renderSceneLayers();
+	void renderSceneGroups(std::size_t const From, std::size_t const To);
+	void renderSceneRows(std::size_t const From, std::size_t const To);
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
