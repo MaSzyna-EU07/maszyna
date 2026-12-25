@@ -171,6 +171,8 @@ private:
     int hrtf_index( std::string const &Name ) const;
     ALint resampler_index() const;
     void configure_source( ALuint const Source ) const;
+    // updates the active emitters, and puts away the ones which are done
+    void update_sources( double const Deltatime );
     // keeps the sound on an output that works, see audio::output_follower
     void follow_output();
     void reopen_output( output_follower::clock::time_point const Now );

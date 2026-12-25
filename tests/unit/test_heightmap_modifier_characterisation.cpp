@@ -56,6 +56,22 @@ void mix(std::uint64_t &Hash, double const Value) {
 	Hash *= 1099511628211ULL;
 }
 
+// adds what the modifier makes of the ground of several heights at the point; returns how many of them it reaches
+int mixPoint(std::uint64_t &hash, heightmap::modifier_shape const &shape, double const x, double const z) {
+	int found{0};
+	for (double const ground : {2.0, 9.7, 10.0, 11.5, 30.0}) {
+		if (auto const result{shape.evaluate(x, z, ground)}; result.has_value()) {
+			++found;
+			mix(hash, result->height);
+			mix(hash, result->outside);
+			mix(hash, result->distance);
+		}
+		float height{static_cast<float>(ground)};
+		mix(hash, shape.apply(x, z, height) ? static_cast<double>(height) : -1.0);
+	}
+	return found;
+}
+
 std::string sampled(int const Kind) {
 	auto const modifier{makeModifier(Kind)};
 	heightmap::modifier_shape const shape{modifier};
@@ -65,16 +81,7 @@ std::string sampled(int const Kind) {
 	for (int xi = 0; xi < 39; ++xi, x += 7.3) {
 		double z = -80.0;
 		for (int zi = 0; zi < 35; ++zi, z += 6.1) {
-			for (double ground : {2.0, 9.7, 10.0, 11.5, 30.0}) {
-				if (auto const result{shape.evaluate(x, z, ground)}; result.has_value()) {
-					++found;
-					mix(hash, result->height);
-					mix(hash, result->outside);
-					mix(hash, result->distance);
-				}
-				float height{static_cast<float>(ground)};
-				mix(hash, shape.apply(x, z, height) ? static_cast<double>(height) : -1.0);
-			}
+			found += mixPoint(hash, shape, x, z);
 		}
 	}
 	return std::format("found={} hash={}", found, hash);
