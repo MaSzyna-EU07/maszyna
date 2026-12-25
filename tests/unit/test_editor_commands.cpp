@@ -21,8 +21,9 @@ TEST_CASE("editor commands: every command has a name, a description, an icon and
 		// a description says more than the name
 		CHECK(std::strlen(item.description) > std::strlen(item.label));
 		CHECK(item.picture != editor_icons::icon::count);
-		// the files of the scenery are opened, their versions saved and committed from the File menu alone
-		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository)
+		// the files of the scenery are opened, their versions saved and committed from the File menu alone, and the editor is left
+		// or the simulator quit from the menu and the buttons of the window
+		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository || item.id == command::quit || item.id == command::leave_editor)
 			CHECK(item.key.key == 0);
 		else
 			CHECK(item.key.key != 0);
@@ -41,9 +42,12 @@ TEST_CASE("editor commands: the keys keep to the rules") {
 	// the main functions alone on F1-F12
 	CHECK(editor_commands::text(editor_commands::of(command::help).key) == "F1");
 	CHECK(editor_commands::text(editor_commands::of(command::minimap).key) == "F12");
-	// F7 is the models, the power lines took Ctrl+Shift+F7, the top view Ctrl+Shift+A and the tracks drawn in it Ctrl+Shift+=
+	// F7 is the models, F8 the power lines, ~ the orthophoto, the top view Ctrl+Shift+A and the tracks drawn in it Ctrl+Shift+=
 	CHECK(editor_commands::text(editor_commands::of(command::area_models).key) == "F7");
-	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "Ctrl+Shift+F7");
+	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "F8");
+	CHECK(editor_commands::text(editor_commands::of(command::orthophoto).key) == "`");
+	CHECK(editor_commands::of(command::quit).key.key == 0);
+	CHECK(editor_commands::of(command::leave_editor).key.key == 0);
 	CHECK(editor_commands::text(editor_commands::of(command::top_view).key) == "Ctrl+Shift+A");
 	CHECK(editor_commands::text(editor_commands::of(command::top_view_tracks).key) == "Ctrl+Shift+=");
 	CHECK(editor_commands::text(editor_commands::of(command::tracks_lay).key) == "Ctrl+Shift+L");
