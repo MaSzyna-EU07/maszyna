@@ -364,7 +364,6 @@ bool TTrain::InitializeCab(int NewCabNo, std::string const &asFileName)
 				// matched the token, grab the next one
 				continue;
 			}
-			// TODO: add "pydestination:"
 			else if (token == "pyscreen:")
 			{
 				screen_entry screen;
@@ -820,7 +819,6 @@ void TTrain::clear_cab_controls()
 	btLampkaGear1.Clear();
 	btLampkaGear2.Clear();
 	btLampkaHydroLockup.Clear();
-	btLampkaRadiotelefon.Clear();
 	btLampkaHamienie.Clear();
 	btLampkaBrakingOff.Clear();
 	btLampkaED.Clear();
