@@ -575,6 +575,7 @@ class editor_track
 	static bool complete_chain(chain &Chain, std::string &Error);
 	static void disconnect(TTrack &Track);
 	static void join(TTrack &Track);
+	static void joinSwitch(TTrack &Switch);
 	static void connect(TTrack &Track, bool const Prevside, TTrack *Other, int const Endpointid);
 	static void update_transition(TTrack &Track);
 	static void bind_switch_path(TTrack &Switch, int const Path);

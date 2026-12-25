@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <string>
 
 namespace physics
 {
@@ -182,5 +183,12 @@ class SeriesMotor
 	// the angular speed over which the losses turn the other way with the motor [rad/s]
 	static constexpr double reversalSpeed{0.5};
 };
+
+namespace fiz
+{
+// the keys of a series motor of a line of the .fiz: those of TractionMotor: (groupedmotors/groupedmaincircuit.cpp), and of
+// DEMotor:, the motor of the generator's balance of DEGenUI: (dieselgenerator.h)
+void ReadSeriesMotor(SeriesMotor::Config &Config, std::string const &Line);
+} // namespace fiz
 
 } // namespace physics
