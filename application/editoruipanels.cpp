@@ -150,6 +150,123 @@ bool drag3_below(char const *Label, float *Values, float const Speed, float cons
 }
 } // namespace
 
+namespace
+{
+
+// the states of the lights of the model, in brackets
+std::string lightStates(TAnimModel const &Model)
+{
+	if (Model.iNumLights <= 0)
+		return STR_C("(none)");
+	std::string lights{'['};
+	for (int lightidx = 0; lightidx < Model.iNumLights; ++lightidx)
+	{
+		if (lightidx > 0)
+			lights += ", ";
+		lights += std::to_string(Model.lsLights[lightidx]);
+	}
+	lights += ']';
+	return lights;
+}
+
+// name of the material of a track, without the folder of the textures
+std::string trackTexture(material_handle const Material)
+{
+	auto texturefile{(Material != null_handle ? GfxRenderer->Material(Material)->GetName() : std::string{STR_C("(none)")})};
+	if (texturefile.find(paths::textures) == 0)
+	{
+		texturefile.erase(0, std::string{paths::textures}.size());
+	}
+	return texturefile;
+}
+
+// the events of the track, a line for each kind of them it has
+std::string trackEvents(TTrack const &Track)
+{
+	std::string textline;
+	std::vector<std::pair<std::string, TTrack::event_sequence const *>> const eventsequences{{"ev0", &Track.m_events0}, {"ev0all", &Track.m_events0all},
+	                                                                                         {"ev1", &Track.m_events1}, {"ev1all", &Track.m_events1all},
+	                                                                                         {"ev2", &Track.m_events2}, {"ev2all", &Track.m_events2all}};
+
+	for (auto const &[eventkey, events] : eventsequences)
+	{
+
+		if (events->empty())
+		{
+			continue;
+		}
+
+		textline += (textline.empty() ? "" : "\n") + eventkey + ": [";
+		for (auto const &[eventname, event] : *events)
+		{
+			if (textline.back() != '[')
+			{
+				textline += ", ";
+			}
+			textline += event != nullptr ? data_name_to_utf8(event->m_name) : eventname + STR_C(" (missing)");
+		}
+		textline += "] ";
+	}
+	return textline;
+}
+
+} // namespace
+
+void itemproperties_panel::describeModel(TAnimModel const &Model)
+{
+	auto const textline{format(STR_C("Rotation (x, y, z): %.2f°, %.2f°, %.2f°"), clamp_circular(Model.vAngle.x, 360.f), clamp_circular(Model.vAngle.y, 360.f), clamp_circular(Model.vAngle.z, 360.f)) + "\n" +
+	           format(STR_C("Lights: %s"), lightStates(Model).c_str())};
+	text_lines.emplace_back(textline, Global.UITextColor);
+
+	// 3d shape
+	auto modelfile{(Model.pModel != nullptr ? Model.pModel->NameGet() : std::string{STR_C("(none)")})};
+	if (modelfile.find(paths::models) == 0)
+	{
+		// don't include 'models/' in the path
+		modelfile.erase(0, std::string{paths::models}.size());
+	}
+	// texture
+	auto texturefile{(Model.Material()->replacable_skins[1] != null_handle ? GfxRenderer->Material(Model.Material()->replacable_skins[1])->GetName() : std::string{STR_C("(none)")})};
+	if (texturefile.find(paths::textures) == 0)
+	{
+		// don't include 'textures/' in the path
+		texturefile.erase(0, std::string{paths::textures}.size());
+	}
+	text_lines.emplace_back(format(STR_C("Model: %s"), modelfile.c_str()), Global.UITextColor);
+	text_lines.emplace_back(format(STR_C("Texture: %s"), texturefile.c_str()), Global.UITextColor);
+}
+
+void itemproperties_panel::describeTrack(TTrack const &Track)
+{
+	std::string isolatedlist;
+	for (const TIsolated *iso : Track.Isolated)
+	{
+		if (!isolatedlist.empty())
+			isolatedlist += ", ";
+		isolatedlist += iso->asName;
+	}
+
+	// basic attributes
+	auto textline{format(STR_C("Track circuits: %s"), (!isolatedlist.empty() ? isolatedlist : std::string{STR_C("(none)")}).c_str()) + "\n" +
+	           format(STR_C("Speed limit: %.0f km/h"), Track.SwitchExtension ? Track.SwitchExtension->fVelocity : Track.fVelocity) + "\n" +
+	           format(STR_C("Track gauge: %.0f mm"), Track.fTrackWidth * 1000.0) + "\n" + format(STR_C("Friction: %.2f"), static_cast<double>(Track.fFriction)) + "\n" +
+	           format(STR_C("Quality: %d"), Track.iQualityFlag)};
+	text_lines.emplace_back(textline, Global.UITextColor);
+	// textures
+	textline = format(STR_C("Textures: %s, %s"), trackTexture(Track.m_material1).c_str(), trackTexture(Track.m_material2).c_str());
+	text_lines.emplace_back(textline, Global.UITextColor);
+	// paths
+	textline = STR_C("Geometry:");
+	for (auto const &path : Track.m_paths)
+	{
+		textline += "\n [" + to_string(path.points[segment_data::point::start].x, 3) + ", " + to_string(path.points[segment_data::point::start].y, 3) + ", " +
+		            to_string(path.points[segment_data::point::start].z, 3) + "]->" + " [" + to_string(path.points[segment_data::point::end].x, 3) + ", " +
+		            to_string(path.points[segment_data::point::end].y, 3) + ", " + to_string(path.points[segment_data::point::end].z, 3) + "] ";
+	}
+	text_lines.emplace_back(textline, Global.UITextColor);
+	text_lines.emplace_back(trackEvents(Track), Global.UITextColor);
+}
+
 void itemproperties_panel::update(scene::basic_node *Node)
 {
 	m_node = Node;
@@ -189,118 +306,9 @@ void itemproperties_panel::update(scene::basic_node *Node)
 	// subclass-specific data
 	// TBD, TODO: specialized data dump method in each node subclass, or data imports in the panel for provided subclass pointer?
 	if (typeid(*node) == typeid(TAnimModel))
-	{
-
-		auto const *subnode = static_cast<TAnimModel const *>(node);
-
-		std::string lights;
-		if (subnode->iNumLights > 0)
-		{
-			lights += '[';
-			for (int lightidx = 0; lightidx < subnode->iNumLights; ++lightidx)
-			{
-				lights += std::to_string(subnode->lsLights[lightidx]);
-				if (lightidx < subnode->iNumLights - 1)
-				{
-					lights += ", ";
-				}
-			}
-			lights += ']';
-		}
-		else
-		{
-			lights = STR_C("(none)");
-		}
-		textline = format(STR_C("Rotation (x, y, z): %.2f°, %.2f°, %.2f°"), clamp_circular(subnode->vAngle.x, 360.f), clamp_circular(subnode->vAngle.y, 360.f), clamp_circular(subnode->vAngle.z, 360.f)) + "\n" +
-		           format(STR_C("Lights: %s"), lights.c_str());
-		text_lines.emplace_back(textline, Global.UITextColor);
-
-		// 3d shape
-		auto modelfile{(subnode->pModel != nullptr ? subnode->pModel->NameGet() : std::string{STR_C("(none)")})};
-		if (modelfile.find(paths::models) == 0)
-		{
-			// don't include 'models/' in the path
-			modelfile.erase(0, std::string{paths::models}.size());
-		}
-		// texture
-		auto texturefile{(subnode->Material()->replacable_skins[1] != null_handle ? GfxRenderer->Material(subnode->Material()->replacable_skins[1])->GetName() : std::string{STR_C("(none)")})};
-		if (texturefile.find(paths::textures) == 0)
-		{
-			// don't include 'textures/' in the path
-			texturefile.erase(0, std::string{paths::textures}.size());
-		}
-		text_lines.emplace_back(format(STR_C("Model: %s"), modelfile.c_str()), Global.UITextColor);
-		text_lines.emplace_back(format(STR_C("Texture: %s"), texturefile.c_str()), Global.UITextColor);
-	}
+		describeModel(*static_cast<TAnimModel const *>(node));
 	else if (typeid(*node) == typeid(TTrack))
-	{
-
-		auto const *subnode = static_cast<TTrack const *>(node);
-
-		std::string isolatedlist;
-		for (const TIsolated *iso : subnode->Isolated)
-		{
-			if (!isolatedlist.empty())
-				isolatedlist += ", ";
-			isolatedlist += iso->asName;
-		}
-
-		// basic attributes
-		textline = format(STR_C("Track circuits: %s"), (!isolatedlist.empty() ? isolatedlist : std::string{STR_C("(none)")}).c_str()) + "\n" +
-		           format(STR_C("Speed limit: %.0f km/h"), subnode->SwitchExtension ? subnode->SwitchExtension->fVelocity : subnode->fVelocity) + "\n" +
-		           format(STR_C("Track gauge: %.0f mm"), subnode->fTrackWidth * 1000.0) + "\n" + format(STR_C("Friction: %.2f"), static_cast<double>(subnode->fFriction)) + "\n" +
-		           format(STR_C("Quality: %d"), subnode->iQualityFlag);
-		text_lines.emplace_back(textline, Global.UITextColor);
-		// textures
-		auto texturefile{(subnode->m_material1 != null_handle ? GfxRenderer->Material(subnode->m_material1)->GetName() : std::string{STR_C("(none)")})};
-		if (texturefile.find(paths::textures) == 0)
-		{
-			texturefile.erase(0, std::string{paths::textures}.size());
-		}
-		auto texturefile2{(subnode->m_material2 != null_handle ? GfxRenderer->Material(subnode->m_material2)->GetName() : std::string{STR_C("(none)")})};
-		if (texturefile2.find(paths::textures) == 0)
-		{
-			texturefile2.erase(0, std::string{paths::textures}.size());
-		}
-		textline = format(STR_C("Textures: %s, %s"), texturefile.c_str(), texturefile2.c_str());
-		text_lines.emplace_back(textline, Global.UITextColor);
-		// paths
-		textline = STR_C("Geometry:");
-		for (auto const &path : subnode->m_paths)
-		{
-			textline += "\n [" + to_string(path.points[segment_data::point::start].x, 3) + ", " + to_string(path.points[segment_data::point::start].y, 3) + ", " +
-			            to_string(path.points[segment_data::point::start].z, 3) + "]->" + " [" + to_string(path.points[segment_data::point::end].x, 3) + ", " +
-			            to_string(path.points[segment_data::point::end].y, 3) + ", " + to_string(path.points[segment_data::point::end].z, 3) + "] ";
-		}
-		text_lines.emplace_back(textline, Global.UITextColor);
-		// events
-		textline.clear();
-
-		std::vector<std::pair<std::string, TTrack::event_sequence const *>> const eventsequences{{"ev0", &subnode->m_events0}, {"ev0all", &subnode->m_events0all},
-		                                                                                         {"ev1", &subnode->m_events1}, {"ev1all", &subnode->m_events1all},
-		                                                                                         {"ev2", &subnode->m_events2}, {"ev2all", &subnode->m_events2all}};
-
-		for (auto const &[eventkey, events] : eventsequences)
-		{
-
-			if (events->empty())
-			{
-				continue;
-			}
-
-			textline += (textline.empty() ? "" : "\n") + eventkey + ": [";
-			for (auto const &[eventname, event] : *events)
-			{
-				if (textline.back() != '[')
-				{
-					textline += ", ";
-				}
-				textline += event != nullptr ? data_name_to_utf8(event->m_name) : eventname + STR_C(" (missing)");
-			}
-			textline += "] ";
-		}
-		text_lines.emplace_back(textline, Global.UITextColor);
-	}
+		describeTrack(*static_cast<TTrack const *>(node));
 	else if (typeid(*node) == typeid(TMemCell))
 	{
 
@@ -454,6 +462,38 @@ void itemproperties_panel::render_body()
 	ImGui::PopID();
 }
 
+void itemproperties_panel::rename(TAnimModel &Picked)
+{
+	// names are lower case, like everything else the scenery parser hands over
+	std::string name{m_namebuffer.data()};
+	for (auto &character : name)
+	{
+		if (character >= 'A' && character <= 'Z')
+		{
+			character = static_cast<char>(character - 'A' + 'a');
+		}
+	}
+	if (name == "none")
+	{
+		name.clear();
+	}
+	if (name == Picked.name())
+	{
+		m_nameissue.clear();
+		return;
+	}
+	m_nameissue = node_name_issue(name);
+	auto const before{Picked.name()};
+	if (m_nameissue.empty() && false == simulation::State.rename_model(&Picked, name))
+	{
+		m_nameissue = STR_C("another model instance goes by this name");
+	}
+	else if (m_nameissue.empty() && onChange)
+	{
+		onChange(Picked, before);
+	}
+}
+
 // Name of a picked TAnimModel. The editor places decorations without names, as each name takes its share of the time
 // the scenery needs to load; this is where an instance gets one, for the events to refer to it.
 void itemproperties_panel::render_name_editor()
@@ -491,36 +531,7 @@ void itemproperties_panel::render_name_editor()
 	}
 	if (entered || ImGui::IsItemDeactivatedAfterEdit())
 	{
-		// names are lower case, like everything else the scenery parser hands over
-		std::string name{m_namebuffer.data()};
-		for (auto &character : name)
-		{
-			if (character >= 'A' && character <= 'Z')
-			{
-				character = static_cast<char>(character - 'A' + 'a');
-			}
-		}
-		if (name == "none")
-		{
-			name.clear();
-		}
-		if (name != picked->name())
-		{
-			m_nameissue = node_name_issue(name);
-			auto const before{picked->name()};
-			if (m_nameissue.empty() && false == simulation::State.rename_model(picked, name))
-			{
-				m_nameissue = STR_C("another model instance goes by this name");
-			}
-			else if (m_nameissue.empty() && onChange)
-			{
-				onChange(*picked, before);
-			}
-		}
-		else
-		{
-			m_nameissue.clear();
-		}
+		rename(*picked);
 		if (nameField == field)
 		{
 			nameField = 0;
@@ -1029,6 +1040,23 @@ void nodebank_panel::drag_entry(std::pair<std::string, std::shared_ptr<std::stri
 	ImGui::EndDragDropSource();
 }
 
+void nodebank_panel::render_card(std::pair<std::string, std::shared_ptr<std::string>> const &Entry, ImVec2 const &Cell, float const Side)
+{
+	ImGui::PushID(Entry.second.get());
+	auto const lookup{m_previewpaths.find(Entry.second.get())};
+	char const *placeholder{nullptr};
+	if (auto const texture{preview_texture(lookup != m_previewpaths.end() ? lookup->second : std::string{}, placeholder)}; card(Cell, Side, texture, placeholder, Entry.first.c_str(), Entry.second == m_selectedtemplate))
+	{
+		m_selectedtemplate = Entry.second;
+	}
+	drag_entry(Entry);
+	if (ImGui::IsItemHovered())
+	{
+		preview_popup(Entry);
+	}
+	ImGui::PopID();
+}
+
 void nodebank_panel::render_cards(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries)
 {
 	auto const &style{ImGui::GetStyle()};
@@ -1054,19 +1082,7 @@ void nodebank_panel::render_cards(std::vector<std::pair<std::string, std::shared
 				{
 					ImGui::SameLine();
 				}
-				ImGui::PushID(entry.second.get());
-				auto const lookup{m_previewpaths.find(entry.second.get())};
-				char const *placeholder{nullptr};
-				if (auto const texture{preview_texture(lookup != m_previewpaths.end() ? lookup->second : std::string{}, placeholder)}; card(cell, side, texture, placeholder, entry.first.c_str(), entry.second == m_selectedtemplate))
-				{
-					m_selectedtemplate = entry.second;
-				}
-				drag_entry(entry);
-				if (ImGui::IsItemHovered())
-				{
-					preview_popup(entry);
-				}
-				ImGui::PopID();
+				render_card(entry, cell, side);
 			}
 		}
 	}
@@ -1155,19 +1171,10 @@ void nodebank_panel::render_set_cards(int const Setid)
 	}
 }
 
-void nodebank_panel::render()
+int nodebank_panel::place_window(bool const Island) const
 {
-	auto const island{editor_ui::islands()};
-	// with the islands the node bank is a tray at the bottom, for the modes which insert models or brought there from the rail
-	editor_ui::sets_shown(island && m_setsopen && editor_ui::tray_shown() && false == suppressed);
-	if (island ? false == editor_ui::tray_shown() || suppressed : false == is_open || suppressed)
-	{
-		return;
-	}
-
-	auto flags = ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse | (size.x > 0 ? ImGuiWindowFlags_NoResize : 0);
-
-	if (island)
+	auto flags{ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse | (size.x > 0 ? ImGuiWindowFlags_NoResize : 0)};
+	if (Island)
 	{
 		editor_ui::place_island(editor_ui::island::bank);
 		flags = editor_ui::island_flags() | ImGuiWindowFlags_NoFocusOnAppearing;
@@ -1180,10 +1187,164 @@ void nodebank_panel::render()
 	{
 		ImGui::SetNextWindowSize(ImVec2S(440, 400), ImGuiCond_FirstUseEver);
 	}
-	if (false == island && size_min.x > 0)
+	if (false == Island && size_min.x > 0)
 	{
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2S(size_max.x, size_max.y));
 	}
+	return flags;
+}
+
+void nodebank_panel::render_settings(bool const Previews)
+{
+	if (ImGui::Button(STR_C("Reload node bank")))
+	{
+		nodebank_reload();
+	}
+	item_tooltip("Reads nodebank.txt again, for the templates added or changed outside of the editor");
+	if (Previews)
+	{
+		ImGui::SameLine();
+		auto card{EditorSettings.nodebank_card()};
+		ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 120.0f * Global.ui_scale));
+		if (ImGui::SliderInt("##cardsize", &card, 48, 256, STR_C("%d px")))
+		{
+			EditorSettings.nodebank_card(card);
+		}
+		if (ImGui::IsItemDeactivatedAfterEdit())
+		{
+			EditorSettings.save();
+		}
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetTooltip("%s", STR_C("Size of the cards with the previews"));
+		}
+	}
+}
+
+void nodebank_panel::update_previews()
+{
+	if (m_previews == nullptr)
+	{
+		m_previews = std::make_unique<editor_previews::image_cache>();
+	}
+	m_previews->update();
+	if (false == m_previewfolder)
+	{
+		ImGui::TextDisabled("%s", STR_C("No previews yet: they're made by eu07 -generate-nodebank-previews"));
+	}
+}
+
+std::vector<nodebank_panel::bank_group> nodebank_panel::listed_groups(std::string const &Ungrouped, std::string const &Filter) const
+{
+	std::vector<bank_group> groups;
+	for (auto const &entry : m_nodebank)
+	{
+		if (entry.second->empty())
+		{
+			groups.push_back({&entry.first, {}});
+			continue;
+		}
+		if (groups.empty())
+		{
+			// templates listed before the first header, as group_names() has them
+			groups.push_back({&Ungrouped, {}});
+		}
+		auto &group{groups.back()};
+		group.entries.push_back(&entry);
+		if (false == Filter.empty() && contains(entry.first, Filter))
+		{
+			++group.matches;
+		}
+	}
+	return groups;
+}
+
+void nodebank_panel::render_groups(std::vector<bank_group> const &Groups, std::string const &Filter)
+{
+	auto const searching{false == Filter.empty()};
+	for (int index = 0; index < static_cast<int>(Groups.size()); ++index)
+	{
+		auto const &group{Groups[index]};
+		auto const count{searching ? group.matches : static_cast<int>(group.entries.size())};
+		auto const label{std::format("{} ({})##group{}", *group.name, count, index)};
+		if (searching && count == 0)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		}
+		// a group chosen while searching is shown whole, the search is done
+		if (list_item(label.c_str(), false == searching && index == m_category))
+		{
+			m_category = index;
+			m_nodesearch[0] = '\0';
+		}
+		item_tooltip("Shows the templates of this group on the right; the number is how many it has, or how many match the search");
+		if (searching && count == 0)
+		{
+			ImGui::PopStyleColor();
+		}
+	}
+	if (Global.editor_session)
+	{
+		ImGui::Separator();
+		if (list_item(STR_C("Scenery templates (.inc)"), m_category == scenery_templates))
+		{
+			m_category = scenery_templates;
+		}
+		item_tooltip("The templates of the scenery described in the Include database window, placed as include with their parameters");
+	}
+}
+
+void nodebank_panel::render_group_entries(std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> const &Entries, bool const Previews)
+{
+	if (Previews)
+		render_cards(Entries);
+	else
+		render_list(Entries);
+}
+
+void nodebank_panel::render_found(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews)
+{
+	std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> found;
+	for (auto const &group : Groups)
+	{
+		if (group.matches == 0)
+		{
+			continue;
+		}
+		found.clear();
+		for (auto const *entry : group.entries)
+		{
+			if (contains(entry->first, Filter))
+			{
+				found.push_back(entry);
+			}
+		}
+		ImGui::SeparatorText(group.name->c_str());
+		render_group_entries(found, Previews);
+	}
+}
+
+void nodebank_panel::render_entries(std::vector<bank_group> const &Groups, std::string const &Filter, bool const Previews)
+{
+	if (m_category == scenery_templates)
+		render_templates_list(Filter);
+	else if (false == Filter.empty())
+		render_found(Groups, Filter, Previews);
+	else if (false == Groups.empty())
+		render_group_entries(Groups[m_category].entries, Previews);
+}
+
+void nodebank_panel::render()
+{
+	auto const island{editor_ui::islands()};
+	// with the islands the node bank is a tray at the bottom, for the modes which insert models or brought there from the rail
+	editor_ui::sets_shown(island && m_setsopen && editor_ui::tray_shown() && false == suppressed);
+	if (island ? false == editor_ui::tray_shown() || suppressed : false == is_open || suppressed)
+	{
+		return;
+	}
+
+	auto const flags{place_window(island)};
 	if (m_standin)
 	{
 		// the same window, so it keeps its place in the dock
@@ -1224,29 +1385,7 @@ void nodebank_panel::render()
 		item_tooltip("Reloading the node bank and the size of the cards");
 		if (moresettings)
 		{
-			if (ImGui::Button(STR_C("Reload node bank")))
-			{
-				nodebank_reload();
-			}
-			item_tooltip("Reads nodebank.txt again, for the templates added or changed outside of the editor");
-			if (previews)
-			{
-				ImGui::SameLine();
-				auto card{EditorSettings.nodebank_card()};
-				ImGui::SetNextItemWidth(std::min(ImGui::GetContentRegionAvail().x, 120.0f * Global.ui_scale));
-				if (ImGui::SliderInt("##cardsize", &card, 48, 256, STR_C("%d px")))
-				{
-					EditorSettings.nodebank_card(card);
-				}
-				if (ImGui::IsItemDeactivatedAfterEdit())
-				{
-					EditorSettings.save();
-				}
-				if (ImGui::IsItemHovered())
-				{
-					ImGui::SetTooltip("%s", STR_C("Size of the cards with the previews"));
-				}
-			}
+			render_settings(previews);
 			ImGui::TreePop();
 		}
 
@@ -1259,47 +1398,12 @@ void nodebank_panel::render()
 		// the list takes the rest of the window, but keeps a usable height when the sections above are expanded (the window scrolls then)
 		auto const listheight{std::max(ImGui::GetContentRegionAvail().y, ImGui::GetTextLineHeightWithSpacing() * 10.0f)};
 		if (previews)
-		{
-			if (m_previews == nullptr)
-			{
-				m_previews = std::make_unique<editor_previews::image_cache>();
-			}
-			m_previews->update();
-			if (false == m_previewfolder)
-			{
-				ImGui::TextDisabled("%s", STR_C("No previews yet: they're made by eu07 -generate-nodebank-previews"));
-			}
-		}
+			update_previews();
 		// two panes: the groups of the node bank on the left, like folders, and the entries of the chosen one on the right.
 		// a search goes through all of them
-		struct category
-		{
-			std::string const *name;
-			std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> entries;
-			int matches{0};
-		};
 		std::string const ungrouped{STR_C("(ungrouped)")};
 		auto const searchfilter{std::string(m_nodesearch.data())};
-		std::vector<category> categories;
-		for (auto const &entry : m_nodebank)
-		{
-			if (entry.second->empty())
-			{
-				categories.push_back({&entry.first, {}});
-				continue;
-			}
-			if (categories.empty())
-			{
-				// templates listed before the first header, as group_names() has them
-				categories.push_back({&ungrouped, {}});
-			}
-			auto &group{categories.back()};
-			group.entries.push_back(&entry);
-			if (false == searchfilter.empty() && contains(entry.first, searchfilter))
-			{
-				++group.matches;
-			}
-		}
+		auto const categories{listed_groups(ungrouped, searchfilter)};
 		auto const templates{Global.editor_session};
 		if (m_category >= static_cast<int>(categories.size()) || (m_category == scenery_templates && false == templates) || m_category < scenery_templates)
 		{
@@ -1314,88 +1418,11 @@ void nodebank_panel::render()
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
 			if (ImGui::BeginChild("##groups", ImVec2(0, paneheight)))
-			{
-				auto const searching{false == searchfilter.empty()};
-				for (int index = 0; index < static_cast<int>(categories.size()); ++index)
-				{
-					auto const &group{categories[index]};
-					auto const count{searching ? group.matches : static_cast<int>(group.entries.size())};
-					auto const label{std::format("{} ({})##group{}", *group.name, count, index)};
-					if (searching && count == 0)
-					{
-						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-					}
-					// a group chosen while searching is shown whole, the search is done
-					if (list_item(label.c_str(), false == searching && index == m_category))
-					{
-						m_category = index;
-						m_nodesearch[0] = '\0';
-					}
-					item_tooltip("Shows the templates of this group on the right; the number is how many it has, or how many match the search");
-					if (searching && count == 0)
-					{
-						ImGui::PopStyleColor();
-					}
-				}
-				if (templates)
-				{
-					ImGui::Separator();
-					if (list_item(STR_C("Scenery templates (.inc)"), m_category == scenery_templates))
-					{
-						m_category = scenery_templates;
-					}
-					item_tooltip("The templates of the scenery described in the Include database window, placed as include with their parameters");
-				}
-			}
+				render_groups(categories, searchfilter);
 			ImGui::EndChild();
 			ImGui::TableSetColumnIndex(1);
 			if (ImGui::BeginChild("##entries", ImVec2(0, paneheight)))
-			{
-				if (m_category == scenery_templates)
-				{
-					render_templates_list(searchfilter);
-				}
-				else if (false == searchfilter.empty())
-				{
-					// what was found, under the names of the groups
-					std::vector<std::pair<std::string, std::shared_ptr<std::string>> const *> found;
-					for (auto const &group : categories)
-					{
-						if (group.matches == 0)
-						{
-							continue;
-						}
-						found.clear();
-						for (auto const *entry : group.entries)
-						{
-							if (contains(entry->first, searchfilter))
-							{
-								found.push_back(entry);
-							}
-						}
-						ImGui::SeparatorText(group.name->c_str());
-						if (previews)
-						{
-							render_cards(found);
-						}
-						else
-						{
-							render_list(found);
-						}
-					}
-				}
-				else if (false == categories.empty())
-				{
-					if (previews)
-					{
-						render_cards(categories[m_category].entries);
-					}
-					else
-					{
-						render_list(categories[m_category].entries);
-					}
-				}
-			}
+				render_entries(categories, searchfilter, previews);
 			ImGui::EndChild();
 			ImGui::EndTable();
 		}
@@ -2343,6 +2370,162 @@ void layers_panel::render()
 	ImGui::End();
 }
 
+namespace
+{
+
+// the layer a catenary file belongs to
+scene::layer_handle catenaryFileLayer(std::string const &File)
+{
+	auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(File))};
+	return owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner);
+}
+
+// the layer as listed: its name under the ones which include it, how much it has and what's special about it
+std::string layerLabel(scene::layer_handle const Handle, bool const Removed, bool const Writable)
+{
+	auto const &layer{scene::Layers.layer(Handle)};
+	// the catenary entries kept in the file of the layer itself (an inline catenary file) count among its nodes (the user 2026-12-19)
+	auto items{layer.item_count()};
+	for (auto const &file : catenary_scene_files())
+	{
+		if (catenary_scene_file_inline(file) && catenaryFileLayer(file) == Handle)
+		{
+			items += catenary_scene_file_entries(file);
+		}
+	}
+	auto label{std::string(2 * scene::Layers.depth(Handle), ' ') + layer_name(Handle) + " (" + (layer.binary ? std::string{STR_C("binary terrain")} : std::to_string(items)) + ")"};
+	if (layer.created)
+	{
+		label += std::string{"  "} + STR_C("[new]");
+	}
+	if (Removed)
+	{
+		label += std::string{"  "} + STR_C("[removed]");
+	}
+	else if (false == Writable)
+	{
+		label += std::string{"  "} + STR_C("[read-only]");
+	}
+	else if (layer.late)
+	{
+		label += std::string{"  "} + STR_C("[after FirstInit]");
+	}
+	// the catenary straight in the file of the layer, the new poles of the catenary editor go there
+	if (auto const &target{catenary_scene_target()}; false == target.empty() && catenary_scene_file_inline(target) && same_scenery_file(layer.name, target))
+	{
+		label += std::string{"  "} + STR_C("[new catenary goes here]");
+	}
+	return label;
+}
+
+std::string layerTooltip(scene::layer_handle const Handle, bool const Removed, bool const Writable, std::string const &Readonly)
+{
+	auto const &layer{scene::Layers.layer(Handle)};
+	std::string content;
+	if (layer.created)
+	{
+		content = STR("New layer, its file is created on save");
+	}
+	else if (Removed)
+	{
+		content = STR("Dropped from the scenery on save");
+	}
+	else
+	{
+		content = STR("Scenery file");
+	}
+	if (scene::Layers.valid(layer.parent))
+	{
+		content += "\n" + format(STR_C("included by: %s"), layer_name(scene::Layers.resolve(layer.parent)).c_str());
+	}
+	if (false == Writable)
+	{
+		content += "\n" + format(STR_C("read-only: %s"), Readonly.c_str());
+	}
+	if (layer.late)
+	{
+		content += std::string{"\n"} + STR_C("loaded after the scenario initialization (FirstInit): takes no new nodes, only vehicles belong there");
+	}
+	if (auto const items{layer_content(layer)}; false == items.empty())
+	{
+		content += "\n" + items;
+	}
+	return content;
+}
+
+} // namespace
+
+void layers_panel::render_layer_flags(scene::layer_handle const Handle, bool const Active, bool const Removed)
+{
+	auto const &layer{scene::Layers.layer(Handle)};
+	// active layer receives new nodes, so it can't be hidden nor locked. removed layer is out of the picture altogether
+	auto const fixed{Active || Removed};
+	if (auto visible{layer.visible}; ImGui::Checkbox("##visible", &visible) && false == fixed)
+	{
+		scene::Layers.visible(Handle, visible);
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", Active ? STR_C("Active layer is always visible") : STR_C("Show or hide models, tracks and traction of the layer"));
+	}
+	ImGui::SameLine();
+	if (auto locked{layer.locked}; ImGui::Checkbox("##locked", &locked) && false == fixed)
+	{
+		scene::Layers.locked(Handle, locked);
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", Active ? STR_C("Active layer can't be locked") : STR_C("Nodes of locked layer can't be selected in the viewport"));
+	}
+	ImGui::SameLine();
+	if (ImGui::RadioButton("##active", Active) && false == Active)
+	{
+		if (std::string reason; false == scene::Layers.accepts(Handle, &reason))
+		{
+			report(format(STR_C("Layer \"%s\" can't take new nodes"), layer_name(Handle).c_str()) + (reason.empty() ? "" : ": " + reason), true);
+		}
+		else
+		{
+			scene::Layers.active(Handle);
+		}
+	}
+	if (ImGui::IsItemHovered())
+	{
+		ImGui::SetTooltip("%s", STR_C("Active layer: nodes created in the editor are placed in it"));
+	}
+	ImGui::SameLine();
+}
+
+void layers_panel::render_catenary_files(scene::layer_handle const Handle)
+{
+	for (auto const &file : catenary_scene_files())
+	{
+		if (catenary_scene_file_inline(file) || catenaryFileLayer(file) != Handle)
+		{
+			continue;
+		}
+		auto const istarget{file == catenary_scene_target()};
+		auto filelabel{std::string(2 * scene::Layers.depth(Handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file) + " (" + std::to_string(catenary_scene_file_entries(file)) + ")"};
+		if (catenary_scene_file_changed(file))
+		{
+			filelabel += " *";
+		}
+		if (istarget)
+		{
+			filelabel += std::string{"  "} + STR_C("[new catenary goes here]");
+		}
+		if (ImGui::Selectable((filelabel + "##catenary_" + file).c_str(), istarget))
+		{
+			catenary_scene_target_request(file);
+			report(format(STR_C("New catenary goes into \"%s\""), file.c_str()));
+		}
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetTooltip("%s", STR_C("Catenary file included by this layer (* - changes to save). Click: the catenary editor puts new poles into it"));
+		}
+	}
+}
+
 void layers_panel::render_list()
 {
 	// the list takes the window except for the room left for the status
@@ -2363,110 +2546,14 @@ void layers_panel::render_list()
 		{
 			ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
 		}
-		// active layer receives new nodes, so it can't be hidden nor locked. removed layer is out of the picture altogether
-		auto const fixed{isactive || isremoved};
-		if (auto visible{layer.visible}; ImGui::Checkbox("##visible", &visible) && false == fixed)
-		{
-			scene::Layers.visible(handle, visible);
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", isactive ? STR_C("Active layer is always visible") : STR_C("Show or hide models, tracks and traction of the layer"));
-		}
-		ImGui::SameLine();
-		if (auto locked{layer.locked}; ImGui::Checkbox("##locked", &locked) && false == fixed)
-		{
-			scene::Layers.locked(handle, locked);
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", isactive ? STR_C("Active layer can't be locked") : STR_C("Nodes of locked layer can't be selected in the viewport"));
-		}
-		ImGui::SameLine();
-		if (ImGui::RadioButton("##active", isactive) && false == isactive)
-		{
-			if (std::string reason; false == scene::Layers.accepts(handle, &reason))
-			{
-				report(format(STR_C("Layer \"%s\" can't take new nodes"), layer_name(handle).c_str()) + (reason.empty() ? "" : ": " + reason), true);
-			}
-			else
-			{
-				scene::Layers.active(handle);
-			}
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("Active layer: nodes created in the editor are placed in it"));
-		}
-		ImGui::SameLine();
-		// the catenary entries kept in the file of the layer itself (an inline catenary file) count among its nodes (the user 2026-12-19)
-		auto items{layer.item_count()};
-		for (auto const &file : catenary_scene_files())
-		{
-			if (auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
-			    catenary_scene_file_inline(file) && (owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) == handle)
-			{
-				items += catenary_scene_file_entries(file);
-			}
-		}
-		auto label{std::string(2 * scene::Layers.depth(handle), ' ') + layer_name(handle) + " (" + (layer.binary ? std::string{STR_C("binary terrain")} : std::to_string(items)) + ")"};
-		if (layer.created)
-		{
-			label += std::string{"  "} + STR_C("[new]");
-		}
-		if (isremoved)
-		{
-			label += std::string{"  "} + STR_C("[removed]");
-		}
-		else if (false == iswritable)
-		{
-			label += std::string{"  "} + STR_C("[read-only]");
-		}
-		else if (layer.late)
-		{
-			label += std::string{"  "} + STR_C("[after FirstInit]");
-		}
-		// the catenary straight in the file of the layer, the new poles of the catenary editor go there
-		if (auto const &target{catenary_scene_target()}; false == target.empty() && catenary_scene_file_inline(target) && same_scenery_file(layer.name, target))
-		{
-			label += std::string{"  "} + STR_C("[new catenary goes here]");
-		}
-		if (ImGui::Selectable(label.c_str(), handle == m_selected))
+		render_layer_flags(handle, isactive, isremoved);
+		if (auto const label{layerLabel(handle, isremoved, iswritable)}; ImGui::Selectable(label.c_str(), handle == m_selected))
 		{
 			m_selected = handle;
 		}
 		if (ImGui::IsItemHovered())
 		{
-			std::string content;
-			if (layer.created)
-			{
-				content = STR("New layer, its file is created on save");
-			}
-			else if (isremoved)
-			{
-				content = STR("Dropped from the scenery on save");
-			}
-			else
-			{
-				content = STR("Scenery file");
-			}
-			if (scene::Layers.valid(layer.parent))
-			{
-				content += "\n" + format(STR_C("included by: %s"), layer_name(scene::Layers.resolve(layer.parent)).c_str());
-			}
-			if (false == iswritable)
-			{
-				content += "\n" + format(STR_C("read-only: %s"), readonly.c_str());
-			}
-			if (layer.late)
-			{
-				content += std::string{"\n"} + STR_C("loaded after the scenario initialization (FirstInit): takes no new nodes, only vehicles belong there");
-			}
-			if (auto const items{layer_content(layer)}; false == items.empty())
-			{
-				content += "\n" + items;
-			}
-			ImGui::SetTooltip("%s", content.c_str());
+			ImGui::SetTooltip("%s", layerTooltip(handle, isremoved, iswritable, readonly).c_str());
 		}
 		if (isremoved)
 		{
@@ -2476,36 +2563,7 @@ void layers_panel::render_list()
 		// new poles go into is marked, a click makes another one it
 		if (false == isremoved)
 		{
-			for (auto const &file : catenary_scene_files())
-			{
-				if (catenary_scene_file_inline(file))
-				{
-					continue;
-				}
-				if (auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; (owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) != handle)
-				{
-					continue;
-				}
-				auto const istarget{file == catenary_scene_target()};
-				auto filelabel{std::string(2 * scene::Layers.depth(handle) + 6, ' ') + STR_C("catenary:") + " " + Bezogonkow(file) + " (" + std::to_string(catenary_scene_file_entries(file)) + ")"};
-				if (catenary_scene_file_changed(file))
-				{
-					filelabel += " *";
-				}
-				if (istarget)
-				{
-					filelabel += std::string{"  "} + STR_C("[new catenary goes here]");
-				}
-				if (ImGui::Selectable((filelabel + "##catenary_" + file).c_str(), istarget))
-				{
-					catenary_scene_target_request(file);
-					report(format(STR_C("New catenary goes into \"%s\""), file.c_str()));
-				}
-				if (ImGui::IsItemHovered())
-				{
-					ImGui::SetTooltip("%s", STR_C("Catenary file included by this layer (* - changes to save). Click: the catenary editor puts new poles into it"));
-				}
-			}
+			render_catenary_files(handle);
 		}
 		ImGui::PopID();
 	}
