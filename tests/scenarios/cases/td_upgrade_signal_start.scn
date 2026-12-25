@@ -486,7 +486,7 @@ event hu_sem1_info getvalues 5.0 hu_sem1_mem endevent
 event hu_sem1_go updatevalues 0.0 hu_sem1_mem SetVelocity 100 100 endevent
 node -1 0 hu_sem1_launcher eventlauncher 0 0 0 -1 none 1042 hu_sem1_go end
 // a signal at stop: what the AI reads of one, a memory cell with SetVelocity 0 0 and the event that reads it
-node -1 0 hu_sem2_mem memcell -2997.3 91.00 2300.0 SetVelocity 0.0 0.0 none endmemcell
+node -1 0 hu_sem2_mem memcell -2997.3 91.00 {{hu_sem2_z}} SetVelocity 0.0 0.0 none endmemcell
 event hu_sem2_info getvalues 5.0 hu_sem2_mem endevent
 
 trainset {{timetable}} {{start}}

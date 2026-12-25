@@ -4,10 +4,14 @@
   "time": "10:34",
   "fragment": "td_upgrade_signal_start.scn",
   "timetable": "td_freight_downgrade.txt",
+  "test_config": [
+    "test.standstill 600"
+  ],
   "vars": {
     "start": "hu_14 90.0 0.1",
     "hu_10_event": "event0 autotest_bank",
-    "hu_24_event": "event0 autotest_off",
+    "hu_24_event": "eventall0 autotest_off",
+    "hu_sem2_z": "2284.0",
     "consist": [
       "node -1 0 {{vehicle}} dynamic pkp\\et22_v3 201E-1150 201E 0 headdriver 3 0 enddynamic",
       "node -1 0 {{vehicle}}_w01 dynamic pkp\\412w_v2 31515362022-6 412W 0 nobody 3 40 coal enddynamic",
@@ -55,13 +59,17 @@
   "timeout": 1800,
   "checks": [
     {
-      "type": "couples",
+      "type": "parts",
       "vehicle": "bank_{{vehicle}}",
       "other": "{{vehicle}}_w25"
     },
     {
       "type": "log_contains",
       "pattern": "Bank engine \\[bank_\\S+\\]: helps the train"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "Bank engine \\[bank_\\S+\\]: off the train"
     },
     {
       "type": "starts_again",

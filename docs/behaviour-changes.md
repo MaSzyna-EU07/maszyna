@@ -197,7 +197,9 @@ existing data.
   train with the brake pipe, in which another driver leads, used to fall asleep on that order. Now he cuts out his brake
   valve and works the power alone: he pushes once the leader pulls, no harder than his part of the power of the two and
   than half the strength of the buffers, eases off near the speed allowed, and takes the power off as the leader does or
-  brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way.
+  brakes. `Shunt 0 0` lets him uncouple once the train stands. A leader driven by the player is followed in the same way. In a
+  scenery the order for him goes by `eventall0`, `eventall1` or `eventall2` of a track: `event0` to `event2` are set off by
+  the leader alone.
   Notices: sceneries which give `Bank` or `Loose_shunt -3` to a driver in the train of another; none of the 6283 scenery
   files looked through on 2026-12-24 does. Needs: nothing.
 - **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
