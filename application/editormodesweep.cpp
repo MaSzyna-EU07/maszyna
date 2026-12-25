@@ -506,6 +506,27 @@ void editor_mode::restore_sweeps(EditorSnapshot &Snapshot)
 	}
 }
 
+namespace
+{
+
+// whether one of the pieces of the line runs within kSweepNear of one of the points, looked at in eight steps along each piece
+bool pieces_near(std::vector<segment_data> const &Pieces, std::vector<glm::dvec3> const &Points)
+{
+	for (auto const &piece : Pieces)
+	{
+		bezier const curve{piece};
+		for (int k = 0; k <= 8; ++k)
+		{
+			auto const point{curve.point(k / 8.0)};
+			if (std::ranges::any_of(Points, [&point](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; }))
+				return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
 std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 {
 	std::vector<sweep_node *> result;
@@ -520,22 +541,7 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 	{
 		if (sweep == nullptr || sweep->m_editorremoved)
 			continue;
-		auto const &definition{sweep->definition()};
-		bool close{false};
-		for (auto const &piece : definition.pieces)
-		{
-			bezier const curve{piece};
-			for (int k = 0; k <= 8; ++k)
-			{
-				auto const point{curve.point(k / 8.0)};
-				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
-				if (close)
-					break;
-			}
-			if (close)
-				break;
-		}
-		if (close)
+		if (pieces_near(sweep->definition().pieces, points))
 			result.push_back(sweep);
 	}
 	return result;
@@ -1310,10 +1316,8 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 		auto const [at, out]{edge_of(State, Atend)};
 		auto const target{Target != nullptr ? *Target : at + out * Need};
 		double added{0.0};
-		for (int i = 0; i < 200; ++i)
+		for (int i = 0; i < 200 && added < Need + 0.01; ++i)
 		{
-			if (false == (added < Need + 0.01))
-				break;
 			auto const length{lengthen(State, Atend, target)};
 			if (length <= 0.0)
 				break;

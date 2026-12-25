@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorSettings.hpp"
 
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
@@ -23,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -250,6 +252,14 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, 
 	auto const s{From.x * To.z - From.z * To.x};
 	auto const turn = [&](glm::dvec3 const &Vector) { return glm::dvec3{Vector.x * c - Vector.z * s, Vector.y, Vector.z * c + Vector.x * s}; };
 	auto const tilt = [&](glm::dvec3 const &Vector) { return (Vector.x * To.x + Vector.z * To.z) * Grade; };
+	// none stays none: the path is straight there
+	auto const turned_control = [&turn, &tilt](glm::dvec3 const &Control) {
+		if (Control == glm::dvec3{})
+			return Control;
+		auto control{turn(Control)};
+		control.y += tilt(control);
+		return control;
+	};
 	for (auto const &[member, paths] : Link.cluster)
 	{
 		member->m_paths = paths;
@@ -261,13 +271,7 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, 
 				path.points[index] = Point + moved + glm::dvec3{0.0, tilt(moved), 0.0};
 			}
 			for (auto const index : {segment_data::point::control1, segment_data::point::control2})
-			{
-				auto &control{path.points[index]};
-				if (control == glm::dvec3{})
-					continue;
-				control = turn(control);
-				control.y += tilt(control);
-			}
+				path.points[index] = turned_control(path.points[index]);
 		}
 	}
 }
@@ -405,14 +409,16 @@ void editor_mode::track_gizmo_take_switches(TTrack &Track)
 {
 	auto &drag{m_track_gizmo_drag};
 	auto const movable = [this, &Track](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
+	std::vector<editor_track::point_ref> ends;
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
-		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
-		{
-			editor_track::point_ref const own{i, kind};
-			for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, own)))
-				if (movable(connection.first))
-					drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
-		}
+	{
+		ends.push_back({i, editor_track::point_kind::start});
+		ends.push_back({i, editor_track::point_kind::end});
+	}
+	for (auto const &own : ends)
+		for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, own)))
+			if (movable(connection.first))
+				drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
 }
 
 void editor_mode::track_gizmo_take_double(TTrack &Track)
@@ -729,7 +735,12 @@ void editor_mode::render_track_gizmo()
 	ImGuizmo::AllowAxisFlip(operation != gizmo_operation::scale);
 	if (m_point_drag.active)
 		ImGuizmo::Enable(false);
-	frame.manipulate(gizmo, m_track_gizmo, operation == gizmo_operation::translate ? m_gizmo_snap : 0.0f, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
+	auto step{0.0f}; // the length is stepped in track_gizmo_scaled()
+	if (operation == gizmo_operation::translate)
+		step = m_gizmo_snap;
+	else if (operation == gizmo_operation::rotate)
+		step = EditorSettings.turn_step();
+	frame.manipulate(gizmo, m_track_gizmo, step, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
 	ImGuizmo::Enable(true);
 	ImGuizmo::AllowAxisFlip(true);
 

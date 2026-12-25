@@ -29,4 +29,8 @@ std::optional<std::string> classic_tree_text(std::string_view File, std::vector<
 // the model node of that tree alone, at the origin of the include: the editor plants it at the place the include gives
 // (editor_mode::treegenx_convert_classic())
 std::optional<std::string> classic_tree_node(std::string_view File, std::vector<std::string> const &Parameters, pool_settings const &Settings);
+// the tree of the pool drawn in place of a classic tree placed as a model node (treegenx.classicmodels): Model: tree.t3d or
+// tree_small.t3d, crossed quads too, Texture: the skin of the node, HeightScale: the vertical scale in effect for it, X, Z: its place,
+// which picks the variant. the yaw is on top of the turn of the node. none for another model or a texture of no tree
+std::optional<placement> ClassicModelTree(std::string_view Model, std::string_view Texture, float HeightScale, double X, double Z, pool_settings const &Settings);
 } // namespace trees

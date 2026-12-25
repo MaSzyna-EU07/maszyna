@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <sstream>
 #include <string_view>
+#include <utility>
 #include "application/editormodeselftest.h"
 #include "application/editormodepower.h"
 
@@ -1162,6 +1163,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain_modifiers(std::string
 		int layer{0};
 		float degrees{0.f};
 		words >> layer >> degrees;
+		if (layer < 0 || std::cmp_greater_equal(layer, m_streamer.manifest().layers.size()))
+		{
+			WriteLog(format("SELFTEST terrainturn: no layer %d", layer));
+			return selftest_result::handled;
+		}
 		m_streamer.layer_rotation(static_cast<std::uint16_t>(layer), degrees);
 		WriteLog(format("SELFTEST terrainturn %d: %.1f deg", layer, m_streamer.manifest().layers.at(layer).rotation));
 		return selftest_result::handled;
@@ -1800,10 +1806,15 @@ editor_mode::selftest_result editor_mode::selftest_terrain_ground(std::string_vi
 		for (std::string name; words >> name;)
 			if (auto *track{simulation::Paths.find(name)})
 				tracks.push_back(track);
+		if (auto *selected{selected_track()}; tracks.empty() && selected != nullptr)
+			tracks.push_back(selected);
 		if (action == "pull")
 			nmt_pull_terrain(tracks);
-		else
+		else if (action == "restore")
 			nmt_restore_terrain(tracks);
+		else
+			for (auto const &modifier : m_streamer.modifiers())
+				WriteLog("SELFTEST trackterrain modifier " + modifier.name);
 		WriteLog(format("SELFTEST trackterrain %s %zu tracks: %s, %zu modifiers", action.c_str(), tracks.size(), m_nmt_state.status.c_str(), m_streamer.modifiers().size()));
 		return selftest_result::handled;
 	}

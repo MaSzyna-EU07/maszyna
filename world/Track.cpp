@@ -278,7 +278,7 @@ TTrack::~TTrack()
 { // likwidacja odcinka
     track_rails::forget();
 	if( eType == tt_Cross ) {
-		delete SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
+		delete[] SwitchExtension->vPoints; // skrzyżowanie może mieć punkty
 	}
 }
 

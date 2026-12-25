@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 
+#include <utility>
+
 glm::vec2 circle_to_square( glm::vec2 const &Point, int const Roundness = 0 ) {
 
     // Determine the theta angle
@@ -86,40 +88,39 @@ gamepad_input::poll() {
 
     int count;
     std::size_t idx = 0;
+    // NOTE: the gamepad may have been pulled out, or another one plugged in in its place. the buttons and the axes which aren't
+    // there are taken as let go
     // poll button state
     auto const buttons = glfwGetJoystickButtons( m_deviceid, &count );
-    if( count ) { // safety check in case joystick gets pulled out
-        for( auto &button : m_inputbuttons ) {
+    for( auto &button : m_inputbuttons ) {
 
-            if( button.state != buttons[ idx ] ) {
-                // button pressed or released, both are important
+        unsigned char const state = ( std::cmp_less( idx, count ) ? buttons[ idx ] : GLFW_RELEASE );
+        if( button.state != state ) {
+            // button pressed or released, both are important
+            on_button(
+                static_cast<int>(idx),
+                state == 1 ? GLFW_PRESS : GLFW_RELEASE);
+        }
+        else {
+            // otherwise we only pass info about button being held down
+            if( button.state == GLFW_PRESS ) {
+
                 on_button(
                     static_cast<int>(idx),
-                    buttons[idx] == 1 ? GLFW_PRESS : GLFW_RELEASE);
+                    GLFW_REPEAT );
             }
-            else {
-                // otherwise we only pass info about button being held down
-                if( button.state == GLFW_PRESS ) {
-
-                    on_button(
-                        static_cast<int>(idx),
-                        GLFW_REPEAT );
-                }
-            }
-            button.state = buttons[ idx ];
-            ++idx;
         }
+        button.state = state;
+        ++idx;
     }
 
     // poll axes state
     idx = 0;
     auto const axes = glfwGetJoystickAxes( m_deviceid, &count );
-    if( count ) {
-        // safety check in case joystick gets pulled out
-        for( auto &axis : m_inputaxes ) {
-            axis.state = axes[ idx ];
-            ++idx;
-        }
+    for( auto &axis : m_inputaxes ) {
+        axis.missing = false == std::cmp_less( idx, count );
+        axis.state = ( axis.missing ? 0.0f : axes[ idx ] );
+        ++idx;
     }
     process_axes();
 }
@@ -183,6 +184,8 @@ gamepad_input::recall_bindings() {
         return false;
     }
 
+    m_deadzone = DefaultDeadzone;
+
     // build helper translation table
     auto const nametocommandmap { commandsByName() };
 
@@ -199,6 +202,18 @@ gamepad_input::recall_bindings() {
     return true;
 }
 
+void
+gamepad_input::recallDeadzone( cParser &Entry ) {
+
+    auto const deadzone { Entry.getToken<float>() };
+    if( deadzone >= 0.f && deadzone <= 0.9f ) {
+        m_deadzone = deadzone;
+    }
+    else {
+        WriteLog( "Gamepad dead zone has to be a number from 0 to 0.9" );
+    }
+}
+
 // takes the binding of an axis or of a button from its line, if the line holds one of a point the gamepad has
 void
 gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator ) {
@@ -207,6 +222,10 @@ gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, us
 
     std::string bindingpoint {};
     Entry >> bindingpoint;
+    if( bindingpoint == "deadzone" ) {
+        recallDeadzone( Entry );
+        return;
+    }
     auto const [pointtype, pointindex]{ split_string_and_number( bindingpoint ) };
 
     // sanity checks, connected gamepad isn't guaranteed to have that many axes or buttons
@@ -222,13 +241,15 @@ gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, us
 
 void
 gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
-    // one or more sets of: [modeIDX] input type, parameters
+    // one or more sets of: [modeIDX] [sensitivity X] input type, parameters
     // [optional] modeIDX associates the set with control mode IDX
+    // [optional] sensitivity X multiplies what the axis does in the sets after it, until the next modeIDX
     // input types:
     // -- range commandname IDX; axis value is passed as paramIDX of commandname
     // -- 3state commandname commandname; positive axis value issues first commandname, negative value issues second commandname
 
     int controlmode { -1 }; // unless stated otherwise the set will be associated with the default control mode
+    float sensitivity { 1.f };
 
     while( true == Entry.getTokens( 1, true, "\n\r\t " ) ) {
 
@@ -238,25 +259,37 @@ gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<st
         if( auto const [ prefix, index ] { split_string_and_number( key ) }; prefix == "mode" ) {
             // indicate we'll be processing specified mode
             controlmode = index;
+            sensitivity = 1.f;
+            continue;
+        }
+        if( key == "sensitivity" ) {
+            if( auto const multiplier { Entry.getToken<float>() }; multiplier > 0.f && multiplier <= 100.f ) {
+                sensitivity = multiplier;
+            }
+            else {
+                WriteLog( "Gamepad binding for " + Point + " specified sensitivity which isn't a number above 0, up to 100" );
+            }
             continue;
         }
         // if we're still here handle the original key as binding type
         using enum gamepad_input::input_type;
         if( key == "3state" ) {
             // retrieve regular commands associated with the axis and mode
-            auto &[ type, command1, command2 ] { Axis.bindings[ controlmode ] };
-            type = threestate;
-            bind( { std::ref( command1 ), std::ref( command2 ) }, Entry, Translator, Point );
+            auto &binding { Axis.bindings[ controlmode ] };
+            binding.type = threestate;
+            binding.sensitivity = sensitivity;
+            bind( { std::ref( binding.command1 ), std::ref( binding.command2 ) }, Entry, Translator, Point );
         }
         else if( key == "value" || key == "value_invert" ) {
-            auto &[ type, command, parameter ] { Axis.bindings[ controlmode ] };
-            type = ( key == "value" ? value : value_invert );
-            bind( { std::ref( command ) }, Entry, Translator, Point );
+            auto &binding { Axis.bindings[ controlmode ] };
+            binding.type = ( key == "value" ? value : value_invert );
+            binding.sensitivity = sensitivity;
+            bind( { std::ref( binding.command1 ) }, Entry, Translator, Point );
             // handle remaining input type-specific parameter
             auto const paramidxname { Entry.getToken<std::string>() };
             // human-readable param index starts with 1, anything else than the second one is the first one
             auto const paramidx { paramidxname == "y" || paramidxname == "2" ? 1 : 0 };
-            parameter = static_cast<user_command>( paramidx );
+            binding.command2 = static_cast<user_command>( paramidx );
         }
         else {
             WriteLog( "Gamepad binding for " + Point + " specified unknown control type, \"" + key + "\"" );
@@ -282,6 +315,14 @@ gamepad_input::bindButton( input_button &Button, cParser &Entry, std::unordered_
 }
 
 void
+gamepad_input::clearAccumulators() {
+
+    for( auto &axis : m_inputaxes ) {
+        axis.accumulator = 0.0f;
+    }
+}
+
+void
 gamepad_input::on_button( int const Button, int const Action ) {
 
     auto const &button { m_inputbuttons[ Button ] };
@@ -290,9 +331,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
 
         switch( Action ) {
             case GLFW_PRESS: {
-                for( auto &axis : m_inputaxes ) {
-                    axis.accumulator = 0.0f;
-                }
+                clearAccumulators();
                 [[fallthrough]];
             }
             case GLFW_REPEAT: {
@@ -302,9 +341,7 @@ gamepad_input::on_button( int const Button, int const Action ) {
             case GLFW_RELEASE: {
                 if( m_mode == Button ) {
                     m_mode = -1;
-                    for( auto &axis : m_inputaxes ) {
-                        axis.accumulator = 0.0f;
-                    }
+                    clearAccumulators();
                 }
                 break;
             }
@@ -329,9 +366,17 @@ gamepad_input::on_button( int const Button, int const Action ) {
 
 namespace {
 
+// whether the value of an axis at rest is nothing for the command, and not the middle of its range
+bool
+restsAtZero( user_command const Command ) {
+
+    using enum user_command;
+    return Command == viewturn || Command == movehorizontal || Command == movehorizontalfast;
+}
+
 // the value of an axis passed with a command, scaled according to the type of the command
 double
-commandValue( float const State, float const Deadzone, bool const Invert, user_command const Command ) {
+commandValue( float const State, float const Deadzone, float const Sensitivity, bool const Invert, user_command const Command ) {
 
     double param { State };
     if( std::abs( param ) < Deadzone ) {
@@ -343,6 +388,7 @@ commandValue( float const State, float const Deadzone, bool const Invert, user_c
     if( param != 0.0 && Invert ) {
         param *= -1.0;
     }
+    param *= Sensitivity;
     switch( Command ) {
         using enum user_command;
         case viewturn: {
@@ -351,11 +397,11 @@ commandValue( float const State, float const Deadzone, bool const Invert, user_c
         case movehorizontal:
         case movehorizontalfast: {
             // these expect value in -1:1 range
-            return param;
+            return std::clamp( param, -1.0, 1.0 );
         }
         default: {
             // commands generally expect their parameter to be in 0:1 range
-            return param * 0.5 + 0.5;
+            return std::clamp( param, -1.0, 1.0 ) * 0.5 + 0.5;
         }
     }
 }
@@ -376,13 +422,12 @@ gamepad_input::process_axes() {
         auto const lookup { axis.bindings.find( m_mode ) };
         if( lookup == axis.bindings.end() ) { continue; }
 
-        auto const &[ inputtype, boundcommand1, boundcommand2 ] { lookup->second };
+        auto const &[ inputtype, boundcommand1, boundcommand2, sensitivity ] { lookup->second };
 
         switch( inputtype ) {
             using enum gamepad_input::input_type;
             case threestate: {
-                // TODO: separate multiplier for each mode, to allow different, customizable sensitivity for each control
-                auto const deltatime { Timer::GetDeltaTime() * 15.0 };
+                auto const deltatime { Timer::GetDeltaTime() * 15.0 * sensitivity };
                 if( axis.state >= 0.0f ) {
                     pushForward( axis, boundcommand1, boundcommand2, deltatime );
                 }
@@ -393,11 +438,13 @@ gamepad_input::process_axes() {
             }
             case value:
             case value_invert: {
+                // a lever stays where it was left, as the middle of its range is no rest for it
+                if( axis.missing && false == restsAtZero( boundcommand1 ) ) { break; }
                 auto &[ param1, param2, action ] { commands[ boundcommand1 ] };
                 action = GLFW_PRESS;
                 // for this type boundcommand2 stores param index
                 auto &param { static_cast<int>( boundcommand2 ) == 0 ? param1 : param2 };
-                param = commandValue( axis.state, m_deadzone, inputtype == value_invert, boundcommand1 );
+                param = commandValue( axis.state, m_deadzone, sensitivity, inputtype == value_invert, boundcommand1 );
                 break;
             }
             default: {

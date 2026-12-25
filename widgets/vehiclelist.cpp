@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "widgets/vehiclelist.h"
 #include "utilities/Globals.h"
+#include "utilities/utilities.h"
 #include "simulation/simulation.h"
 #include "vehicle/Driver.h"
 #include "widgets/vehicleparams.h"
@@ -33,11 +34,11 @@ void ui::vehiclelist_panel::render_contents()
 		if (!vehicle->Mechanik)
 			continue;
 
-		std::string name = vehicle->name();
+		auto const name{data_name_to_utf8(vehicle->name())};
 		double speed = vehicle->GetVelocity();
 		std::string timetable;
 		if (vehicle->Mechanik)
-			timetable = vehicle->Mechanik->TrainName() + ", ";
+			timetable = data_name_to_utf8(vehicle->Mechanik->TrainName()) + ", ";
 
 		auto label = std::format("{}, {}{:f} km/h###", name, timetable, speed);
 

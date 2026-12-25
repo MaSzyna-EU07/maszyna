@@ -21,6 +21,7 @@ struct Clock
 	double frame{0.0}; // the time of the simulation since the last frame, seconds
 	double drawn{0.0}; // the time since the last frame drawn
 	double now{0.0}; // the time of the simulation
+	double drawnnow{0.0}; // the time of the frames drawn
 };
 Clock &clock();
 

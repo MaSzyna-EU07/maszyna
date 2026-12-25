@@ -182,7 +182,8 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
 
     auto const start { std::chrono::steady_clock::now() };
     std::size_t handed { 0 };
-    while( true ) {
+    bool more { true };
+    while( more ) {
         result done;
         {
             std::scoped_lock lock { m_mutex };
@@ -195,9 +196,7 @@ geometry_streamer::hand_over( std::size_t const Bytes, std::chrono::steady_clock
             gfx::walk_sync::change change;
             handed += hand_over_one( done );
         }
-        if( ( Bytes > 0 ) && ( ( handed >= Bytes ) || ( std::chrono::steady_clock::now() - start >= Time ) ) ) {
-            break;
-        }
+        more = ( Bytes == 0 ) || ( ( handed < Bytes ) && ( std::chrono::steady_clock::now() - start < Time ) );
     }
     return handed;
 }

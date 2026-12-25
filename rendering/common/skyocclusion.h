@@ -247,14 +247,14 @@ class sky_occlusion
 	void start(int const Level);
 	void stop();
 	// the parts of update(), in their order: the maps as the settings ask for them, laid out about the camera for the region (false: no
-	// maps); what the thread worked out; the tiles of the square around the camera (whether any went to another slot); the key light
+	// maps); what the thread worked out; the tiles of the square around the camera (how many went to another slot); the key light
 	// (whether it moved enough); the scenery of the tiles gathered; the state of the thread
 	bool settings_changed(int const Level) const;
 	bool prepare(scene::basic_region const *Region, glm::dvec3 const &Camera);
 	void take_results();
-	bool move_square();
+	int move_square();
 	bool follow_keylight(glm::vec3 const &Keylight);
-	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs);
+	void gather_wanted(scene::basic_region *Region, std::vector<raster_job> &Jobs, bool const Jumped);
 	void check_signatures(scene::basic_region *Region);
 	void give_work(std::vector<raster_job> &Jobs, bool const Reassigned, bool const Keylightmoved);
 	// the slots to gather, the nearest first with the squares of their distances in tiles, and the number of the empty ones
@@ -327,6 +327,8 @@ class sky_occlusion
 	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
 	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
 	void stamp_tracks(raster_job const &Job);
+	// one point of them: Point as in raster_job::tracks, Ref the place on the track whose snow lies there, null for none
+	void stamp_track(int const Slot, glm::vec4 const &Point, track_ref const *Ref);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
 	std::uint64_t signature(scene::basic_region *Region, glm::ivec2 const &Tile);
 	// the signature with the shapes over the tile, and with what a cell holds, mixed in
@@ -370,6 +372,8 @@ class sky_occlusion
 	bool m_curved{false};
 	glm::dvec3 m_anchor{0.0};
 	glm::dmat3 m_frame{1.0};
+	// the maps were laid out anew about the camera flying on past the reach of the anchor: gathered a slice at a time, as in flight
+	bool m_reanchored{false};
 	glm::vec3 m_keylight{0.f, 1.f, 0.f}; // the direction the thread was given last
 	// the copy of the maps the cpu samples (sample()): the heights, and the occlusion as floats
 	std::vector<glm::vec4> m_heights;

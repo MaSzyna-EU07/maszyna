@@ -135,7 +135,7 @@ TBrakeSystem TController::consist_brake_system() const {
         while( true == isepcapable
             && vehicle != nullptr ) {
             // NOTE: we could simplify this by doing only check of the rear coupler, but this can be quite tricky in itself
-            // TODO: add easier ways to access front/rear coupler taking into account vehicle's direction
+            // GE#665: add easier ways to access front/rear coupler taking into account vehicle's direction
             isepcapable = (vehicle->physics->Couplers[front].Connected == nullptr ||
 			               (vehicle->physics->Couplers[front].CouplingFlag & Coupling::control && vehicle->physics->Couplers[front].Connected->Power > -1)) &&
 			              (vehicle->physics->Couplers[rear].Connected == nullptr ||
@@ -273,7 +273,10 @@ double TController::BrakeAccFactor() const
 
     if( fAccThreshold != 0.0
      && AccDesired < 0.0
-     && ( ActualProximityDist > fMinProximityDist
+     && ( ( ActualProximityDist > fMinProximityDist
+         // a train already below the speed asked for at the point ahead has nothing left to lose before it: the
+         // factor grows without bound as the point comes near, and a train held on a descent was braked far too hard
+         && occupied->Vel > VelNext )
        || occupied->Vel > VelDesired + fVelPlus ) ) {
         Factor += fBrakeReaction * (/*occupied->BrakeCtrlPosR*/ BrakeCtrlPosition < 0.5 ? 1.5 : 1) * occupied->Vel / ( std::max( 0.0, ActualProximityDist ) + 1 ) * ( ( AccDesired - AbsAccS ) / fAccThreshold );
     }
@@ -309,7 +312,11 @@ void TController::SetDriverPsyche() {
 void
 TController::Update( double const Timedelta ) {
     // uruchamiać przynajmniej raz na sekundę
-    if( false == drivingFlags.primary ) { return; } // pasywny nic nie robi
+    if( false == drivingFlags.primary ) {
+        // pasywny nic nie robi, chyba że popycha
+        if( banks ) { update_banking( Timedelta ); }
+        return;
+    }
     if( false == simulation::is_ready )       { return; }
 
     update_timers( Timedelta );

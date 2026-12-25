@@ -90,7 +90,7 @@ void trainingcard_panel::save_thread_func()
 	state.store(EndRecording(recording_timestamp));
 }
 
-void trainingcard_panel::render_contents()
+void trainingcard_panel::renderSavePopup()
 {
 	if (ImGui::BeginPopupModal("Zapisywanie danych"))
 	{
@@ -122,6 +122,11 @@ void trainingcard_panel::render_contents()
 
 		ImGui::EndPopup();
 	}
+}
+
+void trainingcard_panel::render_contents()
+{
+	renderSavePopup();
 
 	if (start_time_wall.has_value())
 	{
