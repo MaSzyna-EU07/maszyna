@@ -53,10 +53,14 @@ struct arcing_state {
     double wireice { -1.0 };        // lód na drutach z pogody symulatora (wire_ice), m; poniżej zera - nieznany
     std::mt19937 random { 0x1907u }; // NOSONAR(cpp:S2245) the sparks of a pantograph, not security
 };
-arcing_state Arcing;
+arcing_state &
+Arcing() {
+    static arcing_state instance;
+    return instance;
+}
 
 float uniform( float const Low, float const High ) {
-    return std::uniform_real_distribution<float>( Low, High )( Arcing.random );
+    return std::uniform_real_distribution<float>( Low, High )( Arcing().random );
 }
 
 // kolor z pliku: #RRGGBB (sRGB) albo trzy liczby 0-1 (sRGB); Linear - zamienione na liniowe
@@ -178,7 +182,7 @@ void emit( pantograph_state const &State, float const Strength, double const Dt,
     auto count { static_cast<int>( rate * static_cast<float>( Dt ) ) };
     if( uniform( 0.f, 1.f ) < rate * static_cast<float>( Dt ) - static_cast<float>( count ) ) { ++count; }
     for( int index = 0; index < count; ++index ) {
-        if( Arcing.sparks.size() >= limit ) { Arcing.sparks.erase( Arcing.sparks.begin(), Arcing.sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
+        if( Arcing().sparks.size() >= limit ) { Arcing().sparks.erase( Arcing().sparks.begin(), Arcing().sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
         spark item;
         item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
         item.position = item.previous;
@@ -187,7 +191,7 @@ void emit( pantograph_state const &State, float const Strength, double const Dt,
             + glm::vec3 { uniform( -spray, spray ), uniform( -0.3f * spray, 0.8f * spray ), uniform( -spray, spray ) };
         item.life = uniform( set.sparks_life[ 0 ], std::max( set.sparks_life[ 0 ], set.sparks_life[ 1 ] + set.sparks_life[ 2 ] * Strength ) );
         item.heat = uniform( 0.7f, 1.f );
-        Arcing.sparks.push_back( item );
+        Arcing().sparks.push_back( item );
     }
 }
 
@@ -200,7 +204,7 @@ settings const &parameters() {
 
 float icing() {
     if( false == Global.CatenaryArcing ) { return 0.f; }
-    if( Arcing.wireice >= 0.0 ) { return static_cast<float>( std::min( 1.0, Arcing.wireice / kFullIce ) ); }
+    if( Arcing().wireice >= 0.0 ) { return static_cast<float>( std::min( 1.0, Arcing().wireice / kFullIce ) ); }
     auto const &set { parameters() };
     auto const temperature { Global.AirTemperature };
     // szadź i gołoledź: od icing_start w dół, najwięcej przy icing_peak, przy silnym mrozie powietrze suche i mniej osadu
@@ -218,7 +222,7 @@ float icing() {
     return std::clamp( frost * moisture, 0.f, 1.f );
 }
 
-void wire_ice( double const Thickness ) { Arcing.wireice = Thickness; }
+void wire_ice( double const Thickness ) { Arcing().wireice = Thickness; }
 
 double touch_strength( bool const Filter, double const Current ) {
     auto const &set { parameters() };
@@ -227,7 +231,7 @@ double touch_strength( bool const Filter, double const Current ) {
 
 float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current, TTraction const *Span, double const Dt ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Dt <= 0.0 ) { return 0.f; }
-    auto &state { Arcing.pantographs[ Key ] };
+    auto &state { Arcing().pantographs[ Key ] };
     // prędkość z drogi punktu styku (podana służy, gdy pantograf jest nowy albo przeskoczył - teleport, nowy pojazd)
     auto velocity { Velocity };
     if( state.touched || state.span != nullptr ) {
@@ -279,7 +283,7 @@ float contact( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Veloc
 
 float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
     if( false == Global.CatenaryArcing || Key == nullptr || Strength <= 0.0 ) { return 0.f; }
-    auto &state { Arcing.pantographs[ Key ] };
+    auto &state { Arcing().pantographs[ Key ] };
     state.point = Point;
     state.touched = true;
     auto const strength { std::clamp( static_cast<float>( Strength ), 0.f, 1.f ) };
@@ -290,7 +294,7 @@ float touch( void const *Key, glm::dvec3 const &Point, double const Strength ) {
 
 float release( void const *Key, glm::dvec3 const &Point, glm::dvec3 const &Velocity, double const Current ) {
     if( false == Global.CatenaryArcing || Key == nullptr ) { return 0.f; }
-    auto &state { Arcing.pantographs[ Key ] };
+    auto &state { Arcing().pantographs[ Key ] };
     state.point = Point;
     if( glm::length( Velocity ) > 0.0 ) { state.velocity = Velocity; }
     state.span = nullptr;
@@ -317,7 +321,7 @@ void burn( pantograph_state &state, float const sustained, double const Dt ) {
     item.intensity = std::max( state.arctime > 0.f ? state.arcstrength * flicker : 0.f, sustained * uniform( 0.2f, 1.f ) );
     // łuk niebieski do niebiesko-białego (Jan 2026-10-30: bardziej niebieski), co krok inny odcień z zakresu
     item.color = glm::mix( set.arc_color[ 0 ], set.arc_color[ 1 ], uniform( 0.f, 1.f ) );
-    Arcing.arcs.push_back( item );
+    Arcing().arcs.push_back( item );
     if( state.arctime > 0.f ) { emit( state, state.arcstrength, Dt ); }
     if( sustained > 0.f ) { emit( state, sustained, Dt, set.sustain_sparks * state.sustain ); }
     auto const dt { static_cast<float>( Dt ) };
@@ -328,14 +332,14 @@ void burn( pantograph_state &state, float const sustained, double const Dt ) {
 
 void update_pantographs( double const Dt ) {
     auto const &set { parameters() };
-    for( auto entry { Arcing.pantographs.begin() }; entry != Arcing.pantographs.end(); ) {
+    for( auto entry { Arcing().pantographs.begin() }; entry != Arcing().pantographs.end(); ) {
         auto &state { entry->second };
         // ciągły łuk przy mocnym oblodzeniu: słaby, migocze mocniej niż błyski, sypie trochę iskier; trwa, dopóki ślizg jest w styku
         auto const sustained { state.touched ? state.sustain * std::clamp( set.sustain_level, 0.f, 1.f ) : 0.f };
         if( false == state.touched ) { state.sustain = 0.f; }
         if( state.arctime > 0.f || sustained > 0.f ) { burn( state, sustained, Dt ); }
         // pantograf, którego nikt nie dotknął od dawna (pojazd usunięty): zapomniany, gdy nic już na nim nie trwa
-        if( false == state.touched && state.arctime <= 0.f ) { entry = Arcing.pantographs.erase( entry ); continue; }
+        if( false == state.touched && state.arctime <= 0.f ) { entry = Arcing().pantographs.erase( entry ); continue; }
         state.touched = false;
         ++entry;
     }
@@ -343,36 +347,36 @@ void update_pantographs( double const Dt ) {
 
 void update_sparks( float const dt ) {
     auto const &set { parameters() };
-    for( auto &item : Arcing.sparks ) {
+    for( auto &item : Arcing().sparks ) {
         item.previous = item.position;
         item.velocity += ( -set.sparks_drag * item.velocity + glm::vec3 { 0.f, -kGravity, 0.f } ) * dt;
         item.position += glm::dvec3 { item.velocity * dt };
         item.age += dt;
         item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
     }
-    std::erase_if( Arcing.sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
+    std::erase_if( Arcing().sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
 }
 
 } // namespace
 
 void update( double const Dt ) {
-    Arcing.arcs.clear();
+    Arcing().arcs.clear();
     if( Dt > 0.0 ) {
         update_pantographs( Dt );
         update_sparks( static_cast<float>( Dt ) );
     }
-    ++Arcing.revision;
+    ++Arcing().revision;
 }
 
-std::vector<arc> const &arcs() { return Arcing.arcs; }
-std::vector<spark> const &sparks() { return Arcing.sparks; }
-std::size_t revision() { return Arcing.revision; }
+std::vector<arc> const &arcs() { return Arcing().arcs; }
+std::vector<spark> const &sparks() { return Arcing().sparks; }
+std::size_t revision() { return Arcing().revision; }
 
 void clear() {
-    Arcing.pantographs.clear();
-    Arcing.arcs.clear();
-    Arcing.sparks.clear();
-    ++Arcing.revision;
+    Arcing().pantographs.clear();
+    Arcing().arcs.clear();
+    Arcing().sparks.clear();
+    ++Arcing().revision;
 }
 
 } // namespace catenary_arcing
