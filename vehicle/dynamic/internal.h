@@ -56,8 +56,6 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 
-// Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
-
 // the full turn [rad]
 constexpr double two_pi { 2.0 * std::numbers::pi };
 
