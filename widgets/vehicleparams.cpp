@@ -363,44 +363,45 @@ void drawElectricityUsage(TDynamicObject const &Vehicle)
 
 void ui::vehicleparams_panel::drawCommands(TDynamicObject const &Vehicle) const
 {
+	using enum user_command;
 	if (ImGui::Button(STR_C("Radiostop")))
-		m_relay.post(user_command::radiostopsend, 0.0, 0.0, GLFW_PRESS, 0, Vehicle.GetPosition());
+		m_relay.post(radiostopsend, 0.0, 0.0, GLFW_PRESS, 0, Vehicle.GetPosition());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Stop and repair")))
-		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Reset position")))
 	{
 		// by the name: the track itself may be gone with its region of the logic, and is found again when it's back
 		std::string payload = Vehicle.name() + '%' + Vehicle.initial_track_name;
-		m_relay.post(user_command::consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
-		m_relay.post(user_command::resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistteleport, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &payload);
+		m_relay.post(resetconsist, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	}
 
 	if (ImGui::Button(STR_C("Refill main tank")))
-		m_relay.post(user_command::fillcompressor, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(fillcompressor, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	if (ImGui::Button(STR_C("Rupture main pipe")))
-		m_relay.post(user_command::pullalarmchain, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(pullalarmchain, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	ImGui::SameLine();
 
 	ImGui::Button(STR_C("independent brake releaser"));
 	if (ImGui::IsItemClicked())
-		m_relay.post(user_command::consistreleaser, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistreleaser, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	if (ImGui::IsItemDeactivated())
-		m_relay.post(user_command::consistreleaser, 0.0, 0.0, GLFW_RELEASE, 0, glm::vec3(0.0f), &Vehicle.name());
+		m_relay.post(consistreleaser, 0.0, 0.0, GLFW_RELEASE, 0, glm::vec3(0.0f), &Vehicle.name());
 
 	if (Vehicle.physics->V() < 0.01)
 	{
 		if (ImGui::Button(STR_C("Move +500m")))
-			m_relay.post(user_command::dynamicmove, 500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+			m_relay.post(dynamicmove, 500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 		ImGui::SameLine();
 
 		if (ImGui::Button(STR_C("Move -500m")))
-			m_relay.post(user_command::dynamicmove, -500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
+			m_relay.post(dynamicmove, -500.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &Vehicle.name());
 	}
 }
 
