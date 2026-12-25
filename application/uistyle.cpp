@@ -51,7 +51,9 @@ void roundedColours(bool const darkPanels, int const accentGiven, float const op
 	tones const lightTones{0x15181e, 0x8a93a2, 0xffffff, 0xffffff, 0xeff1f5, 0xe5e8ee, 0xdde1e8, 0xe3e6eb, 0xc9ced6, 0xaeb4be};
 	tones const darkTones{0xeef0f4, 0x747d8b, 0x1a1d23, 0x1d2026, 0x2a2e36, 0x333842, 0x3b414c, 0x2c3038, 0x3b414c, 0x4a515e};
 	auto const &t{darkPanels ? darkTones : lightTones};
-	auto const accent{accentGiven >= 0 ? accentGiven : (darkPanels ? blue.onDark : blue.onLight)};
+	auto accent{darkPanels ? blue.onDark : blue.onLight};
+	if (accentGiven >= 0)
+		accent = accentGiven;
 	// the accent laid thinly over the panel: chosen rows, headers, tabs
 	auto const soft{mix(t.panel, accent, darkPanels ? 0.24f : 0.14f)};
 	auto const softer{mix(t.panel, accent, darkPanels ? 0.15f : 0.08f)};

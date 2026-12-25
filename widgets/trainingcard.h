@@ -21,6 +21,7 @@ class trainingcard_panel : public ui_panel
 
 	void save_thread_func();
 	void clear();
+	void renderSavePopup();
 
 	virtual int StartRecording( void ) {
 		return 1;

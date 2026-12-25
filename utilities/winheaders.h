@@ -28,7 +28,7 @@ struct _SYSTEMTIME {
 using SYSTEMTIME = _SYSTEMTIME;
 using PSYSTEMTIME = _SYSTEMTIME *;
 
- enum Compression
+ enum class Compression
  {
    BI_RGB = 0x0000,
    BI_RLE8 = 0x0001,

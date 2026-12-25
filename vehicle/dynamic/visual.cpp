@@ -587,12 +587,12 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             auto const &sectionname { section.compartment->pName };
 			cabsection &= sectionname.size() >= 4 && sectionname.starts_with("cab");
         }
-        // TODO: add cablight devices
+        // GE#630: add cablight devices
         auto const sectionlightlevel { section.light_level * ( cabsection ? 1.0f : physics->CompartmentLights.intensity ) };
         sectionlightcolor = glm::vec4(
             sectionlightlevel == 0.f || Global.fLuminance > section.compartment->fLight ?
 		                                  glm::vec3(240.f / 255.f) : // TBD: save and restore initial submodel diffuse instead of enforcing one?
-		                                  InteriorLight, // TODO: per-compartment (type) light color
+		                                  InteriorLight, // GE#630: per-compartment (type) light color
             sectionlightlevel );
         section.compartment->SetLightLevel( sectionlightcolor, true );
         if( section.load != nullptr ) {

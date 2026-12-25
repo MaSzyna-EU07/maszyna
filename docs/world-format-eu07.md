@@ -2206,7 +2206,8 @@ their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `wo
 `Grouping()`, ...) make the fields. A type which takes several keywords or types of nodes lists them apart by spaces
 (`triangles triangle_strip triangle_fan`). It goes into the list of `world_source_record::Types()`, and its
 checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
-by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
+by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one,
+and one older than the oldest it reads (`Type::oldest`).
 The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate
 of the physics logs on pctga.
 
