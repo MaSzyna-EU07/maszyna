@@ -827,9 +827,9 @@ std::unordered_set<TAnimModel const *> turntable_models()
 }
 
 // the skins of the model changed by the events, by the names of their materials
-void keep_skins(TAnimModel const &Model, model_state &State)
+void keep_skins(TAnimModel const &Model, model_state &Kept)
 {
-	for (std::size_t skin{0}; skin < State.skins.size(); ++skin)
+	for (std::size_t skin{0}; skin < Kept.skins.size(); ++skin)
 	{
 		auto const index{static_cast<int>(skin) + 1};
 		if (false == Model.SkinChanged(index))
@@ -839,7 +839,17 @@ void keep_skins(TAnimModel const &Model, model_state &State)
 		auto name{material != nullptr ? material->GetName() : std::string{}};
 		// one which can't be named can't be put back either
 		if (handle == null_handle || false == name.empty())
-			State.skins[skin] = std::move(name);
+			Kept.skins[skin] = std::move(name);
+	}
+}
+
+// the parts of the model which aren't at rest, or are on their way
+void keep_parts(TAnimModel const &Model, model_state &Kept)
+{
+	for (auto const &part : Model.Animations())
+	{
+		if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+			Kept.parts.emplace_back(part->NameGet(), part->Motion());
 	}
 }
 
@@ -853,14 +863,8 @@ void capture_models(document &Document)
 		if (model == nullptr)
 			continue;
 		model_state state;
-		if (false == model->Animations().empty() && false == turntables.contains(model))
-		{
-			for (auto const &part : model->Animations())
-			{
-				if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
-					state.parts.emplace_back(part->NameGet(), part->Motion());
-			}
-		}
+		if (false == turntables.contains(model))
+			keep_parts(*model, state);
 		keep_skins(*model, state);
 		if (state.empty())
 			continue;
