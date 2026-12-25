@@ -371,7 +371,7 @@ void TController::snapshot_save(simulation::snapshot::record &Entry) const
 	Entry.set("train", TrainParams.TrainName);
 	// a timetable given as text (TController::PutTimetableText()) has no file to be read again from
 	if (false == TrainParams.sourceText.empty())
-		Entry.set("tttext", TrainParams.sourceText);
+		Entry.set("tttext", TrainParams.sourceText).set("ttshift", TrainParams.sourceShift);
 	Entry.set("station", TrainParams.StationIndex);
 	Entry.set("stationstart", TrainParams.StationStart);
 	Entry.set("nextstation", TrainParams.NextStationName);
@@ -504,25 +504,37 @@ bool TController::snapshot_load_table(simulation::snapshot::record const &Entry)
 	return true;
 }
 
+namespace {
+
+// the timetable: the scenery gave the train the one it started with, which another may have replaced since. one given as
+// text comes back from its text, which the entry holds
+void load_timetable(Mtable::TTrainParameters &params, snapshot::record const &entry, std::string_view const owner)
+{
+	if (auto const *text{entry.find("tttext")}; text != nullptr)
+	{
+		constexpr auto minutesOfDay{24 * 60};
+		auto shift{0};
+		entry.get("ttshift", shift, -minutesOfDay, minutesOfDay);
+		params = Mtable::TTrainParameters("");
+		if (params.LoadTTtext(*text, shift) != 0)
+			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", owner));
+	}
+	else if (auto const train{entry.text("train", params.TrainName)}; train != params.TrainName)
+	{
+		params = Mtable::TTrainParameters(train);
+		if (train != "none" && false == params.LoadTTfile(Global.asCurrentSceneryPath, 0, entry.value("ttvmax", 0.0)))
+			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, owner));
+	}
+}
+
+} // namespace
+
 void TController::snapshot_load(simulation::snapshot::record const &Entry, std::function<bool(TDynamicObject const *)> const &Left)
 {
 	using members = snapshot_members;
 	auto converted{members::take(*this)};
 	load_visit const load{Entry};
-	// the timetable: the scenery gave the train the one it started with, which another may have replaced since. one given
-	// as text comes back from its text, which the entry holds
-	if (auto const *text{Entry.find("tttext")}; text != nullptr)
-	{
-		TrainParams = Mtable::TTrainParameters("");
-		if (TrainParams.LoadTTtext(*text, 0) != 0)
-			ErrorLog(std::format("snapshot: the timetable text of {} can't be read", OwnerName()));
-	}
-	else if (auto const train{Entry.text("train", TrainParams.TrainName)}; train != TrainParams.TrainName)
-	{
-		TrainParams = Mtable::TTrainParameters(train);
-		if (train != "none" && false == TrainParams.LoadTTfile(Global.asCurrentSceneryPath, 0, Entry.value("ttvmax", 0.0)))
-			ErrorLog(std::format("snapshot: timetable \"{}\" of {} can't be loaded", train, OwnerName()));
-	}
+	load_timetable(TrainParams, Entry, OwnerName());
 	// the stations are entries of the table of the timetable, 1..StationCount, and the one after the last
 	auto const laststation{std::clamp(TrainParams.StationCount + 1, 0, Mtable::MaxTTableSize)};
 	Entry.get("station", TrainParams.StationIndex, 0, laststation);

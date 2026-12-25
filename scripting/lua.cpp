@@ -12,9 +12,9 @@
 #include "world/Track.h"
 
 #include <algorithm>
+#include <cmath>
+#include <string_view>
 #include <unordered_set>
-
-#include <format>
 
 lua::lua()
 {
@@ -405,32 +405,42 @@ int lua::scriptapi_spawn_trainset(lua_State *L)
 	return 0;
 }
 
+namespace
+{
+
+// gives the driver of the vehicle the timetable of the text. returns why not, empty when they took it
+std::string giveTimetable(TDynamicObject const *vehicle, std::string_view const text, double const speed, double const shift)
+{
+	if (!vehicle)
+		return "no vehicle";
+	if (!vehicle->Mechanik)
+		return "the vehicle has no driver";
+	if (false == std::isfinite(speed))
+		return "bad speed";
+	// the times of a timetable are those of a day
+	if (constexpr auto minutesOfDay{24 * 60}; false == std::isfinite(shift) || std::abs(shift) > minutesOfDay)
+		return "bad shift";
+	return vehicle->Mechanik->PutTimetableText(text, speed, static_cast<int>(std::floor(shift + 0.5)));
+}
+
+} // namespace
+
 // a new timetable for the driver of the vehicle, read from its text, as the command Timetable sent with dynobj_putvalues
 // gives one from a file next to the scenery: dynobj_settimetable(vehicle, text[, speed[, shift]]), speed and shift being
-// the two values of the command. returns true, or nil and why not
+// the two values of the command. the driver keeps their direction. returns true, or nil and why not: the driver then keeps
+// the timetable they had
 int lua::scriptapi_dynobj_settimetable(lua_State *L)
 {
-	auto *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
+	auto const *dyn = lua_sandbox::check_handle<TDynamicObject>(L, 1, lua_sandbox::handle_kind::vehicle);
 	std::size_t length{0};
 	auto const *text{luaL_checklstring(L, 2, &length)};
 	auto const speed{luaL_optnumber(L, 3, 0.0)};
 	auto const shift{luaL_optnumber(L, 4, 0.0)};
-	std::string reason;
-	if (!dyn)
-		reason = "no vehicle";
-	else if (!dyn->Mechanik)
-		reason = "the vehicle has no driver";
-	else
+	auto const reason{giveTimetable(dyn, std::string_view{text, length}, speed, shift)};
+	if (reason.empty())
 	{
-		// the place dynobj_putvalues gives its commands from (TController::PutCommand() of an empty TLocation)
-		glm::dvec3 const location{0.0};
-		auto const conversionError{dyn->Mechanik->PutTimetableText(std::string_view{text, length}, speed, shift, &location)};
-		if (conversionError == 0)
-		{
-			lua_pushboolean(L, 1);
-			return 1;
-		}
-		reason = std::format("the timetable can't be read: error {} in position {}", conversionError, dyn->Mechanik->StationCount());
+		lua_pushboolean(L, 1);
+		return 1;
 	}
 	lua_pushnil(L);
 	lua_pushlstring(L, reason.data(), reason.size());

@@ -45,7 +45,6 @@ http://mozilla.org/MPL/2.0/.
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <format>
 #include <ranges>
 #include "vehicle/ai/internal.h"
@@ -239,26 +238,57 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
         // jeszcze poustawiać tekstury na wyświetlaczach
         setDestinationSigns(newCommand);
     }
-    takeTimetableOrders(newValue1, newLocation);
+    if (newLocation) // jeśli podane współrzędne eventu/komórki ustawiającej rozkład (trainset
+    // nie podaje)
+    {
+        auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
+        auto d = pVehicle->VectorFront(); // wektor wskazujący przód
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
+                              1 :
+                              -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
+        if (aiControlled) // jeśli prowadzi komputer
+            Activation(); // umieszczenie obsługi we właściwym członie, ustawienie nawrotnika w
+        // przód
+    }
+    // jeśli wysyłane z Trainset, to wszystko jest już odpowiednio ustawione
+    // if (!NewLocation) //jeśli wysyłane z Trainset
+    // if (occupied->CabActive*occupied->V()*NewValue1<0) //jeśli zadana prędkość niezgodna z
+    // aktualnym kierunkiem jazdy
+    //  DirectionForward(false); //jedziemy do tyłu (nawrotnik do tyłu)
+    // CheckVehicles(); //sprawdzenie składu, AI zapali światła
+    TableClear(); // wyczyszczenie tabelki prędkości, bo na nowo trzeba określić kierunek i
+    // sprawdzić przystanki
+    OrdersInit(fabs(newValue1)); // ustalenie tabelki komend wg rozkładu oraz prędkości początkowej
+    // if (NewValue1!=0.0) if (!AIControllFlag) DirectionForward(NewValue1>0.0); //ustawienie
+    // nawrotnika użytkownikowi (propaguje się do członów)
+    // if (NewValue1>0)
+    // TrainNumber=floor(NewValue1); //i co potem ???
 }
 
-int TController::PutTimetableText( std::string_view const Text, double const Speed, double const Shift, glm::dvec3 const *Location ) {
-    TrainParams = Mtable::TTrainParameters( "" );
+std::string TController::PutTimetableText( std::string_view const text, double const speed, int const shift ) {
+    // read aside: a text which can't be read leaves the driver the timetable they have
+    Mtable::TTrainParameters params { "" };
+    if( auto const conversionError { params.LoadTTtext( text, shift ) }; conversionError != 0 ) {
+        return std::format( "the timetable can't be read: error {} in position {}", conversionError, params.StationCount );
+    }
+    TrainParams = std::move( params );
     clearTimetableState();
-    auto const conversionError { TrainParams.LoadTTtext( Text, static_cast<int>( std::floor( Shift + 0.5 ) ) ) };
     // the name the departure sound of the train is looked for by, as by the name of the file of the timetable; the
     // destination of the timetable after startTimetable()
-    std::string destination;
-    if( conversionError == 0 ) {
-        destination = TrainParams.TrainName;
-        startTimetable( destination );
-    }
-    else {
-        WriteLog( std::format( "Cannot load timetable text for {}\r\nError {} in position {}", OwnerName(), conversionError, TrainParams.StationCount ) );
-    }
+    std::string destination { TrainParams.TrainName };
+    startTimetable( destination );
     setDestinationSigns( destination );
-    takeTimetableOrders( Speed, Location );
-    return conversionError;
+    if( aiControlled ) {
+        // the driver goes on the way they drive, or without a direction yet the way of the cab they sit in, and sits in the
+        // cab of that direction: in a trainset placed with a speed they can still sit in the other one
+        iDirectionOrder = iDirection != 0 ? iDirection : occupied->CabOccupied();
+        if( iDirectionOrder != 0 ) {
+            Activation();
+        }
+    }
+    TableClear();
+    OrdersInit( std::abs( speed ) );
+    return {};
 }
 
 // the guard and the stops of the timetable being replaced
@@ -276,35 +306,6 @@ void TController::setDestinationSigns( std::string const &destination ) {
         p->DestinationSet(destination, TrainParams.TrainName); // relacja docelowa
         p = p->Next(); // pojazd podłączony od tyłu (licząc od czoła)
     }
-}
-
-// the direction to the place which gave the timetable, and the orders by the timetable
-void TController::takeTimetableOrders( double const speed, glm::dvec3 const *location ) {
-    if (location) // jeśli podane współrzędne eventu/komórki ustawiającej rozkład (trainset
-    // nie podaje)
-    {
-        auto v = *location - pVehicle->GetPosition(); // wektor do punktu sterującego
-        auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = world_geometry::plan_dot(v, d) * speed > 0 ?
-                              1 :
-                              -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
-        if (aiControlled) // jeśli prowadzi komputer
-            Activation(); // umieszczenie obsługi we właściwym członie, ustawienie nawrotnika w
-        // przód
-    }
-    // jeśli wysyłane z Trainset, to wszystko jest już odpowiednio ustawione
-    // if (!NewLocation) //jeśli wysyłane z Trainset
-    // if (occupied->CabActive*occupied->V()*NewValue1<0) //jeśli zadana prędkość niezgodna z
-    // aktualnym kierunkiem jazdy
-    //  DirectionForward(false); //jedziemy do tyłu (nawrotnik do tyłu)
-    // CheckVehicles(); //sprawdzenie składu, AI zapali światła
-    TableClear(); // wyczyszczenie tabelki prędkości, bo na nowo trzeba określić kierunek i
-    // sprawdzić przystanki
-    OrdersInit(fabs(speed)); // ustalenie tabelki komend wg rozkładu oraz prędkości początkowej
-    // if (NewValue1!=0.0) if (!AIControllFlag) DirectionForward(NewValue1>0.0); //ustawienie
-    // nawrotnika użytkownikowi (propaguje się do członów)
-    // if (NewValue1>0)
-    // TrainNumber=floor(NewValue1); //i co potem ???
 }
 
 // command SetVelocity
