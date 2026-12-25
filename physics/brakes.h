@@ -1370,6 +1370,7 @@ class TMHZ_EN57 : public TDriverHandle
 	/// <summary>Returns the regulator target (5 + RedAdj).</summary>
 	double GetRP() override;
 	/// <summary>Returns EP brake intensity for the given handle position.</summary>
+	using TDriverHandle::GetEP;
 	double GetEP(double pos) override;
 	/// <summary>Configures handle parameters (auto/manual overcharge, over-pressure, overcharge dynamics).</summary>
 	void SetParams(bool AO, bool MO, double OverP, double, double OMP, double OPD) override;
@@ -1580,6 +1581,7 @@ class TSt113 : public TH14K1
 	/// <summary>Returns the regulator target (5 + RedAdj).</summary>
 	double GetRP() override;
 	/// <summary>Returns the current EP intensity.</summary>
+	using TDriverHandle::GetEP;
 	double GetEP() override;
 	/// <summary>Returns pos_table[i].</summary>
 	double GetPos(int i) override;
@@ -1732,6 +1734,7 @@ class TFVel6 : public TDriverHandle
 	/// <summary>Returns the regulator target (constant 5 bar).</summary>
 	double GetRP() override;
 	/// <summary>Returns the current EP intensity.</summary>
+	using TDriverHandle::GetEP;
 	double GetEP() override;
 	/// <summary>Returns pos_table[i].</summary>
 	double GetPos(int i) override;
@@ -1765,6 +1768,7 @@ class TFVE408 : public TDriverHandle
 	/// <summary>Returns CP.</summary>
 	double GetCP() override;
 	/// <summary>Returns the current EP intensity.</summary>
+	using TDriverHandle::GetEP;
 	double GetEP() override;
 	/// <summary>Returns the regulator target (constant 5 bar).</summary>
 	double GetRP() override;

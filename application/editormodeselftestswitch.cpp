@@ -58,8 +58,7 @@ void add_blade_gaps(std::string &text, TTrack const *track)
 		auto const &shape{track->blade(path)};
 		auto const gap = [&shape](double const At) {
 			auto const &gauge{shape.gauge};
-			auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })};
-			if (next != gauge.end())
+			if (auto const next{std::ranges::find_if(gauge, [At](glm::dvec2 const &Sample) { return Sample.x >= At; })}; next != gauge.end())
 				return next->y;
 			return gauge.empty() ? -1.0 : gauge.back().y;
 		};

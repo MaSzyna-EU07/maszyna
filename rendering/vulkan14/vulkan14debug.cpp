@@ -191,9 +191,9 @@ std::string vulkan14_renderer::scene_info()
 		text += " " + scene.snowCells.Drifts().Info() + "\n";
 	}
 	auto const lightlists{Global.gfx_lights_clustered ? std::string{"clustered"} : std::format("first {}", std::max(Global.DynamicLightCount, 0))};
-	text += std::format("{}{}{}{} traction: {}\n lines:    {}\n", cascades, line(" submodels:", colour.submodels, shadowstats.submodels), line(" paths:    ", colour.paths, shadowstats.paths),
-	                    line(" shapes:   ", colour.shapes, shadowstats.shapes), to_string(colour.traction, 7), to_string(colour.lines, 7)) +
-	        std::format("particles: {}\nlights:    {} ({} over capacity), {}\n{}{}{}{}", to_string(colour.particles, 7), to_string(static_cast<int>(m_lights_lit), 7), m_lights_dropped, lightlists,
+	text += std::format("{}{}{}{} traction: {}\n lines:    {}\nparticles: {}\nlights:    {} ({} over capacity), {}\n{}{}{}{}", cascades, line(" submodels:", colour.submodels, shadowstats.submodels), line(" paths:    ", colour.paths, shadowstats.paths),
+	                    line(" shapes:   ", colour.shapes, shadowstats.shapes), to_string(colour.traction, 7), to_string(colour.lines, 7),
+	                    to_string(colour.particles, 7), to_string(static_cast<int>(m_lights_lit), 7), m_lights_dropped, lightlists,
 	                    m_locallights.info(), scene.lamps.info(), scene.particles.info(), scene.water.info());
 	if (auto const &stats{scene.clusters.stats}; stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
 	{
