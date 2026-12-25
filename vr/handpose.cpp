@@ -145,8 +145,8 @@ finger_bends WrapFingers(bool const Left, glm::mat4 const &ToThing, float const 
     };
     // the bones out of the palm, felt at their ends and in the middle
     auto const felt = [&touches](hand_joints const &Joints, std::size_t const Finger) {
-        auto const &[first, tip]{hand_joint::fingers[Finger]};
-        for (auto joint{first + 2}; joint <= tip; ++joint)
+        auto const &bones{hand_joint::fingers[Finger]};
+        for (auto joint{bones.first + 2}; joint <= bones.tip; ++joint)
         {
             if (touches(Joints[joint], fingerRadii[Finger]) || touches((Joints[joint] + Joints[joint - 1]) * 0.5f, fingerRadii[Finger]))
                 return true;

@@ -323,11 +323,11 @@ TDynamicObject::show_parts( double const ObjSqrDist ) {
     update_destinations();
     // else btEndSignalsTab2.TurnOff();
     // McZapkie-181002: krecenie wahaczem (korzysta z kata obrotu silnika)
-    if (iAnimType[ANIM_LEVERS])
-        for (int i = 0; i < 4; ++i)
-            if (smWahacze[i])
-                smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                        static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
+    for( auto *lever : smWahacze ) {
+        if( lever != nullptr && iAnimType[ANIM_LEVERS] != 0 ) {
+            lever->SetRotate( float3( 1, 0, 0 ), static_cast<float>( fWahaczeAmp * cos( physics->eAngle() ) ) );
+        }
+    }
 
     // cooling shutters
     // NOTE: shutters display _on state when they're closed, _off otherwise
