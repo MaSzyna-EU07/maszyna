@@ -4,11 +4,12 @@
 #include "input/command.h"
 #include "utilities/stringhash.h"
 #include "utilities/uartconfig.h"
+#include <array>
+#include <unordered_map>
 class cParser;
 class TTrain;
-#include <unordered_map>
 
-extern const char* const uart_baudrates_list[];
+extern const std::array<const char*, 15> uart_baudrates_list;
 extern const size_t uart_baudrates_list_num;
 
 class uart_status {

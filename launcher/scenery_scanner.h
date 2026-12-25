@@ -64,7 +64,7 @@ public:
 	void scan();
 
 private:
-	void scan_scn(std::filesystem::path path);
+	void scan_scn(std::filesystem::path const &path);
 	void addTrainset(scenario_index::Trainset const &read);
 	void build_categories();
 

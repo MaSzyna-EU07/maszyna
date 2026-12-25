@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -65,8 +66,7 @@ bool run(fs::path const &folder, char const *program, std::vector<std::string> c
 // a case needing a tool which isn't installed is skipped, and says so in the log of the tests
 bool available(char const *program)
 {
-	auto const ran{RunChildProcess(program, std::vector<std::string>{"--version"}, fs::path{EU07_UNIT_TESTS_SCRATCH})};
-	if (ran.started && ran.exitCode == 0)
+	if (auto const ran{RunChildProcess(program, std::vector<std::string>{"--version"}, fs::path{EU07_UNIT_TESTS_SCRATCH})}; ran.started && ran.exitCode == 0)
 		return true;
 	auto const skipped{std::string{program} + " isn't installed: the case is skipped"};
 	MESSAGE(skipped);
@@ -240,7 +240,7 @@ TEST_CASE("child process: the arguments reach the program as they are, with spac
 TEST_CASE("child process: a program which isn't there isn't started")
 {
 	ScratchFolder folder{"child_process_missing"};
-	auto const ran{RunChildProcess("eu07-no-such-program", std::vector<std::string>{}, folder.path)};
+	auto const ran{RunChildProcess("eu07-no-such-program", std::span<std::string const>{}, folder.path)};
 	CHECK_FALSE(ran.started);
 	CHECK_FALSE(ran.failure.empty());
 }

@@ -86,7 +86,7 @@ definition definition::fiz(std::string const &Path) {
 	return result;
 }
 
-definition definition::source(std::string const &Path) {
+definition definition::source(std::filesystem::path const &Path) {
 	auto const file{std::filesystem::path{EU07_UNIT_TESTS_DATA} / ".." / ".." / ".." / Path};
 	std::ifstream input{file, std::ios::binary};
 	if (false == input.is_open()) {
