@@ -27189,14 +27189,6 @@ msgstr "Wróć do okna"
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
 
-# a broken coupler in the driving aid and in the debug panel
-
-msgid "Repair coupler"
-msgstr "Napraw sprzęg"
-
-msgid "Coupler broken (repair it in the driving aid, F1)"
-msgstr "Sprzęg zerwany (napraw go w oknie Pomocnik, F1)"
-
 # the orders of the driver
 
 msgid "the engine plus the next vehicle"
@@ -27204,6 +27196,14 @@ msgid_plural "the engine plus %d next vehicles"
 msgstr[0] "pojazd prowadzący plus kolejny"
 msgstr[1] "pojazd prowadzący plus %d kolejne"
 msgstr[2] "pojazd prowadzący plus %d kolejnych"
+
+# a broken coupler in the driving aid and in the debug panel
+
+msgid "Repair coupler"
+msgstr "Napraw sprzęg"
+
+msgid "Coupler broken (repair it in the driving aid, F1)"
+msgstr "Sprzęg zerwany (napraw go w oknie Pomocnik, F1)"
 
 # eu07-package: begin (tools/package, whose program has this part of the file built in up to its end below)
 
