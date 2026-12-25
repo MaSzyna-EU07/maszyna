@@ -13,9 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <exception>
 #include <fstream>
 #include <format>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -51,18 +51,29 @@ std::string trimmed( std::string_view Text ) {
     return std::string( Text.substr( first, last - first + 1 ) );
 }
 
+// liczba na początku słowa, reszta słowa się nie liczy ("12abc" to 12); brak, gdy słowo nie zaczyna się od liczby albo się ona nie mieści
+std::optional<int> integer_of( std::string const &Word ) {
+    try { return std::stoi( Word ); }
+    catch( std::invalid_argument const & ) { return std::nullopt; }
+    catch( std::out_of_range const & ) { return std::nullopt; }
+}
+
+std::optional<double> real_of( std::string const &Word ) {
+    try { return std::stod( Word ); }
+    catch( std::invalid_argument const & ) { return std::nullopt; }
+    catch( std::out_of_range const & ) { return std::nullopt; }
+}
+
 // karty: "1110-1119" (zakres) albo "0111"
-bool cards_of( std::string const &Word, std::vector<int> &Cards ) {
+bool cards_of( std::string_view const Word, std::vector<int> &Cards ) {
     auto const dash { Word.find( '-' ) };
-    try {
-        if( dash == std::string::npos ) { Cards.push_back( std::stoi( Word ) ); return true; }
-        auto const from { std::stoi( Word.substr( 0, dash ) ) };
-        auto const to { std::stoi( Word.substr( dash + 1 ) ) };
-        if( to < from || to - from > 100 ) { return false; }
-        for( int card = from; card <= to; ++card ) { Cards.push_back( card ); }
-        return true;
-    }
-    catch( std::exception const & ) { return false; }
+    auto const from { integer_of( std::string { Word.substr( 0, dash ) } ) };
+    if( false == from.has_value() ) { return false; }
+    if( dash == std::string_view::npos ) { Cards.push_back( *from ); return true; }
+    auto const to { integer_of( std::string { Word.substr( dash + 1 ) } ) };
+    if( false == to.has_value() || *to < *from || *to - *from > 100 ) { return false; }
+    for( int card = *from; card <= *to; ++card ) { Cards.push_back( card ); }
+    return true;
 }
 
 // wpisy katalogu, do których czytane są pliki
@@ -123,14 +134,12 @@ private:
     }
     void read_execution() {
         if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); return; }
-        try { lastgroup->executions.emplace_back( std::stoi( words[ 1 ] ), title ); }
-        catch( std::logic_error const & ) { report( "bad execution number" ); }
+        if( auto const execution { integer_of( words[ 1 ] ) }; execution.has_value() ) { lastgroup->executions.emplace_back( *execution, title ); }
+        else { report( "bad execution number" ); }
     }
     // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
     void read_arms() {
-        int contacts { 0 };
-        try { contacts = words.size() >= 3 ? std::stoi( words[ 1 ] ) : 0; }
-        catch( std::logic_error const & ) { contacts = 0; }
+        auto const contacts { words.size() >= 3 ? integer_of( words[ 1 ] ).value_or( 0 ) : 0 };
         if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); return; }
         for( std::size_t k = 2; k < words.size(); ++k ) { entries.arms[ words[ k ] ] = contacts; }
     }
@@ -156,8 +165,8 @@ private:
     void read_group_option( std::string const &Key, std::string const &Value, catalog_group &group ) {
         if( Key == "execution" ) { group.execution_user = ( Value != "reach" ); }
         else if( Key == "stagger" ) {
-            try { group.stagger = std::stod( Value ); }
-            catch( std::logic_error const & ) { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
+            if( auto const stagger { real_of( Value ) }; stagger.has_value() ) { group.stagger = *stagger; }
+            else { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
         }
         else { report( "group \"" + group.id + "\": unknown keyword \"" + Key + "\"" ); }
     }
@@ -185,8 +194,10 @@ private:
         if( key == "toward" && k < words.size() ) { family.toward = toward_of( words[ k++ ] ); return true; }
         if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; return true; }
         if( key == "stagger" && k < words.size() ) {
-            try { family.stagger = std::stod( words[ k++ ] ); return true; }
-            catch( std::logic_error const & ) { report( "family \"" + family.id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); return false; }
+            auto const &value { words[ k++ ] };
+            if( auto const stagger { real_of( value ) }; stagger.has_value() ) { family.stagger = *stagger; return true; }
+            report( "family \"" + family.id + "\": stagger \"" + value + "\" isn't a number" );
+            return false;
         }
         report( "family \"" + family.id + "\": unknown keyword \"" + key + "\"" );
         return false;

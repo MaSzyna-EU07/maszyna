@@ -36,7 +36,8 @@ void physics::Vehicle::SetRoadSimple(bool const Active)
 void physics::Vehicle::SetRoadDemand(road_motion::Demand const &Demand, int const Way)
 {
 	roadSimple.demand = Demand;
-	roadSimple.way = (Way < 0 ? -1 : Way > 0 ? 1 : 0);
+	auto const forwards{Way > 0 ? 1 : 0};
+	roadSimple.way = Way < 0 ? -1 : forwards;
 }
 
 // the sign of the way along the axis of the vehicle its driver goes; with none asked, the way it goes, if it does

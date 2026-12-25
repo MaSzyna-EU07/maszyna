@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <thread>
 
 #include "utilities/workerpool.h"
+#include "world/worldsourcelimits.h"
 // for ZSTD_c_useRowMatchFinder, set rather than left to what the processor has (below)
 #define ZSTD_STATIC_LINKING_ONLY
 #include "zstd.h"
@@ -175,6 +176,9 @@ std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::
 	// no more than the frames can hold: a broken size isn't a reason to allocate it
 	if (auto const bound{ZSTD_decompressBound(packed.data(), packed.size())}; bound == ZSTD_CONTENTSIZE_ERROR || size > bound || size > fields.max_size())
 		return "its packed fields are broken";
+	using namespace world_source_limits;
+	if (size > most_file || (size > free_size && size / most_ratio > packed.size()))
+		return std::format("its fields are {} bytes unpacked, more than the game takes of a file of {} bytes", size, bytes.size());
 	fields.resize(static_cast<std::size_t>(size));
 	if (size == 0)
 		return packed.empty() ? std::string{} : std::string{"its packed fields are broken"};

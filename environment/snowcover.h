@@ -24,6 +24,30 @@ struct snow_weather
 	float wet_bulb{0.f}; // its wet-bulb temperature, degrees C: what the falling snow is like
 };
 
+// what snow_cover keeps, for a simulation snapshot: each as the accessor of its name there tells of it
+struct snow_cover_state
+{
+	float depth{0.f};
+	float density{100.f};
+	double brought{0.0};
+	float fresh{0.f};
+	float wetness{0.f};
+	float drift{0.f};
+	glm::vec2 drift_wind{0.f, 6.f};
+	float blowing{0.f};
+	float falling{0.f};
+	float plaster{0.f};
+	glm::vec2 plaster_wind{0.f, 6.f};
+	std::array<float, 4> wire_ice{}; // in the order of snow_cover::ice_kind
+
+	// no snow lies, falls or sticks to anything, and nothing froze on the wires
+	bool bare() const
+	{
+		return depth <= 0.f && falling <= 0.f && plaster <= 0.f && wire_ice == std::array<float, 4>{};
+	}
+	bool operator==(snow_cover_state const &) const = default;
+};
+
 // the snow lying on the ground and on the scenery, and the ice on the wires, as the weather lays it, the wind blows it about and
 // the warmth melts it. the simulation keeps it (world_weather::snow()), the renderers draw it: the depth over open flat ground,
 // how far the wind has worked it into drifts and from which side, how loose and how wet it is, and the snow stuck to the faces
@@ -44,6 +68,9 @@ class snow_cover
 	void set(float const Depth, float const Drift, glm::vec2 const &Wind, float const Fresh, float const Tracks = -1.f);
 	// a step of Deltatime seconds of the simulation in the weather given
 	void update(double const Deltatime, snow_weather const &Weather);
+	// all of it as it is now, and put back: for a simulation snapshot
+	snow_cover_state state() const;
+	void state(snow_cover_state const &State);
 
 	// depth over open flat ground, m
 	float depth() const
@@ -129,9 +156,19 @@ class snow_cover
 	float wire_ice() const;
 	float wire_ice_density() const;
 	// the kinds the weather lays on the wires (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow); a kind left out melts away
-	std::array<bool, static_cast<int>(ice_kind::count)> wire_ice_kinds{true, true, true, true};
+	void set_wire_ice_kind(ice_kind const Kind, bool const Laid)
+	{
+		m_wireicekinds[static_cast<int>(Kind)] = Laid;
+	}
 	// the snow goes this many times faster than the time of the simulation (to see it pile up and drift, from the debug window)
-	float time_scale{1.f};
+	float time_scale() const
+	{
+		return m_timescale;
+	}
+	void set_time_scale(float const Scale)
+	{
+		m_timescale = Scale;
+	}
 
   private:
 	void fall(double const Deltatime, snow_weather const &Weather);
@@ -153,4 +190,6 @@ class snow_cover
 	float m_plaster{0.f};
 	glm::vec2 m_plasterwind{0.f, 6.f};
 	std::array<float, static_cast<int>(ice_kind::count)> m_wireice{0.f, 0.f, 0.f, 0.f};
+	std::array<bool, static_cast<int>(ice_kind::count)> m_wireicekinds{true, true, true, true};
+	float m_timescale{1.f};
 };

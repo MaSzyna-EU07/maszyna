@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <span>
@@ -32,6 +33,8 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include <glm/glm.hpp>
+
+#include "utilities/functionref.h"
 
 namespace geo_data
 {
@@ -96,7 +99,7 @@ std::vector<Feature> Cut(Feature const &Whole, Shape Form, Box const &To);
 double constexpr tileSize{1000.0}; // m, the side of a tile of a file of a layer
 
 // the file of a layer: its objects sorted into tiles, an object in each tile its extent reaches
-bool WriteLayerFile(std::string const &Path, Shape Form, std::vector<Feature> const &Features, std::string &Error);
+bool WriteLayerFile(std::filesystem::path const &Path, Shape Form, std::vector<Feature> const &Features, std::string &Error);
 
 // what a file of a layer holds, read from its start alone
 struct Contents
@@ -114,11 +117,11 @@ bool ReadContents(std::string const &Path, Contents &Out, std::string &Error);
 bool Query(std::string const &Path, std::string_view Kind, Box const &Within, std::vector<Feature> &Out, std::string &Error);
 
 // an entry of a zip which came whole, unpacked
-using EntrySink = std::function<void(std::string const &Name, std::string_view Text)>;
+using EntrySink = function_ref<void(std::string const &Name, std::string_view Text)>;
 // the entries of a zip held whole whose names Wanted takes, each unpacked and handed to Sink; false with the reason where
 // the zip can't be read (zip64, a way of packing other than stored and deflated, an entry over the limits). Stopped is
 // asked before each entry; true ends the reading, which then fails
-bool ReadZip(std::span<std::uint8_t const> Zip, std::function<bool(std::string const &Name)> const &Wanted, EntrySink const &Sink, std::string &Error, std::function<bool()> const &Stopped = {});
+bool ReadZip(std::span<std::uint8_t const> Zip, function_ref<bool(std::string const &Name)> Wanted, EntrySink Sink, std::string &Error, std::function<bool()> const &Stopped = {});
 
 // the code of the layer a file of a package holds, by its name (PL.PZGiK.337.0219__OT_SKJZ_L.xml gives SKJZ_L); empty when
 // the name isn't of a layer

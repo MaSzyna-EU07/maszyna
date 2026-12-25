@@ -47,6 +47,8 @@ void AddSound(world_load::Context &Load, scene::node_data const &Node, glm::dvec
 // put into the simulation (nullptr for a type which isn't one); the words of a memory cell and the definition of a launcher their
 // statements make the object of
 basic_event *EventOf(world_load::Statement const &Statement);
+// the same, made with the placement of the scratchpad (the stacks of origin, rotation and scale of an include), as the run makes it
+basic_event *EventOf(world_load::Statement const &Statement, scene::scratch_data &Scratchpad);
 MemCellWords const &CellWordsOf(world_load::Statement const &Statement);
 launcher_words::Definition const &LauncherOf(world_load::Statement const &Statement);
 // the header of a memory cell, a launcher or a sound as its statement read it (with no layer), its place, and the file of a sound

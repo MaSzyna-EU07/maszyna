@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/Names.h"
 
+#include <iterator>
 #include <string_view>
 
 float const EU07_SOUND_GLOBALRANGE { -1.f };
@@ -27,20 +28,18 @@ enum class sound_type {
     multipart
 };
 
+// values combined as bits
 struct sound_parameters {
-    enum : int {
-        range     = 0x1,
-        amplitude = 0x2,
-        frequency = 0x4,
-    };
+    static constexpr int range { 0x1 };
+    static constexpr int amplitude { 0x2 };
+    static constexpr int frequency { 0x4 };
 };
 
+// values combined as bits
 struct sound_flags {
-    enum : int {
-        looping = 0x1, // the main sample will be looping
-        exclusive = 0x2, // the source won't dispatch more than one active instance of the sound
-        event = 0x80 // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
-    };
+    static constexpr int looping { 0x1 }; // the main sample will be looping
+    static constexpr int exclusive { 0x2 }; // the source won't dispatch more than one active instance of the sound
+    static constexpr int event { 0x80 }; // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
 };
 
 enum class sound_placement {
@@ -66,7 +65,8 @@ class sound_source {
 
 public:
 // constructors
-    sound_source( sound_placement const Placement = sound_placement::general, float const Range = 50.f );
+    sound_source() : sound_source( sound_placement::general ) {}
+    explicit sound_source( sound_placement const Placement, float const Range = 50.f );
 
 // destructor
     ~sound_source();
@@ -120,7 +120,7 @@ public:
         offset() const;
     // sound source name setter/getter
     void
-        name( std::string const &Name );
+        name( std::string_view Name );
     std::string const &
         name() const;
     // playback starting point shift setter/getter
@@ -178,11 +178,11 @@ private:
     class play_counter {
     public:
         play_counter() = default;
-        play_counter( play_counter const & ) {}
-        play_counter &operator=( play_counter const & ) { return *this; }
+        play_counter( play_counter const & ) noexcept {}
+        play_counter &operator=( play_counter const & ) noexcept { return *this; }
         play_counter &operator=( int const Value ) { m_value = Value; return *this; }
         play_counter &operator+=( int const Value ) { m_value += Value; return *this; }
-        operator int() const { return m_value; }
+        int value() const { return m_value; }
     private:
         int m_value { 0 };
     };
@@ -271,13 +271,32 @@ private:
         play_basic();
     void
         play_combined();
+    // plays the chunk of the combined sound, the first one with the opening bookend before it if there's one
+    void
+        play_chunk( std::uint32_t const Index );
     // calculates requested sound point, used to select specific sample from the sample table
     float
         compute_combined_point() const;
+    // the updates of a basic sound: of an emitter which plays, and of one which wasn't yet started
     void
         update_basic( audio::openal_source &Source );
     void
+        update_basic_playing( audio::openal_source &Source );
+    void
+        start_basic( audio::openal_source &Source );
+    // the updates of a combined sound: of an emitter which plays, and of one which wasn't yet started
+    void
         update_combined( audio::openal_source &Source );
+    void
+        update_combined_playing( audio::openal_source &Source );
+    void
+        start_combined( audio::openal_source &Source );
+    // returns: true for a looped or exclusive sound chunk which doesn't cover the current value of the controlling variable
+    bool
+        is_chunk_out_of_range( sound_handle const Sound ) const;
+    // passes the sound properties to the emitter and starts its playback, or gives back the count of the sound if it can't
+    void
+        start_playback( audio::openal_source &Source, sound_handle const Sound );
     void
         update_crossfade( sound_handle const Chunk );
     void
@@ -292,7 +311,7 @@ private:
         update_soundproofing();
     void
         insert( sound_handle const Sound );
-    template <class Iterator_>
+    template <std::forward_iterator Iterator_>
     void
         insert( Iterator_ First, Iterator_ Last ) {
             // the renderer queues only the sounds which have an AL buffer. one without (its file failed to decode in the
@@ -357,7 +376,7 @@ inline TDynamicObject const * sound_source::owner() const { return m_owner; }
 inline void sound_source::offset( glm::vec3 const Offset ) { m_offset = Offset; }
 inline glm::vec3 const & sound_source::offset() const { return m_offset; }
 // sound source name setter/getter
-inline void sound_source::name( std::string const &Name ) { m_name = Name; }
+inline void sound_source::name( std::string_view const Name ) { m_name = Name; }
 inline std::string const & sound_source::name() const { return m_name; }
 // playback starting point shift setter/getter
 inline void sound_source::start( float const Offset ) { m_startoffset = Offset; }

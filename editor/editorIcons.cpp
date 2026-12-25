@@ -76,7 +76,11 @@ struct atlas
 	int size{0}; // pixels of an icon
 	bool failed{false};
 };
-atlas g_atlas;
+atlas &shown()
+{
+	static atlas made;
+	return made;
+}
 
 int stride(int const Size)
 {
@@ -141,24 +145,25 @@ std::vector<std::uint8_t> scaled(int const Size)
 // the texture of the icons at the size, made again when the size changes
 bool prepare(int const Size)
 {
-	if (g_atlas.failed)
+	auto &icons{shown()};
+	if (icons.failed)
 		return false;
-	if (g_atlas.texture != 0 && g_atlas.size == Size)
+	if (icons.texture != 0 && icons.size == Size)
 		return true;
 	auto *renderer{GfxRenderer ? GfxRenderer->GetImguiRenderer() : nullptr};
 	if (renderer == nullptr || coverage().empty())
 	{
-		g_atlas.failed = true;
+		icons.failed = true;
 		return false;
 	}
-	if (g_atlas.texture != 0)
-		renderer->Release_Image(g_atlas.texture);
+	if (icons.texture != 0)
+		renderer->Release_Image(icons.texture);
 	auto const rgba{scaled(Size)};
-	g_atlas.texture = renderer->Create_Image(rgba.data(), columns * stride(Size), rows * stride(Size));
-	g_atlas.size = Size;
+	icons.texture = renderer->Create_Image(rgba.data(), columns * stride(Size), rows * stride(Size));
+	icons.size = Size;
 	// a renderer which can't show them gets no more requests
-	g_atlas.failed = (g_atlas.texture == 0);
-	return false == g_atlas.failed;
+	icons.failed = (icons.texture == 0);
+	return false == icons.failed;
 }
 
 } // namespace
@@ -181,7 +186,7 @@ bool draw(ImDrawList *List, icon const Icon, ImVec2 const &Center, ImU32 const C
 	ImVec2 const uv1{uv0.x + static_cast<float>(pixels) / width, uv0.y + static_cast<float>(pixels) / height};
 	// on whole pixels, the icon was scaled for them
 	ImVec2 const min{std::round(Center.x - static_cast<float>(pixels) * 0.5f), std::round(Center.y - static_cast<float>(pixels) * 0.5f)};
-	List->AddImage(static_cast<ImTextureID>(g_atlas.texture), min, ImVec2(min.x + static_cast<float>(pixels), min.y + static_cast<float>(pixels)), uv0, uv1, Color);
+	List->AddImage(static_cast<ImTextureID>(shown().texture), min, ImVec2(min.x + static_cast<float>(pixels), min.y + static_cast<float>(pixels)), uv0, uv1, Color);
 	return true;
 }
 

@@ -177,15 +177,16 @@ class DiskCase
 
 ChangeKind gitKind(char const index, char const tree)
 {
+	using enum ChangeKind;
 	if (index == '?')
-		return ChangeKind::untracked;
+		return untracked;
 	if (index == 'U' || tree == 'U' || (index == tree && (index == 'A' || index == 'D')))
-		return ChangeKind::conflicted;
+		return conflicted;
 	if (index == 'D' || tree == 'D')
-		return ChangeKind::deleted;
+		return deleted;
 	if (index == 'A')
-		return ChangeKind::added;
-	return ChangeKind::modified;
+		return added;
+	return modified;
 }
 
 std::string unescaped(std::string_view text)
@@ -232,17 +233,18 @@ std::string_view tagAt(std::string_view const xml, std::size_t const begin)
 
 std::optional<ChangeKind> svnKind(std::string_view const status)
 {
-	static constexpr std::array<std::pair<std::string_view, ChangeKind>, 8> items{{{"modified", ChangeKind::modified},
-	                                                                              {"replaced", ChangeKind::modified},
-	                                                                              {"added", ChangeKind::added},
-	                                                                              {"deleted", ChangeKind::deleted},
-	                                                                              {"missing", ChangeKind::deleted},
-	                                                                              {"unversioned", ChangeKind::untracked},
-	                                                                              {"conflicted", ChangeKind::conflicted},
-	                                                                              {"obstructed", ChangeKind::conflicted}}};
+	using enum ChangeKind;
+	static constexpr std::array<std::pair<std::string_view, ChangeKind>, 8> items{{{"modified", modified},
+	                                                                              {"replaced", modified},
+	                                                                              {"added", added},
+	                                                                              {"deleted", deleted},
+	                                                                              {"missing", deleted},
+	                                                                              {"unversioned", untracked},
+	                                                                              {"conflicted", conflicted},
+	                                                                              {"obstructed", conflicted}}};
 	auto const props{attribute(status, "props")};
 	if (attribute(status, "tree-conflicted") == "true" || props == "conflicted")
-		return ChangeKind::conflicted;
+		return conflicted;
 	auto const item{attribute(status, "item")};
 	if (auto const found{std::ranges::find(items, item, &std::pair<std::string_view, ChangeKind>::first)}; found != items.end())
 		return found->second;
@@ -554,7 +556,7 @@ bool Repository::Pull(std::span<std::string const> const Paths, std::string &Err
 		if (resolved.ends_with('/'))
 			folders.emplace_back(withoutSlash(resolved));
 		else if (auto const parent{utf8Name(utf8Path(resolved).parent_path())}; parent.empty())
-			parents.insert(".");
+			parents.emplace(".");
 		else
 			parents.insert(parent);
 	}

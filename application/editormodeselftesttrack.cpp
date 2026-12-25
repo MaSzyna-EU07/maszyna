@@ -48,7 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 
-editor_mode::selftest_result editor_mode::selftest_track(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_track(std::string_view const command, std::istringstream &words)
 {
 	if (command == "probe")
 	{
@@ -58,7 +58,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		words >> name >> step;
 		if (name == "-")
 			name.clear();
-		auto *sweep{name.empty() ? m_sweep.edited : simulation::Sweeps.find(name)};
+		auto const *sweep{name.empty() ? m_sweep.edited : simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST probe: nothing laid");
@@ -91,9 +91,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			if (station < sweep->start() || station > sweep->end())
 				continue;
 			double top{-1000.0};
-			for (auto const &point : entry.points)
-				if (point.first < entry.edge + 0.15)
-					top = std::max(top, point.second);
+			for (auto const &[lateral, height] : entry.points)
+				if (lateral < entry.edge + 0.15)
+					top = std::max(top, height);
 			auto const at{sweep->frame_at(station)};
 			auto const head{0.18 + sweep_node::rail_head(at.roll, definition.lateral)};
 			WriteLog(format("SELFTEST probe %s at %.0f m: edge %.3f m from the axis, its top %.3f m over the rail head (cant %.1f deg, gauge widening %.3f m, cant part %.3f m)", sweep->name().c_str(), station, entry.edge, top - head, at.roll,
@@ -123,9 +123,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 					continue;
 				auto const axis{sweep->frame_at(at)};
 				auto const height{vertex.position.y - axis.position.y - 0.18 - sweep_node::rail_head(axis.roll, definition.lateral)};
-				auto &column{columns.try_emplace(static_cast<int>(std::floor(lateral / 0.1)), std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()).first->second};
-				column.first = std::min(column.first, height);
-				column.second = std::max(column.second, height);
+				auto &[lowest, highest]{columns.try_emplace(static_cast<int>(std::floor(lateral / 0.1)), std::numeric_limits<double>::max(), -std::numeric_limits<double>::max()).first->second};
+				lowest = std::min(lowest, height);
+				highest = std::max(highest, height);
 			}
 		std::string text;
 		for (auto const &[index, column] : columns)
@@ -176,7 +176,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		start.point = {0, atend ? editor_track::point_kind::end : editor_track::point_kind::start};
 		start.position = path.points[atend ? segment_data::point::end : segment_data::point::start];
 		auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-		start.direction = glm::normalize(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - start.position);
+		auto const &opposite{path.points[atend ? segment_data::point::start : segment_data::point::end]};
+		start.direction = glm::normalize(control != glm::dvec3{} ? control : opposite - start.position);
 		m_lay.points = {start.position};
 		m_lay.start = start;
 		for (glm::dvec3 point{0.0, start.position.y, 0.0}; words >> point.x >> point.z;)
@@ -204,8 +205,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			if (track != nullptr)
 				name = track->name();
 		}
-		editor_track::curve curve;
-		if (track != nullptr && editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
+		if (editor_track::curve curve; track != nullptr && editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
 		{
 			std::string arcs;
 			for (auto const &arc : curve.arcs)
@@ -292,7 +292,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string errors;
 		for (auto const &error : m_route.result.errors)
 			errors += " " + error;
-		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", command.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
+		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", std::string{command}.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
 		return selftest_result::handled;
 	}
 	if (command == "routefit")
@@ -352,7 +352,12 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			auto const station{alignment::evaluate(result, first + count * spacing)};
 			glm::dvec3 const across{-station.direction.z, 0.0, station.direction.x};
-			auto const shift{noise * (count % 3 == 0 ? 1.0 : count % 3 == 1 ? -0.6 : 0.2)};
+			auto share{0.2};
+			if (count % 3 == 0)
+				share = 1.0;
+			else if (count % 3 == 1)
+				share = -0.6;
+			auto const shift{noise * share};
 			m_route.trace.points.push_back(station.position + glm::normalize(across) * shift);
 		}
 		auto const &middle{m_route.trace.points.empty() ? glm::dvec3{0.0} : m_route.trace.points[m_route.trace.points.size() / 2]};
@@ -382,11 +387,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			track_press(intent);
 		}
 		auto const took{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()};
-		WriteLog(format("SELFTEST %s: %zu points, departure %.3f m, at most %.3f m, valid %d, %.0f ms", command.c_str(), m_route.trace.points.size(), m_route.trace.rms, m_route.trace.worst, m_route.result.valid ? 1 : 0, took));
+		WriteLog(format("SELFTEST %s: %zu points, departure %.3f m, at most %.3f m, valid %d, %.0f ms", std::string{command}.c_str(), m_route.trace.points.size(), m_route.trace.rms, m_route.trace.worst, m_route.result.valid ? 1 : 0, took));
 		for (std::size_t i = 0; i < m_route.design.vertices.size(); ++i)
 		{
 			auto const &v{m_route.design.vertices[i]};
-			auto text{format("SELFTEST %s vertex %zu: R %.0f L %.1f / %.1f compound %d share %.3f", command.c_str(), i, v.radius, v.transition_in, v.transition_out, v.compound ? 1 : 0, v.share)};
+			auto text{format("SELFTEST %s vertex %zu: R %.0f L %.1f / %.1f compound %d share %.3f", std::string{command}.c_str(), i, v.radius, v.transition_in, v.transition_out, v.compound ? 1 : 0, v.share)};
 			for (auto const &arc : v.arcs)
 				text += format(" [R %.0f L %.1f share %.3f]", arc.radius, arc.transition, arc.share);
 			WriteLog(text);
@@ -414,7 +419,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			route_apply();
 		else
 			route_take_stored(m_route.departed);
-		WriteLog("SELFTEST " + command + ": " + m_route.status + " " + m_route.error);
+		WriteLog("SELFTEST " + std::string{command} + ": " + m_route.status + " " + m_route.error);
 		return selftest_result::handled;
 	}
 	if (command == "digitizescenery")
@@ -470,8 +475,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 				auto const e{alignment_store::describe(records[found->record].result.elements[found->element])};
 				text += format("alignment %d element %d %s R %.3f -> %.3f, offset %.4f", found->record, found->element, e.kind.c_str(), e.radius_start, e.radius_end, found->offset);
 			}
-			editor_track::curve curve;
-			if (editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
+			if (editor_track::curve curve; editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
 				text += format(" | curve R %.3f L %.3f / %.3f cant %.1f compound %d arcs %zu %s", curve.radius, curve.transition_in, curve.transition_out, curve.cant, curve.compound ? 1 : 0, curve.arcs.size(), curve.designed.has_value() ? "designed" : "recognized");
 			WriteLog(text);
 		}
@@ -591,8 +595,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			int index{-1};
 			words >> index;
-			auto &points{state.line.points};
-			if (index <= 0 || index + 1 >= static_cast<int>(points.size()) || points[index].joint)
+			if (auto const &points{state.line.points}; index <= 0 || index + 1 >= static_cast<int>(points.size()) || points[index].joint)
 			{
 				WriteLog(format("SELFTEST vprofiledel: point %d can't be taken out", index));
 				return selftest_result::handled;
@@ -620,11 +623,17 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			auto const off{sample.position.y - profile::elevation(state.line, sample.chainage)};
 			if (off < low)
-				low = off, at_low = sample.chainage;
+			{
+				low = off;
+				at_low = sample.chainage;
+			}
 			if (off > high)
-				high = off, at_high = sample.chainage;
+			{
+				high = off;
+				at_high = sample.chainage;
+			}
 		}
-		WriteLog(format("SELFTEST %s: route %.1f m, %zu samples, track against the line %.3f at %.1f .. %+.3f at %.1f; points%s%s", command.c_str(), state.route.length, state.samples.size(), low, at_low, high, at_high, points.c_str(), issues.c_str()));
+		WriteLog(format("SELFTEST %s: route %.1f m, %zu samples, track against the line %.3f at %.1f .. %+.3f at %.1f; points%s%s", std::string{command}.c_str(), state.route.length, state.samples.size(), low, at_low, high, at_high, points.c_str(), issues.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "vprofileapply")
@@ -665,8 +674,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		auto *track{simulation::Paths.find(name)};
 		editor_track::curve curve;
 		editor_track::chain chain;
-		std::string error;
-		if (track == nullptr || false == editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
+		if (std::string error; track == nullptr || false == editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		{
 			WriteLog("SELFTEST backwardcurve: no curve at " + name);
 			return selftest_result::handled;
@@ -709,14 +717,14 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			}
 		if (chosen == nullptr || chosen->m_editorremoved)
 		{
-			WriteLog("SELFTEST " + command + ": no path " + name);
+			WriteLog("SELFTEST " + std::string{command} + ": no path " + name);
 			return selftest_result::handled;
 		}
 		m_node = chosen;
 		ui()->set_node(m_node);
 		auto const deleted{chosen->name()};
 		delete_selected_track();
-		WriteLog("SELFTEST " + command + ": " + deleted + " deleted");
+		WriteLog("SELFTEST " + std::string{command} + ": " + deleted + " deleted");
 		return selftest_result::handled;
 	}
 	if (command == "btfcheck")
@@ -766,9 +774,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			}
 			else
 				file = infra::name(binding.type);
-			auto &entry{unknown[std::string{infra::name(binding.type)} + " " + file]};
-			++entry.first;
-			entry.second = format("%.1f m", candidate.offset);
+			auto &[uses, example]{unknown[std::string{infra::name(binding.type)} + " " + file]};
+			++uses;
+			example = format("%.1f m", candidate.offset);
 		}
 		std::string text;
 		for (auto const &[name, count] : kinds)
@@ -866,7 +874,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 						continue;
 					// the roll of the path told along it; leaving the joint from its end the direction is the other way
 					auto const roll{static_cast<double>(path.rolls[last ? 1 : 0])};
-					ends.push_back({track, i, last, at, last ? -roll : roll});
+					ends.emplace_back(track, i, last, at, last ? -roll : roll);
 				}
 			}
 		}
@@ -899,7 +907,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			double nearest{std::numeric_limits<double>::max()};
 			double rise{0.0};
-			for (auto *track : simulation::Paths.sequence())
+			for (auto const *track : simulation::Paths.sequence())
 			{
 				if (track == nullptr || track == end.track || track->m_editorremoved)
 					continue;
@@ -944,9 +952,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		glm::dvec3 offset{0.0};
 		words >> kind >> offset.x >> offset.z;
 		auto const &records{alignment_store::records()};
-		TTrack *chosen{nullptr};
+		TTrack *chosen{kind == "selected" ? selected_track() : nullptr};
 		for (auto *track : simulation::Paths.sequence())
 		{
+			if (kind == "selected")
+				break;
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 				continue;
 			auto const found{alignment_store::on_track(*track)};
@@ -958,7 +968,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		}
 		if (chosen == nullptr)
 		{
-			WriteLog("SELFTEST " + command + ": no path over " + kind);
+			WriteLog("SELFTEST " + std::string{command} + ": no path over " + kind);
 			return selftest_result::handled;
 		}
 		if (command == "splitkind")
@@ -977,14 +987,14 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			for (auto const &end : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
 				for (auto *neighbour : {chosen->trPrev, chosen->trNext})
 				{
-					if (neighbour == nullptr || neighbour->m_paths.empty() || std::find(moved.begin(), moved.end(), neighbour) != moved.end())
+					if (neighbour == nullptr || neighbour->m_paths.empty() || std::ranges::find(moved, neighbour) != moved.end())
 						continue;
 					auto const &other{neighbour->m_paths.front()};
-					for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
-						if (glm::distance(other.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], end) < 0.01)
+					for (auto const which : {editor_track::point_kind::start, editor_track::point_kind::end})
+						if (glm::distance(other.points[which == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], end) < 0.01)
 						{
 							states.emplace_back(neighbour, editor_track::capture(*neighbour));
-							editor_track::move_point(*neighbour, {0, kind}, end + offset);
+							editor_track::move_point(*neighbour, {0, which}, end + offset);
 							moved.push_back(neighbour);
 							break;
 						}

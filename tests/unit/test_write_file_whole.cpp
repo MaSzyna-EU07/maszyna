@@ -1,16 +1,17 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "letgo.h"
 #include "scratch.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <system_error>
-#include <thread>
 
 // the files the editor saves for good (the terrain, the presets, the forest map): a write that fails leaves the old content
 namespace {
@@ -64,16 +65,19 @@ TEST_CASE("a rename which fails for another reason than a file held fails at onc
 
 #ifdef _WIN32
 TEST_CASE("a file held a moment by another program is replaced once it lets go") {
-	test::scratch_folder const folder{"rename_held_moment"};
-	auto const path{folder.write("file.txt", "old")};
-	auto const held{hold(path)};
-	REQUIRE(held != INVALID_HANDLE_VALUE);
-	std::jthread const release{[held] {
-		std::this_thread::sleep_for(std::chrono::milliseconds{200});
-		CloseHandle(held);
-	}};
-	CHECK(WriteFileWhole(path, "new content"));
-	CHECK(content_of(path) == "new content");
+	test::until_let_go_in_time([] {
+		test::scratch_folder const folder{"rename_held_moment"};
+		auto const path{folder.write("file.txt", "old")};
+		auto const held{hold(path)};
+		REQUIRE(held != INVALID_HANDLE_VALUE);
+		test::let_go_later release{[held] { CloseHandle(held); }};
+		auto const written{WriteFileWhole(path, "new content")};
+		if (!release.in_time())
+			return false;
+		CHECK(written);
+		CHECK(content_of(path) == "new content");
+		return true;
+	});
 }
 
 TEST_CASE("a file held for good is given up after the wait, and the renames sharing the wait don't wait for it again") {
@@ -91,8 +95,14 @@ TEST_CASE("a file held for good is given up after the wait, and the renames shar
 	auto const waited{std::chrono::steady_clock::now() - start};
 	CHECK(waited >= std::chrono::milliseconds{900});
 	CHECK(wait.left.count() == 0);
-	CHECK_FALSE(RenameHeld(folder.write("second.tmp", "new"), second, error, wait));
-	CHECK(std::chrono::steady_clock::now() - start - waited < std::chrono::milliseconds{500});
+	// a wait of its own would take a second each time; without it only a busy machine makes one of them that long
+	auto shortest{std::chrono::steady_clock::duration::max()};
+	for (auto attempt{0}; attempt < 20 && shortest >= std::chrono::milliseconds{900}; ++attempt) {
+		auto const again{std::chrono::steady_clock::now()};
+		CHECK_FALSE(RenameHeld(folder.write("second.tmp", "new"), second, error, wait));
+		shortest = std::min(shortest, std::chrono::steady_clock::now() - again);
+	}
+	CHECK(shortest < std::chrono::milliseconds{900});
 	CloseHandle(heldFirst);
 	CloseHandle(heldSecond);
 	CHECK(content_of(first) == "old");

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <format>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -114,8 +115,18 @@ constexpr std::array foundation_members{
     Ranged(MakeField("variant", FieldKind::integer, "the execution of the cast foundation, 1 to 4; 0 as the pole has it"), 0., 4.),
     Ranged(MakeField("skin", FieldKind::integer, "the texture of the foundation, 1 to 4; 0 as the pole has it"), 0., 4.)};
 constexpr auto foundation{Optional(Grouping("foundation", foundation_members, "the cast foundation of the pole"))};
+// the fields #1050 added to the reader of the catenary
+constexpr auto foundation_lift{Optional(Ranged(Measured(MakeField("foundation lift", FieldKind::real, "the cast foundation raised or lowered against the pole"), "m"),
+                                                  -catenary::kPoleLiftMax, catenary::kPoleLiftMax))};
+// number <km> <number> [manual]: the number of the support in the plan of the line
+constexpr std::array pole_number_members{
+    Ranged(MakeField("km", FieldKind::integer, "the km of the line"), 0., static_cast<double>(catenary::kPoleNumberKmMax)),
+    Ranged(MakeField("number", FieldKind::integer, "the number of the support on it"), 1., static_cast<double>(catenary::kPoleNumberMax)),
+    MakeField("manual", FieldKind::flag, "given by hand, not numbered again by the editor")};
+constexpr std::array<std::string_view, 1> pole_number_tags{"manual"};
+constexpr auto pole_number{Listed(Grouping("number", pole_number_members, "the number of the support in the plan of the line"))};
 
-constexpr std::array<std::string_view, 6> dismantled_words{"intact", "wires", "looted", "poles", "construction", "messenger_only"};
+constexpr std::array<std::string_view, 7> dismantled_words{"intact", "wires", "looted", "poles", "construction", "messenger_only", "bare"};
 constexpr std::array<std::string_view, 6> wreck_words{"intact", "cut", "looted", "gone", "construction", "working"};
 
 constexpr auto realField{[](std::string_view const name, std::string_view const unit, std::string_view const help) {
@@ -138,6 +149,9 @@ constexpr std::array cord_band_members{MakeField("part", FieldKind::text, "the b
 constexpr std::array sign_members{MakeField("indicator", FieldKind::text, "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"),
                                   Optional(Ranged(MakeField("variant", FieldKind::integer, "the texture variant, a digit"), 1., 9.)),
                                   MakeField("back", FieldKind::flag, "turned back"), MakeField("above", FieldKind::flag, "above")};
+constexpr std::array sign2_members{MakeField("indicator", FieldKind::text, "we1, we2a, we3a, we4a-c, we8a-c, we9a-b"),
+                                   Optional(Ranged(MakeField("variant", FieldKind::integer, "the texture variant, a digit"), 1., 9.)),
+                                   MakeField("above", FieldKind::flag, "above")};
 constexpr std::array<std::string_view, 2> steady_words{"hang", "off"};
 constexpr std::array<std::string_view, 3> dismantled_insulator_words{"strut", "stay", "both"};
 
@@ -167,8 +181,10 @@ constexpr std::array suspension_fields{
     rangedField("turn by hand", "deg", 30., "the cantilever turned on its hinge"),
     rangedField("lean", "deg", 10., "the pole leaning towards the track"),
     rangedField("pole lift", "m", catenary::kPoleLiftMax, "the pole moved up or down"),
+    pole_number,
     guys,
     foundation,
+    foundation_lift,
     Optional(Ranged(Measured(MakeField("arrester", FieldKind::real, "a surge arrester, this much below its default place"), "m"), 0., 5.)),
     flagField("arrester away", "the arrester on the other side"),
     Optional(Ranged(Measured(MakeField("arrester earth at", FieldKind::real, "from the pole along the earthing rope"), "m"), .1, 5.)),
@@ -185,7 +201,8 @@ constexpr std::array suspension_fields{
     Optional(Ranged(MakeField("stay hole", FieldKind::integer, "the hole of the end of the stay the pin goes through, from 1; 0 for the choice"), 0., 50.)),
     Optional(Grouping("cord band", cord_band_members, "the cord goes to a band on the strut")),
     Optional(Naming("pull from", "suspension", "of a pull-off without a pole: the one on the next track its rope comes from")),
-    Optional(Grouping("sign", sign_members, "the indicator on its pole"))};
+    Optional(Grouping("sign", sign_members, "the indicator on its pole")),
+    Optional(Grouping("sign2", sign2_members, "a second indicator on its pole, facing the other way"))};
 
 constexpr std::array suspension_keys{
     Key{"support", 3, Shape::value},        Key{"scheme", 4, Shape::group},          Key{"messenger", 5, Shape::names},
@@ -195,13 +212,14 @@ constexpr std::array suspension_keys{
     Key{"umbrella", 15, Shape::value},      Key{"spread", 16, Shape::group},         Key{"shared_pole", 17, Shape::flag},
     Key{"above_pole", 18, Shape::flag},     Key{"no_y", 19, Shape::flag},            Key{"stay_shift", 20, Shape::value},
     Key{"strut_shift", 21, Shape::value},   Key{"turn_by_hand", 22, Shape::value},   Key{"lean", 23, Shape::value},
-    Key{"pole_lift", 24, Shape::value},     Key{"guy", 25, Shape::repeated},         Key{"foundation", 26, Shape::group},
-    Key{"arrester", 27, Shape::value},      Key{"arrester_away", 28, Shape::flag},   Key{"arrester_earth_at", 29, Shape::value},
-    Key{"arrester_lead_at", 30, Shape::value}, Key{"dismantled", 31, Shape::value},  Key{"dismantled_steady", 32, Shape::value},
-    Key{"dismantled_insulators", 33, Shape::value}, Key{"dismantled_turn", 34, Shape::value}, Key{"dismantled_tilt", 35, Shape::value},
-    Key{"stay_gap", 36, Shape::value},      Key{"arms_spread", 37, Shape::value},    Key{"rope_shift", 38, Shape::value},
-    Key{"cord_shift", 39, Shape::value},    Key{"stay_hole", 40, Shape::value},      Key{"cord_band", 41, Shape::group},
-    Key{"pull_from", 42, Shape::value},     Key{"sign", 43, Shape::sign}};
+    Key{"pole_lift", 24, Shape::value},     Key{"number", 25, Shape::tagged, 2, pole_number_tags},
+    Key{"guy", 26, Shape::repeated},        Key{"foundation", 27, Shape::group},     Key{"foundation_lift", 28, Shape::value},
+    Key{"arrester", 29, Shape::value},      Key{"arrester_away", 30, Shape::flag},   Key{"arrester_earth_at", 31, Shape::value},
+    Key{"arrester_lead_at", 32, Shape::value}, Key{"dismantled", 33, Shape::value},  Key{"dismantled_steady", 34, Shape::value},
+    Key{"dismantled_insulators", 35, Shape::value}, Key{"dismantled_turn", 36, Shape::value}, Key{"dismantled_tilt", 37, Shape::value},
+    Key{"stay_gap", 38, Shape::value},      Key{"arms_spread", 39, Shape::value},    Key{"rope_shift", 40, Shape::value},
+    Key{"cord_shift", 41, Shape::value},    Key{"stay_hole", 42, Shape::value},      Key{"cord_band", 43, Shape::group},
+    Key{"pull_from", 44, Shape::value},     Key{"sign", 45, Shape::sign},            Key{"sign2", 46, Shape::sign}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the chains
@@ -296,12 +314,15 @@ constexpr std::array gantry_fields{
     textField("beam", "the beam"),
     Optional(Choosing("level", level_words, "the level of the beam")),
     Optional(Ranged(MakeField("side", FieldKind::integer, "the side, 1 or -1"), -1., 1.)),
+    flagField("reversed", "the beam turned end for end"),
     textField("skin", "the texture"),
     Listed(Grouping("masts", mast_members, "the two masts, or a mast and the tip of a single beam element")),
-    Listed(Grouping("guys", gantry_guy_members, "the guys of the masts to the ground, up to 4 a mast"))};
+    Listed(Grouping("guys", gantry_guy_members, "the guys of the masts to the ground, up to 4 a mast")),
+    pole_number};
 
-constexpr std::array gantry_keys{Key{"beam", 3, Shape::value}, Key{"level", 4, Shape::value},    Key{"side", 5, Shape::value}, Key{"skin", 6, Shape::value},
-                                 Key{"mast", 7, Shape::mast},  Key{"tip", 7, Shape::mast},       Key{"guy", 8, Shape::repeated}};
+constexpr std::array gantry_keys{Key{"beam", 3, Shape::value},  Key{"level", 4, Shape::value}, Key{"side", 5, Shape::value},
+                                 Key{"reversed", 6, Shape::flag}, Key{"skin", 7, Shape::value},  Key{"mast", 8, Shape::mast},
+                                 Key{"tip", 8, Shape::mast},      Key{"guy", 9, Shape::repeated}, Key{"number", 10, Shape::tagged, 2, pole_number_tags}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the anchors
@@ -310,6 +331,7 @@ constexpr std::array anchor_gantry_members{Naming("gantry", "gantry", "the gantr
 constexpr std::array<std::string_view, 4> anchor_insulator_words{"new", "old", "messenger", "contact"};
 constexpr std::array<std::string_view, 2> guide_words{"new", "old"};
 constexpr std::array<std::string_view, 3> weight_words{"guide", "scattered", "scrapped"};
+constexpr std::array<std::string_view, 2> safety_words{"up", "down"};
 
 constexpr std::array anchor_fields{
     range_max,
@@ -320,6 +342,7 @@ constexpr std::array anchor_fields{
     Optional(Grouping("pole", pole_members, "its pole")),
     Optional(Naming("on", "suspension", "on the pole of this suspension")),
     Optional(Grouping("gantry", anchor_gantry_members, "on a mast of a gantry")),
+    textField("file", "the file of the catenary of its pole or gantry, where that is in another one"),
     Optional(Grouping("toward", point_members, "the point the wires go to")),
     realField("distance", "m", "the length of the anchoring"),
     textField("color", "the colour of the weights"),
@@ -329,23 +352,29 @@ constexpr std::array anchor_fields{
     realField("ground", "m", "the ground under the weights"),
     realField("height", "m", "the height of the anchoring on the pole"),
     realField("rope height", "m", "the height of the rope on the pole"),
+    realField("shift", "m", "the anchoring moved along the track"),
     Optional(Choosing("insulators", anchor_insulator_words, "the insulators")),
     Optional(Choosing("guide", guide_words, "the guide of the weights")),
+    Optional(Choosing("safety", safety_words, "the way the arms of the safety device go, up or down")),
     Optional(Choosing("dismantled", wreck_words, "the state of its dismantling")),
     Optional(Choosing("dismantled weights", weight_words, "the weights of a dismantled one")),
     rangedField("dismantled lift", "m", 1., "the lift of a dismantled one"),
     textField("skin", "the texture"),
     rangedField("pole lift", "m", catenary::kPoleLiftMax, "the pole moved up or down"),
+    pole_number,
     guys,
-    foundation};
+    foundation,
+    foundation_lift};
 
 constexpr std::array anchor_keys{
     Key{"device", 3, Shape::value},     Key{"network", 4, Shape::value},     Key{"pole", 5, Shape::group},           Key{"on", 6, Shape::value},
-    Key{"gantry", 7, Shape::group},     Key{"toward", 8, Shape::group},      Key{"distance", 9, Shape::value},       Key{"color", 10, Shape::value},
-    Key{"top_color", 11, Shape::value}, Key{"elongation", 12, Shape::value}, Key{"missing", 13, Shape::value},       Key{"ground", 14, Shape::value},
-    Key{"height", 15, Shape::value},    Key{"rope_height", 16, Shape::value}, Key{"insulators", 17, Shape::value},   Key{"guide", 18, Shape::value},
-    Key{"dismantled", 19, Shape::value}, Key{"dismantled_weights", 20, Shape::value}, Key{"dismantled_lift", 21, Shape::value},
-    Key{"skin", 22, Shape::value},      Key{"pole_lift", 23, Shape::value},  Key{"guy", 24, Shape::repeated},        Key{"foundation", 25, Shape::group}};
+    Key{"gantry", 7, Shape::group},     Key{"file", 8, Shape::value},        Key{"toward", 9, Shape::group},         Key{"distance", 10, Shape::value},
+    Key{"color", 11, Shape::value},     Key{"top_color", 12, Shape::value},  Key{"elongation", 13, Shape::value},    Key{"missing", 14, Shape::value},
+    Key{"ground", 15, Shape::value},    Key{"height", 16, Shape::value},     Key{"rope_height", 17, Shape::value},   Key{"shift", 18, Shape::value},
+    Key{"insulators", 19, Shape::value}, Key{"guide", 20, Shape::value},     Key{"safety", 21, Shape::value},        Key{"dismantled", 22, Shape::value},
+    Key{"dismantled_weights", 23, Shape::value}, Key{"dismantled_lift", 24, Shape::value}, Key{"skin", 25, Shape::value},
+    Key{"pole_lift", 26, Shape::value}, Key{"number", 27, Shape::tagged, 2, pole_number_tags}, Key{"guy", 28, Shape::repeated},
+    Key{"foundation", 29, Shape::group}, Key{"foundation_lift", 30, Shape::value}};
 
 // ------------------------------------------------------------------------------------------------------------------------------------
 // the earthings
@@ -453,11 +482,12 @@ std::string const missing{"a value is missing"};
 // a value of a field of one word, as the game reads it: a choice only of its very words, as the reader compares them
 std::optional<Scalar> scalarOf(Field const &field, std::string const &word) {
 	switch (field.kind) {
-	case FieldKind::real:
+	using enum FieldKind;
+	case real:
 		return Scalar{world_source_record::ReadReal(word)};
-	case FieldKind::integer:
+	case integer:
 		return Scalar{world_source_record::ReadInteger(word)};
-	case FieldKind::choice: {
+	case choice: {
 		auto const found{std::ranges::find(field.choices, std::string_view{word})};
 		if (found == field.choices.end())
 			return std::nullopt;
@@ -499,7 +529,7 @@ public:
 	// the key of the word, nullptr for a word which isn't one
 	Key const *KeyOf(std::string_view const word) const {
 		auto const found{std::ranges::find(m_kind.keys, word, &Key::word)};
-		return found == m_kind.keys.end() ? nullptr : &*found;
+		return found == m_kind.keys.end() ? nullptr : std::to_address(found);
 	}
 
 private:
@@ -588,10 +618,10 @@ std::string readGround(Reader &reader, Value &value) {
 	return {};
 }
 
-// sign <indicator> [<variant>] [back] [above]
-std::string readSign(Reader &reader, Value &value) {
-	auto const members{std::span{sign_members}};
-	Group group{Value{}, AbsentValue(), WholeValue(0), WholeValue(0)};
+// sign <indicator> [<variant>] [back] [above], sign2 <indicator> [<variant>] [above]
+std::string readSign(Reader &reader, std::span<Field const> const members, Value &value) {
+	auto group{absentGroup(members)};
+	group[0] = Value{};
 	std::string word;
 	if (false == reader.Take(word))
 		return missing;
@@ -648,19 +678,21 @@ std::string readKey(Reader &reader, Key const &key, Field const &field, Value &v
 		}
 		return {};
 	case Shape::tagged:
+		value.present = true;
 		return readTagged(reader, key, field, value.groups.emplace_back());
 	case Shape::mast:
 		return readMast(reader, key, value);
 	case Shape::ground:
 		return readGround(reader, value);
 	case Shape::sign:
-		return readSign(reader, value);
+		return readSign(reader, field.Group(), value);
 	}
 	return {};
 }
 
 bool repeatable(Shape const shape) {
-	return shape == Shape::repeated || shape == Shape::each || shape == Shape::tagged || shape == Shape::mast;
+	using enum Shape;
+	return shape == repeated || shape == each || shape == tagged || shape == mast;
 }
 
 // the words of the field of the key
@@ -690,16 +722,48 @@ void taggedWords(Key const &key, Field const &field, Group const &group, std::ve
 	}
 }
 
-void signWords(Value const &value, std::vector<std::string> &words) {
+void signWords(Key const &key, std::span<Field const> const members, Value const &value, std::vector<std::string> &words) {
 	auto const &group{value.groups.front()};
-	words.emplace_back("sign");
+	words.emplace_back(key.word);
 	words.push_back(world_source_record::Word(group[0].items.front()));
 	if (group[1].present)
 		words.push_back(world_source_record::Word(group[1].items.front()));
-	for (std::size_t flag = 2; flag < sign_members.size(); ++flag) {
+	for (std::size_t flag = 2; flag < members.size(); ++flag) {
 		if (flagged(group[flag]))
-			words.emplace_back(sign_members[flag].name);
+			words.emplace_back(members[flag].name);
 	}
+}
+
+// the mast of a gantry with its values, or the tip of a semi-gantry
+void mastWords(Value const &value, std::vector<std::string> &words) {
+	for (auto const &group : value.groups) {
+		words.emplace_back(group[0].present ? "mast" : "tip");
+		if (group[0].present)
+			words.push_back(world_source_record::Word(group[0].items.front()));
+		for (std::size_t member = 1; member < mast_members.size(); ++member)
+			words.push_back(world_source_record::Word(group[member].items.front()));
+	}
+}
+
+// the heights of the ground of both sides, each after their number
+void groundWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &side : value.groups.front()) {
+		words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
+		for (auto const &height : side.items)
+			words.push_back(world_source_record::Word(height));
+	}
+}
+
+// the names of a list after its key
+void nameWords(Key const &key, Value const &value, std::vector<std::string> &words) {
+	if (false == value.present)
+		return;
+	words.emplace_back(key.word);
+	for (auto const &item : value.items)
+		words.push_back(world_source_record::Word(item));
 }
 
 void keyWords(Key const &key, Field const &field, Value const &value, std::vector<std::string> &words) {
@@ -733,38 +797,21 @@ void keyWords(Key const &key, Field const &field, Value const &value, std::vecto
 		}
 		return;
 	case Shape::names:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &item : value.items)
-				words.push_back(world_source_record::Word(item));
-		}
+		nameWords(key, value, words);
 		return;
 	case Shape::tagged:
 		for (auto const &group : value.groups)
 			taggedWords(key, field, group, words);
 		return;
 	case Shape::mast:
-		for (auto const &group : value.groups) {
-			words.emplace_back(group[0].present ? "mast" : "tip");
-			if (group[0].present)
-				words.push_back(world_source_record::Word(group[0].items.front()));
-			for (std::size_t member = 1; member < mast_members.size(); ++member)
-				words.push_back(world_source_record::Word(group[member].items.front()));
-		}
+		mastWords(value, words);
 		return;
 	case Shape::ground:
-		if (value.present) {
-			words.emplace_back(key.word);
-			for (auto const &side : value.groups.front()) {
-				words.push_back(world_source_record::Word(static_cast<std::int64_t>(side.items.size())));
-				for (auto const &height : side.items)
-					words.push_back(world_source_record::Word(height));
-			}
-		}
+		groundWords(key, value, words);
 		return;
 	case Shape::sign:
 		if (value.present)
-			signWords(value, words);
+			signWords(key, field.Group(), value, words);
 		return;
 	}
 }

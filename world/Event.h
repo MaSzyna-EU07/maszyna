@@ -176,10 +176,11 @@ public:
     scene::group_handle group() const;
 	std::string const &name() const { return m_name; }
 // members
-    basic_event *m_next { nullptr }; // następny w kolejce // TODO: replace with event list in the manager
+    basic_event *m_next { nullptr }; // następny w kolejce // GE#674: replace with event list in the manager
     basic_event *m_sibling { nullptr }; // kolejny event z tą samą nazwą - od wersji 378
     std::string m_name;
     bool m_ignored { false }; // replacement for tp_ignored
+    bool m_exportable { true }; // export helper; the events a signal makes for itself aren't exported
     bool m_passive { false }; // false gdy ma nie być dodawany do kolejki (skanowanie sygnałów)
     int m_inqueue { 0 }; // ile razy dodany do kolejki
     bool m_lostcalllogged { false }; // a lost call was already logged during the current stay in the queue
@@ -199,7 +200,7 @@ protected:
 
     struct event_conditions {
         unsigned int flags { 0 };
-        float probability { 0.0 }; // used by conditional_probability
+        float chance { 0.0 }; // used by conditional_probability
         double memcompare_value1 { 0.0 }; // used by conditional_memcompare
         double memcompare_value2 { 0.0 }; // used by conditional_memcompare
         std::string memcompare_text; // used by conditional_memcompare
@@ -412,7 +413,7 @@ public:
     };
 // methods
     // makes the event of the values, read from its text or its record
-    void Load( Values const &Read, scene::scratch_data const &Scratchpad );
+    void Load( Values const &Read, scene::scratch_data &Scratchpad, std::string_view File );
     // prepares event for use
     void init() override;
     // input data access
@@ -1025,7 +1026,7 @@ public:
         restart_draws() {
             m_drawframe = 0; }
     // adds provided event to the collection. returns: true on success
-    // TBD, TODO: return handle to the event
+    // TBD, GE#674: return handle to the event
     bool
         insert( basic_event *Event );
     inline

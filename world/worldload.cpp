@@ -35,6 +35,19 @@ namespace world_load {
 
 namespace {
 
+// a part of a token as the parser reads it (cParser::readQuotes()): the quotes left out and what is between them kept as it is, the
+// rest in lower case where Lowering is (its ASCII letters, as Lower()). Inside: whether the part begins inside quotes, as it is left
+void appendAsRead(std::string &word, std::string_view const part, bool const lowering, bool &inside) {
+	for (auto const letter : part) {
+		if (letter == '"')
+			inside = !inside;
+		else if (lowering && false == inside && letter >= 'A' && letter <= 'Z')
+			word.push_back(static_cast<char>(letter - 'A' + 'a'));
+		else
+			word.push_back(letter);
+	}
+}
+
 // a whole number in groups of 7 bits, the lowest first (world_source_record::writeVarint())
 std::uint64_t readVarint(world_source_binary::FieldReader &reader) {
 	std::uint64_t value{0};
@@ -123,6 +136,8 @@ struct body_record {
 struct template_body {
 	std::vector<body_record> records;
 	std::uint64_t source{0};
+	// the parameters of the definition as declared, with the values an instance without them takes (world_source_prefab::Declaration)
+	std::vector<world_source_prefab::Declaration> declared;
 };
 
 // what the load read of the templates: the bodies of the definitions, by their files in the store (none where a definition has no
@@ -186,6 +201,7 @@ std::shared_ptr<template_body const> readBody(std::string const &file, std::uint
 		return nullptr;
 	auto body{std::make_shared<template_body>()};
 	body->source = read.source;
+	body->declared = read.declared;
 	std::size_t ahead{0};
 	for (auto const &piece : pieces) {
 		if (piece.record.has_value()) {
@@ -236,12 +252,11 @@ public:
 
 private:
 	// whether the parser reads the template of this definition: the file on the disk, which is its text; or, where the file isn't
-	// there, the definition noted first for it (cParser::ReadStored(), which logs what the text way logs of it)
+	// there, the definition noted first for it (cParser::StoredThere(), which logs what the text way logs of it and makes no text)
 	bool readByParser() const {
 		if (onDisk)
 			return true;
-		std::string bytes;
-		return world_source_prefab::Noted(instance.file) == instance.definition && cParser::ReadStored(name, bytes);
+		return world_source_prefab::Noted(instance.file) == instance.definition && cParser::StoredThere(name);
 	}
 
 	world_source_prefab::Instance instance;
@@ -249,12 +264,28 @@ private:
 	bool onDisk{false};
 };
 
+// the words of the parameters of the instance, as world_source_prefab_records::Instantiate() puts them in: those it gives, then up to
+// the last one declared, the value declared for none, else none as the parser puts it, or (pN) as written where it gives none at all
+std::vector<std::string> wordsOf(template_body const &body, std::vector<std::string> const &given) {
+	std::uint32_t highest{0};
+	for (auto const &declaration : body.declared)
+		highest = std::max(highest, declaration.number);
+	auto words{given};
+	for (auto number{static_cast<std::uint32_t>(words.size()) + 1}; number <= highest; ++number)
+		words.push_back(given.empty() ? std::format("(p{})", number) : std::string{"none"});
+	for (auto const &declaration : body.declared) {
+		if (declaration.number > given.size() && declaration.fallback.has_value())
+			words[declaration.number - 1] = *declaration.fallback;
+	}
+	return words;
+}
+
 // the statements of the records of the body, read with the values of the parameters of the instance in their slots: false where a
 // record has no reader, or its reader doesn't take it, or its fields are broken
 bool readBodyRecords(template_body const &body, instance_statement &instance, Origin const &where) {
-	auto const &parameters{instance.Instance().parameters};
+	auto const parameters{wordsOf(body, instance.Instance().parameters)};
 	// a parameter the instance doesn't give: none, as the parser puts it; (pN) as written where the instance gives none at all
-	auto *const missing{parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
+	auto *const missing{instance.Instance().parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
 	Origin inside{where};
 	inside.templateFile = instance.Name();
 	inside.templateLine = 1;
@@ -275,15 +306,24 @@ bool readBodyRecords(template_body const &body, instance_statement &instance, Or
 	return true;
 }
 
+// whether treegenx.classic rewrites the template of the file (the lowered name, as the directive gives it) into a tree of TreeGenX: one
+// of the files trees::classic_tree_node() takes. the text way then asks the rewriting, which takes or leaves the instance by its values
+bool rewrittenTree(std::string_view const lowered) {
+	if (false == Global.treegenx_classic)
+		return false;
+	auto const name{lowered.substr(lowered.find_last_of('/') + 1)};
+	return name == "tree.inc" || name == "treesmall.inc" || name == "treebig.inc";
+}
+
 // the instance made of the records of its definition, where the parser would read the template of that definition and the loader
 // reads all of them; none otherwise, so that it goes the text way: the traction left out with loadtraction off, a file other than a
-// template (.inc) or a template of the trackbeds of the switches, a definition which isn't of records alone, a file on the disk which
-// isn't its text
+// template (.inc) or a template of the trackbeds of the switches, a classic tree which treegenx.classic rewrites (the files of
+// trees::classic_tree_node()), a definition which isn't of records alone, a file on the disk which isn't its text
 std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance &instance, Origin const &where) {
 	auto file{instance.file};
 	replace_slashes(file);
 	auto const lowered{Lower(file)};
-	if (instance.traction || false == lowered.ends_with(".inc") || (Global.CreateSwitchTrackbeds && lowered.starts_with("zwr")))
+	if (instance.traction || false == lowered.ends_with(".inc") || (Global.CreateSwitchTrackbeds && lowered.starts_with("zwr")) || rewrittenTree(lowered))
 		return nullptr;
 	auto &store{templates()};
 	auto const stored{world_source_prefab::StoreName(Global.asCurrentSceneryPath, instance.definition)};
@@ -454,18 +494,22 @@ std::string Fields::ParameterWord(std::uint32_t const Number) const {
 	return missing != nullptr ? missing(Number) : std::format("(p{})", Number);
 }
 
-std::string_view Fields::SlotWord(std::uint8_t const Tag) {
-	// a parameter, or a text of words and parameters (world_source_record::writeScalar())
+std::string_view Fields::SlotWord(std::uint8_t const Tag, bool const Lowering) {
+	// a parameter, or a text of words and parameters (world_source_record::writeScalar()): the text as the parser reads the token of the
+	// template, then the words of the parameters put in as cParser::substituteParameters() puts them, lowered where the token is
 	if (Tag == 1) {
 		scratch = ParameterWord(reader.U32());
+		if (Lowering)
+			scratch = Lower(scratch);
 		return scratch;
 	}
 	scratch.clear();
+	auto inside{false};
 	for (auto parts{reader.U32()}; parts > 0 && false == reader.Failed(); --parts) {
 		if (reader.U8() == 1)
-			scratch += ParameterWord(reader.U32());
+			scratch += Lowering ? Lower(ParameterWord(reader.U32())) : ParameterWord(reader.U32());
 		else
-			scratch += reader.Text();
+			appendAsRead(scratch, reader.Text(), Lowering, inside);
 	}
 	return scratch;
 }
@@ -489,7 +533,7 @@ double Fields::Real() {
 	if (tag == 0)
 		return readNumber(reader);
 	double value{0.};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
@@ -509,7 +553,7 @@ float Fields::Float() {
 	if (tag == 0)
 		return FloatOf(readNumber(reader));
 	float value{0.f};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
@@ -518,23 +562,34 @@ std::int64_t Fields::Integer() {
 	if (tag == 0)
 		return static_cast<std::int64_t>(reader.U64());
 	std::int64_t value{0};
-	readWord(SlotWord(tag), value);
+	readWord(SlotWord(tag, false), value);
 	return value;
 }
 
 bool Fields::Flag() {
 	if (auto const tag{ScalarTag()}; tag != 0) {
 		std::int64_t value{0};
-		readWord(SlotWord(tag), value);
+		readWord(SlotWord(tag, false), value);
 		return value != 0;
 	}
 	return reader.U8() != 0;
 }
 
 std::string_view Fields::Text() {
+	return Word(false);
+}
+
+std::string_view Fields::Word(bool const Lowering) {
 	if (auto const tag{ScalarTag()}; tag != 0)
-		return SlotWord(tag);
-	return reader.Text();
+		return SlotWord(tag, Lowering);
+	auto const word{reader.Text()};
+	if (false == Lowering && word.find('"') == std::string_view::npos)
+		return word;
+	// a word with quotes inside it, which the record keeps as written (world_source_record::QuotedInside())
+	scratch.clear();
+	auto inside{false};
+	appendAsRead(scratch, word, Lowering, inside);
+	return scratch;
 }
 
 std::optional<std::string> Fields::SlotAhead() {
@@ -543,15 +598,13 @@ std::optional<std::string> Fields::SlotAhead() {
 	auto const start{reader};
 	std::optional<std::string> word;
 	if (auto const tag{ScalarTag()}; tag != 0 && false == reader.Failed())
-		word = std::string{SlotWord(tag)};
+		word = std::string{SlotWord(tag, false)};
 	reader = start;
 	return word;
 }
 
 std::string_view Fields::Lowered() {
-	auto const word{Text()};
-	scratch = Lower(word);
-	return scratch;
+	return Word(true);
 }
 
 std::size_t Fields::Vertices(std::size_t const Components) {

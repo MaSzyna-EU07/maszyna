@@ -1,0 +1,46 @@
+{
+  "description": "An EU07 with three coaches under way towards a signal at stop loses the voltage of the overhead wire for good 1000 m before it. The line breaker opens and stays open: the AI brakes and stops in front of the signal all the same. It used to leave the brakes alone until the line breaker closed again, and passed the signal.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_level_signal_no_voltage.scn",
+  "timetable": "td_freight_downgrade.txt",
+  "vars": {
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 3 0 enddynamic",
+      "node -1 0 {{vehicle}}_w1 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w2 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608011-6 BDHPUMN_NG_1 0 nobody 115 0 enddynamic",
+      "node -1 0 {{vehicle}}_w3 dynamic pkp\\bdhpumn_v3 bdhpumn_50512608068-6 BDHPUMN_TAPICERKA_1 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "test_config": [
+    "test.fail_if_stop_overran no"
+  ],
+  "duration": 400,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "starts",
+      "min_speed": 40,
+      "within": 200
+    },
+    {
+      "type": "traction",
+      "from_distance": 700,
+      "to_distance": 1600,
+      "at_most": 0
+    },
+    {
+      "type": "stops",
+      "moving_speed": 20,
+      "stop_speed": 0.5,
+      "hold": 20,
+      "min_distance": 1500,
+      "max_distance": 1600
+    },
+    {
+      "type": "stays_stopped",
+      "moving_speed": 20,
+      "stop_speed": 0.5
+    }
+  ]
+}

@@ -60,7 +60,7 @@ bool keyword(std::string const &Line, char const *Word, std::string &Rest)
 	auto const length{std::char_traits<char>::length(Word)};
 	if (Line.compare(0, length, Word) != 0 || (Line.size() > length && Line[length] != ' '))
 		return false;
-	Rest = Line.size() > length ? trimmed(Line.substr(length + 1)) : std::string{};
+	Rest = Line.size() > length ? trimmed(std::string_view{Line}.substr(length + 1)) : std::string{};
 	return true;
 }
 } // namespace
@@ -118,7 +118,7 @@ bool editorTrackPresets::load()
 			if (split == std::string::npos)
 				current->values.emplace_back(rest, std::string{});
 			else
-				current->values.emplace_back(rest.substr(0, split), trimmed(rest.substr(split + 1)));
+				current->values.emplace_back(rest.substr(0, split), trimmed(std::string_view{rest}.substr(split + 1)));
 		}
 	}
 	return true;

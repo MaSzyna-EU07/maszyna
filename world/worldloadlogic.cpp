@@ -79,16 +79,16 @@ void addTargets(std::string const &word, std::vector<std::string> &targets) {
 template <class Event_> struct Kind {
 	typename Event_::Values values;
 
-	void Load(basic_event &Event, scene::scratch_data const &Scratchpad) const {
+	void Load(basic_event &Event, scene::scratch_data &Scratchpad, std::string_view const File) const {
 		if constexpr (std::is_same_v<Event_, putvalues_event>)
-			static_cast<Event_ &>(Event).Load(values, Scratchpad);
+			static_cast<Event_ &>(Event).Load(values, Scratchpad, File);
 		else
 			static_cast<Event_ &>(Event).Load(values);
 	}
 };
 // getvalues and logvalues, which read nothing after their targets
 struct Nothing {
-	void Load(basic_event const &, scene::scratch_data const &) const {
+	void Load(basic_event const &, scene::scratch_data const &, std::string_view) const {
 		// nothing to make
 	}
 };
@@ -107,13 +107,15 @@ public:
 		if (auto *event{Event(Load.scratchpad)}; event != nullptr)
 			AddEvent(Load, event);
 	}
-	// the event made as the text way makes it of the same values: make_event(), basic_event::deserialize()
-	basic_event *Event(scene::scratch_data const &Scratchpad) const {
+	// the event made as the text way makes it of the same values: make_event(), basic_event::deserialize(). the file the text way would
+	// read it from (cParser::Name()) is that of the template it's in, else that of its run
+	basic_event *Event(scene::scratch_data &Scratchpad) const {
 		auto *event{MakeEvent(type, name)};
 		if (event == nullptr)
 			return nullptr;
 		event->LoadHead(head);
-		std::visit([event, &Scratchpad](auto const &kind) { kind.Load(*event, Scratchpad); }, kind);
+		auto const file{Where().templateFile.empty() ? Where().file : Where().templateFile};
+		std::visit([event, &Scratchpad, file](auto const &kind) { kind.Load(*event, Scratchpad, file); }, kind);
 		event->LoadOptions(options);
 		return event;
 	}
@@ -557,7 +559,11 @@ std::unique_ptr<Statement> ReadSound(std::uint32_t const Form, std::uint32_t con
 
 basic_event *EventOf(Statement const &Statement) {
 	scene::scratch_data scratchpad;
-	return static_cast<event_statement const &>(Statement).Event(scratchpad);
+	return EventOf(Statement, scratchpad);
+}
+
+basic_event *EventOf(Statement const &Statement, scene::scratch_data &Scratchpad) {
+	return static_cast<event_statement const &>(Statement).Event(Scratchpad);
 }
 
 MemCellWords const &CellWordsOf(Statement const &Statement) {

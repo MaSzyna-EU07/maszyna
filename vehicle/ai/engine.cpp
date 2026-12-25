@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "vehicle/Driver.h"
 #include "physics/vehicle.h"
-#include "utilities/Globals.h"
 #include "utilities/translation.h"
 #include "utilities/Logs.h"
 #include "utilities/physicslog.h"
@@ -146,7 +145,15 @@ bool TController::PrepareEngine()
 
         if( IsAnyConverterOverloadRelayOpen ) {
             // wywalił bezpiecznik nadmiarowy przetwornicy
-            cue_action( compressoroff ); // TODO: discern whether compressor needs converter to operate
+            auto compressorneedsconverter { false };
+            pVehicle->for_each(
+                Coupling::control,
+                [ &compressorneedsconverter ]( TDynamicObject const *Vehicle ) {
+                    auto const &compressor { Vehicle->physics->air.compressor };
+                    compressorneedsconverter |= compressor.IsFitted() && compressor.NeedsConverter(); } );
+            if( compressorneedsconverter ) {
+                cue_action( compressoroff );
+            }
             cue_action( converteroff );
             cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
         }
@@ -161,8 +168,8 @@ bool TController::PrepareEngine()
                     cue_action( converteron );
                 }
                 // w EN57 sprężarka w ra jest zasilana z silnikowego
-                // TODO: change condition to presence of required voltage type
-                if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
+                // a consist with a converter gets it on first; with none there's nothing to wait for
+                if( IsAnyCompressorPresent && ( IsAnyConverterEnabled || false == IsAnyConverterPresent ) ) {
                     cue_action( compressoron );
                 }
                 if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {
@@ -215,8 +222,8 @@ bool TController::PrepareEngine()
     if( true == isready ) {
         // jeśli dotychczas spał teraz nie ma powodu do stania
         eAction = TAction::actUnknown;
-        if( eStopReason == stopSleep ) {
-            eStopReason = stopNone;
+        if( eStopReason == TStopReason::stopSleep ) {
+            eStopReason = TStopReason::stopNone;
         }
         // może skanować sygnały i reagować na komendy
         drivingFlags.active = true;
@@ -330,7 +337,7 @@ bool TController::ReleaseEngine() {
     if (OK) {
         // jeśli się zatrzymał
         iEngineActive = false;
-        eStopReason = stopSleep; // stoimy z powodu wyłączenia
+        eStopReason = TStopReason::stopSleep; // stoimy z powodu wyłączenia
         eAction = TAction::actSleep; //śpi (wygaszony)
 
         OrderNext(DriverOrder::waitForOrders); //żeby nie próbował coś robić dalej
@@ -360,10 +367,10 @@ TController::PrepareHeating() {
                 ( heat.water.config.temp_min > 0 && heat.temperatura1 < heat.water.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.water_aux.config.temp_min > 0 && heat.temperatura2 < heat.water_aux.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.oil.config.temp_min > 0 && heat.To < heat.oil.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) ) ) };
-            auto const heateron { (
-                mvControlling->WaterHeater.config.temp_max > 0
-             || true == lowtemperature ) };
-            if( true == heateron ) {
+            if( auto const heateron { (
+                    mvControlling->WaterHeater.config.temp_max > 0
+                 || true == lowtemperature ) };
+                true == heateron ) {
                 // make sure the water pump is running before enabling the heater
                 if( false == mvControlling->WaterPump.is_active ) {
                     cue_action( waterpumpbreakeron );
@@ -395,7 +402,7 @@ TController::PrepareHeating() {
             break;
         }
     }
-    // TBD, TODO: potentially pay attention to too high temperature as well?
+    // TBD, GE#627: potentially pay attention to too high temperature as well?
     IsHeatingTemperatureOK = false == IsHeatingTemperatureTooLow;
 
     return IsHeatingTemperatureOK;

@@ -3,10 +3,12 @@
 #include "world_source_records.h"
 #include "world/worldload.h"
 #include "utilities/Globals.h"
+#include "utilities/parser.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
 #include "world/worldsourcescenery.h"
 
 #include <algorithm>
@@ -155,6 +157,66 @@ TEST_CASE("a word is lowered as the parser lowers it: its ascii letters alone") 
 	CHECK(world_load::Lower("Tree_\xd3" "Ak.T3D") == "tree_\xd3" "ak.t3d");
 }
 
+namespace {
+
+// the token of the text as the parser gives it, with the words of the parameters of an instance: in its case, and lowered
+std::string parsedWord(std::string const &Text, std::vector<std::string> const &Parameters, bool const Lowering) {
+	cParser parser{Text, cParser::buffer_TEXT, "", true, Parameters};
+	return parser.getToken<std::string>(Lowering);
+}
+
+// the skin of a model record (its field after the model), read through world_load::Fields as the reader of the models reads it
+std::string skinRead(Record const &record, std::span<std::string const> const parameters, bool const lowering) {
+	auto const bytes{valuesOf(record)};
+	world_load::Fields fields{bytes, parameters};
+	auto const &form{*world_source_record::FormOf(record)};
+	for (std::size_t field = 0; field < 8; ++field)
+		static_cast<void>(readValue(fields, form.fields[field]));
+	std::string skin{lowering ? fields.Lowered() : fields.Text()};
+	CHECK_FALSE(fields.Failed());
+	return skin;
+}
+
+} // namespace
+
+TEST_CASE("a word with quotes and a parameter inside reads from its record as the text way reads it: the quotes out, the case kept") {
+	using namespace world_source_scenery;
+	// the board of a station: make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji="(p1)", the name of the station given by the instance
+	auto record{test::made(ModelType(), "node 1000 0 none model 0 0 0 0 gablotka.t3d none endmodel")};
+	world_source_record::TextTemplate skin;
+	skin.parts.emplace_back(std::string{"make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=\""});
+	skin.parts.emplace_back(world_source_record::Parameter{1});
+	skin.parts.emplace_back(std::string{"\""});
+	record.values[8].items.front() = skin;
+	std::string const text{"make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=\"(p1)\""};
+	// a name in capitals, one with Polish letters (cp1250), none, one of two words (quoted in the directive), one with a quote of its own
+	for (std::string const value : {"BARANOWICZE", "M\xb3yn\xf3w", "", "Nowa Wies", "Kale\"tnik"}) {
+		CAPTURE(value);
+		std::vector<std::string> const parameters{value};
+		CHECK(skinRead(record, parameters, false) == parsedWord(text, parameters, false));
+		CHECK(skinRead(record, parameters, true) == parsedWord(text, parameters, true));
+	}
+	CHECK(skinRead(record, std::vector<std::string>{"BARANOWICZE"}, false) == "make:scripts/gablotka_nazwastacji_nowe?nazwa_stacji=BARANOWICZE");
+}
+
+TEST_CASE("a word with quotes inside, as the record keeps it, reads as the text way reads it: the quotes out, what they hold in its case") {
+	using namespace world_source_scenery;
+	std::string const skin{"make:scripts/tablica_kierunek?kierunek_lewy=\"KALETNIK\"&kierunek_prawy=\"Nowa Wies\""};
+	auto const record{test::made(ModelType(), std::format("node 1000 0 none model 0 0 0 0 tablica.t3d {} endmodel", skin))};
+	CHECK(skinRead(record, {}, false) == parsedWord(skin, {}, false));
+	CHECK(skinRead(record, {}, false) == "make:scripts/tablica_kierunek?kierunek_lewy=KALETNIK&kierunek_prawy=Nowa Wies");
+	CHECK(skinRead(record, {}, true) == parsedWord(skin, {}, true));
+	// the parameters of an include directive, one quoted inside, as the parser reads them
+	auto const include{test::made(world_source_scenario::IncludeType(), "include tpl/a.inc x a\"B c\"d end")};
+	auto const bytes{valuesOf(include)};
+	world_load::Fields fields{bytes};
+	CHECK(fields.Lowered() == "tpl/a.inc");
+	REQUIRE(fields.Count() == 2);
+	CHECK(fields.Text() == "x");
+	CHECK(fields.Text() == parsedWord("a\"B c\"d", {}, false));
+	CHECK_FALSE(fields.Failed());
+}
+
 TEST_CASE("a package is read into the statements of its runs, each where the text of its region file has it") {
 	test::scratch_folder const folder{"world_load_package"};
 	test::written_region(folder, "origin 1 2 3\nnode -1 0 none model 0 0 0 0 a.t3d none endmodel\n// a note\nendorigin\n");
@@ -212,24 +274,33 @@ world_load::Reader cellReader(std::uint32_t const Tag) {
 	return Tag == world_source_events::MemoryCellType().tag ? &keepCell : nullptr;
 }
 
-// the definition the package of the test names for the template tpl/cell.inc
+// the definition the package of the test names for its template, and the file of that template
 std::optional<std::uint64_t> &templateName() {
 	static std::optional<std::uint64_t> name;
 	return name;
 }
 
-std::optional<std::uint64_t> templateMade(std::string const &file) {
-	return file == "tpl/cell.inc" ? templateName() : std::nullopt;
+std::string &templateFile() {
+	static std::string file;
+	return file;
 }
 
-// a scenery folder with the template tpl/cell.inc on its disk, its definition of records in the store, and a package of a run with an
-// instance of it: the folder of the package
-std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run) {
+std::optional<std::uint64_t> templateMade(std::string const &file) {
+	return file == templateFile() ? templateName() : std::nullopt;
+}
+
+// a scenery folder with the template (tpl/cell.inc unless given) on its disk, its definition of records in the store with the
+// parameters declared as given, and a package of a run with an instance of it: the folder of the package
+std::string writeInstancePackage(test::scratch_folder const &Folder, std::string const &Template, std::string const &Run,
+                                 std::vector<world_source_prefab::Declaration> const &Declared = {}, std::string const &File = "tpl/cell.inc") {
 	world_source_checks::Register();
-	static_cast<void>(Folder.write("scenery/tpl/cell.inc", Template));
+	static_cast<void>(Folder.write("scenery/" + File, Template));
 	world_source_prefab::Definition definition;
 	REQUIRE(world_source_prefab::MakeDefinition(Template, nullptr, definition).empty());
 	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	if (false == Declared.empty())
+		definition.declared = Declared;
+	templateFile() = File;
 	static_cast<void>(world_source_prefab_records::TakeTemplateCensus());
 	static_cast<void>(world_source_record::TakeCensus());
 	auto const name{world_source_prefab::Name(definition)};
@@ -306,4 +377,27 @@ TEST_CASE("an instance of a prefab goes the text way where the parser reads anot
 	static_cast<void>(folder.write("scenery/tpl/cell.inc", cellTemplate));
 	auto const events{writeInstancePackage(folder, cellTemplate + "event (p1)_log logvalues 0 (p1) endevent\n", "include tpl/cell.inc cell_x Hello end\n")};
 	CHECK(readInstances(folder, events) == std::vector<bool>{true});
+}
+
+TEST_CASE("a parameter an instance leaves out is the value its definition declares for none, as the text way puts it in") {
+	test::scratch_folder const folder{"world_load_instance_declared"};
+	std::vector<world_source_prefab::Declaration> const declared{{1, "name", world_source_prefab::ParameterType::name, std::nullopt},
+	                                                            {2, "text", world_source_prefab::ParameterType::text, std::string{"Declared"}}};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tpl/cell.inc cell_x end\n", declared)};
+	auto const text{readInstances(folder, package)};
+	REQUIRE(text.size() == 1);
+	CHECK_FALSE(text.front());
+	auto const &cells{cellsRead().cells};
+	REQUIRE(cells.size() == 2);
+	CHECK(cells[0].first == test::made(world_source_events::MemoryCellType(), "node -1 0 cell_x memcell 0 0 0 Declared 1 2 none endmemcell").values);
+}
+
+TEST_CASE("an instance of a classic tree goes the text way with treegenx.classic, which rewrites it there") {
+	test::scratch_folder const folder{"world_load_instance_tree"};
+	auto const package{writeInstancePackage(folder, cellTemplate, "include tree.inc cell_x Hello end\n", {}, "tree.inc")};
+	CHECK(readInstances(folder, package) == std::vector<bool>{false});
+	auto const classic{Global.treegenx_classic};
+	Global.treegenx_classic = true;
+	CHECK(readInstances(folder, package) == std::vector<bool>{true});
+	Global.treegenx_classic = classic;
 }

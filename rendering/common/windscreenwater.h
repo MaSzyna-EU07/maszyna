@@ -72,6 +72,9 @@ class windscreen_water
 	bool wants_glass_requests();
 	// the materials let go of their slots, the glasses forgotten (the storage stays as it is, unused)
 	void release();
+	// the textures of the masks of the wipers of the glasses changed (gfx::wiper_rubber::Masks put a mask worked out from the
+	// rubbers of the blades in, or gave the materials their textures back): the masks the materials have now baked again
+	void masks_changed();
 	std::string info() const;
 
   protected:
@@ -109,6 +112,9 @@ class windscreen_water
 	void build(TModel3d &Cab);
 	// the triangles of a glass laid into its map; Inside: a point inside the cab
 	void rasterize(TSubModel const *Submodel, material_handle Material, glm::vec3 const &Inside, std::vector<glm::vec4> &Axes) const;
+	// the steps of build(): the material of a submodel of the cab noted, a glass made
+	void noteMaterial(TSubModel const *Submodel, std::vector<material_handle> &materials);
+	void buildGlass(TSubModel *root, material_handle const material, glm::vec3 const &inside);
 	// the slots given to the materials of the glasses (every frame: a material made anew takes its default params)
 	void assign(bool Assigned);
 	// the snow of the glasses of the snow Block says are simulated laid together, after the step

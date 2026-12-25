@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 
 // the models of sleepers and timbers the track editor lists (world/TrackSleepers.h), found by the names of the files in a
 // folder. a file named with a character the code page lacks is left out, rather than throwing out of the scan (GE#560)
@@ -25,7 +26,7 @@ bool narrow_name(std::filesystem::path const &Path) {
 	try {
 		static_cast<void>(Path.generic_string());
 		return true;
-	} catch (std::exception const &) {
+	} catch (std::system_error const &) {
 		return false;
 	}
 }

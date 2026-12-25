@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Classes.h"
 #include "utilities/memorystats.h"
+#include "utilities/transparenthash.h"
 
 class TMdlContainer {
     friend class TModelsManager;
@@ -40,7 +41,7 @@ public:
 private:
 // types:
     using modelcontainer_sequence = std::deque<TMdlContainer>;
-    using stringmodelcontainerindex_map = std::unordered_map<std::string, modelcontainer_sequence::size_type>;
+    using stringmodelcontainerindex_map = std::unordered_map<std::string, modelcontainer_sequence::size_type, transparent_string_hash, std::equal_to<>>;
 // members:
     static modelcontainer_sequence m_models;
     static stringmodelcontainerindex_map m_modelsmap;

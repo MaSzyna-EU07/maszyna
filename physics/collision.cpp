@@ -26,6 +26,36 @@ double linear_work(double const ForceFrom, double const ForceTo, double const Le
 	return 0.5 * (ForceFrom + ForceTo) * std::max(Length, 0.0);
 }
 
+// a slice of the crush at the force given, shortened to what the energy of the hit past the buffers still takes; work: the
+// crush took before it. returns whether the energy ran out in the slice
+bool stop_at_budget(double const work, double const force, double const budget, double &step, double &change, double &crush) {
+	if (work + force * crush > budget) {
+		// the energy of the hit past the buffers runs out in the slice: the crush goes as far as it takes, the
+		// buffers of EN 15551 would take in the rest
+		auto const share{std::clamp((budget - work) / std::max(force * crush, 1e-12), 0.0, 1.0)};
+		step *= share;
+		change *= share;
+		crush *= share;
+		return true;
+	}
+	return false;
+}
+
+// shares the crush out between the ends, which give at force1 and force2; force: the lower of them
+void crush_ends(double const force1, double const force2, double const force, double const crush, double &crush1, double &crush2) {
+	// the weaker end gives, both alike when they're alike
+	if (std::abs(force1 - force2) <= 1e-9 * force) {
+		crush1 += 0.5 * crush;
+		crush2 += 0.5 * crush;
+	}
+	else if (force1 < force2) {
+		crush1 += crush;
+	}
+	else {
+		crush2 += crush;
+	}
+}
+
 } // namespace
 
 double crush_curve::force(double const Crush) const {
@@ -263,7 +293,7 @@ hit_result hit(end_state const &First, end_state const &Second, hit_input const 
 	auto crushtime{0.0};
 	auto work{0.0};
 	auto cap{0.0}; // the force the crush went at last
-	while (Input.dt - time > 1e-12) {
+	while (false == result.spent && Input.dt - time > 1e-12) {
 		auto const force1{First.curve.force(crush1)};
 		auto const force2{Second.curve.force(crush2)};
 		auto const force{std::min(force1, force2)};
@@ -280,37 +310,18 @@ hit_result hit(end_state const &First, end_state const &Second, hit_input const 
 			change = velocity - limit;
 		}
 		auto crush{(velocity - 0.5 * change) * step};
-		auto spent{false};
-		if (work + force * crush > Input.budget) {
-			// the energy of the hit past the buffers runs out in the slice: the crush goes as far as it takes, the
-			// buffers of EN 15551 would take in the rest
-			auto const share{std::clamp((Input.budget - work) / std::max(force * crush, 1e-12), 0.0, 1.0)};
-			step *= share;
-			change *= share;
-			crush *= share;
-			spent = true;
-		}
+		auto const spent{stop_at_budget(work, force, Input.budget, step, change, crush)};
 		work += force * crush;
 		cap = force;
-		// the weaker end gives, both alike when they're alike
-		if (std::abs(force1 - force2) <= 1e-9 * force) {
-			crush1 += 0.5 * crush;
-			crush2 += 0.5 * crush;
-		}
-		else if (force1 < force2) {
-			crush1 += crush;
-		}
-		else {
-			crush2 += crush;
-		}
+		crush_ends(force1, force2, force, crush, crush1, crush2);
 		velocity -= change;
 		time += step;
 		crushtime += step;
 		result.force = std::max(result.force, force);
 		if (spent) {
+			// ends the loop, by its condition
 			result.spent = true;
 			rebound = true;
-			break;
 		}
 	}
 

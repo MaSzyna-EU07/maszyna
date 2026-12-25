@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 #include "physics/oerlikonest.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
@@ -132,6 +131,23 @@ bool physics::Vehicle::RunCommand(VehicleCommand const Command, double CValue1, 
 	return false;
 }
 
+namespace
+{
+
+// restarts the timer of the line contactors as the main controller moves, once the delay of its steps is over
+void restartTimerOnMainStep(physics::LineContactors &contactors, bool const delayed, bool const firstPosition, double const initialDelay, double const delay)
+{
+	if (delayed)
+	{
+		if (contactors.TimeSinceSwitch() >= initialDelay && firstPosition)
+			contactors.RestartSwitchTimer();
+	}
+	else if (contactors.TimeSinceSwitch() > delay)
+		contactors.RestartSwitchTimer();
+}
+
+} // namespace
+
 // RunCommand() for the controllers; returns whether the command is one of them
 bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
@@ -142,13 +158,7 @@ bool physics::Vehicle::RunControllerCommand(VehicleCommand const Command, double
 		if (auto const requested{std::floor(CValue1)}; requested >= 0 && requested <= MainCtrlPosNo - EIMCtrlEmergencyPositions())
 		{
 			mainCtrlPos = MainCtrlPosFromCoupled(static_cast<int>(requested));
-			if (delayCtrlFlag)
-			{
-				if (lineContactors.TimeSinceSwitch() >= initialCtrlDelay && mainCtrlPos == 1)
-					lineContactors.RestartSwitchTimer();
-			}
-			else if (lineContactors.TimeSinceSwitch() > CtrlDelay)
-				lineContactors.RestartSwitchTimer();
+			restartTimerOnMainStep(lineContactors, delayCtrlFlag, mainCtrlPos == 1, initialCtrlDelay, CtrlDelay);
 		}
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}

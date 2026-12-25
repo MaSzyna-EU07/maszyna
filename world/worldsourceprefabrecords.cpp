@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -262,6 +263,12 @@ void addParameters(world_source_prefab::Definition const &definition, Body &body
 constexpr std::uint8_t textPiece{0};
 constexpr std::uint8_t recordPiece{1};
 
+// whether a record would write the value in quotes, or holds some: quoted words keep their case, while the parser lowers what it puts
+// in for a (pN) where it lowers the word
+bool isQuoted(std::string_view const value) {
+	return value.empty() || value.find_first_of(" \t\r\n;\"") != std::string_view::npos || value.find("//") != std::string_view::npos || value.find("/*") != std::string_view::npos;
+}
+
 // the template with a sentinel in place of each (pN) of digits
 std::string markedText(world_source_prefab::Definition const &definition) {
 	std::string marked;
@@ -366,12 +373,12 @@ struct BodyMaking {
 		if (type == nullptr || end.empty() || parser.getToken<std::string>(false).empty())
 			return std::string_view::npos;
 		auto const begin{at + static_cast<std::size_t>(parser.TokenBegin())};
+		// made as RecordPieces() makes it, its line ends kept: a note of the words read as others goes into the lead as a closed comment
+		std::vector<std::uint32_t> lineEnds;
 		for (auto found{lowered.find(end, begin)}; found != std::string::npos; found = lowered.find(end, found + 1)) {
 			auto const after{found + end.size()};
-			Record made;
-			std::vector<std::uint32_t> lineEnds;
-			if (world_source_record::Make(*type, marked.substr(begin, after - begin), marked.substr(at, begin - at), made, nullptr, nullptr, nullptr, &lineEnds).empty() &&
-			    made == record)
+			if (Record made; world_source_record::Make(*type, marked.substr(begin, after - begin), marked.substr(at, begin - at), made, nullptr, nullptr, nullptr, &lineEnds).empty()
+			                 && made == record)
 				return after;
 		}
 		return std::string_view::npos;
@@ -520,6 +527,9 @@ bool ToRecords(world_source_prefab::Definition &definition) {
 		for (auto const &[kind, count] : own.untyped)
 			records.untyped[kind] += count;
 		records.moved += own.moved;
+		std::ranges::copy(own.notes, std::back_inserter(records.notes));
+		records.dropped += own.dropped;
+		records.replaced += own.replaced;
 		if (complete)
 			++definitions.records;
 		else
@@ -651,7 +661,13 @@ std::optional<std::string> InstanceText(std::string_view const file, std::vector
 			return std::nullopt;
 		body = found->second;
 	}
-	return Instantiate(*body, parameters);
+	// a value the record would write in quotes stays (pN), for the parser to put in as it does into the text of the template
+	auto values{parameters};
+	for (std::size_t place = 0; place < values.size(); ++place) {
+		if (isQuoted(values[place]))
+			values[place] = std::format("(p{})", place + 1);
+	}
+	return Instantiate(*body, values);
 }
 
 std::string_view TypeName(ParameterType const type) {

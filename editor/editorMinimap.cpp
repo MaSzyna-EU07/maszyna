@@ -298,7 +298,7 @@ void editor_minimap::draw(ImDrawList &Drawlist, view const &View)
 		ask(wanted, (View.east - (View.low.x + View.high.x) * 0.5) / side, (View.north + (View.low.y + View.high.y) * 0.5) / side);
 }
 
-void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, std::function<ImVec2(double, double)> const &Screen, std::vector<key> &Wanted)
+void editor_minimap::draw_tile(ImDrawList &Drawlist, key const &Where, function_ref<ImVec2(double, double)> const Screen, std::vector<key> &Wanted)
 {
 	auto const [level, ix, iy]{Where};
 	auto const side{side_of(level)};

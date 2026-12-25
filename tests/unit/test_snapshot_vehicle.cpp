@@ -508,6 +508,32 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
 
+TEST_CASE("snapshot: the threshold of the motor overload relay comes back")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	REQUIRE(first->ImaxHi() > first->ImaxLo());
+	auto const low{state_of(first.physics())};
+	CHECK(low.text("overloadrelayhigh") == "0");
+	run_locomotive(first, 5, 2.0);
+	REQUIRE(first->CurrentSwitch(true));
+	drive_on(first, 1.0);
+	REQUIRE(first->IsMotorOverloadRelayHighThresholdOn());
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(saved.text("overloadrelayhigh") == "3");
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->IsMotorOverloadRelayHighThresholdOn());
+	CHECK(second->MotorOverloadRelayHighThreshold());
+	CHECK(second->Imin() == first->Imin());
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// and back to the low one, over a vehicle switched to the high one
+	snapshot::apply_mover(second.physics(), low);
+	CHECK_FALSE(second->MotorOverloadRelayHighThreshold());
+	CHECK_FALSE(second->IsMotorOverloadRelayHighThresholdOn());
+}
+
 TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back")
 {
 	auto const pneumaticwipers{definition::fiz("4e_v1/4e")
@@ -528,6 +554,28 @@ TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back
 	CHECK(second->wipers.SelectorPosition(0) == 0);
 	CHECK(second->wipers.IsCutOff(3));
 	CHECK_FALSE(second->wipers.IsCutOff(0));
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+}
+
+TEST_CASE("snapshot: the settings of the reducers of the wipers come back")
+{
+	auto const reducedwipers{definition::fiz("4e_v1/4e")
+	                              .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                              .set("WiperList", "Size", 2)
+	                              .set("WiperList", "Drive", "Pneumatic")
+	                              .set("WiperList", "MinPress", 1.5)
+	                              .set("WiperList", "ReducerMax", 5.0)};
+	vehicle first{reducedwipers};
+	first->wipers.SetReducer(0, 0.25);
+	first->wipers.SetReducer(1, 0.0);
+	auto const saved{through_text(state_of(first.physics()))};
+
+	vehicle second{reducedwipers};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK(second->wipers.ReducerSetting(0) == doctest::Approx(0.25));
+	CHECK(second->wipers.ReducerSetting(1) == 0.0);
+	CHECK(second->wipers.ReducerSetting(2) == 1.0);
 	auto const restored{state_of(second.physics())};
 	CHECK_MESSAGE(restored == saved, differences(saved, restored));
 }
@@ -749,6 +797,38 @@ TEST_CASE("snapshot: a vehicle on the rails has no derailment in its entry")
 	CHECK_FALSE(saved.has("derailed"));
 	CHECK_FALSE(saved.has("derailedby"));
 	CHECK(saved.has("derailmentdistance"));
+}
+
+TEST_CASE("snapshot: a broken coupler comes back broken, and can be repaired")
+{
+	vehicle first{definition::fiz("4e_v1/4e")};
+	// nothing broken: nothing of it in the entry
+	CHECK_FALSE(state_of(first.physics()).has("couplersbroken"));
+
+	first->damage_coupler(VehicleEnd::rear);
+	REQUIRE(first->Couplers[VehicleEnd::rear].broken);
+	auto const saved{through_text(state_of(first.physics()))};
+	CHECK(snapshot::text_numbers(saved.text("couplersbroken")) == std::vector<double>{0.0, 1.0});
+
+	vehicle second{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(second.physics(), saved);
+	CHECK_FALSE(second->Couplers[VehicleEnd::front].broken);
+	CHECK(second->Couplers[VehicleEnd::rear].broken);
+	CHECK(second->DamageFlag.HasAll(VehicleDamage::coupling));
+	auto const restored{state_of(second.physics())};
+	CHECK_MESSAGE(restored == saved, differences(saved, restored));
+	// the repair takes the damage off the vehicle
+	CHECK(second->repair_coupler(VehicleEnd::rear));
+	CHECK_FALSE(second->Couplers[VehicleEnd::rear].broken);
+	CHECK_FALSE(second->DamageFlag.HasAll(VehicleDamage::coupling));
+
+	// a list which isn't one of two couplers leaves them as they are
+	auto edited{saved};
+	edited.set("couplersbroken", "1");
+	vehicle third{definition::fiz("4e_v1/4e")};
+	snapshot::apply_mover(third.physics(), edited);
+	CHECK_FALSE(third->Couplers[VehicleEnd::front].broken);
+	CHECK_FALSE(third->Couplers[VehicleEnd::rear].broken);
 }
 
 TEST_CASE("snapshot: the brakes a vehicle fell asleep with come back")
