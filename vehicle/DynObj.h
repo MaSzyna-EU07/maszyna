@@ -1623,6 +1623,21 @@ private:
     // Coarse: as in update()
     void
         update_brake_pipes( double const Deltatime, std::vector<std::uint8_t> const &Coarse );
+    // an update of the table, with its marks of the vehicles (vehicle/dynamic/vehicletable.cpp)
+    struct update_frame;
+    // the parts of update()
+    void
+        mark_vehicles( update_frame const &Frame, bool const Roadlod );
+    void
+        count_kinematic_drivers() const;
+    void
+        update_tractions( std::vector<std::uint8_t> const &Coarse );
+    std::size_t
+        count_steps( std::vector<std::uint8_t> const &Coarse, int const Steps ) const;
+    void
+        update_steps_in_order( update_frame const &Frame );
+    void
+        update_in_order( update_frame const &Frame );
     // the vehicle goes into m_brakepipes if its step of the physics left the air of its hoses to exchange
     void
         collect_brake_pipes( TDynamicObject const *Vehicle );

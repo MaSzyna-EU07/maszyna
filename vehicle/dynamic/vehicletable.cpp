@@ -955,6 +955,210 @@ static void count_awake( Timer::subsystem_stopwatches::vehicle_counts::awake_rea
     if( moving( Physics.Neighbours[ VehicleEnd::front ] ) || moving( Physics.Neighbours[ VehicleEnd::rear ] ) ) { ++Awake.neighbour; }
 }
 
+// an update of the table and its marks of the vehicles, by their places in the table
+struct vehicle_table::update_frame {
+    double deltatime;
+    double totaltime; // of all the steps
+    int iterations;
+    std::vector<std::uint8_t> &kinds; // rail or road, near the camera or farther
+    std::vector<std::uint8_t> &coarse; // not zero for the ones not going by each step
+    bool counted; // the counts and the times by kind are kept, for the debug panel
+
+    void
+        lap( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) const;
+};
+
+// a vehicle in the counts for the debug panel
+static void count_vehicle( TDynamicObject const &Vehicle, std::uint8_t const Kind ) {
+
+    auto &counts { Timer::subsystem.vehicles };
+    auto const road { ( Vehicle.physics->CategoryFlag & 2 ) != 0 };
+    ++counts.kind[ Kind ];
+    auto const *physics { Vehicle.physics };
+    ++counts.enabled;
+    if( road ) { ++counts.road; }
+    if( ( Vehicle.Mechanik != nullptr ) && Vehicle.Mechanik->AIControllFlag() ) { ++counts.ai; }
+    if( physics->PhysicActivation() || Vehicle.MechInside ) { ++counts.active; }
+    if( physics->Vel < 0.01 ) {
+        ++counts.standing[ Kind ];
+        if( ( false == road ) && physics->PhysicActivation() ) { count_awake( counts.awake, *physics ); }
+    }
+}
+
+// the kind of each vehicle and the ones going by one step, with the counts for the debug panel. a road vehicle goes so only with Roadlod
+void
+vehicle_table::mark_vehicles( update_frame const &Frame, bool const Roadlod ) {
+
+    auto &counts { Timer::subsystem.vehicles };
+    auto const camera { Global.pCamera.Pos };
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( m_kinematicactive[ index ] != 0 ) {
+            // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
+            // kind it had, not among the standing ones
+            if( Frame.counted ) {
+                ++counts.kind[ Frame.kinds[ index ] ];
+                ++counts.enabled;
+                ++counts.active;
+            }
+            continue;
+        }
+        auto const *vehicle { m_items[ index ] };
+        auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
+        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
+        Frame.kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
+        Frame.coarse[ index ] = static_cast<std::uint8_t>( Roadlod && road && distant && ( false == vehicle->MechInside ) && ( Frame.iterations > 1 ) );
+        if( Frame.counted && vehicle->bEnabled ) {
+            count_vehicle( *vehicle, Frame.kinds[ index ] );
+        }
+    }
+}
+
+// the drivers of the consists going kinematically, in the counts for the debug panel
+void
+vehicle_table::count_kinematic_drivers() const {
+
+    for( auto const place : m_kinematicdrivers ) {
+        // the drivers of the consists not read above
+        auto const *controller { m_items[ place ]->Mechanik };
+        if( ( m_kinematicactive[ place ] != 0 ) && ( controller != nullptr ) && controller->AIControllFlag() ) { ++Timer::subsystem.vehicles.ai; }
+    }
+}
+
+// the time of a vehicle in a loop, from the end of the one before it, goes to its kind
+void
+vehicle_table::update_frame::lap( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) const {
+
+    if( false == counted ) { return; }
+    auto const now { std::chrono::steady_clock::now() };
+    if( Index < kinds.size() ) {
+        Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
+    }
+    Mark = now;
+}
+
+// the wires over the vehicles drawing their power from them
+void
+vehicle_table::update_tractions( std::vector<std::uint8_t> const &Coarse ) {
+
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( leftAlone( Coarse, index ) ) { continue; }
+        auto *vehicle { m_items[ index ] };
+        if( false == vehicle->bEnabled ) { continue; }
+        // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
+        if( kinematic( Coarse, index ) ) {
+            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts())
+            continue;
+        }
+        if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
+            update_traction( vehicle );
+        }
+    }
+}
+
+// the steps of the physics the vehicles make in the update, Steps of them for a vehicle not going by one step
+std::size_t
+vehicle_table::count_steps( std::vector<std::uint8_t> const &Coarse, int const Steps ) const {
+
+    std::size_t work { 0 };
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( kinematic( Coarse, index ) ) {
+            // physics.lod: no steps
+            continue;
+        }
+        if( m_facts[ index ].active ) {
+            work += ( Coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( Steps ) );
+        }
+    }
+    return work;
+}
+
+// the steps of the physics one vehicle after another, in the thread of the update
+void
+vehicle_table::update_steps_in_order( update_frame const &Frame ) {
+
+    // a test run without the assets: each vehicle draws from an engine of its own for all its steps of the frame
+    std::vector<lazy_random_engine> engines( m_owndraws ? m_items.size() : 0 );
+    for( std::size_t index = 0; index < engines.size(); ++index ) {
+        engines[ index ].seed[ 0 ] = frame_draw_seed( m_drawframe, 1 );
+        engines[ index ].seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
+    }
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto const draws = [ & ]( std::size_t const Index ) {
+        if( Index < engines.size() ) {
+            set_thread_lazy_random_engine( &engines[ Index ] );
+        } };
+    auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+    auto const makestep = [ & ]( bool ( TDynamicObject::*const Step )( double ) ) {
+        std::size_t index { 0 };
+        for( auto *vehicle : m_items ) {
+            if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+            if( ( index >= Frame.coarse.size() ) || ( Frame.coarse[ index ] == 0 ) ) {
+                draws( index );
+                ( vehicle->*Step )( Frame.deltatime );
+            }
+            Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        } };
+    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
+    for( int iteration = 0; iteration < Frame.iterations - 1; ++iteration ) {
+        makestep( &TDynamicObject::UpdateForce );
+        makestep( &TDynamicObject::FastUpdate );
+        update_brake_pipes( Frame.deltatime, Frame.coarse );
+    }
+    {
+        std::size_t index { 0 };
+        for( auto *vehicle : m_items ) {
+            if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+            // the vehicles going by one step take it with the time of all of them
+            auto const coarsestep { ( index < Frame.coarse.size() ) && ( Frame.coarse[ index ] != 0 ) };
+            if( false == kinematic( Frame.coarse, index ) ) {
+                draws( index );
+                vehicle->UpdateForce( coarsestep ? Frame.totaltime : Frame.deltatime );
+            }
+            Frame.lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        }
+    }
+    set_thread_lazy_random_engine( mainengine );
+}
+
+// the update of the vehicles one after another
+void
+vehicle_table::update_in_order( update_frame const &Frame ) {
+
+    std::size_t index { 0 };
+    // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
+    lazy_random_engine engine;
+    auto *const mainengine { thread_lazy_random_engine() };
+    auto mark { Frame.counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
+    // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
+    // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
+    m_brakepipes.clear();
+    m_placed.clear();
+    for( auto *vehicle : m_items ) {
+        if( leftAlone( Frame.coarse, index ) ) { ++index; continue; }
+        auto const coarsestep { ( index < Frame.coarse.size() ) && ( Frame.coarse[ index ] != 0 ) };
+        if( m_owndraws ) {
+            engine.engine.reset();
+            engine.seed[ 0 ] = frame_draw_seed( m_drawframe, 2 );
+            engine.seed[ 1 ] = vehicle_draw_key( *vehicle );
+            set_thread_lazy_random_engine( &engine );
+        }
+        if( kinematic( Frame.coarse, index ) ) {
+            if( Frame.coarse[ index ] == kinematicTick ) {
+                vehicle->UpdateKinematic( vehicle->kinematic.time );
+                m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
+            }
+        }
+        else {
+            // Ra 2015-01: tylko tu przelicza sieć trakcyjną
+            vehicle->Update( coarsestep ? Frame.totaltime : Frame.deltatime, Frame.totaltime );
+        }
+        collect_brake_pipes( vehicle );
+        m_positions[ index ] = vehicle->GetPosition();
+        Frame.lap( index++, Timer::subsystem.vehicles_update_kind, mark );
+    }
+    set_thread_lazy_random_engine( mainengine );
+}
+
 // legacy method, calculates changes in simulation state over specified time
 void
 vehicle_table::update( double Deltatime, int Iterationcount ) {
@@ -964,6 +1168,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     //    oddzielną listę można by zrobić na pojazdy z napędem, najlepiej posortowaną wg typu napędu
     // what the update goes through, for the debug panel. the counts are of the last call in the frame
     // a test run without the assets, and world.regions, draw from engines of the vehicles' own, see m_owndraws
+    auto const totaltime { Deltatime * Iterationcount }; // całkowity czas
     m_owndraws = Global.own_draws();
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
@@ -992,76 +1197,26 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         && Global.FullPhysics
         && Global.network_servers.empty()
         && ( false == Global.network_client.has_value() ) };
-    auto const camera { Global.pCamera.Pos };
     // the counts and the times by kind are for the debug panel only, which the test mode doesn't show: there the loop is
     // gone through only for the coarse steps, and the vehicles aren't timed
     auto const counted { false == Global.test.enabled };
     indexNewVehicles();
-    for( std::size_t index = 0; ( counted || roadlod ) && index < m_items.size(); ++index ) {
-        if( m_kinematicactive[ index ] != 0 ) {
-            // physics.lod: a rail vehicle going kinematically in the last update, with nobody in it, isn't read: counted by the
-            // kind it had, not among the standing ones
-            if( counted ) {
-                ++counts.kind[ kinds[ index ] ];
-                ++counts.enabled;
-                ++counts.active;
-            }
-            continue;
-        }
-        auto const *vehicle { m_items[ index ] };
-        auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
-        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
-        kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
-        coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
-        if( false == counted ) { continue; }
-        if( false == vehicle->bEnabled ) { continue; }
-        ++counts.kind[ kinds[ index ] ];
-        auto const *physics { vehicle->physics };
-        ++counts.enabled;
-        if( road ) { ++counts.road; }
-        if( ( vehicle->Mechanik != nullptr ) && vehicle->Mechanik->AIControllFlag() ) { ++counts.ai; }
-        if( physics->PhysicActivation() || vehicle->MechInside ) { ++counts.active; }
-        if( physics->Vel < 0.01 ) {
-            ++counts.standing[ kinds[ index ] ];
-            if( ( false == road ) && physics->PhysicActivation() ) { count_awake( counts.awake, *physics ); }
-        }
+    update_frame const frame { Deltatime, totaltime, Iterationcount, kinds, coarse, counted };
+    if( counted || roadlod ) {
+        mark_vehicles( frame, roadlod );
     }
-    auto const lap = [ & ]( std::size_t const Index, std::array<Timer::frame_stopwatch, 4> &Times, std::chrono::steady_clock::time_point &Mark ) {
-        if( false == counted ) { return; }
-        auto const now { std::chrono::steady_clock::now() };
-        if( Index < kinds.size() ) {
-            Times[ kinds[ Index ] ].add( std::chrono::duration<float, std::milli>( now - Mark ).count() );
-        }
-        Mark = now;
-    };
-    for( auto const place : m_kinematicdrivers ) {
-        // the drivers of the consists not read above
-        if( false == counted ) { break; }
-        auto const *controller { m_items[ place ]->Mechanik };
-        if( ( m_kinematicactive[ place ] != 0 ) && ( controller != nullptr ) && controller->AIControllFlag() ) { ++counts.ai; }
+    if( counted ) {
+        count_kinematic_drivers();
     }
 
     Timer::subsystem.vehicles_prepare.start();
-    updateKinematicConsists( Deltatime * Iterationcount, coarse );
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( leftAlone( coarse, index ) ) { continue; }
-        auto *vehicle { m_items[ index ] };
-        if( false == vehicle->bEnabled ) { continue; }
-        // Ra: zmienić warunek na sprawdzanie pantografów w jednej zmiennej: czy pantografy i czy podniesione
-        if( kinematic( coarse, index ) ) {
-            // physics.lod: only the neighbours, which the tick of the consist looks at (update_neighbours_and_facts())
-            continue;
-        }
-        if( vehicle->physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector ) {
-            update_traction( vehicle );
-        }
-    }
+    updateKinematicConsists( totaltime, coarse );
+    update_tractions( coarse );
     update_neighbours_and_facts( coarse );
     updateTrackEnds( coarse );
     update_coupler_physics();
     Timer::subsystem.vehicles_prepare.stop();
     Timer::subsystem.vehicles_forces.start();
-    auto const totaltime { Deltatime * Iterationcount }; // całkowity czas
     // the steps of the physics on many threads (Global.performance_multithreading), as many as the work is worth: a thread for each
     // STEPS_PER_THREAD steps of vehicles with the physics on, up to all the cores. not in a network session (network.server,
     // .client), which keeps the draws of Random() in step across the machines: the threads have engines of their own. the messages
@@ -1070,16 +1225,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     // two (worker_pool::worth()), and a scenery worth the threads makes its groups on one thread when the machine gives no more
     // (performance.multithreading off, one core), as worker_pool::run() takes no more threads than there are
     auto constexpr STEPS_PER_THREAD { 128 };
-    std::size_t work { 0 };
-    for( std::size_t index = 0; index < m_items.size(); ++index ) {
-        if( kinematic( coarse, index ) ) {
-            // physics.lod: no steps
-            continue;
-        }
-        if( m_facts[ index ].active ) {
-            work += ( coarse[ index ] != 0 ? 1 : static_cast<std::size_t>( std::max( Iterationcount, 1 ) ) );
-        }
-    }
+    auto const work { count_steps( coarse, std::max( Iterationcount, 1 ) ) };
     auto const network { ( false == Global.network_servers.empty() ) || Global.network_client.has_value() };
     auto const threads { (
         network ?
@@ -1093,51 +1239,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
-    if( threads > 1 ) {
-        counts.singlethread = "a vehicle coupled with one it doesn't see";
-    }
-    // a test run without the assets: each vehicle draws from an engine of its own for all its steps of the frame
-    std::vector<lazy_random_engine> engines( m_owndraws ? m_items.size() : 0 );
-    for( std::size_t index = 0; index < engines.size(); ++index ) {
-        engines[ index ].seed[ 0 ] = frame_draw_seed( m_drawframe, 1 );
-        engines[ index ].seed[ 1 ] = vehicle_draw_key( *m_items[ index ] );
-    }
-    auto *const mainengine { thread_lazy_random_engine() };
-    auto const draws = [ & ]( std::size_t const Index ) {
-        if( Index < engines.size() ) {
-            set_thread_lazy_random_engine( &engines[ Index ] );
-        } };
-    auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-    auto const makestep = [ & ]( bool ( TDynamicObject::*const Step )( double ) ) {
-        std::size_t index { 0 };
-        for( auto *vehicle : m_items ) {
-            if( leftAlone( coarse, index ) ) { ++index; continue; }
-            if( ( index >= coarse.size() ) || ( coarse[ index ] == 0 ) ) {
-                draws( index );
-                ( vehicle->*Step )( Deltatime );
-            }
-            lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
-        } };
-    // ABu: ponizsze wykonujemy tylko jesli wiecej niz jedna iteracja
-    for( int iteration = 0; iteration < Iterationcount - 1; ++iteration ) {
-        makestep( &TDynamicObject::UpdateForce );
-        makestep( &TDynamicObject::FastUpdate );
-        update_brake_pipes( Deltatime, coarse );
-    }
-    {
-        std::size_t index { 0 };
-        for( auto *vehicle : m_items ) {
-            if( leftAlone( coarse, index ) ) { ++index; continue; }
-            // the vehicles going by one step take it with the time of all of them
-            auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
-            if( false == kinematic( coarse, index ) ) {
-                draws( index );
-                vehicle->UpdateForce( coarsestep ? totaltime : Deltatime );
-            }
-            lap( index++, Timer::subsystem.vehicles_forces_kind, mark );
+        if( threads > 1 ) {
+            counts.singlethread = "a vehicle coupled with one it doesn't see";
         }
-    }
-    set_thread_lazy_random_engine( mainengine );
+        update_steps_in_order( frame );
     }
     Timer::subsystem.vehicles_forces.stop();
 
@@ -1156,39 +1261,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
     }
     else {
-        std::size_t index { 0 };
-        // a test run without the assets: each vehicle draws from an engine of its own, see m_owndraws
-        lazy_random_engine engine;
-        auto *const mainengine { thread_lazy_random_engine() };
-        auto mark { counted ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point {} };
-        // the vehicles whose hoses exchange their air after the loop are taken right after their update, while their memory
-        // is at hand: only the step of a vehicle itself leaves its hoses to exchange, and nothing else in the loop clears them
-        m_brakepipes.clear();
-        m_placed.clear();
-        for( auto *vehicle : m_items ) {
-            if( leftAlone( coarse, index ) ) { ++index; continue; }
-            auto const coarsestep { ( index < coarse.size() ) && ( coarse[ index ] != 0 ) };
-            if( m_owndraws ) {
-                engine.engine.reset();
-                engine.seed[ 0 ] = frame_draw_seed( m_drawframe, 2 );
-                engine.seed[ 1 ] = vehicle_draw_key( *vehicle );
-                set_thread_lazy_random_engine( &engine );
-            }
-            if( kinematic( coarse, index ) ) {
-                if( coarse[ index ] == kinematicTick ) {
-                    vehicle->UpdateKinematic( vehicle->kinematic.time );
-                    m_placed.emplace_back( static_cast<std::uint32_t>( index ) );
-                }
-            }
-            else {
-                // Ra 2015-01: tylko tu przelicza sieć trakcyjną
-                vehicle->Update( coarsestep ? totaltime : Deltatime, totaltime );
-            }
-            collect_brake_pipes( vehicle );
-            m_positions[ index ] = vehicle->GetPosition();
-            lap( index++, Timer::subsystem.vehicles_update_kind, mark );
-        }
-        set_thread_lazy_random_engine( mainengine );
+        update_in_order( frame );
     }
     placeKinematicVehicles();
     exchange_brake_pipes( Deltatime );
