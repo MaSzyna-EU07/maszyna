@@ -107,3 +107,27 @@ road_node::state road_layout::carried_over(road_node::state const &Before, road_
 	carry_traffic(Before, After, result);
 	return result;
 }
+
+road_node::state road_layout::pasted(road_node::state const &Style, road_node::state const &Piece)
+{
+	auto result{Style};
+	result.axis = Piece.axis;
+	result.taper = Piece.taper;
+	result.roundabout = Piece.roundabout; // its part in the traffic, not its layout
+	// shaped to the course and the ground where each piece lies
+	result.median.width = Piece.median.width;
+	result.median.round = Piece.median.round;
+	result.banks = Piece.banks;
+	result.missing = Piece.missing;
+	if (Piece.missing != road_node::state{}.missing)
+	{
+		// the lanes it's short of are counted within the lanes it has, so they go together
+		result.forward = Piece.forward;
+		result.backward = Piece.backward;
+		result.lanewidth = Piece.lanewidth;
+		result.velocity = Piece.velocity;
+		result.lanes = Piece.lanes;
+		result.changes = Piece.changes;
+	}
+	return result;
+}

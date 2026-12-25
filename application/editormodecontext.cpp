@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the card of the selected element, opened by a click of the right mouse button in the view (View > Context card on right click):
+// the card of the selected element, opened by a click of the right mouse button in the view (View > Interface > Context card on right click):
 // its most used properties to the left, its commands in named groups to the right
 
 #include "stdafx.h"

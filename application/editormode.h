@@ -433,7 +433,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_contextopen{false};
 	glm::dvec3 m_contextpoint{0.0};
 	void render_context_menu();
-	// the card of the one selected element, opened by a click of the right mouse button while View > Context card on right click is
+	// the card of the one selected element, opened by a click of the right mouse button while View > Interface > Context card on right click is
 	// on (application/editormodecontext.cpp)
 	struct ContextCard
 	{
@@ -1530,7 +1530,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool orthophoto_settings_open() const;
 	// view menu: the top view, the lanes of the roads, the structure gauge, the environment
 	void render_view_menu();
-	// View > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
+	// View > Camera > Camera speed: the speed of the free camera, the Ctrl multiplier, in the top view as fast as it's zoomed; kept in the
 	// settings of the editor and handed to the camera
 	void render_camera_settings();
 	void apply_camera_settings();
@@ -1939,9 +1939,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the event to add to the path, typed
 	TTrack const *m_track_events_for{nullptr};
 	std::array<char, 128> m_track_event{};
+	// the event of the list being renamed in place: its list and place in it, -1 for none, and the name typed
+	int m_track_event_edit_list{-1};
+	std::size_t m_track_event_edit_index{0};
+	std::array<char, 128> m_track_event_edit{};
+	std::string m_track_event_edit_name; // as it was when the rename started
+	bool m_track_event_edit_focus{false};
+	bool m_track_event_edit_bare{false}; // started in the menu of the right click, not in the window
 	int m_track_event_list{0};
 	std::string m_track_events_missing;
-	void render_path_events(TTrack &Track);
+	void render_path_events(TTrack &Track, bool const Bare = false);
 	std::string m_track_mode_notice;
 	struct route_design
 	{
@@ -4258,7 +4265,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_snapping(bool const geometry);
 	void render_path_geometry(TTrack *track, bool const geometry);
 	void path_events_changed(TTrack *track, editor_track::state const &before);
-	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before);
 	struct turnout_view;
 	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
 	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
@@ -5364,10 +5371,25 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void road_select(road_node *Road);
 	void junction_select(junction_node *Junction);
 	void road_apply();
-	void render_road_barriers();
+	void render_road_barriers(bool const Bare = false);
 	void road_barriers_apply(std::vector<road_barrier::entry> const &Barriers);
 	bool road_delete();
 	bool road_split();
+	// menu of the piece of road a click of the right mouse button lands on, in the road window with the select tool
+	struct road_context
+	{
+		glm::dvec3 ground{0.0};
+		std::chrono::steady_clock::time_point pressed;
+		glm::vec3 angle{0.f};
+		glm::vec2 mouse{0.f};
+		bool armed{false};
+		bool pending{false};
+	};
+	road_context m_road_context;
+	std::optional<road_node::state> m_road_style; // the layout taken from a piece to be pasted on another
+	void road_context_press();
+	void road_context_release();
+	void render_road_context();
 	void road_cancel();
 	// sets the width of the road at the selected points, or the height of each of them
 	void road_point_width(float const Width);

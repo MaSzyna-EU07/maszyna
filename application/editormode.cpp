@@ -698,13 +698,11 @@ editor_mode::editor_mode() {
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
 	ui()->set_tools_menu([this]() {
 		render_track_presets_menu();
-		command_menu_item(editor_commands::command::ascii_names);
 	});
 	ui()->set_command_item([this](editor_commands::command const Id) { command_menu_item(Id); });
 	ui()->set_menu_options([this]() {
 		render_object_menu();
 		render_view_menu();
-		render_map_menu();
 		render_treegenx_menu();
 		render_help_menu();
 	});
@@ -1965,6 +1963,7 @@ bool editor_mode::update()
 
     // roads: trajectories of the lanes, and the tools of the road window
     update_road_tool();
+    render_road_context();
     draw_road_overlay();
     // the roads and the terrain are fields of work, their tools are drawn in the tool options window in place of the edit mode ones
     // the cab of the vehicle driven is drawn while it's edited in the field of work of the models, as from the seat of the driver
@@ -5157,11 +5156,22 @@ void editor_mode::read_georeference(std::vector<std::string> &Files, std::size_t
     }
 }
 
+namespace
+{
+// a submenu which tells how it works once the cursor has rested on it, as the entries of the main menu do
+// Title is the msgid of the label; the self-tests find a menu by it (ui::note_menu_title)
+bool described_menu(char const *Title, char const *Description)
+{
+    auto const open{ImGui::BeginMenu(STR_C(Title))};
+    ui::note_menu_title(Title);
+    ui::rest_description(Description);
+    return open;
+}
+} // namespace
+
 void editor_mode::render_map_menu()
 {
-    auto const menu{ImGui::BeginMenu(STR_C("Map"))};
-    ui::note_menu_title("Map");
-    if (false == menu)
+    if (false == described_menu(STRN("Map and underlay"), STR_C("The map of the whole scenery, going to a place by name, and the aerial imagery laid under the scenery.")))
         return;
     using enum editor_commands::command;
     command_menu_item(minimap);
@@ -5523,7 +5533,7 @@ void editor_mode::update_wms_layers()
     }
 }
 
-// View > Catenary: what the overlay of the catenary tool draws (application/editormodecatenary.cpp)
+// View > Show > Catenary: what the overlay of the catenary tool draws (application/editormodecatenary.cpp)
 void catenary_view_menu();
 
 void editor_mode::render_view_menu()
@@ -5533,44 +5543,98 @@ void editor_mode::render_view_menu()
     if (false == menu)
         return;
     using enum editor_commands::command;
-    command_menu_item(top_view);
-    // the choices in a submenu; the key goes round them
-    if (ui::command_submenu(top_view_tracks, "Tracks in the top view", STR_C("Tracks in the top view")))
+    // everything that decides what is seen and how, in one menu: the camera, what's drawn over the scene, the map under it, the
+    // environment and the interface with its windows
+    if (described_menu(STRN("Camera"), STR_C("How the camera flies and what it looks at: the top view, its speed and the keys which move it, and whether the cursor is drawn into the picture for a stream.")))
     {
-        render_top_tracks_choice(false);
+        command_menu_item(top_view);
+        if (ImGui::BeginMenu((ui::menu_label(STR_C("Camera speed")) + "###cameraspeed").c_str()))
+        {
+            render_camera_settings();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu(STR_C("Camera movement")))
+        {
+            auto const legacy{EditorSettings.movement() == editorSettings::movement_scheme::legacy};
+            if (ImGui::MenuItem(STR_C("WSAD (new)"), nullptr, false == legacy) && legacy)
+            {
+                EditorSettings.movement(editorSettings::movement_scheme::wsad);
+                m_input.keyboard.apply_scheme();
+                EditorSettings.save();
+            }
+            if (ImGui::MenuItem(STR_C("Arrows (legacy)"), nullptr, legacy) && false == legacy)
+            {
+                EditorSettings.movement(editorSettings::movement_scheme::legacy);
+                m_input.keyboard.apply_scheme();
+                EditorSettings.save();
+            }
+            ImGui::EndMenu();
+        }
+        command_menu_item(cursor_capture);
         ImGui::EndMenu();
     }
-    if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
+    if (described_menu(STRN("Show"), STR_C("What is drawn over the scenery: the names and colours of the tracks, the lanes of the roads, the clearance gauge, the wireframe, the plain names, the transform gizmo and the catenary.")))
     {
-        constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
-        for (std::size_t i = 0; i < names.size(); ++i)
-            if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
-                m_track_colouring = static_cast<track_colouring>(i);
+        command_menu_item(track_labels);
+        if (ui::command_submenu(track_colours, "Track colours", STR_C("Track colours")))
+        {
+            constexpr std::array<char const *, 4> names{"Plain", "By the radius", "By the speed", "By the grade"};
+            for (std::size_t i = 0; i < names.size(); ++i)
+                if (ImGui::MenuItem(STR_C(names[i]), nullptr, static_cast<std::size_t>(m_track_colouring) == i))
+                    m_track_colouring = static_cast<track_colouring>(i);
+            ImGui::EndMenu();
+        }
+        // the choices in a submenu; the key goes round them
+        if (ui::command_submenu(top_view_tracks, "Tracks in the top view", STR_C("Tracks in the top view")))
+        {
+            render_top_tracks_choice(false);
+            ImGui::EndMenu();
+        }
+        command_menu_item(show_lanes);
+        command_menu_item(structure_gauge);
+        command_menu_item(wireframe);
+        command_menu_item(ascii_names);
+        ImGui::MenuItem(STR_C("Transform gizmo (ImGuizmo)"), nullptr, ui()->mode() == nodebank_panel::TRACK ? &m_track_gizmo_on : &m_gizmo_enabled);
+        catenary_view_menu();
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu((ui::menu_label(STR_C("Camera speed")) + "###cameraspeed").c_str()))
+    render_map_menu();
+    if (described_menu(STRN("Weather and renderer"), STR_C("The weather and the time of day of the editor, and the windows of the settings of the renderer.")))
     {
-        render_camera_settings();
+        command_menu_item(weather_time);
+        // the windows of the renderer settings (headlights, light clusters, sun shadows, weather, particles, sky and exposure, instance
+        // culling, pickbuffer), each on its own as in Windows > Renderer of the driving mode, here without the debug mode (Jan 2026-12-06)
+        if (ImGui::BeginMenu(STR_C("Renderer settings")))
+        {
+            gfx::debug_windows_menu();
+            ImGui::EndMenu();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("The windows of the renderer settings that used to open together with the headlight configuration, each on its own"));
         ImGui::EndMenu();
     }
-    command_menu_item(track_labels);
-    command_menu_item(show_lanes);
-    command_menu_item(cursor_capture);
-    command_menu_item(context_card);
-    command_menu_item(structure_gauge);
-    command_menu_item(wireframe);
-    catenary_view_menu();
-    // the windows of the renderer settings (headlights, light clusters, sun shadows, weather, particles, sky and exposure, instance
-    // culling, pickbuffer), each on its own as in Windows > Renderer of the driving mode, here without the debug mode (Jan 2026-12-06)
-    if (ImGui::BeginMenu(STR_C("Renderer settings")))
+    if (described_menu(STRN("Interface"), STR_C("How the editor looks and where its parts are: its colours, the card of the right click, and every window, each of which can be shown or hidden.")))
     {
-        gfx::debug_windows_menu();
+        if (ImGui::BeginMenu(STR_C("Colours of the editor")))
+        {
+            std::array const palettes{STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
+            auto const current{std::clamp(EditorSettings.palette(), 0, 3)};
+            for (int palette = 0; palette < 4; ++palette)
+                if (ImGui::MenuItem(palettes[static_cast<std::size_t>(palette)], nullptr, palette == current) && palette != current)
+                {
+                    EditorSettings.palette(palette);
+                    EditorSettings.save();
+                }
+            ImGui::EndMenu();
+        }
+        command_menu_item(context_card);
+        if (described_menu(STRN("Windows"), STR_C("Every window of the editor, shown or hidden from here: the log, the history, the settings, the tool options, the selection, the scene, the node bank and the rest.")))
+        {
+            ui()->render_windows_entries();
+            ImGui::EndMenu();
+        }
         ImGui::EndMenu();
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("The windows of the renderer settings that used to open together with the headlight configuration, each on its own"));
-    ImGui::Separator();
-    command_menu_item(weather_time);
     ImGui::EndMenu();
 }
 
@@ -9987,6 +10051,13 @@ bool editor_mode::right_button(int const Action, int const Mods)
             track_context_press();
         else if (is_release(Action))
             track_context_release();
+    }
+    else if (m_roadtool.window && m_roadtool.tool == 0)
+    {
+        if (is_press(Action))
+            road_context_press();
+        else if (is_release(Action))
+            road_context_release();
     }
     // the card of the selected element: of the models and the scenery templates of the surroundings so far
     else if (EditorSettings.context_card() && current_work_area() == work_area::surroundings)

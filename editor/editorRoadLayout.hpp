@@ -23,4 +23,11 @@ namespace road_layout
 // it's short of at its ends and its rules of changing the lane are never taken from the changed piece
 road_node::state carried_over(road_node::state const &Before, road_node::state const &After, road_node::state const &Piece);
 
+// the layout taken from one piece of a road pasted on another.
+// Style: the layout taken. Piece: the piece it's pasted on.
+// returns: what the piece is to be like. its axis, its widths at its ends, its banks, what's between its directions at its ends
+// and its part in a roundabout stay its own. so do the lanes of a piece which has others at its end than at its start:
+// they lead from the lanes of one of its neighbours to those of the other
+road_node::state pasted(road_node::state const &Style, road_node::state const &Piece);
+
 } // namespace road_layout

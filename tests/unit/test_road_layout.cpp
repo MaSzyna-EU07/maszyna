@@ -173,3 +173,43 @@ TEST_CASE("road layout: an uneven road made even is made even all the way") {
 	CHECK(result.roughscale == other.roughscale);
 	CHECK(result.surface == "gravel");
 }
+
+TEST_CASE("road layout: a pasted layout leaves a piece its course, its banks and its part in a roundabout") {
+	auto style{asphalt()};
+	style.roundabout = true;
+	auto const target{dirt()};
+	auto const result{road_layout::pasted(style, target)};
+	CHECK(result.surface == style.surface);
+	CHECK(result.sides[0].type == style.sides[0].type);
+	CHECK(result.lanewidth == style.lanewidth);
+	CHECK(result.changes == style.changes);
+	CHECK(result.axis.points[segment_data::point::end] == target.axis.points[segment_data::point::end]);
+	CHECK(result.taper == target.taper);
+	CHECK(result.median.width == target.median.width);
+	CHECK(result.banks == target.banks);
+	CHECK(result.roundabout == target.roundabout);
+}
+
+TEST_CASE("road layout: other lanes are pasted on a piece with the same lanes all the way") {
+	auto const result{road_layout::pasted(piece(2, 1), dirt())};
+	CHECK(result.forward == 2);
+	CHECK(result.backward == 1);
+	CHECK(result.lanes.size() == 3);
+	CHECK(result.missing == road_node::state{}.missing);
+}
+
+TEST_CASE("road layout: a layout pasted on a piece which gains a lane leaves it the lanes of both its ends") {
+	// conditions: a piece which goes from 1 + 1 to 2 + 1, between the two
+	auto target{piece(2, 1)};
+	target.surface = "dirt";
+	target.missing[0] = {1, 0};
+	// action: a layout of 1 + 1 pasted on it
+	auto const result{road_layout::pasted(asphalt(), target)};
+	// outcome: it looks like the source, and neither of its directions lost a lane
+	CHECK(result.surface == "asphaltdark1");
+	CHECK(result.forward == 2);
+	CHECK(result.backward == 1);
+	CHECK(result.missing == target.missing);
+	CHECK(result.lanes.size() == 3);
+	CHECK(result.changes.size() == 2);
+}

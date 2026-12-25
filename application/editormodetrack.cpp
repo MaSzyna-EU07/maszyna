@@ -9,6 +9,7 @@ http:
 
 
 #include "stdafx.h"
+#include "editor/editorEventName.hpp"
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "application/editoruilayer.h"
@@ -1745,7 +1746,7 @@ void editor_mode::path_events_changed(TTrack *track, editor_track::state const &
 }
 
 // an event of the list of the path; true when it was taken off
-bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
+bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const Bare, bool const editable_events, editor_track::state const &before)
 {
 	auto &events{editor_track::events(*track, list)};
 	auto const &[eventName, event]{events[i]};
@@ -1761,11 +1762,70 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	if (remove && editable_events)
 	{
 		events.erase(events.begin() + i);
+		if (m_track_event_edit_list == list)
+			m_track_event_edit_list = -1; // the rows below move up
 		editor_track::bind_events(*track, m_track_events_missing);
 		path_events_changed(track, before);
 		ImGui::PopID();
 		return true;
 	}
+	ImGui::SameLine();
+	// an undo can put another event in the row being renamed
+	if (m_track_event_edit_list == list && m_track_event_edit_index == i && eventName != m_track_event_edit_name)
+		m_track_event_edit_list = -1;
+	// the menu and the window show the same events: the field, and the keys, belong to the one which started the rename
+	if (m_track_event_edit_list == list && m_track_event_edit_index == i && m_track_event_edit_bare == Bare)
+	{
+		// renamed in place: Enter keeps the new name, Esc leaves the old one
+		ImGui::SetNextItemWidth(-1.0f);
+		if (m_track_event_edit_focus)
+		{
+			ImGui::SetKeyboardFocusHere();
+			m_track_event_edit_focus = false;
+		}
+		auto const entered{ImGui::InputText("##eventrename", m_track_event_edit.data(), m_track_event_edit.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+		item_tooltip("The new name of the event; Enter keeps it, Esc leaves the old one");
+		if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+			m_track_event_edit_list = -1;
+		else if (entered)
+		{
+			m_track_event_edit_list = -1;
+			// the loader reads the names of events in lower case
+			auto const newName{ToLower(m_track_event_edit.data())};
+			if (eventName != newName)
+			{
+				if (false == valid_event_name(newName))
+					ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
+				else if (false == editable_events)
+					ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
+				else
+				{
+					events[i].first = newName;
+					editor_track::bind_events(*track, m_track_events_missing);
+					path_events_changed(track, before);
+				}
+			}
+		}
+		ImGui::PopID();
+		return false;
+	}
+	if (ImGui::SmallButton("E"))
+	{
+		if (false == editable_events)
+			ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
+		else if (eventName.size() >= m_track_event_edit.size())
+			ui()->set_status(STR_C("The name is too long to be changed here"), true); // the field would cut it
+		else
+		{
+			m_track_event_edit_list = list;
+			m_track_event_edit_bare = Bare;
+			m_track_event_edit_index = i;
+			m_track_event_edit_name = eventName;
+			m_track_event_edit_focus = true;
+			std::snprintf(m_track_event_edit.data(), m_track_event_edit.size(), "%s", eventName.c_str());
+		}
+	}
+	item_tooltip("Changes the name of the event the path calls, not the event itself; not while vehicles stand on the path");
 	ImGui::SameLine();
 	if (event == nullptr)
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), eventName.c_str());
@@ -1775,12 +1835,13 @@ bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t c
 	return false;
 }
 
-void editor_mode::render_path_events(TTrack &Track)
+void editor_mode::render_path_events(TTrack &Track, bool const Bare)
 {
 	auto *track{&Track};
 	if (m_track_events_for != track && false == ImGui::IsAnyItemActive())
 	{
 		m_track_events_for = track;
+		m_track_event_edit_list = -1;
 		m_track_event[0] = '\0';
 		m_track_events_missing.clear();
 	}
@@ -1790,8 +1851,10 @@ void editor_mode::render_path_events(TTrack &Track)
 			eventCount += editor_track::events(*track, list).size();
 		return eventCount;
 	}()};
-	auto const open{ImGui::CollapsingHeader(format("%s (%zu)###trackevents", STR_C("Events"), count).c_str())};
-	item_tooltip("The events the path sets off as the vehicles run on it, with their number");
+	// Bare: inside the menu of the right click, which is the header already
+	auto const open{Bare || ImGui::CollapsingHeader(format("%s (%zu)###trackevents", STR_C("Events"), count).c_str())};
+	if (false == Bare)
+		item_tooltip("The events the path sets off as the vehicles run on it, with their number");
 	if (false == open)
 		return;
 	auto const before{editor_track::capture(*track)};
@@ -1803,7 +1866,7 @@ void editor_mode::render_path_events(TTrack &Track)
 	{
 		auto const &events{editor_track::events(*track, list)};
 		for (std::size_t i = 0; i < events.size(); ++i)
-			if (render_path_event(track, list, i, editable_events, before))
+			if (render_path_event(track, list, i, Bare, editable_events, before))
 				break;
 	}
 	ImGui::PushItemWidth(100.0f);
@@ -1811,7 +1874,8 @@ void editor_mode::render_path_events(TTrack &Track)
 	item_tooltip("The list the new event goes to: event0 a vehicle with a crew standing, event1 and event2 running towards the start or the end; eventall the same for any vehicle");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
-	ImGui::PushItemWidth(-60.0f);
+	// the menu of the right click is as wide as its content, a field filling it would widen it every frame
+	ImGui::PushItemWidth(Bare ? ImGui::GetFontSize() * 18.0f : -60.0f);
 	auto const entered{ImGui::InputText("##eventname", m_track_event.data(), m_track_event.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	item_tooltip("Name of the event to add to the chosen list; Enter adds it");
 	ImGui::PopItemWidth();
@@ -1820,13 +1884,17 @@ void editor_mode::render_path_events(TTrack &Track)
 	item_tooltip("Adds the event named beside to the chosen list. An event which doesn't exist is kept, and reported");
 	if ((add || entered) && m_track_event[0] != '\0')
 	{
-		if (false == editable_events)
+		if (false == valid_event_name(m_track_event.data()))
+		{
+			ui()->set_status(STR_C("An event name is one word: no spaces, ; , | or quotes, no // or /*, and not a number alone"), true);
+		}
+		else if (false == editable_events)
 		{
 			ui()->set_status(STR_C("The events can't change while vehicles stand on the path"), true);
 		}
 		else
 		{
-			editor_track::events(*track, m_track_event_list).emplace_back(m_track_event.data(), nullptr);
+			editor_track::events(*track, m_track_event_list).emplace_back(ToLower(m_track_event.data()), nullptr);
 			editor_track::bind_events(*track, m_track_events_missing);
 			path_events_changed(track, before);
 			m_track_event[0] = '\0';

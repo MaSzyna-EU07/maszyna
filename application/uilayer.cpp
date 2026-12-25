@@ -738,7 +738,7 @@ void ui_layer::render_menu_contents()
 			command_relay relay;
 			relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
 		}
-		editor_description(STR_C("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In the Windows menu it adds the ImGui Demo and the Headlight config."));
+		editor_description(STR_C("Turns the debug mode of the simulator on or off. It shows more in the windows and the log and allows the debug commands, such as the jump in time. In View > Interface > Windows it adds the ImGui Demo and the Headlight config."));
 		ImGui::MenuItem(STR_C("Quit"), "F10", &m_quit_active);
 		editor_description(STR_C("Asks whether to quit the simulator: Y or Yes quits, N, No or F10 again leaves the question."));
 		ImGui::EndMenu();

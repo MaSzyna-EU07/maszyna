@@ -92,6 +92,28 @@ TEST_CASE("editor islands: the tray takes the bottom of the view, the model sets
 	check_apart(in);
 }
 
+TEST_CASE("editor islands: a closed window of the column leaves it to the other, with both closed the view takes the room") {
+	auto in{window(1920.0f, 1060.0f)};
+	auto const both{editor_islands::compute(in)};
+	in.tool_shown = false;
+	auto const inspector{editor_islands::compute(in)};
+	CHECK(inspector.tool.size().x * inspector.tool.size().y == doctest::Approx(0.0f));
+	CHECK(inspector.inspector.min.y == doctest::Approx(both.tool.min.y));
+	CHECK(inspector.inspector.max.y == doctest::Approx(both.inspector.max.y));
+	check_apart(in);
+	in.tool_shown = true;
+	in.inspector_shown = false;
+	auto const tool{editor_islands::compute(in)};
+	CHECK(tool.inspector.size().x * tool.inspector.size().y == doctest::Approx(0.0f));
+	CHECK(tool.tool.min.y == doctest::Approx(both.tool.min.y));
+	CHECK(tool.view.max.x == doctest::Approx(both.view.max.x));
+	check_apart(in);
+	in.tool_shown = false;
+	auto const neither{editor_islands::compute(in)};
+	CHECK(neither.view.max.x == doctest::Approx(1920.0f - 12.0f));
+	check_apart(in);
+}
+
 TEST_CASE("editor islands: the tool is as high as its content, within its share of the column") {
 	auto in{window(1920.0f, 1060.0f)};
 	in.tool_content = 180.0f;

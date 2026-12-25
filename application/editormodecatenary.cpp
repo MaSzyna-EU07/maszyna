@@ -1796,7 +1796,7 @@ void set_support_number(numbered_support const &Support, catenary::pole_number c
 } // namespace
 
 // what the overlay of the catenary tool draws (Jan 2026-11-06: the views were hard to find, Iet-107 and the pantograph above all):
-// View > Catenary at the top of the editor, the panel checkboxes switch the same ones; for the session. The selected and the
+// View > Show > Catenary at the top of the editor, the panel checkboxes switch the same ones; for the session. The selected and the
 // hovered things are drawn always, without them the tool can't be worked
 struct catenary_view_flags
 {
@@ -1897,7 +1897,7 @@ void catenary_view_sync()
 	EditorSettings.save();
 }
 
-// View > Catenary (editormode.cpp render_view_menu): a free function, so that editormode.h needn't change for it
+// View > Show > Catenary (editormode.cpp render_view_menu): a free function, so that editormode.h needn't change for it
 void catenary_view_menu()
 {
 	catenary_view_sync();

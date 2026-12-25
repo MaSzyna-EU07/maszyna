@@ -1879,6 +1879,17 @@ void editor_mode::render_track_context()
 		paste_track_style(tracks);
 	render_context_alike(track);
 	ImGui::Separator();
+	// the events of the clicked track, listed and added by name as in its window
+	std::size_t events{0};
+	for (int list = 0; list < 6; ++list)
+		events += editor_track::events(*track, list).size();
+	if (ImGui::BeginMenu(format("%s (%zu)###trackcontextevents", STR_C("Events"), events).c_str(), editor_track::is_supported(*track)))
+	{
+		ImGui::Dummy(ImVec2(360.0f, 0.0f)); // the width the fields of the list need
+		render_path_events(*track, true);
+		ImGui::EndMenu();
+	}
+	ImGui::Separator();
 	if (ImGui::MenuItem(STR_C("Split here"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
 		split_track_at(*track, point, false);
 	ui::command_tooltip(editor_commands::command::tracks_split);
