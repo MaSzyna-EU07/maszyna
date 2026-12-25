@@ -3378,6 +3378,9 @@ msgstr "Lokalne osie (R)"
 msgid "Snap (hold Ctrl)"
 msgstr "Krok (przytrzymaj Ctrl)"
 
+msgid "Turn step (hold Ctrl)"
+msgstr "Krok obrotu (przytrzymaj Ctrl)"
+
 msgid "No node selected"
 msgstr "Nic nie zaznaczono"
 
@@ -12238,6 +12241,9 @@ msgstr "styk: sąsiednie tory idą za nim; wolny koniec: wychodzi z niego nowy t
 msgid "gizmo snaps by %.2f m"
 msgstr "gizmo przeskakuje co %.2f m"
 
+msgid "gizmo turns by %.1f degrees"
+msgstr "gizmo obraca co %.1f stopnia"
+
 msgid "point %zu of 4: %s"
 msgstr "punkt %zu z 4: %s"
 
@@ -18607,6 +18613,9 @@ msgstr "Jasne i ciemne kolory układają edytor w wyspy nad widokiem: doki są r
 msgid "Preparing the graphics (takes longer at the first start of a new version)"
 msgstr "Przygotowanie grafiki (przy pierwszym uruchomieniu nowej wersji trwa dłużej)"
 
+msgid "The server refuses the connection. Check that both games are of the same version."
+msgstr "Serwer odrzuca połączenie. Sprawdź, czy obie gry mają tę samą wersję."
+
 msgid "Weather physics"
 msgstr "Fizyka pogody"
 
@@ -22939,6 +22948,9 @@ msgstr "Tworzy kopie zaznaczonego modelu; do kliknięcia Gotowe idą za zmianami
 
 msgid "While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely"
 msgstr "Z wciśniętym Ctrl gizmo przesuwa zaznaczenie skokami o tyle metrów; 0: płynnie"
+
+msgid "While Ctrl is held the gizmo turns the selection in steps of this many degrees; 0 turns it freely"
+msgstr "Z wciśniętym Ctrl gizmo obraca zaznaczenie skokami o tyle stopni; 0: płynnie"
 
 msgid "Each click inserts a model picked at random from the set chosen below, instead of the template selected in the node bank"
 msgstr "Każde kliknięcie wstawia model wylosowany z zestawu wybranego poniżej, zamiast szablonu zaznaczonego w banku obiektów"

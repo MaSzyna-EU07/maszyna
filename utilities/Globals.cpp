@@ -1362,6 +1362,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, std::string_view co
         return true;
     }
 
+    if (token == "file.openahead")
+    {
+        ParseOne(Parser, file_open_ahead, 1, false);
+        return true;
+    }
+
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
@@ -3622,6 +3628,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "file.loadcache", file_loadcache );
+    export_as_text( Output, "file.openahead", file_open_ahead );
     export_as_text( Output, "world.binary", world_binary );
     export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.prefab.records", world_prefab_records );

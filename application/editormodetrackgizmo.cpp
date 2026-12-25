@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorSettings.hpp"
 
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
@@ -729,7 +730,12 @@ void editor_mode::render_track_gizmo()
 	ImGuizmo::AllowAxisFlip(operation != gizmo_operation::scale);
 	if (m_point_drag.active)
 		ImGuizmo::Enable(false);
-	frame.manipulate(gizmo, m_track_gizmo, operation == gizmo_operation::translate ? m_gizmo_snap : 0.0f, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
+	auto step{0.0f}; // the length is stepped in track_gizmo_scaled()
+	if (operation == gizmo_operation::translate)
+		step = m_gizmo_snap;
+	else if (operation == gizmo_operation::rotate)
+		step = EditorSettings.turn_step();
+	frame.manipulate(gizmo, m_track_gizmo, step, &delta, operation == gizmo_operation::translate ? ImGuizmo::WORLD : ImGuizmo::LOCAL);
 	ImGuizmo::Enable(true);
 	ImGuizmo::AllowAxisFlip(true);
 

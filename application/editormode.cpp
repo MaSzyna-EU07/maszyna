@@ -8369,6 +8369,16 @@ void editor_mode::render_gizmo_settings()
         if (m_gizmo_snap < 0.0f)
             m_gizmo_snap = 0.0f;
     }
+    if (m_gizmo_op == gizmo_operation::rotate)
+    {
+        auto step{EditorSettings.turn_step()};
+        ImGui::SetNextItemWidth(120.0f);
+        if (ImGui::InputFloat(STR_C("Turn step (hold Ctrl)"), &step, 0.0f, 0.0f, "%.1f"))
+            EditorSettings.turn_step(step);
+        if (ImGui::IsItemDeactivatedAfterEdit())
+            EditorSettings.save();
+        item_tooltip("While Ctrl is held the gizmo turns the selection in steps of this many degrees; 0 turns it freely");
+    }
 }
 
 void editor_mode::render_gizmo_target() const
@@ -8429,7 +8439,7 @@ namespace
         if (operation == ImGuizmo::TRANSLATE)
             return glm::vec3(Metres);
         if (operation == ImGuizmo::ROTATE)
-            return glm::vec3(5.0f);
+            return glm::vec3(EditorSettings.turn_step());
         return glm::vec3(0.1f);
     }
 } // namespace
@@ -8714,7 +8724,7 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
 
     // moving along the axes of the include would need all three of them
     ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || axes.positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
-    glm::vec3 const snapvalue(translating ? m_gizmo_snap : 5.0f);
+    glm::vec3 const snapvalue(translating ? m_gizmo_snap : EditorSettings.turn_step());
     float const *snap = Global.ctrlState && snapvalue.x > 0.0f ? glm::value_ptr(snapvalue) : nullptr;
 
     // in the signal tool a press on the mast drags the signal along its track: the gizmo, whose up axis runs along the

@@ -1,5 +1,6 @@
 // the multiplayer server (network.server in eu07.ini) takes the commands of a client only once the client's hello was answered:
-// before that they are passed over. a peer refused or saying hello twice is dropped, and nothing it sends afterwards is taken
+// before that they are passed over. a peer refused or saying hello twice is dropped, and nothing it sends afterwards is taken.
+// a client tells a server which keeps refusing it from one which isn't there
 
 #include "stdafx.h"
 #include "doctest.h"
@@ -9,6 +10,7 @@
 #include "utilities/Globals.h"
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <sstream>
@@ -19,7 +21,8 @@ namespace {
 // a peer without a socket: what the server sends it is kept
 class test_connection : public network::connection {
   public:
-	void connected() override {}
+	explicit test_connection(bool const Client = false) : network::connection(Client) {}
+	void connected() override { network::connection::connected(); }
 	void send_message(network::message const &Message) override { sent.push_back(Message.type); }
 	void send_messages(std::vector<std::shared_ptr<network::message>> const &Messages) override {
 		for (auto const &message : Messages)
@@ -35,6 +38,37 @@ class test_server : public network::server {
 	test_server() : network::server(std::make_shared<std::istringstream>()) {}
 	void receive(std::shared_ptr<network::connection> const &Peer, network::message const &Message) { handle_message(Peer, Message); }
 };
+
+// a client whose connections end as the test wants
+class test_client : public network::client {
+  public:
+	// a try to connect, with the frames before the next one
+	void try_once(std::function<void(std::shared_ptr<network::connection> const &)> const &Server) {
+		auto const tries{m_tries};
+		while (m_tries == tries)
+			update();
+		Server(conn);
+		// the end of the connection is seen in the next frame
+		update();
+	}
+	void receive(network::message const &Message) { handle_message(conn, Message); }
+
+  protected:
+	void connect() override {
+		conn = std::make_shared<test_connection>(true);
+		++m_tries;
+	}
+
+  private:
+	int m_tries{0};
+};
+
+void refuse(std::shared_ptr<network::connection> const &Connection) {
+	Connection->connected();
+	Connection->disconnect();
+}
+
+void not_there(std::shared_ptr<network::connection> const &Connection) { Connection->disconnect(); }
 
 network::client_hello hello(std::int32_t const Version = 3) {
 	network::client_hello message;
@@ -167,4 +201,57 @@ TEST_CASE("network server: no client is accepted before the scenery can be loade
 	CHECK(peer->state == network::connection::DEAD);
 	server.receive(peer, commands());
 	CHECK(server.pop_commands().empty());
+}
+
+TEST_CASE("network client: a server which keeps ending the connection refuses it, one which isn't there doesn't") {
+	test_client client;
+	CHECK_FALSE(client.is_refused());
+
+	for (auto tries{0}; tries < 10; ++tries)
+		client.try_once(not_there);
+	CHECK_FALSE(client.is_refused());
+
+	client.try_once(refuse);
+	client.try_once(refuse);
+	CHECK_FALSE(client.is_refused());
+	client.try_once(refuse);
+	CHECK(client.is_refused());
+	// it goes on trying, and the server may be gone meanwhile
+	client.try_once(refuse);
+	CHECK(client.is_refused());
+	client.try_once(not_there);
+	CHECK_FALSE(client.is_refused());
+
+	// only in a row
+	client.try_once(refuse);
+	client.try_once(refuse);
+	client.try_once(not_there);
+	client.try_once(refuse);
+	CHECK_FALSE(client.is_refused());
+}
+
+TEST_CASE("network client: a server which answers the hello doesn't refuse, nor when it's lost later") {
+	ready_to_load const ready;
+	test_client client;
+	for (auto tries{0}; tries < 3; ++tries)
+		client.try_once(refuse);
+	REQUIRE(client.is_refused());
+
+	network::server_hello answer;
+	answer.seed = Global.random_seed;
+	client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+		Connection->connected();
+		client.receive(answer);
+		CHECK_FALSE(client.is_refused());
+		Connection->disconnect();
+	});
+	CHECK_FALSE(client.is_refused());
+
+	for (auto tries{0}; tries < 5; ++tries)
+		client.try_once([&](std::shared_ptr<network::connection> const &Connection) {
+			Connection->connected();
+			client.receive(answer);
+			Connection->disconnect();
+		});
+	CHECK_FALSE(client.is_refused());
 }

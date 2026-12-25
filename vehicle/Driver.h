@@ -413,6 +413,14 @@ private:
     void update_timers( double const dt );
     void update_logs( double const dt );
     void determine_consist_state();
+    // the driver of a bank engine (ai/banking.cpp)
+    bool has_bank_order() const;
+    void begin_banking();
+    void update_banking( double const Timedelta );
+    void bank_power( TController const &Leader );
+    void end_banking();
+    TController *bank_leader() const;
+    int bank_direction( TController const &Leader ) const;
     void determine_braking_distance();
     void determine_proximity_ranges();
     void scan_route( double const Range );
@@ -473,6 +481,8 @@ private:
     void set_velocity_for_uncoupling();
     bool increase_train_brake();
     bool brakesAsLightEngine() const;
+    // whether the driver of a train without its engine keeps the brake on rather than letting it off
+    bool keepsBrake() const;
     void hold_train_coming_to_stand_uphill();
     void adjust_desired_speed_for_final_approach( double const Vel );
     void adjust_desired_speed_for_braking_curve( double const Vel );
@@ -555,6 +565,7 @@ private:
 	double fMedAmax = 0.8; //maximum decceleration when using ep/med brake
     bool Psyche = false;
     int HelperState = 0; //stan pomocnika maszynisty
+    bool banks = false; // drives a bank engine: another driver leads the train
     TDynamicObject *pVehicle = nullptr; // pojazd w którym siedzi sterujący
     physics::Vehicle *mvControlling = nullptr; // jakim pojazdem steruje (może silnikowym w EZT)
     physics::Vehicle *occupied = nullptr; // jakim pojazdem hamuje
