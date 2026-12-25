@@ -509,7 +509,7 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 void gfx::local_lights::gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness)
 {
 	std::array<TModel3d *, 2> models{Vehicle->mdModel, Vehicle->mdLowPolyInt};
-	auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); };
+	auto const haslightpoints = [this](TModel3d const *Model) { return (Model != nullptr) && has_light_points(Model); };
 	if ((false == std::ranges::any_of(models, haslightpoints)) && (false == std::ranges::any_of(Vehicle->mdAttachments, haslightpoints)))
 	{
 		return;
@@ -566,7 +566,7 @@ void gfx::local_lights::gather_compartments(TDynamicObject const *Vehicle, gfx::
 	}
 }
 
-void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry)
+void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel const *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry)
 {
 	auto const &data{section(Vehicle->mdLowPolyInt, Compartment, Geometry)};
 	if (data.has_light_points || (data.extent == glm::vec3{0.f}))
@@ -906,7 +906,7 @@ gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d 
 	return m_models.insert_or_assign(Model, data).first->second;
 }
 
-bool gfx::local_lights::cab_bounds(TModel3d *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent)
+bool gfx::local_lights::cab_bounds(TModel3d const *Cab, gfx::geometrybank_manager const &Geometry, glm::vec3 &Center, glm::vec3 &Extent)
 {
 	if (Cab == nullptr)
 	{

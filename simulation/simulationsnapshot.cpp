@@ -104,6 +104,8 @@ std::string_view heading(std::string_view const Type)
 	    entry{"launcher", "event launchers: their timers"},
 	    entry{"signal", "signals: what is asked of each"},
 	    entry{"model", "lights of the models which events switch: the signals"},
+	    entry{"modelstate", "models changed by events: their parts away from their rest or on the move, their skins"},
+	    entry{"visibility", "models, tracks and wires shown or hidden by events"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
 	    entry{"player", "the vehicle of the player"},
@@ -482,7 +484,9 @@ document read(cParser &Input)
 		return result;
 	}
 	if (result.version() > format_version)
-		result.warnings.emplace_back(std::format("the file is of version {}, newer than {} which this build writes", result.version(), format_version));
+		result.problems.emplace_back(std::format("the file is of version {} of the format, newer than {} which this game knows: it takes a newer game", result.version(), format_version));
+	else if (result.version() < format_version)
+		result.warnings.emplace_back(std::format("the file is of version {} of the format, older than {}: what such a file doesn't keep stays as the scenery has it", result.version(), format_version));
 	// the header counts the entries of the file: a file cut short between two entries reads without a fault otherwise
 	if (auto const *entries{header->find("entries")}; entries != nullptr)
 	{

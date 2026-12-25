@@ -69,13 +69,13 @@ std::optional<std::string> readText(fs::path const &path)
 // from being read (as RenameHeld() from being renamed over): Step is tried again for about a second before it is given up
 template <typename Step> auto retried(Step const &step)
 {
-	auto result{step()};
-	for (auto attempt = 0; false == static_cast<bool>(result) && attempt < 50; ++attempt)
+	for (auto attempt = 0; attempt < 50; ++attempt)
 	{
+		if (auto result{step()}; static_cast<bool>(result))
+			return result;
 		std::this_thread::sleep_for(std::chrono::milliseconds{20});
-		result = step();
 	}
-	return result;
+	return step();
 }
 
 // through a temporary file renamed over the old one: a hard link to the file is replaced, not written through, as the save of

@@ -298,13 +298,13 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	static_cast<void>(world_source_prefab::TakeCensus());
 	REQUIRE(written.empty());
 	auto const regionFile{folder / world_source::region_file_name(logicRegion, true)};
-	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_record_version));
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	// edited: the definitions the records read named make them again, so the edited region keeps its instance records in the newest version
 	CHECK(document.ReadOnly() == "");
-	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
+	CHECK(document.Describe().find("form: binary (version 8)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	}));
@@ -795,4 +795,48 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 	CHECK(run({"census", path}) == 1);
 	CHECK(run({"census", path + "/missing"}) == 1);
 	CHECK(run({"census"}) == 2);
+}
+
+TEST_CASE("the scan finds the files of the binary form holding the text of a statement, not in a comment, and counts the files by kind") {
+	Scratch scratch{"scan"};
+	world_source_checks::Register();
+	auto const store{[&scratch](std::string const &name, std::string_view const text, world_source::StoredRecords const records) {
+		auto const path{scratch.path / "files" / (name + ".eu07")};
+		fs::create_directories(path.parent_path());
+		world_source::write_counts counts;
+		REQUIRE(world_source::StoreFile(path.generic_string(), name, text, counts, records).empty());
+	}};
+	std::ostringstream out;
+	std::ostringstream errors;
+	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
+	auto const folder{scratch.path.generic_u8string()};
+	std::string const path{folder.begin(), folder.end()};
+	// the end words only in comments and inside other words, and in the records of a stored file: none
+	store("a.inc", "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", world_source::StoredRecords::none);
+	store("maps/b.scm", "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n", world_source::StoredRecords::made);
+	CHECK(run({"scan", path}) == 0);
+	auto scan{package_tool::FindStatementText(scratch.path)};
+	CHECK(scan.found.empty());
+	CHECK(scan.unreadable.empty());
+	CHECK(scan.kinds.size() == 2);
+
+	// a statement after a comment holding // (blanked in one pass with /* */), one of an end word the scan of the statements knows,
+	// and one with // inside a quoted word, which is no comment
+	store("maps/c.ctr", "/* see http://x */ event a multiple 0 none b EndEvent\n", world_source::StoredRecords::none);
+	store("maps/d.scm", "catenary 1 2 endcatenary\n", world_source::StoredRecords::none);
+	store("maps/e.scm", "node -1 0 x model 0 0 0 0 \"http://x\" none endmodel\n", world_source::StoredRecords::none);
+	scan = package_tool::FindStatementText(scratch.path);
+	REQUIRE(scan.found.size() == 3);
+	CHECK(scan.found[0].word == "endevent");
+	CHECK(scan.found[1].word == "endcatenary");
+	CHECK(scan.found[2].word == "endmodel");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 3\n"));
+	CHECK(run({"scan", path}) == 1);
+	CHECK(run({"scan", path + "/missing"}) == 1);
+	CHECK(run({"scan"}) == 2);
+	// fields which aren't those of a stored file can't be read
+	std::ofstream{scratch.path / "broken.eu07", std::ios_base::binary} << world_source_binary::Pack(world_source_binary::file_type, {std::string_view{"\x01"}}, 5);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.unreadable.size() == 1);
+	static_cast<void>(world_source_record::TakeCensus());
 }

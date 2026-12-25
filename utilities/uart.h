@@ -80,7 +80,7 @@ private:
     sp_port *port = nullptr;
     inputpin_sequence m_inputbindings;
     command_relay relay;
-    std::array<std::uint8_t, 16> old_packet; // TBD, TODO: replace with vector of configurable size?
+    std::array<std::uint8_t, 16> old_packet; // the data of the last packet, 16 bytes fixed by the protocol
     std::chrono::time_point<std::chrono::high_resolution_clock> last_update;
     std::chrono::time_point<std::chrono::high_resolution_clock> last_setup;
     std::chrono::time_point<std::chrono::high_resolution_clock> last_port_find;

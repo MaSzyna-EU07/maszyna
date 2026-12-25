@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/AnimModel.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
+#include "simulation/simulationsnapshotmodel.h"
 #include "simulation/simulationtest.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -30,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "simulation/signals.h"
 #include "world/Track.h"
+#include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "rendering/renderer.h"
 
@@ -151,6 +153,12 @@ table_index<TTractionPowerSource> &powersource_index()
 table_index<TAnimModel> &model_index()
 {
 	static table_index<TAnimModel> index;
+	return index;
+}
+
+table_index<TTraction> &traction_index()
+{
+	static table_index<TTraction> index;
 	return index;
 }
 
@@ -743,6 +751,134 @@ bool apply_lights(record const &Entry)
 	return true;
 }
 
+// the models of the turntables, which their tracks go by
+std::unordered_set<TAnimModel const *> turntable_models()
+{
+	std::unordered_set<TAnimModel const *> models;
+	for (auto const *track : Paths.sequence())
+	{
+		if (track != nullptr && track->eType == tt_Table && track->SwitchExtension != nullptr && track->SwitchExtension->pModel != nullptr)
+			models.emplace(track->SwitchExtension->pModel);
+	}
+	return models;
+}
+
+// the skins of the model changed by the events, by the names of their materials
+void keep_skins(TAnimModel const &Model, model_state &State)
+{
+	for (std::size_t skin{0}; skin < State.skins.size(); ++skin)
+	{
+		auto const index{static_cast<int>(skin) + 1};
+		if (false == Model.SkinChanged(index))
+			continue;
+		auto const handle{Model.Material()->replacable_skins[index]};
+		auto const *material{handle != null_handle && GfxRenderer != nullptr ? GfxRenderer->Material(handle) : nullptr};
+		auto name{material != nullptr ? material->GetName() : std::string{}};
+		// one which can't be named can't be put back either
+		if (handle == null_handle || false == name.empty())
+			State.skins[skin] = std::move(name);
+	}
+}
+
+// the models whose parts the events of the scenery animate or whose skins they change (barriers, semaphores), as they are now. a part
+// at rest is as the scenery makes it. a turntable isn't among them: its track is connected by its angle, and isn't kept
+void capture_models(document &Document)
+{
+	auto const turntables{turntable_models()};
+	for (auto const *model : Instances.sequence())
+	{
+		if (model == nullptr)
+			continue;
+		model_state state;
+		if (false == model->Animations().empty() && false == turntables.contains(model))
+		{
+			for (auto const &part : model->Animations())
+			{
+				if ((part->PoseKinds() != 0 || part->InMovement()) && false == part->NameGet().empty())
+					state.parts.emplace_back(part->NameGet(), part->Motion());
+			}
+		}
+		keep_skins(*model, state);
+		if (state.empty())
+			continue;
+		if (auto const name{born_reference_in(Instances, model_index(), model)}; false == name.empty())
+			set_model_state(Document.add("modelstate", name), state);
+	}
+}
+
+bool apply_model(record const &Entry)
+{
+	auto *model{find_in(Instances, Entry.name)};
+	if (model == nullptr)
+		return false;
+	auto const state{read_model_state(Entry)};
+	for (auto const &part : state.parts)
+	{
+		if (auto const target{model->GetContainer(part.name)}; target != nullptr)
+			target->Motion(part.motion);
+		else
+			Entry.refuse(part.name, "the model has no such part");
+	}
+	for (std::size_t skin{0}; skin < state.skins.size(); ++skin)
+	{
+		auto const &name{state.skins[skin]};
+		if (false == name.has_value())
+			continue;
+		auto const material{name->empty() || GfxRenderer == nullptr ? null_handle : GfxRenderer->Fetch_Material(*name)};
+		if (material == null_handle && false == name->empty())
+			Entry.refuse(std::format("skin{}", skin + 1), "there's no such material");
+		else
+			model->SkinSet(static_cast<int>(skin) + 1, material);
+	}
+	return true;
+}
+
+// what kind of thing of the scenery an event of visibility hides, and its reference: an empty one for anything else
+std::pair<std::string_view, std::string> hideable_reference(scene::basic_node const *Node)
+{
+	if (auto const *model{dynamic_cast<TAnimModel const *>(Node)}; model != nullptr)
+		return {"model", born_reference_in(Instances, model_index(), model)};
+	if (auto const *track{dynamic_cast<TTrack const *>(Node)}; track != nullptr)
+		return {"track", track_reference(track)};
+	if (auto const *wire{dynamic_cast<TTraction const *>(Node)}; wire != nullptr)
+		return {"traction", born_reference_in(Traction, traction_index(), wire)};
+	return {};
+}
+
+// the models, tracks and wires the events of the scenery hid or showed. one hidden with its layer by the editor isn't among them
+void capture_visibility(document &Document)
+{
+	std::unordered_set<scene::basic_node const *> seen;
+	for (auto const *scenery_event : Events.sequence())
+	{
+		if (dynamic_cast<visible_event const *>(scenery_event) == nullptr)
+			continue;
+		for (auto const *node : scenery_event->target_nodes())
+		{
+			if ((node->visible() && false == node->m_shownbyevent) || node->m_layerhidden || false == seen.emplace(node).second)
+				continue;
+			if (auto const [kind, name]{hideable_reference(node)}; false == name.empty())
+				Document.add("visibility", name).set("kind", kind).set("visible", node->visible());
+		}
+	}
+}
+
+bool apply_visibility(record const &Entry)
+{
+	scene::basic_node *node{nullptr};
+	if (auto const kind{Entry.text("kind")}; kind == "model")
+		node = find_in(Instances, Entry.name);
+	else if (kind == "track")
+		node = find_track(Entry.name);
+	else if (kind == "traction")
+		node = find_in(Traction, Entry.name);
+	if (node == nullptr)
+		return false;
+	node->visible(Entry.value("visible", 0) != 0);
+	node->m_shownbyevent = node->visible();
+	return true;
+}
+
 // the flank contacts going on (vehicle/dynamic/flankzones.h), by the first vehicle of each pair, the one earlier in the table
 std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_contacts()
 {
@@ -1035,6 +1171,18 @@ vehicle_set apply_vehicles(document const &Document, apply_summary &Summary)
 // the scenery hasn't, is dropped: their bodies aren't where the snapshot has them
 using saved_contacts = std::vector<std::pair<TDynamicObject *, std::vector<flank_contact>>>;
 
+// a contact as it was when the snapshot was taken. inorder: the vehicle of the entry comes first in the table; the names are left empty
+void restore_contact(flank_zones::contact &contact, flank_contact const &kept, bool const inorder)
+{
+	contact = {};
+	contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
+	contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+	contact.depth = kept.depth;
+	contact.force = kept.force;
+	contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
+	contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
+}
+
 // puts the contacts Saved back in the table of the contacts; returns how many of them were of vehicles which aren't where the snapshot has them
 int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 {
@@ -1058,14 +1206,8 @@ int restore_flank_contacts(saved_contacts const &Saved, vehicle_set const &Left)
 			auto *first{inorder ? vehicle : other};
 			auto *second{inorder ? other : vehicle};
 			auto &contact{contacts[{first, second}]};
-			contact = {};
-			contact.first.Restore(inorder ? kept.climb1 : kept.climb2);
-			contact.second.Restore(inorder ? kept.climb2 : kept.climb1);
+			restore_contact(contact, kept, inorder);
 			contact.names = std::format("{} and {}", first->physics->Name, second->physics->Name);
-			contact.depth = kept.depth;
-			contact.force = kept.force;
-			contact.ratio1 = inorder ? kept.ratio1 : kept.ratio2;
-			contact.ratio2 = inorder ? kept.ratio2 : kept.ratio1;
 		}
 	}
 	return dropped;
@@ -1515,6 +1657,23 @@ schedule &requested()
 	return instance;
 }
 
+// with no vehicle of the player to wait for the simulation is ready as soon as the snapshot is loaded
+void start_ready()
+{
+	// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
+	// the run the snapshot comes from made them in its first frame; made here, the numbers their making
+	// draws at random don't count
+	auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
+	State.update_scripting_interface();
+	if (false == Global.test.enabled)
+	{
+		// being ready, the scene is drawn before its first update: it needs the light of the saved time by then
+		Environment.update();
+	}
+	Global.random_engine = engine;
+	is_ready = true;
+}
+
 } // namespace
 
 std::string track_reference(TTrack const *Track)
@@ -1582,6 +1741,8 @@ document capture()
 	capture_events(result);
 	capture_launchers(result);
 	capture_lights(result);
+	capture_models(result);
+	capture_visibility(result);
 	capture_vehicles(result);
 	capture_isolated(result);
 	capture_drivers(result);
@@ -1650,6 +1811,8 @@ apply_summary apply(document const &Document, bool const Force)
 	auto const launchers{Events.launchers()};
 	apply_each(Document, "launcher", summary, [&launchers](record const &Entry) { return apply_launcher(Entry, launchers); });
 	apply_each(Document, "model", summary, apply_lights);
+	apply_each(Document, "modelstate", summary, apply_model);
+	apply_each(Document, "visibility", summary, apply_visibility);
 
 	Events.suspend(false);
 	// the queue of the scenery just loaded gives way to the saved one
@@ -1772,7 +1935,7 @@ void start()
 		for (auto const &problem : document.problems)
 			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, problem));
 		for (auto const &warning : document.warnings)
-			ErrorLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
+			WriteLog(std::format("snapshot: \"{}\": {}", schedule.requests.load, warning));
 		// a damaged file would put back part of the world, and leave the rest as the scenery makes it
 		apply_summary summary;
 		if (accepted(document, schedule.requests.force))
@@ -1784,7 +1947,7 @@ void start()
 		else
 		{
 			summary.refused = true;
-			summary.notes.emplace_back(std::format("\"{}\" isn't loaded: it's damaged (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
+			summary.notes.emplace_back(std::format("\"{}\" isn't loaded, for the reasons above (--load-snapshot-force loads what can be read of it)", schedule.requests.load));
 		}
 		for (auto const &note : summary.notes)
 			ErrorLog(std::format("snapshot: {}", note));
@@ -1801,15 +1964,7 @@ void start()
 			// the simulation goes on, it doesn't start: with nobody to wait for in a cab the drivers and the scenery
 			// take the first frame as any other, the way they took it in the run the snapshot comes from
 			if (Global.local_start_vehicle == "ghostview")
-			{
-				// the cells the scripts read the weather and the time from are made by the first, not yet ready, pass.
-				// the run the snapshot comes from made them in its first frame; made here, the numbers their making
-				// draws at random don't count
-				auto const engine{Global.random_engine}; // NOSONAR: a copy of the simulation's reproducible engine, which nothing secure uses
-				State.update_scripting_interface();
-				Global.random_engine = engine;
-				is_ready = true;
-			}
+				start_ready();
 			WriteLog(std::format("snapshot: \"{}\" loaded, the simulation goes on from {:.2f} s: {} entries put in place, {} left out", schedule.requests.load,
 			                     Timer::GetTime(), summary.entries, summary.skipped));
 		}

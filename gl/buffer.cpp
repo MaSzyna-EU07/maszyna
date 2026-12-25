@@ -72,16 +72,16 @@ void gl::buffer::allocate(targets target, GLsizeiptr size, GLenum hint) const
     glBufferData(glenum_target(target), size, nullptr, hint);
 }
 
-void gl::buffer::upload(targets target, const void *data, int offset, GLsizeiptr size) const
+void gl::buffer::upload_bytes(targets target, std::span<std::byte const> data, int offset) const
 {
     bind(target);
-    glBufferSubData(glenum_target(target), offset, size, data);
+    glBufferSubData(glenum_target(target), offset, static_cast<GLsizeiptr>(data.size()), data.data());
 }
 
-void gl::buffer::download(targets target, void *data, int offset, GLsizeiptr size) const
+void gl::buffer::download_bytes(targets target, std::span<std::byte> data, int offset) const
 {
     bind(target);
-    glGetBufferSubData(glenum_target(target), offset, size, data);
+    glGetBufferSubData(glenum_target(target), offset, static_cast<GLsizeiptr>(data.size()), data.data());
 }
 
 thread_local std::array<GLuint, 13> gl::buffer::binding_points;

@@ -126,6 +126,67 @@ void layTriangle(std::array<glm::vec3, 3> const &position, std::array<glm::vec2,
 	}
 }
 
+// the box around the vertices of a submodel, in the space of the model, added to the one of Lower and Upper
+void growBox(TSubModel const *Submodel, glm::vec3 &lower, glm::vec3 &upper)
+{
+	if (auto const &vertices{SubmodelVertices(Submodel)}; false == vertices.empty())
+	{
+		auto const transform{SubmodelTransform(Submodel)};
+		for (auto const &vertex : vertices)
+		{
+			auto const vertexPlace{glm::vec3{transform * glm::vec4{vertex.position, 1.f}}};
+			lower = glm::min(lower, vertexPlace);
+			upper = glm::max(upper, vertexPlace);
+		}
+	}
+}
+
+// a texel of the map of a glass (its steps, Source: before the pass) without the glass takes that of its first neighbour with it
+void spreadTexel(std::vector<glm::vec4> const &source, std::vector<glm::vec4> &axes, int const x, int const y)
+{
+	auto const size{static_cast<int>(gl::WATER_MAP)};
+	auto const texel{static_cast<std::size_t>(y * size + x)};
+	if (source[texel * 2].w > 0.f)
+	{
+		return;
+	}
+	for (int k = 0; k < 8; ++k)
+	{
+		static constexpr std::array<int, 8> dx{1, -1, 0, 0, 1, 1, -1, -1};
+		static constexpr std::array<int, 8> dy{0, 0, 1, -1, 1, -1, 1, -1};
+		auto const nx{x + dx[static_cast<std::size_t>(k)]};
+		auto const ny{y + dy[static_cast<std::size_t>(k)]};
+		if ((nx < 0) || (ny < 0) || (nx >= size) || (ny >= size))
+		{
+			continue;
+		}
+		auto const neighbour{static_cast<std::size_t>(ny * size + nx)};
+		if (source[neighbour * 2].w > 0.f)
+		{
+			axes[texel * 2] = glm::vec4{glm::vec3{source[neighbour * 2]}, 0.5f};
+			axes[texel * 2 + 1] = source[neighbour * 2 + 1];
+			return;
+		}
+	}
+}
+
+// the edges spread out by two texels, so the filtering of the map near them takes the glass along
+void spreadEdges(std::vector<glm::vec4> &axes)
+{
+	auto const size{static_cast<int>(gl::WATER_MAP)};
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		auto const source{axes};
+		for (int y = 0; y < size; ++y)
+		{
+			for (int x = 0; x < size; ++x)
+			{
+				spreadTexel(source, axes, x, y);
+			}
+		}
+	}
+}
+
 } // namespace
 
 bool windscreen_water::available()
@@ -208,6 +269,63 @@ void windscreen_water::rasterize(TSubModel const *Submodel, material_handle cons
 	ForEachUvTriangle(Submodel, Material, [&Inside, &Axes](std::array<glm::vec3, 3> const &Positions, std::array<glm::vec2, 3> const &Uvs) { layTriangle(Positions, Uvs, Inside, Axes); });
 }
 
+// takes note of the material of a submodel of the cab, and puts it with the Materials when it's a glass
+void windscreen_water::noteMaterial(TSubModel const *Submodel, std::vector<material_handle> &materials)
+{
+	auto const material{Submodel->m_material};
+	if ((material == null_handle) || (material <= 0) || (Submodel->eType != GL_TRIANGLES))
+	{
+		return;
+	}
+	if (std::ranges::find(m_cabmaterials, material) == m_cabmaterials.end())
+		m_cabmaterials.push_back(material);
+	if (std::ranges::none_of(m_kinds, [material](auto const &Kind) { return Kind.first == material; }))
+	{
+		// every material with a mask of the wipers, what it is kept: it's a glass of another kind when the weather changes
+		if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
+			m_kinds.emplace_back(material, glass_kind(opengl));
+	}
+	if ((std::ranges::find(materials, material) == materials.end()) && is_glass(m_host.material(material)))
+	{
+		materials.push_back(material);
+	}
+}
+
+// the glass of a material of the cab made, unless the triangles of the material lay nothing into its map
+void windscreen_water::buildGlass(TSubModel *root, material_handle const material, glm::vec3 const &inside)
+{
+	auto const texels{static_cast<std::size_t>(gl::WATER_MAP) * gl::WATER_MAP};
+	std::vector axes(texels * 2, glm::vec4{0.f});
+	VisitSubmodels(root, [this, material, &inside, &axes](TSubModel const *Submodel) { rasterize(Submodel, material, inside, axes); });
+	auto &glass{m_glasses[m_glasscount]};
+	glass = windscreen_water::glass{};
+	glass.material = material;
+	VisitSubmodels(root, [&glass, material](TSubModel *Submodel) {
+		if ((glass.submodel == nullptr) && (Submodel->m_material == material) && (Submodel->eType == GL_TRIANGLES))
+			glass.submodel = Submodel;
+	});
+	auto const *opengl{m_host.material(material)};
+	glass.snow = is_snow_glass(opengl);
+	glass.mask = opengl->textures[opengl->shader->texture_conf.at("wipermask").id];
+	for (std::size_t texel = 0; texel < texels; ++texel)
+	{
+		if (axes[texel * 2].w > 0.f)
+		{
+			auto const density{glm::length(glm::cross(glm::vec3{axes[texel * 2]}, glm::vec3{axes[texel * 2 + 1]}))};
+			glass.densest = std::max(glass.densest, density);
+			glass.area += density / static_cast<float>(texels);
+		}
+	}
+	if (glass.densest <= 0.f)
+	{
+		return;
+	}
+	spreadEdges(axes);
+	gpu_setup(m_glasscount, axes);
+	WriteLog(std::format("windscreen water: glass {} of the cab, material {}, {:f} m2", m_glasscount + 1, opengl->GetName(), glass.area));
+	++m_glasscount;
+}
+
 void windscreen_water::build(TModel3d &Cab)
 {
 	auto *root{Cab.GetSMRoot()};
@@ -221,29 +339,8 @@ void windscreen_water::build(TModel3d &Cab)
 	glm::vec3 lower{std::numeric_limits<float>::max()};
 	glm::vec3 upper{std::numeric_limits<float>::lowest()};
 	VisitSubmodels(root, [this, &lower, &upper, &materials](TSubModel const *Submodel) {
-		if (auto const &vertices{SubmodelVertices(Submodel)}; false == vertices.empty())
-		{
-			auto const transform{SubmodelTransform(Submodel)};
-			for (auto const &vertex : vertices)
-			{
-				auto const vertexPlace{glm::vec3{transform * glm::vec4{vertex.position, 1.f}}};
-				lower = glm::min(lower, vertexPlace);
-				upper = glm::max(upper, vertexPlace);
-			}
-		}
-		auto const material{Submodel->m_material};
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(m_cabmaterials, material) == m_cabmaterials.end()))
-			m_cabmaterials.push_back(material);
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && std::ranges::none_of(m_kinds, [material](auto const &Kind) { return Kind.first == material; }))
-		{
-			// every material with a mask of the wipers, what it is kept: it's a glass of another kind when the weather changes
-			if (auto const *opengl{m_host.material(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
-				m_kinds.emplace_back(material, glass_kind(opengl));
-		}
-		if ((material != null_handle) && (material > 0) && (Submodel->eType == GL_TRIANGLES) && (std::ranges::find(materials, material) == materials.end()) && is_glass(m_host.material(material)))
-		{
-			materials.push_back(material);
-		}
+		growBox(Submodel, lower, upper);
+		noteMaterial(Submodel, materials);
 	});
 	if (materials.empty())
 	{
@@ -255,72 +352,9 @@ void windscreen_water::build(TModel3d &Cab)
 		materials.resize(gl::WATER_SLOTS);
 	}
 	auto const inside{(lower + upper) * 0.5f};
-	auto const texels{static_cast<std::size_t>(gl::WATER_MAP) * gl::WATER_MAP};
-	auto const size{static_cast<int>(gl::WATER_MAP)};
 	for (auto const material : materials)
 	{
-		std::vector axes(texels * 2, glm::vec4{0.f});
-		VisitSubmodels(root, [this, material, &inside, &axes](TSubModel const *Submodel) { rasterize(Submodel, material, inside, axes); });
-		auto &glass{m_glasses[m_glasscount]};
-		glass = windscreen_water::glass{};
-		glass.material = material;
-		VisitSubmodels(root, [&glass, material](TSubModel *Submodel) {
-			if ((glass.submodel == nullptr) && (Submodel->m_material == material) && (Submodel->eType == GL_TRIANGLES))
-				glass.submodel = Submodel;
-		});
-		auto const *opengl{m_host.material(material)};
-		glass.snow = is_snow_glass(opengl);
-		glass.mask = opengl->textures[opengl->shader->texture_conf.at("wipermask").id];
-		for (std::size_t texel = 0; texel < texels; ++texel)
-		{
-			if (axes[texel * 2].w > 0.f)
-			{
-				auto const density{glm::length(glm::cross(glm::vec3{axes[texel * 2]}, glm::vec3{axes[texel * 2 + 1]}))};
-				glass.densest = std::max(glass.densest, density);
-				glass.area += density / static_cast<float>(texels);
-			}
-		}
-		if (glass.densest <= 0.f)
-		{
-			continue;
-		}
-		// the edges spread out by two texels, so the filtering of the map near them takes the glass along
-		for (int pass = 0; pass < 2; ++pass)
-		{
-			auto const source{axes};
-			for (int y = 0; y < size; ++y)
-			{
-				for (int x = 0; x < size; ++x)
-				{
-					auto const texel{static_cast<std::size_t>(y * size + x)};
-					if (source[texel * 2].w > 0.f)
-					{
-						continue;
-					}
-					for (int k = 0; k < 8; ++k)
-					{
-						static constexpr std::array<int, 8> dx{1, -1, 0, 0, 1, 1, -1, -1};
-						static constexpr std::array<int, 8> dy{0, 0, 1, -1, 1, -1, 1, -1};
-						auto const nx{x + dx[static_cast<std::size_t>(k)]};
-						auto const ny{y + dy[static_cast<std::size_t>(k)]};
-						if ((nx < 0) || (ny < 0) || (nx >= size) || (ny >= size))
-						{
-							continue;
-						}
-						auto const neighbour{static_cast<std::size_t>(ny * size + nx)};
-						if (source[neighbour * 2].w > 0.f)
-						{
-							axes[texel * 2] = glm::vec4{glm::vec3{source[neighbour * 2]}, 0.5f};
-							axes[texel * 2 + 1] = source[neighbour * 2 + 1];
-							break;
-						}
-					}
-				}
-			}
-		}
-		gpu_setup(m_glasscount, axes);
-		WriteLog(std::format("windscreen water: glass {} of the cab, material {}, {:f} m2", m_glasscount + 1, opengl->GetName(), glass.area));
-		++m_glasscount;
+		buildGlass(root, material, inside);
 	}
 }
 

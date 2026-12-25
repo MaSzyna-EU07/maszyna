@@ -145,7 +145,15 @@ bool TController::PrepareEngine()
 
         if( IsAnyConverterOverloadRelayOpen ) {
             // wywalił bezpiecznik nadmiarowy przetwornicy
-            cue_action( compressoroff ); // GE#644: discern whether compressor needs converter to operate
+            auto compressorneedsconverter { false };
+            pVehicle->for_each(
+                Coupling::control,
+                [ &compressorneedsconverter ]( TDynamicObject const *Vehicle ) {
+                    auto const &compressor { Vehicle->physics->air.compressor };
+                    compressorneedsconverter |= compressor.IsFitted() && compressor.NeedsConverter(); } );
+            if( compressorneedsconverter ) {
+                cue_action( compressoroff );
+            }
             cue_action( converteroff );
             cue_action( primaryconverteroverloadreset ); // reset nadmiarowego
         }
@@ -160,8 +168,8 @@ bool TController::PrepareEngine()
                     cue_action( converteron );
                 }
                 // w EN57 sprężarka w ra jest zasilana z silnikowego
-                // TODO: change condition to presence of required voltage type
-                if( IsAnyCompressorPresent && IsAnyConverterEnabled ) {
+                // a consist with a converter gets it on first; with none there's nothing to wait for
+                if( IsAnyCompressorPresent && ( IsAnyConverterEnabled || false == IsAnyConverterPresent ) ) {
                     cue_action( compressoron );
                 }
                 if( mvControlling->mainPipe.Pressure() < 4.5 && mvControlling->air.config.mainReservoirVolume > 0.0 ) {

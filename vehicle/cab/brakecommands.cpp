@@ -165,8 +165,7 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 	auto const useStepped{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
-	    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
-	    // GE#645: sort AI out so it doesn't do things it doesn't have equipment for
+	    // the position can be left on without the brake (OnCommand_independentbrakeset(), a snapshot), so it can be let off
 	    || Train->occupied->brakes.IndependentPosition() > 0)
 	{
 		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)
@@ -196,8 +195,7 @@ void TTrain::OnCommand_independentbrakedecreasefast(TTrain *Train, command_data 
 	auto const splitMode{Train->controlled->brakes.electrodynamic.splitFromPneumatic};
 	auto const useJointAnim{Train->ggJointCtrl.SubModel != nullptr && !splitMode};
 	if (Train->occupied->brakes.config.localKind != TLocalBrake::ManualBrake
-	    // Ra 1014-06: AI potrafi zahamować pomocniczym mimo jego braku - odhamować jakoś trzeba
-	    // GE#645: sort AI out so it doesn't do things it doesn't have equipment for
+	    // the position can be left on without the brake (OnCommand_independentbrakeset(), a snapshot), so it can be let off
 	    || Train->occupied->brakes.IndependentPosition() > 0)
 	{
 		if (false == splitMode && Train->ggJointCtrl.SubModel != nullptr && Train->occupied->brakes.IndependentPosition() == 0.0)

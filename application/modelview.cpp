@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -31,7 +32,7 @@ std::string textOf(std::filesystem::path const &Path)
 	{
 		return Path.generic_string();
 	}
-	catch (std::exception const &)
+	catch (std::system_error const &)
 	{
 		return {};
 	}
@@ -74,8 +75,12 @@ bool staysInside(std::string_view const Folder, std::string_view const Name)
 		// Windows drops the dots and the spaces at the end of a name: ".. " is a step up there as well
 		if (part.find_first_not_of(". ") != std::string_view::npos)
 			++depth;
-		else if (std::ranges::count(part, '.') >= 2 && --depth < 0)
-			return false;
+		else if (std::ranges::count(part, '.') >= 2)
+		{
+			--depth;
+			if (depth < 0)
+				return false;
+		}
 		start = end + 1;
 	}
 	return true;

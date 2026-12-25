@@ -284,14 +284,14 @@ lane_place back_along(lane_place Place, double const Distance)
 		if (Place.station >= remaining)
 		{
 			Place.station -= remaining;
-			break;
+			return Place;
 		}
 		// it's on the piece before this one, if there's any
 		auto *previous{lane_before(*Place.lane)};
 		if (previous == nullptr)
 		{
 			Place.station = 0.0;
-			break;
+			return Place;
 		}
 		remaining -= Place.station;
 		Place.lane = previous;

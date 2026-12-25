@@ -124,7 +124,7 @@ class Template:
             elif words is not None and conditional and words[0] in ('lights', 'updatevalues') and not short.startswith('sbls'):
                 raise Refused('%s has a condition' % short)
             elif words is not None:
-                self.read_leaf(short, leaf, words)
+                self.read_leaf(short, words)
         for parameter, number in told:
             expected = int(short[2]) if self.head[0] in ('distant', 'repeater') and short[2:3].isdigit() else ANNOUNCED.get(short, 1)
             if number != expected:
@@ -132,7 +132,7 @@ class Template:
             if parameter not in self.tells:
                 self.tells.append(parameter)
 
-    def read_leaf(self, short, leaf, words):
+    def read_leaf(self, short, words):
         if words[0] == 'lights':
             if words[2] not in self.lit() and not LEFT_TRACK.fullmatch(words[2]):
                 raise Refused('%s lights %s' % (short, words[2]))
@@ -272,6 +272,15 @@ def comments_gone(text):
     return ''.join('\n' + line for line in kept) + ('\n' if kept else '')
 
 
+def under(folder, name):
+    """The path of the name in the folder; a name which leads out of it, by .. or as a path of its own, raises ValueError"""
+    base = os.path.realpath(folder)
+    path = os.path.realpath(os.path.join(base, name))
+    if not path.startswith(os.path.join(base, '')):
+        raise ValueError('%s: out of %s' % (name, base))
+    return path
+
+
 def used_parts(root, files, placed_by):
     """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
     used, wanted = collections.defaultdict(set), collections.defaultdict(set)
@@ -283,7 +292,7 @@ def used_parts(root, files, placed_by):
     for name in files:
         if templates.family(name):
             continue
-        with open(os.path.join(root, name), 'rb') as file:
+        with open(under(root, name), 'rb') as file:
             data = file.read().lower()
         if b'event' not in data:
             continue
@@ -312,9 +321,9 @@ def main():
             reasons[str(reason)].append(name)
             continue
         done.append(name)
-        path = os.path.join(out, name)
+        path = under(out, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='cp1250', newline='\r\n') as file:  # NOSONAR
+        with open(path, 'w', encoding='cp1250', newline='\r\n') as file:
             file.write(text)
         inner = [event for event in kept if event[4:] in used[name] and not event.endswith('_shp')]
         if inner:

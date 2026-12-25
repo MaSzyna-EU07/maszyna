@@ -141,20 +141,8 @@ opengl46_precipitation::update() {
         // NOTE: vertex and index source data is superfluous past this point, but, eh
     }
 
-    // TODO: include weather type check in the entry conditions
-    if( m_overcast == Global.Overcast ) { return; }
-
-    m_overcast = Global.Overcast;
-
-    std::string const densitysuffix { (
-        m_overcast < 1.35 ?
-            "_light" :
-            "_medium" ) };
-    if( Global.Weather == "rain:" ) {
-        m_texture = GfxRenderer->Fetch_Texture( "fx/rain" + densitysuffix );
-    }
-    else if( Global.Weather == "snow:" ) {
-        m_texture = GfxRenderer->Fetch_Texture( "fx/snow" + densitysuffix );
+    if( auto const texture { m_choice.changed( Global.Overcast, Global.Weather ) }; texture.has_value() ) {
+        m_texture = GfxRenderer->Fetch_Texture( *texture );
     }
 }
 

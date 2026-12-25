@@ -81,7 +81,7 @@ public:
 	void catenary_file(std::string const &Scenery, std::string_view File);
 	// the rules of the checks of the catenary (the points of Iet-107, as "3.3.4.4") whose remarks the editor doesn't show (the user
 	// 2026-12-18: they know how it hangs, the check sometimes talks nonsense); for every scenery
-	std::set<std::string> const &catenary_muted() const { return m_catenary_muted; }
+	std::set<std::string, std::less<>> const &catenary_muted() const { return m_catenary_muted; }
 	void catenary_mute(std::string const &Rule, bool const Muted)
 	{
 		if (Muted)
@@ -137,6 +137,9 @@ public:
 	void terrain_model_offset(std::string const &Scenery, double Offset, bool Fitted);
 	bool track_tools_more() const { return m_track_tools_more; }
 	void track_tools_more(bool Show) { m_track_tools_more = Show; }
+	// the step the gizmo turns by while Ctrl is held, in degrees; 0 turns it freely
+	float turn_step() const { return m_turn_step; }
+	void turn_step(float Degrees);
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
@@ -182,7 +185,7 @@ private:
 	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
 	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
 	std::map<std::string, std::string, std::less<>> m_catenary_files;
-	std::set<std::string> m_catenary_muted;
+	std::set<std::string, std::less<>> m_catenary_muted;
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
@@ -196,6 +199,7 @@ private:
 	bool m_terrain_offer{true};
 	bool m_terrain_buried_ask{true};
 	bool m_track_tools_more{false};
+	float m_turn_step{5.0f};
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
 	std::map<std::string, std::pair<double, bool>, std::less<>> m_terrain_model_offsets;

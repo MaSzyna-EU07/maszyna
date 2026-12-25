@@ -611,7 +611,7 @@ struct catenary_editor
 	void render_earthing_selected();
 	void render_earthing_holder(int const section, catenary::suspension const *selected);
 	std::string earthing_holder_pole(int const section, catenary::suspension const *selected) const;
-	bool render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder);
+	bool render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder) const;
 	bool render_earthing_beam_place(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder) const;
 	bool render_earthing_feeder_holder(catenary::cantilever_catalog const *localCatalog, catenary::earthing const &data, catenary::earthing_holder &holder) const;
 	bool render_earthing_pole_holder(catenary::earthing_holder &holder) const;
@@ -905,6 +905,8 @@ struct catenary_editor
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
 	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square, std::string const &Mast = {});
 	void render_catenary_semi_retype();
+	void render_semi_mast_combo(catenary::gantry const &gantry, catenary::cantilever_catalog const &catalog);
+	void render_semi_beam_list(catenary::gantry const &gantry, catenary::gantry_mast const &mast, catenary::cantilever_catalog const &catalog);
 	void render_catenary_mast_face(int Mast, bool Semi);
 	void render_catenary_beam_reversal();
 	// the pieces of catenary_gantry_reshape
@@ -975,6 +977,7 @@ struct catenary_editor
 	bool render_catalog_card(catenary::catalog_family const &family);
 	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
 	bool render_catalog_execution(catenary::catalog_group const &group);
+	bool catalog_network_follows(catenary::catalog_group const &group);
 	void render_catenary_chain_ui();
 	// the pieces of render_catenary_chain_ui
 	bool render_chain_head(catenary::chain const &chain);
@@ -1003,21 +1006,21 @@ struct catenary_editor
 	void render_anchor_move(std::size_t const index, bool const Standing);
 	void render_anchor_axis_offset(catenary::anchor &data, catenary::suspension const *last, bool &edited) const;
 	void render_anchor_cantilever_button(std::size_t const index);
-	void render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited);
+	void render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited) const;
 	void render_anchor_colours(catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_insulators(catenary::anchor &data, bool &edited) const;
-	void render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_shift(std::size_t const index, catenary::anchor &data, bool &edited);
 	void render_anchor_slack(catenary::anchor &data, bool &edited) const;
 	void render_anchor_rope_height(catenary::tensioner_result const *solved, catenary::anchor &data, bool &edited) const;
-	void render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited) const;
 	void render_anchor_fallen(std::size_t const index, catenary::anchor &data, bool &edited) const;
-	void render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited);
+	void render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited) const;
 	void catenary_anchor_store(std::size_t const index, catenary::anchor const *anchor, catenary::anchor const &data);
 	void render_anchor_result(std::size_t const index) const;
 	void render_catenary_middle_anchor(std::size_t const Chain, catenary::chain const *&chain);
-	bool render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited);
-	void render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited);
+	bool render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
+	void render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	void render_middle_anchor_wreck(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	void render_middle_anchor_heights(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited) const;
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
@@ -1072,10 +1075,11 @@ struct catenary_editor
 	void cantilever_follow_settings(catenary::cantilever_catalog const *catalog);
 	void cantilever_follow_shared(catenary_spot &spot, catenary::suspension const *current, catenary::cantilever_pole const *own);
 	void render_cantilever_file_section();
-	void render_cantilever_file_target();
+	void render_cantilever_file_target() const;
 	void render_cantilever_chain_section();
 	void render_cantilever_chain_copy(int const chain, std::size_t const position);
-	void render_cantilever_chain_remarks(int const chain);
+	void render_cantilever_chain_remarks(int const chain) const;
+	void render_cantilever_into_chain(std::size_t const selected, std::size_t const chain);
 	bool render_cantilever_sharers(catenary::cantilever_catalog const *catalog, catenary::suspension const *data);
 	void render_cantilever_sharer_list(std::vector<std::size_t> const &sharers, std::size_t const selected, catenary::suspension const *data);
 	bool render_cantilever_spread_button(std::size_t const selected, catenary::suspension const *&data);

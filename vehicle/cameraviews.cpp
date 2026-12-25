@@ -294,4 +294,30 @@ glm::dvec3 beside_eye(glm::dvec3 const &Camera, glm::dvec3 const &Position, glm:
 	return level + Left * Width + (1.25 * flattened(Left, Up) + 1.6 * Up);
 }
 
+glm::dvec3 outside_body(glm::dvec3 const &Offset, double const Width, double const Height, double const Length)
+{
+	glm::dvec3 const limits{0.5 * Width + body_clearance, Height + body_clearance, 0.5 * Length + body_clearance};
+	// how deep it is under each of them; the height is measured from the top alone
+	glm::dvec3 const depth{limits.x - std::abs(Offset.x), limits.y - Offset.y, limits.z - std::abs(Offset.z)};
+	auto const nearest{std::min({depth.x, depth.y, depth.z})};
+	if (nearest <= 0.0)
+	{
+		return Offset;
+	}
+	auto moved{Offset};
+	if (nearest == depth.x)
+	{
+		moved.x = std::copysign(limits.x, Offset.x);
+	}
+	else if (nearest == depth.y)
+	{
+		moved.y = limits.y;
+	}
+	else
+	{
+		moved.z = std::copysign(limits.z, Offset.z);
+	}
+	return moved;
+}
+
 } // namespace cameraviews

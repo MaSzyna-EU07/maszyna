@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
+#include "utilities/filesopenedahead.h"
 #include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
@@ -73,6 +74,7 @@ std::atomic<cParser::stored_file_reader> &storedFiles()
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 {
 	std::ifstream file(Name, std::ios_base::binary);
+	auto opened{Name.string()};
 	if (file.fail())
 	{
 		// named in another case than it's on the disk
@@ -80,12 +82,14 @@ bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 		{
 			file.clear();
 			file.open(cased, std::ios_base::binary);
+			opened = cased;
 		}
 	}
 	if (file.fail())
 	{
 		return false;
 	}
+	files_opened_ahead::Opened(opened);
 	auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
 	file.rdbuf()->pubseekoff(0, std::ios_base::beg);
 	if (size > 0 && static_cast<std::uintmax_t>(size) < Buffer.max_size())
@@ -759,9 +763,9 @@ bool cParser::includeAllowed(std::string_view const includefile) const {
 	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one). the names are read in
 	// lowercase, the folder may have capitals
 	std::string_view const scenery{Global.asCurrentSceneryPath};
-	auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
-	                     std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
-	if (mPath.empty() && inscenery)
+	if (auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
+	                         std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	    mPath.empty() && inscenery)
 	{
 		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
 	}
@@ -780,7 +784,7 @@ bool cParser::includeTaken(std::string_view const includefile) {
 	{
 		if (false == std::exchange(mIncludes->deepTold, true))
 		{
-			ErrorLog(std::format("Bad include: \"{}\" is included {} files deep in \"{}\", it isn't opened. does a file include itself?", includefile, mIncludeDepth, mName));
+			ErrorLog(std::format(R"(Bad include: "{}" is included {} files deep in "{}", it isn't opened. does a file include itself?)", includefile, mIncludeDepth, mName));
 		}
 		return false;
 	}

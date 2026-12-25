@@ -1,5 +1,6 @@
 {
   "description": "physics.bufferstops (physics/bufferstop.h) on autotest_stub, the 150 m track eu07_td_off_track_end adds to td.scn, its point 2 free: physics.bufferstops auto, the track without the attribute and the model kolejowe/koziolbeton.e3d standing at its free end: the end is a rigid stop by the model (listed with debuglog, counted in the summary line), and an EU07 alone at 4 km/h is held by it.",
+  "needs_models": "the end of the track is a buffer stop by the model standing there, and a run without the assets has no models of the scenery",
   "base_scenery": "td.scn",
   "time": "10:34",
   "fragment": "td_off_track.scn",
