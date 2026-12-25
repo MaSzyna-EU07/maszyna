@@ -266,6 +266,7 @@ class script_screen
 	int image_height{0};
 	std::vector<script_screens::post_step> post;
 	bool image_pending{false}; // drawn and not yet uploaded
+	std::uint64_t image_serial{0}; // counts the images drawn
 	std::size_t uploaded_texture{no_texture}; // the gl texture the image went to, to upload it again when it's made anew
 
 	guarded_schedule schedule;
@@ -411,6 +412,7 @@ void script_screen_queue::implementation::present(script_screen &Screen, script_
 		Screen.image = std::move(Call.pixels);
 	}
 	Screen.post = std::move(Call.post);
+	++Screen.image_serial;
 	Screen.image_width = Call.width;
 	Screen.image_height = Call.height;
 	Screen.image_pending = true;
@@ -661,3 +663,17 @@ std::unique_ptr<script_screens::runtime> script_screens::make_wasm_runtime()
 	return nullptr;
 }
 #endif
+
+bool script_screens::CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps)
+{
+	std::scoped_lock lock{Screen.image_mutex};
+	if (Screen.image_serial == Serial || Screen.image.empty())
+		return false;
+	Serial = Screen.image_serial;
+	Image.width = Screen.image_width;
+	Image.height = Screen.image_height;
+	Steps = Screen.post;
+	// without post-processing left for the gpu the image is kept bottom row first, as the texture takes it
+	Image.pixels = Steps.empty() ? flipped(Screen.image, Image.width, Image.height) : Screen.image;
+	return true;
+}

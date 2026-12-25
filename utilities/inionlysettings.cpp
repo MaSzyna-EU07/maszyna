@@ -46,7 +46,8 @@ ini_only_settings::ini_only_settings(global_settings const &Settings)
 #ifdef WITH_UART
       m_uart{Settings.uart_conf},
 #endif
-      m_feedback_mode{Settings.iFeedbackMode}, m_feedback_port{Settings.iFeedbackPort}, m_python_enabled{Settings.python_enabled},
+      m_feedback_mode{Settings.iFeedbackMode}, m_feedback_port{Settings.iFeedbackPort}, m_remote_timetable_port{Settings.remoteTimetablePort},
+      m_python_enabled{Settings.python_enabled},
       m_luascreens_enabled{Settings.luascreens_enabled}, m_lua_fulllibraries{Settings.lua_fulllibraries}, m_wasm_enabled{Settings.wasm_enabled},
       m_odometer_expiry{Settings.odometer_expiry}, m_test_no_assets{Settings.test.no_assets}, m_test_road_traffic{Settings.test.road_traffic},
       m_fmradio_stations{Settings.fmradio_stations}, m_scenery_file{Settings.SceneryFile}, m_multiple_logs{Settings.MultipleLogs}
@@ -88,6 +89,7 @@ std::vector<std::string_view> ini_only_settings::restore(global_settings &Settin
 #endif
 	keep(Settings.iFeedbackMode, m_feedback_mode, "feedbackmode", changed);
 	keep(Settings.iFeedbackPort, m_feedback_port, "feedbackport", changed);
+	keep(Settings.remoteTimetablePort, m_remote_timetable_port, "remotetimetable.port", changed);
 	// a scenery may switch a runtime off, and keep its scripts in the sandbox
 	keep_off(Settings.python_enabled, m_python_enabled, "python.enabled", changed);
 	keep_off(Settings.luascreens_enabled, m_luascreens_enabled, "luascreens.enabled", changed);

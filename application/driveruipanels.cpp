@@ -81,10 +81,7 @@ TDynamicObject const *observed_vehicle( TDynamicObject const *const Controlled, 
 // the time of the ride to the stop in given row of the timetable, blank for the first one
 std::string travel_time( Mtable::TTrainParameters const &Table, int const Row ) {
     if( Row < 2 ) { return "   "; }
-    auto const &line { Table.TimeTable[ Row ] };
-    auto const &previous { Table.TimeTable[ Row - 1 ] };
-    if( line.Ah >= 0 ) { return to_minutes_str( static_cast<float>( CompareTime( previous.Dh, previous.Dm, line.Ah, line.Am ) ), false, 3 ); }
-    return to_minutes_str( static_cast<float>( std::max( 0.0, CompareTime( previous.Dh, previous.Dm, line.Dh, line.Dm ) - 0.5 ) ), false, 3 );
+    return to_minutes_str( static_cast<float>( Table.RideMinutes( Row ) ), false, 3 );
 }
 
 // the position of the slider of the time acceleration for the speed of the clock, and the other way round
