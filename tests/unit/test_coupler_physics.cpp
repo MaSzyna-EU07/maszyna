@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <utility>
 
 // the physical model of the couplings (physics/couplerphysics.h, couplerphysics in eu07.ini): progressive buffers and
 // draw gear with friction hysteresis, pressed in series, the play of the coupling, its yield and its breaking
@@ -21,7 +22,7 @@ namespace {
 // the given setting of a global flag for the test, restored after it
 class flag_setting {
 public:
-	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{Flag} { m_flag = Enabled; }
+	flag_setting(bool &Flag, bool Enabled) : m_flag{Flag}, m_previous{std::exchange(Flag, Enabled)} {}
 	~flag_setting() { m_flag = m_previous; }
 	flag_setting(flag_setting const &) = delete;
 	flag_setting &operator=(flag_setting const &) = delete;

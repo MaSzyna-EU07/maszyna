@@ -402,6 +402,22 @@ class maker
 		return true;
 	}
 
+	// how far out from the track the ground first comes down to the top of the structure, along the road at X on the side of
+	// Sign; 0 where it doesn't or isn't known
+	double faceAt(double const X, int const Sign, double const From, int const Steps) const
+	{
+		for (int step = 0; step < Steps; ++step)
+		{
+			auto const d{From + 0.25 * step};
+			double ground{0.0};
+			if (false == f.ground(f.place(X, f.s_at(X, Sign * d)), ground))
+				return 0.0;
+			if (ground < top - 0.05)
+				return d;
+		}
+		return 0.0;
+	}
+
 	// the faces where the embankment comes down to the top of the structure, by the ground as it is; a bridge: where its
 	// abutments end beside the deck
 	void find_faces()
@@ -426,25 +442,30 @@ class maker
 		for (int sign : {-1, 1})
 		{
 			double found{0.0};
-			bool any{false};
 			auto const from{std::max(0.5, f.c.half_width - 1.0)};
 			int const steps{static_cast<int>((toe - from) / 0.25)};
 			for (auto const x : {-(half + dim.wall), 0.0, half + dim.wall})
-				for (int step = 0; step < steps; ++step)
-				{
-					auto const d{from + 0.25 * step};
-					double ground{0.0};
-					if (false == f.ground(f.place(x, f.s_at(x, sign * d)), ground))
-						break;
-					any = true;
-					if (ground < top - 0.05)
-					{
-						found = std::max(found, d);
-						break;
-					}
-				}
-			reach[side_index(sign)] = any && found > 0.0 ? found : sloped;
+				found = std::max(found, faceAt(x, sign, from, steps));
+			reach[side_index(sign)] = found > 0.0 ? found : sloped;
 		}
+	}
+
+	// how far along the wing the ground beside it stays above the road, no farther than the foot of the embankment
+	double wingRun(wing const &W) const
+	{
+		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope + 1.0};
+		double u{0.0};
+		for (int step = 0; step < 80; ++step)
+		{
+			auto const next{u + 0.5};
+			auto const p{W.start + W.way * next};
+			if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
+				return u;
+			if (double ground{0.0}; false == f.ground(p + W.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
+				return u;
+			u = next;
+		}
+		return u;
 	}
 
 	// the wings out of each face along the road, turned out by the splay, as far as the ground beside them comes down to the road
@@ -461,19 +482,7 @@ class maker
 				w.out = perpendicular(w.way);
 				if (glm::dot(w.out, f.n * static_cast<double>(side)) < 0.0)
 					w.out = -w.out;
-				auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope + 1.0};
-				double u{0.0};
-				for (int step = 0; step < 80; ++step)
-				{
-					auto const next{u + 0.5};
-					auto const p{w.start + w.way * next};
-					if (std::abs(glm::dot(p - f.origin, f.m)) > toe)
-						break;
-					if (double ground{0.0}; false == f.ground(p + w.out * (dim.wall + 0.2), ground) || ground <= f.road(f.s_of(p)) + 0.3)
-						break;
-					u = next;
-				}
-				w.length = u + 0.5;
+				w.length = wingRun(w) + 0.5;
 			}
 		std::array<double, 4> ends{};
 		for (int i = 0; i < 4; ++i)
@@ -1036,6 +1045,17 @@ class maker
 		}
 	}
 
+	// the bearings under the girders at both ends of a span, each on its block
+	void spanBearings(structure::builder const &Blocks, structure::builder const &Bearings, std::vector<double> const &Lines, double const A, double const B) const
+	{
+		for (auto const d : Lines)
+			for (auto const x : {A, B})
+			{
+				plate(Blocks, f.place(x, f.s_at(x, d)), f.r, 0.4, 0.7, seat(), seat() + kBedBlock);
+				plate(Bearings, f.place(x, f.s_at(x, d)), f.r, 0.3, 0.45, seat() + kBedBlock, soffit);
+			}
+	}
+
 	// the bridges: the abutments under the deck with their seats and backwalls, and the deck, the girders or the trusses
 	void open_bridge()
 	{
@@ -1055,12 +1075,7 @@ class maker
 			for (auto const &one : decks)
 			{
 				auto const lines{girder_lines(one)};
-				for (auto const d : lines)
-					for (auto const x : {a, b})
-					{
-						plate(blocks, f.place(x, f.s_at(x, d)), f.r, 0.4, 0.7, seat(), seat() + kBedBlock);
-						plate(bearings, f.place(x, f.s_at(x, d)), f.r, 0.3, 0.45, seat() + kBedBlock, soffit);
-					}
+				spanBearings(blocks, bearings, lines, a, b);
 				trough(deck_part, ea, eb, one);
 				if (k == kind::deck_girders)
 					deck_girders(steel, ea, eb, lines);

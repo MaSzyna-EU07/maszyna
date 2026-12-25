@@ -193,7 +193,7 @@ struct terrain_block {
 };
 
 // basic element of rudimentary partitioning scheme for the section. fixed size, no further subdivision
-// TBD, TODO: replace with quadtree scheme?
+// TBD, GE#670: replace with quadtree scheme?
 class basic_cell {
 
     friend opengl46_renderer;

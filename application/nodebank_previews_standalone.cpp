@@ -72,7 +72,8 @@ bool parse_number(char const *Text, int &Value)
 
 bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 {
-	for (int i = 2; i < Argc; ++i)
+	int i{2};
+	while (i < Argc)
 	{
 		std::string const token{Argv[i]};
 		if (token == "-entries")
@@ -117,6 +118,7 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 			report("unknown option " + token, true);
 			return false;
 		}
+		++i;
 	}
 	if (Settings.margin * 2 >= Settings.resolution)
 	{
@@ -174,7 +176,7 @@ std::vector<std::string> catenary_entries()
 		if (kind == "beam")
 		{
 			auto const slash{model.rfind('/')};
-			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].push_back({model, span});
+			beams[(slash == std::string::npos ? std::string{} : model.substr(0, slash)) + (single ? "|single" : "")].emplace_back(model, span);
 			continue;
 		}
 		auto const gantry{kind != "pole" || drop};
@@ -183,16 +185,16 @@ std::vector<std::string> catenary_entries()
 			continue;
 		entries.emplace_back("node -1 0 none model 0 0 0 0 " + model + ".t3d " + skin + " endmodel");
 	}
-	for (auto const &kind : beams)
+	for (auto const &[kind, items] : beams)
 	{
 		std::set<long> metres;
-		for (auto const &item : kind.second)
+		for (auto const &item : items)
 			metres.insert(std::lround(item.span));
 		for (auto const metre : metres)
 		{
-			auto const *best{&kind.second.front()};
-			for (auto const &item : kind.second)
-				if (std::abs(item.span - metre) < std::abs(best->span - metre))
+			auto const *best{&items.front()};
+			for (auto const &item : items)
+				if (std::abs(item.span - static_cast<double>(metre)) < std::abs(best->span - static_cast<double>(metre)))
 					best = &item;
 			if (models.emplace(best->model + "|beam").second)
 				entries.emplace_back("node -1 0 none model 0 0 0 0 " + best->model + ".t3d siec_trakcyjna/bramki_new1 endmodel");
@@ -414,7 +416,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 	OpenLogFiles();
 	// the progress goes to the console, the log keeps the details
 	Global.iWriteLogEnabled &= ~2;
-	std::thread logservice(LogService);
+	std::jthread logservice(LogService);
 
 	auto const finish = [&](int const Result) {
 		// the log service writes out what's left before it stops
