@@ -249,8 +249,7 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 	while (i < 40 && high - low > 1e-4)
 	{
 		auto const a{high - ratio * (high - low)};
-		auto const b{low + ratio * (high - low)};
-		if (off(a) < off(b))
+		if (auto const b{low + ratio * (high - low)}; off(a) < off(b))
 			high = b;
 		else
 			low = a;
