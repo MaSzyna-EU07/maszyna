@@ -25334,6 +25334,18 @@ msgstr "WN: zaznaczanie"
 msgid "The line goes over the catenary: the distance between their wires isn't checked"
 msgstr "Linia przechodzi nad siecią trakcyjną: odległość między ich przewodami nie jest sprawdzana"
 
+msgid "The last tower only holds the conductors up: a line ends at a tension tower (type M)"
+msgstr "Ostatni słup tylko podtrzymuje przewody: linia kończy się na słupie mocnym (typ M)"
+
+msgid "Conductors: %s, earth wires: %s"
+msgstr "Przewody: %s, odgromowe: %s"
+
+msgid "The conductor of this line is chosen on the page nN or SN"
+msgstr "Przewód tej linii wybiera się na stronie nN albo SN"
+
+msgid "The conductor of this line is chosen on the page WN"
+msgstr "Przewód tej linii wybiera się na stronie WN"
+
 msgid "The tower before only holds the conductors up: at the end of a line and where it turns stands a tension tower (type M)"
 msgstr "Poprzedni słup tylko podtrzymuje przewody: na końcu linii i na załomie stoi słup mocny (typ M)"
 

@@ -506,7 +506,7 @@ void Catalog::parseLines(std::string_view Text)
 		parseLine(Text.substr(start, end - start), number);
 		start = end + 1;
 	}
-	checkSources();
+	checkNames();
 }
 
 void Catalog::parseLine(std::string_view Text, std::size_t const Number)
@@ -1075,7 +1075,7 @@ void Catalog::addPhotometry(Line &Entry)
 	photometry = std::move(light);
 }
 
-void Catalog::checkSources()
+void Catalog::checkNames()
 {
 	for (auto const &[line, source] : namedSources)
 	{
@@ -1093,6 +1093,7 @@ void Catalog::checkSources()
 		}
 	}
 	namedWires.clear();
+	std::erase_if(latticeList, [this](LatticePole const &Pole) { return FindConductor(Pole.phaseWire) == nullptr || FindConductor(Pole.earthWire) == nullptr; });
 }
 
 SpunPole const *Catalog::FindSpun(std::string_view Code) const

@@ -35,6 +35,8 @@ double constexpr braceShare{0.5};
 double constexpr footSide{0.7};
 double constexpr footOver{0.25};
 double constexpr footUnder{0.5};
+// and deeper under a wide tower, by its width, so that none stands in the air on a slope: up to 1 in 5 across it
+double constexpr footSlope{0.2};
 // a string of insulators drawn as a rod (metres)
 double constexpr stringRadius{0.10};
 int constexpr stringSides{6};
@@ -120,10 +122,11 @@ void buildFeet(t3d::Model &Model, double const Half)
 {
 	t3d::Builder const builder{Model.Mesh("foundation", "pole", {}, footConcrete), 1.0};
 	auto const half{0.5 * footSide};
+	auto const under{std::max(footUnder, footSlope * (2.0 * Half + footSide))};
 	for (auto const &corner : cornersOf({0.0, Half}))
 	{
 		auto const at = [&corner](double const X, double const Y, double const Z) { return corner + glm::dvec3{X, Y, Z}; };
-		builder.Solid({at(-half, -footUnder, -half), at(half, -footUnder, -half), at(half, -footUnder, half), at(-half, -footUnder, half), at(-half, footOver, -half), at(half, footOver, -half),
+		builder.Solid({at(-half, -under, -half), at(half, -under, -half), at(half, -under, half), at(-half, -under, half), at(-half, footOver, -half), at(half, footOver, -half),
 		               at(half, footOver, half), at(-half, footOver, half)});
 	}
 }
@@ -309,7 +312,11 @@ std::vector<Group> groupsOf(std::span<LatticeFixing const> Fixings, bool const E
 	return groups;
 }
 
-// the order of To which lies nearest to From, one for one
+// two orders whose offs (m2) are nearer to each other than this lie as near: phases one over the other go on to two side by side
+// at one height either way
+double constexpr sameOff{1e-6};
+
+// the order of To which lies nearest to From, one for one; of those as near the first, in the order of the catalogue
 std::vector<std::size_t> nearestOrder(std::vector<Group> const &From, std::vector<Group> const &To)
 {
 	std::vector<std::size_t> order(To.size());
@@ -324,7 +331,7 @@ std::vector<std::size_t> nearestOrder(std::vector<Group> const &From, std::vecto
 			auto const apart{To[order[i]].middle - From[i].middle};
 			off += glm::dot(apart, apart);
 		}
-		if (off < least)
+		if (off < least - sameOff)
 		{
 			least = off;
 			best = order;

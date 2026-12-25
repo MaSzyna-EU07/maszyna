@@ -33,7 +33,7 @@
 #                  designed for, optional) m; phase_wire, earth_wire (conductors of the catalogue)
 #   arm            reach (W) cm; tilt degrees (0 to 45); height (H) cm; mass kg; tube (diameter) mm; vertical (straight
 #                  part) mm; bend (radius) mm
-#   conductor      cores; area (one core, aluminium) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
+#   conductor      cores; area (one core, aluminium; of a bare AFL the aluminium and the steel) mm2; diameter mm; mass kg/km; modulus MPa; expansion 1/K;
 #                  stress (the reference stress) MPa at temperature (C) under load (its weight over the bare
 #                  conductor's: 1 without ice)
 #   luminaire      power W; flux lm (flux_kind: luminaire or lamp); cct K; tilt degrees (0 to 45: one, or the range
@@ -288,7 +288,7 @@ conductor AFL-6_70 kind=bare cores=1 area=79.4 diameter=11.3 mass=275 modulus=81
 conductor AFL-6_240 kind=bare cores=1 area=276.2 diameter=21.7 mass=974 modulus=74000 expansion=0.0000182 stress=61.5 temperature=10 src=eltrim_afl6 check="stress: 17.0 kN of the EJ24 of agh_kk, its state assumed"
 conductor AFL-8_350 kind=bare cores=1 area=402.9 diameter=26.1 mass=1357 modulus=70000 expansion=0.0000193 stress=56.3 temperature=10 src=eltrim_afl8 check="stress: 22.7 kN of the E33 of agh_kk, its state assumed"
 conductor AFL-8_525 kind=bare cores=1 area=586.9 diameter=31.5 mass=1977 modulus=70000 expansion=0.0000193 stress=90 temperature=-5 load=1.59 src=eltrim_afl8 check="stress: 90 MPa of the Y25 of agh_kk, its state and the ice load assumed"
-conductor AFL-1,7_70 kind=bare cores=1 area=97 diameter=12.8 mass=456 modulus=107500 expansion=0.0000153 stress=134 temperature=10 src=eltrim_kat check="stress: 13.0 kN of the EJ24 of agh_kk, its state assumed"
+conductor AFL-1,7_70 kind=bare cores=1 area=97 diameter=12.8 mass=456 modulus=107500 expansion=0.0000153 stress=134 temperature=10 src=eltrim_kat check="stress: 13.0 kN of the EJ24 (110 kV) of agh_kk, its state assumed; kept for the H52 and the Y52 too, though the Y25 (400 kV) there has 190 MPa: hung looser, the sag is on the safe side"
 conductor AFL-1,7_95 kind=bare cores=1 area=134 diameter=15.0 mass=631 modulus=107500 expansion=0.0000153 stress=102 temperature=10 src=eltrim_kat check="stress: 13.7 kN of the E33 of agh_kk, its state assumed"
 
 # Street luminaires. The bodies are drawn in grey, the bowl lit at night. flux_kind=lamp: the flux of the lamp the

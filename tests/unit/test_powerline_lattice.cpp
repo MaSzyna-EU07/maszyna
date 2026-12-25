@@ -168,6 +168,24 @@ TEST_CASE("power line tower: a conductor goes on from phase to phase, whatever t
 	CHECK(*back == std::vector<std::size_t>{2, 1, 0, 4, 3});
 }
 
+TEST_CASE("power line tower: phases one over the other go on to two at one height the same way whatever the heading")
+{
+	auto const catalogue{realCatalogue()};
+	for (auto const &[first, second] : {std::pair{"B2-PL-14", "B2-P-14"}, std::pair{"B2-PL-14", "B2-M3-10"}, std::pair{"B2-P-14", "B2-PL-14"}})
+	{
+		for (int heading = 0; heading < 360; ++heading)
+		{
+			INFO(first, " ", second, " ", heading);
+			auto const yaw{static_cast<double>(heading)};
+			glm::dvec3 const along{powerline::PoleTurn(yaw, glm::dvec2{0.0}) * glm::dvec4{1.0, 0.0, 0.0, 0.0}};
+			glm::dvec3 const foot{1234.5, 0.0, -987.6};
+			auto const matched{powerline::MatchFixings(standing(tower(catalogue, first), foot, yaw), standing(tower(catalogue, second), foot + along * 200.0, yaw))};
+			REQUIRE(matched.has_value());
+			CHECK(*matched == std::vector<std::size_t>{0, 1, 2, 3});
+		}
+	}
+}
+
 TEST_CASE("power line tower: towers of other conductors, or at the same place, have no span between them")
 {
 	auto const catalogue{realCatalogue()};
@@ -254,6 +272,7 @@ TEST_CASE("power line catalogue: a tower naming a conductor that isn't there is 
 	catalogue.Parse(mastLine("phase_wire", "C"));
 	REQUIRE(catalogue.Errors().size() == 1);
 	CHECK(catalogue.Errors().front().text.find("conductor C") != std::string::npos);
+	CHECK(catalogue.LatticePoles().empty());
 	powerline::Catalog negative;
 	auto line{mastLine()};
 	negative.Parse(line.insert(line.size() - 1, " span=-100"));

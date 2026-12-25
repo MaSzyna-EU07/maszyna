@@ -450,7 +450,7 @@ class Catalog
 	void addCrossarm(Line &Entry);
 	void addPhotometry(Line &Entry);
 	void finish(Line &Entry);
-	void checkSources();
+	void checkNames(); // the sources and the conductors the entries name; a tower of a conductor that isn't there is left out
 
 	std::vector<Source> sourceList;
 	std::vector<SpunPole> spunList;

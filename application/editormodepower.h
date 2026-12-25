@@ -10,9 +10,10 @@ http://mozilla.org/MPL/2.0/.
 // The power lines of the editor (energetyka, Ctrl+Shift+F7): its state and workings. The editor (editormode.h) holds it behind a
 // pointer and calls it through a few fixed hooks, as it does the catenary, so a change here rebuilds only
 // editormodepower.cpp. The tool is a friend of editor_mode and reaches the editor through `e`.
-// The field of work has a page for each voltage: nN, the low voltage lines and the street lighting, whose poles and
-// conductors are those of the catalogue (data/powerline_catalog.txt); SN and WN, the medium and the high voltage, empty yet.
-// On nN the poles are put down from the catalogue and the conductors hung from pole to pole (world/powerline_pole.h,
+// The field of work has a page for each voltage, whose poles and conductors are those of the catalogue
+// (data/powerline_catalog.txt): nN, the low voltage lines and the street lighting; SN, the medium voltage, the poles with a
+// crossarm and the bare conductors; WN, the high voltage, the lattice towers with their phases and earth wires.
+// On each the poles are put down from the catalogue and the conductors hung from pole to pole (world/powerline_pole.h,
 // world/powerline_node.h); a change is taken back with Ctrl+Z, from the tool's own list of changes.
 
 #pragma once
@@ -77,6 +78,7 @@ struct power_editor
 		bool lamp{false}; // an arm with a luminaire
 		int arm{0};
 		int luminaire{0};
+		std::string luminaire_code; // of a choice kept while another page is shown: the catalogue may be read anew meanwhile
 		bool other_side{false}; // the arm reaches out to the other side of the line
 		bool yaw_follows{true}; // turned along the line from the pole before; otherwise by yaw
 		float yaw{0.0f}; // degrees
@@ -181,15 +183,6 @@ struct power_editor
 	// false when the command isn't one of them
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
-	// a conductor of a span: from its fixing on one pole to the one it goes on to at the next
-	struct span_end
-	{
-		glm::dvec3 from{0.0};
-		glm::dvec3 to{0.0};
-		bool earth{false}; // an earth wire
-	};
-	// where the conductor hung at Point of the first pole goes on to
-	static glm::dvec3 goes_on_to(std::vector<span_end> const &Ends, glm::dvec3 const &Point);
 
   private:
 	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only
@@ -224,10 +217,7 @@ struct power_editor
 	// the pole of the options as it would stand at Foot
 	span_target planned_pole(glm::dvec3 const &Foot) const;
 	static span_target standing_pole(powerpole_node const &Pole);
-	// the conductors of the span between the poles, one a fixing of From: to the fixing nearest to it, between two towers to
-	// the one of the same phase or earth wire. None when the poles don't carry the same conductors
-	static std::vector<span_end> span_ends(span_target const &From, span_target const &To);
-	// the page the pole belongs to
+	// the page the pole belongs to; the one shown, unless it is WN, for a pole with neither a crossarm nor a clamp
 	page page_of(powerline::PoleSpec const &Spec) const;
 	// the turn of a pole put down at Foot: along the line from the end of the run, or as the options set it
 	double planned_yaw(glm::dvec3 const &Foot) const;
@@ -260,6 +250,10 @@ struct power_editor
 	void run_to(powerpole_node &Pole);
 	// a run starting at a tower takes the conductors of a tower, one starting at another pole doesn't: the page of the pole
 	void take_page_of(powerpole_node const &Pole);
+	// the options take the tower of the Code, and the conductors it's made for; the one chosen already keeps those chosen for it
+	void take_tower(std::string_view Code);
+	// why the line can't be given the conductor chosen on the page shown, empty when it can
+	std::string other_page_problem(powerline::LineDefinition const &Line) const;
 	// the pole of the run put down by the tool turned along the line, between the poles before and after it
 	void turn_along(std::size_t Index);
 	void select(powerpole_node *Pole, powerline_node *Line);
