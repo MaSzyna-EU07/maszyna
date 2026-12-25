@@ -1626,19 +1626,29 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 
 namespace {
 
-// the pieces of a file of statements as records, where Records makes them: empty where it doesn't, or the file holds no statement of a
+// the piece of a stored file of version 7 which is a record with the line ends inside its statement as it was written (Make()): its
+// fields, then their count and their places, as the record parts of a stored scenario have them. a record on one line is a
+// world_source_record::record_piece
+constexpr std::uint8_t record_lines_piece{3};
+
+// the pieces of a file of statements (the files of the maps, the templates, the catenary and the terrain files) as records, its line
+// ends as "\n", where Records makes them: empty where it doesn't, or the file holds no statement of a
 // type of records
 std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
 	if (records == StoredRecords::none)
 		return {};
-	auto pieces{world_source_record::RecordPieces(bytes, name)};
-	if (std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
-		pieces.clear();
+	auto pieces{world_source_record::RecordPieces(LfLineEnds(bytes), name, world_source_record::TextEnd::file)};
+	if (std::ranges::any_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
+		return pieces;
+	pieces.clear();
+	// in the newest version all the same: its bytes as they are, one text
+	if (records == StoredRecords::newest)
+		pieces.emplace_back(std::string{bytes}, std::nullopt, std::nullopt);
 	return pieces;
 }
 
-// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece), made again
-// of its fields as a load reads them (read_statement_record())
+// the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
+// record_lines_piece with its line ends), made again of its fields as a load reads them (read_statement_record())
 std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::string &content) {
 	content.clear();
 	for (auto count{reader.U64()}; count > 0 && false == reader.Failed(); --count) {
@@ -1648,24 +1658,36 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 			continue;
 		}
 		world_source_record::Record record;
-		if (kind != world_source_record::record_piece)
+		if (kind != world_source_record::record_piece && kind != record_lines_piece)
 			return "its fields are broken";
 		if (auto failure{read_statement_record(reader, record)}; false == failure.empty())
 			return failure;
-		content += world_source_record::Statement(record);
+		std::vector<std::uint32_t> lineEnds;
+		if (kind == record_lines_piece) {
+			for (auto places{reader.U32()}; places > 0 && false == reader.Failed(); --places)
+				lineEnds.push_back(reader.U32());
+		}
+		if (false == world_source_record::LineEndsFit(lineEnds))
+			return "the line ends of a record aren't in their order";
+		content += world_source_record::Statement(record, lineEnds);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// a piece of a stored file of version 7: a text or a record
+// a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement
 void write_stored_piece(world_source_binary::FieldWriter &head, world_source_record::Piece const &piece) {
 	if (false == piece.record.has_value()) {
 		head.U8(0);
 		head.Text(piece.text);
 		return;
 	}
-	head.U8(world_source_record::record_piece);
+	head.U8(piece.lineEnds.empty() ? world_source_record::record_piece : record_lines_piece);
 	world_source_record::Write(head, *piece.record);
+	if (piece.lineEnds.empty())
+		return;
+	head.U32(static_cast<std::uint32_t>(piece.lineEnds.size()));
+	for (auto const place : piece.lineEnds)
+		head.U32(place);
 }
 
 } // namespace
@@ -1720,6 +1742,11 @@ std::string UnpackStoredFile(std::string_view const packed, std::string &name, s
 			*records = version >= world_source_binary::record_version ? StoredRecords::made : StoredRecords::none;
 	}
 	return failure;
+}
+
+void LogNewerVersion(std::string_view const what, std::string_view const name, std::optional<std::uint32_t> const was, std::uint32_t const type) {
+	if (auto const newest{world_source_binary::NewestVersion(type)}; was.has_value() && *was < newest)
+		WriteLog(std::format(R"(World source: the {} "{}" saved in version {}, it was {})", what, name, newest, *was));
 }
 
 bool ReadBytes(std::string const &path, std::string &bytes) {
@@ -1909,9 +1936,11 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	world_source_binary::FieldWriter head;
 	head.Text(name);
 	head.U64(parts.count);
-	// version 7 where it holds records, so that a build which doesn't read them refuses it; byte for byte as before otherwise
+	// version 7 where it holds records, so that a build which doesn't read them refuses it, or where the newest version is asked for;
+	// byte for byte as before otherwise
+	auto const newest{parts.records || records == StoredRecords::newest};
 	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()},
-	                                            parts.records ? world_source_binary::record_version : world_source_binary::first_version)};
+	                                            newest ? world_source_binary::NewestVersion(world_source_binary::scenario_type) : world_source_binary::first_version)};
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
@@ -2090,7 +2119,9 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 	return world_source_binary::Pack(world_source_binary::region_type, parts, Version);
 }
 
-// the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are
+// the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are. with no
+// maker of the definitions (world.binary.standalone off), the include directives of the templates the records read name (Noted()) as
+// instance records too, as Pieces() makes them with one: an editor's save of a package of records keeps its instances
 std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces, std::string_view const file) {
 	std::vector<world_source_record::Piece> result;
 	for (auto &piece : pieces) {
@@ -2098,7 +2129,16 @@ std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_r
 			result.push_back(std::move(piece));
 			continue;
 		}
-		std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
+		if (world_source_prefab::Maker() != nullptr) {
+			std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
+			continue;
+		}
+		for (auto &part : world_source_prefab::Pieces(piece.text)) {
+			if (part.instance.has_value())
+				result.emplace_back(std::string{}, std::move(part.instance), std::nullopt);
+			else
+				std::ranges::move(world_source_record::RecordPieces(part.text, file), std::back_inserter(result));
+		}
 	}
 	return result;
 }
@@ -2348,13 +2388,11 @@ std::vector<std::string> regionNames(package const &Package, bool const Binary) 
 
 namespace {
 
-// whether the region file isn't there in the newest version: of a version before, or in the text form under another name
+// whether the region file isn't there in the newest version: of a version before, or in the text form under another name. its header
+// alone is read
 bool olderRegion(std::filesystem::path const &file) {
-	std::string bytes;
-	std::string fields;
-	std::uint32_t version{0};
-	return false == read_file(file, bytes) || false == world_source_binary::Unpack(bytes, world_source_binary::region_type, fields, &version).empty()
-	       || version < world_source_binary::NewestVersion(world_source_binary::region_type);
+	auto const version{world_source_binary::FileHeaderVersion(file, world_source_binary::region_type)};
+	return false == version.has_value() || *version < world_source_binary::NewestVersion(world_source_binary::region_type);
 }
 
 } // namespace

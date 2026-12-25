@@ -221,6 +221,22 @@ std::optional<SignalCell> CellOf(Indication const &Told, SignalKind const Kind, 
 	}
 }
 
+int AnnouncingEvent(Indication const &Told, SignalKind const Kind)
+{
+	auto const ahead{Kind == SignalKind::distant || Kind == SignalKind::repeater ? Told.ahead : ExpectationOf(Told)};
+	using enum Expect;
+	switch (ahead.expect)
+	{
+	case proceed:
+	case lineSpeed:
+		return 2;
+	case speed:
+		return ahead.speed >= 100 ? 3 : 4;
+	default:
+		return 1;
+	}
+}
+
 bool CellCondition::Holds(std::optional<SignalCell> const &Cell) const
 {
 	if (false == value1.has_value() && false == value2.has_value())

@@ -880,7 +880,7 @@ std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Grou
 	if (chosen == nullptr || member == 0)
 		return std::nullopt;
 	// as conditionWords() writes them
-	switch (*chosen) {
+	switch (static_cast<Test>(*chosen)) {
 	case probability:
 	case propability:
 		return member == 1 ? needed : unused;

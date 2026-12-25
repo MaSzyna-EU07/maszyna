@@ -82,6 +82,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "vehicle/trainsetcrew.h"
 #include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
@@ -1368,14 +1369,14 @@ writeRailProfiles() {
 }
 
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
-// scenario file; those of the catenary and the terrain files (.txtf) with their statements as records, where the writes make them. a
-// file that isn't there keeps the stored file it has
+// scenario file; each with its statements as records, where the writes make them (the files of the maps, the templates, the catenary
+// and the terrain files alike). a file that isn't there keeps the stored file it has
 void
 writeStoredFiles( std::vector<std::string> const &files ) {
 
     world_source::write_counts counts;
     std::size_t absent { 0 };
-    auto const catenaries { catenary_scene_files() };
+    auto const records { world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none };
     for( auto const &file : files ) {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
         if( true == stored.empty() ) { continue; }
@@ -1385,11 +1386,6 @@ writeStoredFiles( std::vector<std::string> const &files ) {
             continue;
         }
         auto const name { file.substr( Global.asCurrentSceneryPath.size() ) };
-        auto const terrain { name.size() > 5 && world_source_record::Lowered( name.substr( name.size() - 5 ) ) == ".txtf" };
-        auto records { world_source::StoredRecords::none };
-        if( world_source_record::Making() && ( terrain || std::ranges::find( catenaries, name ) != catenaries.end() ) ) {
-            records = world_source::StoredRecords::made;
-        }
         if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), name, bytes, counts, records ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}", failure ) );
         }
@@ -3111,6 +3107,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 		for( auto const &[ signal, model ] : simulation::Signals.Missing() ) {
 			ErrorLog( std::format( R"(Bad scenario: signal "{}" lights the model instance "{}", which doesn't exist)", signal, model ) );
 		}
+		for( auto const &[ signal, told ] : simulation::Signals.Untold() ) {
+			ErrorLog( std::format( R"(Bad scenario: signal "{}" tells "{}" what it shows, which is no warning disc nor repeater)", signal, told ) );
+		}
 	}
 	load_cache::enable(false);
 
@@ -4723,6 +4722,48 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
     }
 }
 
+// the vehicle whose driver drives the trainset, nullptr for a trainset without a driver
+TDynamicObject *
+leading_vehicle( scene::scratch_data const &Scratchpad ) {
+
+    auto const &trainset { Scratchpad.trainset };
+    std::vector<TDynamicObject *> crewed;
+    std::vector<trainset_crew::Driver> drivers;
+    for( auto *vehicle : trainset.vehicles ) {
+        if( vehicle->Mechanik == nullptr
+         || false == vehicle->Mechanik->primary() ) {
+            continue;
+        }
+        crewed.push_back( vehicle );
+        // the cab in the frame of the vehicle, and the vehicle in that of the trainset
+        auto const facesalong { vehicle->physics->CabOccupied() * vehicle->DirectionGet() > 0 };
+        drivers.push_back( { .facesFront = facesalong != trainset.reversed } );
+    }
+    return crewed.empty() ? nullptr : crewed[ trainset_crew::Leading( drivers, trainset.velocity, trainset.reversed ) ];
+}
+
+// leaves the train to its driver: the others in it do nothing until they're given it. the driver of a train under way has seen to
+// it already (TController::CheckVehicles()), the one of a train standing couldn't yet, without a direction, and the others would
+// prepare the train as well meanwhile
+void
+stand_down_others( std::vector<TDynamicObject *> const &Vehicles, TDynamicObject const &Leading ) {
+
+    for( auto const *vehicle : Vehicles ) {
+        auto *other { vehicle->Mechanik };
+        if( other == nullptr
+         || other == Leading.Mechanik
+         || false == other->primary()
+         || vehicle->ctOwner != Leading.Mechanik ) { // in another train, not coupled to the driver's
+            continue;
+        }
+        other->primary( false );
+        auto &occupied { *vehicle->physics };
+        occupied.DecLocalBrakeLevel( LocalBrakePosNo );
+        occupied.BrakeLevelSet( occupied.brakes.driverValve->GetPos( bh_NP ) );
+        WriteLog( "Trainset: the driver of [" + vehicle->name() + "] leaves the train to the one of [" + Leading.name() + "]" );
+    }
+}
+
 } // namespace
 
 // the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp, and
@@ -4748,17 +4789,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
     own_load_draws const draws { Scratchpad.trainset.vehicles.front()->name(), 6 };
     std::size_t vehicleindex { 0 };
     for( auto *vehicle : Scratchpad.trainset.vehicles ) {
-        // go through list of vehicles in the trainset, coupling them together and checking for potential driver
-        if( vehicle->Mechanik != nullptr
-         && vehicle->Mechanik->primary() ) {
-            // primary driver will receive the timetable for this trainset
-            Scratchpad.trainset.driver = vehicle;
-            // they'll also receive assignment data if there's any
-            auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
-            if( lookup != Scratchpad.trainset.assignment.end() ) {
-                vehicle->Mechanik->assignment() = lookup->second;
-            }
-        }
+        // go through list of vehicles in the trainset, coupling them together
         if( vehicleindex > 0 ) {
             // from second vehicle on couple it with the previous one
             if( Scratchpad.trainset.reversed ) {
@@ -4775,11 +4806,19 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         ++vehicleindex;
     }
 
+    // the driver of the train will receive the timetable for this trainset
+    Scratchpad.trainset.driver = leading_vehicle( Scratchpad );
     if( Scratchpad.trainset.driver != nullptr ) {
+        auto *controller = Scratchpad.trainset.driver->Mechanik;
+        // they'll also receive assignment data if there's any
+        auto const lookup { Scratchpad.trainset.assignment.find( Global.asLang ) };
+        if( lookup != Scratchpad.trainset.assignment.end() ) {
+            controller->assignment() = lookup->second;
+        }
         // if present, send timetable to the driver
         // wysłanie komendy "Timetable" ustawia odpowiedni tryb jazdy
-        auto *controller = Scratchpad.trainset.driver->Mechanik;
             controller->DirectionInitial();
+            stand_down_others( Scratchpad.trainset.vehicles, *Scratchpad.trainset.driver );
             controller->PutCommand(
                 "Timetable:" + Scratchpad.trainset.name,
                 Scratchpad.trainset.velocity,

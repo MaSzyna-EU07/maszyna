@@ -31,6 +31,14 @@ constexpr double smallestCurrent{1e-6};
 double balanceMargin(BalanceInput const &Input, double const Current)
 {
 	auto const motorCurrent{Current / Input.motors};
+	if (Input.seriesMotor != nullptr)
+	{
+		// the motor by its own curve: its electromotive force and the drop on its circuit and its brushes
+		auto const &motor{*Input.seriesMotor};
+		auto const resistance{motor.Resistance(Input.fieldShare, motor.config.resistanceTemperature)};
+		return Input.voltageScale * TableVoltage(Input.table, Current) - motor.Flux(motorCurrent, Input.fieldShare) * Input.motorOmega - resistance * motorCurrent -
+		       motor.BrushDrop(motorCurrent);
+	}
 	auto const fluxConstant{motorCurrent > 0.0 ? MotorMoment(Input.motor, motorCurrent) / (motorCurrent * Input.efficiency) : 0.0};
 	return Input.voltageScale * TableVoltage(Input.table, Current) - fluxConstant * Input.motorOmega - Input.motorResistance * motorCurrent - Input.brushDrop;
 }
@@ -108,7 +116,10 @@ BalanceResult BalanceCurrent(BalanceInput const &Input)
 	{
 		return {};
 	}
-	return {current, Input.voltageScale * TableVoltage(Input.table, current), MotorMoment(Input.motor, current / Input.motors)};
+	auto const motorCurrent{current / Input.motors};
+	// the moments of MotorParamTable include the efficiency of the transmission, that of DEMotor: is the shaft's
+	auto const moment{Input.seriesMotor != nullptr ? Input.seriesMotor->Moment(motorCurrent, Input.motorOmega, Input.fieldShare) * Input.efficiency : MotorMoment(Input.motor, motorCurrent)};
+	return {current, Input.voltageScale * TableVoltage(Input.table, current), moment};
 }
 
 } // namespace dieselelectric
@@ -127,6 +138,22 @@ void DieselGenerator::AddEmergencyPoint(int const Position, dieselelectric::Gene
 	table.insert(place, Point);
 }
 
+void DieselGenerator::AddShuntPoint(int const Position, dieselelectric::GeneratorPoint const Point)
+{
+	auto &table{config.shuntTables[static_cast<std::size_t>(Position)]};
+	auto const place{std::ranges::upper_bound(table, Point.current, {}, &dieselelectric::GeneratorPoint::current)};
+	table.insert(place, Point);
+}
+
+double DieselGenerator::FieldShare(int const Stage) const
+{
+	if (Stage <= 0 || config.fieldShares.empty())
+	{
+		return 1.0;
+	}
+	return config.fieldShares[std::min(static_cast<std::size_t>(Stage), config.fieldShares.size() - 1)];
+}
+
 bool DieselGenerator::HasTables() const
 {
 	return std::ranges::any_of(config.tables, [](Table const &Points) { return false == Points.empty(); });
@@ -137,10 +164,24 @@ bool DieselGenerator::HasEmergencyTables() const
 	return std::ranges::any_of(config.emergencyTables, [](Table const &Points) { return false == Points.empty(); });
 }
 
-DieselGenerator::Table const &DieselGenerator::tableOf(int const Position, bool const Emergency) const
+bool DieselGenerator::HasShuntTables() const
+{
+	return std::ranges::any_of(config.shuntTables, [](Table const &Points) { return false == Points.empty(); });
+}
+
+DieselGenerator::Table const &DieselGenerator::tableOf(int const Position, bool const Emergency, bool const Shunted) const
 {
 	auto const index{static_cast<std::size_t>(Position)};
-	return Emergency && HasEmergencyTables() ? config.emergencyTables[index] : config.tables[index];
+	if (Emergency && HasEmergencyTables())
+	{
+		return config.emergencyTables[index];
+	}
+	// a position without a row of DEGenUIShunt keeps its own table shunted too
+	if (Shunted && false == config.shuntTables[index].empty())
+	{
+		return config.shuntTables[index];
+	}
+	return config.tables[index];
 }
 
 void DieselGenerator::Restore(State const &Saved)
@@ -152,6 +193,7 @@ void DieselGenerator::Restore(State const &Saved)
 	lastPosition = Saved.position;
 	lastCurrent = Saved.current;
 	lastEmergency = Saved.emergency;
+	lastShunted = Saved.shunted;
 }
 
 dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
@@ -161,13 +203,14 @@ dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
 	{
 		return {};
 	}
-	auto const &table{tableOf(In.position, In.emergency)};
+	auto const &table{tableOf(In.position, In.emergency, In.shunted)};
 	// the generator's electromotive force goes with its speed and with its field, which the exciter driven by the engine
 	// gives with the speed too
 	auto const speedRatio{std::clamp(In.engineSpeedRatio, 0.0, maxSpeedRatio)};
 	updateField(In, table, speedRatio);
 	lastPosition = In.position;
 	lastEmergency = In.emergency;
+	lastShunted = In.shunted;
 	dieselelectric::BalanceInput const balance{
 	    .table = table,
 	    .voltageScale = speedRatio * field * loadRegulator,
@@ -176,6 +219,8 @@ dieselelectric::BalanceResult DieselGenerator::Update(Inputs const &In)
 	    .motorResistance = In.motorResistance,
 	    .efficiency = In.efficiency,
 	    .motorOmega = In.motorOmega,
+	    .seriesMotor = HasMotor() ? &config.motor : nullptr,
+	    .fieldShare = In.fieldShare,
 	};
 	if (false == In.circuitClosed)
 	{
@@ -198,10 +243,11 @@ void DieselGenerator::updateField(Inputs const &In, Table const &Points, double 
 		field = target;
 		return;
 	}
-	if (lastPosition >= 0 && (lastPosition != In.position || lastEmergency != In.emergency))
+	if (lastPosition >= 0 && (lastPosition != In.position || lastEmergency != In.emergency || lastShunted != In.shunted))
 	{
-		// the field doesn't jump with the position: the same voltage at the same current, with the table of the new one
-		auto const before{dieselelectric::TableVoltage(tableOf(lastPosition, lastEmergency), lastCurrent)};
+		// the field doesn't jump with the position: the same voltage at the same current, with the table of the new one.
+		// the contact of the shunting raises the excitation through the field's own lag, as the position does
+		auto const before{dieselelectric::TableVoltage(tableOf(lastPosition, lastEmergency, lastShunted), lastCurrent)};
 		auto const after{dieselelectric::TableVoltage(Points, lastCurrent)};
 		field = after > 0.0 ? field * before / after : 0.0;
 	}
