@@ -1019,7 +1019,9 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = releaseroff,
       .act = []( CueContext const &cue, float ) { cue.occupied->BrakeReleaser( 0 ); },
       .takesBack = listOf( releaseron ),
-      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } }
+      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } },
+    { .hint = pushedconsistrelease, // the ai releases them itself in UpdateLooseShunt()
+      .isMet = []( CueContext const &cue, float ) { return false == cue.driver.IsHeldByPushedConsist(); } }
 } ) };
 
 } // namespace

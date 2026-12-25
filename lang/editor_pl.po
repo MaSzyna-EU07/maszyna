@@ -27206,6 +27206,11 @@ msgstr "Wróć do okna"
 msgid "Close the simulator"
 msgstr "Zamknij symulator"
 
+# the hints of the driver
+
+msgid "Release the brakes of the vehicles to push"
+msgstr "Odluźnij pojazdy, które mają być popychane"
+
 # the orders of the driver
 
 msgid "the engine plus the next vehicle"

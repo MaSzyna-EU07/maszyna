@@ -130,14 +130,14 @@ float water_fog::radiation_target(air const &Air)
 
 void water_fog::reset()
 {
-	auto const scale{time_scale};
+	auto const scale{m_timescale};
 	*this = water_fog{};
-	time_scale = scale;
+	m_timescale = scale;
 }
 
 void water_fog::update(double const Deltatime, air const &Air, water_ice const &Water)
 {
-	auto const step{Deltatime * static_cast<double>(std::max(time_scale, 0.f))};
+	auto const step{Deltatime * static_cast<double>(std::max(m_timescale, 0.f))};
 	if (step <= 0.0)
 		return;
 	for (std::size_t kind = 0; kind < m_steam.size(); ++kind)
