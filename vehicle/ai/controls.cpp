@@ -1335,9 +1335,13 @@ void TController::workIndependentValveByTime()
     if( false == independentBrakeAsked.has_value() ) {
         independentBrakeAsked = occupied->brakes.IndependentPosition();
     }
+    auto const maxpressure { occupied->brakes.config.maxCylinderPressure[ 0 ] };
     occupied->brakes.SetIndependentPosition( time_brake_valve::HandlePosition(
-        *independentBrakeAsked * occupied->brakes.config.maxCylinderPressure[ 0 ],
-        occupied->brakes.independentValve->GetCP() ) );
+        *independentBrakeAsked * maxpressure,
+        occupied->brakes.independentValve->GetCP(),
+        // braked with the train brake, what the cylinder has isn't too much of this one
+        independentBrakeFillTime() > 0.0 ? occupied->brakes.cylinderPressure : 0.0,
+        maxpressure / LocalBrakePosNo ) );
 }
 
 // the position of the independent brake the AI asked for, which workIndependentValveByTime() turned into the

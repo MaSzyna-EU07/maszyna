@@ -11,9 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 // an independent brake valve worked by time (TH1405, LocBrakeHandle=Knorr in the .fiz): the position of its handle sets
 // how fast the cylinder fills, not the pressure in it. above the middle it fills, the faster the further; at the middle
-// and below it lets the cylinder down (TH1405::GetPF()), so it keeps a pressure only
-// just above the middle, where it hardly fills. the AI driver asks for a pressure, as it does of a valve that sets the
-// pressure, and works the handle like a driver towards it (TController::SetTimeControllers)
+// and below it lets the cylinder down (TH1405::GetPF()), so it keeps a pressure only just above the middle, where it
+// hardly fills. the AI driver asks for a pressure, as it does of a valve that sets the pressure, and works the handle like
+// a driver towards it (TController::SetTimeControllers)
 namespace time_brake_valve {
 
 inline constexpr double releasePosition{0.0};
@@ -24,10 +24,11 @@ inline constexpr double fillPosition{1.0};
 // [bar] the difference from the pressure asked for that the handle leaves in lap
 inline constexpr double pressureTolerance{0.05};
 
-// the position of the handle towards askedPressure [bar] with pressure [bar] from the valve: fill below it, lap at it or
-// above it, release with no braking asked for. less braking asked for keeps what there is: the release first takes the
-// valve down to what the cylinder has, and it would have to fill again
-double HandlePosition(double askedPressure, double pressure);
+// the position of the handle towards askedPressure [bar] with pressure [bar] from the valve and cylinderPressure [bar] in
+// the cylinder: fill below it, lap at it or above it, release with no braking asked for, or while the cylinder itself has
+// more than a whole step [bar] of the AI's too much. with the valve alone above it, it keeps what there is: the release
+// first takes the valve down to what the cylinder has, and it would have to fill again
+double HandlePosition(double askedPressure, double pressure, double cylinderPressure, double step);
 
 // the position of the handle when the AI hands over, asking for askedPressure [bar], with pressure [bar] from the valve:
 // lap while it holds a pressure the AI asked for, so that the vehicle stays braked, release with none or none asked for

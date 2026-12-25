@@ -17,15 +17,15 @@ using time_brake_valve::TakeOverPosition;
 TEST_CASE("an independent brake valve worked by time fills towards a higher pressure") {
 
 	// the full brake asked for at once, the cylinder empty: the handle goes to fill, not through release first
-	CHECK(HandlePosition(5.0, 0.0) == doctest::Approx(fillPosition));
-	CHECK(HandlePosition(2.0, 1.9) == doctest::Approx(fillPosition));
+	CHECK(HandlePosition(5.0, 0.0, 0.0, 0.4) == doctest::Approx(fillPosition));
+	CHECK(HandlePosition(2.0, 1.9, 1.9, 0.4) == doctest::Approx(fillPosition));
 }
 
 TEST_CASE("an independent brake valve worked by time laps at the pressure asked for") {
 
-	CHECK(HandlePosition(2.0, 2.0) == doctest::Approx(lapPosition));
-	CHECK(HandlePosition(2.0, 2.04) == doctest::Approx(lapPosition));
-	CHECK(HandlePosition(2.0, 1.96) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(2.0, 2.0, 2.0, 0.4) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(2.0, 2.04, 2.04, 0.4) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(2.0, 1.96, 1.96, 0.4) == doctest::Approx(lapPosition));
 	// lap is just above the middle: at the middle the valve lets the cylinder down
 	CHECK(lapPosition > 0.5);
 	CHECK(lapPosition < 0.51);
@@ -33,15 +33,26 @@ TEST_CASE("an independent brake valve worked by time laps at the pressure asked 
 
 TEST_CASE("an independent brake valve worked by time stays at release with no braking asked for") {
 
-	CHECK(HandlePosition(0.0, 0.0) == doctest::Approx(releasePosition));
-	CHECK(HandlePosition(0.03, 0.0) == doctest::Approx(releasePosition));
+	CHECK(HandlePosition(0.0, 0.0, 0.0, 0.4) == doctest::Approx(releasePosition));
+	CHECK(HandlePosition(0.03, 0.0, 0.0, 0.4) == doctest::Approx(releasePosition));
 }
 
-TEST_CASE("an independent brake valve worked by time releases only when no braking is asked for") {
+TEST_CASE("an independent brake valve worked by time releases when no braking is asked for") {
 
-	CHECK(HandlePosition(0.0, 4.0) == doctest::Approx(releasePosition));
-	// less braking asked for: it keeps what there is
-	CHECK(HandlePosition(2.0, 3.0) == doctest::Approx(lapPosition));
+	CHECK(HandlePosition(0.0, 4.0, 4.0, 0.4) == doctest::Approx(releasePosition));
+	// a little less braking asked for: it keeps what there is
+	CHECK(HandlePosition(2.0, 2.3, 2.3, 0.4) == doctest::Approx(lapPosition));
+}
+
+TEST_CASE("an independent brake valve worked by time lets down a cylinder with over a step too much") {
+
+	CHECK(HandlePosition(2.0, 3.0, 3.0, 0.4) == doctest::Approx(releasePosition));
+	// it stops at lap, well above where it would fill again
+	CHECK(HandlePosition(2.0, 2.35, 2.35, 0.4) == doctest::Approx(lapPosition));
+	// the cylinder still filling: the valve would go down to what it has, and would have to fill again
+	CHECK(HandlePosition(2.0, 3.0, 0.1, 0.4) == doctest::Approx(lapPosition));
+	// the pressure in the cylinder is that of the train brake, not of this valve
+	CHECK(HandlePosition(2.0, 2.0, 3.8, 0.4) == doctest::Approx(lapPosition));
 }
 
 TEST_CASE("an independent brake valve worked by time handed over keeps its pressure") {

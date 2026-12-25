@@ -12,12 +12,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 
-double time_brake_valve::HandlePosition(double const askedPressure, double const pressure) {
+double time_brake_valve::HandlePosition(double const askedPressure, double const pressure, double const cylinderPressure, double const step) {
 
 	if (askedPressure - pressure > pressureTolerance) {
 		return fillPosition;
 	}
-	if (askedPressure <= pressureTolerance) {
+	if (askedPressure <= pressureTolerance || std::min(pressure, cylinderPressure) - askedPressure > step) {
 		return releasePosition;
 	}
 	return lapPosition;

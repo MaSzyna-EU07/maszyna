@@ -570,7 +570,7 @@ independent brake valve is worked by time (`LocBrakeHandle=Knorr`, `TH1405`): th
 the cylinder fills, and at the middle and below it lets the cylinder down. The AI moved its handle like that of a
 valve that sets the pressure, a step at a time from release, so the brake came on 4.5-6 s after it was asked for, and
 the ET21 passed the signal by 9.6 m. Now the AI moves it to fill, to lap just above the middle at the pressure it asks
-for, and to release when it asks for none.
+for, and to release when it asks for none or, running alone, the cylinder has over a step too much.
 `et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
 91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
 for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the

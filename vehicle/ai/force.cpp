@@ -519,10 +519,12 @@ void TController::controlBrakingForceMultipleUnit( double const velocity, double
     }
 }
 
-// time [s] the independent brake takes to act when it is worked by time and is the one the vehicle brakes with, otherwise 0
+// time [s] the independent brake takes to act when it is worked by time and is the one a vehicle running alone brakes with,
+// otherwise 0: shunting a train with it, the vehicle has no brake to spare for a wait
 double TController::independentBrakeFillTime() const {
 
     if( ( false == occupied->brakes.independentValve->Time )
+     || ( pVehicles[ VehicleEnd::front ] != pVehicles[ VehicleEnd::rear ] )
      || ( ( BrakeSystem != TBrakeSystem::Individual ) && ( false == brakesAsLightEngine() ) ) ) {
         return 0.0;
     }
