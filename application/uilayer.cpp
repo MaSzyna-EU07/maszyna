@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uilayer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iterator>
@@ -120,7 +121,7 @@ ui_layer::ui_layer()
 	m_logpanel.size = {700, 400};
 }
 
-ui_layer::~ui_layer() {}
+ui_layer::~ui_layer() = default;
 
 bool ui_layer::key_callback(int key, int scancode, int action, int mods)
 {
@@ -285,9 +286,8 @@ bool ui_layer::init(GLFWwindow *Window)
 	editor_ui::register_settings();
 
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
-    static const ImWchar ranges[] =
+    static constexpr std::array<ImWchar, 19> ranges
     {
         0x0020, 0x00FF, // Basic Latin + Latin Supplement
         0x0100, 0x017F, // Latin Extended-A
@@ -402,7 +402,10 @@ bool ui_layer::init(GLFWwindow *Window)
 		imgui_create_window = platformio.Platform_CreateWindow;
 		platformio.Platform_CreateWindow = create_viewport_window;
 	}
-	WriteLog(std::string("ui: panels in separate windows ") + ((m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable) ? "enabled" : (viewportsupport ? "disabled in settings" : "not supported here")));
+	char const *viewports{viewportsupport ? "disabled in settings" : "not supported here"};
+	if (m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+		viewports = "enabled";
+	WriteLog(std::string("ui: panels in separate windows ") + viewports);
 
     return true;
 }
@@ -438,7 +441,7 @@ bool ui_layer::on_key(int const Key, int const Action)
 			return true;
 		}
 
-		if (Key == GLFW_KEY_F10)
+		if (Key == GLFW_KEY_F10 && f10_asks_to_quit())
 		{
 			m_quit_active = !m_quit_active;
 			return true;
@@ -605,25 +608,25 @@ void ui_layer::render_hierarchy(){
 	ImGui::Text(STR_C("Registered nodes: %zu"), scene::Hierarchy.size());
     ImGui::BeginChild("hierarchy_list", ImVec2(500, 300), true);
 
-	for (auto &[entryFirst, entrySecond] : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
         {
         	const std::string &uuid = entryFirst;
             scene::basic_node *node = entrySecond;
 
             if (node)
             {
-                char buf[512];
-                std::snprintf(buf, sizeof(buf), "%s | %s (%.1f, %.1f, %.1f)",
-                            node->name().c_str(),
-                            uuid.c_str(),
+                std::array<char, 512> buf{};
+                std::format_to_n(buf.data(), buf.size() - 1, "{} | {} ({:.1f}, {:.1f}, {:.1f})",
+                            node->name(),
+                            uuid,
                             node->location().x,
                             node->location().y,
                             node->location().z);
 
-                if (ImGui::Selectable(buf, false))
+                if (ImGui::Selectable(buf.data(), false))
                 {
                     // Focus camera on selected node
-                    auto const node_pos = node->location();
+                    auto const &node_pos = node->location();
                     auto const camera_offset = glm::dvec3(0.0, 10.0, -20.0);
 					editor_mode::set_focus_active(false);
 					TCamera &camera = editor_mode::get_camera(); 
@@ -801,9 +804,7 @@ void ui_layer::render_hierarchy_entry()
 
 void ui_layer::render_menu()
 {
-	glm::dvec2 mousepos = Global.cursor_pos;
-
-	if (m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
+	if (glm::dvec2 const mousepos = Global.cursor_pos; m_suppress_menu || (false == m_menu_always && !((Global.ControlPicking && mousepos.y < 50.0f) || m_imguiio->WantCaptureMouse)))
 		return;
 
 	if (ImGui::BeginMainMenuBar())
