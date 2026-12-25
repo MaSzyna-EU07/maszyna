@@ -445,7 +445,7 @@ void uart_input::applySelection(uart_status &Status)
 // takes a packet waiting at the port. returns: false if there was none to take and the poll is over
 bool uart_input::receive()
 {
-	std::array<uint8_t, 20> received; // TBD, TODO: replace with vector of configurable size?
+	std::array<uint8_t, 20> received; // a packet of the device: 4 bytes of synchronization and 16 of data, fixed by the protocol
 	if (sp_blocking_read(port, received.data(), received.size(), 0) < 0)
 	{
 		setup_port();
