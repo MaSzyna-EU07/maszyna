@@ -256,6 +256,11 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI driver of a car finds a signal past crossroads where it is** (eu07/maszyna#588). When the event reading it is
+  on the road before the crossroads, the distance was counted to the crossroads only: a car stopped 50 m short, before them.
+  Now the way across and along the road the signal lies by is added. The way across is taken straight, and the signal counts,
+  as before, for a car which will turn into another road, too. A signal less than 3 m past the end of the road the car comes by
+  is taken for one before the crossroads. Needs: nothing.
 - **The AI drives a road vehicle no harder than 3 m/s²** (#1040). The traction of a road vehicle the AI drives is held to
   3 m/s² times the mass of the vehicle, about 0 to 50 km/h in 5 s. Before, the AI had all the force of the `.fiz`, for many
   of them far more than tyres can take: 16.7 m/s² for `passat.fiz`, 9.7 for the Defender, 6 to 7 for `a4`, `golf`, `ka` and

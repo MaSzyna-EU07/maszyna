@@ -856,6 +856,13 @@ set off by event launchers, at an hour or with a delay; `vars.trainsets` are the
 A vehicle with a user in it is left alone by the command, which the test mode can't show: nobody
 sits in a vehicle there.
 
+`golf_td_signal_beyond_crossroads` (fragment `td_road_signal_beyond_crossroads.scn`, eu07/maszyna#588): a Golf runs to a signal
+at stop 38 m past crossroads, read by an event of the road before them. It has to stop at the signal; it used to stop before
+the crossroads, 50 m short. In `golf_td_signal_before_crossroads` the signal stands at the corner before them, 9 m to the side
+of the road, and the car has to stop before the crossroads. In `golf_td_signal_behind_crossroads` (fragment
+`td_road_signal_behind_crossroads.scn`) the car runs away from the crossroads and the signal is on the road before them, behind
+the car: it has to keep its speed.
+
 `golf_td_turn_to_signal` (fragment `td_road_turn_signal.scn`): a Golf turns out of a road from the side at crossroads whose main
 road is 40 m long, on a way of about 23 m, and has to stop at the signal at stop past them. The AI used to measure the crossroads
 by the way the last vehicle over them took, so the car stopped 11 m past the signal.
