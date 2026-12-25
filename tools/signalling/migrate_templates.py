@@ -272,6 +272,15 @@ def comments_gone(text):
     return ''.join('\n' + line for line in kept) + ('\n' if kept else '')
 
 
+def under(folder, name):
+    """The path of the name in the folder; a name which leads out of it, by .. or as a path of its own, raises ValueError"""
+    base = os.path.realpath(folder)
+    path = os.path.realpath(os.path.join(base, name))
+    if not path.startswith(os.path.join(base, '')):
+        raise ValueError('%s: out of %s' % (name, base))
+    return path
+
+
 def used_parts(root, files, placed_by):
     """Of each template: the parts of names after that of the signal which anything outside of the signal templates uses"""
     used, wanted = collections.defaultdict(set), collections.defaultdict(set)
@@ -283,8 +292,7 @@ def used_parts(root, files, placed_by):
     for name in files:
         if templates.family(name):
             continue
-        # Sonar S8707: a false positive, a file of the game data the user names, read by a tool they run
-        with open(os.path.join(root, name), 'rb') as file:  # NOSONAR
+        with open(under(root, name), 'rb') as file:
             data = file.read().lower()
         if b'event' not in data:
             continue
@@ -313,10 +321,9 @@ def main():
             reasons[str(reason)].append(name)
             continue
         done.append(name)
-        path = os.path.join(out, name)
-        # Sonar S8707: a false positive, the folder for the result the user names, written by a tool they run
-        os.makedirs(os.path.dirname(path), exist_ok=True)  # NOSONAR
-        with open(path, 'w', encoding='cp1250', newline='\r\n') as file:  # NOSONAR
+        path = under(out, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='cp1250', newline='\r\n') as file:
             file.write(text)
         inner = [event for event in kept if event[4:] in used[name] and not event.endswith('_shp')]
         if inner:

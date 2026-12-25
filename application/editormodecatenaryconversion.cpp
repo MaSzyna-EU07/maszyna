@@ -198,7 +198,6 @@ void catenary_editor::catenary_conversion_fly(std::size_t const Index)
 // the card of the cantilever: the cards of its family, the ones whose band of A holds its reach marked
 void catenary_editor::render_catenary_conversion_card(Item const &Entry, catenary::conversion::Override &Choice) const
 {
-	auto const start{catenary::conversion::FamilyStart(Entry.curve, Entry.toward)};
 	std::string label;
 	if (Choice.card > 0)
 		label = format("%d / %d", Choice.card, Choice.execution > 0 ? Choice.execution : Entry.execution);
@@ -215,7 +214,7 @@ void catenary_editor::render_catenary_conversion_card(Item const &Entry, catenar
 	}
 	for (auto const &scheme : conversion.catalogue.schemes)
 	{
-		if (scheme.card < start || scheme.card >= start + 10)
+		if (std::ranges::find(Entry.cards, scheme.card) == Entry.cards.end())
 			continue;
 		auto const fits{scheme.reachMin <= Entry.reach && Entry.reach < scheme.reachMax};
 		auto const text{format(STR_C("%d / %d   A %.2f - %.2f m%s"), scheme.card, scheme.execution, scheme.reachMin, scheme.reachMax, fits ? STR_C("   (fits)") : "")};
@@ -272,7 +271,11 @@ void catenary_editor::render_catenary_conversion_item(Item const &Entry)
 	ImGui::TextUnformatted(format("%s  %s", kindName(Entry.kind), labelOf(Entry).c_str()).c_str());
 	if (false == Entry.include.empty() && false == Entry.name.empty())
 		ImGui::TextDisabled("%s", format(STR_C("from %s"), Entry.include.c_str()).c_str());
-	ImGui::TextDisabled("%s", format(STR_C("%s, at byte %zu;  x %.1f  z %.1f"), Entry.source.file.c_str(), Entry.source.begin, Entry.at[0], Entry.at[2]).c_str());
+	// a substation and a support put where there was none come from no old definition
+	if (Entry.source.file.empty() || Entry.source.file.starts_with("made at "))
+		ImGui::TextDisabled("%s", format("x %.1f  z %.1f", Entry.at[0], Entry.at[2]).c_str());
+	else
+		ImGui::TextDisabled("%s", format(STR_C("%s, at byte %zu;  x %.1f  z %.1f"), Entry.source.file.c_str(), Entry.source.begin, Entry.at[0], Entry.at[2]).c_str());
 	for (auto const &doubt : Entry.doubts)
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", doubt.c_str());
 	if (Entry.kind == ItemKind::suspension)
