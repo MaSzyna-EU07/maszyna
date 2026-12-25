@@ -224,9 +224,9 @@ public:
 
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
 	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
-	glm::dvec3 vUp;
-	glm::dvec3 vFront;
-	glm::dvec3 vLeft; // wektory jednostkowe ustawienia pojazdu
+	glm::dvec3 vUp { 0.0, 1.0, 0.0 };
+	glm::dvec3 vFront { 0.0, 0.0, 1.0 };
+	glm::dvec3 vLeft { 1.0, 0.0, 0.0 }; // wektory jednostkowe ustawienia pojazdu
     int iDirection { 1 }; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
     TTrackParam tp; // parametry toru przekazywane do fizyki
@@ -573,10 +573,10 @@ private:
     TButton btCCtrl2;
     TButton btCPass1; // mostki przejsciowe
     TButton btCPass2;
-    char cp1;
-    char sp1;
-    char cp2;
-    char sp2; // ustawienia węży
+    char cp1 { 0 };
+    char sp1 { 0 };
+    char cp2 { 0 };
+    char sp2 { 0 }; // ustawienia węży
 
     TButton m_endsignal12; // sygnalu konca pociagu
     TButton m_endsignal13;
@@ -977,6 +977,7 @@ private:
     void updateWheelAngles( double dt1 );
     void updateCurrentCollectors( double dt1 );
     void updatePantograph( int i, int activepantographs, double fPantCurrent, double &fCurrent, double dt1 );
+    void drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent );
     void updatePantographVoltage( int i, TAnimPant *p, double PantDiff, bool icebreak, double fPantCurrent, double &fCurrent, double dt1 );
     void playPantographContactSounds( bool Front );
     void updatePantographMotion( int i, TAnimPant *p, double PantDiff, double dt1 );
@@ -1183,6 +1184,10 @@ private:
     void findCouplingsAndLights();
     void findInteriorSections();
     void findBuffers();
+    bool loadDefinition( std::string const &BaseDir, std::string const &Type_Name );
+    void findSections();
+    void placeAxleSounds( TTrack const &Track, bool const Reversed, double const Dist );
+    void placeAxles( TTrack *Track, double const Dist );
     void findBogiesAndVariants();
     void loadModelsSection( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName, std::string const &ReplacableSkin );
     void loadModelsKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName );
@@ -1694,6 +1699,8 @@ private:
         roadContact( TDynamicObject &first, TDynamicObject &second, bool const acting );
     static void
         pushOnRails( TDynamicObject const &Vehicle, derail_motion::contact_body const &Body, TDynamicObject &Other, derail_motion::contact_body const &Otherbody, glm::dvec3 const &Impulse, derail_motion::contact const &Hit, double const Deltatime );
+    void
+        offTrackContact( TDynamicObject &vehicle, derail_motion::footprint const &print, TDynamicObject &other, double const Deltatime, std::pair<double, std::string> &deepest );
     void
         log_overlaps( double const Deltatime, double const deepest, std::string const &deepestpair, bool const resting );
     static void

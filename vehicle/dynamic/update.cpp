@@ -859,10 +859,33 @@ double wire_along( TDynamicObject const &Vehicle, TAnimPant const &Pantograph ) 
 
 } // namespace
 
+// a pantograph touching a wire: its voltage, the current drawn through it, taken off fCurrent, and the sound of its contact
+void TDynamicObject::drawFromWire( TAnimPant &Pantograph, bool const front, double const fPantCurrent, double &fCurrent )
+{
+    auto &circuit { physics->pantographCircuit };
+    auto const lastvoltage { front ? circuit.FrontVoltage() : circuit.RearVoltage() };
+    // HACK: with no voltage yet retrieve the wire voltage for calculations down the road without blowing up the supply
+    auto const voltage { Pantograph.hvPowerWire->VoltageGet( circuit.SupplyVoltage(), lastvoltage == 0.0 ? 0.0 : fPantCurrent, wire_along( *this, Pantograph ) ) };
+    if( front ) { circuit.SetFrontVoltage( voltage ); }
+    else { circuit.SetRearVoltage( voltage ); }
+    auto const powered { ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) > 0.0 };
+    if( lastvoltage != 0.0 && powered ) {
+        fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
+    }
+    // the contact back after a break of the ice isn't the pantograph coming up to the wire
+    auto const broken { Pantograph.contact_broken };
+    if( powered ) {
+        Pantograph.contact_broken = false;
+    }
+    // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
+    if( lastvoltage == 0.0 && false == broken && powered ) {
+        playPantographContactSounds( front );
+    }
+}
+
 // the voltage at one pantograph, from the wire it touches, and the energy drawn through it metered
 void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double const PantDiff, bool const icebreak, double const fPantCurrent, double &fCurrent, double const dt1 )
 {
-    auto const wireAlong { wire_along( *this, *p ) };
     if( i != 0 && i != 1 ) {
         return; // pozostałe na razie nie obsługiwane
     }
@@ -883,22 +906,7 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
           && PantDiff < 0.01 // tolerancja niedolegania
           && false == icebreak // no contact while the break lasts
           && nullptr != p->hvPowerWire ) {
-        auto const lastvoltage { front ? circuit.FrontVoltage() : circuit.RearVoltage() };
-        // HACK: with no voltage yet retrieve the wire voltage for calculations down the road without blowing up the supply
-        setvoltage(p->hvPowerWire->VoltageGet( circuit.SupplyVoltage(), lastvoltage == 0.0 ? 0.0 : fPantCurrent, wireAlong ));
-        auto const powered { ( front ? circuit.FrontVoltage() : circuit.RearVoltage() ) > 0.0 };
-        if( lastvoltage != 0.0 && powered ) {
-            fCurrent -= fPantCurrent; // taki prąd płynie przez powyższy pantograf (unless it doesn't)
-        }
-        // the contact back after a break of the ice isn't the pantograph coming up to the wire
-        auto const broken { p->contact_broken };
-        if( powered ) {
-            p->contact_broken = false;
-        }
-        // TODO: refactor reaction to voltage change to physics as sound event for specific pantograph
-        if( lastvoltage == 0.0 && false == broken && powered ) {
-            playPantographContactSounds( front );
-        }
+        drawFromWire( *p, front, fPantCurrent, fCurrent );
     }
     else {
         setvoltage(0.0);

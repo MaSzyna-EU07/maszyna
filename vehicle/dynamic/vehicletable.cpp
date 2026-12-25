@@ -1453,6 +1453,41 @@ vehicle_table::log_overlaps( double const Deltatime, double const deepest, std::
     }
 }
 
+// a vehicle off the track, of the footprint print, and one close to it. deepest: the most the bodies overlap by, and which ones
+void
+vehicle_table::offTrackContact( TDynamicObject &vehicle, derail_motion::footprint const &print, TDynamicObject &other, double const Deltatime, std::pair<double, std::string> &deepest ) {
+
+    auto const otheroff { other.physics->OffTrack.active() };
+    auto const otherprint { footprint_of( other ) };
+    auto const hit { derail_motion::collide( print, otherprint ) };
+    if( false == hit.has_value() ) {
+        return;
+    }
+    if( hit->depth > deepest.first ) {
+        deepest.first = hit->depth;
+        deepest.second = std::format( "{} and {}, {}", vehicle.physics->Name, other.physics->Name, overlap_kind( vehicle, other ) );
+    }
+    if( false == otheroff && vehicle_dynamic::RoadWreckMeets( other ) ) {
+        // a road vehicle on its lane: by the rules of the road collisions
+        roadWreckContact( vehicle, print, other, otherprint, *hit );
+        return;
+    }
+    auto const body { contact_body_of( vehicle ) };
+    auto const otherbody { contact_body_of( other ) };
+    auto const impulse { derail_motion::contact_impulse( *hit, body, otherbody ) };
+    // the one off the track: kicked, and moved out of the other one (half of the way when both are off it)
+    auto const share { otheroff ? 0.5 : 1.0 };
+    auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
+    auto const struck { glm::length( impulse ) > 0.0 };
+    auto const shifted { correction > 0.0 };
+    pushOffTrack( vehicle, derail_motion::impulse_change( body, -impulse, hit->point ), struck, -hit->normal * ( share * correction ), shifted );
+    if( otheroff ) {
+        pushOffTrack( other, derail_motion::impulse_change( otherbody, impulse, hit->point ), struck, hit->normal * ( share * correction ), shifted );
+        return;
+    }
+    pushOnRails( vehicle, body, other, otherbody, impulse, *hit, Deltatime );
+}
+
 void
 vehicle_table::update_off_track_contacts( double const Deltatime ) {
 
@@ -1471,8 +1506,7 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
         return;
     }
     auto const started { off_track_clock::now() };
-    auto deepest { 0.0 };
-    std::string deepestpair;
+    std::pair<double, std::string> deepest { 0.0, std::string {} };
     auto resting { true };
     for( auto const place : offtrack ) {
         auto *vehicle { m_items[ place ] };
@@ -1495,37 +1529,10 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
                 glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;
             }
-            auto const otherprint { footprint_of( *other ) };
-            auto const hit { derail_motion::collide( print, otherprint ) };
-            if( false == hit.has_value() ) {
-                continue;
-            }
-            if( hit->depth > deepest ) {
-                deepest = hit->depth;
-                deepestpair = std::format( "{} and {}, {}", vehicle->physics->Name, other->physics->Name, overlap_kind( *vehicle, *other ) );
-            }
-            if( false == otheroff && vehicle_dynamic::RoadWreckMeets( *other ) ) {
-                // a road vehicle on its lane: by the rules of the road collisions
-                roadWreckContact( *vehicle, print, *other, otherprint, *hit );
-                continue;
-            }
-            auto const body { contact_body_of( *vehicle ) };
-            auto const otherbody { contact_body_of( *other ) };
-            auto const impulse { derail_motion::contact_impulse( *hit, body, otherbody ) };
-            // the one off the track: kicked, and moved out of the other one (half of the way when both are off it)
-            auto const share { otheroff ? 0.5 : 1.0 };
-            auto const correction { derail_motion::contact_correction * std::max( 0.0, hit->depth - derail_motion::contact_slop ) };
-            auto const struck { glm::length( impulse ) > 0.0 };
-            auto const shifted { correction > 0.0 };
-            pushOffTrack( *vehicle, derail_motion::impulse_change( body, -impulse, hit->point ), struck, -hit->normal * ( share * correction ), shifted );
-            if( otheroff ) {
-                pushOffTrack( *other, derail_motion::impulse_change( otherbody, impulse, hit->point ), struck, hit->normal * ( share * correction ), shifted );
-                continue;
-            }
-            pushOnRails( *vehicle, body, *other, otherbody, impulse, *hit, Deltatime );
+            offTrackContact( *vehicle, print, *other, Deltatime, deepest );
         }
     }
-    log_overlaps( Deltatime, deepest, deepestpair, resting );
+    log_overlaps( Deltatime, deepest.first, deepest.second, resting );
     if( false == resting ) {
         m_overlaplogged = false;
     }

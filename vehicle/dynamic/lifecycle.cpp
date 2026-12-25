@@ -67,14 +67,7 @@ GetSubmodelFromName( TModel3d const * const Model, std::string const &Name ) {
     return Model ? Model->GetFromName(Name) : nullptr;
 }
 
-TDynamicObject::TDynamicObject() :
-    vUp( vWorldUp ),
-    vFront( vWorldFront ),
-    vLeft( vWorldLeft ),
-    cp1( 0 ),
-    sp1( 0 ),
-    cp2( 0 ),
-    sp2( 0 ) {
+TDynamicObject::TDynamicObject() {
     // McZapkie-270202
     Controller = AIdriver;
     // McZapkie-260202
@@ -603,6 +596,99 @@ void TDynamicObject::findBogiesAndVariants() {
     sm_autumn_variant = mdModel->GetFromName("autumn_variant");
 }
 
+// the definition (.fiz) of the vehicle. returns: false, with the error in the log, when it is not there or is wrong
+bool
+TDynamicObject::loadDefinition( std::string const &BaseDir, std::string const &Type_Name ) {
+
+    if( physics->LoadFIZ( asBaseDir ) ) {
+        return true;
+    }
+    // jak wczytanie CHK się nie uda, to błąd
+    if (ConversionError == 666)
+        ErrorLog( "Bad vehicle: failed to locate definition file \"" + BaseDir + "/" + Type_Name + ".fiz" + "\"" );
+    else {
+        ErrorLog(std::format("Bad vehicle: failed to load definition from file \"{}/{}.fiz\" (error {})", BaseDir, Type_Name, ConversionError));
+    }
+    return false;
+}
+
+// the parts of the model the vehicle moves, shows or lights by its state
+void
+TDynamicObject::findSections() {
+
+    if( physics->diesel.heat.water.config.shutters ) {
+        btShutters1.Init( "shutters1", mdModel, false );
+    }
+    if( physics->diesel.heat.water_aux.config.shutters ) {
+        btShutters2.Init( "shutters2", mdModel, false );
+    }
+    TurnOff(); // resetowanie zmiennych submodeli
+
+    if( mdLowPolyInt != nullptr ) {
+        findInteriorSections();
+    }
+    // destination sign
+    if( mdModel ) {
+        init_destination( mdModel );
+    }
+    // 'external_load' is an optional special section in the main model, pointing to submodel of external load
+    if( mdModel ) {
+        init_sections( mdModel, "external_load", false );
+    }
+    update_load_sections();
+    update_load_visibility();
+    // wyszukiwanie zderzakow
+    if( mdModel ) {
+        findBuffers();
+    }
+}
+
+// where the joints of the track, its fSoundDistance apart, are under each axle as the vehicle is put on it
+void
+TDynamicObject::placeAxleSounds( TTrack const &Track, bool const Reversed, double const Dist ) {
+
+    if( Track.fSoundDistance <= 0.f ) {
+        return;
+    }
+    for( auto &axle : m_axlesounds ) {
+        // wyszukiwanie osi (0 jest na końcu, dlatego dodajemy długość?)
+        axle.distance =
+            clamp_circular<double>(
+                ( Reversed ?
+                    -axle.offset :
+                     axle.offset )
+                    - 0.5 * physics->Dim.L
+                    + Dist,
+                Track.fSoundDistance );
+    }
+}
+
+// the axles on the track, with the middle of the vehicle at Dist from its start
+void
+TDynamicObject::placeAxles( TTrack *Track, double const Dist ) {
+
+    double const fAxleDistHalf = fAxleDist * 0.5;
+    auto const along { iDirection ? Dist : -Dist };
+    auto const direction { iDirection ? 1 : -1 };
+    switch (iNumAxles) {
+        // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
+    case 2: // ustawianie osi na torze
+        Axle0.Init(Track, this, direction);
+        Axle0.Move(along + fAxleDistHalf, false);
+        Axle1.Init(Track, this, direction);
+        Axle1.Move(along - fAxleDistHalf, false); // false, żeby nie generować eventów
+        break;
+    case 4:
+        Axle0.Init(Track, this, direction);
+        Axle0.Move(along + (fAxleDistHalf + physics->ADist() * 0.5), false);
+        Axle1.Init(Track, this, direction);
+        Axle1.Move(along - (fAxleDistHalf + physics->ADist() * 0.5), false);
+        break;
+    default:
+        break;
+    }
+}
+
 double
 TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      std::string const &BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
@@ -649,13 +735,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     // the vehicle carries on with the odometer state of its earlier sessions (eu07/maszyna#72)
     physics->SetOdometer( odometer::starting_state( odometer::states(), asName, asBaseDir ) );
     // McZapkie: TypeName musi byc nazwą CHK/MMD pojazdu
-    if (!physics->LoadFIZ(asBaseDir))
-    { // jak wczytanie CHK się nie uda, to błąd
-        if (ConversionError == 666)
-            ErrorLog( "Bad vehicle: failed to locate definition file \"" + BaseDir + "/" + Type_Name + ".fiz" + "\"" );
-        else {
-            ErrorLog(std::format("Bad vehicle: failed to load definition from file \"{}/{}.fiz\" (error {})", BaseDir, Type_Name, ConversionError));
-        }
+    if( false == loadDefinition( BaseDir, Type_Name ) ) {
         return 0.0; // zerowa długość to brak pojazdu
     }
     // load the cargo now that we know whether the vehicle will allow it
@@ -700,44 +780,8 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
     LoadMMediaFile(Type_Name, asReplacableSkin);
     findCouplingsAndLights();
 
-    if( physics->diesel.heat.water.config.shutters ) {
-        btShutters1.Init( "shutters1", mdModel, false );
-    }
-    if( physics->diesel.heat.water_aux.config.shutters ) {
-        btShutters2.Init( "shutters2", mdModel, false );
-    }
-    TurnOff(); // resetowanie zmiennych submodeli
-
-    if( mdLowPolyInt != nullptr ) {
-        findInteriorSections();
-    }
-    // destination sign
-    if( mdModel ) {
-        init_destination( mdModel );
-    }
-    // 'external_load' is an optional special section in the main model, pointing to submodel of external load
-    if( mdModel ) {
-        init_sections( mdModel, "external_load", false );
-    }
-    update_load_sections();
-    update_load_visibility();
-    // wyszukiwanie zderzakow
-    if( mdModel ) {
-        findBuffers();
-    }
-    if( Track->fSoundDistance > 0.f ) {
-        for( auto &axle : m_axlesounds ) {
-            // wyszukiwanie osi (0 jest na końcu, dlatego dodajemy długość?)
-            axle.distance =
-                clamp_circular<double>(
-                    ( Reversed ?
-                        -axle.offset :
-                         axle.offset )
-                        - 0.5 * physics->Dim.L
-                        + fDist,
-                    Track->fSoundDistance );
-        }
-    }
+    findSections();
+    placeAxleSounds( *Track, Reversed, fDist );
     // McZapkie-250202 end.
     Track->AddDynamicObject(this); // wstawiamy do toru na pozycję 0, a potem przesuniemy
     // McZapkie: zmieniono na ilosc osi brane z chk
@@ -750,26 +794,7 @@ TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
             std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
             physics->Dim.L - 0.2 ) ); // nie mogą być za daleko bo będzie "walenie w mur"
-    double fAxleDistHalf = fAxleDist * 0.5;
-    // przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
-    fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
-    switch (iNumAxles) {
-        // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
-    case 2: // ustawianie osi na torze
-        Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + fAxleDistHalf, false);
-        Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
-        break;
-    case 4:
-        Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
-        Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
-        break;
-    default:
-        break;
-    }
+    placeAxles( Track, fDist - 0.5 * physics->Dim.L ); // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
     // the axles ran over the switches on the way to their places, not the train
     Axle0.TakeFacingEntry();
     Axle1.TakeFacingEntry();
