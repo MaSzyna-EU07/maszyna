@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/continuousload.h"
+#include "vehicle/loadoffset.h"
 #include <memory>
 #include <mutex>
 
@@ -511,14 +512,7 @@ TDynamicObject::update_load_visibility() {
 void
 TDynamicObject::update_load_offset() {
 
-    if( physics->LoadType.offset_min == 0.f ) { return; }
-
-    auto const loadpercentage { (
-        physics->MaxLoad() == 0.f ?
-            0.0 :
-            100.0 * physics->LoadAmount() / physics->MaxLoad() ) };
-
-    LoadOffset = static_cast<float>( std::lerp( physics->LoadType.offset_min, 0.f, safe_clamp( 0.0, 1.0, loadpercentage * 0.01 ) ) );
+    LoadOffset = load_offset( *physics );
 }
 
 void
