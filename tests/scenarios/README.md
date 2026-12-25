@@ -118,6 +118,10 @@ with it already (it's kept as the settings files say, and the log says so). With
   files (`.txtf`, `.btf`, `.sbt`), the 3D terrain models, the `triangles` and `lines` of the scenery
   and the `heightmap_terrain` are left out, and the geometry cache of the scenery (`<scenery>.sbt`)
   is neither read nor written,
+- **the road vehicles are left out**, those of the scenery and those of its spawn points: their roads don't join
+  the rails, and they only take time. The log says how many (`test: 32 road vehicles left out (test.roadtraffic)`).
+  `test.roadtraffic yes` in `eu07.ini` or a `-ini` file, or in the `ini` of a case, keeps them. The vehicle under
+  test (`test.vehicle`) is always kept,
 - the script screens of the vehicles (`luascreens`, `wasm`) are off, and the interface has the font
   of imgui instead of those of the game (rasterizing their chinese glyphs took a second).
 
@@ -126,7 +130,15 @@ the physicslogs of the cases on td.scn come out byte for byte the same with `--t
 without it, but for the ones a derailed train leaves the track in. What is lost: a vehicle derailed
 with `physics.derailment new` that leaves the track has no ground but the level of the top of the
 ballast (it moves over the terrain the scenery's triangles make otherwise). The cases which need the
-terrain are marked `needs_models`. The terrain includes are left out unread, so their nodes take no
+terrain, the models of the scenery or the sounds are marked `needs_models`.
+
+**A comparison without the assets says nothing of the cars.** Two builds that give the same missions with
+`--no-assets` were compared on the rail vehicles only, so a change in code that runs for road vehicles too (the
+speed, the brakes, the scan of the route, the collisions) needs `test.roadtraffic yes` in the `ini` of the cases,
+or a run with the assets. A case that puts a car of its own on a road needs the key as well: without it a check of
+what must not happen passes with nothing on the road.
+
+The terrain includes are left out unread, so their nodes take no
 random numbers: on a scenery with them a run with `--test-no-assets` draws other random numbers than
 one without (as a run with the `.sbt` of the scenery does), and the instances with names in them
 (the game's have names the editor gave them, `editor_...`) are gone for the events.
@@ -442,8 +454,9 @@ Python 3.10+, no extra packages. Options:
   (`vehicle` given) removes every physicslog written in the game dir meanwhile, so with `-j N`
   it runs alone, after the others.
 - `--no-assets` runs the simulator with `--test-no-assets` (see
-  [Without the assets](#without-the-assets)). With no cases named, the cases marked
-  `needs_models` are skipped (and listed); a case named on the command line always runs.
+  [Without the assets](#without-the-assets)), so with no road vehicles unless the case asks for them.
+  The cases marked `needs_models` are skipped, named on the command line or not: the summary has them as
+  `SKIP` with the reason, and they don't fail the run.
 - `--seed N` (a number or a word) runs the cases with another seed of the simulator's random
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
@@ -472,7 +485,7 @@ one seed then drift apart, the more so on a busy machine.
   case's `ini` list. In the test mode it takes the place of the 0.03 s step. Whether a watched
   run with it repeats byte for byte hasn't been checked.
 
-Exit code is 0 when every case passed, or failed as its `xfail` mark says it does (`XFAIL` in
+Exit code is 0 when every case passed, was skipped, or failed as its `xfail` mark says it does (`XFAIL` in
 the summary); a case marked `xfail` that passes (`XPASS`) fails the run, so that the mark gets
 removed. Logs of each run (`log.txt`, `errors.txt`,
 `stdout.txt`, the physicslogs of the vehicle and of other trains of the case, the black box as
@@ -528,7 +541,7 @@ to `logs/`.
 | `replace` | literal replacements in the text of the base scenery, a list of `[old, new]`, e.g. to put another locomotive on a mission; an `old` the scenery doesn't have is an error |
 | `physicslog` | `false` turns the physicslogs (and the black box) off for the run: on a scenery with dozens of AI trains each of them would write 3-4 kB per second of simulation into the game dir. Such a case has the result of the test mode and the log checks only (default `true`) |
 | `slow` | `true` marks a case that takes many minutes: skipped unless named or run with `--slow` |
-| `needs_models` | marks a case that can't pass without the models and the terrain, with the reason as its text, e.g. `"the derailed train slides down the embankment of the fragment's triangles"`: skipped with `--no-assets` unless named |
+| `needs_models` | marks a case that can't pass without the models, the terrain or the sounds, with the reason as its text, e.g. `"the derailed train slides down the embankment of the fragment's triangles"`: skipped with `--no-assets`, with the reason in the summary |
 | `xfail` | marks a case that fails because of a known, reported bug, with the reference and the reason as its text, e.g. `"eu07/maszyna#524: the AI never couples"`. Its failure is reported as `XFAIL` and doesn't fail the run; when it passes (`XPASS`) the run fails until the mark is removed |
 | `time` | replace the scenery start time, `HH:MM` |
 | `track_friction` | set the friction of every track of the base scenery (default in the sceneries is 0.15), e.g. for slippery rail |
