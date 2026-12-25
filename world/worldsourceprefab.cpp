@@ -207,6 +207,23 @@ bool read_transformation(Tokens &tokens, std::string_view const keyword, scan_st
 	return read;
 }
 
+// a node statement read up to its end, as skip_statement()
+bool skip_node(Tokens &tokens, std::vector<Statement> *statements) {
+	std::array<std::string, 4> header;
+	for (auto &word : header) {
+		if (false == tokens.Next())
+			return false;
+		word = tokens.Token();
+	}
+	auto const type{lower(header[3])};
+	auto const end{node_end(type)};
+	if (end.empty())
+		return false;
+	if (statements != nullptr)
+		statements->push_back({geometry_type(type) ? StatementKind::geometry : StatementKind::logic, type, header[2]});
+	return tokens.SkipUntil(end);
+}
+
 // the statement of the keyword read, up to its end; false where the text holds something the scan doesn't know, the rest of it then text
 bool skip_statement(Tokens &tokens, std::string const &keyword, scan_state &state, std::vector<Statement> *statements) {
 	if (keyword == "origin" || keyword == "rotate" || keyword == "scale") {
@@ -222,19 +239,7 @@ bool skip_statement(Tokens &tokens, std::string const &keyword, scan_state &stat
 	if (keyword == "lua")
 		return tokens.Next();
 	if (keyword == "node") {
-		std::array<std::string, 4> header;
-		for (auto &word : header) {
-			if (false == tokens.Next())
-				return false;
-			word = tokens.Token();
-		}
-		auto const type{lower(header[3])};
-		auto const end{node_end(type)};
-		if (end.empty())
-			return false;
-		if (statements != nullptr)
-			statements->push_back({geometry_type(type) ? StatementKind::geometry : StatementKind::logic, type, header[2]});
-		return tokens.SkipUntil(end);
+		return skip_node(tokens, statements);
 	}
 	auto const end{statement_end(keyword)};
 	if (end.empty())

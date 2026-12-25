@@ -57,6 +57,23 @@ float overcast_sky_share( float const Overcast ) {
     return 1.f - 0.35f * std::clamp( Overcast - 1.f, 0.f, 1.f );
 }
 
+// Global.FrictionWeatherFactor for the weather as it is
+void update_friction_factor( world_weather const &weather ) {
+
+    if( Global.physics_weather.enabled && Global.physics_weather.adhesion ) {
+        // the rails in the open as the weather left them, before any wheels go over them (physics/weatherphysics.h): what the
+        // ai drivers expect, and the roads get
+        auto const factor { weather_physics::adhesion_factor( Global.physics_weather, weather.rails().state(), 0.0, -1.0 ) };
+        Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
+    }
+    else if( Global.Weather == "rain:" ) {
+        Global.FrictionWeatherFactor = 0.85f;
+    }
+    else {
+        Global.FrictionWeatherFactor = Global.Weather == "snow:" ? 0.75f : 1.0f;
+    }
+}
+
 } // namespace
 
 void
@@ -279,18 +296,7 @@ world_environment::update() {
 	
 
     // weather-related simulation factors
-    if( Global.physics_weather.enabled && Global.physics_weather.adhesion ) {
-        // the rails in the open as the weather left them, before any wheels go over them (physics/weatherphysics.h): what the
-        // ai drivers expect, and the roads get
-        auto const factor { weather_physics::adhesion_factor( Global.physics_weather, m_weather.rails().state(), 0.0, -1.0 ) };
-        Global.FrictionWeatherFactor = ( factor > 0.98 ? 1.f : std::clamp( static_cast<float>( factor ), 0.5f, 1.f ) );
-    }
-    else if( Global.Weather == "rain:" ) {
-        Global.FrictionWeatherFactor = 0.85f;
-    }
-    else {
-        Global.FrictionWeatherFactor = Global.Weather == "snow:" ? 0.75f : 1.0f;
-    }
+    update_friction_factor( m_weather );
 
     Global.Period = m_sun.getAngle() > -12.0f ? "day:" : "night:";
 
