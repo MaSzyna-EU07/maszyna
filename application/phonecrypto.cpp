@@ -11,12 +11,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <random>
 #include <vector>
 
 extern "C"
 {
-#include "third_party/tweetnacl/tweetnacl.h"
+#include "ref/tweetnacl/tweetnacl.h"
 
 // TweetNaCl asks the program for its randomness. std::random_device reads the generator of the system
 void randombytes(unsigned char *out, unsigned long long count)
@@ -62,6 +63,22 @@ std::string Hex(std::string_view const bytes)
 		auto const byte{static_cast<unsigned char>(c)};
 		result += digits[byte >> 4];
 		result += digits[byte & 15];
+	}
+	return result;
+}
+
+std::string FromHex(std::string_view const text)
+{
+	if (text.size() % 2 != 0)
+		return {};
+	std::string result;
+	for (std::size_t i = 0; i < text.size(); i += 2)
+	{
+		unsigned char byte{0};
+		auto const *const end{text.data() + i + 2};
+		if (std::from_chars(text.data() + i, end, byte, 16).ptr != end)
+			return {};
+		result += static_cast<char>(byte);
 	}
 	return result;
 }

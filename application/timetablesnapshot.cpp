@@ -96,15 +96,15 @@ json cardOf(timetable::Card const &card)
 	return {{"pages", std::move(pages)}, {"rows", std::move(rows)}};
 }
 
-// the drawing of the card as json, made again only for another card: it has thousands of elements
-json const &cachedCard(std::shared_ptr<timetable::Card const> const &card)
+// the drawing of the card as the text of json, made again only for another card: it has thousands of elements. empty without one
+std::string const &cachedCard(std::shared_ptr<timetable::Card const> const &card)
 {
 	static std::shared_ptr<timetable::Card const> drawn;
-	static json result; // NOSONAR: kept with the card it was made of, main thread only
+	static std::string result; // NOSONAR: kept with the card it was made of, main thread only
 	if (card != drawn)
 	{
 		drawn = card;
-		result = card != nullptr && false == card->pages.empty() ? cardOf(*card) : json{};
+		result = card != nullptr && false == card->pages.empty() ? oneLine(cardOf(*card)) : std::string{};
 	}
 	return result;
 }
@@ -133,7 +133,8 @@ json labels()
 	        {"late", STR("late by")},
 	        {"minutes", STR("min")},
 	        {"none", STR("(no timetable)")},
-	        {"offline", STR("Connection lost")}};
+	        {"offline", STR("Connection lost")},
+	        {"outside", STR("The camera is outside the cab: its screens stand still.")}};
 }
 
 // the time of the ride to the stop in the given row, as the table of the simulator has it; blank for the first one
@@ -184,15 +185,20 @@ std::string Timetable()
 		                              {"ride", rideOf(table, index)},
 		                              {"tracks", station.TrackNo}});
 	}
-	if (auto const &card{cachedCard(table.card)}; false == card.is_null())
-		result["card"] = card;
-	return oneLine(result);
+	auto text{oneLine(result)};
+	if (auto const &card{cachedCard(table.card)}; false == card.empty())
+	{
+		// put in before the closing brace as it is, not written out again each time
+		text.pop_back();
+		text += std::format(R"(,"card":{}}})", card);
+	}
+	return text;
 }
 
 std::string State()
 {
 	auto const &time{simulation::Time.data()};
-	json result{{"time", std::format("{}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond)}, {"station", 0}, {"mark", ""}};
+	json result{{"time", std::format("{}:{:02}:{:02}", time.wHour, time.wMinute, time.wSecond)}, {"station", 0}, {"mark", ""}, {"outside", FreeFlyModeFlag}};
 	auto const *driver{playerDriver()};
 	if (driver == nullptr)
 		return oneLine(result);

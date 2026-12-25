@@ -154,10 +154,12 @@ class TTrain {
 	using screenentry_sequence = std::vector<screen_entry>;
 
 	// a screen of the cab with an image of its own, python or drawn by a script, for showing it elsewhere
-	struct shared_screen {
+	struct SharedScreen {
 		std::string name;
 		std::shared_ptr<python_rt> python;
 		std::shared_ptr<script_screen> script;
+		// where the points touched go, as those of a click in the cab; made anew with every load of a cab
+		std::shared_ptr<std::vector<glm::vec2>> touches;
 		// the model of the cab and the material on it which shows the image
 		TModel3d const *model{nullptr};
 		int material{0};
@@ -1171,7 +1173,7 @@ private:
 	glm::dvec3 clamp_inside(glm::dvec3 const &Point) const;
     const screenentry_sequence & get_screens();
 	// the screens of the occupied cab which draw something, in the order of the .mmd: the python ones first
-	std::vector<shared_screen> shared_screens() const;
+	std::vector<SharedScreen> SharedScreens() const;
 
 	uint16_t id();
 	bool pending_delete = false;

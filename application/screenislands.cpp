@@ -73,12 +73,12 @@ std::vector<Part> Find(std::vector<Triangle> const &triangles)
 	return parts;
 }
 
-ScreenImage Crop(ScreenImage const &image, Part const &part)
+Image Crop(Image const &image, Part const &part)
 {
 	auto const edge = [](float const at, int const size) { return std::clamp(static_cast<int>(std::lround(at * static_cast<float>(size))), 0, size); };
 	auto const left{edge(part.left, image.width)};
 	auto const top{edge(part.top, image.height)};
-	ScreenImage result;
+	Image result;
 	result.width = edge(part.right, image.width) - left;
 	result.height = edge(part.bottom, image.height) - top;
 	if (result.width <= 0 || result.height <= 0)
@@ -88,6 +88,11 @@ ScreenImage Crop(ScreenImage const &image, Part const &part)
 	for (auto y{0}; y < result.height; ++y)
 		std::memcpy(result.pixels.data() + y * row, image.pixels.data() + (static_cast<std::size_t>(top + y) * image.width + left) * 4, row);
 	return result;
+}
+
+glm::vec2 Place(Part const &part, float const x, float const y)
+{
+	return {std::lerp(part.left, part.right, x), 1.f - std::lerp(part.top, part.bottom, y)};
 }
 
 } // namespace screen_islands

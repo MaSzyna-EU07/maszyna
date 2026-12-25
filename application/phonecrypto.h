@@ -15,13 +15,15 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 // what keeps the phone view private on the network: the key is shown with the QR code, after the '#' of the address, which
-// a browser never sends. TweetNaCl does the work (third_party/tweetnacl)
+// a browser never sends. TweetNaCl does the work (ref/tweetnacl)
 namespace phone_crypto
 {
 
 // that many bytes from the system
 std::string Random(std::size_t bytes);
 std::string Hex(std::string_view bytes);
+// nothing for what isn't pairs of the digits 0-9 a-f
+std::string FromHex(std::string_view text);
 std::string Base64(std::string_view bytes);
 
 // 32 bytes

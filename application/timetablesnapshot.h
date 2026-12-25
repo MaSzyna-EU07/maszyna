@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 
 // what the phones and tablets are told about the train of the player, as json. read from the game on the main thread;
-// TimetableServer gets the finished texts
+// PhoneServer gets the finished texts
 namespace timetable_snapshot
 {
 

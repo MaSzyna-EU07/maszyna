@@ -9,17 +9,24 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include "application/phoneserver.h"
-
 #include <glm/glm.hpp>
 
 #include <array>
+#include <cstdint>
 #include <vector>
 
 // the displays on the texture of a screen: one script may draw several monitors of a cab side by side, and the meshes
 // which show the texture say where each of them is
 namespace screen_islands
 {
+
+// an image of a screen, RGBA, 4 bytes a pixel, from the top row down
+struct Image
+{
+	int width{0};
+	int height{0};
+	std::vector<std::uint8_t> pixels;
+};
 
 // a part of a texture, 0 to 1 from its top left corner
 struct Part
@@ -38,6 +45,9 @@ using Triangle = std::array<glm::vec2, 3>;
 std::vector<Part> Find(std::vector<Triangle> const &triangles);
 
 // the image cut to the part
-ScreenImage Crop(ScreenImage const &image, Part const &part);
+Image Crop(Image const &image, Part const &part);
+
+// the texture coordinates (v from the bottom up) of a place on the part, 0 to 1 from its top left corner
+glm::vec2 Place(Part const &part, float x, float y);
 
 } // namespace screen_islands

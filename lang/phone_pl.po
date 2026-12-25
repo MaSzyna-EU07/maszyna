@@ -98,3 +98,6 @@ msgstr "Trzy urządzenia już to oglądają. Wybierz inny ekran albo poczekaj."
 
 msgid "Scan the code: the address alone lets no device in."
 msgstr "Zeskanuj kod: sam adres nie wpuści urządzenia."
+
+msgid "The camera is outside the cab: its screens stand still."
+msgstr "Kamera jest poza kabiną: ekrany stoją."

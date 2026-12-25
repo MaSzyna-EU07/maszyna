@@ -2,26 +2,29 @@
 
 In the driver mode: menu at the top, "Mode windows" > "Phone / tablet". Opening the window starts a small http server; the
 phone, in the same local network, scans the QR code and gets the timetable of the train the player sits in. No application, no
-internet. The server only shows: nothing sent to it changes anything in the game.
+internet. The one thing a phone sends to the game is a touch of a screen of the cab.
 
 - Port 7424, or the next free one up to 7433. `remotetimetable.port <number>` in `eu07.ini` asks for another. The window shows
   the port in use.
-- The server goes on until the simulator leaves the driver ui or closes, the window closed or not.
+- The server goes on until the simulator closes, the window closed or not. In the editor it still answers, with the last data.
 - Only peers with private, link-local or loopback IPv4 addresses are answered. Plain http: for a home network.
-- Addresses answered: `/` and `/rozklad` (the page), `/api/timetable.json`, `/events`. Everything else is 404.
+- Addresses answered: `/`, `/rozklad` and `/ekran` (the page), `/events` (the stream of changes), `/screen/<number>.jpg`,
+  `/api/timetable.json` (for other programs, encrypted as the rest) and `POST /touch`. Everything else is 404, without the
+  token 403, with another method 405.
 - "Keep screen on" (on by default, from the first touch) plays a second of silent black video in a loop: an http page has
   no other way. On an iPhone it may pause music playing on the phone.
 - "Full screen": an iPhone gives the whole screen to a video only, so a monitor opens as a live video in the player
   of the phone. For the timetable, add the page to the home screen there.
 
 The code: `application/phoneserver.*` (server), `lanaddresses.*` (addresses), `timetablesnapshot.*` (data),
-`phonepage.*` (page), `phonepanel.*` (window), `third_party/qrcodegen` (QR code).
+`screensnapshot.*` and `screenislands.*` (screens), `phonecrypto.*` (encryption), `phonepage.*` (page), `phoneawake.h` (the
+video which keeps a phone on), `phonepanel.*` (window), `ref/qrcodegen` (QR code), `ref/tweetnacl` (encryption).
 
 ## To check by hand
 
 1. Opening the window gives port 7424; with 7424 taken by another program, 7425, and a line in the log.
 2. Android and iPhone (Safari, also "Add to Home Screen"): the page loads, the clock runs, the station moves with the train.
-3. `http://<address>:<port>/eu07.ini` answers 404.
+3. `http://<address>:<port>/eu07.ini` answers 403, and 404 with the token added.
 4. After quitting the simulator the port is free at once.
 5. Linux: the same, with the firewall command the window shows.
 
@@ -31,8 +34,14 @@ The page has two tabs: the timetable and the screens. Each device picks its own 
 (python and script screens with a target), and several devices can watch different ones at once. The QR code of the window
 points at the tab, and the screen, chosen in the window. At most 5 images a second, only of the screens somebody watches,
 as JPEG. A script may draw several monitors on one texture: the meshes of the cab say which part each shows, and the
-phone gets each monitor as a choice of its own. A tap on the picture shows it alone, a swipe goes to the next one.
-View only.
+phone gets each monitor as a choice of its own. A swipe goes to the next one; a tap beside the picture, or "Full screen", shows
+it alone.
+
+A tap on the picture is a click on that place of the screen in the cab: the script gets it in `touches`, as from the mouse. It
+does something only where the script of the screen reads them. Controls of the cab next to a screen, or behind it, aren't
+pressed. In the player of an iPhone ("Full screen" there) the picture is for viewing only.
+
+The screens of a cab are drawn only while the camera is in it. With the camera outside, the page says so and takes no touches.
 
 ## Who gets in
 
@@ -40,9 +49,11 @@ View only.
   bookmark or home screen icon stops working after a restart: scan the code again.
 - At most 3 devices watch one screen, or the timetable, at once. The next one is told so and gets in when one leaves.
 - At most 48 streams and 12 connections of one address, so that pages and images can always be fetched.
-- The data and the images are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
+- The data, the images and the touches are encrypted (TweetNaCl, XSalsa20-Poly1305) with a key of 32 bytes, new at every start. It
   stands after the `#` of the address of the QR code, which a browser never sends. Who listens to the network sees the
   token and the page, not the timetable or the screens.
+- A touch carries a secret of the stream of the device and a growing number, both encrypted: one heard on the network can't be
+  sent again, and only a device which watches the screen can touch it.
 - It does not protect against someone who can change the traffic: the page comes over http and could be swapped for one
   which hands the key over.
 

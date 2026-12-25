@@ -16,13 +16,17 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/scriptscreens.h"
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
+#include "vehicle/Train.h"
 #include "stb/stb_image_write.h"
 
 #include <nlohmann/json.hpp>
 
 #include <cstring>
+#include <algorithm>
 #include <format>
 #include <mutex>
+#include <stdexcept>
+#include <utility>
 
 namespace
 {
@@ -31,7 +35,7 @@ namespace
 int constexpr quality{85};
 
 // the python screens come bottom row first, 4 bytes a pixel
-bool copyPython(python_rt &target, std::uint64_t &serial, ScreenImage &image)
+bool copyPython(python_rt &target, std::uint64_t &serial, screen_islands::Image &image)
 {
 	std::scoped_lock lock{target.mutex};
 	auto const drawn{static_cast<std::uint64_t>(target.timestamp.time_since_epoch().count())};
@@ -78,13 +82,22 @@ std::vector<screen_islands::Triangle> trianglesOf(TModel3d const &model, materia
 }
 
 // the monitors of one screen; the whole image when its meshes don't tell them apart
-void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::shared_screen const &screen)
+void addMonitors(std::vector<screen_snapshot::Monitor> &monitors, TTrain::SharedScreen const &screen)
 {
 	auto parts{screen.material > 0 ? screen_islands::Find(trianglesOf(*screen.model, screen.material)) : std::vector<screen_islands::Part>{}};
 	if (parts.empty())
 		parts.emplace_back();
 	for (std::size_t i = 0; i < parts.size(); ++i)
-		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen, parts[i]);
+		monitors.emplace_back(parts.size() > 1 ? std::format("{} {}", screen.name, i + 1) : screen.name, screen.python, screen.script, screen.touches, parts[i]);
+}
+
+std::string jpegOf(screen_islands::Image const &image)
+{
+	std::string result;
+	auto const append = [](void *context, void *data, int size) { static_cast<std::string *>(context)->append(static_cast<char const *>(data), static_cast<std::size_t>(size)); };
+	// the fourth byte of a pixel is left out by the format, whatever the script put there
+	stbi_write_jpg_to_func(append, &result, image.width, image.height, 4, image.pixels.data(), quality);
+	return result;
 }
 
 } // namespace
@@ -95,13 +108,15 @@ namespace screen_snapshot
 std::vector<Monitor> const &Monitors::Current()
 {
 	auto const *train{simulation::Train};
-	auto const screens{train != nullptr ? train->shared_screens() : std::vector<TTrain::shared_screen>{}};
-	std::vector<std::pair<void const *, void const *>> now;
-	for (auto const &screen : screens)
-		now.emplace_back(screen.python ? static_cast<void const *>(screen.python.get()) : screen.script.get(), screen.model);
-	if (now != seen)
+	auto const screens{train != nullptr ? train->SharedScreens() : std::vector<TTrain::SharedScreen>{}};
+	// compared by what they own, not by address: a new list may get the place of one gone
+	auto const same = [](std::weak_ptr<std::vector<glm::vec2>> const &one, TTrain::SharedScreen const &other) { return false == one.owner_before(other.touches) && false == other.touches.owner_before(one); };
+	if (false == std::ranges::equal(seen, screens, same))
 	{
-		seen = std::move(now);
+		++generation;
+		seen.clear();
+		for (auto const &screen : screens)
+			seen.emplace_back(screen.touches);
 		monitors.clear();
 		for (auto const &screen : screens)
 			addMonitors(monitors, screen);
@@ -119,24 +134,31 @@ std::string List(std::vector<Monitor> const &monitors)
 	return names.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-bool Copy(Monitor const &monitor, std::uint64_t &serial, ScreenImage &image)
+std::function<std::string()> Take(Monitor const &monitor, std::uint64_t &serial)
 {
-	auto const &screen{monitor.source};
-	ScreenImage whole;
-	auto const copied{screen.python != nullptr ? copyPython(*screen.python, serial, whole)
-	                                           : screen.script != nullptr && script_screens::copy_image(*screen.script, serial, whole.pixels, whole.width, whole.height)};
-	if (copied)
-		image = screen_islands::Crop(whole, monitor.part);
-	return copied;
+	if (auto const python{monitor.python.lock()})
+	{
+		screen_islands::Image image;
+		if (false == copyPython(*python, serial, image))
+			return {};
+		return [whole = std::move(image), part = monitor.part] { return jpegOf(screen_islands::Crop(whole, part)); };
+	}
+	script_screens::post_image image;
+	std::vector<script_screens::post_step> steps;
+	if (auto const script{monitor.script.lock()}; script == nullptr || false == script_screens::CopyImage(*script, serial, image, steps))
+		return {};
+	return [drawn = std::move(image), post = std::move(steps), part = monitor.part] {
+		auto done{drawn};
+		if (false == script_screens::apply_post(done, post))
+			throw std::runtime_error{"the post-processing of the image of a screen failed"};
+		return jpegOf(screen_islands::Crop({done.width, done.height, std::move(done.pixels)}, part));
+	};
 }
 
-std::string Jpeg(ScreenImage const &image)
+void Touch(Monitor const &monitor, float const x, float const y)
 {
-	std::string result;
-	auto const append = [](void *context, void *data, int size) { static_cast<std::string *>(context)->append(static_cast<char const *>(data), static_cast<std::size_t>(size)); };
-	// the fourth byte of a pixel is left out by the format, whatever the script put there
-	stbi_write_jpg_to_func(append, &result, image.width, image.height, 4, image.pixels.data(), quality);
-	return result;
+	if (auto const touches{monitor.touches.lock()})
+		touches->push_back(screen_islands::Place(monitor.part, x, y));
 }
 
 } // namespace screen_snapshot

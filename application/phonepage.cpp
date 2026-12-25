@@ -27,8 +27,6 @@ constexpr char const *pageHead{R"page(<!DOCTYPE html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MaSzyna">
 <title>MaSzyna</title>
 <link rel="icon" href="data:,">
@@ -87,8 +85,14 @@ body.screen #screens { order:3; flex-basis:100%; }
 #screens button { flex:none; }
 #screens button::first-letter { text-transform:uppercase; }
 #picture { display:block; width:100%; height:calc(100vh - 92px); height:calc(100dvh - 92px); object-fit:contain; touch-action:pan-y; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
-/* after a tap: the picture alone */
+/* the picture alone, with a button to bring the rest back */
 body.screen.solo header { display:none; }
+#back { display:none; position:fixed; z-index:2; top:max(6px, env(safe-area-inset-top)); right:max(6px, env(safe-area-inset-right)); width:36px; height:36px; padding:0; border-radius:50%; background:#0008; color:#fff; opacity:.6; }
+body.screen.solo #back { display:block; }
+/* where the finger touched: grey on its way, green once the game has it, red when it was refused */
+.touch { position:fixed; z-index:2; width:32px; height:32px; margin:-16px 0 0 -16px; border-radius:50%; border:2px solid #fff; background:#fff4; pointer-events:none; }
+.touch.taken { background:#1f9d2c99; }
+.touch.refused { background:#c0271b99; }
 body.screen.solo #picture { position:fixed; inset:0; width:100%; height:100vh; height:100dvh; }
 @media (orientation:landscape) and (max-height:600px) {
   body.screen #screens { order:1; flex-basis:auto; flex:1; min-width:0; }
@@ -108,6 +112,7 @@ body.screen.solo #picture { position:fixed; inset:0; width:100%; height:100vh; h
 <p id="hint" hidden></p>
 </header>
 <main id="main"></main>
+<button id="back">&#10005;</button>
 )page"};
 
 constexpr char const *pageScript{R"page(<script>
@@ -238,16 +243,17 @@ function renderScreen() {
   picture.alt = screens[screen];
   // without it a mouse or a pen drags the image away instead of swiping
   picture.draggable = false;
-  loading = false;
-  newest = "";
-  // a tap shows the picture alone and brings the rest back, a swipe goes to the next one
+  // the last image stays until the next: a screen where nothing changes sends no other
+  if (shownUrl && shownScreen === screen) picture.src = shownUrl;
+  // a tap is a click on the screen, a swipe goes to the next one
   let from = null;
   picture.onpointerdown = event => { from = [event.clientX, event.clientY]; };
+  picture.onpointercancel = () => { from = null; };
   picture.onpointerup = event => {
     if (!from) return;
     const across = event.clientX - from[0], down = event.clientY - from[1];
     from = null;
-    if (Math.abs(across) < 10 && Math.abs(down) < 10) document.body.classList.toggle("solo");
+    if (Math.abs(across) < 10 && Math.abs(down) < 10) tap(picture, event.clientX, event.clientY);
     else if (Math.abs(across) > 50 && Math.abs(across) > Math.abs(down))
       choosePicture((screen + (across < 0 ? 1 : screens.length - 1)) % screens.length);
   };
@@ -262,18 +268,47 @@ function choosePicture(number) {
   render();
 }
 
-// one image is loaded at a time: over a slow network a newer one would cancel it, and none would ever show
-let loading = false, newest = "";
+// a tap on the image goes to the game; beside it, on the black, it shows the picture alone or brings the rest back
+function tap(picture, left, top) {
+  const box = picture.getBoundingClientRect();
+  const scale = Math.min(box.width / picture.naturalWidth, box.height / picture.naturalHeight);
+  const width = picture.naturalWidth * scale, height = picture.naturalHeight * scale;
+  const x = (left - box.left - (box.width - width) / 2) / width, y = (top - box.top - (box.height - height) / 2) / height;
+  if (x >= 0 && x <= 1 && y >= 0 && y <= 1) touch(x, y, left, top);
+  else document.body.classList.toggle("solo");
+}
 
-let shownUrl = "";
+// the secret of the stream, given by the server, and the number of the touch: one heard on the network can't be sent again
+let seat = "", touched = 0, sending = Promise.resolve();
+
+function touch(x, y, left, top) {
+  const mark = document.body.appendChild(element("div", "", "touch"));
+  mark.style.left = left + "px";
+  mark.style.top = top + "px";
+  const end = taken => {
+    mark.classList.add(taken ? "taken" : "refused");
+    setTimeout(() => mark.remove(), 400);
+  };
+  if (!key || !seat || state.outside) { end(false); return; }
+  const nonce = nacl.randomBytes(24);
+  const box = nacl.secretbox(new TextEncoder().encode(JSON.stringify({ seat, n: ++touched, screen, x, y })), nonce, key);
+  const message = [...nonce, ...box].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  // one after another, in the order of their numbers
+  sending = sending.then(() => fetch("/touch?t=" + token + "&m=" + message, { method: "POST" }))
+    .then(response => end(response.ok), () => end(false));
+}
+
+// one image is loaded at a time: over a slow network a newer one would cancel it, and none would ever show
+let loading = false, newest = null;
+let shownUrl = "", shownScreen = -1;
 
 function loadNewest() {
   const picture = byId("picture");
   if (!picture || loading || !newest) return;
   loading = true;
   const done = () => { loading = false; loadNewest(); };
-  const address = newest;
-  newest = "";
+  const { number, address } = newest;
+  newest = null;
   fetch(address).then(response => response.ok ? response.arrayBuffer() : null).then(received => {
     const bytes = received && unseal(new Uint8Array(received));
     if (!bytes) { done(); return; }
@@ -281,6 +316,7 @@ function loadNewest() {
     picture.onload = () => {
       if (shownUrl) URL.revokeObjectURL(shownUrl);
       shownUrl = made;
+      shownScreen = number;
       drawMirror();
       done();
     };
@@ -291,7 +327,7 @@ function loadNewest() {
 
 function showFrame(frame) {
   if (frame.id !== screen) return;
-  newest = "/screen/" + frame.id + ".jpg?v=" + frame.v + "&t=" + token;
+  newest = { number: frame.id, address: "/screen/" + frame.id + ".jpg?v=" + frame.v + "&t=" + token };
   loadNewest();
 }
 
@@ -313,7 +349,7 @@ function render() {
   byId("screens").hidden = !screenPage;
   byId("full").textContent = labels.fullscreen;
   byId("awake").textContent = labels.awake;
-  byId("offline").textContent = full || labels.offline;
+  showNote();
   byId("live").hidden = byId("paper").hidden = screenPage;
   byId("train").textContent = [data.category, data.train === "none" ? "" : data.train].join(" ").trim() || labels.title;
   byId("relation").textContent = data.relation || "";
@@ -360,6 +396,7 @@ function showState(received) {
   if (received.time === undefined) return;
   state = received;
   byId("clock").textContent = state.time;
+  showNote();
   if (!data || page === "screen") return;
   showStatus();
   if (view !== "live") return;
@@ -398,11 +435,8 @@ byId("live").onclick = () => choose("live");
 byId("paper").onclick = () => choose("paper");
 byId("night").onclick = event => { night = !night; event.target.classList.toggle("on", night); render(); };
 byId("follow").onclick = event => { follow = event.target.classList.toggle("on"); shown = 0; showState(state); };
-// an iPhone gives the whole screen to a video alone, as for any film. there the monitor looked at is drawn on a canvas
-// and played as a live video, kept ready so that the touch of the button can open it at once
 // the secret of this run, from the address of the QR code; every request carries it
 const token = new URLSearchParams(location.search).get("t") || "";
-let full = "";
 
 // the key of this run, after the '#' of the address of the QR code; a browser keeps that part to itself
 const keyText = new URLSearchParams(location.hash.slice(1)).get("k") || "";
@@ -416,10 +450,13 @@ function unseal(sealed) {
 // the data of an event of the stream, null when it can't be read
 function read(event) {
   const bytes = unseal(Uint8Array.from(atob(event.data), c => c.charCodeAt(0)));
-  if (!bytes) { byId("offline").textContent = scanAgain; byId("offline").hidden = false; return null; }
+  unread = !bytes;
+  if (unread) { showNote(); return null; }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+// an iPhone gives the whole screen to a video alone, as for any film. there the monitor looked at is drawn on a canvas
+// and played as a live video, kept ready so that the touch of the button can open it at once
 const videoOnly = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen &&
   "webkitEnterFullscreen" in HTMLVideoElement.prototype;
 let mirror = null;
@@ -475,6 +512,12 @@ byId("full").onclick = () => {
   }
 };
 
+byId("back").onclick = () => {
+  document.body.classList.remove("solo");
+  const leave = document.exitFullscreen || document.webkitExitFullscreen;
+  if (document.fullscreenElement || document.webkitFullscreenElement) leave.call(document);
+};
+
 // the screen kept on: the wake lock of the browser where it gives one (https and localhost only), a looping video otherwise.
 // either starts only from a touch
 let awake = true, lock = null, clip = null;
@@ -516,30 +559,47 @@ byId("awake").classList.toggle("on", awake);
 document.addEventListener("click", keepAwake);
 document.addEventListener("pointerup", keepAwake);
 
-// the stream of changes, with the images of the screen being looked at
-function showOffline(lost) {
-  byId("offline").hidden = !lost;
-  byId("offline").textContent = full || (data ? data.labels.offline : "");
+// what stands in the way, the worst first: no key of this run, no room, no connection, screens which stand still
+let unread = false, full = "", lost = false;
+
+function showNote() {
+  const labels = data ? data.labels : {};
+  const note = unread ? scanAgain : full || (lost ? labels.offline : page === "screen" && state.outside ? labels.outside : "") || "";
+  byId("offline").textContent = note;
+  byId("offline").hidden = !note;
 }
+
+// the name of this page, new at every load: coming back it takes the place it had, not another of the three
+const me = Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, "0")).join("");
+
+// the stream of changes, with the images of the screen being looked at
 
 function connect() {
   if (stream) stream.close();
   full = "";
-  stream = new EventSource("/events?t=" + token + (page === "screen" ? "&screen=" + screen : ""));
+  seat = "";
+  stream = new EventSource("/events?t=" + token + "&me=" + me + (page === "screen" ? "&screen=" + screen : ""));
   // three devices already watch this one: said instead of a lost connection, and asked again after a while
-  stream.addEventListener("full", event => { full = read(event) || ""; if (full) showOffline(true); });
-  stream.addEventListener("timetable", event => { const data = read(event); if (data) showTimetable(data); });
-  stream.addEventListener("state", event => { const data = read(event); if (data) showState(data); });
+  stream.addEventListener("full", event => { full = read(event) || ""; showNote(); });
+  stream.addEventListener("seat", event => { seat = read(event) || ""; });
+  stream.addEventListener("timetable", event => { const received = read(event); if (received) showTimetable(received); });
+  stream.addEventListener("state", event => {
+    const received = read(event);
+    if (!received) return;
+    full = "";
+    lost = false;
+    showState(received);
+  });
   stream.addEventListener("screens", event => {
     const received = read(event);
     if (!received) return;
     const changed = JSON.stringify(received) !== JSON.stringify(screens);
     screens = received;
+    if (changed) shownScreen = -1;
     if (changed && page === "screen") render();
   });
-  stream.addEventListener("frame", event => { const data = read(event); if (data) showFrame(data); });
-  stream.addEventListener("state", () => { full = ""; showOffline(false); });
-  stream.onerror = () => showOffline(true);
+  stream.addEventListener("frame", event => { const received = read(event); if (received) showFrame(received); });
+  stream.onerror = () => { lost = true; showNote(); };
 }
 
 function openPage(chosen) {
@@ -560,7 +620,7 @@ connect();
 
 } // namespace
 
-std::string PhonePage(std::string const &scanAgain)
+std::string PhonePage(std::string_view const scanAgain)
 {
 	std::string page{pageHead};
 	page += "<script>const awakeClip = \"";

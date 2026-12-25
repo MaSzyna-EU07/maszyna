@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/phonecrypto.h"
 
 #include <asio.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <exception>
 #include <format>
 #include <map>
+#include <mutex>
 #include <stdexcept>
 #include <string_view>
 #include <thread>
@@ -32,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+// the name a page gives itself is no longer than this
+std::size_t constexpr longestName{32};
 // a request with longer headers is dropped
 std::size_t constexpr longestRequest{8 * 1024};
 // connections held at once; more are refused
@@ -42,7 +46,9 @@ int constexpr mostStreams{48};
 int constexpr mostPerDevice{12};
 // messages waiting for a device which doesn't take them, before it is dropped
 std::size_t constexpr longestQueue{32};
-auto constexpr requestTime{std::chrono::seconds(10)};
+// for the headers: short, as whoever opens a connection holds one before showing the token
+auto constexpr requestTime{std::chrono::seconds(3)};
+auto constexpr replyTime{std::chrono::seconds(10)};
 auto constexpr pingTime{std::chrono::seconds(10)};
 
 class Session;
@@ -63,9 +69,8 @@ struct Hub
 	};
 	std::array<Frame, PhoneServer::mostScreens> frames;
 	std::uint64_t serial{0};
-	PhoneServer::Encoder encoder;
 	std::atomic<std::uint64_t> watched{0};
-	// a bit for each screen whose image waits for the encoder
+	// a bit for each screen whose image waits to be made
 	std::atomic<std::uint64_t> waiting{0};
 	std::vector<std::weak_ptr<Session>> streams;
 	std::atomic<std::size_t> devices{0};
@@ -82,7 +87,37 @@ struct Hub
 	std::string Event(std::string_view name, std::string_view plain);
 	void Count();
 	void Broadcast(std::string const &message);
+	// false for a touch which isn't from a device watching the screen, or was taken before
+	bool Touch(std::string_view message);
+	void Failed(std::string reason);
+
+	// between the thread of the server and the game
+	std::mutex handover;
+	std::vector<PhoneTouch> touches;
+	std::vector<std::string> failures;
+	std::string lastFailure;
 };
+
+// clears the bit of the screen when the work on its image ends, by a throw too
+class Waiting
+{
+  public:
+	Waiting(std::atomic<std::uint64_t> &bits, std::uint64_t const mask) : all{bits}, bit{mask} {}
+	~Waiting() { all &= ~bit; }
+	Waiting(Waiting const &) = delete;
+	Waiting &operator=(Waiting const &) = delete;
+
+  private:
+	std::atomic<std::uint64_t> &all;
+	std::uint64_t bit;
+};
+
+// the number under the key, -1 when there is none
+double numberOf(nlohmann::json const &message, char const *const key)
+{
+	auto const found{message.find(key)};
+	return found != message.end() && found->is_number() ? found->get<double>() : -1.0;
+}
 
 std::string eventOf(std::string_view const name, std::string_view const data)
 {
@@ -144,11 +179,7 @@ class Session : public std::enable_shared_from_this<Session>
 
 	void Start()
 	{
-		deadline.expires_after(requestTime);
-		deadline.async_wait([self = shared_from_this()](asio::error_code const &error) {
-			if (false == static_cast<bool>(error) && false == self->streaming)
-				self->Close();
-		});
+		limit(requestTime);
 		asio::async_read_until(socket, incoming, "\r\n\r\n", [self = shared_from_this()](asio::error_code const &error, std::size_t const length) { self->received(error, length); });
 	}
 
@@ -182,8 +213,29 @@ class Session : public std::enable_shared_from_this<Session>
 	asio::ip::address_v4 Peer() const { return address; }
 	// the screen the device shows, -1 for none
 	int Screen() const { return screen; }
+	// what the page calls itself, to be known when it comes back
+	std::string const &Name() const { return name; }
+	// the secret of this stream, which its touches carry
+	std::string const &Seat() const { return seat; }
+	// false for a number not above the one before: a touch heard on the network and sent again
+	bool Advance(double const number)
+	{
+		if (number <= touched)
+			return false;
+		touched = number;
+		return true;
+	}
 
   private:
+	void limit(std::chrono::seconds const time)
+	{
+		deadline.expires_after(time);
+		deadline.async_wait([self = shared_from_this()](asio::error_code const &error) {
+			if (false == static_cast<bool>(error) && false == self->streaming)
+				self->Close();
+		});
+	}
+
 	void received(asio::error_code const &error, std::size_t const length)
 	{
 		if (error)
@@ -191,6 +243,7 @@ class Session : public std::enable_shared_from_this<Session>
 			Close();
 			return;
 		}
+		limit(replyTime);
 		auto const begin{asio::buffers_begin(incoming.data())};
 		std::string const request(begin, begin + static_cast<std::ptrdiff_t>(length));
 		auto const line{std::string_view{request}.substr(0, request.find("\r\n"))};
@@ -201,14 +254,15 @@ class Session : public std::enable_shared_from_this<Session>
 			Send(responseOf("400 Bad Request", "text/plain", "bad request"));
 			return;
 		}
-		if (line.substr(0, methodEnd) != "GET")
-		{
-			Send(responseOf("405 Method Not Allowed", "text/plain", "only GET"));
-			return;
-		}
 		auto const target{line.substr(methodEnd + 1, targetEnd - methodEnd - 1)};
 		auto const question{target.find('?')};
-		route(target.substr(0, question), question == std::string_view::npos ? std::string_view{} : target.substr(question + 1));
+		auto const path{target.substr(0, question)};
+		auto const query{question == std::string_view::npos ? std::string_view{} : target.substr(question + 1)};
+		// a touch is the one thing sent to the game
+		if (line.substr(0, methodEnd) != (path == "/touch" ? "POST" : "GET"))
+			Send(responseOf("405 Method Not Allowed", "text/plain", "wrong method"));
+		else
+			route(path, query);
 	}
 
 	void route(std::string_view const path, std::string_view const query)
@@ -218,13 +272,21 @@ class Session : public std::enable_shared_from_this<Session>
 		else if (path == "/" || path == "/rozklad" || path == "/ekran")
 			Send(responseOf("200 OK", "text/html; charset=utf-8", hub.page));
 		else if (path == "/api/timetable.json")
-			Send(responseOf("200 OK", "application/json; charset=utf-8", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.timetable, hub.state))));
+			Send(responseOf("200 OK", hub.secrets.key.empty() ? "application/json; charset=utf-8" : "text/plain", hub.Text(std::format(R"({{"timetable":{},"state":{}}})", hub.timetable, hub.state))));
 		else if (path == "/events")
-			stream(screenNumber(valueOf(query, "screen")));
+			stream(screenNumber(valueOf(query, "screen")), valueOf(query, "me").substr(0, longestName));
+		else if (path == "/touch")
+			touch(valueOf(query, "m"));
 		else if (path.starts_with("/screen/") && path.ends_with(".jpg"))
 			image(screenNumber(path.substr(8, path.size() - 12)));
 		else
 			Send(responseOf("404 Not Found", "text/plain", "not found"));
+	}
+
+	void touch(std::string_view const message)
+	{
+		auto const taken{hub.Touch(message)};
+		Send(responseOf(taken ? "200 OK" : "403 Forbidden", "text/plain", taken ? "ok" : "refused"));
 	}
 
 	void image(int const number)
@@ -232,7 +294,7 @@ class Session : public std::enable_shared_from_this<Session>
 		if (number < 0 || hub.frames[number].jpeg.empty())
 			Send(responseOf("404 Not Found", "text/plain", "not found"));
 		else
-			Send(responseOf("200 OK", "image/jpeg", hub.frames[number].jpeg));
+			Send(responseOf("200 OK", hub.secrets.key.empty() ? "image/jpeg" : "application/octet-stream", hub.frames[number].jpeg));
 	}
 
 	// false when the screen, or the timetable (-1), has as many watching as it takes
@@ -249,8 +311,21 @@ class Session : public std::enable_shared_from_this<Session>
 		return same < PhoneServer::mostPerScreen && streams < mostStreams;
 	}
 
-	void stream(int const watchedScreen)
+	// a page which comes back, after a sleep of the phone say, takes over from the stream it left, which may not know yet that
+	// nobody listens
+	void replace(std::string_view const pageName) const
 	{
+		if (pageName.empty())
+			return;
+		auto const watching{hub.streams};
+		for (auto const &stream : watching)
+			if (auto const session{stream.lock()}; session != nullptr && session->Name() == pageName)
+				session->Close();
+	}
+
+	void stream(int const watchedScreen, std::string_view const pageName)
+	{
+		replace(pageName);
 		if (false == roomFor(watchedScreen))
 		{
 			// the page is told, then the connection closes; it asks again after a while
@@ -258,12 +333,15 @@ class Session : public std::enable_shared_from_this<Session>
 			return;
 		}
 		screen = watchedScreen;
+		name = pageName;
+		seat = phone_crypto::Hex(phone_crypto::Random(8));
 		streaming = true;
 		deadline.cancel();
 		hub.streams.push_back(weak_from_this());
 		hub.Count();
 		Send("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\n"
 		     "X-Content-Type-Options: nosniff\r\nConnection: keep-alive\r\n\r\nretry: 2000\n\n");
+		Send(hub.Event("seat", std::format(R"("{}")", seat)));
 		Send(hub.Event("timetable", hub.timetable));
 		Send(hub.Event("state", hub.state));
 		Send(hub.Event("screens", hub.screens));
@@ -309,7 +387,47 @@ class Session : public std::enable_shared_from_this<Session>
 	bool streaming{false};
 	bool closed{false};
 	int screen{-1};
+	std::string name;
+	std::string seat;
+	double touched{0.0};
 };
+
+bool Hub::Touch(std::string_view const message)
+{
+	auto const opened{phone_crypto::Open(phone_crypto::FromHex(message), secrets.key)};
+	if (false == opened.has_value())
+		return false;
+	auto const json{nlohmann::json::parse(*opened, nullptr, false)};
+	if (false == json.is_object() || false == json.contains("seat") || false == json["seat"].is_string())
+		return false;
+	auto const x{numberOf(json, "x")};
+	auto const y{numberOf(json, "y")};
+	if (x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0)
+		return false;
+	auto const seat{json["seat"].get<std::string>()};
+	auto const sender{std::ranges::find_if(streams, [&seat](std::weak_ptr<Session> const &stream) {
+		auto const session{stream.lock()};
+		return session != nullptr && session->Watching() && session->Seat() == seat;
+	})};
+	auto const session{sender != streams.end() ? sender->lock() : nullptr};
+	// without an image of it there is nothing the finger could have aimed at
+	if (session == nullptr || session->Screen() < 0 || numberOf(json, "screen") != session->Screen() || frames[session->Screen()].jpeg.empty() || false == session->Advance(numberOf(json, "n")))
+		return false;
+	std::scoped_lock lock{handover};
+	if (touches.size() >= PhoneServer::mostTouches)
+		return false;
+	touches.emplace_back(session->Screen(), static_cast<float>(x), static_cast<float>(y));
+	return true;
+}
+
+void Hub::Failed(std::string reason)
+{
+	std::scoped_lock lock{handover};
+	if (reason == lastFailure || failures.size() >= longestQueue)
+		return;
+	lastFailure = reason;
+	failures.push_back(std::move(reason));
+}
 
 std::string Hub::Event(std::string_view const name, std::string_view const plain)
 {
@@ -403,8 +521,9 @@ struct PhoneServer::State
 				});
 				return;
 			}
-			admit(std::move(accepted));
+			// first: whatever comes of this connection, the next one is waited for
 			Accept();
+			admit(std::move(accepted));
 		});
 	}
 
@@ -426,16 +545,15 @@ struct PhoneServer::State
 		ping.async_wait([this](asio::error_code const &error) {
 			if (error)
 				return;
-			hub.Broadcast(": ping\n\n");
 			Ping();
+			hub.Broadcast(": ping\n\n");
 		});
 	}
 };
 
-PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::string page, bool const localOnly, Encoder encoder, PhoneSecrets secrets) : impl{std::make_unique<State>()}
+PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::string page, bool const localOnly, PhoneSecrets secrets) : impl{std::make_unique<State>()}
 {
 	impl->hub.secrets = std::move(secrets);
-	impl->hub.encoder = std::move(encoder);
 	auto const address{localOnly ? asio::ip::address_v4::loopback() : asio::ip::address_v4::any()};
 	impl->hub.page = std::move(page);
 	auto listening{false};
@@ -464,9 +582,10 @@ PhoneServer::PhoneServer(std::uint16_t const port, int const attempts, std::stri
 			{
 				state->context.run();
 			}
-			catch (std::exception const &)
+			catch (std::exception const &error)
 			{
 				// the handler which threw is gone; the rest goes on
+				state->hub.Failed(error.what());
 			}
 		}
 	}};
@@ -518,23 +637,25 @@ void PhoneServer::PublishScreens(std::string json)
 		if (text == state->hub.screens)
 			return;
 		state->hub.screens = std::move(text);
-		state->hub.frames = {};
 		state->hub.Broadcast(state->hub.Event("screens", state->hub.screens));
 	});
 }
 
-void PhoneServer::PublishFrame(int const screen, ScreenImage image)
+void PhoneServer::DropFrames()
 {
-	if (screen < 0 || screen >= mostScreens)
+	asio::post(impl->context, [state = impl.get()] { state->hub.frames = {}; });
+}
+
+void PhoneServer::PublishFrame(int const screen, Picture picture)
+{
+	if (screen < 0 || screen >= mostScreens || false == static_cast<bool>(picture))
 		return;
 	auto const bit{std::uint64_t{1} << screen};
 	impl->hub.waiting |= bit;
-	asio::post(impl->context, [state = impl.get(), screen, bit, picture = std::move(image)]() {
+	asio::post(impl->context, [state = impl.get(), screen, bit, make = std::move(picture)]() {
 		auto &hub{state->hub};
-		if (false == static_cast<bool>(hub.encoder))
-			return;
-		hub.frames[screen] = {hub.Binary(hub.encoder(picture)), ++hub.serial};
-		hub.waiting &= ~bit;
+		Waiting const waiting{hub.waiting, bit};
+		hub.frames[screen] = {hub.Binary(make()), ++hub.serial};
 		auto const message{hub.Event("frame", frameNote(screen, hub.serial))};
 		auto const watching{hub.streams};
 		for (auto const &stream : watching)
@@ -556,4 +677,16 @@ std::uint64_t PhoneServer::Watched() const
 std::size_t PhoneServer::Devices() const
 {
 	return impl->hub.devices;
+}
+
+std::vector<PhoneTouch> PhoneServer::TakeTouches()
+{
+	std::scoped_lock lock{impl->hub.handover};
+	return std::exchange(impl->hub.touches, {});
+}
+
+std::vector<std::string> PhoneServer::TakeFailures()
+{
+	std::scoped_lock lock{impl->hub.handover};
+	return std::exchange(impl->hub.failures, {});
 }

@@ -33,10 +33,21 @@ TEST_CASE("screen islands: separate monitors are told apart, from the top down, 
 
 TEST_CASE("screen islands: an image is cut to its part")
 {
-	ScreenImage image{4, 2, std::vector<std::uint8_t>(32, 0)};
+	screen_islands::Image image{4, 2, std::vector<std::uint8_t>(32, 0)};
 	image.pixels[(1 * 4 + 2) * 4] = 7;
 	auto const cut{screen_islands::Crop(image, {0.5f, 0.5f, 1.f, 1.f})};
 	CHECK(cut.width == 2);
 	CHECK(cut.height == 1);
 	CHECK(cut.pixels[0] == 7);
+}
+
+TEST_CASE("screen islands: a place on a monitor is a place on the texture, v from the bottom")
+{
+	screen_islands::Part const part{0.5f, 0.25f, 1.f, 0.75f};
+	auto const corner{screen_islands::Place(part, 0.f, 0.f)};
+	CHECK(corner.x == doctest::Approx(0.5f));
+	CHECK(corner.y == doctest::Approx(0.75f));
+	auto const inside{screen_islands::Place(part, 0.5f, 1.f)};
+	CHECK(inside.x == doctest::Approx(0.75f));
+	CHECK(inside.y == doctest::Approx(0.25f));
 }

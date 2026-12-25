@@ -12,13 +12,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/phonecrypto.h"
 #include "application/phonepage.h"
-#include "application/phoneserver.h"
-#include "application/screensnapshot.h"
 #include "application/timetablesnapshot.h"
-#include "third_party/qrcodegen/qrcodegen.hpp"
+#include "ref/qrcodegen/qrcodegen.hpp"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 
 #include "imgui/imgui.h"
 
@@ -89,10 +88,29 @@ void PhonePanel::update()
 	auto const now{std::chrono::steady_clock::now()};
 	if (is_open && now - listed >= listTime)
 		refreshAddresses();
-	if (now - published >= publishTime)
+	// a device which has just come waits for the next look; nothing is made for nobody
+	if (server->Devices() > 0 && now - published >= publishTime)
 		publish();
 	if (now - drawn >= screenTime)
 		publishScreens();
+	takeTouches();
+	for (auto const &failure : server->TakeFailures())
+		ErrorLog(std::format("phone view: {}", failure));
+}
+
+void PhonePanel::takeTouches()
+{
+	auto const touches{server->TakeTouches()};
+	// with the camera outside the cab its screens stand still, and would get all the touches once it is back
+	if (touches.empty() || FreeFlyModeFlag)
+		return;
+	auto const &screens{monitors.Current()};
+	// those of another cab than the one looked at are let go
+	if (monitors.Generation() != generation)
+		return;
+	for (auto const &touch : touches)
+		if (touch.screen < static_cast<int>(screens.size()))
+			screen_snapshot::Touch(screens[touch.screen], touch.x, touch.y);
 }
 
 void PhonePanel::start()
@@ -102,7 +120,7 @@ void PhonePanel::start()
 		auto const port{static_cast<std::uint16_t>(std::clamp(Global.remoteTimetablePort, 1, 0xFFFF))};
 		// new at every start: only who sees the screen of the computer gets in, and reads what is sent
 		secrets = {phone_crypto::Hex(phone_crypto::Random(8)), phone_crypto::Random(phone_crypto::keyBytes)};
-		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, screen_snapshot::Jpeg, secrets);
+		server = std::make_unique<PhoneServer>(port, portAttempts, PhonePage(STR("Scan the QR code shown by the simulator again.")), false, secrets);
 		server->PublishFullNote(nlohmann::json(STR("Three devices already watch this. Pick another screen or wait.")).dump());
 		for (auto const &reason : server->Rejected())
 			WriteLog(std::format("phone timetable: can't listen on {}", reason));
@@ -132,11 +150,13 @@ void PhonePanel::publishScreens()
 	std::vector<std::string> names;
 	for (auto const &screen : screens)
 		names.push_back(screen.name);
-	if (names != screenNames)
+	screenNames = std::move(names);
+	if (monitors.Generation() != generation)
 	{
-		// another cab: the server drops its images, so all are sent anew
-		screenNames = std::move(names);
+		// another cab, maybe with the same names: all the images are sent anew
+		generation = monitors.Generation();
 		sent = {};
+		server->DropFrames();
 	}
 	server->PublishScreens(screen_snapshot::List(screens));
 
@@ -151,8 +171,7 @@ void PhonePanel::publishScreens()
 			sent[number] = 0;
 		if (false == server->Ready(number))
 			continue;
-		if (ScreenImage image; screen_snapshot::Copy(screens[number], sent[number], image))
-			server->PublishFrame(number, std::move(image));
+		server->PublishFrame(number, screen_snapshot::Take(screens[number], sent[number]));
 	}
 	watched = watching;
 }

@@ -16,41 +16,43 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <vector>
 
-// an image of a screen, RGBA, 4 bytes a pixel, from the top row down
-struct ScreenImage
-{
-	int width{0};
-	int height{0};
-	std::vector<std::uint8_t> pixels;
-};
-
-// the timetable and the screens of the cab shown to phones and tablets of the local network: a small http server on a thread of its own. it only reads:
-// GET of the page (/, /rozklad and /ekran), of the timetable (/api/timetable.json), of the image of a screen
-// (/screen/<number>.jpg) and of the stream of changes (/events, with ?screen=<number> for the images of one screen too).
-// given a token, every request has to carry it as t=<token>.
-// whatever else is asked for gets 404, and a peer outside the local network is dropped. no file of the machine is reachable.
-// the game gives it texts to serve; the thread of the server never reads the game
 // what a device has to know to get anything: both are shown with the QR code
 struct PhoneSecrets
 {
 	// carried by every request
 	std::string token;
-	// 32 bytes: the data and the images are encrypted with it, the page itself is not
+	// 32 bytes: the data, the images and the touches are encrypted with it, the page itself is not
 	std::string key;
 };
 
+// a touch of the image of a screen, 0 to 1 from its top left corner
+struct PhoneTouch
+{
+	int screen{0};
+	float x{0.f};
+	float y{0.f};
+};
+
+// the timetable and the screens of the cab shown to phones and tablets of the local network: a small http server on a thread
+// of its own. it answers GET of the page (/, /rozklad and /ekran), of the timetable (/api/timetable.json, for other programs),
+// of the image of a screen (/screen/<number>.jpg) and of the stream of changes (/events, with ?screen=<number> for the images
+// of one screen too), and POST of a touch (/touch).
+// given a token, every request has to carry it as t=<token>. a peer outside the local network is dropped. no file of the
+// machine is reachable. the game gives it texts to serve and takes the touches; the thread of the server never reads the game
 class PhoneServer
 {
   public:
-	// makes the bytes of a jpeg file of an image; run on the thread of the server
-	using Encoder = std::function<std::string(ScreenImage const &)>;
+	// makes the bytes of a jpeg file; run on the thread of the server
+	using Picture = std::function<std::string()>;
 	// screens a device can watch, numbered from 0
 	static int constexpr mostScreens{64};
 	// devices which watch one screen, or the timetable, at once
 	static int constexpr mostPerScreen{3};
+	// touches waiting for TakeTouches(); more are refused
+	static std::size_t constexpr mostTouches{32};
 	// listens on the first free port of port .. port + attempts - 1 (port 0: one picked by the system). throws, with the
 	// reason of every port, when none can be had. localOnly: on 127.0.0.1 alone, out of sight of the network (the tests)
-	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, Encoder encoder = {}, PhoneSecrets secrets = {});
+	PhoneServer(std::uint16_t port, int attempts, std::string page, bool localOnly = false, PhoneSecrets secrets = {});
 	~PhoneServer();
 	PhoneServer(PhoneServer const &) = delete;
 	PhoneServer &operator=(PhoneServer const &) = delete;
@@ -62,18 +64,25 @@ class PhoneServer
 	// when they differ from the ones before
 	void PublishTimetable(std::string json);
 	void PublishState(std::string json);
-	// the list of the screens, as json of one line; another list drops the images kept of the one before
+	// the list of the screens, as json of one line
 	void PublishScreens(std::string json);
+	// forgets the images: the screens are others now, whatever their names
+	void DropFrames();
 	// a new image of the screen of this number
-	void PublishFrame(int screen, ScreenImage image);
+	void PublishFrame(int screen, Picture picture);
 	// what a device refused for lack of room is told, as a json string of one line
 	void PublishFullNote(std::string json);
-	// false while the image given last for this screen still waits to be encoded: a newer one would only pile up
+	// false while the image given last for this screen still waits to be made: a newer one would only pile up
 	bool Ready(int screen) const;
 	// which screens some device watches now, a bit for each number
 	std::uint64_t Watched() const;
 	// how many machines watch the stream of changes now
 	std::size_t Devices() const;
+	// the touches since the last call. only a device which has the key and watches the screen can make one, and each only once.
+	// none without a key
+	std::vector<PhoneTouch> TakeTouches();
+	// what went wrong on the thread of the server since the last call, a line each, the same thing in a row once
+	std::vector<std::string> TakeFailures();
 
   private:
 	struct State;

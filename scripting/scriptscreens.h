@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 struct ITexture;
 struct dictionary_source;
@@ -81,9 +82,9 @@ class script_screen;
 namespace script_screens
 {
 
-// the image the screen drew last, RGBA from the top row down, with its post-processing done. false, leaving the rest as it
-// was, when the screen has drawn nothing since Serial
-bool copy_image(script_screen &Screen, std::uint64_t &Serial, std::vector<std::uint8_t> &Pixels, int &Width, int &Height);
+// the image the screen drew last, RGBA from the top row down, and the post-processing still to be done on it (apply_post(),
+// on any thread). false, leaving the rest as it was, when the screen has drawn nothing since Serial
+bool CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps);
 
 } // namespace script_screens
 

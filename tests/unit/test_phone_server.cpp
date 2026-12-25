@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,6 +33,30 @@ asio::ip::tcp::socket connectTo(asio::io_context &context, std::uint16_t const p
 	return socket;
 }
 
+// waits for the work given to the context, at most 20 s: a server which doesn't answer fails the test, not hangs the build
+void finish(asio::io_context &context, asio::ip::tcp::socket &socket, bool const &done)
+{
+	context.restart();
+	context.run_for(std::chrono::seconds(20));
+	if (done)
+		return;
+	asio::error_code ignored;
+	socket.close(ignored);
+	context.restart();
+	context.run();
+	FAIL_CHECK("the server didn't answer in time");
+}
+
+// what comes up to the text and with it, maybe more
+std::string readUntil(asio::io_context &context, asio::ip::tcp::socket &socket, std::string const &text)
+{
+	std::string received;
+	auto done{false};
+	asio::async_read_until(socket, asio::dynamic_buffer(received), text, [&done](asio::error_code const &error, std::size_t) { done = false == static_cast<bool>(error); });
+	finish(context, socket, done);
+	return received;
+}
+
 // all the server sends before it closes the connection
 std::string ask(std::uint16_t const port, std::string const &line)
 {
@@ -39,8 +64,9 @@ std::string ask(std::uint16_t const port, std::string const &line)
 	auto socket{connectTo(context, port)};
 	asio::write(socket, asio::buffer(line + "\r\nHost: test\r\n\r\n"));
 	std::string reply;
-	asio::error_code error;
-	asio::read(socket, asio::dynamic_buffer(reply), error);
+	auto done{false};
+	asio::async_read(socket, asio::dynamic_buffer(reply), [&done](asio::error_code const &, std::size_t) { done = true; });
+	finish(context, socket, done);
 	return reply;
 }
 
@@ -67,6 +93,7 @@ TEST_CASE("phone server: the page and the data, nothing else")
 	CHECK(ask(server.Port(), "GET /../eu07.ini HTTP/1.1").starts_with("HTTP/1.1 404"));
 	CHECK(ask(server.Port(), "GET /rozklad/ HTTP/1.1").starts_with("HTTP/1.1 404"));
 	CHECK(ask(server.Port(), "POST / HTTP/1.1").starts_with("HTTP/1.1 405"));
+	CHECK(ask(server.Port(), "GET /touch HTTP/1.1").starts_with("HTTP/1.1 405"));
 	CHECK(ask(server.Port(), "nonsense").starts_with("HTTP/1.1 400"));
 }
 
@@ -79,8 +106,7 @@ TEST_CASE("phone server: a device watching gets the changes and is counted until
 		asio::write(socket, asio::buffer(std::string{"GET /events HTTP/1.1\r\n\r\n"}));
 		CHECK(waitForDevices(server, 1));
 		server.PublishState(R"({"time":"2:00:00"})");
-		std::string received;
-		asio::read_until(socket, asio::dynamic_buffer(received), "data: {\"time\":\"2:00:00\"}\n\n");
+		auto const received{readUntil(context, socket, "data: {\"time\":\"2:00:00\"}\n\n")};
 		CHECK(received.find("Content-Type: text/event-stream") != std::string::npos);
 	}
 	CHECK(waitForDevices(server, 0));
@@ -130,30 +156,29 @@ TEST_CASE("timetable delay: late after the scheduled time, the short way round m
 
 TEST_CASE("phone server: a device gets the images of the screen it watches, and only those")
 {
-	PhoneServer server{0, 1, "", true, [](ScreenImage const &image) { return "jpeg " + std::to_string(image.width); }};
+	PhoneServer server{0, 1, "", true};
 	asio::io_context context;
 	auto socket{connectTo(context, server.Port())};
 	asio::write(socket, asio::buffer(std::string{"GET /events?screen=1 HTTP/1.1\r\n\r\n"}));
 	CHECK(waitForDevices(server, 1));
 	CHECK(server.Watched() == 2);
 	server.PublishScreens(R"(["a","b"])");
-	server.PublishFrame(0, {7, 1, {0, 0, 0, 0}});
-	server.PublishFrame(1, {9, 1, {0, 0, 0, 0}});
-	std::string received;
-	asio::read_until(socket, asio::dynamic_buffer(received), "event: frame\ndata: {\"id\":1,\"v\":2}\n\n");
+	server.PublishFrame(0, [] { return std::string{"jpeg 7"}; });
+	server.PublishFrame(1, [] { return std::string{"jpeg 9"}; });
+	auto const received{readUntil(context, socket, "event: frame\ndata: {\"id\":1,\"v\":2}\n\n")};
 	CHECK(received.find("\"id\":0") == std::string::npos);
 	CHECK(ask(server.Port(), "GET /screen/1.jpg?v=2 HTTP/1.1").ends_with("jpeg 9"));
 	CHECK(ask(server.Port(), "GET /screen/5.jpg HTTP/1.1").starts_with("HTTP/1.1 404"));
 	CHECK(ask(server.Port(), "GET /screen/-1.jpg HTTP/1.1").starts_with("HTTP/1.1 404"));
 	CHECK(ask(server.Port(), "GET /screen/999999.jpg HTTP/1.1").starts_with("HTTP/1.1 404"));
 	// another cab: the images of the one before are gone
-	server.PublishScreens(R"(["c"])");
+	server.DropFrames();
 	CHECK(ask(server.Port(), "GET /screen/1.jpg HTTP/1.1").starts_with("HTTP/1.1 404"));
 }
 
 TEST_CASE("phone server: a request without the token of the run is refused")
 {
-	PhoneServer server{0, 1, "the page", true, {}, {"secret", ""}};
+	PhoneServer server{0, 1, "the page", true, {"secret", ""}};
 	CHECK(ask(server.Port(), "GET / HTTP/1.1").starts_with("HTTP/1.1 403"));
 	CHECK(ask(server.Port(), "GET /?t=secre HTTP/1.1").starts_with("HTTP/1.1 403"));
 	CHECK(ask(server.Port(), "GET /events?screen=0 HTTP/1.1").starts_with("HTTP/1.1 403"));
@@ -168,8 +193,7 @@ TEST_CASE("phone server: three watch one screen, the fourth is told it is full")
 	auto const watch = [&](std::string const &target) {
 		auto socket{connectTo(context, server.Port())};
 		asio::write(socket, asio::buffer("GET " + target + " HTTP/1.1\r\n\r\n"));
-		std::string received;
-		asio::read_until(socket, asio::dynamic_buffer(received), "event: ");
+		auto const received{readUntil(context, socket, "event: ")};
 		auto const refused{received.find("event: full") != std::string::npos || received.ends_with("retry: 5000\n\n")};
 		watching.push_back(std::move(socket));
 		return refused;
@@ -200,17 +224,135 @@ TEST_CASE("phone crypto: what is sealed opens with its key alone")
 TEST_CASE("phone server: with a key the data and the images leave sealed")
 {
 	auto const key{phone_crypto::Random(phone_crypto::keyBytes)};
-	PhoneServer server{0, 1, "the page", true, [](ScreenImage const &) { return std::string{"picture of the cab"}; }, {"", key}};
+	PhoneServer server{0, 1, "the page", true, {"", key}};
 	asio::io_context context;
 	auto socket{connectTo(context, server.Port())};
 	asio::write(socket, asio::buffer(std::string{"GET /events?screen=0 HTTP/1.1\r\n\r\n"}));
 	CHECK(waitForDevices(server, 1));
 	server.PublishTimetable(R"({"train":"11012"})");
-	server.PublishFrame(0, {1, 1, {0, 0, 0, 0}});
-	std::string received;
-	asio::read_until(socket, asio::dynamic_buffer(received), "event: frame\ndata: ");
+	server.PublishFrame(0, [] { return std::string{"picture of the cab"}; });
+	auto const received{readUntil(context, socket, "event: frame\ndata: ")};
 	CHECK(received.find("11012") == std::string::npos);
 	auto const image{ask(server.Port(), "GET /screen/0.jpg HTTP/1.1")};
 	CHECK(image.find("picture") == std::string::npos);
 	CHECK(phone_crypto::Open(image.substr(image.find("\r\n\r\n") + 4), key) == std::string{"picture of the cab"});
+}
+
+TEST_CASE("phone crypto: digits back to bytes, nothing for anything else")
+{
+	std::string const bytes{"\x00\xff\x1a", 3};
+	CHECK(phone_crypto::FromHex(phone_crypto::Hex(bytes)) == bytes);
+	CHECK(phone_crypto::FromHex("0").empty());
+	CHECK(phone_crypto::FromHex("0g").empty());
+	CHECK(phone_crypto::FromHex("-1").empty());
+}
+
+namespace
+{
+
+// the secret of the stream, from the sealed event which brings it
+std::string seatOf(std::string const &received, std::string const &key)
+{
+	std::string_view constexpr digits{"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"};
+	std::string_view constexpr head{"event: seat\ndata: "};
+	auto const begin{received.find(head) + head.size()};
+	std::string sealed;
+	std::uint32_t bits{0};
+	auto count{0};
+	for (auto const c : received.substr(begin, received.find('\n', begin) - begin))
+	{
+		if (c == '=')
+			break;
+		bits = (bits << 6) | static_cast<std::uint32_t>(digits.find(c));
+		count += 6;
+		if (count >= 8)
+		{
+			count -= 8;
+			sealed += static_cast<char>((bits >> count) & 255);
+		}
+	}
+	auto const text{phone_crypto::Open(sealed, key).value_or("\"\"")};
+	return text.substr(1, text.size() - 2);
+}
+
+} // namespace
+
+TEST_CASE("phone server: a touch comes once, from a device which watches the screen")
+{
+	auto const key{phone_crypto::Random(phone_crypto::keyBytes)};
+	PhoneServer server{0, 1, "", true, {"", key}};
+	asio::io_context context;
+	auto socket{connectTo(context, server.Port())};
+	asio::write(socket, asio::buffer(std::string{"GET /events?screen=1 HTTP/1.1\r\n\r\n"}));
+	server.PublishFrame(1, [] { return std::string{"image"}; });
+	auto const seat{seatOf(readUntil(context, socket, "event: frame\ndata: "), key)};
+	REQUIRE(seat.size() == 16);
+
+	auto number{std::uint64_t{1} << 40};
+	auto const line = [&number](std::string const &text, std::string const &with) { return "POST /touch?m=" + phone_crypto::Hex(phone_crypto::Seal(text, with, ++number)) + " HTTP/1.1"; };
+	auto const message = [&seat](std::string const &rest) { return R"({"seat":")" + seat + R"(",)" + rest + "}"; };
+	auto const taken = [&server](std::string const &request) { return ask(server.Port(), request).starts_with("HTTP/1.1 200"); };
+
+	auto const good{line(message(R"("n":1,"screen":1,"x":0.25,"y":0.5)"), key)};
+	CHECK(taken(good));
+	// heard on the network and sent again
+	CHECK_FALSE(taken(good));
+	CHECK_FALSE(taken(line(message(R"("n":1,"screen":1,"x":0.5,"y":0.5)"), key)));
+	// another screen, off the image, another key, no number, no such stream, nonsense
+	CHECK_FALSE(taken(line(message(R"("n":2,"screen":0,"x":0.5,"y":0.5)"), key)));
+	CHECK_FALSE(taken(line(message(R"("n":2,"screen":1,"x":1.5,"y":0.5)"), key)));
+	CHECK_FALSE(taken(line(message(R"("n":2,"screen":1,"x":0.5,"y":0.5)"), phone_crypto::Random(phone_crypto::keyBytes))));
+	CHECK_FALSE(taken(line(message(R"("screen":1,"x":0.5,"y":0.5)"), key)));
+	CHECK_FALSE(taken(line(R"({"seat":"x","n":2,"screen":1,"x":0.5,"y":0.5})", key)));
+	CHECK_FALSE(taken(line("[]", key)));
+	CHECK_FALSE(taken("POST /touch?m=zz HTTP/1.1"));
+
+	auto const touches{server.TakeTouches()};
+	REQUIRE(touches.size() == 1);
+	CHECK(touches.front().screen == 1);
+	CHECK(touches.front().x == doctest::Approx(0.25f));
+	CHECK(touches.front().y == doctest::Approx(0.5f));
+	CHECK(server.TakeTouches().empty());
+
+	// no more than the game is left to take
+	for (std::size_t i = 0; i < PhoneServer::mostTouches; ++i)
+		CHECK(taken(line(message(R"("screen":1,"x":0,"y":1,"n":)" + std::to_string(i + 2)), key)));
+	CHECK_FALSE(taken(line(message(R"("screen":1,"x":0,"y":1,"n":99)"), key)));
+	CHECK(server.TakeTouches().size() == PhoneServer::mostTouches);
+}
+
+TEST_CASE("phone server: a page which comes back takes over from the stream it left")
+{
+	PhoneServer server{0, 1, "", true};
+	asio::io_context context;
+	std::vector<asio::ip::tcp::socket> watching;
+	for (auto i{0}; i < 5; ++i)
+	{
+		watching.push_back(connectTo(context, server.Port()));
+		asio::write(watching.back(), asio::buffer(std::string{"GET /events?me=abc HTTP/1.1\r\n\r\n"}));
+		CHECK(readUntil(context, watching.back(), "event: ").find("retry: 2000") != std::string::npos);
+	}
+}
+
+TEST_CASE("phone server: an image which can't be made is reported, and the next one goes out")
+{
+	PhoneServer server{0, 1, "", true};
+	server.PublishFrame(0, []() -> std::string { throw std::runtime_error{"no image"}; });
+	server.PublishFrame(1, [] { return std::string{"image"}; });
+	CHECK(ask(server.Port(), "GET /screen/1.jpg HTTP/1.1").ends_with("image"));
+	CHECK(server.Ready(0));
+	CHECK(server.TakeFailures() == std::vector<std::string>{"no image"});
+}
+
+TEST_CASE("phone server: one address holds no more connections than its share")
+{
+	PhoneServer server{0, 1, "", true};
+	asio::io_context context;
+	std::vector<asio::ip::tcp::socket> held;
+	for (auto i{0}; i < 12; ++i)
+		held.push_back(connectTo(context, server.Port()));
+	CHECK_FALSE(ask(server.Port(), "GET / HTTP/1.1").starts_with("HTTP/1.1 200"));
+	// connections which ask for nothing are closed after a while
+	std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+	CHECK(ask(server.Port(), "GET / HTTP/1.1").starts_with("HTTP/1.1 200"));
 }

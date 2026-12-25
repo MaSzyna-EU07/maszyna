@@ -10,10 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/lanaddresses.h"
-#include "application/uilayer.h"
-
 #include "application/phoneserver.h"
 #include "application/screensnapshot.h"
+#include "application/uilayer.h"
 
 #include <array>
 #include <chrono>
@@ -22,9 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <vector>
 
-class PhoneServer;
-
-// the window "Phone / tablet": the timetable served to the local network, with the address as a QR code. the server starts
+// the window "Phone / tablet": the timetable and the screens of the cab served to the local network, with the address as a QR code. the server starts
 // when the window is first open and goes on until the window's owner does, the window closed or not
 class PhonePanel : public ui_panel
 {
@@ -41,6 +38,7 @@ class PhonePanel : public ui_panel
 	void start();
 	void publish();
 	void publishScreens();
+	void takeTouches();
 	void refreshAddresses();
 	void renderContents();
 	void renderScreenChoice();
@@ -64,5 +62,7 @@ class PhonePanel : public ui_panel
 	screen_snapshot::Monitors monitors;
 	// the screens watched at the last look, and the image of each sent last
 	std::uint64_t watched{0};
-	std::array<std::uint64_t, 64> sent{};
+	std::array<std::uint64_t, PhoneServer::mostScreens> sent{};
+	// of the monitors the images sent are of
+	int generation{0};
 };

@@ -655,19 +655,16 @@ std::unique_ptr<script_screens::runtime> script_screens::make_wasm_runtime()
 }
 #endif
 
-bool script_screens::copy_image(script_screen &Screen, std::uint64_t &Serial, std::vector<std::uint8_t> &Pixels, int &Width, int &Height)
+bool script_screens::CopyImage(script_screen &Screen, std::uint64_t &Serial, post_image &Image, std::vector<post_step> &Steps)
 {
-	std::vector<post_step> steps;
-	{
-		std::scoped_lock lock{Screen.image_mutex};
-		if (Screen.image_serial == Serial || Screen.image.empty())
-			return false;
-		Serial = Screen.image_serial;
-		Width = Screen.image_width;
-		Height = Screen.image_height;
-		steps = Screen.post;
-		// without post-processing left for the gpu the image is kept bottom row first, as the texture takes it
-		Pixels = steps.empty() ? flipped(Screen.image, Width, Height) : Screen.image;
-	}
-	return steps.empty() || post_on_cpu(Pixels, Width, Height, steps);
+	std::scoped_lock lock{Screen.image_mutex};
+	if (Screen.image_serial == Serial || Screen.image.empty())
+		return false;
+	Serial = Screen.image_serial;
+	Image.width = Screen.image_width;
+	Image.height = Screen.image_height;
+	Steps = Screen.post;
+	// without post-processing left for the gpu the image is kept bottom row first, as the texture takes it
+	Image.pixels = Steps.empty() ? flipped(Screen.image, Image.width, Image.height) : Screen.image;
+	return true;
 }
