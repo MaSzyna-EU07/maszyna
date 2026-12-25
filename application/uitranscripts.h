@@ -32,6 +32,7 @@ public:
 
 private:
 // methods
+    void TakeToCurrentDay();
     void UpdateRefreshTime();
 // members
     float fRefreshTime { 360 }; // wartośc zaporowa

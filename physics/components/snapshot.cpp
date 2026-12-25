@@ -529,6 +529,27 @@ struct physics::Vehicle::snapshot_members
 		return {std::numeric_limits<int>::min(), std::numeric_limits<int>::max()};
 	}
 
+	// the switch of the threshold of the motor overload relay (high for a heavy start), the threshold in force, which waits for
+	// the series connection of the motors to go up, and the current the automatic start notches up below. kept as which of the
+	// two of the vehicle it is, and only for a vehicle which has two
+	static void capture_overload_relay(snap::record &Entry, Vehicle const &V)
+	{
+		if (V.imaxHi > V.imaxLo)
+			Entry.set("overloadrelayhigh", (V.motorOverloadRelayHighThreshold ? 1 : 0) | (V.IsMotorOverloadRelayHighThresholdOn() ? 2 : 0));
+		if (V.IminHi > V.IminLo)
+			Entry.set("startcurrenthigh", V.imin == V.IminHi);
+	}
+	static void apply_overload_relay(Vehicle &V, snap::record const &Entry)
+	{
+		if (int relay{0}; V.imaxHi > V.imaxLo && Entry.get("overloadrelayhigh", relay))
+		{
+			V.motorOverloadRelayHighThreshold = (relay & 1) != 0;
+			V.Imax = (relay & 2) != 0 ? V.imaxHi : V.imaxLo;
+		}
+		if (bool high{false}; V.IminHi > V.IminLo && Entry.get("startcurrenthigh", high))
+			V.imin = high ? V.IminHi : V.IminLo;
+	}
+
 	// the electric circuits of the vehicle, and what it gives and takes through its power couplings: each step starts
 	// from what the one before left there
 	// the parts of a diesel-electric's physics of the SM31 (DieselTorqueModel, DEGenUI, the relays of RelayType 3, the motor
@@ -1340,6 +1361,7 @@ void physics::Vehicle::SnapshotSave(simulation::snapshot::record &Entry) const
 	members::levels(*this, parts, save);
 	members::switches(*this, parts, save);
 	members::relays(*this, parts, save);
+	members::capture_overload_relay(Entry, *this);
 	members::capture_devices(Entry, *this, parts);
 	members::capture_doors(Entry, *this);
 	members::capture_heat(Entry, *this);
@@ -1369,6 +1391,7 @@ void physics::Vehicle::SnapshotLoad(simulation::snapshot::record const &Entry)
 	members::levels(*this, parts, load);
 	members::switches(*this, parts, load);
 	members::relays(*this, parts, load);
+	members::apply_overload_relay(*this, Entry);
 	members::apply_devices(*this, parts, Entry);
 	members::apply_doors(*this, Entry);
 	members::apply_heat(*this, Entry);
