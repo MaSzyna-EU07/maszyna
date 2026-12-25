@@ -1187,7 +1187,6 @@ void TController::tableUpdateAutomaticBlockStop( double &velocity, TSpeedPos con
     if( eSignSkip != point.evEvent ) {
         // jeśli ten SBL nie jest do pominięcia to ma 0 odczytywać
         velocity = point.evEvent->input_value( 1 );
-        // TODO sprawdzić do której zmiennej jest przypisywane v i zmienić to tutaj
     }
 }
 

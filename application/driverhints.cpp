@@ -886,7 +886,6 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = hornoff,
       .act = []( CueContext const &cue, float ) { cue.occupied->SetWarningSignal(0); } },
     // door locks
-    // TODO: remove other door lock hints
     { .hint = consistdoorlockson,
       .act = []( CueContext const &cue, float ) { cue.occupied->LockDoors( true ); },
       .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.has_lock == false || cue.occupied->Doors.lock_enabled == true; } },
