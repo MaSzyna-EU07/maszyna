@@ -210,7 +210,7 @@ existing data.
   electro-pneumatic brake) and the train comes to a stand, to go on when the engine runs again. In G the brake is not let
   off on the last 100 m before a stop either, where it was put on again too late, and no high pressure filling is begun.
   A rail vehicle with a hand brake alone (`BrakeSystem=Individual`, as `dl2.fiz` and `asf.fiz`) has no air to save and lets
-  its brake off as before (#PRNR).
+  its brake off as before.
   With the engine running, a train on the move no longer has its brake let off for less than 5 bar in the main reservoir.
   Notices: trains without the voltage for more than some minutes on a gradient, which now stop on the way, and heavy ones
   braking to a stop without it, which may stand some 40 m before the signal until the voltage is back. Needs: nothing.
