@@ -155,6 +155,8 @@ protected:
 
    virtual void render_menu_contents();
 	// items of the windows menu which belong to the ui of a mode, after the common ones
+	// F10 asks whether to quit; the editor has the close button of its window for that
+	virtual bool f10_asks_to_quit() const { return true; }
 	virtual void render_windows_menu() { /* nothing by default: a layer overrides it */ }
 	// items of the tools menu which belong to the ui of a mode, after the common ones
 	virtual void render_tools_menu() { /* nothing by default: a layer overrides it */ }

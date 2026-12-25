@@ -514,8 +514,8 @@ enum class command_target {
 
     userinterface,
 /*
-    // NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
-    // since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
+    NOTE: there's no need for consist- and unit-specific commands at this point, but it's a possibility.
+    since command targets are mutually exclusive these don't reduce ranges for individual vehicles etc
     consist = 0x4000,
     unit    = 0x8000,
 */
@@ -621,6 +621,7 @@ extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
 extern commanddescription_sequence const Commands_descriptions;
 
+// the commands by their names, for the screens of the cab and the diagnostic channel
 extern std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap;
 }
 
