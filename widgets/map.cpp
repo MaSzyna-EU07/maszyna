@@ -893,16 +893,16 @@ void ui::track_switch_window::render_content()
     std::array<std::string, 4> names = { "ac", "ad", "bc", "bd" };
 
     for (size_t i = 0; i < 4; i++) {
-        if (m_switch->action[i]) {
-            if (ImGui::Button(names[i].c_str()))
-                m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
-            for (size_t j = 0; ImGui::IsItemHovered() && j < 4; j++) {
-                // the two tracks the path goes between
-                if ((names[i][0] - 'a') == j || (names[i][1] - 'a') == j)
-                    highlight.push_back(std::make_pair(m_switch->track[j], m_switch->preview[i][j] == '1' ? 1 : 0));
-            }
-            ImGui::SameLine();
+        if (nullptr == m_switch->action[i])
+            continue;
+        if (ImGui::Button(names[i].c_str()))
+            m_relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &m_switch->action[i]->name());
+        for (size_t j = 0; ImGui::IsItemHovered() && j < 4; j++) {
+            // the two tracks the path goes between
+            if ((names[i][0] - 'a') == j || (names[i][1] - 'a') == j)
+                highlight.push_back(std::make_pair(m_switch->track[j], m_switch->preview[i][j] == '1' ? 1 : 0));
         }
+        ImGui::SameLine();
     }
 }
 
