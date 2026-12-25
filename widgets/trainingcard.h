@@ -18,6 +18,7 @@ class trainingcard_panel : public ui_panel
 
 	std::jthread save_thread;
 	std::atomic<int> state;
+	std::string recording_timestamp;
 
 	void save_thread_func();
 	void clear();
@@ -36,6 +37,4 @@ class trainingcard_panel : public ui_panel
 
 	void render_contents() override;
 	const std::string *is_recording() const;
-
-	std::string recording_timestamp;
 };

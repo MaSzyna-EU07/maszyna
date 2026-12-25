@@ -229,6 +229,27 @@ class instance_cull
 		m_records = Shared.m_records;
 	}
 
+	// what the backends send of the pass being dispatched
+	pass_setup const &setup() const { return m_setup; }
+	std::vector<gl::instance_cull_job> const &jobs() const { return m_joblist; }
+	std::vector<gl::instance_cull_group> const &groups() const { return m_grouplist; }
+	std::uint32_t candidates() const { return m_candidates; }
+	std::uint32_t outputs() const { return m_outputs; }
+	std::uint32_t entries() const { return m_entries; }
+	// the dispatch tests occlusion, in two phases or in one
+	bool occlusion() const { return m_occlusion; }
+	void set_phases(bool const Occlusion, bool const Twophase)
+	{
+		m_occlusion = Occlusion;
+		m_twophase = Twophase;
+	}
+	// the commands filled in for the pass
+	std::uint32_t command_count() const { return m_commandcount; }
+	void set_command_count(std::uint32_t const Count) { m_commandcount = Count; }
+	// the counts of the cpu of a frame, waiting for those of the gpu
+	void keep_counts(unsigned int const Frame, std::vector<std::uint32_t> const &Counts, std::uint64_t const Total) { m_cpupasses.emplace_back(Frame, Counts, Total); }
+
+  private:
 	struct group_data
 	{
 		std::uint32_t index;

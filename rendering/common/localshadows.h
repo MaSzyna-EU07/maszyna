@@ -274,6 +274,15 @@ class local_shadows
 	void allocate_headlights(int const Count, int const Size);
 	void release_headlights();
 
+	// what the backends read: the sizes of a face of the maps of the cab, of the lamps and of a map of the headlights, the slot
+	// begin() set up the drawing to and the near plane of the map of a lamp begin_lamp() did
+	int cab_size() const { return m_size; }
+	int lamps_size() const { return m_lampssize; }
+	int headlights_size() const { return m_headlightssize; }
+	std::size_t cab_drawing() const { return m_cabdrawing; }
+	float lamp_near() const { return m_lampnear; }
+
+  private:
 	int m_level{-1}; // level the maps were made for
 	// lights of the cab: a cube per slot
 	int m_size{0}; // of a face of the maps, 0 when there are none

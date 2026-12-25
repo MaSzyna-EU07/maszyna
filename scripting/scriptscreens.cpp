@@ -219,22 +219,33 @@ bool post_on_cpu(std::vector<std::uint8_t> &Pixels, int &Width, int &Height, std
 
 } // namespace
 
+// the schedule of the frames of a screen, asked by several threads
+class guarded_schedule
+{
+  public:
+	explicit guarded_schedule(script_screens::frame_schedule const &Schedule) : m_schedule{Schedule} {}
+
+	bool poll(std::uint64_t const Frame)
+	{
+		std::scoped_lock lock{m_mutex};
+		return m_schedule.poll(Frame);
+	}
+
+  private:
+	std::mutex m_mutex;
+	script_screens::frame_schedule m_schedule;
+};
+
 class script_screen
 {
   public:
 	script_screen(script_screen_queue::screen_request const &Request, script_screens::frame_schedule const &Schedule)
-	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, m_schedule{Schedule}
+	    : kind{Request.kind}, language{Request.language}, script{Request.script}, texture{Request.texture}, schedule{Schedule}
 	{
 	}
 	~script_screen() = default;
 	script_screen(script_screen const &) = delete;
 	script_screen &operator=(script_screen const &) = delete;
-
-	bool poll(std::uint64_t const Frame)
-	{
-		std::scoped_lock lock{m_schedule_mutex};
-		return m_schedule.poll(Frame);
-	}
 
 	// set when made, read-only afterwards
 	script_screen_kind const kind;
@@ -257,9 +268,7 @@ class script_screen
 	bool image_pending{false}; // drawn and not yet uploaded
 	std::size_t uploaded_texture{no_texture}; // the gl texture the image went to, to upload it again when it's made anew
 
-  private:
-	std::mutex m_schedule_mutex;
-	script_screens::frame_schedule m_schedule;
+	guarded_schedule schedule;
 };
 
 struct script_screen_queue::implementation
@@ -578,7 +587,7 @@ bool script_screen_queue::due(script_screen &Screen) const
 	{
 		return false;
 	}
-	return Screen.poll(m_impl->frame.load());
+	return Screen.schedule.poll(m_impl->frame.load());
 }
 
 void script_screen_queue::submit(std::shared_ptr<script_screen> const &Screen, std::shared_ptr<dictionary_source> Input, std::uint32_t const Vehicle)
