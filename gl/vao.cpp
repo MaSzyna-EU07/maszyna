@@ -52,6 +52,7 @@ void gl::vao::setup_ebo(buffer &e)
 
 void gl::vao::bind()
 {
+	using enum gl::buffer::targets;
 	if (active == this)
 		return;
 	active = this;
@@ -61,7 +62,7 @@ void gl::vao::bind()
 	}
 	else {
 		for (attrib_params const &param : params) {
-			param.buffer.bind(gl::buffer::targets::ARRAY_BUFFER);
+			param.buffer.bind(ARRAY_BUFFER);
 			glVertexAttribPointer(param.attrib, param.size, param.type, param.normalized ? GL_TRUE : GL_FALSE, param.stride, reinterpret_cast<void*>(static_cast<std::intptr_t>(param.offset)));
 			glEnableVertexAttribArray(param.attrib);
 		}
@@ -70,9 +71,9 @@ void gl::vao::bind()
 			glDisableVertexAttribArray(static_cast<GLuint>(i));
 
 		if (ebo)
-			ebo->bind(gl::buffer::targets::ELEMENT_ARRAY_BUFFER);
+			ebo->bind(ELEMENT_ARRAY_BUFFER);
 		else
-			gl::buffer::unbind(gl::buffer::targets::ELEMENT_ARRAY_BUFFER);
+			gl::buffer::unbind(ELEMENT_ARRAY_BUFFER);
 	}
 }
 

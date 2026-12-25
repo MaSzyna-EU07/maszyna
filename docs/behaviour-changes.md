@@ -196,6 +196,10 @@ existing data.
   at its end, it counts as the last: everybody gets off and nobody gets on. With a timetable of technical stops alone
   the passengers stay on, where they used to get off at the end. Notices: scenarios whose train goes on to a siding or
   a depot by its timetable. Needs: nothing.
+- **The pressure switch of the pantographs of a multiple unit switches the heating off too** (eu07/maszyna#620), not only the
+  converter. It comes back on its own once the pantographs have 4.6 bar again, its switch isn't moved. It's the heating of the
+  car with the pantographs; cars fed through the train line keep theirs. Notices: players of electric multiple units low on
+  air. Needs: nothing.
 - **One coach without the heating line no longer leaves the whole train cold** (eu07/maszyna#590). With one engine the
   AI switched the heating on only if the line went through to the last vehicle. Now it's enough that it gets to a vehicle
   with heaters. Notices: passenger trains with a vehicle at the end, or a part of the train, coupled without the heating.
@@ -206,6 +210,10 @@ existing data.
   cab signal came on as the first vehicle got to the magnet, by the place of the magnet in that vehicle: with three
   coaches ahead, 75 m too early. Now it comes on as the occupied vehicle gets there. Notices: trains pushed or driven from
   a vehicle other than the first, for the player as well as the AI. Needs: nothing.
+- **A reduced speed of a signal written as a statement ends past its switches**: the AI keeps to S6 to S13 until the whole
+  train has left the switches between the signal and the next one, and to Sz of an entry signal up to the next signal. Where
+  a W5 board stands past the switches, the reduced speed ended there before too. Notices: only sceneries with
+  `node ... signal`; the other signals are read as before. `ai.signalscope no` in eu07.ini turns it off (default yes).
 - **No multiple-unit control between electric and diesel traction vehicles** (#279): `Attach()` leaves the control
   connection out, also for the scenery and the AI (a Vectron and an SM42 no longer run in multiple); logged.
   `controlcoupling.enginecheck no` in eu07.ini brings the old behaviour back (default yes).
@@ -249,6 +257,11 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI turns at crossroads at the speed the curve allows** (eu07/maszyna#637, #1254). A car turning at crossroads went at
+  30 km/h whatever the radius, over a lower limit of the crossroads and over a stop there as well. Now it goes at the speed
+  which gives 2.5 m/s² to the side on the mean radius of its way, between 10 and 30 km/h (18 km/h at 10 m, 25 km/h at 20 m),
+  and no faster than the limit of the crossroads. Straight on is as before. Notices: road traffic turns more slowly, so it
+  meets elsewhere than before, and a car an event waits for may come a little later. Needs: nothing.
 - **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
   the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead.
   Human drivers and vehicles standing are left as they were; for trains see the next entry. Notices: road traffic with
@@ -403,6 +416,9 @@ existing data.
   one line. The game goes on trying, and the text goes once the server answers or is no longer there. Waiting for a server
   which isn't there yet shows nothing, as before. Builds from before this change don't show it. Notices: players who join a
   networked session. Needs: nothing.
+- **A player who joins a networked session under way sees how far the game is with catching up** (eu07/maszyna#704): a bar at
+  the top of the screen, while the game goes through what happened before. It was counted before, but shown nowhere. Notices:
+  players who join a networked session. Needs: nothing.
 - **The last day of a month is that day** (#1145). A day of the year set by `movelight` or in the time panel gave day 0 of
   the next month for the last day of a month (31: 0 February, 365: day 0 of a 13th month). It now gives 31 January and
   31 December; a day the year doesn't have gives the nearest one it has. Notices: the date shown and logged on those days.
@@ -488,6 +504,9 @@ existing data.
   turns the stops off. Any other free end keeps the derailment off the end of the track, and so does every end with
   `physics.collisions old`; `monitor` keeps it too and logs what the stop would have done. Notices: none until a
   scenery marks its ends or `auto` is set. Needs: the attribute in the sceneries (SVN), or `auto`.
+- **The first image after a snapshot is loaded without a vehicle of the player is lit right**: it was drawn before the light
+  of the day was worked out, black and white, for a moment. Notices: players who load snapshots to watch the scenery.
+  Needs: nothing.
 - **A snapshot of the simulation keeps the setting of the motor overload relay**: the switch of the high or the low threshold,
   the threshold in force and the current of the automatic start. Before, a locomotive loaded from a snapshot always had the
   low one, so it could trip in the heavy start it had been saved in, and an AI driver went on by other notches. Snapshots

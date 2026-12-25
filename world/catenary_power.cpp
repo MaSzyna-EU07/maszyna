@@ -30,7 +30,11 @@ struct settings_store {
     bool loaded { false };
     std::mutex mutex;
 };
-settings_store Store;
+settings_store &
+Store() {
+    static settings_store instance;
+    return instance;
+}
 
 // smallest resistance of a branch: jumpers "without a resistance" must not give an infinite conductance (the matrix gets ill-conditioned)
 double const kMinResistance { 1.0e-4 };
@@ -40,16 +44,16 @@ double const kSwitchResistance { 5.0e-4 };
 } // namespace
 
 void load_settings( std::string const &Path ) {
-    std::scoped_lock lock { Store.mutex };
-    Store.loaded = true;
-    Store.values = settings();
+    std::scoped_lock lock { Store().mutex };
+    Store().loaded = true;
+    Store().values = settings();
     std::ifstream file { Path.empty() ? std::string( "data/traction_power.txt" ) : Path };
     if( false == file.is_open() ) { return; }
     std::map<std::string, double *, std::less<>> numbers {
-        { "rail", &Store.values.rail }, { "feeder", &Store.values.feeder }, { "cabin", &Store.values.cabin }, { "leakage", &Store.values.leakage },
-        { "regen_limit", &Store.values.regen_limit },
-        { "copper_contact", &Store.values.copper_contact }, { "copper_rope", &Store.values.copper_rope },
-        { "aluminium", &Store.values.aluminium }, { "bronze", &Store.values.bronze } };
+        { "rail", &Store().values.rail }, { "feeder", &Store().values.feeder }, { "cabin", &Store().values.cabin }, { "leakage", &Store().values.leakage },
+        { "regen_limit", &Store().values.regen_limit },
+        { "copper_contact", &Store().values.copper_contact }, { "copper_rope", &Store().values.copper_rope },
+        { "aluminium", &Store().values.aluminium }, { "bronze", &Store().values.bronze } };
     std::string text;
     while( std::getline( file, text ) ) {
         if( auto const comment { text.find( "//" ) }; comment != std::string::npos ) { text.erase( comment ); }
@@ -65,8 +69,8 @@ void load_settings( std::string const &Path ) {
 }
 
 settings const &current_settings() {
-    if( false == Store.loaded ) { load_settings(); }
-    return Store.values;
+    if( false == Store().loaded ) { load_settings(); }
+    return Store().values;
 }
 
 int circuit::add_node() {

@@ -319,6 +319,20 @@ Not there yet: the arms of the shaped signals, which their templates move with a
 works), the sounds and the SHP commands some templates have, and the signalling system of a day (`signalling::Find()` gives the
 newest edition).
 
+### The driver reads the signal: `vehicle/signalscope.h`
+
+The AI reads the memory cell of a signal as before, and asks `SignalTable::ToldBy()` what the signal of the cell tells, while the
+cell holds what the signal wrote. It takes from it how far the speed holds, which the two numbers don't tell:
+
+- **a reduced speed** (S6 to S13, S10a to S13a) ends once the whole train has left the switches between the signal and the next
+  one. Of any other signal it holds as long as there is a signal, a switch or a stop point in the scan of the route, or to the end
+  of the interlocking area where the scenery marks it (`SignalAreaEnd`);
+- **the substitute signal** holds to the next signal from an entry signal, past W5 too, and to the end of the switches from an exit
+  signal. Where the signal doesn't tell whether it's an entry or an exit one, it holds as that of any other signal.
+
+`ai.signalscope no` in `eu07.ini` (default yes) has the AI read these signals as any other. Ms2 of a main signal still turns a train
+into a shunting movement: that waits for the permissions of the shunting (step 5).
+
 ### The templates against the model
 
 `tests/unit/test_signalling_templates.cpp` compares both with the signal templates of the game data, each event of each template,
@@ -431,7 +445,7 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
    `//$e` headers of `scenery/pkp/semafory` and `scenery/pkp/wskazniki`, with a table of the old templates of
    `scenery/*.inc`, a check of each signal (the old memory cell and lamps against the new ones) and a report of what stays as
    it was (the MÁV library, signals written into a scenery without a template).
-4. The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
+4. Begun: the AI takes from the signal how far its speed holds (above). The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
    by the head or the end), the ETCS track side, the cab, the map, the editor.
 5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the interlocking and the automatic block staying
    in the scripts, the `ShuntPermission` given to one driver with its limit (today an AI driver goes on any Ms2 in front of

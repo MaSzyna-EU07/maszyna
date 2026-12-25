@@ -2,6 +2,7 @@
 
 #include "buffer.h"
 #include "fence.h"
+#include "utilities/bytes.h"
 #include <optional>
 
 namespace gl {
@@ -13,7 +14,13 @@ namespace gl {
 
     public:
         void request_read(int x, int y, int lx, int ly, int pixsize = 4, GLenum format = GL_RGBA, GLenum type = GL_UNSIGNED_BYTE);
-        bool read_data(int lx, int ly, void *data, int pixsize = 4);
+        template <typename T> bool read_data(int lx, int ly, T *data, int pixsize = 4)
+        {
+            return read_bytes(writable_bytes_of(data, static_cast<std::size_t>(lx * ly * pixsize)));
+        }
         bool is_busy();
+
+    private:
+        bool read_bytes(std::span<std::byte> data);
     };
 }

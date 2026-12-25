@@ -886,7 +886,6 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = hornoff,
       .act = []( CueContext const &cue, float ) { cue.occupied->SetWarningSignal(0); } },
     // door locks
-    // TODO: remove other door lock hints
     { .hint = consistdoorlockson,
       .act = []( CueContext const &cue, float ) { cue.occupied->LockDoors( true ); },
       .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.has_lock == false || cue.occupied->Doors.lock_enabled == true; } },
@@ -1020,7 +1019,9 @@ constexpr auto cues { std::to_array<HintCue>( {
     { .hint = releaseroff,
       .act = []( CueContext const &cue, float ) { cue.occupied->BrakeReleaser( 0 ); },
       .takesBack = listOf( releaseron ),
-      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } }
+      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } },
+    { .hint = pushedconsistrelease, // the ai releases them itself in UpdateLooseShunt()
+      .isMet = []( CueContext const &cue, float ) { return false == cue.driver.IsHeldByPushedConsist(); } }
 } ) };
 
 } // namespace

@@ -67,17 +67,18 @@ inline constexpr double overspeed_back_interval{2.0};
 
 // Speed [km/h], Acceleration [m/s2] along the way, RelaySpeed [km/h] the excitation goes off above; 0, no such relay
 constexpr step by_speed(double const Speed, double const Acceleration, double const RelaySpeed) {
+	using enum step;
 	if (RelaySpeed <= 0.0) {
-		return step::up;
+		return up;
 	}
 	auto const ahead{Speed + std::max(0.0, Acceleration) * 3.6 * overspeed_lookahead};
 	if (ahead >= RelaySpeed - overspeed_back_margin) {
-		return step::down;
+		return down;
 	}
 	if (ahead >= RelaySpeed - overspeed_hold_margin) {
-		return step::hold;
+		return hold;
 	}
-	return step::up;
+	return up;
 }
 
 // the ammeter as the driver watches it: the share of the current and how fast it rises, look after look

@@ -360,6 +360,21 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	return true;
 }
 
+grass_field::chunk_draw &grass_field::begin_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, float const Nearest)
+{
+	auto const camera{Chunk.to_chunk(Pass.camera)};
+	chunk_draw draw;
+	draw.id = Id;
+	draw.offset = Chunk.placed ? Chunk.origin - Pass.camera : glm::dvec3{Chunk.corner.x - camera.x, -camera.y, Chunk.corner.y - camera.z};
+	draw.placed = Chunk.placed;
+	draw.turn = glm::mat4{glm::mat3{Chunk.frame}};
+	draw.chunk = chunkShape(Chunk.size, Chunk.cells, Chunk.samples);
+	draw.camera = glm::vec4{static_cast<float>(camera.x - Chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - Chunk.corner.y), 0.f};
+	draw.first = m_tiledraws.size();
+	draw.nearest = Nearest;
+	return m_chunkdraws.emplace_back(draw);
+}
+
 void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible)
 {
 	// the kinds of the chunk, the share of the blades of each against its densest, and the plants and the distances of each
@@ -400,19 +415,8 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			continue;
 		if (false == set)
 		{
-			// the chunk is drawn relative to its corner, the heights as they are
 			set = true;
-			chunk_draw draw;
-			draw.id = Id;
-			draw.offset = Chunk.placed ? Chunk.origin - Pass.camera : glm::dvec3{Chunk.corner.x - camera.x, -camera.y, Chunk.corner.y - camera.z};
-			draw.placed = Chunk.placed;
-			draw.turn = glm::mat4{glm::mat3{Chunk.frame}};
-			draw.chunk = chunkShape(Chunk.size, Chunk.cells, Chunk.samples);
-			draw.camera = glm::vec4{static_cast<float>(camera.x - Chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - Chunk.corner.y), 0.f};
-			kinds.into(draw);
-			draw.first = m_tiledraws.size();
-			draw.nearest = distance;
-			m_chunkdraws.push_back(draw);
+			kinds.into(begin_chunk(Id, Chunk, Pass, distance));
 		}
 		auto const segments{plan.segments};
 		// the number of the tile in the world, the seed of its blades
